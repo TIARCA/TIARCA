@@ -2,16 +2,6 @@ name: Verify TIARCA reproducible APKs
 
 on:
   pull_request:
-    paths:
-      - '.github/workflows/reproducible-audit.yml'
-      - '.github/workflows/ci.yml'
-      - 'tools/prepare_robolectric_jars.sh'
-      - 'app/**'
-      - 'chatlib/**'
-      - 'build.gradle'
-      - 'gradle/**'
-      - 'gradle.properties'
-      - 'settings.gradle'
   workflow_dispatch:
 
 permissions:
@@ -23,7 +13,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  classify:
+    runs-on: ubuntu-latest
+    outputs:
+      required: ${{ steps.check.outputs.required }}
+    steps:
+      - name: Checkout
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Determine whether reproducibility audit is needed
+        id: check
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then
+            echo 'required=true' >> "$GITHUB_OUTPUT"
+          else
+            bash tools/ci_lua_stress_required.sh "$BASE_SHA" reproducibility >> "$GITHUB_OUTPUT"
+          fi
+
   compare-independent-builds:
+    needs: classify
+    if: needs.classify.outputs.required != 'false'
     runs-on: ubuntu-latest
     env:
       LANG: C.UTF-8

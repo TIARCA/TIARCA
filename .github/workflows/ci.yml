@@ -15,6 +15,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         flavor: [Standard, Fdroid]
 
@@ -76,9 +77,11 @@ jobs:
         run: python tools/check_lua_docs.py
 
       - name: Audit translation resources
+        if: matrix.flavor == 'Standard'
         run: python tools/translation_structure_audit.py
 
       - name: Verify release home is synchronized
+        if: matrix.flavor == 'Standard'
         run: python tools/sync_release_home.py --check
 
       - name: Configure Gradle caching and validate wrapper
@@ -107,9 +110,12 @@ jobs:
           gradle :app:dependencies --configuration "${variant}ReleaseRuntimeClasspath" > "build/dependency-audit/${variant}-release-runtime.txt"
           gradle :app:dependencies --configuration "${variant}DebugRuntimeClasspath" > "build/dependency-audit/${variant}-debug-runtime.txt"
           gradle :app:dependencies --configuration "${variant}DebugUnitTestRuntimeClasspath" > "build/dependency-audit/${variant}-unit-test-runtime.txt"
-          gradle :chatlib:dependencies --configuration testRuntimeClasspath > "build/dependency-audit/chatlib-test-runtime.txt"
-          gradle buildEnvironment > "build/dependency-audit/buildscript-runtime.txt"
-          gradle -p app/ircSettingsPlugin dependencies --configuration runtimeClasspath > "build/dependency-audit/settings-plugin-runtime.txt"
+          # Common configurations are audited once in the required Standard job.
+          if [[ "$variant" == standard ]]; then
+            gradle :chatlib:dependencies --configuration testRuntimeClasspath > "build/dependency-audit/chatlib-test-runtime.txt"
+            gradle buildEnvironment > "build/dependency-audit/buildscript-runtime.txt"
+            gradle -p app/ircSettingsPlugin dependencies --configuration runtimeClasspath > "build/dependency-audit/settings-plugin-runtime.txt"
+          fi
 
       - name: Restore Robolectric framework cache
         uses: actions/cache@v6
@@ -125,11 +131,15 @@ jobs:
           bash tools/prepare_robolectric_jars.sh "$directory" 17
           echo "ROBOLECTRIC_DEPENDENCY_DIR=$directory" >> "$GITHUB_ENV"
 
-      - name: Run unit tests
-        run: gradle :chatlib:test :app:test${{ matrix.flavor }}DebugUnitTest
-
-      - name: Build release APK
-        run: gradle :app:assemble${{ matrix.flavor }}Release
+      - name: Run unit tests and build release APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          tasks=()
+          if [[ "${{ matrix.flavor }}" == Standard ]]; then
+            tasks+=(:chatlib:test)
+          fi
+          gradle "${tasks[@]}" :app:test${{ matrix.flavor }}DebugUnitTest :app:assemble${{ matrix.flavor }}Release
 
       - name: Verify distribution APK
         run: python tools/verify_distribution_apk.py ${{ matrix.flavor }}
