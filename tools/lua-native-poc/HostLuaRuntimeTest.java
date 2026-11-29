@@ -410,6 +410,77 @@ public final class HostLuaRuntimeTest {
         automodActive = false;
     }
 
+    private static void checkV4MicroAnnouncements() throws Exception {
+        byte[] source = Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
+        check(source.length <= 49152, "Microannouncements fit source quota");
+        automodStorage.clear();
+        automodActive = true;
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Microannouncements load");
+        long t = 1794410000L;
+        v4Event("command", "me", "mod canali add #room", t, null, "");
+        String[] greetings = {"Ciao ragazzi pugliesi", "Ciao da Bologna", "Buongiorno a tutti da Roma"};
+        for (int i = 0; i < greetings.length; i++) {
+            for (int j = 0; j < 4; j++)
+                check(v4Event("message", "Greeting"+i, greetings[i], t+j*65, "", "greeting-"+i).length==1,
+                        "Whole geographic greeting ignored: "+greetings[i]);
+        }
+        String ad = "Ciao a tutti. Una tipa zona Venezia Treviso che venga a cena? Offro io. La solita mi ha appena tirato pacco. No sex";
+        v4Event("message", "Long", ad, t+210, "", "long");
+        check(java.util.Arrays.toString(v4Event("message", "Long", ad, t+289, "", "long")).contains("rule GEO"),
+                "A greeting prefix must not hide a long ad");
+        v4Event("message", "Talk", "Due chiacchiere", t+300, "", "talk");
+        String fast = java.util.Arrays.toString(v4Event("message", "Talk", "2 chiacchiere?", t+310, "", "talk"));
+        check(!fast.contains("motore B"), "No rapid aggravation for new forms");
+        check(java.util.Arrays.toString(v4Event("message", "Talk", "Una chiacchierata?", t+365, "", "talk")).contains("rule MICRO"),
+                "Equivalent whole requests share the generic conversation group");
+        v4Event("message", "Company", "Compagnia?", t+400, "", "company");
+        check(!java.util.Arrays.toString(v4Event("message", "Company", "Compagnia?", t+470, "", "company")).contains("motore B"),
+                "Ambiguous generic request needs three occurrences");
+        check(java.util.Arrays.toString(v4Event("message", "Company", "Amicizia?", t+535, "", "company")).contains("threshold 3"),
+                "Three ambiguous equivalent requests are detected");
+        v4Event("message", "Mixed", "Qualcuna per compagnia?", t+550, "", "mixed");
+        check(java.util.Arrays.toString(v4Event("message", "Mixed", "Compagnia?", t+620, "", "mixed")).contains("threshold 2"),
+                "An explicit request lowers the equivalent group's threshold");
+        v4EventIdentity("message", "FirstAlias", "Ragazzi?", t+640, "", "", "distinct-first", "simosnap-abc.def.150.93.ip");
+        v4EventIdentity("message", "SecondAlias", "Ragazzi liceali?", t+675, "", "", "distinct-second", "simosnap-abc.def.150.93.ip");
+        check(java.util.Arrays.toString(v4EventIdentity("message", "ThirdAlias", "Giovani?", t+710, "", "", "distinct-third",
+                "simosnap-abc.def.150.93.ip")).contains("threshold 3"),
+                "Exact host shares new ad groups across different nicknames and idents");
+        for (int j=0; j<3; j++) {
+            check(!java.util.Arrays.toString(v4Event("message", "Island", "Sardegna", t+730+j*65, "", "island")).contains("motore B"),
+                    "Bare locality needs four occurrences");
+            check(!java.util.Arrays.toString(v4Event("message", "Mention", "Compagnia?", t+730+j*65, "", "mention", "Compagnia")).contains("motore B"),
+                    "Verified nickname mention is excluded from new rules");
+        }
+        check(java.util.Arrays.toString(v4Event("message", "Island", "Sardegna", t+930, "", "island")).contains("threshold 4"),
+                "Fourth bare locality is detected");
+        v4Event("message", "Conversation", "oggi ho visto un film bellissimo", t+950, "", "conversation");
+        for (int j=0; j<4; j++) {
+            check(!java.util.Arrays.toString(v4Event("message", "Conversation", "Due chiacchiere", t+960+j*65,
+                    "", "conversation")).contains("motore B"), "Conversation blocks new categories");
+            check(!java.util.Arrays.toString(v4Event("message", "MentionTalk", "Kastalia91 ti vanno due chiacchiere?",
+                    t+960+j*65, "", "mentiontalk", "Kastalia91")).contains("rule MICRO"), "Directed chat is not a microannouncement");
+        }
+        v4Event("command", "me", "mod modo live", t+1250, null, "");
+        String host = "simosnap-xyz.uvw.151.94.ip";
+        v4EventIdentity("message", "OldAlias", "F per pvt?", t+1260, "", "", "distinct-old", host);
+        check(java.util.Arrays.toString(v4EventIdentity("message", "OldAlias", "F per pvt?", t+1261, "", "", "distinct-old", host)).contains("infrazione 1 (avviso)"),
+                "First exact-host infraction");
+        NativeLuaRuntime.unload(OTHER);
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Exact-host graph reload");
+        long later = t+1261+86300;
+        v4EventIdentity("message", "NewAlias", "F per pvt?", later, "", "", "distinct-new", host);
+        check(java.util.Arrays.toString(v4EventIdentity("message", "NewAlias", "F per pvt?", later+1, "", "", "distinct-new", host)).contains("infrazione 2 (tmute)"),
+                "Exact host restores escalation within 24 hours across VM reload");
+        later += 86402;
+        v4EventIdentity("message", "ExpiredAlias", "F per pvt?", later, "", "", "distinct-expired", host);
+        check(java.util.Arrays.toString(v4EventIdentity("message", "ExpiredAlias", "F per pvt?", later+1, "", "", "distinct-expired", host)).contains("infrazione 1 (avviso)"),
+                "Exact-host escalation expires after 24 hours");
+        NativeLuaRuntime.unload(OTHER);
+        automodStorage.clear();
+        automodActive = false;
+    }
+
     private static int v4Shard(String id) {
         int n = 0;
         for (byte b : bytes(id)) n = (n * 33 + (b & 255)) % 20;
@@ -760,6 +831,7 @@ public final class HostLuaRuntimeTest {
         checkStorageRevisions();
         checkV4Identity();
         checkV4RefinementsAndGraph();
+        checkV4MicroAnnouncements();
         checkV4BalancedLinks();
         checkV4LargeHistory();
         checkV4Stats();
