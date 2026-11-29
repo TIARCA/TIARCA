@@ -1,9 +1,9 @@
 local api=tiarca
 local TTL,SHARDS=86400,20
 local RAPID,MAX_B,MAX_A=30,6,5
-local ranges={similarity={50,100},minutes={1,120},credit={0,3},minwords={3,12},rapid={0,120}}
+local ranges={similarity={50,100},minutes={1,120},credit={0,3},minwords={3,12},rapid={0,120},occ={2,6}}
 local params={somiglianza="similarity",soglia="similarity",finestra="minutes",
-minuti="minutes",credito="credit",minparole="minwords",raffica="rapid"}
+minuti="minutes",credito="credit",minparole="minwords",raffica="rapid",occorrenze="occ"}
 local cfgs,allow,unres,cursor={},{},{},{}
 local loaded,failed=false,false
 local pend,seq={},0
@@ -258,7 +258,7 @@ end
 local function config(server)
 local c=cfgs[server]
 if not c then c={on=true,a=true,b=true,mode="monitor",channels={},
-similarity=75,minutes=15,credit=2,minwords=3,epoch=1,rapid=RAPID}
+similarity=75,minutes=15,credit=2,minwords=3,epoch=1,rapid=RAPID,occ=3}
 cfgs[server]=c end
 return c
 end
@@ -295,7 +295,7 @@ table.sort(channels)
 local row=table.concat({server,c.on and 1 or 0,c.mode,
 c.a and 1 or 0,c.b and 1 or 0,c.similarity,c.minutes,
 c.credit,c.minwords,c.epoch,table.concat(channels,",")},"\t")
-rows[#rows+1]=c.rapid==RAPID and row or row.."\t"..c.rapid
+rows[#rows+1]=row.."\t"..c.rapid.."\t"..c.occ
 end
 table.sort(rows)
 local raw=table.concat(rows,"\n")
@@ -318,7 +318,7 @@ local ok,cfg=pcall(api.storage.get,"v4.cfg")
 if not ok then failed=true;return false end
 for _,line in ipairs(eachline(cfg))do
 local f={}for v in(line.."\t"):gmatch("(.-)\t")do f[#f+1]=v end
-if(#f~=11 and #f~=12)or(f[3]~="monitor" and f[3]~="live")then
+if(#f<11 or #f>13)or(f[3]~="monitor" and f[3]~="live")then
 failed=true;return false end
 local c=config(f[1])
 c.on=f[2]=="1";c.mode=f[3];c.a=f[4]=="1";c.b=f[5]=="1"
@@ -326,6 +326,7 @@ c.similarity=tonumber(f[6]);c.minutes=tonumber(f[7])
 c.credit=tonumber(f[8]);c.minwords=tonumber(f[9])
 c.epoch=tonumber(f[10])
 if f[12]then c.rapid=tonumber(f[12])end
+if f[13]then c.occ=tonumber(f[13])end
 for field,limits in pairs(ranges)do
 local n=c[field]
 if not n or n<limits[1]or n>limits[2]then failed=true;return false end
@@ -631,8 +632,8 @@ end
 return h
 end
 local function linkStore(n)return "v4.g"..n end
--- Version 3: one record per root/time, shared by all its exact signatures.
--- Old key-sharded rows remain readable. No change to legacy escalation shards.
+-- V3 groups exact signatures by root/time.
+-- Legacy rows and escalation shards compatible.
 local function linkRows(raw,fn)
 local compact=raw=="!3" or raw:sub(1,3)=="!3\n"
 for line in(compact and raw:sub(4)or raw):gmatch("[^\n]+")do
@@ -875,9 +876,9 @@ api.tmute(ch,nick,duration)
 if hasVoice(e)then api.mode(ch,nick,"-v")end
 end
 end
--- Optional, bounded statistics. Keep separate from the escalation archive.
--- Recent entries: Unix seconds (10 hex digits) + category (1 digit).
--- A cutoff marks any eviction, so a partial period never looks complete.
+-- Bounded stats, separate archive.
+-- Stats: 10 hex time digits + category.
+-- Cutoff marks partial periods.
 local statQ,statLost={},0
 local statP={oggi=true,ieri=true,["1d"]=true,["7d"]=true,["30d"]=true,all=true}
 local function statKey(server,ch)
@@ -949,10 +950,10 @@ label=="tmute" and level or label=="tbankick" and(level==4 and 5 or 6)
 if not k then return end
 if #statQ>=32 then statLost=statLost+1;return end
 statQ[#statQ+1]={e.server,e.channel:lower(),now,k}
--- After all moderation actions: a quota/action-limit error must not cancel them.
+-- Stats follow sanctions to avoid cancelling actions.
 flushStats()
 end
--- Rome civil midnight, including EU daylight saving; UTC optionally selectable.
+-- Rome midnight (EU DST) or UTC.
 local function statOff(t)
 local day=t//86400
 local year,jan=1970,0
@@ -1099,6 +1100,7 @@ if key<g[K]then g[K]=key end
 lim=tonumber(g[K]:sub(2,2))
 end
 local rapid=not mk and c.rapid>0 and now-g[T]<=c.rapid
+lim=math.max(lim,c.occ)
 if rapid or(g[N]>=lim and
 ((mk and now-g[F]>=60 and(not h[5]or now-h[5]>win))or(not mk and h[HS]>=lim)))then
 detected(e,id,"B",rapid and "RAPID_"..rule or rule,100,h,now,c,g,rapid and 2 or lim)
@@ -1222,8 +1224,8 @@ show("/lua mod stato | on | off | modo monitor|live | canali add|drop #canale | 
 show("Guide: watchdog, whitelist, azioni, stats")
 show("/lua mod stats [oggi|ieri|1d|7d|30d|all] [#canale] [utc]")
 elseif topic=="watchdog" or topic=="parametri" then
-show("motore ripetizioni|annunci on|off; parametro somiglianza|finestra|credito|minparole|raffica N")
-show("Annunci: 2 espliciti o 3 generici. Raffica 30s; 0 disattiva.")
+show("motore ripetizioni|annunci on|off; parametro somiglianza|finestra|credito|minparole|raffica|occorrenze N")
+show("Annunci: minimo 3 (2-6); raffica 30s, 2 occorrenze; 0 disattiva raffica.")
 elseif topic=="whitelist" then
 show("/lua mod whitelist add NICK [#canale] | drop NICK | list")
 elseif topic=="azioni" then
@@ -1242,9 +1244,9 @@ if not load()then show("Archivio indisponibile; moderazione sospesa");return end
 local c=config(e.server)
 if op=="stato" then
 local n=0 for _ in pairs(c.channels)do n=n+1 end
-show(string.format("%s; modo %s; ripetizioni %s; annunci %s; canali %d; somiglianza %d%%; finestra %dm; credito -%d; minparole %d; raffica %ds",
+show(string.format("%s; modo %s; ripetizioni %s; annunci %s; canali %d; somiglianza %d%%; finestra %dm; credito -%d; minparole %d; raffica %ds; occorrenze %d",
 c.on and "ON" or "OFF",c.mode,c.a and "ON" or "OFF",
-c.b and "ON" or "OFF",n,c.similarity,c.minutes,c.credit,c.minwords,c.rapid))
+c.b and "ON" or "OFF",n,c.similarity,c.minutes,c.credit,c.minwords,c.rapid,c.occ))
 return
 end
 local old={}
