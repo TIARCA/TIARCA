@@ -96,6 +96,20 @@ jobs:
           gradle buildEnvironment > "build/dependency-audit/buildscript-runtime.txt"
           gradle -p app/ircSettingsPlugin dependencies --configuration runtimeClasspath > "build/dependency-audit/settings-plugin-runtime.txt"
 
+      - name: Restore Robolectric framework cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/tiarca-robolectric-4.17
+          key: tiarca-robolectric-${{ runner.os }}-java17-${{ hashFiles('tools/prepare_robolectric_jars.sh') }}
+
+      - name: Prepare checksum-verified Robolectric frameworks
+        shell: bash
+        run: |
+          set -euo pipefail
+          directory="$RUNNER_TEMP/tiarca-robolectric-4.17"
+          bash tools/prepare_robolectric_jars.sh "$directory" 17
+          echo "ROBOLECTRIC_DEPENDENCY_DIR=$directory" >> "$GITHUB_ENV"
+
       - name: Run unit tests
         run: gradle :chatlib:test :app:test${{ matrix.flavor }}DebugUnitTest
 

@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/reproducible-audit.yml'
       - '.github/workflows/ci.yml'
+      - 'tools/prepare_robolectric_jars.sh'
       - 'app/**'
       - 'chatlib/**'
       - 'build.gradle'
@@ -94,6 +95,20 @@ jobs:
             cmp "$apk_a" "$apk_b"
             echo "$flavor: byte-for-byte identical"
           done
+
+      - name: Restore Robolectric framework cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/tiarca-robolectric-4.17
+          key: tiarca-robolectric-${{ runner.os }}-java21-${{ hashFiles('build-a/tools/prepare_robolectric_jars.sh') }}
+
+      - name: Prepare checksum-verified Robolectric frameworks
+        shell: bash
+        run: |
+          set -euo pipefail
+          directory="$RUNNER_TEMP/tiarca-robolectric-4.17"
+          bash build-a/tools/prepare_robolectric_jars.sh "$directory" 21
+          echo "ROBOLECTRIC_DEPENDENCY_DIR=$directory" >> "$GITHUB_ENV"
 
       - name: Generate Gradle SHA-256 catalog A
         working-directory: build-a
