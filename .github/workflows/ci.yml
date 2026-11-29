@@ -21,6 +21,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - name: Set up Java 17
         uses: actions/setup-java@v5
@@ -52,8 +54,16 @@ jobs:
             -cp build/lua-native-host/classes \
             io.mrarm.irc.lua.HostLuaRuntimeTest
 
-      - name: Stress native Lua at 5, 10, 25 and 50 messages per second
+      - name: Determine whether Lua stress tests are needed
+        id: lua_stress
         if: matrix.flavor == 'Standard'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bash tools/ci_lua_stress_required.sh "$BASE_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Stress native Lua at 5, 10, 25 and 50 messages per second
+        if: matrix.flavor == 'Standard' && steps.lua_stress.outputs.required != 'false'
         shell: bash
         run: |
           set -euo pipefail
