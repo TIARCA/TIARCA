@@ -9,4 +9,14 @@
     <string name="pref_quick_dictionary_usage">%1$s słowo — np. %1$s casa\nPrzeszukuje włoski Wikisłownik i wysyła definicję oraz link na czat.</string>
     <string name="pref_tmdb_key_guide">Jak uzyskać klucz API TMDB</string>
     <string name="pref_tmdb_key_guide_desc">Otwiera oficjalny poradnik TMDB w przeglądarce. Rejestracja jest łatwiejsza na komputerze.</string>
+    <string name="pref_quick_command_dice">Kość</string>
+    <string name="pref_quick_command_coin">Rzut monetą</string>
+    <string name="pref_quick_dice_usage">%1$s [ściany] — np. %1$s 20\nRzuca kością (domyślnie 6 ścian) i wysyła akcję IRC.</string>
+    <string name="pref_quick_coin_usage">%1$s\nRzuca monetą i wysyła akcję IRC.</string>
+    <string name="quick_dice_invalid">Użyj %1$s [ściany] z liczbą całkowitą od 2 do 2147483647.</string>
+    <string name="quick_coin_invalid">Użyj %1$s bez argumentów.</string>
+    <string name="quick_dice_action">rzuca kością o %1$d ścianach i uzyskuje %2$d</string>
+    <string name="quick_coin_action">rzuca monetę w górę... łapie ją... wypada %1$s!</string>
+    <string name="quick_coin_heads">ORZEŁ</string>
+    <string name="quick_coin_tails">RESZKA</string>
 </resources>

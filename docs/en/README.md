@@ -75,6 +75,8 @@ TIARCA directly supports commands including `/whowas`, `/accept`, `/invite`, `/i
 
 Configurable **Quick Commands** provide trigger-based shortcuts such as `!yt`, `!wiki`, `!calc`, `!movie`, `!ora` and `!dizionario`.
 
+Development builds also support `!dice` (6 sides), `!dice 20` (2–2147483647 sides), and `!moneta` (coin toss). Results are sent as IRC actions from your nickname to the current conversation. Each command can be disabled individually.
+
 ![quick commands](../images/14_comandi_rapidi.jpg)
 
 ## 16. Appearance and message format

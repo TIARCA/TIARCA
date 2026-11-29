@@ -137,6 +137,8 @@ Oltre all'invio di comandi IRC standard, TIARCA gestisce direttamente numerosi c
 
 I **Comandi rapidi** sono scorciatoie configurabili che trasformano parole di attivazione in azioni/ricerche. La configurazione include comandi come `!yt`, `!wiki`, `!calc`, `!movie`, `!ora` e `!dizionario`; possono essere personalizzati nelle impostazioni.
 
+Nelle build di sviluppo, `!dice` lancia un dado da 6 lati, `!dice 20` un dado da 20 lati (da 2 a 2147483647 lati), e `!moneta` lancia una moneta. I risultati sono azioni IRC locali, inviate alla conversazione corrente a nome del proprio nickname. I comandi si possono disattivare individualmente.
+
 ![comandi rapidi](../images/14_comandi_rapidi.jpg)
 
 ## 16. Aspetto, temi, preset e formato dei messaggi

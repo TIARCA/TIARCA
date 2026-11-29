@@ -48,6 +48,7 @@ import io.mrarm.irc.util.SimpleTextWatcher;
 import io.mrarm.irc.util.StyledAttributesHelper;
 import io.mrarm.irc.util.YoutubeSearchHelper;
 import io.mrarm.irc.util.QuickCommandHelper;
+import io.mrarm.irc.util.QuickGameCommand;
 import io.mrarm.irc.view.ChatAutoCompleteEditText;
 import io.mrarm.irc.view.TextFormatBar;
 
@@ -335,6 +336,11 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
         QuickCommandSettings.Command quickCommand = QuickCommandSettings.match(mContext, text);
         if (quickCommand != null) {
             String query = QuickCommandSettings.getArgument(mContext, quickCommand, text);
+            if (quickCommand == QuickCommandSettings.Command.DICE ||
+                    quickCommand == QuickCommandSettings.Command.COIN) {
+                sendQuickGame(quickCommand, query, text);
+                return;
+            }
             if (query.isEmpty()) {
                 if (quickCommand != QuickCommandSettings.Command.TIME) {
                     onClientCommandError(mContext.getString(
@@ -374,6 +380,42 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
         }
         SendMessageHelper.sendMessage(mContext, mFragment.getConnectionInfo(),
                 mFragment.getCurrentChannel(), mSendText.getText(), this);
+    }
+
+    private void sendQuickGame(QuickCommandSettings.Command command, String argument,
+                               String originalText) {
+        String target = mFragment.getCurrentChannel();
+        if (target == null) {
+            onClientCommandError(mContext.getString(R.string.quick_command_no_target));
+            return;
+        }
+        String trigger = QuickCommandSettings.getTrigger(mContext, command);
+        String action;
+        if (command == QuickCommandSettings.Command.DICE) {
+            int sides;
+            try {
+                sides = QuickGameCommand.parseSides(argument);
+            } catch (IllegalArgumentException e) {
+                onClientCommandError(mContext.getString(R.string.quick_dice_invalid, trigger));
+                return;
+            }
+            action = mContext.getString(R.string.quick_dice_action, sides,
+                    QuickGameCommand.roll(sides));
+        } else {
+            if (!argument.isEmpty()) {
+                onClientCommandError(mContext.getString(R.string.quick_coin_invalid, trigger));
+                return;
+            }
+            action = mContext.getString(R.string.quick_coin_action, mContext.getString(
+                    QuickGameCommand.heads() ? R.string.quick_coin_heads : R.string.quick_coin_tails));
+        }
+        if (!mFragment.getConnectionInfo().isConnected() &&
+                !mFragment.getConnectionInfo().isConnecting())
+            return;
+        mFragment.getConnectionInfo().getChatUIData().getOrCreateChannelData(target)
+                .addHistoryMessage(originalText);
+        onMessageSent();
+        sendQuickCommandResult(target, QuickGameCommand.ircAction(action));
     }
 
     private void sendQuickCommandResult(String target, String message) {

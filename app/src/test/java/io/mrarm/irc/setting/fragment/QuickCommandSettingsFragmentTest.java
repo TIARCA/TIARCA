@@ -59,7 +59,7 @@ public class QuickCommandSettingsFragmentTest {
             assertFalse(lines[1].isEmpty());
             commands++;
         }
-        assertEquals(7, commands);
+        assertEquals(1 + QuickCommandSettings.Command.values().length, commands);
         assertEquals(1, keys);
     }
 

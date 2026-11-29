@@ -9,4 +9,14 @@
     <string name="pref_quick_dictionary_usage">%1$s cuvânt — ex. %1$s casa\nCaută pe Wikționar în italiană și trimite o definiție și un link în conversație.</string>
     <string name="pref_tmdb_key_guide">Cum se obține o cheie API TMDB</string>
     <string name="pref_tmdb_key_guide_desc">Deschide ghidul oficial TMDB în browser. Înregistrarea este mai ușoară pe un PC.</string>
+    <string name="pref_quick_command_dice">Zar</string>
+    <string name="pref_quick_command_coin">Aruncarea monedei</string>
+    <string name="pref_quick_dice_usage">%1$s [fețe] — ex. %1$s 20\nAruncă un zar (implicit 6 fețe) și trimite o acțiune IRC.</string>
+    <string name="pref_quick_coin_usage">%1$s\nAruncă o monedă și trimite o acțiune IRC.</string>
+    <string name="quick_dice_invalid">Folosește %1$s [fețe] cu un întreg de la 2 la 2147483647.</string>
+    <string name="quick_coin_invalid">Folosește %1$s fără argumente.</string>
+    <string name="quick_dice_action">aruncă un zar cu %1$d fețe și obține %2$d</string>
+    <string name="quick_coin_action">aruncă o monedă în aer... o prinde... este %1$s!</string>
+    <string name="quick_coin_heads">CAP</string>
+    <string name="quick_coin_tails">PAJURĂ</string>
 </resources>
