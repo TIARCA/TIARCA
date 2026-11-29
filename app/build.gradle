@@ -88,6 +88,15 @@ android {
         unitTests {
             includeAndroidResources = true
             returnDefaultValues = true
+            // CI prefetches and verifies only the test framework jars. Local builds
+            // without this environment variable retain normal Robolectric behavior.
+            all { test ->
+                def localFrameworks = System.getenv('ROBOLECTRIC_DEPENDENCY_DIR')
+                if (localFrameworks) {
+                    test.systemProperty 'robolectric.dependency.dir', localFrameworks
+                    test.systemProperty 'robolectric.offline', 'true'
+                }
+            }
         }
     }
 }
