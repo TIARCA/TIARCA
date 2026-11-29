@@ -17,6 +17,11 @@ on:
 permissions:
   contents: read
 
+# Supersede obsolete PR runs without cancelling explicit manual audits.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   compare-independent-builds:
     runs-on: ubuntu-latest

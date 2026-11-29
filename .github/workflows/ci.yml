@@ -6,6 +6,11 @@ on:
     branches:
       - main
 
+# Keep only the latest CI run for each pull request or branch.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
