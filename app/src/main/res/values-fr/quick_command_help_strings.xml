@@ -9,4 +9,14 @@
     <string name="pref_quick_dictionary_usage">%1$s mot — ex. %1$s casa\nRecherche sur le Wiktionnaire en italien et envoie une définition et un lien.</string>
     <string name="pref_tmdb_key_guide">Obtenir une clé API TMDB</string>
     <string name="pref_tmdb_key_guide_desc">Ouvre le guide officiel TMDB dans le navigateur. L\'inscription est plus facile sur PC.</string>
+    <string name="pref_quick_command_dice">Dé</string>
+    <string name="pref_quick_command_coin">Pile ou face</string>
+    <string name="pref_quick_dice_usage">%1$s [faces] — ex. %1$s 20\nLance un dé (6 faces par défaut) et envoie une action IRC.</string>
+    <string name="pref_quick_coin_usage">%1$s\nLance une pièce et envoie une action IRC.</string>
+    <string name="quick_dice_invalid">Utilisez %1$s [faces] avec un entier de 2 à 2147483647.</string>
+    <string name="quick_coin_invalid">Utilisez %1$s sans argument.</string>
+    <string name="quick_dice_action">lance un dé à %1$d faces et obtient %2$d</string>
+    <string name="quick_coin_action">lance une pièce en l’air... la rattrape... c’est %1$s !</string>
+    <string name="quick_coin_heads">PILE</string>
+    <string name="quick_coin_tails">FACE</string>
 </resources>

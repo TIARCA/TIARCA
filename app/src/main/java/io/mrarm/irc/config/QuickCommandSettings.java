@@ -24,6 +24,10 @@ public final class QuickCommandSettings {
     public static final String PREF_MOVIE_TRIGGER = "quick_command_movie_trigger";
     public static final String PREF_TIME_TRIGGER = "quick_command_time_trigger";
     public static final String PREF_DICTIONARY_TRIGGER = "quick_command_dictionary_trigger";
+    public static final String PREF_DICE_ENABLED = "quick_command_dice_enabled";
+    public static final String PREF_COIN_ENABLED = "quick_command_coin_enabled";
+    public static final String PREF_DICE_TRIGGER = "quick_command_dice_trigger";
+    public static final String PREF_COIN_TRIGGER = "quick_command_coin_trigger";
     public static final String PREF_TMDB_KEY = "quick_command_tmdb_key";
 
     public enum Command {
@@ -32,7 +36,9 @@ public final class QuickCommandSettings {
         CALC(PREF_CALC_ENABLED, PREF_CALC_TRIGGER, "!calc"),
         MOVIE(PREF_MOVIE_ENABLED, PREF_MOVIE_TRIGGER, "!movie"),
         TIME(PREF_TIME_ENABLED, PREF_TIME_TRIGGER, "!ora"),
-        DICTIONARY(PREF_DICTIONARY_ENABLED, PREF_DICTIONARY_TRIGGER, "!dizionario");
+        DICTIONARY(PREF_DICTIONARY_ENABLED, PREF_DICTIONARY_TRIGGER, "!dizionario"),
+        DICE(PREF_DICE_ENABLED, PREF_DICE_TRIGGER, "!dice"),
+        COIN(PREF_COIN_ENABLED, PREF_COIN_TRIGGER, "!moneta");
 
         public final String enabledKey;
         public final String triggerKey;

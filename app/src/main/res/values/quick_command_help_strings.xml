@@ -9,4 +9,14 @@
     <string name="pref_quick_dictionary_usage">%1$s word — e.g. %1$s casa\nSearches Italian Wiktionary and sends a definition and link to the chat.</string>
     <string name="pref_tmdb_key_guide">How to obtain a TMDB API key</string>
     <string name="pref_tmdb_key_guide_desc">Opens the official TMDB guide in your browser. Registration is easier on a PC.</string>
+    <string name="pref_quick_command_dice">Dice</string>
+    <string name="pref_quick_command_coin">Coin toss</string>
+    <string name="pref_quick_dice_usage">%1$s [sides] — e.g. %1$s 20\nRolls a die (6 sides by default) and sends an IRC action.</string>
+    <string name="pref_quick_coin_usage">%1$s\nTosses a coin and sends an IRC action.</string>
+    <string name="quick_dice_invalid">Use %1$s [sides] with an integer from 2 to 2147483647.</string>
+    <string name="quick_coin_invalid">Use %1$s without arguments.</string>
+    <string name="quick_dice_action">rolls a die with %1$d sides and gets %2$d</string>
+    <string name="quick_coin_action">tosses a coin into the air... catches it... it is %1$s!</string>
+    <string name="quick_coin_heads">HEADS</string>
+    <string name="quick_coin_tails">TAILS</string>
 </resources>

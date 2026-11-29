@@ -9,4 +9,14 @@
     <string name="pref_quick_dictionary_usage">%1$s sana — esim. %1$s casa\nHakee italiankielisestä Wikisanakirjasta ja lähettää määritelmän ja linkin keskusteluun.</string>
     <string name="pref_tmdb_key_guide">TMDB-API-avaimen hankkiminen</string>
     <string name="pref_tmdb_key_guide_desc">Avaa TMDB:n virallisen oppaan selaimessa. Rekisteröinti on helpompaa tietokoneella.</string>
+    <string name="pref_quick_command_dice">Noppa</string>
+    <string name="pref_quick_command_coin">Kolikonheitto</string>
+    <string name="pref_quick_dice_usage">%1$s [tahkot] — esim. %1$s 20\nHeittää noppaa (oletuksena 6 tahkoa) ja lähettää IRC-toiminnon.</string>
+    <string name="pref_quick_coin_usage">%1$s\nHeittää kolikkoa ja lähettää IRC-toiminnon.</string>
+    <string name="quick_dice_invalid">Käytä %1$s [tahkot] kokonaisluvulla 2–2147483647.</string>
+    <string name="quick_coin_invalid">Käytä %1$s ilman argumentteja.</string>
+    <string name="quick_dice_action">heittää %1$d-tahkoista noppaa ja saa tuloksen %2$d</string>
+    <string name="quick_coin_action">heittää kolikon ilmaan... ottaa sen kiinni... tulos on %1$s!</string>
+    <string name="quick_coin_heads">KRUUNA</string>
+    <string name="quick_coin_tails">KLAAVA</string>
 </resources>

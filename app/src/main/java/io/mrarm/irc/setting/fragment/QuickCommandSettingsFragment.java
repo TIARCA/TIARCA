@@ -45,6 +45,10 @@ public class QuickCommandSettingsFragment extends SettingsListFragment
                 R.string.pref_quick_command_time, R.string.pref_quick_time_usage);
         addCommand(adapter, master, QuickCommandSettings.Command.DICTIONARY,
                 R.string.pref_quick_command_dictionary, R.string.pref_quick_dictionary_usage);
+        addCommand(adapter, master, QuickCommandSettings.Command.DICE,
+                R.string.pref_quick_command_dice, R.string.pref_quick_dice_usage);
+        addCommand(adapter, master, QuickCommandSettings.Command.COIN,
+                R.string.pref_quick_command_coin, R.string.pref_quick_coin_usage);
         adapter.add(new SettingsHeader(getString(R.string.pref_quick_commands_services)));
         SecretEditTextSetting key = new SecretEditTextSetting(getString(R.string.pref_tmdb_key),
                 getString(R.string.pref_tmdb_key_hint));

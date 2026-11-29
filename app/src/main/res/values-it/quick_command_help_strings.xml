@@ -9,4 +9,14 @@
     <string name="pref_quick_dictionary_usage">%1$s parola — es. %1$s casa\nCerca su Wikizionario italiano e invia una definizione e il link in chat.</string>
     <string name="pref_tmdb_key_guide">Come ottenere una chiave API TMDB</string>
     <string name="pref_tmdb_key_guide_desc">Apre la guida ufficiale TMDB nel browser. La registrazione è più comoda da PC.</string>
+    <string name="pref_quick_command_dice">Dado</string>
+    <string name="pref_quick_command_coin">Lancio della moneta</string>
+    <string name="pref_quick_dice_usage">%1$s [lati] — es. %1$s 20\nLancia un dado (6 lati di default) e invia un’azione IRC.</string>
+    <string name="pref_quick_coin_usage">%1$s\nLancia una moneta e invia un’azione IRC.</string>
+    <string name="quick_dice_invalid">Usa %1$s [lati] con un intero da 2 a 2147483647.</string>
+    <string name="quick_coin_invalid">Usa %1$s senza argomenti.</string>
+    <string name="quick_dice_action">lancia un dado con %1$d lati e ottiene %2$d</string>
+    <string name="quick_coin_action">lancia una moneta per aria... la raccoglie al volo... è %1$s!</string>
+    <string name="quick_coin_heads">TESTA</string>
+    <string name="quick_coin_tails">CROCE</string>
 </resources>

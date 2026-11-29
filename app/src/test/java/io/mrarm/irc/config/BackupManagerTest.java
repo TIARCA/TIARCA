@@ -198,6 +198,23 @@ public class BackupManagerTest {
     }
 
     @Test
+    public void roundTripBackupAndRestorePreservesGamePreferences() throws Exception {
+        DefaultPreferences.get(context).edit()
+                .putBoolean(QuickCommandSettings.PREF_DICE_ENABLED, false)
+                .putBoolean(QuickCommandSettings.PREF_COIN_ENABLED, false).commit();
+        File backupFile = new File(temporaryFolder.getRoot(), "game_preferences.zip");
+        BackupManager.createBackup(context, backupFile, null);
+        DefaultPreferences.get(context).edit()
+                .remove(QuickCommandSettings.PREF_DICE_ENABLED)
+                .remove(QuickCommandSettings.PREF_COIN_ENABLED).commit();
+        BackupManager.restoreBackup(context, backupFile, null);
+        assertTrue(!DefaultPreferences.get(context).getBoolean(
+                QuickCommandSettings.PREF_DICE_ENABLED, true));
+        assertTrue(!DefaultPreferences.get(context).getBoolean(
+                QuickCommandSettings.PREF_COIN_ENABLED, true));
+    }
+
+    @Test
     public void roundTripBackupAndRestorePreservesPersonalTmdbKey() throws Exception {
         DefaultPreferences.get(context).edit()
                 .putString(QuickCommandSettings.PREF_TMDB_KEY, "personal-backup-test-key").commit();

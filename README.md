@@ -32,7 +32,7 @@ See the full [0.9.10 release notes](https://github.com/TIARCA/TIARCA/releases/ta
 - Nick, channel and command autocomplete; mIRC formatting and colors.
 - Ignore management and fast actions directly from private conversations.
 - Sharing of images, files, audio and video through temporary links.
-- Quick commands with usage guides such as `!yt`, `!wiki`, `!calc`, `!movie`, `!ora` and `!dizionario`.
+- Quick commands with usage guides such as `!yt`, `!wiki`, `!calc`, `!movie`, `!ora` and `!dizionario` (development builds also include `!dice` and `!moneta`).
 - Extensive appearance customization: light/dark theme, app colors, chat font, simplified/advanced message formatting, optional channel-event monochrome rendering and optional chat avatars.
 - Manual server/network ordering and configurable connection behavior.
 - Standard builds include an opt-in GitHub updater; F-Droid builds delegate updates to the F-Droid client.
