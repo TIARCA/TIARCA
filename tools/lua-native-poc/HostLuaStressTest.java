@@ -118,10 +118,13 @@ public final class HostLuaStressTest {
         check("OK".equals(s(NativeLuaRuntime.load(ID, source))), "V4 failed to load");
         check((NativeLuaRuntime.eventMask(ID)&(1<<20)) != 0,"V4 did not opt in");
         byte[][] stored = configure();
-        // Pre-seed one announcement from each of the 500 active members.
-        for (int i=0;i<ACTIVE;i++)
-            run("message",members[MEMBERS-ACTIVE+i].nick,"cerco ragazza",T+1,
-                    members[MEMBERS-ACTIVE+i].sender,stored,2);
+        // Seed two ordinary announcements, outside the 30s rapid window.
+        // Neither may trigger; the paced third occurrence must trigger for every member.
+        for (int round=0;round<2;round++)
+            for (int i=0;i<ACTIVE;i++)
+                check(detections(run("message",members[MEMBERS-ACTIVE+i].nick,"cerco ragazza",
+                        T+1+round*31,members[MEMBERS-ACTIVE+i].sender,stored,2),"B")==0,
+                        "Ordinary announcement triggered before third occurrence");
         ArrayBlockingQueue<Arrival> queue = new ArrayBlockingQueue<>(CAPACITY);
         AtomicInteger dropped = new AtomicInteger(), high = new AtomicInteger();
         long period = 1_000_000_000L/rate;
@@ -145,7 +148,7 @@ public final class HostLuaStressTest {
             if (arrival==null) continue;
             long before=System.nanoTime();
             byte[][] result=run("message",arrival.member.nick,"cerco ragazza",
-                    T+2+(arrival.due-start)/1_000_000_000L,arrival.member.sender,stored,2);
+                    T+63+(arrival.due-start)/1_000_000_000L,arrival.member.sender,stored,2);
             long end=System.nanoTime();
             latency[processed]=end-arrival.due;
             execution[processed]=end-before;

@@ -426,12 +426,14 @@ public final class HostLuaRuntimeTest {
         }
         String ad = "Ciao a tutti. Una tipa zona Venezia Treviso che venga a cena? Offro io. La solita mi ha appena tirato pacco. No sex";
         v4Event("message", "Long", ad, t+210, "", "long");
-        check(java.util.Arrays.toString(v4Event("message", "Long", ad, t+289, "", "long")).contains("rule GEO"),
+        check(!java.util.Arrays.toString(v4Event("message", "Long", ad, t+289, "", "long")).contains("motore B"),
+                "Ordinary explicit ad needs three occurrences by default");
+        check(java.util.Arrays.toString(v4Event("message", "Long", ad, t+370, "", "long")).contains("rule GEO"),
                 "A greeting prefix must not hide a long ad");
-        v4Event("message", "Talk", "Due chiacchiere", t+300, "", "talk");
-        String fast = java.util.Arrays.toString(v4Event("message", "Talk", "2 chiacchiere?", t+310, "", "talk"));
+        v4Event("message", "Talk", "Due chiacchiere", t+380, "", "talk");
+        String fast = java.util.Arrays.toString(v4Event("message", "Talk", "2 chiacchiere?", t+390, "", "talk"));
         check(!fast.contains("motore B"), "No rapid aggravation for new forms");
-        check(java.util.Arrays.toString(v4Event("message", "Talk", "Una chiacchierata?", t+365, "", "talk")).contains("rule MICRO"),
+        check(java.util.Arrays.toString(v4Event("message", "Talk", "Una chiacchierata?", t+445, "", "talk")).contains("rule MICRO"),
                 "Equivalent whole requests share the generic conversation group");
         v4Event("message", "Company", "Compagnia?", t+400, "", "company");
         check(!java.util.Arrays.toString(v4Event("message", "Company", "Compagnia?", t+470, "", "company")).contains("motore B"),
@@ -439,8 +441,10 @@ public final class HostLuaRuntimeTest {
         check(java.util.Arrays.toString(v4Event("message", "Company", "Amicizia?", t+535, "", "company")).contains("threshold 3"),
                 "Three ambiguous equivalent requests are detected");
         v4Event("message", "Mixed", "Qualcuna per compagnia?", t+550, "", "mixed");
-        check(java.util.Arrays.toString(v4Event("message", "Mixed", "Compagnia?", t+620, "", "mixed")).contains("threshold 2"),
-                "An explicit request lowers the equivalent group's threshold");
+        check(!java.util.Arrays.toString(v4Event("message", "Mixed", "Compagnia?", t+620, "", "mixed")).contains("motore B"),
+                "Explicit micro request cannot bypass the ordinary minimum");
+        check(java.util.Arrays.toString(v4Event("message", "Mixed", "Compagnia?", t+690, "", "mixed")).contains("threshold 3"),
+                "Three equivalent micro requests trigger");
         v4EventIdentity("message", "FirstAlias", "Ragazzi?", t+640, "", "", "distinct-first", "simosnap-abc.def.150.93.ip");
         v4EventIdentity("message", "SecondAlias", "Ragazzi liceali?", t+675, "", "", "distinct-second", "simosnap-abc.def.150.93.ip");
         check(java.util.Arrays.toString(v4EventIdentity("message", "ThirdAlias", "Giovani?", t+710, "", "", "distinct-third",
@@ -461,6 +465,20 @@ public final class HostLuaRuntimeTest {
             check(!java.util.Arrays.toString(v4Event("message", "MentionTalk", "Kastalia91 ti vanno due chiacchiere?",
                     t+960+j*65, "", "mentiontalk", "Kastalia91")).contains("rule MICRO"), "Directed chat is not a microannouncement");
         }
+        check(java.util.Arrays.toString(v4Event("command", "me", "mod stato", t+1200, null, "")).contains("occorrenze 3"),
+                "Default ordinary minimum is visible");
+        v4Event("command", "me", "mod parametro occorrenze 2", t+1201, null, "");
+        NativeLuaRuntime.unload(OTHER);
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Occurrence setting reload");
+        check(java.util.Arrays.toString(v4Event("command", "me", "mod stato", t+1202, null, "")).contains("occorrenze 2"),
+                "Custom ordinary minimum persists");
+        v4Event("message", "Legacy", "cerco ragazza", t+1203, "", "legacy");
+        check(java.util.Arrays.toString(v4Event("message", "Legacy", "cerco ragazza", t+1270, "", "legacy")).contains("threshold 2"),
+                "Two restores previous ordinary threshold");
+        v4Event("command", "me", "mod parametro occorrenze 7", t+1271, null, "");
+        check(java.util.Arrays.toString(v4Event("command", "me", "mod stato", t+1272, null, "")).contains("occorrenze 2"),
+                "Invalid occurrence setting rejected");
+        v4Event("command", "me", "mod parametro occorrenze 3", t+1273, null, "");
         v4Event("command", "me", "mod modo live", t+1250, null, "");
         String host = "simosnap-xyz.uvw.151.94.ip";
         v4EventIdentity("message", "OldAlias", "F per pvt?", t+1260, "", "", "distinct-old", host);
