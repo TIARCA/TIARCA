@@ -361,7 +361,7 @@ api.log("V4: archivio non leggibile; moderazione sospesa per blocco "..i)
 end
 local genIdent=dict("guest webirc android user ident unknown anonymous irccloud mibbit")
 local genHost=dict("localhost services.simosnap.com bot.simosnap.com * 0 unknown 0.0.0.0 127.0.0.1 ::1")
-local MAX_G,MAX_K,MAX_N,LINK_N=768,24,8,6
+local MAX_G,MAX_K,MAX_N,LINK_N=1024,24,8,6
 local graph,nets={},{}
 local graphN=0
 local GI,GN,GL,GK,GA,GW=1,2,3,4,5,6
