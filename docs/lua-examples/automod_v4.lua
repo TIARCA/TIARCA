@@ -1018,7 +1018,8 @@ local function detected(e,id,engine,rule,pct,h,now,c,g,lim)
 local pick,level,hist,links,keys=histFor(id,now,c)
 if not pick then api.log("V4: archivio identita/storico non leggibile; moderazione sospesa");return end
 local nextLev=math.min(5,level+1)
-if c.mode=="live" then
+local apply=c.mode=="live" and(level<5 or now-hist[pick].at>=10)
+if apply then
 local writes,why=saveLinks(pick,links,keys,id,now,c)
 if not writes then api.log("V4: "..why);return end
 hist[pick]={level=nextLev,at=now,epoch=c.epoch}
@@ -1027,7 +1028,7 @@ if not ok then
 api.log("V4: archivio non scrivibile; moderazione sospesa: "..tostring(err));return end
 for n,raw in pairs(writes)do api.storage.set(linkStore(n),raw)end
 end
-local label=c.mode=="live" and(level<5 and action(e,nextLev)or "escalation")or "monitor"
+local label=c.mode=="live" and(apply and action(e,nextLev)or "escalation")or "monitor"
 local line=string.format("AutoModV4 %s/%s %s %.1f%% infrazione %d (%s) motore %s",
 e.server:sub(1,8),e.channel,e.nick,pct,nextLev,label,engine)..
 string.format(" rule %s score %d threshold %d count %d refs %s",rule,h[HS],
@@ -1036,7 +1037,7 @@ lim or c.similarity,g[N],
 api.log(line..aliases(id,e,now,512-#line))
 api.log(string.format("WatchdogV4 %s %s/%s %s %s score=%d",
 engine,e.server:sub(1,8),e.channel,e.nick,rule,h[HS]))
-if c.mode=="live" and level<5 then sanction(e,nextLev,engine)end
+if apply then sanction(e,nextLev,engine)end
 statRec(e,now,label,nextLev)
 end
 api.on("message",function(e)
