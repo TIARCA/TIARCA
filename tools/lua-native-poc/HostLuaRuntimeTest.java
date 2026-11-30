@@ -805,6 +805,62 @@ public final class HostLuaRuntimeTest {
     }
 
 
+    private static void checkV4LevelFiveRepeat() throws Exception {
+        byte[] source = Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
+        automodStorage.clear();
+        automodActive = true;
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Level-five V4 loads");
+        long t = 1794410000L;
+        v4Event("command", "me", "mod canali add #room", t, null, "");
+        v4Event("command", "me", "mod modo live", t, null, "");
+        for (int i = 1; i <= 6; i++) {
+            String[] response = v4Event("message", "Repeat", "cerco ragazza", t+i, "", "repeat5");
+            check("OK".equals(response[0]), "Initial escalation callback");
+            if (i == 6) check(java.util.Arrays.toString(response).contains("infrazione 5 (tbankick)") &&
+                    java.util.Arrays.asList(response).contains("tban") &&
+                    java.util.Arrays.asList(response).contains("kick"), "First level-five sanction");
+        }
+        String[] duplicate = v4Event("message", "Repeat", "cerco ragazza", t+15, "", "repeat5");
+        check(java.util.Arrays.toString(duplicate).contains("infrazione 5 (escalation)") &&
+                !java.util.Arrays.asList(duplicate).contains("tban") &&
+                !java.util.Arrays.asList(duplicate).contains("kick"), "Cooldown suppresses duplicate");
+        String[] repeat = v4Event("message", "Repeat", "cerco ragazza", t+16, "", "repeat5");
+        check("OK".equals(repeat[0]) &&
+                java.util.Arrays.toString(repeat).contains("infrazione 5 (tbankick)") &&
+                java.util.Arrays.asList(repeat).contains("tban") &&
+                java.util.Arrays.asList(repeat).contains("kick"), "Fresh infraction reapplies level five");
+        NativeLuaRuntime.unload(OTHER);
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Level-five history reload");
+        v4Event("message", "Repeat", "cerco ragazza", t+17, "", "repeat5");
+        String[] reloaded = v4Event("message", "Repeat", "cerco ragazza", t+18, "", "repeat5");
+        check(java.util.Arrays.toString(reloaded).contains("infrazione 5 (escalation)") &&
+                !java.util.Arrays.asList(reloaded).contains("tban"), "Cooldown survives reload");
+        String[] again = v4Event("message", "Repeat", "cerco ragazza", t+26, "", "repeat5");
+        check(java.util.Arrays.toString(again).contains("infrazione 5 (tbankick)") &&
+                java.util.Arrays.asList(again).contains("tban") &&
+                java.util.Arrays.asList(again).contains("kick"), "Cooldown expires without sliding");
+        String stats = java.util.Arrays.toString(v4Event("command", "me", "mod stats all", t+27, null, ""));
+        check(stats.contains("Ban+kick 24h: 3"), "Only actual sanction requests count: "+stats);
+        v4Event("command", "me", "mod modo monitor", t+28, null, "");
+        java.util.Map<String, String> history = new java.util.HashMap<>(automodStorage);
+        String[] monitor = v4Event("message", "Repeat", "cerco ragazza", t+40, "", "repeat5");
+        check(java.util.Arrays.toString(monitor).contains("infrazione 5 (monitor)") &&
+                !java.util.Arrays.asList(monitor).contains("tban") &&
+                !java.util.Arrays.asList(monitor).contains("kick"), "Monitor remains passive at level five");
+        history.forEach((key, value) -> {
+            if (key.startsWith("v4.s") && !key.startsWith("v4.stat") || key.startsWith("v4.g"))
+                check(value.equals(automodStorage.get(key)), "Monitor preserves escalation and links");
+        });
+        v4Event("command", "me", "mod modo live", t+41, null, "");
+        v4Event("message", "Repeat", "cerco ragazza", t+86427, "", "repeat5");
+        String[] expired = v4Event("message", "Repeat", "cerco ragazza", t+86428, "", "repeat5");
+        check(java.util.Arrays.toString(expired).contains("infrazione 1 (avviso)") &&
+                !java.util.Arrays.asList(expired).contains("tban"), "Level five expires naturally");
+        NativeLuaRuntime.unload(OTHER);
+        automodStorage.clear();
+        automodActive = false;
+    }
+
     private static void checkV4Stats() throws Exception {
         byte[] source = Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
         automodStorage.clear();
@@ -853,6 +909,7 @@ public final class HostLuaRuntimeTest {
         checkV4BalancedLinks();
         checkV4LargeHistory();
         checkV4Stats();
+        checkV4LevelFiveRepeat();
         // Read subscriptions from the actual loaded VM, not Lua source text.
         check(NativeLuaRuntime.eventMask(OTHER) == -1, "Absent VM has no known mask");
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER,
