@@ -109,6 +109,27 @@ public class LuaScriptSecurityTest {
         } catch (IOException expected) { }
     }
 
+    @Test public void acceptsSourceAt128KiBAndRejectsOneExtraByte() throws Exception {
+        assertEquals(131072, LuaScriptStore.MAX_SOURCE_BYTES);
+        String source = "--" + "é".repeat(65535);
+        byte[] exact = source.getBytes(StandardCharsets.UTF_8);
+        assertEquals(131072, exact.length);
+        assertEquals(source, LuaScriptStore.checkedSource(exact));
+        assertArrayEquals(exact, LuaScriptStore.readBounded(
+                new ByteArrayInputStream(exact), LuaScriptStore.MAX_SOURCE_BYTES));
+        byte[] over = (source + "x").getBytes(StandardCharsets.UTF_8);
+        assertEquals(131073, over.length);
+        try {
+            LuaScriptStore.checkedSource(over);
+            fail("Oversized UTF-8 source accepted");
+        } catch (IOException expected) { }
+        try {
+            LuaScriptStore.readBounded(new ByteArrayInputStream(over),
+                    LuaScriptStore.MAX_SOURCE_BYTES);
+            fail("Oversized source stream accepted");
+        } catch (IOException expected) { }
+    }
+
     @Test public void rejectsOversizedInputs() throws Exception {
         try {
             LuaScriptStore.readBounded(new ByteArrayInputStream(new byte[8193]), 8192);
