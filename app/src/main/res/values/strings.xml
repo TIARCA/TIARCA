@@ -205,6 +205,7 @@
     <string name="file_upload_sent">File uploaded and link sent</string>
     <string name="file_upload_failed">Upload failed: %1$s</string>
     <string name="file_upload_send_failed">The file was uploaded, but the link could not be sent: %1$s</string>
+    <string name="search_messages_include_events">Include IRC events</string>
     <string name="search_messages_title">Search conversation</string>
     <string name="search_messages_hint">Message text or nickname</string>
     <string name="search_messages_loading">Loading saved messages…</string>

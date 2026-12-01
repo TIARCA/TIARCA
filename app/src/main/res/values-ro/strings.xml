@@ -193,6 +193,7 @@
     <string name="file_upload_sent">Fișier încărcat și linkul trimis</string>
     <string name="file_upload_failed">Încărcarea nu a reușit: %1$s</string>
     <string name="file_upload_send_failed">Fișierul a fost încărcat, dar linkul nu a putut fi trimis: %1$s</string>
+    <string name="search_messages_include_events">Caută și în evenimentele IRC</string>
     <string name="search_messages_title">Căutați conversație</string>
     <string name="search_messages_hint">Textul mesajului sau porecla</string>
     <string name="search_messages_loading">Se încarcă mesajele salvate...</string>

@@ -197,6 +197,7 @@
     <string name="file_upload_sent">Przesłano plik i wysłano łącze</string>
     <string name="file_upload_failed">Przesyłanie nie powiodło się: %1$s</string>
     <string name="file_upload_send_failed">Plik został przesłany, ale nie udało się wysłać linku: %1$s</string>
+    <string name="search_messages_include_events">Szukaj także w zdarzeniach IRC</string>
     <string name="search_messages_title">Przeszukaj rozmowę</string>
     <string name="search_messages_hint">Tekst wiadomości lub pseudonim</string>
     <string name="search_messages_loading">Ładowanie zapisanych wiadomości…</string>

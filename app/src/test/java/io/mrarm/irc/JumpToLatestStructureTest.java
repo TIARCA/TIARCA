@@ -29,7 +29,15 @@ public class JumpToLatestStructureTest {
             throws IOException {
         String source = readChatMessagesFragment();
         assertTrue(source.contains(
-                "if (mLoadNewerIdentifier != null)\n            reloadMessages(null);"));
+                "if (mLoadNewerIdentifier != null || mRevealSearchPresence)\n            reloadMessages(null);"));
+    }
+
+    @Test
+    public void returningToLatestRestoresPresenceFilter() throws IOException {
+        String source = readChatMessagesFragment();
+        assertTrue(source.contains(
+                "if (nearMessage == null)\n            mRevealSearchPresence = false;"));
+        assertTrue(source.contains("if (hidesPresence() && !mRevealSearchPresence)"));
     }
 
     private static String readChatMessagesFragment() throws IOException {
