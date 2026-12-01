@@ -189,6 +189,7 @@
     <string name="file_upload_sent">Fichier téléchargé et lien envoyé</string>
     <string name="file_upload_failed">Échec du téléchargement : %1$s</string>
     <string name="file_upload_send_failed">Le fichier a été téléchargé, mais le lien n\'a pas pu être envoyé : %1$s</string>
+    <string name="search_messages_include_events">Rechercher aussi dans les événements IRC</string>
     <string name="search_messages_title">Rechercher une conversation</string>
     <string name="search_messages_hint">Texte du message ou surnom</string>
     <string name="search_messages_loading">Chargement des messages enregistrés…</string>

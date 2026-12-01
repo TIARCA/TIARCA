@@ -366,9 +366,13 @@ public class ChatFragment extends Fragment implements
     }
 
     public void setCurrentChannel(String channel, String messageId) {
+        setCurrentChannel(channel, messageId, false);
+    }
+
+    public void setCurrentChannel(String channel, String messageId, boolean revealPresence) {
         boolean alreadySelected = channel != null && channel.equals(getCurrentChannel());
         if (messageId != null)
-            mMessageJump = new OneTimeMessageJump(channel, messageId);
+            mMessageJump = new OneTimeMessageJump(channel, messageId, revealPresence);
         int i = mSectionsPagerAdapter.findChannel(channel);
         mViewPager.setCurrentItem(i);
         // ViewPager does not re-create or resume a tab when it is already selected.
@@ -378,7 +382,7 @@ public class ChatFragment extends Fragment implements
             ChatMessagesFragment messages = getCurrentMessagesFragment();
             if (messages != null && messages.getView() != null) {
                 mMessageJump = null;
-                messages.jumpToMessage(messageId);
+                messages.jumpToMessage(messageId, revealPresence);
             }
         }
         if (i == 0) {
@@ -391,11 +395,11 @@ public class ChatFragment extends Fragment implements
         }
     }
 
-    public String getAndClearMessageJump(String channel) {
+    OneTimeMessageJump getAndClearMessageJump(String channel) {
         if (channel != null && mMessageJump != null && channel.equals(mMessageJump.mChannel)) {
             OneTimeMessageJump ret = mMessageJump;
             mMessageJump = null;
-            return ret.mMessageId;
+            return ret;
         }
         return null;
     }
@@ -532,14 +536,16 @@ public class ChatFragment extends Fragment implements
     }
 
 
-    private static class OneTimeMessageJump {
+    static class OneTimeMessageJump {
 
-        private String mChannel;
-        private String mMessageId;
+        final String mChannel;
+        final String mMessageId;
+        final boolean mRevealPresence;
 
-        private OneTimeMessageJump(String channel, String messageId) {
+        private OneTimeMessageJump(String channel, String messageId, boolean revealPresence) {
             mChannel = channel;
             mMessageId = messageId;
+            mRevealPresence = revealPresence;
         }
 
     }

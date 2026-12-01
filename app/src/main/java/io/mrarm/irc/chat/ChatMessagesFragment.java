@@ -98,6 +98,7 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
     private boolean mIsLoadingMore;
     private volatile int mMessageWindowGeneration;
     private MessageFilterOptions mMessageFilterOptions;
+    private boolean mRevealSearchPresence;
     private View mJumpToLatest;
     private MessageId mPendingHighlightMessage;
     private long mUnreadCheckedFirst = -1;
@@ -185,12 +186,14 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
             connectionInfo.getApiInstance().subscribeChannelInfo(mChannelName, this, null, null);
             mNeedsUnsubscribeChannelInfo = true;
 
-            String msgIdStr = ((ChatFragment) getParentFragment()).getAndClearMessageJump(mChannelName);
+            ChatFragment.OneTimeMessageJump jump =
+                    ((ChatFragment) getParentFragment()).getAndClearMessageJump(mChannelName);
             MessageId msgId = null;
-            if (msgIdStr != null) {
+            if (jump != null) {
                 msgId = mConnection.getApiInstance().getMessageStorageApi()
-                        .getMessageIdParser().parse(msgIdStr);
+                        .getMessageIdParser().parse(jump.mMessageId);
                 mPendingHighlightMessage = msgId;
+                mRevealSearchPresence = jump.mRevealPresence && hidesPresence();
             }
             reloadMessages(msgId);
         } else if (getArguments().getBoolean(ARG_DISPLAY_STATUS)) {
@@ -355,17 +358,28 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
     }
 
     private void goToLatest() {
-        if (mLoadNewerIdentifier != null)
+        if (mLoadNewerIdentifier != null || mRevealSearchPresence)
             reloadMessages(null);
         else if (mRecyclerView != null && mAdapter != null && mAdapter.getItemCount() > 0)
             mRecyclerView.scrollToPosition(mAdapter.getItemCount() - 1);
     }
 
     public void jumpToMessage(String messageId) {
+        jumpToMessage(messageId, false);
+    }
+
+    public void jumpToMessage(String messageId, boolean revealPresence) {
         if (messageId == null || mConnection == null)
             return;
         try {
-            jumpToMessage(mConnection.getMessageIdParser().parse(messageId), true);
+            MessageId id = mConnection.getMessageIdParser().parse(messageId);
+            if (revealPresence && hidesPresence() && !mRevealSearchPresence) {
+                mRevealSearchPresence = true;
+                mPendingHighlightMessage = id;
+                reloadMessages(id);
+            } else {
+                jumpToMessage(id, true);
+            }
         } catch (RuntimeException ignored) { }
     }
 
@@ -440,11 +454,17 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
         return !data.getSupportList().getSupportedChannelTypes().contains(mChannelName.charAt(0));
     }
 
+    private boolean hidesPresence() {
+        return isPrivateConversation() ? !ChatSettings.shouldShowPrivatePresenceEvents()
+                : mConnection.shouldHideJoinPartMessages();
+    }
+
     private void reloadMessages(MessageId nearMessage) {
-        // Private conversations have their own event preference. Channel JOIN/PART
-        // suppression must never hide a private QUIT or MONITOR-offline event.
-        if (isPrivateConversation() ? !ChatSettings.shouldShowPrivatePresenceEvents()
-                : mConnection.shouldHideJoinPartMessages())
+        // Search can temporarily reveal a stored presence event without changing settings.
+        // Returning to the latest messages restores the normal visibility preference.
+        if (nearMessage == null)
+            mRevealSearchPresence = false;
+        if (hidesPresence() && !mRevealSearchPresence)
             mMessageFilterOptions = sFilterJoinParts;
         else
             mMessageFilterOptions = null;
@@ -557,7 +577,8 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
         boolean atBottom = mLoadNewerIdentifier == null && mAdapter.getItemCount() > 0 &&
                 last >= mAdapter.getItemCount() - 2;
         if (mJumpToLatest != null)
-            mJumpToLatest.setVisibility(mAdapter.getItemCount() > 0 && !atBottom ?
+            mJumpToLatest.setVisibility(mAdapter.getItemCount() > 0 &&
+                    (!atBottom || mRevealSearchPresence) ?
                     View.VISIBLE : View.GONE);
         ChannelNotificationManager manager = mConnection.getNotificationManager()
                 .getChannelManager(mChannelName, true);
@@ -652,10 +673,10 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
         if (mChannelName != null && getParentFragment() instanceof ChatFragment) {
             // Existing offscreen tabs do not call onCreate again. Consume the pending
             // jump when the pager makes this tab visible and reuse its 3-second flash.
-            String messageJump = ((ChatFragment) getParentFragment())
+            ChatFragment.OneTimeMessageJump messageJump = ((ChatFragment) getParentFragment())
                     .getAndClearMessageJump(mChannelName);
             if (messageJump != null)
-                jumpToMessage(messageJump);
+                jumpToMessage(messageJump.mMessageId, messageJump.mRevealPresence);
         }
         if (getParentFragment() != null) {
             updateParentCurrentChannel();

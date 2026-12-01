@@ -189,6 +189,7 @@
     <string name="file_upload_sent">Datei hochgeladen und Link gesendet</string>
     <string name="file_upload_failed">Upload fehlgeschlagen: %1$s</string>
     <string name="file_upload_send_failed">Die Datei wurde hochgeladen, aber der Link konnte nicht gesendet werden: %1$s</string>
+    <string name="search_messages_include_events">Auch IRC-Ereignisse durchsuchen</string>
     <string name="search_messages_title">Konversation suchen</string>
     <string name="search_messages_hint">Nachrichtentext oder Spitzname</string>
     <string name="search_messages_loading">Gespeicherte Nachrichten werden geladen…</string>

@@ -58,7 +58,7 @@ On supporting networks, `+g` restricts who may privately message you. TIARCA han
 Caller-ID requests can also appear in the in-app private-message alert queue. **Accept** sends the command; the server response remains in the Server tab. Dismissing the alert does not accept the request.
 
 ## 12. Search, history and mentions
-Search locates messages in stored history and navigates to the result in chronological context. In a channel, **Mentions** opens search with your current nickname prefilled. Private messages and mentions from other conversations appear in a compact in-app alert: tap **Open** or its text to jump to and highlight the message, use **X** or swipe left/right to dismiss. Tabs and drawer still show unread messages.
+Search locates messages in stored history and navigates to the result in chronological context. Enable **Include IRC events** to include stored modes (including voice and ban targets), JOIN, PART, QUIT, KICK, nickname changes and topics. The 5000-item limit applies to the selected scope; normally hidden presence events are temporarily visible in the result context until returning to the latest messages. In a channel, **Mentions** opens search with your current nickname prefilled. Private messages and mentions from other conversations appear in a compact in-app alert: tap **Open** or its text to jump to and highlight the message, use **X** or swipe left/right to dismiss. Tabs and drawer still show unread messages.
 
 In **Settings → Notifications**, in-app alerts for **private messages** and **channel mentions** can be enabled independently. Both default to enabled, including after restoring older backups. Either or both can be disabled without changing Android background-notification rules.
 

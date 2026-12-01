@@ -189,6 +189,7 @@
     <string name="file_upload_sent">Tiedosto ladattu ja linkki lähetetty</string>
     <string name="file_upload_failed">Lataus epäonnistui: %1$s</string>
     <string name="file_upload_send_failed">Tiedosto ladattiin, mutta linkkiä ei voitu lähettää: %1$s</string>
+    <string name="search_messages_include_events">Hae myös IRC-tapahtumista</string>
     <string name="search_messages_title">Hae keskustelua</string>
     <string name="search_messages_hint">Viestin teksti tai lempinimi</string>
     <string name="search_messages_loading">Ladataan tallennettuja viestejä…</string>

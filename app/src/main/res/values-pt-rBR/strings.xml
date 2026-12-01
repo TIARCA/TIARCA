@@ -189,6 +189,7 @@
     <string name="file_upload_sent">Arquivo carregado e link enviado</string>
     <string name="file_upload_failed">Falha no upload: %1$s</string>
     <string name="file_upload_send_failed">O arquivo foi carregado, mas o link não pôde ser enviado: %1$s</string>
+    <string name="search_messages_include_events">Buscar também nos eventos IRC</string>
     <string name="search_messages_title">Pesquisar conversa</string>
     <string name="search_messages_hint">Texto ou apelido da mensagem</string>
     <string name="search_messages_loading">Carregando mensagens salvas…</string>
