@@ -417,6 +417,79 @@ public final class HostLuaRuntimeTest {
         automodActive = false;
     }
 
+    private static void checkV4ReformulatedAdsAndCredit() throws Exception {
+        byte[] source = Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
+        check(source.length <= 131072, "Reformulated ads fit source quota");
+        automodStorage.clear();
+        automodActive = true;
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Reformulated V4 loads");
+        long t = 1794415000L;
+        v4Event("command", "me", "mod canali add #room", t, null, "");
+        v4Event("message", "Age", "Una ragazza della mia età?", t+1, "", "age");
+        check(!java.util.Arrays.toString(v4Event("message", "Age",
+                "Esiste una ragazza della mia età?", t+62, "", "age")).contains("motore B"),
+                "Age variants still require three ordinary occurrences");
+        check(java.util.Arrays.toString(v4Event("message", "Age",
+                "Nessuna ragazza della mia età x favore?", t+123, "", "age")).contains("rule AGE"),
+                "Equivalent age announcements share group");
+        for (String msg : new String[]{"Una ragazza di 18?", "Esiste una ragazza di 19?",
+                "Una ragazza della mia età?", "Una ragazza di 20?"}) {
+            t += 61;
+            check(!java.util.Arrays.toString(v4Event("message", "SeparateAge", msg,
+                    t+200, "", "separateage")).contains("motore B"),
+                    "Different explicit ages and relative age remain separate");
+        }
+        v4Event("message", "Numeric", "m011/010? di Bari", t+501, "", "numeric");
+        v4Event("message", "Numeric", "m010:011 di Bari?", t+562, "", "numeric");
+        check(java.util.Arrays.toString(v4Event("message", "Numeric",
+                "m010/011 di bariiii?", t+623, "", "numeric")).contains("rule MCODE"),
+                "Reordered numeric codes and normalized locality share group");
+        int k=0;
+        for (String msg : new String[]{"m010/011 di Bari?", "m010 di Bari?",
+                "m010/011 di Roma?", "f010/011 di Bari?"}) {
+            check(!java.util.Arrays.toString(v4Event("message", "SeparateCode", msg,
+                    t+700+61*k++, "", "separatecode")).contains("motore B"),
+                    "Different codes, gender and locality stay separate");
+        }
+        // A non-repeated ordinary message must not become an age announcement.
+        for (int i=0;i<3;i++) {
+            check(!java.util.Arrays.toString(v4Event("message", "Narrative",
+                    "Ieri ho conosciuto una ragazza della mia età", t+1000+i*61,
+                    "", "narrative")).contains("motore B"), "Narrative is not a new age ad");
+        }
+        String[] conversation={"oggi ho fatto una passeggiata", "il treno parte domani mattina",
+                "preferisco leggere romanzi storici", "abbiamo cucinato un risotto",
+                "la pioggia batte forte"};
+        for (int i=0;i<conversation.length;i++) {
+            v4Event("message", "Credited", conversation[i], t+1500+i*61, "", "credited");
+            if (i<4) v4Event("message", "Four", conversation[i], t+1500+i*61, "", "four");
+            v4Event("message", "SimilarFive", i==0 ? "la pioggia batte molto forte" : conversation[i],
+                    t+1500+i*61, "", "similarfive");
+        }
+        for (int i=0;i<6;i++) {
+            long at=t+1805+i*61;
+            boolean hit=java.util.Arrays.toString(v4Event("message", "Credited", "cerco ragazza",
+                    at, "", "credited")).contains("motore B");
+            check(hit==(i==5), "Five distinct normal references grant exactly one additional credit");
+            if (i<5) {
+                for (String name : new String[]{"Four","SimilarFive"}) {
+                    boolean other=java.util.Arrays.toString(v4Event("message", name, "cerco ragazza",
+                            at, "", name.toLowerCase(java.util.Locale.ROOT))).contains("motore B");
+                    check(other==(i==4), "Four or non-distinct references do not earn bonus: "+name);
+                }
+            }
+        }
+        // Inactivity clears the watchdog and its one-bit bonus.
+        for (int i=0;i<3;i++) {
+            boolean hit=java.util.Arrays.toString(v4Event("message", "Credited", "cerco ragazza",
+                    t+3200+i*61, "", "credited")).contains("motore B");
+            check(hit==(i==2), "Watchdog bonus expires after inactivity");
+        }
+        NativeLuaRuntime.unload(OTHER);
+        automodStorage.clear();
+        automodActive = false;
+    }
+
     private static void checkV4MicroAnnouncements() throws Exception {
         byte[] source = Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
         check(source.length <= 131072, "Microannouncements fit source quota");
@@ -912,6 +985,7 @@ public final class HostLuaRuntimeTest {
         checkStorageRevisions();
         checkV4Identity();
         checkV4RefinementsAndGraph();
+        checkV4ReformulatedAdsAndCredit();
         checkV4MicroAnnouncements();
         checkV4BalancedLinks();
         checkV4LargeHistory();
