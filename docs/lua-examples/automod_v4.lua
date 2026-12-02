@@ -304,7 +304,7 @@ return 2
 end
 local function config(server)
 local c=cfgs[server]
-if not c then c={on=true,a=true,b=true,mode="monitor",channels={},
+if not c then c={on=true,a=true,b=true,c=true,mode="monitor",channels={},
 similarity=75,minutes=15,credit=2,minwords=3,epoch=1,rapid=RAPID,occ=3}
 cfgs[server]=c end
 return c
@@ -342,7 +342,7 @@ table.sort(channels)
 local row=table.concat({server,c.on and 1 or 0,c.mode,
 c.a and 1 or 0,c.b and 1 or 0,c.similarity,c.minutes,
 c.credit,c.minwords,c.epoch,table.concat(channels,",")},"\t")
-rows[#rows+1]=row.."\t"..c.rapid.."\t"..c.occ
+rows[#rows+1]=row.."\t"..c.rapid.."\t"..c.occ.."\t"..(c.c and 1 or 0)
 end
 table.sort(rows)
 local raw=table.concat(rows,"\n")
@@ -365,7 +365,7 @@ local ok,cfg=pcall(api.storage.get,"v4.cfg")
 if not ok then failed=true;return false end
 for _,line in ipairs(eachline(cfg))do
 local f={}for v in(line.."\t"):gmatch("(.-)\t")do f[#f+1]=v end
-if(#f<11 or #f>13)or(f[3]~="monitor" and f[3]~="live")then
+if(#f<11 or #f>14)or(f[3]~="monitor" and f[3]~="live")then
 failed=true;return false end
 local c=config(f[1])
 c.on=f[2]=="1";c.mode=f[3];c.a=f[4]=="1";c.b=f[5]=="1"
@@ -374,6 +374,10 @@ c.credit=tonumber(f[8]);c.minwords=tonumber(f[9])
 c.epoch=tonumber(f[10])
 if f[12]then c.rapid=tonumber(f[12])end
 if f[13]then c.occ=tonumber(f[13])end
+if f[14]then
+if f[14]~="0" and f[14]~="1" then failed=true;return false end
+c.c=f[14]=="1"
+end
 for field,limits in pairs(ranges)do
 local n=c[field]
 if not n or n<limits[1]or n>limits[2]then failed=true;return false end
@@ -447,7 +451,7 @@ local k=g[GA][i]:lower()
 if n.active[k]==g then n.active[k]=nil end
 end
 graph[g]=nil;graphN=graphN-1
-g[GK]=nil;g[GA]=nil;g[GW]=nil
+g[GK]=nil;g[GA]=nil;g[GW]=nil;g[7]=nil;g[8]=nil;g[9]=nil
 end
 local function addName(g,n,at)
 local k=valid(n)
@@ -548,9 +552,53 @@ while #all>cap do table.remove(all)end
 for i,g in ipairs(all)do all[i]=pack(g,ads)end
 return plist(all)
 end
+-- C stores at most sixteen compact timestamp/family/form observations per identity.
+-- Conversation and report cooldown are separate from A/B watchdogs.
+local cForms,cNames={},{"YOUNG","MEN","WOMEN","PRIVATE"}
+for i,forms in ipairs({
+"ragazzi|ragazzi liceali|ragazzi giovani|giovani|liceali",
+"m|uomini|maschi",
+"f|ragazze|donne|femmine",
+"chi in privato|qualcuno in privato|chi vuole parlare in privato|qualcuno per privato"
+})do
+local j=0
+for v in forms:gmatch("[^|]+")do j=j+1;cForms[v]={i,j}end
+end
+local C_FMT,C_LEN,C_MAX="<I8BB",10,16
+local function cRows(raw,now,out)
+for at=1,#(raw or ""),C_LEN do
+local t,f,v=string.unpack(C_FMT,raw,at)
+if t<=now and now-t<=TTL then out[#out+1]={t,f,v}end
+end
+end
+local function cPack(rows)
+table.sort(rows,function(a,b)
+if a[1]~=b[1]then return a[1]<b[1]end
+if a[2]~=b[2]then return a[2]<b[2]end
+return a[3]<b[3]end)
+local out,last={},nil
+for _,r in ipairs(rows)do
+local p=string.pack(C_FMT,r[1],r[2],r[3])
+if p~=last then
+out[#out+1]=p;last=p
+if #out>C_MAX then table.remove(out,1)end
+end
+end
+return #out>0 and table.concat(out)or nil
+end
+local function cMerge(a,b,now)
+if b[7]then
+local rows={}
+cRows(a[7],now,rows);cRows(b[7],now,rows)
+a[7]=cPack(rows)
+end
+a[8]=math.max(a[8]or 0,b[8]or 0)
+a[9]=math.max(a[9]or 0,b[9]or 0)
+end
 local function merge(a,b,now,win)
 if a==b then return a end
 if a[GL]<b[GL]then a,b=b,a end
+cMerge(a,b,now)
 if b[GW]then
 for ch,h in pairs(b[GW])do
 if now>=h[HL]and now-h[HL]<=win then
@@ -1089,6 +1137,53 @@ if apply then sanction(e,nextLev,engine)end
 statRec(e,now,label,nextLev)
 end
 -- The five existing A references suffice: no second message archive.
+-- C is intentionally monitor-only. It never calls detected(), sanction(),
+-- statRec(), or mutates a watchdog score or persistent escalation.
+local function cObserve(e,id,now,raw,text,toks,kind)
+if kind=="ignore"then return end
+local addressed=e.mentions and next(e.mentions)
+local form=not addressed and cForms[text]
+if form and #toks==1 and not raw:find("?",1,true)then form=nil end
+if not form then
+-- A plausible ordinary message is a conservative veto, not proof of humanity.
+-- Other microads, short messages and greetings do not count as conversation.
+if kind=="normal" and #toks>=3 and not microKey(e,text,raw)then id[8]=now end
+return
+end
+local rows={}
+cRows(id[7],now,rows)
+for _,r in ipairs(rows)do
+if r[2]==form[1]and r[3]==form[2]and now-r[1]<=2 then return end
+end
+rows[#rows+1]={now,form[1],form[2]}
+id[7]=cPack(rows)
+if id[9]and id[9]>0 and now-id[9]<300 then return end
+local windows={{300,"FAST"},{3600,"HOUR"},{21600,"SIX"},{TTL,"DAY"}}
+for _,w in ipairs(windows)do
+if not id[8]or id[8]==0 or now-id[8]>w[1]then
+local hits,total,first,variants=0,0,now,{}
+for _,r in ipairs(rows)do
+if now-r[1]<=w[1]then
+total=total+1
+if r[2]==form[1]then
+hits=hits+1;first=math.min(first,r[1]);variants[r[3]]=true
+end
+end
+end
+local diversity=0 for _ in pairs(variants)do diversity=diversity+1 end
+local threshold=diversity>=2 and 3 or 5
+-- Exact-only repetition is a slow-spam hypothesis; require a span >15 min.
+if hits>=threshold and hits*100>=80*total and
+(diversity>=2 or now-first>900)then
+id[9]=now
+local line=string.format("AutoModV4 %s/%s %s %.1f%% infrazione 0 (monitor) motore C rule C_%s_%s score %d threshold %d count %d refs -",
+e.server:sub(1,8),e.channel,e.nick,100*hits/total,cNames[form[1]],w[2],hits,threshold,hits)
+api.log(line..aliases(id,e,now,512-#line))
+return
+end
+end
+end
+end
 local function creditFloor(h,c)
 if h[6]and c.credit>0 then return -math.min(3,c.credit+1)end
 return -c.credit
@@ -1110,7 +1205,7 @@ api.on("message",function(e)
 if e.message_type~="normal" or not e.channel or
 not e.channel:match("^[#&+!]")or not e.nick or not load()then return end
 local c=config(e.server)
-if not c.on or not c.channels[e.channel:lower()]or(not c.a and not c.b)then return end
+if not c.on or not c.channels[e.channel:lower()]or(not c.a and not c.b and not c.c)then return end
 local now=tonumber(e.timestamp)or 0
 if now<=0 then return end
 local win=c.minutes*60
@@ -1120,6 +1215,11 @@ local text=normB(raw)
 local toks=words(text)
 local kind,rule=classify(raw,text,toks)
 kind,rule=context(e,raw,kind,rule)
+if c.c then
+local ci=identify(e,obs)
+if ci then cObserve(e,ci,now,raw,text,toks,kind)end
+end
+if not c.a and not c.b then return end
 local mk,needG
 if c.b and(kind=="normal" or kind=="short")then
 mk,needG=microKey(e,text,raw)
@@ -1254,11 +1354,16 @@ if not load()then api.log("V4: config non leggibile");return end
 local now=tonumber(e.timestamp)or 0
 for g in pairs(graph)do
 if now>=g[GL]and now-g[GL]>=TTL then forget(g)
-elseif g[GW]then
+else
+if g[7]then local rows={};cRows(g[7],now,rows);g[7]=cPack(rows)end
+if g[8]and now-g[8]>TTL then g[8]=nil end
+if g[9]and now-g[9]>TTL then g[9]=nil end
+if g[GW]then
 for ch,h in pairs(g[GW])do
 if now-h[HL]>life(g[GN].server)then g[GW][ch]=nil end
 end
 if not next(g[GW])then g[GW]=nil end
+end
 end
 end
 for _,n in pairs(nets)do
@@ -1295,7 +1400,7 @@ show("/lua mod stato | on | off | modo monitor|live | canali add|drop #canale | 
 show("Guide: watchdog, whitelist, azioni, stats")
 show("/lua mod stats [oggi|ieri|1d|7d|30d|all] [#canale] [utc]")
 elseif topic=="watchdog" or topic=="parametri" then
-show("motore ripetizioni|annunci on|off; parametro somiglianza|finestra|credito|minparole|raffica|occorrenze N")
+show("motore ripetizioni|annunci on|off; motore c monitor|off; parametro somiglianza|finestra|credito|minparole|raffica|occorrenze N")
 show("Annunci: minimo 3 (2-6); raffica 30s, 2 occorrenze; 0 disattiva raffica.")
 show("Credito: +1 beneficio dopo 5 messaggi normali distinti, massimo -3; entrambi i motori attivi.")
 elseif topic=="whitelist" then
@@ -1319,6 +1424,7 @@ local n=0 for _ in pairs(c.channels)do n=n+1 end
 show(string.format("%s; modo %s; ripetizioni %s; annunci %s; canali %d; somiglianza %d%%; finestra %dm; credito -%d; minparole %d; raffica %ds; occorrenze %d",
 c.on and "ON" or "OFF",c.mode,c.a and "ON" or "OFF",
 c.b and "ON" or "OFF",n,c.similarity,c.minutes,c.credit,c.minwords,c.rapid,c.occ))
+show("Motore C: "..(c.c and "MONITOR (nessuna sanzione)"or "OFF"))
 return
 end
 local old={}
@@ -1336,11 +1442,22 @@ elseif op=="modo" and(rest=="monitor" or rest=="live")then
 c.mode=rest;finish()
 elseif op=="motore" then
 local group,value=rest:match("^(%S+)%s+(%S+)$")
+if group=="c" or group=="antispam"then
+if value~="monitor" and value~="off" and value~="on"then
+show("Uso: /lua mod motore c monitor|off (live non disponibile)");return end
+c.c=value~="off"
+if saveCfg()then
+if c.c~=old.c then for g in pairs(graph)do
+if g[GN].server==e.server then g[7],g[8],g[9]=nil,nil,nil end end end
+show("Motore C: "..(c.c and "MONITOR"or "OFF"))
+else cfgs[e.server]=old;show("Modifica annullata: salvataggio fallito")end
+return
+end
 if value~="on" and value~="off" then
-show("Uso: /lua mod motore ripetizioni|annunci on|off");return end
+show("Uso: /lua mod motore ripetizioni|annunci on|off; motore c monitor|off");return end
 if group=="a" or group=="ripetizioni" then c.a=value=="on"
 elseif group=="b" or group=="annunci" then c.b=value=="on"
-else show("Motori: ripetizioni, annunci");return end
+else show("Motori: ripetizioni, annunci, c (monitor)");return end
 finish()
 elseif op=="parametro" then
 local name,value=rest:match("^(%S+)%s+(%d+)$")
