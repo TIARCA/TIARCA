@@ -125,6 +125,49 @@ if greets[first]and gNick(middle)and gCore(first.." "..rest)then
 return true end
 return false
 end
+-- Narrow whole-message recruitment patterns; do not infer age from a nick.
+local ageTargets={ragazza="f",ragazze="f",donna="f",donne="f",
+ragazzo="m",ragazzi="m",uomo="m",uomini="m"}
+local function ageKey(s,raw)
+if not s:find(" eta",1,true)and not s:find("%d%d")then return end
+if not raw:find("?",1,true)and not s:match("^cerco ")and not s:match("^cercasi ")then return end
+s=s:gsub(" per favore$",""):gsub(" per piacere$",""):gsub(" please$","")
+for _,p in ipairs({"esiste ","ci sta ","c e ","ce ","cerco ","cercasi "})do
+if s:sub(1,#p)==p then s=s:sub(#p+1);break end
+end
+for _,p in ipairs({"una ","un ","nessuna ","nessuno ","qualche "})do
+if s:sub(1,#p)==p then s=s:sub(#p+1);break end
+end
+local noun,tail=s:match("^(%S+) (.+)$")
+local sex=ageTargets[noun]
+if not sex then return end
+if tail=="della mia eta"then return "AGE:"..sex..":self" end
+local age=tail:match("^di (%d%d)$")or tail:match("^di (%d%d) anni$")
+if age then return "AGE:"..sex..":"..age end
+end
+-- Explicit numeric gender codes and one locality; order of codes is irrelevant.
+local function codeGeoKey(s)
+if not s:find("%d%d")then return end
+local w=words(s)
+if w[1]=="cerco"or w[1]=="cercasi"then table.remove(w,1)end
+if w[#w]=="prov"or w[#w]=="provincia"then table.remove(w)end
+if #w<3 or #w>5 then return end
+local loc=table.remove(w)
+if not places[loc]then return end
+local prep=table.remove(w)
+if prep~="di"and prep~="da"and prep~="a"and prep~="in"and prep~="zona"then return end
+local sex,n=w[1]:match("^([mf])(%d%d%d?%d?)$")
+if not sex then return end
+local seen,nums={[n]=true},{n}
+for i=2,#w do
+local v=w[i]
+if v:sub(1,1)==sex then v=v:sub(2)end
+if not v:match("^%d%d%d?%d?$")then return end
+if not seen[v]then seen[v]=true;nums[#nums+1]=v end
+end
+table.sort(nums)
+return "MCODE:GEO:"..sex..":"..table.concat(nums,",")..":"..(geo[loc]or loc)
+end
 local function classify(raw,s,w)
 if raw:match("^%s*!")then return "ignore","BOT" end
 s=s or normB(raw)
@@ -142,6 +185,8 @@ if(w[1]=="ciao" or w[1]=="salve" or w[1]=="buongiorno" or w[1]=="buonasera")and 
 local tail=s:sub(#w[1]+2):gsub("^a tutt[ie] ",""):gsub("^ragazz[ie] ",""):gsub("^da[l]?[l]?[aeio]? ",""):gsub("^di ","")
 if places[tail]then return "ignore","GREETING" end
 end
+if ageKey(s,raw)then return "ad","AGE" end
+if codeGeoKey(s)then return "ad","MCODE" end
 if s=="mxm reale" or near(w,{mxm=true},meet,3)then return "ad","MXM" end
 if near(w,people,contact,7)then return "ad","CONTACT" end
 if near(w,people,places,6)then return "ad","GEO" end
@@ -193,6 +238,8 @@ end
 local fem=dict("f ragazza ragazze donna donne tipa tipe femmina femmine nessuna qualcuna coetanea coetanee")
 local masc=dict("m ragazzo ragazzi uomo uomini tipo tipi maschio maschi nessuno qualcuno coetaneo coetanei")
 local function adKey(rule,s,raw,w)
+if rule=="AGE"then return ageKey(s,raw)or s end
+if rule=="MCODE"then return codeGeoKey(s)or s end
 w=w or words(s)
 local f,m=has(w,fem),has(w,masc)
 local target=f and(m and "both" or "f")or(m and "m" or "")
@@ -514,6 +561,7 @@ else
 x[HS]=math.max(x[HS],h[HS])
 x[HL]=math.max(x[HL],h[HL])
 x[5]=math.max(x[5]or 0,h[5]or 0)
+x[6]=x[6]or h[6]
 x[HR]=mergeRefs(x[HR],h[HR],now,win,MAX_A,false)
 x[HA]=mergeRefs(x[HA],h[HA],now,win,MAX_B,true)
 end
@@ -1040,6 +1088,24 @@ engine,e.server:sub(1,8),e.channel,e.nick,rule,h[HS]))
 if apply then sanction(e,nextLev,engine)end
 statRec(e,now,label,nextLev)
 end
+-- The five existing A references suffice: no second message archive.
+local function creditFloor(h,c)
+if h[6]and c.credit>0 then return -math.min(3,c.credit+1)end
+return -c.credit
+end
+local function fiveDistinct(reps,pct)
+if #reps<5 then return false end
+local unique={}
+for _,v in ipairs(reps)do
+local r=unpackR(v,false)
+if r[N]~=1 then return false end
+for _,s in ipairs(unique)do
+if similar(s,r[K])>=pct then return false end
+end
+unique[#unique+1]=r[K]
+end
+return true
+end
 api.on("message",function(e)
 if e.message_type~="normal" or not e.channel or
 not e.channel:match("^[#&+!]")or not e.nick or not load()then return end
@@ -1111,7 +1177,7 @@ g[T]=now
 table.insert(ads,1,pack(g,true));h[HA]=plist(ads)
 elseif kind=="normal" and c.a then
 local s=norm(raw)
-if #words(s)<c.minwords then h[HS]=math.max(-c.credit,h[HS]-1);return end
+if #words(s)<c.minwords then h[HS]=math.max(creditFloor(h,c),h[HS]-1);return end
 local reps=unlist(h[HR])
 for i=#reps,1,-1 do
 local at=string.unpack("<I8",reps[i])
@@ -1143,13 +1209,17 @@ end
 g[P],g[S]=g[S],src
 table.insert(reps,1,pack(g,false))
 else
-table.insert(reps,1,pack({s,now,1,src,false,h[HS]>-c.credit},false))
+table.insert(reps,1,pack({s,now,1,src,false,h[HS]>creditFloor(h,c)},false))
 if #reps>MAX_A then table.remove(reps)end
-h[HS]=math.max(-c.credit,h[HS]-1)
+local extra=0
+if c.b and not h[6]and c.credit>0 and c.credit<3 and fiveDistinct(reps,c.similarity)then
+h[6]=true;extra=1
+end
+h[HS]=math.max(creditFloor(h,c),h[HS]-1-extra)
 end
 h[HR]=plist(reps)
 elseif kind=="normal" then
-h[HS]=math.max(-c.credit,h[HS]-1)
+h[HS]=math.max(creditFloor(h,c),h[HS]-1)
 end
 end)
 for _,name in ipairs({"join","nick","account","chghost"})do
@@ -1227,6 +1297,7 @@ show("/lua mod stats [oggi|ieri|1d|7d|30d|all] [#canale] [utc]")
 elseif topic=="watchdog" or topic=="parametri" then
 show("motore ripetizioni|annunci on|off; parametro somiglianza|finestra|credito|minparole|raffica|occorrenze N")
 show("Annunci: minimo 3 (2-6); raffica 30s, 2 occorrenze; 0 disattiva raffica.")
+show("Credito: +1 beneficio dopo 5 messaggi normali distinti, massimo -3; entrambi i motori attivi.")
 elseif topic=="whitelist" then
 show("/lua mod whitelist add NICK [#canale] | drop NICK | list")
 elseif topic=="azioni" then
