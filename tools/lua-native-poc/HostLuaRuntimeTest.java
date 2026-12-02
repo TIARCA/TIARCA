@@ -490,6 +490,62 @@ public final class HostLuaRuntimeTest {
         automodActive = false;
     }
 
+    private static void checkV4EngineC() throws Exception {
+        byte[] source = Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
+        check(source.length <= 131072, "Engine C fits source quota");
+        automodStorage.clear();
+        automodActive = true;
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Engine C loads");
+        long t = 1794418000L;
+        v4Event("command", "me", "mod canali add #room", t, null, "");
+        v4Event("command", "me", "mod modo live", t, null, "");
+        v4Event("command", "me", "mod motore b off", t, null, "");
+        v4Event("message", "Tipetta", "Ragazzi?", t+1, "", "alias-c");
+        v4Event("message", "Giorgia", "Ragazzi liceali?", t+80, "", "alias-c");
+        v4Event("message", "Giorgia", "Ciao", t+90, "", "alias-c");
+        String report = java.util.Arrays.toString(v4Event("message", "Adriana",
+                "Giovani?", t+160, "", "alias-c"));
+        check(report.contains("infrazione 0 (monitor) motore C rule C_YOUNG_FAST"),
+                "C detects different forms across aliases despite A/B live");
+        for (String key : automodStorage.keySet()) {
+            check(!key.startsWith("v4.s") && !key.startsWith("v4.g"),
+                    "C does not write escalation or persistent identity links");
+        }
+        v4Event("message", "Conversational", "Ragazzi?", t+200, "", "chat-c");
+        v4Event("message", "Conversational", "Oggi ho cucinato un risotto", t+240, "", "chat-c");
+        v4Event("message", "Conversational", "Ragazzi liceali?", t+270, "", "chat-c");
+        check(!java.util.Arrays.toString(v4Event("message", "Conversational",
+                "Giovani?", t+300, "", "chat-c")).contains("motore C"),
+                "C vetoes plausible conversation");
+        v4Event("message", "SlowC", "Ragazzi?", t+310, "", "slow-c");
+        v4Event("message", "SlowC", "Ragazzi liceali?", t+1000, "", "slow-c");
+        check(java.util.Arrays.toString(v4Event("message", "SlowC",
+                "Giovani?", t+1800, "", "slow-c")).contains("C_YOUNG_HOUR"),
+                "C retains slow reformulations outside the ordinary watchdog");
+        v4Event("command", "me", "mod motore a off", t+1801, null, "");
+        v4Event("message", "OnlyC", "Ragazze?", t+1802, "", "only-c");
+        v4Event("message", "OnlyC", "F??", t+1850, "", "only-c");
+        check(java.util.Arrays.toString(v4Event("message", "OnlyC", "Donne?",
+                t+1900, "", "only-c")).contains("motore C"), "C independent of A/B");
+        v4Event("command", "me", "mod motore b on", t+1901, null, "");
+        v4Event("message", "BActive", "cerco ragazza", t+1910, "", "b-active");
+        check(java.util.Arrays.toString(v4Event("message", "BActive", "cerco ragazza",
+                t+1920, "", "b-active")).contains("(avviso) motore B"), "B live still works");
+        v4Event("command", "me", "mod motore c off", t+1930, null, "");
+        NativeLuaRuntime.unload(OTHER);
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Reload C configuration");
+        check(java.util.Arrays.toString(v4Event("command", "me", "mod stato", t+1940,
+                null, "")).contains("Motore C: OFF"), "C off persists after reload");
+        v4Event("command", "me", "mod motore b off", t+1941, null, "");
+        v4Event("message", "OffC", "Ragazzi?", t+1942, "", "off-c");
+        v4Event("message", "OffC", "Ragazzi liceali?", t+1990, "", "off-c");
+        check(!java.util.Arrays.toString(v4Event("message", "OffC", "Giovani?",
+                t+2040, "", "off-c")).contains("motore C"), "C disabled");
+        NativeLuaRuntime.unload(OTHER);
+        automodStorage.clear();
+        automodActive = false;
+    }
+
     private static void checkV4MicroAnnouncements() throws Exception {
         byte[] source = Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
         check(source.length <= 131072, "Microannouncements fit source quota");
@@ -986,6 +1042,7 @@ public final class HostLuaRuntimeTest {
         checkV4Identity();
         checkV4RefinementsAndGraph();
         checkV4ReformulatedAdsAndCredit();
+        checkV4EngineC();
         checkV4MicroAnnouncements();
         checkV4BalancedLinks();
         checkV4LargeHistory();
