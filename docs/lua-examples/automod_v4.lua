@@ -41,7 +41,7 @@ for v in line:gmatch("%S+")do geo[v]=city;places[v]=true end
 end
 local greets={}
 for s in("ciao|salve|sera|buongiorno|buonasera|buonanotte|buona sera|buon pomeriggio|buona serata|"..
-"buona notte|ciao tutti|ciao a tutti|salve a tutti|sera a tutti|buonasera a tutti|buongiorno a tutti|buonanotte a tutti|un saluto a tutti|ciao chat"):gmatch("[^|]+")do greets[s]=true end
+"buona notte|a presto|a dopo|a domani|arrivederci|buon appetito|buone feste|ciao tutti|ciao a tutti|salve a tutti|sera a tutti|buonasera a tutti|buongiorno a tutti|buonanotte a tutti|un saluto a tutti|ciao chat"):gmatch("[^|]+")do greets[s]=true end
 local function norm(s)
 s=(s or ""):lower():gsub("à","a"):gsub("è","e"):gsub("é","e")
 s=s:gsub("ì","i"):gsub("ò","o"):gsub("ù","u")
@@ -83,9 +83,12 @@ for _,v in ipairs(w)do if v:match("^[mf]%d%d?%d?%d?$")then return true end end
 return false
 end
 local wish=dict("buon buona felice sereno serena splendido splendida ottimo ottima dolce bellissimo bellissima")
-local periods=dict("giorno giornata mattina mattinata pomeriggio sera serata notte nottata weekend")
-local greetPrefix={"ti auguro","vi auguro","auguro a tutti","auguro a tutte","auguro a te","auguro a voi","auguro"}
-local greetSuffix={"a te","a voi","a tutti","a tutte","tutti","tutte","un abbraccio","tutto bene"}
+local periods=dict("giorno giornata mattina mattinata pomeriggio sera serata notte nottata weekend pranzo cena lavoro riposo appetito")
+local greetPrefix={"grazie mille","grazie","ti auguro","vi auguro","auguro a tutti","auguro a tutte","auguro a te","auguro a voi","auguro"}
+-- Longest reciprocal forms must precede their shorter suffixes.
+local greetSuffix={"anche a chi modera","anche a tutti","anche a tutte","anche a te","anche a voi",
+"a chi modera","a te","a voi","a tutti","a tutte","tutti","tutte","un abbraccio","tutto bene",
+"come stai","come state","grazie mille","grazie","carissimo","carissima","caro","cara","amico mio","amica mia","ragazzi","ragazze"}
 local notNick=dict("a te voi tutti tutte io tu mi ti vi un una il la che di da per con si no anche e o bene sesso sexy sex info numero numeri sono chiamo qualsiasi qualunque eta")
 local function gCore(s)
 if greets[s]then return true end
@@ -1215,6 +1218,8 @@ local text=normB(raw)
 local toks=words(text)
 local kind,rule=classify(raw,text,toks)
 kind,rule=context(e,raw,kind,rule)
+-- Ignored whole-message greetings never enter any engine or its history.
+if kind=="ignore"then return end
 if c.c then
 local ci=identify(e,obs)
 if ci then cObserve(e,ci,now,raw,text,toks,kind)end

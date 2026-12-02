@@ -313,6 +313,36 @@ public final class HostLuaRuntimeTest {
                 v4Event("message", "Greeting", "Gianna felice pomeriggio a te",
                 t+16, "", "greetacct", "Gianna").length == 1,
                 "V4 personalized greetings remain ignored");
+        // Journal regression (2026-12-02): same greeting, three different recipients,
+        // 226 and 396 seconds apart, without relying on mention extraction.
+        String[] reciprocal = {"_Francadel58 buon pomeriggio anche a te",
+                "Barbarq buon pomeriggio anche a te",
+                "Diversamentegiovane buon pomeriggio anche a te"};
+        int[] offsets = {0, 226, 622};
+        for (int i = 0; i < reciprocal.length; i++) {
+            String[] response = v4Event("message", "Capellidoro", reciprocal[i],
+                    t+1100+offsets[i], "", "greeting-journal");
+            check(response.length == 1 && "OK".equals(response[0]),
+                    "Journal reciprocal greeting ignored: " + java.util.Arrays.toString(response));
+        }
+        String[] wishes = {"buon pomeriggio anche a te", "buonasera anche a voi",
+                "Marco buon pomeriggio a te", "buon pranzo a tutti",
+                "ciao Marco come stai?", "buonanotte carissima", "a domani",
+                "grazie mille buon pomeriggio", "M99 buon pomeriggio a chi modera",
+                "Buona serata anche a te 😊"};
+        for (int i = 0; i < wishes.length; i++) {
+            for (int j = 0; j < 5; j++) {
+                String[] response = v4Event("message", "Wish"+i, wishes[i],
+                        t+1800+j*65, "", "wish-"+i, "M99");
+                check(response.length == 1 && "OK".equals(response[0]),
+                        "Repeated whole greeting ignored: " + wishes[i] + " " + java.util.Arrays.toString(response));
+            }
+        }
+        String disguised = "ciao Marco cerco donne in privato";
+        v4Event("message", "GreetingAd", disguised, t+2200, "", "greeting-ad", "Marco");
+        check(java.util.Arrays.toString(v4Event("message", "GreetingAd", disguised,
+                t+2210, "", "greeting-ad", "Marco")).contains("motore B"),
+                "A greeting prefix does not exempt an explicit announcement");
         NativeLuaRuntime.unload(OTHER);
         automodStorage.clear();
         automodActive = false;
@@ -502,7 +532,7 @@ public final class HostLuaRuntimeTest {
         v4Event("command", "me", "mod motore b off", t, null, "");
         v4Event("message", "Tipetta", "Ragazzi?", t+1, "", "alias-c");
         v4Event("message", "Giorgia", "Ragazzi liceali?", t+80, "", "alias-c");
-        v4Event("message", "Giorgia", "Ciao", t+90, "", "alias-c");
+        v4Event("message", "Giorgia", "Marco buon pomeriggio anche a te", t+90, "", "alias-c");
         String report = java.util.Arrays.toString(v4Event("message", "Adriana",
                 "Giovani?", t+160, "", "alias-c"));
         check(report.contains("infrazione 0 (monitor) motore C rule C_YOUNG_FAST"),
