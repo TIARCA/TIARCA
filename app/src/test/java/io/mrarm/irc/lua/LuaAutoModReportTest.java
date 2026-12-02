@@ -56,6 +56,18 @@ public class LuaAutoModReportTest {
         assertTrue(generic.contains("MUTE TEMPORANEO"));
     }
 
+    @Test public void engineCIsReportedOnlyAsMonitorWithoutEscalation() {
+        String line = "AutoModV4 test-ser/#room Nick-2 100.0% infrazione 0 (monitor) motore C"
+                + " rule C_YOUNG_FAST score 3 threshold 3 count 3 refs -";
+        String notice = render(line);
+        assertNotNull(notice);
+        assertTrue(notice.contains("schema antispam C"));
+        assertTrue(notice.contains("MONITORAGGIO"));
+        assertFalse(notice.contains("infrazione"));
+        assertNull(render(line.replace("infrazione 0", "infrazione 1")));
+        assertNull(render(line.replace("(monitor)", "(tban)")));
+    }
+
     @Test public void v4EvidenceSuffixDoesNotChangeTheNotice() {
         String report = "AutoModV4 test-ser/#room Nick-2 75.0% infrazione 3 (tmute) motore A";
         assertEquals(render(report), render(report + " rule SIMILAR score 3 threshold 75 count 3 refs 00000000-0000-0000-0000-000000000000:1,00000000-0000-0000-0000-000000000000:2"));
