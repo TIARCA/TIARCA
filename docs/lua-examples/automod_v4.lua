@@ -220,6 +220,13 @@ return "normal","NORMAL"
 end
 local function context(e,raw,kind,rule)
 if not e.mentions or not next(e.mentions)or kind=="ignore" then return kind,rule end
+-- A verified nickname can look like a numeric gender code (e.g. M99).
+-- Strip it only for whole-message greeting recognition, not ordinary ad parsing.
+local greeting=raw:gsub("%S+",function(t)
+local n=t:gsub("[,:;.!?]+$","")
+if e.mentions[n]then return " " end
+end)
+if greeting~=raw and greet(greeting)then return "ignore","GREETING" end
 local w=words(norm(raw))
 local ad=has(w,search)or has(w,contact)or has(w,media)or has(w,meet)
 or has(w,{io=true,per=true})
