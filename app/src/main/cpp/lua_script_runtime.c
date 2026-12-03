@@ -124,6 +124,14 @@ static void budget_hook(lua_State *L, lua_Debug *unused) {
     s->steps += 100;
 }
 
+/* Read-only accounting for the current VM, not process RSS or other scripts. */
+static int script_heap_bytes(lua_State *L) {
+    if (lua_gettop(L) != 0)
+        return luaL_error(L, "tiarca.heap_bytes: no arguments expected");
+    lua_pushinteger(L, (lua_Integer)context(L)->allocated);
+    return 1;
+}
+
 static int event_kind(const char *name) {
     if (!strcmp(name, "message")) return 0;
     if (!strcmp(name, "connected")) return 1;
@@ -810,6 +818,8 @@ static void install_libraries(lua_State *L) {
     lua_setfield(L, -2, "on");
     lua_pushcfunction(L, script_log);
     lua_setfield(L, -2, "log");
+    lua_pushcfunction(L, script_heap_bytes);
+    lua_setfield(L, -2, "heap_bytes");
     lua_pushcfunction(L, script_send);
     lua_setfield(L, -2, "send");
     lua_pushcfunction(L, script_pm);

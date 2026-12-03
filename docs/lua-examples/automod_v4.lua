@@ -430,9 +430,28 @@ local genHost=dict("localhost services.simosnap.com bot.simosnap.com * 0 unknown
 local MAX_G,MAX_K,MAX_N,LINK_N=1024,24,8,6
 local graph,nets={},{}
 local graphN=0
-local slowN=0
+-- Separate sparse samples avoid expanding every identity array from 8 to 16 slots.
+local slowN,slowSamples,slowSkipped=0,{},{}
+local slowPaused,slowGap=false,0
 local function slowForget(g)
-if g[10]then g[10]=nil;slowN=slowN-1 end
+if slowSamples[g]then slowSamples[g]=nil;slowN=slowN-1 end
+slowSkipped[g]=nil
+end
+local function slowReady(now)
+-- Older APKs lack the read-only heap counter. Do not risk their watchdog.
+if not api.heap_bytes then slowPaused=true;slowGap=now;return false end
+local used=api.heap_bytes()
+if used>=1400*1024 then
+if not slowPaused then
+slowSamples,slowSkipped,slowN={},{},0
+slowPaused=true
+end
+end
+if slowPaused then
+if used<=1200*1024 then slowPaused=false
+else slowGap=math.max(slowGap,now);return false end
+end
+return true
 end
 local GI,GN,GL,GK,GA,GW=1,2,3,4,5,6
 local HS,HL,HR,HA=1,2,3,4
@@ -619,10 +638,10 @@ if a==b then return a end
 if a[GL]<b[GL]then a,b=b,a end
 cMerge(a,b,now)
 -- An identity merge can duplicate or omit observations. Abstain until the window is complete.
-if a[10] or b[10] then slowForget(a);slowForget(b);a[14]=now end
-a[14]=math.max(a[14]or 0,b[14]or 0)
-if (b[11]or 0)>(a[11]or 0)then a[11],a[12],a[13]=b[11],b[12],now
-elseif b[11]then a[13]=now end
+if slowSamples[a]or slowSamples[b]or slowSkipped[a]or slowSkipped[b]then
+slowForget(a);slowForget(b)
+if not slowPaused then slowSkipped[a]=now end
+end
 if b[GW]then
 for ch,h in pairs(b[GW])do
 if now>=h[HL]and now-h[HL]<=win then
@@ -1260,17 +1279,16 @@ local key=slowAd(e,s,raw,toks,kind,rule)
 local exact=fingerprint(s)
 local ad=key and fingerprint(key)or 0
 local ordinary=not key and kind=="normal"and #toks>=3
-if ordinary then
-if id[12]~=exact then id[13]=id[11]or 0 end
-id[11],id[12]=now,exact
-end
+local previousOrdinary=id[8]or 0
+if ordinary then id[8]=now end
 local ch=e.channel:lower()
-local st=id[10]
-if st and st[1]~=ch then slowForget(id);st=nil;id[14]=now end
+local st=slowSamples[id]
+if st and st[1]~=ch then slowForget(id);st=nil;slowSkipped[id]=now end
 if not st then
-if not key and not(c.c and ordinary)then id[14]=now;return end
-if slowN>=384 then id[14]=now;return end
-st={ch,"",now,0,0,0};id[10]=st;slowN=slowN+1
+if not key and not(c.c and ordinary)then slowSkipped[id]=now;return end
+if slowN>=128 then slowSkipped[id]=now;return end
+st={ch,"",now,math.max(slowSkipped[id]or 0,previousOrdinary),0}
+slowSamples[id]=st;slowSkipped[id]=nil;slowN=slowN+1
 end
 local rawRows=st[2]
 local rows={}
@@ -1285,9 +1303,9 @@ if #rows>SLOW_MAX then st[4]=math.max(st[4],rows[1][1]);table.remove(rows,1)end
 local packed={}
 for _,r in ipairs(rows)do packed[#packed+1]=string.pack(SLOW_FMT,r[1],r[2],r[3],r[4])end
 st[2],st[3]=table.concat(packed),now
-local missing=math.max(st[4],id[14]or 0)
+local missing=math.max(st[4],slowGap,slowSkipped[id]or 0)
 local bfrom=math.max(now-3600,c.b2Since or 0)
-if c.b2 and key and missing<bfrom and (id[11]or 0)<now-21600 and (st[5]==0 or now-st[5]>=300)then
+if c.b2 and key and missing<bfrom and (id[8]or 0)<now-21600 and (st[5]==0 or now-st[5]>=300)then
 local hits,total,first=0,0,now
 for _,r in ipairs(rows)do
 if r[1]>=bfrom then total=total+1;if r[3]==ad then hits=hits+1;first=math.min(first,r[1])end end
@@ -1297,7 +1315,7 @@ st[5]=now;slowReport(e,id,now,"B2","B2_HOUR",hits,total,3)
 end
 end
 local cfrom=math.max(now-21600,c.cSince or 0)
-if c.c and (key or ordinary)and missing<cfrom and (st[6]==0 or now-st[6]>=300)then
+if c.c and (key or ordinary)and missing<cfrom and (not id[9]or id[9]==0 or now-id[9]>=300)then
 local hits,total,first,other=0,0,now,false
 for _,r in ipairs(rows)do
 if r[1]>=cfrom then
@@ -1306,10 +1324,9 @@ if r[2]==exact then hits=hits+1;first=math.min(first,r[1])
 elseif r[4]==1 then other=true end
 end
 end
-if key and (id[11]or 0)>=cfrom then other=true
-elseif ordinary and (id[13]or 0)>=cfrom then other=true end
+if key and (id[8]or 0)>=cfrom then other=true end
 if not other and hits>=4 and hits*5>=total*4 and now-first>=900 then
-st[6]=now;slowReport(e,id,now,"C","C_EXACT_SIX",hits,total,4)
+id[9]=now;slowReport(e,id,now,"C","C_EXACT_SIX",hits,total,4)
 end
 end
 end
@@ -1337,6 +1354,7 @@ local c=config(e.server)
 if not c.on or not c.channels[e.channel:lower()]or(not c.a and not c.b and not c.c and not c.b2)then return end
 local now=tonumber(e.timestamp)or 0
 if now<=0 then return end
+local ready=slowReady(now)
 local win=c.minutes*60
 local obs=observe(e,now,win,"message")
 local raw=e.text or ""
@@ -1349,8 +1367,8 @@ if kind=="ignore"then return end
 if c.c or c.b2 then
 local ci=identify(e,obs)
 if ci then
+if ready and slowReady(now)then slowObserve(e,ci,now,raw,text,toks,kind,rule,c)end
 if c.c then cObserve(e,ci,now,raw,text,toks,kind)end
-slowObserve(e,ci,now,raw,text,toks,kind,rule,c)
 end
 end
 if not c.a and not c.b then return end
@@ -1464,7 +1482,7 @@ local c=config(e.server)
 if not c.on or not next(c.channels)or(e.channel and e.channel~="" and
 not c.channels[e.channel:lower()])then return end
 local now=tonumber(e.timestamp)or 0
-if now>0 then observe(e,now,c.minutes*60,event)end
+if now>0 then slowReady(now);observe(e,now,c.minutes*60,event)end
 end)
 end
 for _,name in ipairs({"quit","part"})do
@@ -1486,12 +1504,13 @@ flushStats()
 failed=false
 if not load()then api.log("V4: config non leggibile");return end
 local now=tonumber(e.timestamp)or 0
+slowReady(now)
 for g in pairs(graph)do
 if now>=g[GL]and now-g[GL]>=TTL then forget(g)
 else
-if g[10] and now-g[10][3]>21600 then slowForget(g)end
-if g[11] and now-g[11]>21600 then g[11],g[12],g[13]=nil,nil,nil end
-if g[14] and now-g[14]>21600 then g[14]=nil end
+local st=slowSamples[g]
+if st and now-st[3]>21600 then slowForget(g)end
+if slowSkipped[g]and now-slowSkipped[g]>21600 then slowSkipped[g]=nil end
 if g[7]then local rows={};cRows(g[7],now,rows);g[7]=cPack(rows)end
 if g[8]and now-g[8]>TTL then g[8]=nil end
 if g[9]and now-g[9]>TTL then g[9]=nil end
@@ -1561,8 +1580,8 @@ local n=0 for _ in pairs(c.channels)do n=n+1 end
 show(string.format("%s; modo %s; ripetizioni %s; annunci %s; canali %d; somiglianza %d%%; finestra %dm; credito -%d; minparole %d; raffica %ds; occorrenze %d",
 c.on and "ON" or "OFF",c.mode,c.a and "ON" or "OFF",
 c.b and "ON" or "OFF",n,c.similarity,c.minutes,c.credit,c.minwords,c.rapid,c.occ))
-show("Motore B2: "..(c.b2 and "MONITOR (nessuna sanzione)"or "OFF"))
-show("Motore C: "..(c.c and "MONITOR (nessuna sanzione)"or "OFF"))
+show("Motore B2: "..(c.b2 and "MONITOR (nessuna sanzione)"or "OFF")..(slowPaused and "; campionamento sospeso (heap/API)"or ""))
+show("Motore C: "..(c.c and "MONITOR (nessuna sanzione)"or "OFF").."; campioni lunghi "..slowN.."/128")
 return
 end
 local old={}

@@ -8,6 +8,7 @@
 |---|---|---|
 | `tiarca.on(event, callback)` | Registers callback for a [supported event](EVENTS.md) | None |
 | `tiarca.log(text)` | Writes to the script's local log | None |
+| `tiarca.heap_bytes()` | Current script VM allocator bytes, not RSS or other VMs; permits adaptive cache limits | None |
 | `tiarca.send(target, text)` | Requests a send to the same conversation as the event | Send; rate limits |
 | `tiarca.pm(nick, text)` | Requests a private message to the allowed channel-message sender | Send; compatible event |
 | `tiarca.close_pms()` | Closes script-owned PVTs, not manual tabs | Local `mod close`; multi-selection not in #303 |

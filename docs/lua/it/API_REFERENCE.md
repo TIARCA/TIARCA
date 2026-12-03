@@ -8,6 +8,7 @@
 |---|---|---|
 | `tiarca.on(evento, callback)` | Registra callback per [evento supportato](EVENTS.md) | Nessuno |
 | `tiarca.log(testo)` | Registra testo nel log locale dello script | Nessuno |
+| `tiarca.heap_bytes()` | Byte attualmente allocati dalla VM dello script, non RSS o memoria di altre VM; permette di limitare cache sperimentali | Nessuno |
 | `tiarca.send(destinazione, testo)` | Richiede invio nella stessa conversazione dell'evento | Invio; limiti temporali |
 | `tiarca.pm(nick, testo)` | Richiede PVT al mittente ammesso di un messaggio in canale | Invio; evento compatibile |
 | `tiarca.close_pms()` | Chiude PVT dello script, non manuali | Comando locale `mod close`; selezione multipla non inclusa #303 |
