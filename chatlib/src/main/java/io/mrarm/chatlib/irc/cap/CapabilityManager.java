@@ -31,6 +31,7 @@ public class CapabilityManager {
         registerCapability(new MultiPrefixCapability());
         registerCapability(new AwayNotifyCapability());
         registerCapability(new AccountTagCapability());
+        registerCapability(new MessageTagsCapability());
         registerCapability(new ExtendedJoinCapability());
         registerCapability(new AccountNotifyCapability());
         registerCapability(new ChghostCapability());
