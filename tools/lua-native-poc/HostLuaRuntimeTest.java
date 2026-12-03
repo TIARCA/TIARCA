@@ -987,6 +987,15 @@ public final class HostLuaRuntimeTest {
                 "automod_v4.lua",t+4,empty,empty,empty,null,source));
         check(decision.contains("\"rule\":\"SIMILAR\"") && decision.contains("\"threshold\":75") &&
                 decision.contains("\"source_id\":[") && !decision.contains("source_session"), "Decision reuses actual triggering source ID and parameters");
+        String slowDecision = harvesterLine(harvesterEvent("moderation_log","Mario",
+                "AutoModV4 test-ser/#room Mario 75.0% infrazione 0 (monitor) motore B2 rule B2_HOUR score 3 threshold 3 count 3 refs -",
+                "automod_v4.lua",t+4,empty,empty,empty,null,source));
+        check(slowDecision.contains("\"engine\":\"B2\"") && slowDecision.contains("\"level\":0"), "Harvester retains B2 monitor reports");
+        String[] fullExport = v4Event("command","me","harvester export",t+4,null,"");
+        check(java.util.Arrays.asList(fullExport).contains("export") && java.util.Arrays.asList(fullExport).contains("1"), "Legacy full export action");
+        String[] partialExport = v4Event("command","me","harvester export 6",t+4,null,"");
+        check(java.util.Arrays.asList(partialExport).contains("export") && java.util.Arrays.asList(partialExport).contains("hours:6"), "Six hour export action");
+        check(!java.util.Arrays.asList(v4Event("command","me","harvester export -1",t+4,null,"")).contains("export"), "Invalid export cannot trigger action");
         check(java.util.Arrays.toString(v4Event("command","me","harvester stats",t+4,null,"")).contains("jstats"),
                 "Stats requests host disk counters");
         check("OK".equals(harvesterEvent("journal_status","","append_failed","error",t+4,empty,empty,empty,null,"")[0]),
@@ -1349,7 +1358,7 @@ public final class HostLuaRuntimeTest {
                         decode(noUsers[0]).contains("not authorized"),
                 "C3 must reject missing user-data permission");
         byte[] announcements = Files.readAllBytes(
-                Path.of("docs/lua-examples/automod_annunci.lua"));
+                Path.of("tools/lua-native-poc/fixtures/automod_annunci.lua"));
         check(announcements.length <= 131072 &&
                         "OK".equals(decode(NativeLuaRuntime.load(OTHER, announcements))),
                 "AutoMod B must load under source size and runtime limits");
@@ -1473,7 +1482,7 @@ public final class HostLuaRuntimeTest {
 
         // Import the actual user-facing AutoMod source. Also check size.
         byte[] automod = Files.readAllBytes(
-                Path.of("docs/lua-examples/automod_antiripetizione.lua"));
+                Path.of("tools/lua-native-poc/fixtures/automod_antiripetizione.lua"));
         check(automod.length <= 131072, "AutoMod fits 128 KiB source limit");
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, automod))),
                 "AutoMod loads into official Lua native sandbox");
@@ -2207,7 +2216,7 @@ public final class HostLuaRuntimeTest {
         automodStorage.clear();
         automodActive = true;
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER,
-                        Files.readAllBytes(Path.of("docs/lua-examples/automod_annunci.lua"))))),
+                        Files.readAllBytes(Path.of("tools/lua-native-poc/fixtures/automod_annunci.lua"))))),
                 "AutoMod B must reload with isolated persistent state");
         eventAt(OTHER, "command", "#room", "self", "b canali add #room", 1794406000L);
         eventAt(OTHER, "command", "#room", "self", "b on", 1794406001L);

@@ -12,7 +12,7 @@ final class LuaAutoModReport {
             "^AutoMod(B|U|V4)? ([^\\s/]{1,12})/([^\\s]{1,64}) ([^\\s]{1,64}) " +
             "([0-9]{1,3}(?:\\.[0-9])?)% infrazione ([0-9]{1,6}) " +
             "\\((monitor|avviso|kick|ban|mute|tmute|tban|bankick|tbankick|escalation)\\)(?: motore (A|B1|B2|B|C))?" +
-            "(?: rule ([A-Z_]{1,24}) score (-?[0-9]{1,10}) threshold ([0-9]{1,3}) count ([0-9]{1,10}) refs ([a-f0-9:-]{1,64}(?:,[a-f0-9:-]{1,64})?))?" +
+            "(?: rule ([A-Z0-9_]{1,24}) score (-?[0-9]{1,10}) threshold ([0-9]{1,3}) count ([0-9]{1,10}) refs ([a-f0-9:-]{1,64}(?:,[a-f0-9:-]{1,64})?))?" +
             "(?: aliases ([^\\s/:]{1,64}(?:/[^\\s/:]{1,64}){0,7}))?$");
 
     private LuaAutoModReport() { }

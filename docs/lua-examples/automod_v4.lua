@@ -1208,7 +1208,9 @@ local slowGeoWords=dict("chi e di da dal dalla dalle del della dei degli delle i
 local slowSocial=dict("rieccomi eccomi tornato tornata ritornato ritornata caduto caduta rientrato rientrata oi ohi hey ehi we wee weee miao bau")
 local function slowIgnored(raw,s)
 if greet(raw)or greets[s]or slowSocial[s]or s=="hey la"or s=="ehi la"or s=="oi oi"or s=="buona domenica"or s=="buon sabato"then return true end
-if s:match("^ciao da ")or s:match("^salve da ")or s:match("^buonasera da ")or s:match("^buongiorno da ")then return true end
+local tail=s:match("^ciao da (.+)$")or s:match("^salve da (.+)$")or s:match("^buonasera da (.+)$")or s:match("^buongiorno da (.+)$")
+if tail and (places[tail]or slowGeo[tail])then return true end
+if s:match("^buona domenica a t[ue]tt[ie]$")or s:match("^buon sabato a t[ue]tt[ie]$")then return true end
 local z=s:gsub("\240\159[\128-\191][\128-\191]",""):gsub("\226[\152\153\157][\128-\191]",""):gsub("\239\184\143",""):gsub("%s+$","")
 if slowSocial[z]then return true end
 if #words(z)==1 and (z:match("^we+%s*$")or z:match("^oi+%s*$")or z:match("^cia+o+%s*$"))then return true end
