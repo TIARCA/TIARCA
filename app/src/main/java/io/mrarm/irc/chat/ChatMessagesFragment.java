@@ -383,6 +383,10 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
         } catch (RuntimeException ignored) { }
     }
 
+    void jumpToReplyOriginal(MessageId id) {
+        jumpToMessage(id, true);
+    }
+
     private void jumpToMessage(MessageId id, boolean highlight) {
         if (id == null || mAdapter == null || mRecyclerView == null)
             return;
@@ -428,7 +432,10 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
             mSelectTouchListener.dispose();
             mSelectTouchListener = null;
         }
-        if (mAdapter != null) mAdapter.setSelectListener(null);
+        if (mAdapter != null) {
+            mAdapter.setSelectListener(null);
+            mAdapter.clearReplyLookup();
+        }
         if (mRecyclerView != null) {
             mRecyclerView.clearOnScrollListeners();
             mRecyclerView.setAdapter(null);

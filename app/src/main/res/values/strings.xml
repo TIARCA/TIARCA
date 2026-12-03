@@ -1187,4 +1187,6 @@
     <string name="lua_close_pvt_deselect_all">Deselect all</string>
     <string name="lua_close_pvt_selected">Close selected</string>
     <string name="lua_close_pvt_result">Private chats closed: %1$d; not closed: %2$d</string>
+    <string name="reply_original_loading">Loading original message…</string>
+    <string name="reply_original_unavailable">Original message unavailable</string>
 </resources>

@@ -77,6 +77,10 @@ class MessageStorageHelper {
         return builder.build();
     }
 
+    static String replyLookupNeedle(String ircId) {
+        return gson.toJson(PROP_IRC_MESSAGE_ID) + ":" + gson.toJson(ircId);
+    }
+
     private static String readOptionalString(JsonObject object, String key) {
         JsonElement element = object.get(key);
         return element != null && element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()

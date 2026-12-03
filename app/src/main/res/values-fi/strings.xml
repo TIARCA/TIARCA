@@ -1019,4 +1019,6 @@
     <string name="media_open_external">Avaa ulkopuolelta</string>
     <string name="media_audio_label">Äänentoisto</string>
 
+    <string name="reply_original_loading">Ladataan alkuperäistä viestiä…</string>
+    <string name="reply_original_unavailable">Alkuperäinen viesti ei ole saatavilla</string>
 </resources>

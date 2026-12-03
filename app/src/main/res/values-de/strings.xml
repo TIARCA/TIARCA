@@ -1019,4 +1019,6 @@
     <string name="media_open_external">Extern öffnen</string>
     <string name="media_audio_label">Audiowiedergabe</string>
 
+    <string name="reply_original_loading">Ursprüngliche Nachricht wird geladen…</string>
+    <string name="reply_original_unavailable">Ursprüngliche Nachricht nicht verfügbar</string>
 </resources>

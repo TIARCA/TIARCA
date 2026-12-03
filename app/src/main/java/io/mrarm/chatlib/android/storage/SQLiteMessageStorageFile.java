@@ -175,6 +175,38 @@ public class SQLiteMessageStorageFile {
         }
     }
 
+    SQLiteMessageStorageApi.ReplyOriginal findReplyOriginal(String channel, int before,
+            String ircId, boolean statusMessage) {
+        synchronized (this) {
+            if (!requestRead())
+                return null;
+            String query = "SELECT _id,sender_data,sender_uuid,date,text,type,extra FROM "
+                    + MessagesContract.MessageEntry.getEscapedTableName(channel)
+                    + " WHERE type IN (0,1,2) AND instr(extra,?) > 0"
+                    + (before >= 0 ? " AND _id < ?" : "") + " ORDER BY _id DESC";
+            String needle = MessageStorageHelper.replyLookupNeedle(ircId);
+            String[] args = before >= 0
+                    ? new String[]{needle, String.valueOf(before)} : new String[]{needle};
+            try (Cursor cursor = database.rawQuery(query, args)) {
+                while (cursor.moveToNext()) {
+                    byte[] uuid = cursor.getBlob(2);
+                    MessageInfo message = MessageStorageHelper.deserializeMessage(
+                            cursor.getString(1) == null ? null : MessageStorageHelper.deserializeSenderInfo(
+                                    cursor.getString(1), uuid == null ? null : MessageStorageHelper.bytesToUUID(uuid)),
+                            new Date(cursor.getLong(3)), cursor.getString(4),
+                            cursor.getInt(5), cursor.getString(6));
+                    if (ircId.equals(message.getIrcMessageId()) && message.isStatusMessage() == statusMessage
+                            && message.getSender() != null && message.getMessage() != null)
+                        return new SQLiteMessageStorageApi.ReplyOriginal(
+                                new SQLiteMessageStorageApi.MyMessageId(key, cursor.getInt(0)), message);
+                }
+            } catch (SQLiteException ignored) {
+                // Older history may have no table for this conversation.
+            }
+            return null;
+        }
+    }
+
     public MessageQueryResult getMessages(String channel, int id, int offset, int limit,
                                           boolean newer,
                                           MessageFilterOptions filterOptions) {

@@ -1040,4 +1040,6 @@
     <string name="media_open_external">Deschide extern</string>
     <string name="media_audio_label">Redare audio</string>
 
+    <string name="reply_original_loading">Se încarcă mesajul original…</string>
+    <string name="reply_original_unavailable">Mesajul original nu este disponibil</string>
 </resources>

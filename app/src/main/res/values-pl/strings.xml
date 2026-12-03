@@ -1061,4 +1061,6 @@
     <string name="media_open_external">Otwarte zewnętrznie</string>
     <string name="media_audio_label">Odtwarzanie dźwięku</string>
 
+    <string name="reply_original_loading">Wczytywanie oryginalnej wiadomości…</string>
+    <string name="reply_original_unavailable">Oryginalna wiadomość niedostępna</string>
 </resources>

@@ -214,6 +214,47 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         }, callback, errorCallback);
     }
 
+    /** A local, conversation-scoped reference to an actual stored message. */
+    public static final class ReplyOriginal {
+        public final MessageId id;
+        public final MessageInfo message;
+
+        public ReplyOriginal(MessageId id, MessageInfo message) {
+            this.id = id;
+            this.message = message;
+        }
+    }
+
+    /** Search at most seven daily history files, never on the UI thread. */
+    public Future<ReplyOriginal> findReplyOriginal(String channel, MessageId before, String ircId,
+            boolean statusMessage, ResponseCallback<ReplyOriginal> callback,
+            ResponseErrorCallback errorCallback) {
+        return executor.queue(() -> {
+            if (!(before instanceof MyMessageId) || ircId == null || ircId.isEmpty())
+                return null;
+            MyMessageId anchor = (MyMessageId) before;
+            List<Long> dates;
+            synchronized (files) {
+                dates = new ArrayList<>(availableFilesDesc.tailSet(anchor.fileDateId));
+            }
+            int checked = 0;
+            for (long date : dates) {
+                if (checked++ >= 7)
+                    break;
+                SQLiteMessageStorageFile file = openFileFor(date, true);
+                try {
+                    ReplyOriginal original = file.findReplyOriginal(channel,
+                            date == anchor.fileDateId ? anchor.id : -1, ircId, statusMessage);
+                    if (original != null)
+                        return original;
+                } finally {
+                    file.removeReference();
+                }
+            }
+            return null;
+        }, callback, errorCallback);
+    }
+
     @Override
     public Future<Void> deleteMessages(String channel, List<MessageId> list, ResponseCallback<Void> callback, ResponseErrorCallback errorCallback) {
         return executor.queue(() -> {

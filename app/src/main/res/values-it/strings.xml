@@ -1190,4 +1190,6 @@
     <string name="lua_close_pvt_deselect_all">Deseleziona tutto</string>
     <string name="lua_close_pvt_selected">Chiudi selezionati</string>
     <string name="lua_close_pvt_result">PVT chiusi: %1$d; non chiusi: %2$d</string>
+    <string name="reply_original_loading">Caricamento messaggio originale…</string>
+    <string name="reply_original_unavailable">Messaggio originale non disponibile</string>
 </resources>
