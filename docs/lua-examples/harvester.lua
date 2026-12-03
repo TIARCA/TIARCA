@@ -188,9 +188,10 @@ for _,name in ipairs({"join","part","quit","nick","kick","mode","topic","account
    elseif eventName=="moderation_log" then
     -- V4 report carries actual trigger + bounded preceding references.
     local pct,level,action,engine,rule,score,threshold,count,refs=(e.text or ""):match(
-     "^AutoModV4 %S+ %S+ ([%d.]+)%% infrazione (%d+) %((%w+)%) motore ([ABC]) rule ([A-Z_]+) score (-?%d+) threshold (%d+) count (%d+) refs ([%w:,%-]+)$")
+     "^AutoModV4 %S+ %S+ ([%d.]+)%% infrazione (%d+) %((%w+)%) motore ([ABC][12]?) rule ([A-Z_]+) score (-?%d+) threshold (%d+) count (%d+) refs ([%w:,%-]+)$")
     local base=num("target",u(e.nick,e.sender))..field("script",e.message_type)
-    if not pct then return base..field("report",e.text) end
+    if not pct or (engine~="A" and engine~="B" and engine~="B1" and engine~="B2" and engine~="C") then return base..field("report",e.text) end
+    if (engine=="B2" or engine=="C")and(level~="0" or action~="monitor")then return base..field("report",e.text)end
     local prior={}
     for id in refs:gmatch("[^,]+") do
      local ref=sourceRef(id,i)

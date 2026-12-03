@@ -307,7 +307,7 @@ return 2
 end
 local function config(server)
 local c=cfgs[server]
-if not c then c={on=true,a=true,b=true,c=true,mode="monitor",channels={},
+if not c then c={on=true,a=true,b=true,c=true,b2=true,mode="monitor",channels={},
 similarity=75,minutes=15,credit=2,minwords=3,epoch=1,rapid=RAPID,occ=3}
 cfgs[server]=c end
 return c
@@ -345,7 +345,7 @@ table.sort(channels)
 local row=table.concat({server,c.on and 1 or 0,c.mode,
 c.a and 1 or 0,c.b and 1 or 0,c.similarity,c.minutes,
 c.credit,c.minwords,c.epoch,table.concat(channels,",")},"\t")
-rows[#rows+1]=row.."\t"..c.rapid.."\t"..c.occ.."\t"..(c.c and 1 or 0)
+rows[#rows+1]=row.."\t"..c.rapid.."\t"..c.occ.."\t"..(c.c and 1 or 0).."\t"..(c.b2 and 1 or 0)
 end
 table.sort(rows)
 local raw=table.concat(rows,"\n")
@@ -368,7 +368,7 @@ local ok,cfg=pcall(api.storage.get,"v4.cfg")
 if not ok then failed=true;return false end
 for _,line in ipairs(eachline(cfg))do
 local f={}for v in(line.."\t"):gmatch("(.-)\t")do f[#f+1]=v end
-if(#f<11 or #f>14)or(f[3]~="monitor" and f[3]~="live")then
+if(#f<11 or #f>15)or(f[3]~="monitor" and f[3]~="live")then
 failed=true;return false end
 local c=config(f[1])
 c.on=f[2]=="1";c.mode=f[3];c.a=f[4]=="1";c.b=f[5]=="1"
@@ -380,6 +380,10 @@ if f[13]then c.occ=tonumber(f[13])end
 if f[14]then
 if f[14]~="0" and f[14]~="1" then failed=true;return false end
 c.c=f[14]=="1"
+end
+if f[15]then
+if f[15]~="0" and f[15]~="1"then failed=true;return false end
+c.b2=f[15]=="1"
 end
 for field,limits in pairs(ranges)do
 local n=c[field]
@@ -419,6 +423,10 @@ local genHost=dict("localhost services.simosnap.com bot.simosnap.com * 0 unknown
 local MAX_G,MAX_K,MAX_N,LINK_N=1024,24,8,6
 local graph,nets={},{}
 local graphN=0
+local slowN=0
+local function slowForget(g)
+if g[10]then g[10]=nil;slowN=slowN-1 end
+end
 local GI,GN,GL,GK,GA,GW=1,2,3,4,5,6
 local HS,HL,HR,HA=1,2,3,4
 local function distinct(i)
@@ -453,6 +461,7 @@ for i=1,#g[GA],3 do
 local k=g[GA][i]:lower()
 if n.active[k]==g then n.active[k]=nil end
 end
+slowForget(g)
 graph[g]=nil;graphN=graphN-1
 g[GK]=nil;g[GA]=nil;g[GW]=nil;g[7]=nil;g[8]=nil;g[9]=nil
 end
@@ -602,6 +611,11 @@ local function merge(a,b,now,win)
 if a==b then return a end
 if a[GL]<b[GL]then a,b=b,a end
 cMerge(a,b,now)
+-- An identity merge can duplicate or omit observations. Abstain until the window is complete.
+if a[10] or b[10] then slowForget(a);slowForget(b);a[14]=now end
+a[14]=math.max(a[14]or 0,b[14]or 0)
+if (b[11]or 0)>(a[11]or 0)then a[11],a[12],a[13]=b[11],b[12],now
+elseif b[11]then a[13]=now end
 if b[GW]then
 for ch,h in pairs(b[GW])do
 if now>=h[HL]and now-h[HL]<=win then
@@ -1187,6 +1201,109 @@ end
 end
 end
 end
+-- Experimental B2/C use independent bounded, volatile observations.
+-- No calls to detected(), persistent history, credits or sanction actions.
+local slowGeo={teramana="teramo",teramano="teramo",teramani="teramo",teramane="teramo"}
+local slowGeoWords=dict("chi e di da dal dalla dalle del della dei degli delle in a zona qualcuna qualcuno qualche qualke nessuna nessuno f m donna donne uomo uomini ragazza ragazze ragazzo ragazzi provincia prov")
+local slowSocial=dict("rieccomi eccomi tornato tornata ritornato ritornata caduto caduta rientrato rientrata oi ohi hey ehi we wee weee miao bau")
+local function slowIgnored(raw,s)
+if greet(raw)or greets[s]or slowSocial[s]or s=="hey la"or s=="ehi la"or s=="oi oi"or s=="buona domenica"or s=="buon sabato"then return true end
+if s:match("^ciao da ")or s:match("^salve da ")or s:match("^buonasera da ")or s:match("^buongiorno da ")then return true end
+local z=s:gsub("\240\159[\128-\191][\128-\191]",""):gsub("\226[\152\153\157][\128-\191]",""):gsub("\239\184\143",""):gsub("%s+$","")
+if slowSocial[z]then return true end
+if #words(z)==1 and (z:match("^we+%s*$")or z:match("^oi+%s*$")or z:match("^cia+o+%s*$"))then return true end
+return false
+end
+local function slowAd(e,s,raw,toks,kind,rule)
+if has(toks,{domanda=true,informazione=true,informazioni=true,aiuto=true})then return nil end
+local q=s:gsub("^ci sono ","")
+local ww=words(q)
+if #ww<=8 then
+local loc,ok=nil,true
+for _,v in ipairs(ww)do
+local city=slowGeo[v]or(places[v]and(geo[v]or v))
+if city then if loc and loc~=city then ok=false end;loc=city
+elseif not slowGeoWords[v]then ok=false end
+end
+if ok and loc then return "GEO:"..loc end
+end
+local nums=s:gsub("^bro ",""):gsub("^coetanei ",""):gsub("^coetanee ","")
+local n,m=nums:match("^(0%d%d?) (0%d%d?)$")
+if n and m and raw:match("[/%-]")then return "NUM:"..n..":"..m end
+if kind=="ad"then return "AD:"..adKey(rule,s,raw,toks)end
+local mk=microKey(e,s,raw)
+if mk then return "MICRO:"..adBase(mk)end
+end
+local function fingerprint(s)
+local h=0xcbf29ce484222325
+for i=1,#s do h=(h ~ s:byte(i))*0x100000001b3 end
+return h
+end
+local SLOW_FMT,SLOW_LEN,SLOW_MAX="<I8i8i8B",25,16
+local function slowReport(e,id,now,engine,rule,hits,total,lim)
+local line=string.format("AutoModV4 %s/%s %s %.1f%% infrazione 0 (monitor) motore %s rule %s score %d threshold %d count %d refs -",
+e.server:sub(1,8),e.channel,e.nick,100*hits/total,engine,rule,hits,lim,hits)
+api.log(line..aliases(id,e,now,512-#line))
+end
+local function slowObserve(e,id,now,raw,s,toks,kind,rule,c)
+if slowIgnored(raw,s)then return end
+local key=slowAd(e,s,raw,toks,kind,rule)
+local exact=fingerprint(s)
+local ad=key and fingerprint(key)or 0
+local ordinary=not key and kind=="normal"and #toks>=3
+if ordinary then
+if id[12]~=exact then id[13]=id[11]or 0 end
+id[11],id[12]=now,exact
+end
+local ch=e.channel:lower()
+local st=id[10]
+if st and st[1]~=ch then slowForget(id);st=nil;id[14]=now end
+if not st then
+if not key and not(c.c and ordinary)then id[14]=now;return end
+if slowN>=384 then id[14]=now;return end
+st={ch,"",now,0,0,0};id[10]=st;slowN=slowN+1
+end
+local rawRows=st[2]
+local rows={}
+local lastT,lastX,lastA
+for i=1,#rawRows,SLOW_LEN do
+local at,x,k,fl=string.unpack(SLOW_FMT,rawRows,i)
+if at<=now and now-at<=21600 then rows[#rows+1]={at,x,k,fl};lastT,lastX,lastA=at,x,k end
+end
+if lastT==now and lastX==exact and lastA==ad then return end
+rows[#rows+1]={now,exact,ad,ordinary and 1 or 0}
+if #rows>SLOW_MAX then st[4]=math.max(st[4],rows[1][1]);table.remove(rows,1)end
+local packed={}
+for _,r in ipairs(rows)do packed[#packed+1]=string.pack(SLOW_FMT,r[1],r[2],r[3],r[4])end
+st[2],st[3]=table.concat(packed),now
+local missing=math.max(st[4],id[14]or 0)
+local bfrom=math.max(now-3600,c.b2Since or 0)
+if c.b2 and key and missing<bfrom and (id[11]or 0)<now-21600 and (st[5]==0 or now-st[5]>=300)then
+local hits,total,first=0,0,now
+for _,r in ipairs(rows)do
+if r[1]>=bfrom then total=total+1;if r[3]==ad then hits=hits+1;first=math.min(first,r[1])end end
+end
+if hits>=3 and hits*4>=total*3 and now-first>=300 then
+st[5]=now;slowReport(e,id,now,"B2","B2_HOUR",hits,total,3)
+end
+end
+local cfrom=math.max(now-21600,c.cSince or 0)
+if c.c and (key or ordinary)and missing<cfrom and (st[6]==0 or now-st[6]>=300)then
+local hits,total,first,other=0,0,now,false
+for _,r in ipairs(rows)do
+if r[1]>=cfrom then
+total=total+1
+if r[2]==exact then hits=hits+1;first=math.min(first,r[1])
+elseif r[4]==1 then other=true end
+end
+end
+if key and (id[11]or 0)>=cfrom then other=true
+elseif ordinary and (id[13]or 0)>=cfrom then other=true end
+if not other and hits>=4 and hits*5>=total*4 and now-first>=900 then
+st[6]=now;slowReport(e,id,now,"C","C_EXACT_SIX",hits,total,4)
+end
+end
+end
 local function creditFloor(h,c)
 if h[6]and c.credit>0 then return -math.min(3,c.credit+1)end
 return -c.credit
@@ -1208,7 +1325,7 @@ api.on("message",function(e)
 if e.message_type~="normal" or not e.channel or
 not e.channel:match("^[#&+!]")or not e.nick or not load()then return end
 local c=config(e.server)
-if not c.on or not c.channels[e.channel:lower()]or(not c.a and not c.b and not c.c)then return end
+if not c.on or not c.channels[e.channel:lower()]or(not c.a and not c.b and not c.c and not c.b2)then return end
 local now=tonumber(e.timestamp)or 0
 if now<=0 then return end
 local win=c.minutes*60
@@ -1220,9 +1337,12 @@ local kind,rule=classify(raw,text,toks)
 kind,rule=context(e,raw,kind,rule)
 -- Ignored whole-message greetings never enter any engine or its history.
 if kind=="ignore"then return end
-if c.c then
+if c.c or c.b2 then
 local ci=identify(e,obs)
-if ci then cObserve(e,ci,now,raw,text,toks,kind)end
+if ci then
+if c.c then cObserve(e,ci,now,raw,text,toks,kind)end
+slowObserve(e,ci,now,raw,text,toks,kind,rule,c)
+end
 end
 if not c.a and not c.b then return end
 local mk,needG
@@ -1360,6 +1480,9 @@ local now=tonumber(e.timestamp)or 0
 for g in pairs(graph)do
 if now>=g[GL]and now-g[GL]>=TTL then forget(g)
 else
+if g[10] and now-g[10][3]>21600 then slowForget(g)end
+if g[11] and now-g[11]>21600 then g[11],g[12],g[13]=nil,nil,nil end
+if g[14] and now-g[14]>21600 then g[14]=nil end
 if g[7]then local rows={};cRows(g[7],now,rows);g[7]=cPack(rows)end
 if g[8]and now-g[8]>TTL then g[8]=nil end
 if g[9]and now-g[9]>TTL then g[9]=nil end
@@ -1405,7 +1528,7 @@ show("/lua mod stato | on | off | modo monitor|live | canali add|drop #canale | 
 show("Guide: watchdog, whitelist, azioni, stats")
 show("/lua mod stats [oggi|ieri|1d|7d|30d|all] [#canale] [utc]")
 elseif topic=="watchdog" or topic=="parametri" then
-show("motore ripetizioni|annunci on|off; motore c monitor|off; parametro somiglianza|finestra|credito|minparole|raffica|occorrenze N")
+show("motore ripetizioni|annunci|b1 on|off; motore b2|c monitor|off; parametro somiglianza|finestra|credito|minparole|raffica|occorrenze N")
 show("Annunci: minimo 3 (2-6); raffica 30s, 2 occorrenze; 0 disattiva raffica.")
 show("Credito: +1 beneficio dopo 5 messaggi normali distinti, massimo -3; entrambi i motori attivi.")
 elseif topic=="whitelist" then
@@ -1429,6 +1552,7 @@ local n=0 for _ in pairs(c.channels)do n=n+1 end
 show(string.format("%s; modo %s; ripetizioni %s; annunci %s; canali %d; somiglianza %d%%; finestra %dm; credito -%d; minparole %d; raffica %ds; occorrenze %d",
 c.on and "ON" or "OFF",c.mode,c.a and "ON" or "OFF",
 c.b and "ON" or "OFF",n,c.similarity,c.minutes,c.credit,c.minwords,c.rapid,c.occ))
+show("Motore B2: "..(c.b2 and "MONITOR (nessuna sanzione)"or "OFF"))
 show("Motore C: "..(c.c and "MONITOR (nessuna sanzione)"or "OFF"))
 return
 end
@@ -1447,12 +1571,22 @@ elseif op=="modo" and(rest=="monitor" or rest=="live")then
 c.mode=rest;finish()
 elseif op=="motore" then
 local group,value=rest:match("^(%S+)%s+(%S+)$")
+if group=="b2"then
+if value~="monitor" and value~="off" and value~="on"then
+show("Uso: /lua mod motore b2 monitor|off (live non disponibile)");return end
+c.b2=value~="off"
+if saveCfg()then
+if c.b2~=old.b2 then c.b2Since=tonumber(e.timestamp)or 0 end
+show("Motore B2: "..(c.b2 and "MONITOR"or "OFF"))
+else cfgs[e.server]=old;show("Modifica annullata: salvataggio fallito")end
+return
+end
 if group=="c" or group=="antispam"then
 if value~="monitor" and value~="off" and value~="on"then
 show("Uso: /lua mod motore c monitor|off (live non disponibile)");return end
 c.c=value~="off"
 if saveCfg()then
-if c.c~=old.c then for g in pairs(graph)do
+if c.c~=old.c then c.cSince=tonumber(e.timestamp)or 0;for g in pairs(graph)do
 if g[GN].server==e.server then g[7],g[8],g[9]=nil,nil,nil end end end
 show("Motore C: "..(c.c and "MONITOR"or "OFF"))
 else cfgs[e.server]=old;show("Modifica annullata: salvataggio fallito")end
@@ -1461,8 +1595,8 @@ end
 if value~="on" and value~="off" then
 show("Uso: /lua mod motore ripetizioni|annunci on|off; motore c monitor|off");return end
 if group=="a" or group=="ripetizioni" then c.a=value=="on"
-elseif group=="b" or group=="annunci" then c.b=value=="on"
-else show("Motori: ripetizioni, annunci, c (monitor)");return end
+elseif group=="b" or group=="b1" or group=="annunci" then c.b=value=="on"
+else show("Motori: ripetizioni, annunci (B1), b2 e c (monitor)");return end
 finish()
 elseif op=="parametro" then
 local name,value=rest:match("^(%S+)%s+(%d+)$")

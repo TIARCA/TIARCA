@@ -576,6 +576,47 @@ public final class HostLuaRuntimeTest {
         automodActive = false;
     }
 
+    private static void checkV4SlowEngines() throws Exception {
+        byte[] source = Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
+        automodStorage.clear();
+        automodActive = true;
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Slow engines load");
+        long t = 1794500000L;
+        v4Event("command", "me", "mod canali add #room", t, null, "");
+        v4Event("command", "me", "mod modo live", t, null, "");
+        v4Event("command", "me", "mod motore a off", t, null, "");
+        v4Event("command", "me", "mod motore b1 off", t, null, "");
+        v4Event("message", "Slow", "Teramo?", t+1, "", "slow-b2");
+        v4Event("message", "Slow", "Teramana?", t+1201, "", "slow-b2");
+        String report = java.util.Arrays.toString(v4Event("message", "Slow",
+                "Qualcuna di Teramo?", t+2401, "", "slow-b2"));
+        check(report.contains("infrazione 0 (monitor) motore B2 rule B2_HOUR"), "B2 slow geographic equivalents");
+        v4Event("message", "Social", "Oggi ho cucinato un risotto", t+2500, "", "social-b2");
+        for (int i=0;i<3;i++) {
+            check(!java.util.Arrays.toString(v4Event("message", "Social", "Bologna?",
+                    t+2510+i*600, "", "social-b2")).contains("motore B2"), "B2 conversation veto");
+        }
+        for (int i=0;i<4;i++) {
+            report=java.util.Arrays.toString(v4Event("message", "Generic", "Qualcuna del Veneto",
+                    t+3800+i*1200, "", "generic-c"));
+        }
+        check(report.contains("infrazione 0 (monitor) motore C rule C_EXACT_SIX"), "C generic exact slow repetition");
+        for (int i=0;i<4;i++) {
+            check(!java.util.Arrays.toString(v4Event("message", "Greeting", "Buona domenica",
+                    t+7500+i*600, "", "greet-c")).contains("motore C"), "C excludes social greeting");
+        }
+        for (String key : automodStorage.keySet()) {
+            check(!key.startsWith("v4.s") && !key.startsWith("v4.g"), "Monitor engines cannot write sanctions");
+        }
+        v4Event("command", "me", "mod motore b2 off", t+9500, null, "");
+        NativeLuaRuntime.unload(OTHER);
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "B2 config reloads");
+        check(java.util.Arrays.toString(v4Event("command", "me", "mod stato", t+9501, null, "")).contains("Motore B2: OFF"), "B2 off persists");
+        NativeLuaRuntime.unload(OTHER);
+        automodStorage.clear();
+        automodActive = false;
+    }
+
     private static void checkV4MicroAnnouncements() throws Exception {
         byte[] source = Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
         check(source.length <= 131072, "Microannouncements fit source quota");
@@ -1073,6 +1114,7 @@ public final class HostLuaRuntimeTest {
         checkV4RefinementsAndGraph();
         checkV4ReformulatedAdsAndCredit();
         checkV4EngineC();
+        checkV4SlowEngines();
         checkV4MicroAnnouncements();
         checkV4BalancedLinks();
         checkV4LargeHistory();
