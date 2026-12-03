@@ -716,9 +716,20 @@ static int script_journal_stats(lua_State *L) {
 
 static int script_journal_export(lua_State *L) {
     require_storage(L);
-    if (lua_gettop(L) != 0)
-        return luaL_error(L, "tiarca.journal.export: no arguments expected");
-    add_action(L, "export", "", 0, "1", 1);
+    if (context(L)->current_kind != 3 || lua_gettop(L) > 1)
+        return luaL_error(L, "tiarca.journal.export: local command, optional hours");
+    if (lua_gettop(L) == 0) {
+        add_action(L, "export", "", 0, "1", 1);
+    } else {
+        if (!lua_isinteger(L, 1))
+            return luaL_error(L, "tiarca.journal.export: integer hours required");
+        lua_Integer hours = lua_tointeger(L, 1);
+        if (hours < 1 || hours > 8760)
+            return luaL_error(L, "tiarca.journal.export: hours must be 1..8760");
+        char value[24];
+        int n = snprintf(value, sizeof(value), "hours:%d", (int)hours);
+        add_action(L, "export", "", 0, value, (size_t)n);
+    }
     return 0;
 }
 

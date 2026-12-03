@@ -360,7 +360,14 @@ tiarca.on("command",function(e)
   if not scope({server=e.server,channel=ch}) then show("Enable collection for this channel first");return end
   requestSnapshot(e,ch:lower())
  elseif op=="export" then
-  tiarca.journal.export()
+  if arg=="" then tiarca.journal.export()
+  else
+   local hours=tonumber(arg)
+   if not arg:match("^%d+$") or not hours or hours<1 or hours>8760 then
+    show("Usage: /lua harvester export [hours 1..8760]");return
+   end
+   tiarca.journal.export(math.tointeger(hours))
+  end
  elseif op=="clear" or op=="exportreset" then
   if arg~="confirm" then show("Rotate and export, preserving archive: /lua harvester clear confirm");return end
   pending[e.server]=nil
@@ -372,6 +379,6 @@ tiarca.on("command",function(e)
  elseif op=="archive" then
   tiarca.journal.export_archive()
  else
-  show("/lua harvester add|drop #channel; on|off; status|stats; channels [page]; snapshot [#channel]; export; clear confirm; archive; help")
+  show("/lua harvester add|drop #channel; on|off; status|stats; channels [page]; snapshot [#channel]; export [hours]; clear confirm; archive; help")
  end
 end)
