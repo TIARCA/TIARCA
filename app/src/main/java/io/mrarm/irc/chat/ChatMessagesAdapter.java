@@ -28,7 +28,6 @@ import java.util.Set;
 import io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi;
 import io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi.ReplyOriginal;
 import io.mrarm.chatlib.message.MessageStorageApi;
-import io.mrarm.irc.util.ColoredTextBuilder;
 
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -117,10 +116,11 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
         ReplyOriginal cached = mReplyCache.get(key);
         if (cached != null)
             return cached;
-        if (mReplyPending.contains(key) || mReplyPending.size() >= 24
-                || mFragment.getConnectionInfo() == null
-                || mFragment.getConnectionInfo().getApiInstance() == null)
+        if (mReplyPending.contains(key))
             return null;
+        if (mReplyPending.size() >= 24 || mFragment.getConnectionInfo() == null
+                || mFragment.getConnectionInfo().getApiInstance() == null)
+            return MISSING_REPLY;
         MessageStorageApi storage = mFragment.getConnectionInfo().getApiInstance().getMessageStorageApi();
         if (!(storage instanceof SQLiteMessageStorageApi))
             return MISSING_REPLY;
@@ -632,11 +632,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
                         0, nick.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 quote.append('\n');
             }
-            ColoredTextBuilder body = new ColoredTextBuilder();
-            IRCColorUtils.appendFormattedString(mText.getContext(), body, original.message.getMessage());
-            // Only plain preview text: no embedded actions or formatting spans.
-            String preview = body.getSpannable().toString().replace('\n', ' ').replace('\r', ' ');
-            quote.append(preview);
+            quote.append(ReplyQuotePreview.plainText(original.message.getMessage()));
             mReplyText.setText(quote);
             mReplyQuote.setOnClickListener(v -> mFragment.jumpToReplyOriginal(original.id));
             mReplyQuote.setClickable(true);
