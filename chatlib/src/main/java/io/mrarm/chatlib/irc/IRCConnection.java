@@ -21,6 +21,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Socket;
 import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.Future;
 
@@ -97,22 +98,34 @@ public class IRCConnection extends ServerConnectionApi {
     }
 
     private String readCommand() throws IOException {
-        byte[] buf = new byte[1024];
-        int i, v;
-        for (i = 0; i < 1024; i++) {
-            v = socketInputStream.read();
+        // IRCv3 permits up to 8191 tag bytes in addition to the ordinary IRC line.
+        byte[] buf = new byte[8191 + 512];
+        while (true) {
+            int length = 0;
+            boolean overflow = false;
+            int v;
+            while ((v = socketInputStream.read()) != -1 && v != '\n' && v != '\r') {
+                if (length < buf.length)
+                    buf[length++] = (byte) v;
+                else
+                    overflow = true;
+            }
             if (v == -1)
                 throw new IOException("read() returned -1");
-            if (v == '\n' || v == '\r') {
-                if (i == 0) {
-                    --i;
+            // Drain an oversized line completely, never interpret its tail as a new command.
+            if (overflow || length == 0)
+                continue;
+            if (buf[0] == '@') {
+                int separator = 1;
+                while (separator < length && buf[separator] != ' ')
+                    separator++;
+                if (separator == length || separator + 1 > 8191 || length - separator - 1 > 510)
                     continue;
-                }
-                break;
+                return new String(buf, 0, separator + 1, StandardCharsets.UTF_8)
+                        + new String(buf, separator + 1, length - separator - 1, charset);
             }
-            buf[i] = (byte) v;
+            return new String(buf, 0, length, charset);
         }
-        return new String(buf, 0, i, charset);
     }
 
     private void handleInput() {
@@ -333,17 +346,40 @@ public class IRCConnection extends ServerConnectionApi {
         }, callback, errorCallback);
     }
 
-    private void sendMessageInternal(String cmd, String channel, String message) throws IOException {
+    private void addLocalEcho(String cmd, String channel, String message, Map<String, String> tags) {
         try {
             List<String> params = new ArrayList<>();
             params.add(channel);
             params.add(message);
-            selfMessageHandler.handle(getServerConnectionData(), new MessagePrefix(getServerConnectionData().getUserNick()), cmd, params, null);
+            selfMessageHandler.handle(getServerConnectionData(), new MessagePrefix(getServerConnectionData().getUserNick()), cmd, params, tags);
         } catch (Exception ignored) {
             // it failed, but we don't really care - the message might have been sent to a channel which we have not
             // joined, which is perfectly valid but will cause the code above to raise an exception
         }
+    }
+
+    private void sendMessageInternal(String cmd, String channel, String message) throws IOException {
+        boolean serverEcho = getServerConnectionData().getCapabilityManager().isEnabled("echo-message");
         sendCommand(cmd, true, channel, message);
+        if (!serverEcho)
+            addLocalEcho(cmd, channel, message, null);
+    }
+
+    /** Send a reply to a single target. The text includes a legacy-readable nickname prefix. */
+    public Future<Void> sendReply(String channel, String originalNick, String originalId, String message,
+                                  ResponseCallback<Void> callback, ResponseErrorCallback errorCallback) {
+        return executor.queue(() -> {
+            boolean tagged = getServerConnectionData().getCapabilityManager().isEnabled("message-tags");
+            boolean serverEcho = getServerConnectionData().getCapabilityManager().isEnabled("echo-message");
+            ReplyWire reply = ReplyWire.create(channel, originalNick, originalId, message, tagged, charset);
+            synchronized (socketOutputStream) {
+                socketOutputStream.write(reply.bytes);
+                socketOutputStream.flush();
+            }
+            if (!serverEcho)
+                addLocalEcho("PRIVMSG", channel, reply.text, reply.tags);
+            return null;
+        }, callback, errorCallback);
     }
 
     public Future<Void> sendMessage(String channel, String message, boolean notice, boolean split,
