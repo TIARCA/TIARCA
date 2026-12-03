@@ -124,6 +124,14 @@ static void budget_hook(lua_State *L, lua_Debug *unused) {
     s->steps += 100;
 }
 
+/* Read-only accounting for the current VM, not process RSS or other scripts. */
+static int script_heap_bytes(lua_State *L) {
+    if (lua_gettop(L) != 0)
+        return luaL_error(L, "tiarca.heap_bytes: no arguments expected");
+    lua_pushinteger(L, (lua_Integer)context(L)->allocated);
+    return 1;
+}
+
 static int event_kind(const char *name) {
     if (!strcmp(name, "message")) return 0;
     if (!strcmp(name, "connected")) return 1;
@@ -716,9 +724,20 @@ static int script_journal_stats(lua_State *L) {
 
 static int script_journal_export(lua_State *L) {
     require_storage(L);
-    if (lua_gettop(L) != 0)
-        return luaL_error(L, "tiarca.journal.export: no arguments expected");
-    add_action(L, "export", "", 0, "1", 1);
+    if (context(L)->current_kind != 3 || lua_gettop(L) > 1)
+        return luaL_error(L, "tiarca.journal.export: local command, optional hours");
+    if (lua_gettop(L) == 0) {
+        add_action(L, "export", "", 0, "1", 1);
+    } else {
+        if (!lua_isinteger(L, 1))
+            return luaL_error(L, "tiarca.journal.export: integer hours required");
+        lua_Integer hours = lua_tointeger(L, 1);
+        if (hours < 1 || hours > 8760)
+            return luaL_error(L, "tiarca.journal.export: hours must be 1..8760");
+        char value[24];
+        int n = snprintf(value, sizeof(value), "hours:%d", (int)hours);
+        add_action(L, "export", "", 0, value, (size_t)n);
+    }
     return 0;
 }
 
@@ -799,6 +818,8 @@ static void install_libraries(lua_State *L) {
     lua_setfield(L, -2, "on");
     lua_pushcfunction(L, script_log);
     lua_setfield(L, -2, "log");
+    lua_pushcfunction(L, script_heap_bytes);
+    lua_setfield(L, -2, "heap_bytes");
     lua_pushcfunction(L, script_send);
     lua_setfield(L, -2, "send");
     lua_pushcfunction(L, script_pm);

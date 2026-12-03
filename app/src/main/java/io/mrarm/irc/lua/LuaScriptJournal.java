@@ -5,6 +5,12 @@ import android.content.Intent;
 import android.net.Uri;
 import androidx.core.content.FileProvider;
 import org.json.JSONException;
+import org.json.JSONArray;
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 import org.json.JSONObject;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -67,17 +73,92 @@ final class LuaScriptJournal {
         return file(script, server).length();
     }
 
-    synchronized File snapshot(String script, String server) throws IOException {
-        File source = file(script, server);
-        if (!source.isFile() || source.length() == 0)
-            throw new IOException("No journal records");
+    private static String safeLabel(String value, String fallback) {
+        String label = value == null ? "" : value.toLowerCase(Locale.ROOT)
+                .replaceFirst("\\.lua$", "").replaceAll("[^a-z0-9_-]+", "-")
+                .replaceAll("^-+|-+$", "");
+        return label.isEmpty() ? fallback : label.substring(0, Math.min(40, label.length()));
+    }
+
+    private File exportFile(String script, String server, String scriptName,
+                            String networkName, long now, String suffix) throws IOException {
         File cache = new File(context.getCacheDir(), "diagnostics");
         if (!cache.isDirectory() && !cache.mkdirs())
             throw new IOException("Cannot create export cache");
-        File output = new File(cache, "tiarca-journal-" +
-                UUID.fromString(script) + "-" + UUID.fromString(server) + ".jsonl");
-        Files.copy(source.toPath(), output.toPath(), StandardCopyOption.REPLACE_EXISTING);
-        return output;
+        String prefix = safeLabel(scriptName, "tiarca-journal-" + script.substring(0, 8))
+                + "-" + safeLabel(networkName, server.substring(0, 8)) + "-"
+                + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date(now * 1000L))
+                + "-" + suffix;
+        // Never overwrite an earlier share, even when two exports occur in the same second.
+        for (int i = 0; i < 1000; i++) {
+            File output = new File(cache, prefix + (i == 0 ? "" : "-" + i) + ".jsonl");
+            if (output.createNewFile()) return output;
+        }
+        throw new IOException("Too many exports in the same second");
+    }
+
+    synchronized File snapshot(String script, String server) throws IOException {
+        return snapshot(script, server, null, null, 0, System.currentTimeMillis() / 1000L);
+    }
+
+    synchronized File snapshot(String script, String server, String scriptName,
+                               String networkName, int hours, long now) throws IOException {
+        File source = file(script, server);
+        if (!source.isFile() || source.length() == 0)
+            throw new IOException("No journal records");
+        if (hours < 0 || hours > 8760 || now <= 0 || now > Long.MAX_VALUE / 1000L)
+            throw new IOException("Invalid export interval");
+        File output = exportFile(script, server, scriptName, networkName, now,
+                hours == 0 ? "full" : hours + "h");
+        boolean ok = false;
+        try {
+            if (hours == 0) Files.copy(source.toPath(), output.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            else copyRange(source, output, now - hours * 3600L, now);
+            ok = true;
+            return output;
+        } finally {
+            if (!ok) output.delete();
+        }
+    }
+
+    // Only events in the interval are exported. Carry forward dictionary
+    // definitions from omitted records in the same Harvester epoch/segment.
+    // These are metadata, not old messages. The export can have a larger
+    // first line than the append limit; the original journal is untouched.
+    static void copyRange(File source, File output, long from, long to) throws IOException {
+        long epoch = Long.MIN_VALUE, segment = Long.MIN_VALUE;
+        boolean any = false;
+        JSONArray pending = new JSONArray();
+        int pendingBytes = 0;
+        try (BufferedReader in = Files.newBufferedReader(source.toPath(), StandardCharsets.UTF_8);
+             BufferedWriter out = Files.newBufferedWriter(output.toPath(), StandardCharsets.UTF_8)) {
+            String line;
+            while ((line = in.readLine()) != null) {
+                JSONObject record = new JSONObject(line);
+                long ts = record.getLong("ts");
+                long ep = record.optLong("epoch", 0), seg = record.optLong("segment", 0);
+                if (ep != epoch || seg != segment) {
+                    epoch = ep; segment = seg;
+                    pending = new JSONArray(); pendingBytes = 0;
+                }
+                JSONArray defs = record.optJSONArray("defs");
+                if (defs != null) {
+                    pendingBytes += defs.toString().getBytes(StandardCharsets.UTF_8).length;
+                    for (int i = 0; i < defs.length(); i++) pending.put(defs.get(i));
+                    if (pending.length() > 4096 || pendingBytes > 524288)
+                        throw new IOException("Journal dictionary exceeds export limit");
+                }
+                if (ts < from || ts > to) continue;
+                if (pending.length() > 0) record.put("defs", pending);
+                out.write(record.toString());
+                out.newLine();
+                any = true;
+                pending = new JSONArray(); pendingBytes = 0;
+            }
+        } catch (JSONException error) {
+            throw new IOException("Invalid timestamped JSONL journal", error);
+        }
+        if (!any) throw new IOException("No journal records in requested interval");
     }
 
     /**
@@ -86,6 +167,10 @@ final class LuaScriptJournal {
      * the Android chooser cannot delete the previous events.
      */
     synchronized File rotate(String script, String server) throws IOException {
+        return rotate(script, server, null, null);
+    }
+
+    synchronized File rotate(String script, String server, String scriptName, String networkName) throws IOException {
         File current = file(script, server);
         if (!current.isFile() || current.length() == 0)
             throw new IOException("No journal records to rotate");
@@ -97,12 +182,15 @@ final class LuaScriptJournal {
         // Same filesystem and directory tree: rename before sharing.  No truncate
         // and no deletion; if copying to cache fails, the archive remains intact.
         Files.move(current.toPath(), archive.toPath(), StandardCopyOption.ATOMIC_MOVE);
-        return copyForSharing(archive, "tiarca-archived-" + script + "-" + server +
-                "-" + archive.getName().substring(server.length() + 1));
+        return copyForSharing(archive, script, server, scriptName, networkName);
     }
 
     /** Reopen the latest durable archive after an interrupted/aborted share. */
     synchronized File snapshotLastArchive(String script, String server) throws IOException {
+        return snapshotLastArchive(script, server, null, null);
+    }
+
+    synchronized File snapshotLastArchive(String script, String server, String scriptName, String networkName) throws IOException {
         File directory = new File(file(script, server).getParentFile(), "archives");
         File[] candidates = directory.listFiles((dir, name) ->
                 name.startsWith(server + "-") && name.endsWith(".jsonl"));
@@ -110,16 +198,21 @@ final class LuaScriptJournal {
             throw new IOException("No previous journal archive");
         java.util.Arrays.sort(candidates, java.util.Comparator.comparing(File::getName));
         File last = candidates[candidates.length - 1];
-        return copyForSharing(last, "tiarca-archived-" + script + "-" + last.getName());
+        return copyForSharing(last, script, server, scriptName, networkName);
     }
 
-    private File copyForSharing(File source, String name) throws IOException {
-        File cache = new File(context.getCacheDir(), "diagnostics");
-        if (!cache.isDirectory() && !cache.mkdirs())
-            throw new IOException("Cannot create export cache");
-        File output = new File(cache, name);
-        Files.copy(source.toPath(), output.toPath(), StandardCopyOption.REPLACE_EXISTING);
-        return output;
+    private File copyForSharing(File source, String script, String server,
+                                String scriptName, String networkName) throws IOException {
+        File output = exportFile(script, server, scriptName, networkName,
+                System.currentTimeMillis() / 1000L, "archive");
+        boolean ok = false;
+        try {
+            Files.copy(source.toPath(), output.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            ok = true;
+            return output;
+        } finally {
+            if (!ok) output.delete();
+        }
     }
 
     void share(File snapshot) {

@@ -1490,10 +1490,15 @@ public final class LuaScriptDispatcher {
                 });
             } else if ("export".equals(kind)) {
                 if (!script.allowStorage || !"command".equals(request.event) ||
-                        !target.isEmpty() || !"1".equals(value)) continue;
+                        !target.isEmpty() || !("1".equals(value) || value.matches("hours:[1-9][0-9]{0,3}"))) continue;
+                final int hours = "1".equals(value) ? 0 : Integer.parseInt(value.substring(6));
+                if (hours > 8760) continue;
+                final long exportTime = request.eventTimestamp > 0 ? request.eventTimestamp : System.currentTimeMillis()/1000L;
+                final String networkName = journalNetworkName(request.server);
                 io.post(() -> {
                     try {
-                        java.io.File snapshot = journal.snapshot(script.id, request.server);
+                        java.io.File snapshot = journal.snapshot(script.id, request.server, script.name,
+                                networkName, hours, exportTime);
                         main.post(() -> {
                             try { journal.share(snapshot); }
                             catch (RuntimeException error) {
@@ -1514,8 +1519,8 @@ public final class LuaScriptDispatcher {
                 io.post(() -> {
                     try {
                         java.io.File snapshot = "rotate".equals(kind)
-                                ? journal.rotate(script.id, request.server)
-                                : journal.snapshotLastArchive(script.id, request.server);
+                                ? journal.rotate(script.id, request.server, script.name, journalNetworkName(request.server))
+                                : journal.snapshotLastArchive(script.id, request.server, script.name, journalNetworkName(request.server));
                         main.post(() -> {
                             try { journal.share(snapshot); }
                             catch (RuntimeException error) {
@@ -1598,6 +1603,16 @@ public final class LuaScriptDispatcher {
             }
         }
         return true;
+    }
+
+    private String journalNetworkName(String server) {
+        try {
+            ServerConnectionInfo connection = ServerConnectionManager.getInstance(context)
+                    .getConnection(UUID.fromString(server));
+            return connection == null ? null : connection.getName();
+        } catch (RuntimeException ignored) {
+            return null;
+        }
     }
 
     private void sendAuthorized(LuaScriptStore.Script snapshot, Pending request,

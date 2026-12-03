@@ -11,8 +11,8 @@ final class LuaAutoModReport {
     private static final Pattern DETECTION = Pattern.compile(
             "^AutoMod(B|U|V4)? ([^\\s/]{1,12})/([^\\s]{1,64}) ([^\\s]{1,64}) " +
             "([0-9]{1,3}(?:\\.[0-9])?)% infrazione ([0-9]{1,6}) " +
-            "\\((monitor|avviso|kick|ban|mute|tmute|tban|bankick|tbankick|escalation)\\)(?: motore ([AB]))?" +
-            "(?: rule ([A-Z_]{1,24}) score (-?[0-9]{1,10}) threshold ([0-9]{1,3}) count ([0-9]{1,10}) refs ([a-f0-9:-]{1,64}(?:,[a-f0-9:-]{1,64})?))?" +
+            "\\((monitor|avviso|kick|ban|mute|tmute|tban|bankick|tbankick|escalation)\\)(?: motore (A|B1|B2|B|C))?" +
+            "(?: rule ([A-Z0-9_]{1,24}) score (-?[0-9]{1,10}) threshold ([0-9]{1,3}) count ([0-9]{1,10}) refs ([a-f0-9:-]{1,64}(?:,[a-f0-9:-]{1,64})?))?" +
             "(?: aliases ([^\\s/:]{1,64}(?:/[^\\s/:]{1,64}){0,7}))?$");
 
     private LuaAutoModReport() { }
@@ -34,6 +34,11 @@ final class LuaAutoModReport {
                 !match.group(3).equalsIgnoreCase(channel) ||
                 !match.group(4).equalsIgnoreCase(nick)) return null;
 
+        boolean behavioral = "C".equals(match.group(8));
+        boolean slowAds = "B2".equals(match.group(8));
+        if ((behavioral || slowAds) && (!"V4".equals(match.group(1)) || !"0".equals(match.group(6))
+                || !"monitor".equals(match.group(7)))) return null;
+
         String action;
         switch (match.group(7)) {
             case "monitor": action = "MONITORAGGIO"; break;
@@ -49,7 +54,7 @@ final class LuaAutoModReport {
         }
         // This comes from the Lua decision. Authorization or the IRC server may
         // still reject the action; delivery is logged separately when attempted.
-        boolean ad = "B".equals(match.group(1)) || "B".equals(match.group(8));
+        boolean ad = "B".equals(match.group(1)) || "B".equals(match.group(8)) || "B1".equals(match.group(8));
         String explanation = ad
                 ? ("V4".equals(match.group(1))
                     ? ": annunci riconosciuti, infrazione "
@@ -58,7 +63,9 @@ final class LuaAutoModReport {
         String aliases = match.group(14);
         String result = match.group(3) + " - " + match.group(4) +
                 (aliases == null ? "" : "/" + aliases) +
-                explanation + match.group(6) + ", " + action;
+                (slowAds ? ": annunci B2, concentrazione " + match.group(5) + "%, " + action
+                        : behavioral ? ": schema antispam C, " + action
+                        : explanation + match.group(6) + ", " + action);
         if ("V4".equals(match.group(1))) {
             if (eventTimestamp > 0 && eventTimestamp <= Long.MAX_VALUE / 1000L)
                 result += " | " + new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.ROOT)

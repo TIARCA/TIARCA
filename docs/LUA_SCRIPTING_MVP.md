@@ -133,8 +133,7 @@ A script error disables that script; normal IRC continues.
 ## Example scripts
 
 Only these three maintained examples are shipped in the repository:
-- [AutoMod](lua-examples/automod_antiripetizione.lua), repetition monitoring and moderation.
-- [AutoMod B](lua-examples/automod_annunci.lua), independent announcement detection and 24-hour escalation (see [Italiano](lua/it/AUTOMOD_B.md) / [English](lua/en/AUTOMOD_B.md)).
+- [AutoMod V4](lua-examples/automod_v4.lua), unified repetition and announcement moderation (see [V4 guide](lua-examples/AUTOMOD_V4.md), [Italiano](lua/it/AUTOMOD_B.md) / [English](lua/en/AUTOMOD_B.md)).
 - [Mask Finder](lua-examples/mask_finder.lua), IRC identity search.
 - [Moderation Collector](lua-examples/moderation_collector.lua), optional incremental JSONL logging.
 
@@ -503,9 +502,11 @@ The project owner confirmed the practical two-network and lost-OP tests on
 unchecked; Java unit tests and a green APK build cannot substitute for it.
 
 
-## AutoMod — antiripetizione (script sperimentale)
+## AutoMod — antiripetizione (storico, script ritirato)
 
-Importa [automod_antiripetizione.lua](lua-examples/automod_antiripetizione.lua)
+**Documentazione storica:** i comandi e le regole della sezione seguente si riferiscono a versioni ritirate, non alla V4. Per installazione e comandi correnti usare soltanto [AutoMod V4](lua-examples/automod_v4.lua) e la [guida V4](lua-examples/AUTOMOD_V4.md).
+
+In precedenza si importava lo script antiripetizione
 con **Impostazioni → Script Lua**. All'importazione è disabilitato: quando
 lo abiliti devi autorizzare **Dati persistenti** (obbligatorio per AutoMod)
 e, se vuoi verificare gli account e intervenire, i consensi separati

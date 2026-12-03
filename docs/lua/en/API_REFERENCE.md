@@ -8,6 +8,7 @@
 |---|---|---|
 | `tiarca.on(event, callback)` | Registers callback for a [supported event](EVENTS.md) | None |
 | `tiarca.log(text)` | Writes to the script's local log | None |
+| `tiarca.heap_bytes()` | Current script VM allocator bytes, not RSS or other VMs; permits adaptive cache limits | None |
 | `tiarca.send(target, text)` | Requests a send to the same conversation as the event | Send; rate limits |
 | `tiarca.pm(nick, text)` | Requests a private message to the allowed channel-message sender | Send; compatible event |
 | `tiarca.close_pms()` | Closes script-owned PVTs, not manual tabs | Local `mod close`; multi-selection not in #303 |
@@ -25,7 +26,7 @@
 | `tiarca.storage.delete(key)` | Requests deletion | Persistent data |
 | `tiarca.journal.append(json)` | Append one private JSONL object line on the current network, no circular event limit | Persistent data; callback |
 | `tiarca.journal.stats()` | Asynchronous file bytes and bounded write/error counters via `journal_status` | Persistent data; local command |
-| `tiarca.journal.export()` | Open Android share chooser for the current network journal | Persistent data; local command |
+| `tiarca.journal.export(hours?)` | Open Android share chooser for the current network journal, full or last 1–8760 hours | Persistent data; local command |
 | `tiarca.journal.rotate()` | Safely archives the active JSONL and requests Android sharing; future entries start a fresh journal | Persistent data; local command |
 | `tiarca.journal.export_archive()` | Re-share the latest durable archive if sharing was dismissed | Persistent data; local command |
 | `tiarca.last_message(channel, nick, token)` | Search last 200 public SQLite channel messages; return asynchronous `history` event only to requester | Persistent data + Identities; from `kick`, `ban`, `moderation_log`; same channel |

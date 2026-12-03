@@ -56,6 +56,28 @@ public class LuaAutoModReportTest {
         assertTrue(generic.contains("MUTE TEMPORANEO"));
     }
 
+    @Test public void engineCIsReportedOnlyAsMonitorWithoutEscalation() {
+        String line = "AutoModV4 test-ser/#room Nick-2 100.0% infrazione 0 (monitor) motore C"
+                + " rule C_YOUNG_FAST score 3 threshold 3 count 3 refs -";
+        String notice = render(line);
+        assertNotNull(notice);
+        assertTrue(notice.contains("schema antispam C"));
+        assertTrue(notice.contains("MONITORAGGIO"));
+        assertFalse(notice.contains("infrazione"));
+        assertNull(render(line.replace("infrazione 0", "infrazione 1")));
+        assertNull(render(line.replace("(monitor)", "(tban)")));
+    }
+
+    @Test public void engineB2IsMonitorOnlyAndDistinctFromB1() {
+        String line = "AutoModV4 test-ser/#room Nick-2 75.0% infrazione 0 (monitor) motore B2"
+                + " rule B2_HOUR score 3 threshold 3 count 3 refs -";
+        assertTrue(render(line).contains("annunci B2"));
+        assertTrue(render(line).contains("75.0%"));
+        assertNull(render(line.replace("infrazione 0", "infrazione 1")));
+        assertNull(render(line.replace("(monitor)", "(tban)")));
+        assertNotNull(render(line.replace("motore B2", "motore B1")));
+    }
+
     @Test public void v4EvidenceSuffixDoesNotChangeTheNotice() {
         String report = "AutoModV4 test-ser/#room Nick-2 75.0% infrazione 3 (tmute) motore A";
         assertEquals(render(report), render(report + " rule SIMILAR score 3 threshold 75 count 3 refs 00000000-0000-0000-0000-000000000000:1,00000000-0000-0000-0000-000000000000:2"));

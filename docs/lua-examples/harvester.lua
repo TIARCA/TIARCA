@@ -188,9 +188,10 @@ for _,name in ipairs({"join","part","quit","nick","kick","mode","topic","account
    elseif eventName=="moderation_log" then
     -- V4 report carries actual trigger + bounded preceding references.
     local pct,level,action,engine,rule,score,threshold,count,refs=(e.text or ""):match(
-     "^AutoModV4 %S+ %S+ ([%d.]+)%% infrazione (%d+) %((%w+)%) motore ([AB]) rule ([A-Z_]+) score (-?%d+) threshold (%d+) count (%d+) refs ([%w:,%-]+)$")
+     "^AutoModV4 %S+ %S+ ([%d.]+)%% infrazione (%d+) %((%w+)%) motore ([ABC][12]?) rule ([A-Z%d_]+) score (-?%d+) threshold (%d+) count (%d+) refs ([%w:,%-]+)$")
     local base=num("target",u(e.nick,e.sender))..field("script",e.message_type)
-    if not pct then return base..field("report",e.text) end
+    if not pct or (engine~="A" and engine~="B" and engine~="B1" and engine~="B2" and engine~="C") then return base..field("report",e.text) end
+    if (engine=="B2" or engine=="C")and(level~="0" or action~="monitor")then return base..field("report",e.text)end
     local prior={}
     for id in refs:gmatch("[^,]+") do
      local ref=sourceRef(id,i)
@@ -360,7 +361,14 @@ tiarca.on("command",function(e)
   if not scope({server=e.server,channel=ch}) then show("Enable collection for this channel first");return end
   requestSnapshot(e,ch:lower())
  elseif op=="export" then
-  tiarca.journal.export()
+  if arg=="" then tiarca.journal.export()
+  else
+   local hours=tonumber(arg)
+   if not arg:match("^%d+$") or not hours or hours<1 or hours>8760 then
+    show("Usage: /lua harvester export [hours 1..8760]");return
+   end
+   tiarca.journal.export(math.tointeger(hours))
+  end
  elseif op=="clear" or op=="exportreset" then
   if arg~="confirm" then show("Rotate and export, preserving archive: /lua harvester clear confirm");return end
   pending[e.server]=nil
@@ -372,6 +380,6 @@ tiarca.on("command",function(e)
  elseif op=="archive" then
   tiarca.journal.export_archive()
  else
-  show("/lua harvester add|drop #channel; on|off; status|stats; channels [page]; snapshot [#channel]; export; clear confirm; archive; help")
+  show("/lua harvester add|drop #channel; on|off; status|stats; channels [page]; snapshot [#channel]; export [hours]; clear confirm; archive; help")
  end
 end)

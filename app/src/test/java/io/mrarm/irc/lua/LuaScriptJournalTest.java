@@ -110,6 +110,28 @@ public class LuaScriptJournalTest {
                         .get(0)).getString("event"));
     }
 
+    @Test public void partialExportCarriesDefinitionsAndDoesNotMutateSource() throws Exception {
+        journal.append(SCRIPT, A, "{\"epoch\":1,\"segment\":1,\"ts\":100,\"defs\":[[1,\"nick\",\"Alice\"]],\"text\":\"old\"}");
+        journal.append(SCRIPT, A, "{\"epoch\":1,\"segment\":1,\"ts\":400,\"defs\":[[2,\"identity\",[1,0,0,0,0]]],\"text\":\"old2\"}");
+        journal.append(SCRIPT, A, "{\"epoch\":1,\"segment\":1,\"ts\":1000,\"sender\":2,\"text\":\"retained\"}");
+        journal.append(SCRIPT, A, "{\"epoch\":1,\"segment\":2,\"ts\":1100,\"defs\":[[1,\"nick\",\"Bob\"]],\"text\":\"next\"}");
+        journal.append(SCRIPT, A, "{\"epoch\":1,\"segment\":2,\"ts\":5000,\"text\":\"future\"}");
+        long size = journal.size(SCRIPT, A);
+        File first = journal.snapshot(SCRIPT, A, "Harvester.lua", "SimoSnap", 1, 4200);
+        List<String> rows = Files.readAllLines(first.toPath());
+        assertEquals(2, rows.size());
+        JSONObject row = new JSONObject(rows.get(0));
+        assertEquals("retained", row.getString("text"));
+        assertEquals(2, row.getJSONArray("defs").length());
+        assertEquals(1, new JSONObject(rows.get(1)).getJSONArray("defs").length());
+        assertTrue(first.getName().startsWith("harvester-simosnap-"));
+        assertTrue(first.getName().endsWith("-1h.jsonl"));
+        File second = journal.snapshot(SCRIPT, A, "Harvester.lua", "SimoSnap", 1, 4200);
+        assertNotEquals(first, second);
+        assertEquals(size, journal.size(SCRIPT, A));
+        assertEquals(5, Files.readAllLines(journal.snapshot(SCRIPT, A).toPath()).size());
+    }
+
     @Test public void rejectsNonJsonMultilineOversizeAndPathTraversal() throws Exception {
         for (String invalid : new String[]{"[1,2]", "not json", "{\"x\":1}\n{\"x\":2}",
                 "{\"big\":\"" + "x".repeat(8192) + "\"}"}) {

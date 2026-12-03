@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / "docs" / "lua"
 PAGES = ("README.md", "API_REFERENCE.md", "EVENTS.md", "PERMISSIONS.md", "EXAMPLES.md", "MIGRATION.md")
 EXPECTED_API = {
-    "on", "log", "send", "pm", "notice", "close_pms", "identity_v2", "get_user", "get_channels", "get_users",
+    "on", "log", "heap_bytes", "send", "pm", "notice", "close_pms", "identity_v2", "get_user", "get_channels", "get_users",
     "refresh_users", "maskfind", "show", "show_list", "storage.get",
     "storage.set", "storage.delete", "kick", "eject", "ban", "mode", "mute",
     "tban", "tmute", "kickban", "kicktban", "blacklist_action", "override_action",

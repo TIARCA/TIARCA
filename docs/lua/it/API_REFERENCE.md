@@ -8,6 +8,7 @@
 |---|---|---|
 | `tiarca.on(evento, callback)` | Registra callback per [evento supportato](EVENTS.md) | Nessuno |
 | `tiarca.log(testo)` | Registra testo nel log locale dello script | Nessuno |
+| `tiarca.heap_bytes()` | Byte attualmente allocati dalla VM dello script, non RSS o memoria di altre VM; permette di limitare cache sperimentali | Nessuno |
 | `tiarca.send(destinazione, testo)` | Richiede invio nella stessa conversazione dell'evento | Invio; limiti temporali |
 | `tiarca.pm(nick, testo)` | Richiede PVT al mittente ammesso di un messaggio in canale | Invio; evento compatibile |
 | `tiarca.close_pms()` | Chiude PVT dello script, non manuali | Comando locale `mod close`; selezione multipla non inclusa #303 |
@@ -25,7 +26,7 @@
 | `tiarca.storage.delete(chiave)` | Richiede cancellazione | Dati persistenti |
 | `tiarca.journal.append(json)` | Aggiunge una riga JSONL privata dello script alla rete dell'evento, senza limite circolare | Dati persistenti; callback |
 | `tiarca.journal.stats()` | Byte del file e contatori limitati di scritture/errori via `journal_status` | Dati persistenti; comando locale |
-| `tiarca.journal.export()` | Richiede selettore Android per il JSONL della rete corrente | Dati persistenti; comando locale |
+| `tiarca.journal.export(hours?)` | Richiede selettore Android per il JSONL della rete corrente, completo o ultime 1–8760 ore | Dati persistenti; comando locale |
 | `tiarca.journal.rotate()` | Archivia senza distruggere il JSONL attivo e richiede la condivisione Android; le nuove righe partono da un registro vuoto | Dati persistenti; comando locale |
 | `tiarca.journal.export_archive()` | Riesporta l'ultimo archivio privato conservato dopo la rotazione | Dati persistenti; comando locale |
 | `tiarca.last_message(canale, nick, token)` | Cerca fino a 200 messaggi pubblici SQLite e invia evento `history` solo allo script richiedente | Dati persistenti + Identità; dopo evento `kick`, `ban`, `moderation_log`; stesso canale |
