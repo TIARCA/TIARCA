@@ -13,6 +13,7 @@
         <item>Copy nickname</item>
         <item>Ignore user (open dialog)</item>
         <item>Monitor user (open dialog)</item>
+        <item>@string/action_reply_message</item>
     </string-array>
     <string-array name="pref_entry_values_nick_swipe_channel_action" translatable="false">
         <item>none</item>
@@ -22,6 +23,7 @@
         <item>copy</item>
         <item>ignore</item>
         <item>monitor</item>
+        <item>reply</item>
     </string-array>
     <string-array name="pref_entries_nick_swipe_private_action">
         <item>No action</item>
@@ -29,6 +31,7 @@
         <item>Copy nickname</item>
         <item>Ignore user (open dialog)</item>
         <item>Monitor user (open dialog)</item>
+        <item>@string/action_reply_message</item>
     </string-array>
     <string-array name="pref_entry_values_nick_swipe_private_action" translatable="false">
         <item>none</item>
@@ -36,5 +39,6 @@
         <item>copy</item>
         <item>ignore</item>
         <item>monitor</item>
+        <item>reply</item>
     </string-array>
 </resources>

@@ -22,6 +22,11 @@ public final class NicknameContextMenu {
 
     public static void show(Context context, ServerConnectionInfo connection, String nick,
                             String sourceChannel) {
+        show(context, connection, nick, sourceChannel, null);
+    }
+
+    public static void show(Context context, ServerConnectionInfo connection, String nick,
+                            String sourceChannel, Runnable replyAction) {
         if (context == null || connection == null || nick == null || nick.trim().isEmpty())
             return;
         String targetNick = nick.trim();
@@ -35,6 +40,11 @@ public final class NicknameContextMenu {
         boolean channelContext = isChannel(connection, sourceChannel);
         MenuBottomSheetDialog menu = new MenuBottomSheetDialog(context);
         menu.addHeader(targetNick);
+        if (replyAction != null)
+            menu.addItem(R.string.action_reply_message, R.drawable.ic_reply, item -> {
+                replyAction.run();
+                return true;
+            });
         if (!self) {
             menu.addItem(R.string.action_open_private, R.drawable.ic_message, item -> {
                 openPrivateConversation(context, connection, targetNick);

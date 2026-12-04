@@ -198,6 +198,31 @@ public class BackupManagerTest {
     }
 
     @Test
+    public void replyGesturePreferencesKeepDefaultsAndSurviveBackup() throws Exception {
+        android.content.SharedPreferences prefs = DefaultPreferences.get(context);
+        String swipe = ChatSettings.PREF_REPLY_SWIPE_ENABLED;
+        String nick = ChatSettings.PREF_NICK_SWIPE_RIGHT_CHANNEL_ACTION;
+        try {
+            prefs.edit().remove(swipe).remove(nick).commit();
+            assertEquals(Boolean.TRUE, ChatSettings.getDefaultValue(swipe));
+            assertEquals("mention", ChatSettings.getDefaultValue(nick));
+
+            prefs.edit().putBoolean(swipe, false).putString(nick, "reply").commit();
+            File archive = new File(temporaryFolder.getRoot(), "reply-gestures.zip");
+            BackupManager.createBackup(context, archive, null);
+            prefs.edit().remove(swipe).remove(nick).commit();
+            assertTrue(prefs.getBoolean(swipe, true));
+            assertEquals("mention", prefs.getString(nick, "mention"));
+
+            BackupManager.restoreBackup(context, archive, null);
+            assertFalse(prefs.getBoolean(swipe, true));
+            assertEquals("reply", prefs.getString(nick, null));
+        } finally {
+            prefs.edit().remove(swipe).remove(nick).commit();
+        }
+    }
+
+    @Test
     public void roundTripBackupAndRestorePreservesGamePreferences() throws Exception {
         DefaultPreferences.get(context).edit()
                 .putBoolean(QuickCommandSettings.PREF_DICE_ENABLED, false)

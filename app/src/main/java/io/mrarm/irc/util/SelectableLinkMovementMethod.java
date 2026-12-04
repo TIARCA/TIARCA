@@ -212,7 +212,7 @@ public final class SelectableLinkMovementMethod extends ArrowKeyMovementMethod {
      * character, so using it directly makes the last nickname on a line swipeable
      * from the blank area to its right (and similarly to its left).
      */
-    static ClickableSpan getClickableSpan(TextView widget, Spannable buffer,
+    public static ClickableSpan getClickableSpan(TextView widget, Spannable buffer,
                                           MotionEvent event) {
         Layout layout = widget.getLayout();
         if (layout == null)

@@ -1021,4 +1021,9 @@
 
     <string name="reply_original_loading">Ursprüngliche Nachricht wird geladen…</string>
     <string name="reply_original_unavailable">Ursprüngliche Nachricht nicht verfügbar</string>
+    <string name="action_reply_message">Antworten</string>
+    <string name="reply_cancel">Antwort abbrechen</string>
+    <string name="pref_reply_swipe_title">Zum Antworten auf der Nachricht nach rechts wischen</string>
+    <string name="reply_send_failed">Antwort nicht gesendet. Verbindung prüfen oder Nachricht kürzen.</string>
+    <string name="reply_single_line">Eine Textzeile verwenden oder die Antwort vor einem Befehl abbrechen.</string>
 </resources>

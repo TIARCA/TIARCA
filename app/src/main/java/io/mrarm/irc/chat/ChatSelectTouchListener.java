@@ -65,6 +65,25 @@ public class ChatSelectTouchListener implements RecyclerView.OnItemTouchListener
     private TextSelectionHandlePopup mRightHandle;
 
     private DeleteSelectionListener mDeleteSelectionListener;
+    private java.util.function.IntPredicate mCanReply;
+    private java.util.function.IntConsumer mOnReply;
+
+    void setReplySelectionListener(java.util.function.IntPredicate canReply,
+                                   java.util.function.IntConsumer onReply) {
+        mCanReply = canReply;
+        mOnReply = onReply;
+    }
+
+    boolean hasActiveSelection() {
+        return mSelectionStartId != -1 || mSelectionLongPressMode;
+    }
+
+    private int replySelectionPosition() {
+        if (mSelectionStartId == -1 || mSelectionStartId != mSelectionEndId || mCanReply == null)
+            return -1;
+        int position = getItemPosition(mSelectionStartId);
+        return position >= 0 && mCanReply.test(position) ? position : -1;
+    }
 
     private int[] mTmpLocation = new int[2];
     private int[] mTmpLocation2 = new int[2];
@@ -130,6 +149,8 @@ public class ChatSelectTouchListener implements RecyclerView.OnItemTouchListener
         releaseSelection();
         mActionModeStateCallback = null;
         mDeleteSelectionListener = null;
+        mCanReply = null;
+        mOnReply = null;
     }
 
     private void releaseSelection() {
@@ -425,6 +446,8 @@ public class ChatSelectTouchListener implements RecyclerView.OnItemTouchListener
         mSelectionStartOffset = startOffset;
         mSelectionEndId = endId;
         mSelectionEndOffset = endOffset;
+        if (mActionModeCallback.mCurrentActionMode != null)
+            mActionModeCallback.mCurrentActionMode.invalidate();
         if (startIndex == endIndex) {
             TextView textView = findTextViewByItemId(startId);
             if (textView != null)
@@ -604,6 +627,7 @@ public class ChatSelectTouchListener implements RecyclerView.OnItemTouchListener
             mCurrentActionMode = mode;
             MenuInflater inflater = mode.getMenuInflater();
             inflater.inflate(R.menu.menu_context_messages, menu);
+            menu.findItem(R.id.action_reply_message).setVisible(replySelectionPosition() >= 0);
             if (mActionModeStateCallback != null)
                 mActionModeStateCallback.onActionModeStateChanged(mode, true);
             return true;
@@ -611,6 +635,12 @@ public class ChatSelectTouchListener implements RecyclerView.OnItemTouchListener
 
         @Override
         public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
+            MenuItem reply = menu.findItem(R.id.action_reply_message);
+            boolean visible = replySelectionPosition() >= 0;
+            if (reply != null && reply.isVisible() != visible) {
+                reply.setVisible(visible);
+                return true;
+            }
             return false;
         }
 
@@ -618,7 +648,14 @@ public class ChatSelectTouchListener implements RecyclerView.OnItemTouchListener
         public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
             int actionId = item.getItemId();
             // AGP 9 generates non-final resource IDs, so these cannot be switch cases.
-            if (actionId == R.id.action_copy) {
+            if (actionId == R.id.action_reply_message) {
+                int position = replySelectionPosition();
+                if (position >= 0 && mOnReply != null) {
+                    clearSelection();
+                    mOnReply.accept(position);
+                }
+                return true;
+            } else if (actionId == R.id.action_copy) {
                 io.mrarm.irc.util.ClipboardUtils.copyPlainText(mRecyclerView.getContext(),
                         "IRC Messages", getSelectedText());
                 clearSelection();

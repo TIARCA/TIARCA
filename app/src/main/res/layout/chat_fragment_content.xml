@@ -29,11 +29,48 @@
             android:focusable="true"
             android:background="?attr/selectableItemBackground" />
 
+        <LinearLayout
+            android:id="@+id/send_reply_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/away_status_bar"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingStart="8dp"
+            android:paddingEnd="4dp"
+            android:visibility="gone">
+
+            <View
+                android:layout_width="3dp"
+                android:layout_height="match_parent"
+                android:background="?attr/colorAccent"
+                android:importantForAccessibility="no" />
+
+            <TextView
+                android:id="@+id/send_reply_text"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:padding="8dp"
+                android:maxLines="2"
+                android:ellipsize="end"
+                android:textAppearance="@style/TextAppearance.AppCompat.Body1"
+                android:textColor="?android:attr/textColorSecondary" />
+
+            <ImageButton
+                android:id="@+id/send_reply_cancel"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?selectableItemBackgroundBorderless"
+                android:contentDescription="@string/reply_cancel"
+                app:srcCompat="@drawable/ic_close" />
+        </LinearLayout>
+
         <RelativeLayout
             android:id="@+id/send_main_container"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_below="@id/away_status_bar"
+            android:layout_below="@id/send_reply_container"
             android:paddingTop="8dp"
             android:paddingBottom="8dp">
 

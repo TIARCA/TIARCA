@@ -468,6 +468,8 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
         private CircularImageView mAvatar;
         private View mReplyQuote;
         private TextView mReplyText;
+        private MessageItem mBoundItem;
+        private ReplySwipeTouchListener mReplySwipe;
         private ViewGroup.LayoutParams mDefaultLayoutParams;
 
         public MessageHolder(View v) {
@@ -477,6 +479,12 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
             mAvatar = v.findViewById(R.id.chat_message_avatar);
             mReplyQuote = v.findViewById(R.id.chat_reply_quote);
             mReplyText = v.findViewById(R.id.chat_reply_text);
+            mReplySwipe = new ReplySwipeTouchListener(mText,
+                    () -> canReplyBoundItem() && (mSelectListener == null || !mSelectListener.hasActiveSelection())
+                            && io.mrarm.irc.util.DefaultPreferences.get(mText.getContext()).getBoolean(
+                                    ChatSettings.PREF_REPLY_SWIPE_ENABLED, true),
+                    this::replyBoundItem);
+            mText.setOnTouchListener(mReplySwipe);
             mAvatar.setOnClickListener(view -> {
                 Object tag = view.getTag();
                 if (tag instanceof String)
@@ -486,7 +494,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
                 Object tag = view.getTag();
                 if (tag instanceof String) {
                     NicknameContextMenu.show(view.getContext(), mFragment.getConnectionInfo(),
-                            (String) tag, mFragment.getChannelName());
+                            (String) tag, mFragment.getChannelName(), replyActionFor((String) tag));
                     return true;
                 }
                 return false;
@@ -497,6 +505,22 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
                 return true;
             });
             mText.setMovementMethod(SelectableLinkMovementMethod.getInstance());
+        }
+
+        private boolean canReplyBoundItem() {
+            return mBoundItem != null && !mBoundItem.mHidden && mFragment.canReplyTo(mBoundItem.mMessage);
+        }
+
+        private boolean replyBoundItem() {
+            return canReplyBoundItem() && mFragment.beginReply(mBoundItem.mMessage);
+        }
+
+        private Runnable replyActionFor(String nick) {
+            if (!canReplyBoundItem() || !nick.equalsIgnoreCase(mBoundItem.mMessage.getSender().getNick()))
+                return null;
+            // Capture the message, not the recyclable holder.
+            MessageInfo original = mBoundItem.mMessage;
+            return () -> mFragment.beginReply(original);
         }
 
         private ClickableSpan createNickClickSpan(String nick) {
@@ -511,7 +535,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
                 @Override
                 public boolean onLongClick(@NonNull View widget) {
                     NicknameContextMenu.show(widget.getContext(), mFragment.getConnectionInfo(), nick,
-                            mFragment.getChannelName());
+                            mFragment.getChannelName(), replyActionFor(nick));
                     return true;
                 }
 
@@ -519,15 +543,23 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
                 public String getSwipeAction(boolean right) {
                     boolean channel = NicknameContextMenu.isChannel(mFragment.getConnectionInfo(),
                             mFragment.getChannelName());
-                    return channel
+                    String action = channel
                             ? (right ? ChatSettings.getNickSwipeRightChannelAction()
                                      : ChatSettings.getNickSwipeLeftChannelAction())
                             : (right ? ChatSettings.getNickSwipeRightPrivateAction()
                                      : ChatSettings.getNickSwipeLeftPrivateAction());
+                    return "reply".equals(action) && replyActionFor(nick) == null ? "none" : action;
                 }
 
                 @Override
                 public boolean onSwipe(@NonNull View widget, boolean right) {
+                    if ("reply".equals(getSwipeAction(right))) {
+                        Runnable action = replyActionFor(nick);
+                        if (action == null)
+                            return false;
+                        action.run();
+                        return true;
+                    }
                     return NicknameContextMenu.performQuickAction(widget.getContext(),
                             mFragment.getConnectionInfo(), nick, mFragment.getChannelName(),
                             getSwipeAction(right));
@@ -575,6 +607,8 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
         }
 
         public void bind(MessageItem item) {
+            if (mBoundItem != item) mReplySwipe.reset();
+            mBoundItem = item;
             itemView.setVisibility(item.mHidden ? View.GONE : View.VISIBLE);
             if (item.mHidden)
                 itemView.setLayoutParams(new RecyclerView.LayoutParams(0, 0));

@@ -174,6 +174,7 @@ final class NicknameSwipeFeedbackDrawable extends Drawable {
 
     private static int getActionIcon(String action) {
         switch (action) {
+            case "reply":
             case "mention":
                 return R.drawable.ic_reply;
             case "whois":

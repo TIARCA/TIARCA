@@ -1042,4 +1042,9 @@
 
     <string name="reply_original_loading">Se încarcă mesajul original…</string>
     <string name="reply_original_unavailable">Mesajul original nu este disponibil</string>
+    <string name="action_reply_message">Răspunde</string>
+    <string name="reply_cancel">Anulează răspunsul</string>
+    <string name="pref_reply_swipe_title">Glisează mesajul spre dreapta pentru a răspunde</string>
+    <string name="reply_send_failed">Răspuns netrimis. Verifică conexiunea sau scurtează mesajul.</string>
+    <string name="reply_single_line">Folosește o singură linie de text sau anulează răspunsul înainte de a trimite o comandă.</string>
 </resources>
