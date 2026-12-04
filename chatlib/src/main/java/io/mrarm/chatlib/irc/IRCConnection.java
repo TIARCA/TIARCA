@@ -154,6 +154,7 @@ public class IRCConnection extends ServerConnectionApi {
             synchronized (socketOutputStream) {
                 socketOutputStream = null;
             }
+            getServerConnectionData().getOutgoingMessages().disconnected();
             getServerConnectionData().addLocalMessageToAllChannels(new MessageInfo(null, new Date(), null, MessageInfo.MessageType.DISCONNECT_WARNING));
             getServerConnectionData().getServerStatusData().addMessage(new StatusMessageInfo(null, new Date(), StatusMessageInfo.MessageType.DISCONNECT_WARNING, null));
             getServerConnectionData().getCommandHandlerList().notifyDisconnected();
@@ -346,12 +347,13 @@ public class IRCConnection extends ServerConnectionApi {
         }, callback, errorCallback);
     }
 
-    private void addLocalEcho(String cmd, String channel, String message, Map<String, String> tags) {
+    private void addLocalEcho(String cmd, String channel, String message, Map<String, String> tags,
+                              MessageInfo.DeliveryState state, String error) {
         try {
             List<String> params = new ArrayList<>();
             params.add(channel);
             params.add(message);
-            selfMessageHandler.handle(getServerConnectionData(), new MessagePrefix(getServerConnectionData().getUserNick()), cmd, params, tags);
+            selfMessageHandler.handleLocal(getServerConnectionData(), new MessagePrefix(getServerConnectionData().getUserNick()), cmd, params, tags, state, error);
         } catch (Exception ignored) {
             // it failed, but we don't really care - the message might have been sent to a channel which we have not
             // joined, which is perfectly valid but will cause the code above to raise an exception
@@ -359,10 +361,18 @@ public class IRCConnection extends ServerConnectionApi {
     }
 
     private void sendMessageInternal(String cmd, String channel, String message) throws IOException {
-        boolean serverEcho = getServerConnectionData().getCapabilityManager().isEnabled("echo-message");
-        sendCommand(cmd, true, channel, message);
-        if (!serverEcho)
-            addLocalEcho(cmd, channel, message, null);
+        OutgoingMessageTracker outgoing = getServerConnectionData().getOutgoingMessages();
+        synchronized (outgoing) {
+            boolean serverEcho = getServerConnectionData().getCapabilityManager().isEnabled("echo-message");
+            try {
+                sendCommand(cmd, true, channel, message);
+            } catch (IOException e) {
+                addLocalEcho(cmd, channel, message, null, MessageInfo.DeliveryState.FAILED, "IO");
+                throw e;
+            }
+            addLocalEcho(cmd, channel, message, null, serverEcho ? MessageInfo.DeliveryState.PENDING :
+                    MessageInfo.DeliveryState.UNCONFIRMED, null);
+        }
     }
 
     /** Send a reply to a single target. The text includes a legacy-readable nickname prefix. */
@@ -372,12 +382,19 @@ public class IRCConnection extends ServerConnectionApi {
             boolean tagged = getServerConnectionData().getCapabilityManager().isEnabled("message-tags");
             boolean serverEcho = getServerConnectionData().getCapabilityManager().isEnabled("echo-message");
             ReplyWire reply = ReplyWire.create(channel, originalNick, originalId, message, tagged, charset);
-            synchronized (socketOutputStream) {
-                socketOutputStream.write(reply.bytes);
-                socketOutputStream.flush();
+            synchronized (getServerConnectionData().getOutgoingMessages()) {
+                try {
+                    synchronized (socketOutputStream) {
+                        socketOutputStream.write(reply.bytes);
+                        socketOutputStream.flush();
+                    }
+                } catch (IOException e) {
+                    addLocalEcho("PRIVMSG", channel, reply.text, reply.tags, MessageInfo.DeliveryState.FAILED, "IO");
+                    throw e;
+                }
+                addLocalEcho("PRIVMSG", channel, reply.text, reply.tags, serverEcho ?
+                        MessageInfo.DeliveryState.PENDING : MessageInfo.DeliveryState.UNCONFIRMED, null);
             }
-            if (!serverEcho)
-                addLocalEcho("PRIVMSG", channel, reply.text, reply.tags);
             return null;
         }, callback, errorCallback);
     }

@@ -53,6 +53,18 @@ public class MessageCommandHandler implements CommandHandler {
     public void handle(ServerConnectionData connection, MessagePrefix sender, String command,
                        List<String> params, Map<String, String> tags)
             throws InvalidMessageException {
+        handleWithState(connection, sender, command, params, tags, MessageInfo.DeliveryState.NONE, null);
+    }
+
+    public void handleLocal(ServerConnectionData connection, MessagePrefix sender, String command,
+                            List<String> params, Map<String, String> tags, MessageInfo.DeliveryState state,
+                            String error) throws InvalidMessageException {
+        handleWithState(connection, sender, command, params, tags, state, error);
+    }
+
+    private void handleWithState(ServerConnectionData connection, MessagePrefix sender, String command,
+                                 List<String> params, Map<String, String> tags,
+                                 MessageInfo.DeliveryState state, String error) throws InvalidMessageException {
         try {
             MessageInfo.MessageType type = (command.equals("NOTICE") ? MessageInfo.MessageType.NOTICE :
                     MessageInfo.MessageType.NORMAL);
@@ -76,7 +88,7 @@ public class MessageCommandHandler implements CommandHandler {
                 for (String ctcpCommand : text.substring(ctcpS, ctcpE).split("\01"))
                     processCtcp(connection, sender, userUUID, targetChannels,
                             ctcpCommand.indexOf('\134') == -1 ? ctcpCommand : ctcpDequote(ctcpCommand),
-                            type == MessageInfo.MessageType.NOTICE, tags, automated);
+                            type == MessageInfo.MessageType.NOTICE, tags, automated, state, error);
                 if (ctcpS == 0 && ctcpE == text.length() - 1)
                     return;
                 text = text.substring(0, ctcpS) + text.substring(ctcpE + 1, text.length());
@@ -107,7 +119,7 @@ public class MessageCommandHandler implements CommandHandler {
                         observedSender(connection, sender, userUUID, channelData, automated), text, type);
                 builder.setStatusMessage(connection.getSupportList()
                         .getStatusMessageChannel(rawChannel) != null);
-                channelData.addMessage(builder, tags);
+                channelData.addChatMessage(builder, tags, rawChannel, state, error);
             }
         } catch (InterruptedException | ExecutionException e) {
             throw new RuntimeException(e);
@@ -143,7 +155,8 @@ public class MessageCommandHandler implements CommandHandler {
 
     private void processCtcp(ServerConnectionData connection, MessagePrefix sender, UUID userUUID,
                              String[] targetChannels, String data, boolean notice,
-                             Map<String, String> tags, boolean automated)
+                             Map<String, String> tags, boolean automated,
+                             MessageInfo.DeliveryState state, String error)
             throws InterruptedException, ExecutionException, InvalidMessageException {
         int iof = data.indexOf(' ');
         String command = iof == -1 ? data : data.substring(0, iof);
@@ -165,7 +178,7 @@ public class MessageCommandHandler implements CommandHandler {
                         MessageInfo.MessageType.ME);
                 builder.setStatusMessage(connection.getSupportList()
                         .getStatusMessageChannel(rawChannel) != null);
-                channelData.addMessage(builder, tags);
+                channelData.addChatMessage(builder, tags, rawChannel, state, error);
             }
         } else if (command.equals("PING") && !notice) {
             if (!rateLimitCtcpCommand() || args.length() > 32)

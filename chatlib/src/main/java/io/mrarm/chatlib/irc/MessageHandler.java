@@ -60,6 +60,9 @@ public class MessageHandler {
         // A separately approved Mask Finder request may be collecting a
         // full WHO/WHOX result; record it even when another handler owns 354.
         connection.getWhoSnapshotCollector().noteNumeric(command, params);
+        // 717/718 are informational, not another rejection. Do not consume numerics here.
+        if (prefix != null && prefix.getUser() == null && prefix.getHost() == null)
+            connection.getOutgoingMessages().noteNumeric(command, params);
         CommandHandler handler;
         try {
             handler = commandHandlerList.getHandlerFor(command);
