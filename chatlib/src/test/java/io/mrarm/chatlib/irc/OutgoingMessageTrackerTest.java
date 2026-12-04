@@ -90,4 +90,14 @@ public class OutgoingMessageTrackerTest {
         assertEquals(2,messages(c,"Mario").size());
         assertEquals(2,messages(c,"Mario").stream().filter(m -> m.getDeliveryState()==DeliveryState.CONFIRMED).count());
     }
+
+    @Test public void ambiguousRejectionWithoutEchoDoesNotMarkWrongMessageFailed() throws Exception {
+        ServerConnectionData c = connection();
+        local(c,"Mario","first",Collections.emptyMap(),DeliveryState.UNCONFIRMED);
+        local(c,"Mario","second",Collections.emptyMap(),DeliveryState.UNCONFIRMED);
+        c.getOutgoingMessages().noteNumeric("716",Arrays.asList("self","Mario","blocked"));
+        assertEquals(2,messages(c,"Mario").stream().filter(m ->
+                m.getDeliveryState()==DeliveryState.UNCONFIRMED).count());
+        c.getOutgoingMessages().disconnected();
+    }
 }

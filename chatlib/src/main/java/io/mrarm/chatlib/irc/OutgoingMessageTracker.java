@@ -73,16 +73,22 @@ public final class OutgoingMessageTracker {
         if (!("716".equals(command) || "404".equals(command)) || params.size() < 2 ||
                 !params.get(0).equalsIgnoreCase(connection.getUserNick())) return;
         String target = params.get(1);
-        Iterator<Entry> iterator = pending.iterator();
-        while (iterator.hasNext()) {
-            Entry entry = iterator.next();
+        Entry first = null;
+        int matches = 0;
+        boolean lacksEcho = false;
+        for (Entry entry : pending) {
             if (!entry.target.equalsIgnoreCase(target)) continue;
-            iterator.remove();
-            cancel(entry);
-            replace(entry, entry.message.withDelivery(DeliveryState.FAILED,
-                    entry.message.getOutgoingId(), command));
-            return;
+            if (first == null) first = entry;
+            matches++;
+            lacksEcho |= entry.message.getDeliveryState() == DeliveryState.UNCONFIRMED;
         }
+        // Without echo-message, earlier successful writes have no acknowledgement.
+        // Do not attribute a target-only rejection to the wrong row.
+        if (first == null || (lacksEcho && matches > 1)) return;
+        pending.remove(first);
+        cancel(first);
+        replace(first, first.message.withDelivery(DeliveryState.FAILED,
+                first.message.getOutgoingId(), command));
     }
 
     private synchronized void expire(Entry entry) {
