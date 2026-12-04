@@ -582,10 +582,11 @@ public final class HostLuaRuntimeTest {
         automodActive = true;
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Slow engines load");
         long t = 1794500000L;
-        v4Event("command", "me", "mod canali add #room", t, null, "");
-        v4Event("command", "me", "mod modo live", t, null, "");
-        v4Event("command", "me", "mod motore a off", t, null, "");
-        v4Event("command", "me", "mod motore b1 off", t, null, "");
+        v4Event("command", "me", "mod canali add #room", t-21602, null, "");
+        v4Event("command", "me", "mod modo live", t-21602, null, "");
+        v4Event("command", "me", "mod motore a off", t-21602, null, "");
+        v4Event("command", "me", "mod motore b1 off", t-21602, null, "");
+        v4Event("message", "Warmup", "ciao", t-21601, "", "warmup");
         v4Event("message", "Slow", "Teramo?", t+1, "", "slow-b2");
         v4Event("message", "Slow", "Teramana?", t+1201, "", "slow-b2");
         String report = java.util.Arrays.toString(v4Event("message", "Slow",
@@ -612,6 +613,80 @@ public final class HostLuaRuntimeTest {
         NativeLuaRuntime.unload(OTHER);
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "B2 config reloads");
         check(java.util.Arrays.toString(v4Event("command", "me", "mod stato", t+9501, null, "")).contains("Motore B2: OFF"), "B2 off persists");
+        NativeLuaRuntime.unload(OTHER);
+        automodStorage.clear();
+        automodActive = false;
+    }
+
+    private static String b2Message(String nick, String message, long t, String account) {
+        String[] result = v4Event("message", nick, message, t, "", account);
+        check("OK".equals(result[0]), "B2 callback: " + java.util.Arrays.toString(result));
+        return java.util.Arrays.toString(result);
+    }
+
+    private static void checkV4B2Graduated() throws Exception {
+        byte[] source = Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
+        check(source.length <= 131072, "B2 graduated fits source quota");
+        automodStorage.clear();
+        automodActive = true;
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Graduated B2 loads");
+        long t = 1794600000L;
+        v4Event("command", "me", "mod canali add #room", t, null, "");
+        v4Event("command", "me", "mod modo live", t, null, "");
+        v4Event("command", "me", "mod motore a off", t, null, "");
+        v4Event("command", "me", "mod motore b1 off", t, null, "");
+        b2Message("Warmup", "ciao", t+1, "warmup");
+        for (int i=0;i<4;i++) {
+            check(!b2Message("Early", "Donna in privato?", t+10+i*300, "early").contains("motore B2"),
+                    "B2 abstains until one hour of coverage");
+        }
+        for (int i=0;i<4;i++) {
+            String r=b2Message("Partial", "Donna in privato?", t+3610+i*300, "partial");
+            check(r.contains("motore B2") == (i==3), "Incomplete older coverage adds one occurrence");
+            if (i==3) check(r.contains("threshold 4 count 4"), "B2 reports effective threshold");
+        }
+        long u=t+21610;
+        b2Message("Social", "Oggi ho cucinato un risotto", u, "social");
+        for (int i=0;i<3;i++) {
+            check(!b2Message("Social", "Donna in privato?", u+10+i*300, "social").contains("motore B2"),
+                    "One ordinary message requires four ads");
+        }
+        v4Event("command", "me", "mod motore c off", u+700, null, "");
+        String report=b2Message("SocialAlias", "Donna in privato?", u+910, "social");
+        check(report.contains("motore B2 rule B2_HOUR") && report.contains("threshold 4 count 4"),
+                "C off and nickname change preserve graduated B2 conversation");
+        long v=u+1000;
+        // With two conversational messages, concentration 75% also requires six ads.
+        v4Event("command", "me", "mod motore c monitor", v, null, "");
+        b2Message("Talker", "Oggi ho cucinato un risotto", v+1, "talker");
+        b2Message("Talker", "Il mio cane dorme sempre", v+2, "talker");
+        for (int i=0;i<6;i++) {
+            String r=b2Message("Talker", "Donna in privato?", v+10+i*300, "talker");
+            check(r.contains("motore B2") == (i==5), "Two distinct ordinary messages and 75 percent");
+            if (i==5) check(r.contains("threshold 5 count 6"), "Graduated threshold is five");
+        }
+        long w=v+1600;
+        b2Message("Older", "Oggi ho cucinato un risotto", w, "older");
+        v4Event("command", "me", "mod motore c off", w+1, null, "");
+        for (int i=0;i<4;i++) {
+            String r=b2Message("Older", "Donna in privato?", w+3610+i*300, "older");
+            check(r.contains("motore B2") == (i==3), "Conversation one to six hours ago adds one");
+        }
+        long x=w+4600;
+        b2Message("ChatAd", "Chi fa 2 chiacchere??", x, "chat-ad");
+        b2Message("ChatAd", "Chi per chattare?", x+300, "chat-ad");
+        report=b2Message("ChatAd", "Chi vuole fare una chiacchierata?", x+600, "chat-ad");
+        check(report.contains("motore B2 rule B2_HOUR") && report.contains("threshold 3 count 3"),
+                "B2 reformulations do not become conversation");
+        for (String key : automodStorage.keySet()) {
+            check(!key.startsWith("v4.s") && !key.startsWith("v4.g"), "Graduated B2 cannot persist sanctions");
+        }
+        NativeLuaRuntime.unload(OTHER);
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Reload graduated B2");
+        for (int i=0;i<4;i++) {
+            check(!b2Message("Reloaded", "Donna in privato?", x+1000+i*300, "reloaded").contains("motore B2"),
+                    "Reload cannot assume missing conversation never occurred");
+        }
         NativeLuaRuntime.unload(OTHER);
         automodStorage.clear();
         automodActive = false;
@@ -1124,6 +1199,7 @@ public final class HostLuaRuntimeTest {
         checkV4ReformulatedAdsAndCredit();
         checkV4EngineC();
         checkV4SlowEngines();
+        checkV4B2Graduated();
         checkV4MicroAnnouncements();
         checkV4BalancedLinks();
         checkV4LargeHistory();
