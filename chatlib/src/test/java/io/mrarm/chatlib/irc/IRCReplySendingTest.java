@@ -43,13 +43,41 @@ public class IRCReplySendingTest {
         output.reset();
         connection.sendReply("Mario", "Mario", "original~123", "ciao", null, null).get();
         assertEquals("@+reply=original~123 PRIVMSG Mario :Mario: ciao\r\n", output.toString("UTF-8"));
-        assertTrue(messages(connection).isEmpty());
+        assertEquals(1, messages(connection).size());
+        assertEquals(MessageInfo.DeliveryState.PENDING, messages(connection).get(0).getDeliveryState());
+        assertNull(messages(connection).get(0).getIrcMessageId());
+        String localId = messages(connection).get(0).getOutgoingId();
+        assertNotNull(localId);
 
         new MessageHandler(connection.getServerConnectionData()).handleLine(
                 "@msgid=own~456;+reply=original~123 :self!u@host PRIVMSG Mario :Mario: ciao");
         assertEquals(1, messages(connection).size());
+        assertEquals(MessageInfo.DeliveryState.CONFIRMED, messages(connection).get(0).getDeliveryState());
+        assertEquals(localId, messages(connection).get(0).getOutgoingId());
         assertEquals("own~456", messages(connection).get(0).getIrcMessageId());
         assertEquals("original~123", messages(connection).get(0).getReplyToIrcMessageId());
+    }
+
+    @Test public void callerIdRejectionKeepsOutgoingReplyInHistory() throws Exception {
+        IRCConnection connection = connection(new ByteArrayOutputStream());
+        connection.getServerConnectionData().getCapabilityManager().onCapabilitiesAck(
+                Arrays.asList("message-tags", "echo-message"));
+        connection.sendReply("Mario", "Mario", "original", "ciao", null, null).get();
+        assertEquals(1, messages(connection).size());
+        assertEquals(MessageInfo.DeliveryState.PENDING, messages(connection).get(0).getDeliveryState());
+        MessageHandler handler = new MessageHandler(connection.getServerConnectionData());
+        try {
+            handler.handleLine(":irc.example 716 self Mario :is in +g mode");
+        } catch (InvalidMessageException ignored) {
+            // Chatlib may not register a status handler for this numeric; the tracker
+            // still observes the numeric before normal handler dispatch.
+        }
+        assertEquals(1, messages(connection).size());
+        MessageInfo failed = messages(connection).get(0);
+        assertEquals(MessageInfo.DeliveryState.FAILED, failed.getDeliveryState());
+        assertEquals("716", failed.getDeliveryError());
+        assertEquals("original", failed.getReplyToIrcMessageId());
+        assertEquals("Mario: ciao", failed.getMessage());
     }
 
     @Test public void noEchoUsesLocalReplyAndNoTagsUsesPlainFallback() throws Exception {
