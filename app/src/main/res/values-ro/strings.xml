@@ -1047,4 +1047,10 @@
     <string name="pref_reply_swipe_title">Glisează mesajul spre dreapta pentru a răspunde</string>
     <string name="reply_send_failed">Răspuns netrimis. Verifică conexiunea sau scurtează mesajul.</string>
     <string name="reply_single_line">Folosește o singură linie de text sau anulează răspunsul înainte de a trimite o comandă.</string>
+    <string name="outgoing_confirmed">Confirmat de server (nu indică citirea)</string>
+    <string name="outgoing_pending">Se așteaptă confirmarea serverului</string>
+    <string name="outgoing_unconfirmed">Neconfirmat de server</string>
+    <string name="outgoing_failed">Mesaj netrimis</string>
+    <string name="outgoing_callerid">Destinatarul a activat +g: mesaj respins</string>
+    <string name="outgoing_channel_rejected">Nu se poate trimite pe canal</string>
 </resources>

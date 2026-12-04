@@ -31,4 +31,14 @@ public class MessageStorageHelperReplyTest {
             assertNull(restored.getReplyToIrcMessageId());
         }
     }
+
+    @Test public void outgoingMetadataSurvivesHistoryReload() {
+        MessageInfo original = new MessageInfo(null, new Date(), "hello", MessageInfo.MessageType.NORMAL)
+                .withDelivery(MessageInfo.DeliveryState.FAILED, "local-id", "716");
+        MessageInfo restored = MessageStorageHelper.deserializeMessage(null, original.getDate(),
+                original.getMessage(), original.getType().asInt(), MessageStorageHelper.serializeExtraData(original));
+        assertEquals(MessageInfo.DeliveryState.FAILED, restored.getDeliveryState());
+        assertEquals("local-id", restored.getOutgoingId());
+        assertEquals("716", restored.getDeliveryError());
+    }
 }

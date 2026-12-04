@@ -1026,4 +1026,10 @@
     <string name="pref_reply_swipe_title">Deslizar el mensaje a la derecha para responder</string>
     <string name="reply_send_failed">Respuesta no enviada. Comprueba la conexión o acorta el mensaje.</string>
     <string name="reply_single_line">Usa una línea de texto o cancela la respuesta antes de enviar un comando.</string>
+    <string name="outgoing_confirmed">Confirmado por el servidor (no indica lectura)</string>
+    <string name="outgoing_pending">Esperando confirmación del servidor</string>
+    <string name="outgoing_unconfirmed">Sin confirmación del servidor</string>
+    <string name="outgoing_failed">Mensaje no enviado</string>
+    <string name="outgoing_callerid">El destinatario ha activado +g: mensaje rechazado</string>
+    <string name="outgoing_channel_rejected">No se puede enviar al canal</string>
 </resources>
