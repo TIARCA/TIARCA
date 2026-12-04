@@ -635,16 +635,17 @@ public final class HostLuaRuntimeTest {
         v4Event("command", "me", "mod modo live", t, null, "");
         v4Event("command", "me", "mod motore a off", t, null, "");
         v4Event("command", "me", "mod motore b1 off", t, null, "");
-        b2Message("Warmup", "ciao", t+1, "warmup");
-        for (int i=0;i<4;i++) {
-            check(!b2Message("Early", "Donna in privato?", t+10+i*300, "early").contains("motore B2"),
-                    "B2 abstains until one hour of coverage");
+        for (int i=0;i<3;i++) {
+            String r=b2Message("Early", "Donna in privato?", t+10+i*300, "early");
+            check(r.contains("motore B2") == (i==2), "No B2 startup embargo");
+            if (i==2) check(r.contains("threshold 3 count 3"), "No hypothetical conversation penalty");
         }
-        for (int i=0;i<4;i++) {
-            String r=b2Message("Partial", "Donna in privato?", t+3610+i*300, "partial");
-            check(r.contains("motore B2") == (i==3), "Incomplete older coverage adds one occurrence");
-            if (i==3) check(r.contains("threshold 4 count 4"), "B2 reports effective threshold");
-        }
+        b2Message("Reconnect", "Donna in privato?", t+3610, "reconnect");
+        b2Message("Reconnect", "Donna in privato?", t+3910, "reconnect");
+        v4Event("disconnected", "me", "", t+4000, null, "");
+        String reconnected=b2Message("Reconnect", "Donna in privato?", t+4210, "reconnect");
+        check(reconnected.contains("motore B2 rule B2_HOUR") &&
+                reconnected.contains("threshold 3 count 3"), "Reconnect preserves B2 observations");
         long u=t+21610;
         b2Message("Social", "Oggi ho cucinato un risotto", u, "social");
         for (int i=0;i<3;i++) {
@@ -683,9 +684,10 @@ public final class HostLuaRuntimeTest {
         }
         NativeLuaRuntime.unload(OTHER);
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Reload graduated B2");
-        for (int i=0;i<4;i++) {
-            check(!b2Message("Reloaded", "Donna in privato?", x+1000+i*300, "reloaded").contains("motore B2"),
-                    "Reload cannot assume missing conversation never occurred");
+        for (int i=0;i<3;i++) {
+            String r=b2Message("Reloaded", "Donna in privato?", x+1000+i*300, "reloaded");
+            check(r.contains("motore B2") == (i==2), "Reload has no startup embargo");
+            if (i==2) check(r.contains("threshold 3 count 3"), "Reload does not assume conversation");
         }
         NativeLuaRuntime.unload(OTHER);
         automodStorage.clear();
