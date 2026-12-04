@@ -16,7 +16,7 @@
 #define MAX_SCRIPTS 136
 #define GLOBAL_SCRIPT_MEMORY (32u * 1024u * 1024u)
 #define MAX_HANDLERS 8
-#define MAX_ACTIONS 12
+#define MAX_ACTIONS 32
 #define MAX_CHANNELS 32
 #define MAX_USERS 128
 #define MAX_STORAGE 32
@@ -174,7 +174,9 @@ static void add_action(lua_State *L, const char *kind, const char *target,
                        size_t target_size, const char *value, size_t value_size) {
     ScriptVm *s = context(L);
     if (!s->event_active) luaL_error(L, "tiarca: action outside event handler");
-    if (s->action_count >= MAX_ACTIONS) luaL_error(L, "tiarca: too many actions");
+    if (s->action_count >= MAX_ACTIONS)
+        luaL_error(L, "tiarca: too many actions (limit=%d, attempted=%d, kind=%s)",
+                MAX_ACTIONS, s->action_count + 1, kind);
     if (target_size > 96 || value_size == 0 ||
             value_size > ((!strcmp(kind, "store") || !strcmp(kind, "journal")) ? 8192u : 512u))
         luaL_error(L, "tiarca: invalid action size");

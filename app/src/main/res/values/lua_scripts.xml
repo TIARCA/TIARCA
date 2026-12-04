@@ -43,4 +43,9 @@
     <string name="lua_scripts_update">Update script</string>
     <string name="lua_scripts_update_confirm">Replace the code of %1$s with %2$s? Stored data, script name, networks and existing permissions are retained. Only continue if you trust the new code and it is compatible with the stored data.</string>
     <string name="lua_scripts_updated">Script updated</string>
+    <string name="lua_scripts_notify_failure">Notify when a script is disabled by an error</string>
+    <string name="lua_scripts_notify_failure_summary">Optional Android notification for automatic error deactivation. Requires Android notification permission.</string>
+    <string name="lua_scripts_failure_channel">Lua script errors</string>
+    <string name="lua_scripts_failure_title">Lua script disabled</string>
+    <string name="lua_scripts_failure_body">%1$s: %2$s</string>
 </resources>

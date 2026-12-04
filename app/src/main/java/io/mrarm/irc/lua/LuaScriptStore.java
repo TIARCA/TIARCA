@@ -566,6 +566,8 @@ public final class LuaScriptStore {
             if (i >= 0) scripts.set(i, s.configured(s.serverIds, false, false,
                     false, false, false, reason));
         }
+        // Only alert for an automatic transition from enabled to disabled.
+        if (s.enabled) LuaFailureNotifications.post(context, s.id, s.name, reason);
     }
 
     private void replace(Script before, Script after) throws IOException {
