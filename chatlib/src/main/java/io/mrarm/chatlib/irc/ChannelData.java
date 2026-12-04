@@ -362,6 +362,8 @@ public class ChannelData {
 
     public void addMessage(MessageInfo.Builder message, Map<String, String> tags) {
         if (tags != null) {
+            message.setIrcMessageId(tags.get("msgid"));
+            message.setReplyToIrcMessageId(tags.get("+reply"));
             for (Capability cap : connection.getCapabilityManager().getEnabledCapabilities())
                 cap.processMessage(message, tags);
         }

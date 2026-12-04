@@ -9,7 +9,7 @@ public class CapabilityManager {
 
     private ServerConnectionData connection;
     private Map<String, List<Capability>> supportedCapabilities = new HashMap<>();
-    private List<Capability> enabledCapabilities = new ArrayList<>();
+    private volatile List<Capability> enabledCapabilities = Collections.emptyList();
     private Set<Integer> negotationFinishLocks = new HashSet<>();
     private int nextNegotiationFinishLockId = 0;
     private boolean negotiationFinished = false;
@@ -31,6 +31,8 @@ public class CapabilityManager {
         registerCapability(new MultiPrefixCapability());
         registerCapability(new AwayNotifyCapability());
         registerCapability(new AccountTagCapability());
+        registerCapability(new MessageTagsCapability());
+        registerCapability(new EchoMessageCapability());
         registerCapability(new ExtendedJoinCapability());
         registerCapability(new AccountNotifyCapability());
         registerCapability(new ChghostCapability());
@@ -51,6 +53,14 @@ public class CapabilityManager {
         return enabledCapabilities;
     }
 
+    public boolean isEnabled(String name) {
+        for (Capability capability : enabledCapabilities)
+            for (String enabledName : capability.getNames())
+                if (enabledName.equals(name))
+                    return true;
+        return false;
+    }
+
     public void registerCapability(Capability capability) {
         for (String name : capability.getNames()) {
             if (!supportedCapabilities.containsKey(name))
@@ -60,13 +70,20 @@ public class CapabilityManager {
     }
 
     private void setEnabledCapabilities(List<Capability> capabilities) {
-        for (Capability cap : enabledCapabilities)
-            connection.getCommandHandlerList().unregisterHandler(cap);
-        enabledCapabilities = capabilities;
-        for (Capability cap : capabilities) {
-            connection.getCommandHandlerList().registerHandler(cap);
-            cap.onEnabled(connection);
+        List<Capability> previous = enabledCapabilities;
+        for (Capability cap : previous) {
+            if (!capabilities.contains(cap)) {
+                connection.getCommandHandlerList().unregisterHandler(cap);
+                cap.onDisabled(connection);
+            }
         }
+        for (Capability cap : capabilities) {
+            if (!previous.contains(cap)) {
+                connection.getCommandHandlerList().registerHandler(cap);
+                cap.onEnabled(connection);
+            }
+        }
+        enabledCapabilities = Collections.unmodifiableList(new ArrayList<>(capabilities));
     }
 
     public void onServerCapabilityList(List<CapabilityEntryPair> capabilities) {
@@ -95,21 +112,24 @@ public class CapabilityManager {
     }
 
     public void onServerCapabilitiesRemoved(List<String> removeCapabilities) {
-        for (int i = enabledCapabilities.size() - 1; i >= 0; i--) {
-            Capability capability = enabledCapabilities.get(i);
-            for (String n : capability.getNames()) {
-                if (removeCapabilities.contains(n)) {
-                    removeCapabilities.remove(n);
-                    enabledCapabilities.remove(i);
-                    capability.onDisabled(connection);
-                }
-            }
-        }
+        List<Capability> remaining = new ArrayList<>(enabledCapabilities);
+        remaining.removeIf(capability -> {
+            for (String name : capability.getNames())
+                if (removeCapabilities.contains(name))
+                    return true;
+            return false;
+        });
+        setEnabledCapabilities(remaining);
     }
 
     public void onCapabilitiesAck(List<String> capabilities) {
-        List<Capability> newCapabilities = new ArrayList<>();
+        List<Capability> newCapabilities = new ArrayList<>(enabledCapabilities);
         for (String capability : capabilities) {
+            if (capability.startsWith("-")) {
+                final String removedName = capability.substring(1);
+                newCapabilities.removeIf(cap -> Arrays.asList(cap.getNames()).contains(removedName));
+                continue;
+            }
             if (supportedCapabilities.containsKey(capability)) {
                 Capability s = supportedCapabilities.get(capability).get(0);
                 if (s != null && !newCapabilities.contains(s))

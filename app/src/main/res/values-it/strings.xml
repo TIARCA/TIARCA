@@ -1190,4 +1190,11 @@
     <string name="lua_close_pvt_deselect_all">Deseleziona tutto</string>
     <string name="lua_close_pvt_selected">Chiudi selezionati</string>
     <string name="lua_close_pvt_result">PVT chiusi: %1$d; non chiusi: %2$d</string>
+    <string name="reply_original_loading">Caricamento messaggio originale…</string>
+    <string name="reply_original_unavailable">Messaggio originale non disponibile</string>
+    <string name="action_reply_message">Rispondi</string>
+    <string name="reply_cancel">Annulla risposta</string>
+    <string name="pref_reply_swipe_title">Swipe a destra sul messaggio per rispondere</string>
+    <string name="reply_send_failed">Risposta non inviata. Controlla la connessione o accorcia il messaggio.</string>
+    <string name="reply_single_line">Usa una sola riga di testo oppure annulla la risposta prima di inviare un comando.</string>
 </resources>

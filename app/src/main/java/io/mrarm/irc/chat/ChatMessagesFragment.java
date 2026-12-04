@@ -324,6 +324,7 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
                 ((ChatFragment) getParentFragment()).setTabsHidden(visible);
             });
             selectTouchListener.setDeleteSelectionListener(this::confirmDeleteSelectedMessages);
+            selectTouchListener.setReplySelectionListener(this::canReplyAt, this::replyAt);
             mAdapter.setSelectListener(selectTouchListener);
             mRecyclerView.addOnItemTouchListener(selectTouchListener);
         } else if (mStatusAdapter != null) {
@@ -383,6 +384,42 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
         } catch (RuntimeException ignored) { }
     }
 
+    boolean canReplyTo(MessageInfo message) {
+        if (!ReplyTarget.isEligible(message) || mConnection == null || mChannelName == null
+                || !mConnection.isConnected() || !(mConnection.getApiInstance() instanceof IRCConnection)
+                || !(getParentFragment() instanceof ChatFragment))
+            return false;
+        ChatFragment parent = (ChatFragment) getParentFragment();
+        return mChannelName.equals(parent.getCurrentChannel()) && parent.getSendMessageHelper() != null
+                && ((IRCConnection) mConnection.getApiInstance()).getServerConnectionData()
+                        .getCapabilityManager().isEnabled("message-tags");
+    }
+
+    boolean beginReply(MessageInfo message) {
+        if (!canReplyTo(message))
+            return false;
+        return ((ChatFragment) getParentFragment()).getSendMessageHelper()
+                .beginReply(mChannelName, message);
+    }
+
+    private boolean canReplyAt(int position) {
+        if (mAdapter == null || position < 0 || position >= mAdapter.getItemCount())
+            return false;
+        ChatMessagesAdapter.Item entry = mAdapter.getMessage(position);
+        return entry instanceof ChatMessagesAdapter.MessageItem
+                && !((ChatMessagesAdapter.MessageItem) entry).mHidden
+                && canReplyTo(((ChatMessagesAdapter.MessageItem) entry).mMessage);
+    }
+
+    private void replyAt(int position) {
+        if (canReplyAt(position))
+            beginReply(((ChatMessagesAdapter.MessageItem) mAdapter.getMessage(position)).mMessage);
+    }
+
+    void jumpToReplyOriginal(MessageId id) {
+        jumpToMessage(id, true);
+    }
+
     private void jumpToMessage(MessageId id, boolean highlight) {
         if (id == null || mAdapter == null || mRecyclerView == null)
             return;
@@ -428,7 +465,10 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
             mSelectTouchListener.dispose();
             mSelectTouchListener = null;
         }
-        if (mAdapter != null) mAdapter.setSelectListener(null);
+        if (mAdapter != null) {
+            mAdapter.setSelectListener(null);
+            mAdapter.clearReplyLookup();
+        }
         if (mRecyclerView != null) {
             mRecyclerView.clearOnScrollListeners();
             mRecyclerView.setAdapter(null);

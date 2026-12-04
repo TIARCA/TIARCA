@@ -23,6 +23,8 @@ class MessageStorageHelper {
 
     private static final String PROP_BATCH = "batch";
     private static final String PROP_STATUS_MESSAGE = "statusMessage";
+    private static final String PROP_IRC_MESSAGE_ID = "ircMessageId";
+    private static final String PROP_REPLY_TO_IRC_MESSAGE_ID = "replyToIrcMessageId";
     private static final String PROP_NICKCHANGE_NEWNICK = "newNick";
     private static final String PROP_KICK_TARGET = "kickedNick";
     private static final String PROP_CHANNELMODE_ENTRIES = "entries";
@@ -63,12 +65,26 @@ class MessageStorageHelper {
             builder = new MessageInfo.Builder(sender, text, type);
         }
         builder.setDate(date);
+        if (o != null) {
+            builder.setIrcMessageId(readOptionalString(o, PROP_IRC_MESSAGE_ID));
+            builder.setReplyToIrcMessageId(readOptionalString(o, PROP_REPLY_TO_IRC_MESSAGE_ID));
+        }
         if (o != null && o.has(PROP_STATUS_MESSAGE))
             builder.setStatusMessage(o.get(PROP_STATUS_MESSAGE).getAsBoolean());
         if (o != null && o.has(PROP_BATCH)) {
             // TODO: find the batch
         }
         return builder.build();
+    }
+
+    static String replyLookupNeedle(String ircId) {
+        return gson.toJson(PROP_IRC_MESSAGE_ID) + ":" + gson.toJson(ircId);
+    }
+
+    private static String readOptionalString(JsonObject object, String key) {
+        JsonElement element = object.get(key);
+        return element != null && element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()
+                ? element.getAsString() : null;
     }
 
     static String serializeSenderInfo(MessageSenderInfo sender) {
@@ -100,6 +116,10 @@ class MessageStorageHelper {
 
     static String serializeExtraData(MessageInfo info) {
         JsonObject object = new JsonObject();
+        if (info.getIrcMessageId() != null)
+            object.addProperty(PROP_IRC_MESSAGE_ID, info.getIrcMessageId());
+        if (info.getReplyToIrcMessageId() != null)
+            object.addProperty(PROP_REPLY_TO_IRC_MESSAGE_ID, info.getReplyToIrcMessageId());
         if (info.getBatch() != null)
             object.addProperty(PROP_BATCH, info.getBatch().getUUID().toString());
         if (info.isStatusMessage())

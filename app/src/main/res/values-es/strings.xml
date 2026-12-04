@@ -1019,4 +1019,11 @@
     <string name="media_open_external">Abierto externamente</string>
     <string name="media_audio_label">Reproducción de audio</string>
 
+    <string name="reply_original_loading">Cargando mensaje original…</string>
+    <string name="reply_original_unavailable">Mensaje original no disponible</string>
+    <string name="action_reply_message">Responder</string>
+    <string name="reply_cancel">Cancelar respuesta</string>
+    <string name="pref_reply_swipe_title">Deslizar el mensaje a la derecha para responder</string>
+    <string name="reply_send_failed">Respuesta no enviada. Comprueba la conexión o acorta el mensaje.</string>
+    <string name="reply_single_line">Usa una línea de texto o cancela la respuesta antes de enviar un comando.</string>
 </resources>

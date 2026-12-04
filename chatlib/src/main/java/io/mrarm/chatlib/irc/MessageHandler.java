@@ -22,6 +22,8 @@ public class MessageHandler {
         if (line.charAt(0) == '@') {
             // ircv3 tags
             int tagsEndI = line.indexOf(' ');
+            if (tagsEndI < 0)
+                throw new InvalidMessageException();
             String[] rawTags = line.substring(1, tagsEndI).split(";");
             line = line.substring(tagsEndI + 1);
             int vi;
@@ -130,7 +132,10 @@ public class MessageHandler {
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
             if (c == '\\') {
-                int cc = text.charAt(++i);
+                // IRCv3: a trailing escape with no following character is ignored.
+                if (++i == text.length())
+                    break;
+                int cc = text.charAt(i);
                 switch (cc) {
                     case ':':
                         outpBuilder.append(';');

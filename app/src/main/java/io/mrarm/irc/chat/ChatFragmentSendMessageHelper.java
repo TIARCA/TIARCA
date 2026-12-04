@@ -23,6 +23,13 @@ import android.widget.ImageView;
 import android.widget.RelativeLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.SpannableString;
+import android.view.inputmethod.InputMethodManager;
+import java.util.Objects;
+import io.mrarm.chatlib.dto.MessageInfo;
+import io.mrarm.irc.util.IRCColorUtils;
 
 import java.util.List;
 
@@ -71,6 +78,11 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
     private RecyclerView mServerMessagesList;
     private ChatServerMessagesAdapter mServerMessagesListAdapter;
     private String mCurrentChannel;
+    private View mReplyComposer;
+    private TextView mReplyComposerText;
+    private MessageInfo mReplyTarget;
+    private boolean mReplySending;
+    private final Handler mReplyHandler = new Handler(Looper.getMainLooper());
 
     public ChatFragmentSendMessageHelper(ChatFragment chatFragment, View rootView) {
         mContext = rootView.getContext();
@@ -83,6 +95,11 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
         mSendText = rootView.findViewById(R.id.send_text);
         mSendIcon = rootView.findViewById(R.id.send_button);
         mTabIcon = rootView.findViewById(R.id.tab_button);
+        mReplyComposer = rootView.findViewById(R.id.send_reply_container);
+        mReplyComposerText = rootView.findViewById(R.id.send_reply_text);
+        rootView.findViewById(R.id.send_reply_cancel).setOnClickListener(v -> {
+            if (!mReplySending) clearReply();
+        });
 
         mSendText.setFormatBar(mFormatBar);
         mSendText.setCustomSelectionActionModeCallback(new FormatItemActionMode());
@@ -197,7 +214,37 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
         mSendTextMultilineHelper.setAlwaysMultiline(multiline);
     }
 
+    public boolean beginReply(String channel, MessageInfo message) {
+        if (mReplySending || channel == null || !Objects.equals(channel, mCurrentChannel)
+                || !Objects.equals(channel, mFragment.getCurrentChannel())
+                || !mFragment.getConnectionInfo().isConnected()
+                || !(mFragment.getConnectionInfo().getApiInstance() instanceof IRCConnection)
+                || !ReplyTarget.isEligible(message))
+            return false;
+        IRCConnection api = (IRCConnection) mFragment.getConnectionInfo().getApiInstance();
+        if (!api.getServerConnectionData().getCapabilityManager().isEnabled("message-tags"))
+            return false;
+        mReplyTarget = message;
+        mReplyComposerText.setText(message.getSender().getNick() + "\n"
+                + ReplyQuotePreview.plainText(message.getMessage()));
+        mReplyComposer.setVisibility(View.VISIBLE);
+        mSendText.dismissDropDown();
+        mSendText.requestFocus();
+        InputMethodManager keyboard = (InputMethodManager) mContext.getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (keyboard != null)
+            keyboard.showSoftInput(mSendText, InputMethodManager.SHOW_IMPLICIT);
+        return true;
+    }
+
+    private void clearReply() {
+        mReplyTarget = null;
+        mReplyComposerText.setText(null);
+        mReplyComposer.setVisibility(View.GONE);
+    }
+
     public void setCurrentChannel(String name) {
+        if (!Objects.equals(name, mCurrentChannel))
+            clearReply();
         ChannelUIData oldUiData = mFragment.getConnectionInfo().getChatUIData()
                 .getOrCreateChannelData(mCurrentChannel);
         oldUiData.setCurrentText(mSendText.getText());
@@ -221,6 +268,7 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
 
     public void setMessageFieldTypeface(Typeface typeface) {
         mSendText.setTypeface(typeface);
+        mReplyComposerText.setTypeface(typeface);
     }
 
     public void setMessageText(String text) {
@@ -287,6 +335,12 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
 
     public void sendMessage() {
         String text = mSendText.getText().toString().trim();
+        if (mReplySending)
+            return;
+        if (mReplyTarget != null) {
+            sendCurrentReply(text);
+            return;
+        }
         // Only the reserved /lua command enters the asynchronous script engine.
         // All existing aliases, quick commands and plain messages remain unchanged.
         if (text.regionMatches(true, 0, "/lua", 0, 4) &&
@@ -380,6 +434,49 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
         }
         SendMessageHelper.sendMessage(mContext, mFragment.getConnectionInfo(),
                 mFragment.getCurrentChannel(), mSendText.getText(), this);
+    }
+
+    private void sendCurrentReply(String trimmed) {
+        if (trimmed.isEmpty())
+            return;
+        String channel = mCurrentChannel;
+        MessageInfo original = mReplyTarget;
+        ServerConnectionInfo connection = mFragment.getConnectionInfo();
+        if (channel == null || !Objects.equals(channel, mFragment.getCurrentChannel())
+                || !connection.isConnected() || !(connection.getApiInstance() instanceof IRCConnection)) {
+            onClientCommandError(mContext.getString(R.string.reply_send_failed));
+            return;
+        }
+        SpannableString draft = new SpannableString(mSendText.getText());
+        // A command must never be accidentally sent as public reply text.
+        if (trimmed.startsWith("/") || QuickCommandSettings.match(mContext, trimmed) != null
+                || draft.toString().indexOf('\n') >= 0 || draft.toString().indexOf('\r') >= 0) {
+            onClientCommandError(mContext.getString(R.string.reply_single_line));
+            return;
+        }
+        String body = IRCColorUtils.convertSpannableToIRCString(mContext, draft);
+        ChannelUIData uiData = connection.getChatUIData().getOrCreateChannelData(channel);
+        mReplySending = true;
+        ((IRCConnection) connection.getApiInstance()).sendReply(channel, original.getSender().getNick(),
+                original.getIrcMessageId(), body, ignored -> mReplyHandler.post(() -> {
+                    mReplySending = false;
+                    uiData.addHistoryMessage(draft);
+                    if (mFragment.getView() == null || mFragment.getSendMessageHelper() != this)
+                        return;
+                    if (Objects.equals(channel, mCurrentChannel) && mReplyTarget == original) {
+                        if (android.text.TextUtils.equals(draft, mSendText.getText()))
+                            mSendText.setText("");
+                        clearReply();
+                    } else if (!Objects.equals(channel, mCurrentChannel)
+                            && android.text.TextUtils.equals(draft, uiData.getCurrentText())) {
+                        uiData.setCurrentText(null);
+                    }
+                }), error -> mReplyHandler.post(() -> {
+                    mReplySending = false;
+                    if (mFragment.getView() != null && mFragment.getSendMessageHelper() == this
+                            && Objects.equals(channel, mCurrentChannel))
+                        onClientCommandError(mContext.getString(R.string.reply_send_failed));
+                }));
     }
 
     private void sendQuickGame(QuickCommandSettings.Command command, String argument,

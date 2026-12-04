@@ -16,6 +16,18 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.app.Dialog;
 import android.widget.TextView;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.StyleSpan;
+import android.text.style.ForegroundColorSpan;
+import android.util.LruCache;
+import android.os.Handler;
+import android.os.Looper;
+import java.util.HashSet;
+import java.util.Set;
+import io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi;
+import io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi.ReplyOriginal;
+import io.mrarm.chatlib.message.MessageStorageApi;
 
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -67,6 +79,69 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
     private int mLastMessageDay = -1;
 
     private MessageId mNewMessagesStart;
+    private static final ReplyOriginal MISSING_REPLY = new ReplyOriginal(null, null);
+    private final LruCache<String, ReplyOriginal> mReplyCache = new LruCache<>(128);
+    private final Set<String> mReplyPending = new HashSet<>();
+    private final Handler mReplyHandler = new Handler(Looper.getMainLooper());
+    private int mReplyGeneration;
+
+    void clearReplyLookup() {
+        mReplyGeneration++;
+        mReplyCache.evictAll();
+        mReplyPending.clear();
+    }
+
+    private ReplyOriginal findLoadedOriginal(MessageItem reply) {
+        String reference = reply.mMessage.getReplyToIrcMessageId();
+        int index = findMessageWithId(reply.mMessageId);
+        for (int i = index - 1; i >= 0; i--) {
+            Item entry = getMessage(i);
+            if (!(entry instanceof MessageItem))
+                continue;
+            MessageItem candidate = (MessageItem) entry;
+            MessageInfo original = candidate.mMessage;
+            if (!candidate.mHidden && reference.equals(original.getIrcMessageId())
+                    && original.isStatusMessage() == reply.mMessage.isStatusMessage()
+                    && original.getSender() != null && original.getMessage() != null)
+                return new ReplyOriginal(candidate.mMessageId, original);
+        }
+        return null;
+    }
+
+    private ReplyOriginal resolveReply(MessageItem item) {
+        ReplyOriginal loaded = findLoadedOriginal(item);
+        if (loaded != null)
+            return loaded;
+        String key = item.mMessageId.toString();
+        ReplyOriginal cached = mReplyCache.get(key);
+        if (cached != null)
+            return cached;
+        if (mReplyPending.contains(key))
+            return null;
+        if (mReplyPending.size() >= 24 || mFragment.getConnectionInfo() == null
+                || mFragment.getConnectionInfo().getApiInstance() == null)
+            return MISSING_REPLY;
+        MessageStorageApi storage = mFragment.getConnectionInfo().getApiInstance().getMessageStorageApi();
+        if (!(storage instanceof SQLiteMessageStorageApi))
+            return MISSING_REPLY;
+        mReplyPending.add(key);
+        int generation = mReplyGeneration;
+        ((SQLiteMessageStorageApi) storage).findReplyOriginal(mFragment.getChannelName(),
+                item.mMessageId, item.mMessage.getReplyToIrcMessageId(), item.mMessage.isStatusMessage(),
+                result -> mReplyHandler.post(() -> finishReplyLookup(item, key, generation, result)),
+                error -> mReplyHandler.post(() -> finishReplyLookup(item, key, generation, null)));
+        return null;
+    }
+
+    private void finishReplyLookup(MessageItem item, String key, int generation, ReplyOriginal result) {
+        if (generation != mReplyGeneration)
+            return;
+        mReplyPending.remove(key);
+        mReplyCache.put(key, result == null ? MISSING_REPLY : result);
+        int position = findMessageWithId(item.mMessageId);
+        if (position >= 0)
+            notifyItemChanged(position);
+    }
 
     public ChatMessagesAdapter(ChatMessagesFragment fragment, List<MessageInfo> messages,
                                List<MessageId> messageIds) {
@@ -222,6 +297,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
 
     /** Releases rendered message objects; the SQLite history remains untouched. */
     public void releaseMessages() {
+        clearReplyLookup();
         mMessages = new ArrayList<>();
         mPrependedMessages = new ArrayList<>();
         mFirstMessageDay = -1;
@@ -276,6 +352,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
     }
 
     public void hideMessagesInRange(int start, int end) {
+        clearReplyLookup();
         for (int i = start; i <= end; i++) {
             Item item = getMessage(i);
             if (item instanceof MessageItem)
@@ -389,6 +466,10 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
 
         private TextView mText;
         private CircularImageView mAvatar;
+        private View mReplyQuote;
+        private TextView mReplyText;
+        private MessageItem mBoundItem;
+        private ReplySwipeTouchListener mReplySwipe;
         private ViewGroup.LayoutParams mDefaultLayoutParams;
 
         public MessageHolder(View v) {
@@ -396,6 +477,14 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
             mDefaultLayoutParams = v.getLayoutParams();
             mText = v.findViewById(R.id.chat_message);
             mAvatar = v.findViewById(R.id.chat_message_avatar);
+            mReplyQuote = v.findViewById(R.id.chat_reply_quote);
+            mReplyText = v.findViewById(R.id.chat_reply_text);
+            mReplySwipe = new ReplySwipeTouchListener(mText,
+                    () -> canReplyBoundItem() && (mSelectListener == null || !mSelectListener.hasActiveSelection())
+                            && io.mrarm.irc.util.DefaultPreferences.get(mText.getContext()).getBoolean(
+                                    ChatSettings.PREF_REPLY_SWIPE_ENABLED, true),
+                    this::replyBoundItem);
+            mText.setOnTouchListener(mReplySwipe);
             mAvatar.setOnClickListener(view -> {
                 Object tag = view.getTag();
                 if (tag instanceof String)
@@ -405,7 +494,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
                 Object tag = view.getTag();
                 if (tag instanceof String) {
                     NicknameContextMenu.show(view.getContext(), mFragment.getConnectionInfo(),
-                            (String) tag, mFragment.getChannelName());
+                            (String) tag, mFragment.getChannelName(), replyActionFor((String) tag));
                     return true;
                 }
                 return false;
@@ -416,6 +505,22 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
                 return true;
             });
             mText.setMovementMethod(SelectableLinkMovementMethod.getInstance());
+        }
+
+        private boolean canReplyBoundItem() {
+            return mBoundItem != null && !mBoundItem.mHidden && mFragment.canReplyTo(mBoundItem.mMessage);
+        }
+
+        private boolean replyBoundItem() {
+            return canReplyBoundItem() && mFragment.beginReply(mBoundItem.mMessage);
+        }
+
+        private Runnable replyActionFor(String nick) {
+            if (!canReplyBoundItem() || !nick.equalsIgnoreCase(mBoundItem.mMessage.getSender().getNick()))
+                return null;
+            // Capture the message, not the recyclable holder.
+            MessageInfo original = mBoundItem.mMessage;
+            return () -> mFragment.beginReply(original);
         }
 
         private ClickableSpan createNickClickSpan(String nick) {
@@ -430,7 +535,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
                 @Override
                 public boolean onLongClick(@NonNull View widget) {
                     NicknameContextMenu.show(widget.getContext(), mFragment.getConnectionInfo(), nick,
-                            mFragment.getChannelName());
+                            mFragment.getChannelName(), replyActionFor(nick));
                     return true;
                 }
 
@@ -438,15 +543,23 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
                 public String getSwipeAction(boolean right) {
                     boolean channel = NicknameContextMenu.isChannel(mFragment.getConnectionInfo(),
                             mFragment.getChannelName());
-                    return channel
+                    String action = channel
                             ? (right ? ChatSettings.getNickSwipeRightChannelAction()
                                      : ChatSettings.getNickSwipeLeftChannelAction())
                             : (right ? ChatSettings.getNickSwipeRightPrivateAction()
                                      : ChatSettings.getNickSwipeLeftPrivateAction());
+                    return "reply".equals(action) && replyActionFor(nick) == null ? "none" : action;
                 }
 
                 @Override
                 public boolean onSwipe(@NonNull View widget, boolean right) {
+                    if ("reply".equals(getSwipeAction(right))) {
+                        Runnable action = replyActionFor(nick);
+                        if (action == null)
+                            return false;
+                        action.run();
+                        return true;
+                    }
                     return NicknameContextMenu.performQuickAction(widget.getContext(),
                             mFragment.getConnectionInfo(), nick, mFragment.getChannelName(),
                             getSwipeAction(right));
@@ -494,6 +607,8 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
         }
 
         public void bind(MessageItem item) {
+            if (mBoundItem != item) mReplySwipe.reset();
+            mBoundItem = item;
             itemView.setVisibility(item.mHidden ? View.GONE : View.VISIBLE);
             if (item.mHidden)
                 itemView.setLayoutParams(new RecyclerView.LayoutParams(0, 0));
@@ -514,11 +629,48 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
                 mText.setText(AlignToPointSpan.apply(mText, MessageBuilder.getInstance(mText.getContext())
                         .buildMessage(message, nickClickSpanFactory)));
 
+            bindReplyQuote(item);
+
             if (mSelectListener != null) {
                 int position = getBindingAdapterPosition();
                 if (position != RecyclerView.NO_POSITION)
                     mSelectListener.applySelectionTo(itemView, position);
             }
+        }
+
+        private void bindReplyQuote(MessageItem item) {
+            mReplyQuote.setOnClickListener(null);
+            mReplyQuote.setClickable(false);
+            mReplyQuote.setFocusable(false);
+            mReplyQuote.setVisibility(View.GONE);
+            mReplyText.setText(null);
+            if (item.mHidden || item.mMessage.getReplyToIrcMessageId() == null)
+                return;
+            mReplyQuote.setVisibility(View.VISIBLE);
+            mReplyText.setTypeface(mText.getTypeface());
+            mReplyText.setTextSize(TypedValue.COMPLEX_UNIT_PX, mText.getTextSize() * 0.9f);
+            ReplyOriginal original = resolveReply(item);
+            if (original == null || original == MISSING_REPLY) {
+                mReplyText.setText(original == null ? R.string.reply_original_loading
+                        : R.string.reply_original_unavailable);
+                return;
+            }
+            String nick = original.message.getSender().getNick();
+            if (nick == null)
+                nick = "";
+            SpannableStringBuilder quote = new SpannableStringBuilder(nick);
+            if (!nick.isEmpty()) {
+                quote.setSpan(new StyleSpan(Typeface.BOLD), 0, nick.length(),
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                quote.setSpan(new ForegroundColorSpan(IRCColorUtils.getNickColor(mText.getContext(), nick)),
+                        0, nick.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                quote.append('\n');
+            }
+            quote.append(ReplyQuotePreview.plainText(original.message.getMessage()));
+            mReplyText.setText(quote);
+            mReplyQuote.setOnClickListener(v -> mFragment.jumpToReplyOriginal(original.id));
+            mReplyQuote.setClickable(true);
+            mReplyQuote.setFocusable(true);
         }
 
         private void bindAvatar(MessageInfo message) {

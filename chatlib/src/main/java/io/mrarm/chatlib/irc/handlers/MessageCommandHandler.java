@@ -148,6 +148,10 @@ public class MessageCommandHandler implements CommandHandler {
         int iof = data.indexOf(' ');
         String command = iof == -1 ? data : data.substring(0, iof);
         String args = data.substring(iof + 1);
+        // A server echo of our outgoing CTCP request is not an incoming request.
+        // ACTION is the exception: it is a visible chat message and must be stored.
+        if (!command.equals("ACTION") && sender.getNick().equalsIgnoreCase(connection.getUserNick()))
+            return;
         if (ctcpCommandObserver != null)
             ctcpCommandObserver.onCommand(command, notice);
         if (command.equals("ACTION")) {

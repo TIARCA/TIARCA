@@ -1187,4 +1187,11 @@
     <string name="lua_close_pvt_deselect_all">Deselect all</string>
     <string name="lua_close_pvt_selected">Close selected</string>
     <string name="lua_close_pvt_result">Private chats closed: %1$d; not closed: %2$d</string>
+    <string name="reply_original_loading">Loading original message…</string>
+    <string name="reply_original_unavailable">Original message unavailable</string>
+    <string name="action_reply_message">Reply</string>
+    <string name="reply_cancel">Cancel reply</string>
+    <string name="pref_reply_swipe_title">Swipe right on message to reply</string>
+    <string name="reply_send_failed">Reply not sent. Check the connection or shorten the message.</string>
+    <string name="reply_single_line">Use one line of text, or cancel the reply before sending a command.</string>
 </resources>

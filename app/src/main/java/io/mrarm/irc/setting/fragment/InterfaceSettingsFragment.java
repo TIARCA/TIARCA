@@ -207,6 +207,8 @@ public class InterfaceSettingsFragment extends SettingsListFragment
                 getResources().getStringArray(R.array.pref_entries_nick_tap_action),
                 getResources().getStringArray(R.array.pref_entry_values_nick_tap_action))
                 .linkSetting(prefs, ChatSettings.PREF_NICK_TAP_ACTION));
+        a.add(new CheckBoxSetting(getString(R.string.pref_reply_swipe_title), null)
+                .linkSetting(prefs, ChatSettings.PREF_REPLY_SWIPE_ENABLED));
         a.add(new SettingsHeader(getString(R.string.pref_header_nick_swipes)));
         a.add(new ListSetting(getString(R.string.pref_title_nick_swipe_right_channel),
                 getResources().getStringArray(R.array.pref_entries_nick_swipe_channel_action),

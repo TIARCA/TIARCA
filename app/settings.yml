@@ -56,14 +56,15 @@ ChatSettings:
       pref: chat_text_autocorrect
     - spec: String nickTapAction = "details"
       enum: ["details", "insert_nick", "private"]
+    - spec: boolean replySwipeEnabled = true
     - spec: String nickSwipeRightChannelAction = "mention"
-      enum: ["none", "mention", "whois", "private", "copy", "ignore", "monitor"]
+      enum: ["none", "mention", "whois", "private", "copy", "ignore", "monitor", "reply"]
     - spec: String nickSwipeLeftChannelAction = "whois"
-      enum: ["none", "mention", "whois", "private", "copy", "ignore", "monitor"]
+      enum: ["none", "mention", "whois", "private", "copy", "ignore", "monitor", "reply"]
     - spec: String nickSwipeRightPrivateAction = "copy"
-      enum: ["none", "whois", "copy", "ignore", "monitor"]
+      enum: ["none", "whois", "copy", "ignore", "monitor", "reply"]
     - spec: String nickSwipeLeftPrivateAction = "whois"
-      enum: ["none", "whois", "copy", "ignore", "monitor"]
+      enum: ["none", "whois", "copy", "ignore", "monitor", "reply"]
     # Legacy checkbox kept to migrate existing installations and imported backups.
     - spec: boolean separateStatusMessages = false
     - spec: String statusMessageMode = "prefix"

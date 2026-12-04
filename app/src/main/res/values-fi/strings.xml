@@ -1019,4 +1019,11 @@
     <string name="media_open_external">Avaa ulkopuolelta</string>
     <string name="media_audio_label">Äänentoisto</string>
 
+    <string name="reply_original_loading">Ladataan alkuperäistä viestiä…</string>
+    <string name="reply_original_unavailable">Alkuperäinen viesti ei ole saatavilla</string>
+    <string name="action_reply_message">Vastaa</string>
+    <string name="reply_cancel">Peruuta vastaus</string>
+    <string name="pref_reply_swipe_title">Vastaa pyyhkäisemällä viestiä oikealle</string>
+    <string name="reply_send_failed">Vastausta ei lähetetty. Tarkista yhteys tai lyhennä viestiä.</string>
+    <string name="reply_single_line">Käytä yhtä tekstiriviä tai peruuta vastaus ennen komennon lähettämistä.</string>
 </resources>

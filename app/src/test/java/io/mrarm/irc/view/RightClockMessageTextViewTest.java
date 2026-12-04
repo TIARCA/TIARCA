@@ -27,6 +27,7 @@ import io.mrarm.irc.util.IRCColorUtils;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertSame;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 33)
@@ -56,12 +57,53 @@ public class RightClockMessageTextViewTest {
 
         message.setText(message("[06:58.20]", "Nick: hello"));
 
-        assertTrue(row.indexOfChild(left) < row.indexOfChild(avatar));
-        assertTrue(row.indexOfChild(avatar) < row.indexOfChild(message));
+        // The quote is a separate row; the clock and avatar must still be siblings
+        // of the message body in their original horizontal order.
+        LinearLayout body = (LinearLayout) message.getParent();
+        assertSame(body, left.getParent());
+        assertSame(body, avatar.getParent());
+        assertSame(body, right.getParent());
+        assertEquals(LinearLayout.HORIZONTAL, body.getOrientation());
+        assertTrue(body.indexOfChild(left) < body.indexOfChild(avatar));
+        assertTrue(body.indexOfChild(avatar) < body.indexOfChild(message));
+        assertTrue(body.indexOfChild(message) < body.indexOfChild(right));
+        View quote = row.findViewById(R.id.chat_reply_quote);
+        assertSame(row, body.getParent());
+        assertSame(row, quote.getParent());
+        assertEquals(LinearLayout.VERTICAL, row.getOrientation());
+        assertTrue(row.indexOfChild(quote) < row.indexOfChild(body));
+        assertEquals(View.GONE, quote.getVisibility());
         assertEquals(View.VISIBLE, left.getVisibility());
         assertEquals(View.GONE, right.getVisibility());
         assertEquals("[06:58.20]", left.getText().toString());
         assertEquals("Nick: hello", message.getText().toString());
+    }
+
+    @Test
+    public void visibleReplyQuoteDoesNotAlterClockOrSelectableBody() {
+        LinearLayout row = inflateRow();
+        View quote = row.findViewById(R.id.chat_reply_quote);
+        TextView quoteText = row.findViewById(R.id.chat_reply_text);
+        RightClockMessageTextView body = row.findViewById(R.id.chat_message);
+        TextView left = row.findViewById(R.id.chat_message_time_left);
+        TextView right = row.findViewById(R.id.chat_message_time);
+        quote.setVisibility(View.VISIBLE);
+        quoteText.setText("Mario\nOriginal message");
+        CharSequence source = message("[06:58.20]", "Nick: hello");
+        body.setText(source);
+        assertEquals("Nick: hello", body.getText().toString());
+        assertEquals("Nick: hello", RightClockMessageTextView.getDisplayedMessageText(mContext, source).toString());
+        assertEquals("[06:58.20]", left.getText().toString());
+        assertEquals(View.VISIBLE, left.getVisibility());
+        assertEquals(View.GONE, right.getVisibility());
+        RightClockSettings.setEnabled(mContext, true);
+        body.setText(source);
+        assertEquals(View.GONE, left.getVisibility());
+        assertEquals(View.VISIBLE, right.getVisibility());
+        assertEquals("[06:58.20]", right.getText().toString());
+        assertEquals("Nick: hello", body.getText().toString());
+        assertEquals("Mario\nOriginal message", quoteText.getText().toString());
+        assertEquals(View.VISIBLE, quote.getVisibility());
     }
 
     @Test

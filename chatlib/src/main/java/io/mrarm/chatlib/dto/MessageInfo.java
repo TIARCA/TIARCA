@@ -24,6 +24,8 @@ public class MessageInfo {
     private String message;
     private MessageType type;
     private BatchInfo batch;
+    private String ircMessageId;
+    private String replyToIrcMessageId;
     /** True when this message was sent to an IRC STATUSMSG target (e.g. @#channel). */
     private boolean statusMessage;
 
@@ -52,6 +54,16 @@ public class MessageInfo {
 
     public BatchInfo getBatch() {
         return batch;
+    }
+
+    /** Server-assigned IRCv3 msgid, not the local storage row ID. */
+    public String getIrcMessageId() {
+        return ircMessageId;
+    }
+
+    /** IRCv3 +reply reference to the original message. */
+    public String getReplyToIrcMessageId() {
+        return replyToIrcMessageId;
     }
 
     public boolean isStatusMessage() {
@@ -88,6 +100,14 @@ public class MessageInfo {
 
         public void setBatch(BatchInfo batch) {
             messageInfo.batch = batch;
+        }
+
+        public void setIrcMessageId(String id) {
+            messageInfo.ircMessageId = id == null || id.isEmpty() ? null : id;
+        }
+
+        public void setReplyToIrcMessageId(String id) {
+            messageInfo.replyToIrcMessageId = id == null || id.isEmpty() ? null : id;
         }
 
         public void setStatusMessage(boolean statusMessage) {
