@@ -135,4 +135,20 @@ public class SQLiteMessageStorageNickRenameTest {
         return result.getMessages().stream().map(MessageInfo::getMessage)
                 .collect(Collectors.toList());
     }
+
+    @Test public void outgoingUpdateReplacesRowAndDoesNotResurrectDeletedMessage() {
+        MessageInfo local = new MessageInfo(null, new Date(), "hello", MessageInfo.MessageType.NORMAL)
+                .withDelivery(MessageInfo.DeliveryState.PENDING, "local-id", null);
+        long id = file.addMessage("Mario", local);
+        MessageInfo.Builder echoBuilder = new MessageInfo.Builder(null, "hello", MessageInfo.MessageType.NORMAL);
+        echoBuilder.setIrcMessageId("server-id");
+        MessageInfo echo = echoBuilder.build().withDelivery(MessageInfo.DeliveryState.CONFIRMED, "local-id", null);
+        assertTrue(file.updateOutgoingMessage("Mario", id, local, echo));
+        List<MessageInfo> rows = file.getMessages("Mario", -1, 0, 100, false, null).getMessages();
+        assertEquals(1, rows.size());
+        assertEquals("server-id", rows.get(0).getIrcMessageId());
+        assertEquals(MessageInfo.DeliveryState.CONFIRMED, rows.get(0).getDeliveryState());
+        file.removeMessage("Mario", id);
+        assertTrue(!file.updateOutgoingMessage("Mario", id, echo, local));
+    }
 }

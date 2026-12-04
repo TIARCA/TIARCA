@@ -1194,4 +1194,10 @@
     <string name="pref_reply_swipe_title">Swipe right on message to reply</string>
     <string name="reply_send_failed">Reply not sent. Check the connection or shorten the message.</string>
     <string name="reply_single_line">Use one line of text, or cancel the reply before sending a command.</string>
+    <string name="outgoing_confirmed">Confirmed by server (not a read receipt)</string>
+    <string name="outgoing_pending">Waiting for server confirmation</string>
+    <string name="outgoing_unconfirmed">Not confirmed by server</string>
+    <string name="outgoing_failed">Message not sent</string>
+    <string name="outgoing_callerid">Recipient has enabled +g; message rejected</string>
+    <string name="outgoing_channel_rejected">Cannot send to channel</string>
 </resources>

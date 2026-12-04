@@ -1026,4 +1026,10 @@
     <string name="pref_reply_swipe_title">Vastaa pyyhkäisemällä viestiä oikealle</string>
     <string name="reply_send_failed">Vastausta ei lähetetty. Tarkista yhteys tai lyhennä viestiä.</string>
     <string name="reply_single_line">Käytä yhtä tekstiriviä tai peruuta vastaus ennen komennon lähettämistä.</string>
+    <string name="outgoing_confirmed">Palvelin vahvisti (ei lukukuittaus)</string>
+    <string name="outgoing_pending">Odotetaan palvelimen vahvistusta</string>
+    <string name="outgoing_unconfirmed">Palvelin ei vahvistanut</string>
+    <string name="outgoing_failed">Viestiä ei lähetetty</string>
+    <string name="outgoing_callerid">Vastaanottajalla on +g käytössä: viesti hylätty</string>
+    <string name="outgoing_channel_rejected">Kanavalle ei voi lähettää</string>
 </resources>

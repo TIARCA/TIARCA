@@ -7,4 +7,7 @@ public interface MessageListener {
 
     void onMessage(String channel, MessageInfo message, MessageId messageId);
 
+    /** Replacement of an existing row; not a new message or notification. */
+    default void onMessageUpdated(String channel, MessageInfo message, MessageId messageId) {}
+
 }

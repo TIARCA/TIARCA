@@ -124,6 +124,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             SQLiteMessageStorageFile file = openFileFor(d, false);
             long msgId = file.addMessage(channel, messageInfo);
             MessageId mgsIdObj = new MyMessageId(getDateIdentifier(d), (int) msgId);
+            if (messageInfo.getOutgoingId() != null) messageInfo.setStorageId(mgsIdObj);
             file.removeReference();
             synchronized (listeners) {
                 for (MessageListener listener : globalListeners)
@@ -135,6 +136,28 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             }
             return null;
         }, callback, errorCallback);
+    }
+
+    @Override
+    public Future<Boolean> updateOutgoingMessage(String channel, MessageInfo previous, MessageInfo replacement) {
+        return executor.queue(() -> {
+            if (!(previous.getStorageId() instanceof MyMessageId)) return false;
+            MyMessageId id = (MyMessageId) previous.getStorageId();
+            SQLiteMessageStorageFile file = openFileFor(id.fileDateId, false);
+            boolean updated;
+            try { updated = file.updateOutgoingMessage(channel, id.id, previous, replacement); }
+            finally { file.removeReference(); }
+            if (!updated) return false;
+            replacement.setStorageId(id);
+            synchronized (listeners) {
+                for (MessageListener listener : globalListeners)
+                    listener.onMessageUpdated(channel, replacement, id);
+                if (listeners.containsKey(channel))
+                    for (MessageListener listener : listeners.get(channel))
+                        listener.onMessageUpdated(channel, replacement, id);
+            }
+            return true;
+        }, null, null);
     }
 
     private MessageList getMessagesImpl(String channel, int count, MessageFilterOptions options, MessageListAfterIdentifier after) {

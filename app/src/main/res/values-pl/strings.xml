@@ -1068,4 +1068,10 @@
     <string name="pref_reply_swipe_title">Przesuń wiadomość w prawo, aby odpowiedzieć</string>
     <string name="reply_send_failed">Nie wysłano odpowiedzi. Sprawdź połączenie lub skróć wiadomość.</string>
     <string name="reply_single_line">Użyj jednej linii tekstu lub anuluj odpowiedź przed wysłaniem polecenia.</string>
+    <string name="outgoing_confirmed">Potwierdzone przez serwer (nie odczyt)</string>
+    <string name="outgoing_pending">Oczekiwanie na potwierdzenie serwera</string>
+    <string name="outgoing_unconfirmed">Brak potwierdzenia serwera</string>
+    <string name="outgoing_failed">Wiadomość niewysłana</string>
+    <string name="outgoing_callerid">Odbiorca ma włączone +g: wiadomość odrzucona</string>
+    <string name="outgoing_channel_rejected">Nie można wysłać na kanał</string>
 </resources>

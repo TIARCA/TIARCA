@@ -180,4 +180,33 @@ public class RightClockMessageTextViewTest {
                 0, timestamp.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         return text;
     }
+
+    @Test
+    public void outgoingMarkFollowsClockAndLeavesSelectableTextUntouched() {
+        LinearLayout row = inflateRow();
+        RightClockMessageTextView body = row.findViewById(R.id.chat_message);
+        TextView left = row.findViewById(R.id.chat_message_time_left);
+        TextView right = row.findViewById(R.id.chat_message_time);
+        io.mrarm.chatlib.dto.MessageInfo local = new io.mrarm.chatlib.dto.MessageInfo(null,
+                new java.util.Date(), "hello", io.mrarm.chatlib.dto.MessageInfo.MessageType.NORMAL)
+                .withDelivery(io.mrarm.chatlib.dto.MessageInfo.DeliveryState.FAILED, "id", "716");
+        body.setOutgoingStatus(local);
+        CharSequence source = message("10:16", "Nick: hello");
+        body.setText(source);
+        assertEquals("Nick: hello", body.getText().toString());
+        assertEquals(1, ((android.text.Spanned) left.getText()).getSpans(0, left.getText().length(),
+                DeliveryStatusSpan.class).length);
+        assertTrue(left.isLongClickable());
+        RightClockSettings.setEnabled(mContext, true);
+        body.setText(source);
+        assertEquals(View.GONE, left.getVisibility());
+        assertEquals(1, ((android.text.Spanned) right.getText()).getSpans(0, right.getText().length(),
+                DeliveryStatusSpan.class).length);
+        assertTrue(right.isLongClickable());
+        body.setOutgoingStatus(new io.mrarm.chatlib.dto.MessageInfo(null, new java.util.Date(), "hello",
+                io.mrarm.chatlib.dto.MessageInfo.MessageType.NORMAL));
+        body.setText(source);
+        assertEquals("10:16", right.getText().toString());
+        assertTrue(!right.isLongClickable());
+    }
 }

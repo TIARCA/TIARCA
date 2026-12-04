@@ -28,6 +28,31 @@ public class MessageInfo {
     private String replyToIrcMessageId;
     /** True when this message was sent to an IRC STATUSMSG target (e.g. @#channel). */
     private boolean statusMessage;
+    public enum DeliveryState { NONE, PENDING, CONFIRMED, FAILED, UNCONFIRMED }
+    private DeliveryState deliveryState = DeliveryState.NONE;
+    private String outgoingId;
+    private String deliveryError;
+    private transient MessageId storageId;
+
+    public DeliveryState getDeliveryState() { return deliveryState; }
+    public String getOutgoingId() { return outgoingId; }
+    public String getDeliveryError() { return deliveryError; }
+    public MessageId getStorageId() { return storageId; }
+    public void setStorageId(MessageId id) { storageId = id; }
+
+    /** Return a replacement, preserving reply metadata. */
+    public MessageInfo withDelivery(DeliveryState state, String id, String error) {
+        Builder builder = new Builder(sender, message, type);
+        builder.setDate(date);
+        builder.setBatch(batch);
+        builder.setIrcMessageId(ircMessageId);
+        builder.setReplyToIrcMessageId(replyToIrcMessageId);
+        builder.setStatusMessage(statusMessage);
+        builder.setDelivery(state, id, error);
+        MessageInfo result = builder.build();
+        result.setStorageId(storageId);
+        return result;
+    }
 
     public MessageInfo(MessageSenderInfo sender, Date date, String message, MessageType type) {
         this.sender = sender;
@@ -112,6 +137,12 @@ public class MessageInfo {
 
         public void setStatusMessage(boolean statusMessage) {
             messageInfo.statusMessage = statusMessage;
+        }
+
+        public void setDelivery(DeliveryState state, String id, String error) {
+            messageInfo.deliveryState = state;
+            messageInfo.outgoingId = id;
+            messageInfo.deliveryError = error;
         }
 
         public MessageInfo build() {

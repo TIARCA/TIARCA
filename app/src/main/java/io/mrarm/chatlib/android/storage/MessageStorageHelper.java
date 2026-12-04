@@ -68,6 +68,13 @@ class MessageStorageHelper {
         if (o != null) {
             builder.setIrcMessageId(readOptionalString(o, PROP_IRC_MESSAGE_ID));
             builder.setReplyToIrcMessageId(readOptionalString(o, PROP_REPLY_TO_IRC_MESSAGE_ID));
+            String state = readOptionalString(o, "deliveryState");
+            if (state != null) {
+                try {
+                    builder.setDelivery(MessageInfo.DeliveryState.valueOf(state),
+                            readOptionalString(o, "outgoingId"), readOptionalString(o, "deliveryError"));
+                } catch (IllegalArgumentException ignored) { /* Forward-compatible history. */ }
+            }
         }
         if (o != null && o.has(PROP_STATUS_MESSAGE))
             builder.setStatusMessage(o.get(PROP_STATUS_MESSAGE).getAsBoolean());
@@ -116,6 +123,11 @@ class MessageStorageHelper {
 
     static String serializeExtraData(MessageInfo info) {
         JsonObject object = new JsonObject();
+        if (info.getDeliveryState() != MessageInfo.DeliveryState.NONE) {
+            object.addProperty("deliveryState", info.getDeliveryState().name());
+            if (info.getOutgoingId() != null) object.addProperty("outgoingId", info.getOutgoingId());
+            if (info.getDeliveryError() != null) object.addProperty("deliveryError", info.getDeliveryError());
+        }
         if (info.getIrcMessageId() != null)
             object.addProperty(PROP_IRC_MESSAGE_ID, info.getIrcMessageId());
         if (info.getReplyToIrcMessageId() != null)

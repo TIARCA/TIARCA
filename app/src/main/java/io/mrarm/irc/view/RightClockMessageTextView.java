@@ -15,6 +15,8 @@ import android.widget.TextView;
 import androidx.appcompat.widget.AppCompatTextView;
 
 import io.mrarm.irc.R;
+import io.mrarm.chatlib.dto.MessageInfo;
+import io.mrarm.chatlib.dto.MessageInfo.DeliveryState;
 import io.mrarm.irc.config.RightClockSettings;
 import io.mrarm.irc.util.AlignToPointSpan;
 import io.mrarm.irc.util.DefaultPreferences;
@@ -38,6 +40,18 @@ public class RightClockMessageTextView extends AppCompatTextView
     private boolean mApplying;
     private int mDefaultMessagePaddingStart = -1;
     private int mDefaultAvatarMarginStart = -1;
+    private boolean mOutgoingStatusEnabled;
+    private DeliveryState mDeliveryState = DeliveryState.NONE;
+    private String mDeliveryError;
+
+    public void setOutgoingStatus(MessageInfo message) {
+        mOutgoingStatusEnabled = true;
+        mDeliveryState = message.getDeliveryState();
+        if (mDeliveryState == DeliveryState.PENDING &&
+                System.currentTimeMillis() - message.getDate().getTime() > 60_000L)
+            mDeliveryState = DeliveryState.UNCONFIRMED;
+        mDeliveryError = message.getDeliveryError();
+    }
 
     public RightClockMessageTextView(Context context) {
         super(context);
@@ -123,13 +137,14 @@ public class RightClockMessageTextView extends AppCompatTextView
 
             CharSequence cleanTimestamp = trimTimestamp(timestamp);
             copyTextStyle(clock);
-            clock.setText(cleanTimestamp);
+            setClockText(clock, cleanTimestamp, showAtRight);
             updateInterItemSpacing(showAtRight, clock);
             if (showAtRight) {
                 clock.setMinWidth(0);
             } else {
                 int fixedContentWidth = FixedWidthTimestampSpan.measureFixedTimestampWidth(
                         clock.getPaint(), cleanTimestamp);
+                if (mOutgoingStatusEnabled) fixedContentWidth += DeliveryStatusSpan.width(getContext());
                 clock.setMinWidth(fixedContentWidth + clock.getPaddingLeft() +
                         clock.getPaddingRight());
             }
@@ -143,6 +158,38 @@ public class RightClockMessageTextView extends AppCompatTextView
         } finally {
             mApplying = false;
         }
+    }
+
+    private void setClockText(TextView clock, CharSequence timestamp, boolean right) {
+        clock.setOnLongClickListener(null);
+        clock.setLongClickable(false);
+        clock.setContentDescription(null);
+        if (!mOutgoingStatusEnabled) { clock.setText(timestamp); return; }
+        boolean visible = mDeliveryState != DeliveryState.NONE;
+        // Reserve the same tiny column on the left for all rows, preserving nickname alignment.
+        if (visible || !right) {
+            SpannableStringBuilder text = new SpannableStringBuilder(timestamp);
+            int start = text.length();
+            text.append("\uFFFC");
+            text.setSpan(new DeliveryStatusSpan(getContext(), mDeliveryState), start, text.length(),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            clock.setText(text);
+        } else clock.setText(timestamp);
+        if (!visible) return;
+        int res;
+        switch (mDeliveryState) {
+            case CONFIRMED: res = R.string.outgoing_confirmed; break;
+            case PENDING: res = R.string.outgoing_pending; break;
+            case FAILED: res = "716".equals(mDeliveryError) ? R.string.outgoing_callerid :
+                    "404".equals(mDeliveryError) ? R.string.outgoing_channel_rejected : R.string.outgoing_failed; break;
+            default: res = R.string.outgoing_unconfirmed;
+        }
+        String status = getContext().getString(res);
+        clock.setContentDescription(timestamp + ", " + status);
+        clock.setOnLongClickListener(v -> {
+            android.widget.Toast.makeText(getContext(), status, android.widget.Toast.LENGTH_SHORT).show();
+            return true;
+        });
     }
 
     private void updateInterItemSpacing(boolean showAtRight, TextView clock) {

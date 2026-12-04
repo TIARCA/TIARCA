@@ -31,6 +31,7 @@ public class SimpleMessageStorageApi implements WritableMessageStorageApi {
                 ChannelData channel = getChannelData(channelName);
                 msgId = new SimpleMessageId(channel.messages.size());
                 channel.messages.add(message);
+                if (message.getOutgoingId() != null) message.setStorageId(msgId);
                 for (MessageListener listener : channel.listeners)
                     listener.onMessage(channelName, message, msgId);
             }
@@ -40,6 +41,29 @@ public class SimpleMessageStorageApi implements WritableMessageStorageApi {
             }
             return null;
         }, callback, errorCallback);
+    }
+
+    @Override
+    public Future<Boolean> updateOutgoingMessage(String channelName, MessageInfo previous, MessageInfo replacement) {
+        return SimpleRequestExecutor.run(() -> {
+            if (!(previous.getStorageId() instanceof SimpleMessageId)) return false;
+            SimpleMessageId id = (SimpleMessageId) previous.getStorageId();
+            synchronized (channels) {
+                ChannelData channel = getChannelData(channelName);
+                int index = id.getIndex();
+                if (index < 0 || index >= channel.messages.size() || channel.messages.get(index) != previous)
+                    return false;
+                replacement.setStorageId(id);
+                channel.messages.set(index, replacement);
+                for (MessageListener listener : channel.listeners)
+                    listener.onMessageUpdated(channelName, replacement, id);
+            }
+            synchronized (globalListeners) {
+                for (MessageListener listener : globalListeners)
+                    listener.onMessageUpdated(channelName, replacement, id);
+            }
+            return true;
+        }, null, null);
     }
 
     public static boolean isMessageIncludedInFilter(MessageInfo msg, MessageFilterOptions filter) {

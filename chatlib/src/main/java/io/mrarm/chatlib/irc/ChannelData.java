@@ -361,13 +361,31 @@ public class ChannelData {
     }
 
     public void addMessage(MessageInfo.Builder message, Map<String, String> tags) {
+        addMessage(buildMessage(message, tags));
+    }
+
+    public void addChatMessage(MessageInfo.Builder builder, Map<String, String> tags,
+                               String rawTarget, MessageInfo.DeliveryState localState, String error) {
+        MessageInfo message = buildMessage(builder, tags);
+        if (localState != MessageInfo.DeliveryState.NONE) {
+            connection.getOutgoingMessages().addLocal(this, rawTarget, message, localState, error);
+            return;
+        }
+        boolean self = message.getSender() != null && message.getSender().getNick() != null &&
+                message.getSender().getNick().equalsIgnoreCase(connection.getUserNick());
+        if (self && (tags == null || !tags.containsKey("batch")) &&
+                connection.getOutgoingMessages().confirm(this, rawTarget, message)) return;
+        addMessage(message);
+    }
+
+    private MessageInfo buildMessage(MessageInfo.Builder message, Map<String, String> tags) {
         if (tags != null) {
             message.setIrcMessageId(tags.get("msgid"));
             message.setReplyToIrcMessageId(tags.get("+reply"));
             for (Capability cap : connection.getCapabilityManager().getEnabledCapabilities())
                 cap.processMessage(message, tags);
         }
-        addMessage(message.build());
+        return message.build();
     }
 
     public void subscribeInfo(ChannelInfoListener listener) {
