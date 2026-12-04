@@ -1328,22 +1328,19 @@ local packed={}
 for _,r in ipairs(rows)do packed[#packed+1]=string.pack(SLOW_FMT,r[1],r[2],r[3],r[4])end
 st[2],st[3]=table.concat(packed),now
 local missing=math.max(st[4],slowGap,slowSkipped[id]or 0)
-local bfrom=now-3600
-local observed=c.b2ObservedSince or now
+local bfrom=math.max(now-3600,c.b2Since or 0)
 local bmissing=math.max(st[6],slowGap,slowSkipped[id]or 0)
--- After script start, re-enable or a disconnect require one observed hour.
--- Incomplete older history is conservatively treated as one extra occurrence.
-if c.b2 and bkey and observed<=bfrom and bmissing<bfrom and (st[5]==0 or now-st[5]>=300)then
+-- Abstain for known gaps in the active sample, but do not assume unseen conversation.
+if c.b2 and bkey and bmissing<bfrom and (st[5]==0 or now-st[5]>=300)then
 local hits,total,first,n=0,0,now,0
 local distinct={}
-local older=(previousB2>=now-21600 and previousB2<bfrom)
- or observed>now-21600 or bmissing>=now-21600
+local older=previousB2>=now-21600 and previousB2<now-3600
 for _,r in ipairs(rows)do
  if r[1]>=bfrom then
   total=total+1
   if r[3]==ad then hits=hits+1;first=math.min(first,r[1])end
   if (r[4]&2)~=0 and not distinct[r[2]]then distinct[r[2]]=true;n=n+1 end
- elseif (r[4]&2)~=0 then older=true end
+ elseif r[1]<now-3600 and (r[4]&2)~=0 then older=true end
 end
 local lim=(n==0 and 3 or n==1 and 4 or n<5 and 5 or 6)+(older and 1 or 0)
 if hits>=lim and hits*4>=total*3 and now-first>=300 then
@@ -1390,7 +1387,6 @@ local c=config(e.server)
 if not c.on or not c.channels[e.channel:lower()]or(not c.a and not c.b and not c.c and not c.b2)then return end
 local now=tonumber(e.timestamp)or 0
 if now<=0 then return end
-if c.b2 and(not c.b2ObservedSince or now<c.b2ObservedSince)then c.b2ObservedSince=now end
 local ready=slowReady(now)
 local win=c.minutes*60
 local obs=observe(e,now,win,"message")
@@ -1531,7 +1527,6 @@ end
 api.on("disconnected",function(e)
 local n=nets[e.server]
 if n then n.active={}end
-local c=cfgs[e.server];if c then c.b2ObservedSince=nil end
 end)
 local function life(server)
 local c=cfgs[server]
@@ -1643,7 +1638,7 @@ if value~="monitor" and value~="off" and value~="on"then
 show("Uso: /lua mod motore b2 monitor|off (live non disponibile)");return end
 c.b2=value~="off"
 if saveCfg()then
-if c.b2~=old.b2 then c.b2Since=tonumber(e.timestamp)or 0;c.b2ObservedSince=nil end
+if c.b2~=old.b2 then c.b2Since=tonumber(e.timestamp)or 0 end
 show("Motore B2: "..(c.b2 and "MONITOR"or "OFF"))
 else cfgs[e.server]=old;show("Modifica annullata: salvataggio fallito")end
 return
