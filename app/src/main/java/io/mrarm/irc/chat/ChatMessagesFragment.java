@@ -856,6 +856,21 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
     }
 
     @Override
+    public void onMessageUpdated(String channel, MessageInfo message, MessageId id) {
+        if (!mIsResumed || mRecyclerView == null) {
+            mMessagesChangedWhilePaused = true;
+            return;
+        }
+        updateMessageList(() -> {
+            if (!mIsResumed || mRecyclerView == null || mAdapter == null) {
+                mMessagesChangedWhilePaused = true;
+                return;
+            }
+            mAdapter.updateMessage(id, message);
+        });
+    }
+
+    @Override
     public void onStatusMessage(StatusMessageInfo statusMessageInfo) {
         if (!mIsResumed || mRecyclerView == null) {
             mStatusChangedWhilePaused = true;

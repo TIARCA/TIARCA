@@ -202,6 +202,13 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
         return -1;
     }
 
+    public void updateMessage(MessageId id, MessageInfo message) {
+        int position = findMessageWithId(id);
+        if (position < 0) return;
+        ((MessageItem) getMessage(position)).mMessage = message;
+        notifyItemChanged(position);
+    }
+
     public void flashMessage(RecyclerView recyclerView, int position) {
         if (position < 0 || position >= getItemCount())
             return;
@@ -615,6 +622,8 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
             else if (itemView.getLayoutParams() != mDefaultLayoutParams)
                 itemView.setLayoutParams(mDefaultLayoutParams);
             MessageInfo message = item.mMessage;
+            if (mText instanceof RightClockMessageTextView)
+                ((RightClockMessageTextView) mText).setOutgoingStatus(message);
             bindAvatar(message);
             if (mTypeface != null)
                 mText.setTypeface(mTypeface);

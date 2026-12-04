@@ -320,6 +320,30 @@ public class SQLiteMessageStorageFile {
         }
     }
 
+    /** Update only the original, still-existing outgoing row (including its unique local id). */
+    public synchronized boolean updateOutgoingMessage(String channel, long id, MessageInfo previous, MessageInfo replacement) {
+        requireWrite();
+        if (!tableExists(MessagesContract.MessageEntry.TABLE_NAME_PREFIX + channel)) return false;
+        String table = MessagesContract.MessageEntry.getEscapedTableName(channel);
+        try (SQLiteStatement statement = database.compileStatement("UPDATE " + table +
+                " SET sender_data=?,sender_uuid=?,date=?,text=?,type=?,extra=? WHERE _id=? AND type!=-1 AND extra=?")) {
+            if (replacement.getSender() != null) {
+                statement.bindString(1, MessageStorageHelper.serializeSenderInfo(replacement.getSender()));
+                if (replacement.getSender().getUserUUID() != null)
+                    statement.bindBlob(2, MessageStorageHelper.uuidToBytes(replacement.getSender().getUserUUID()));
+                else statement.bindNull(2);
+            } else { statement.bindNull(1); statement.bindNull(2); }
+            statement.bindLong(3, replacement.getDate().getTime());
+            if (replacement.getMessage() == null) statement.bindNull(4);
+            else statement.bindString(4, replacement.getMessage());
+            statement.bindLong(5, replacement.getType().asInt());
+            statement.bindString(6, MessageStorageHelper.serializeExtraData(replacement));
+            statement.bindLong(7, id);
+            statement.bindString(8, MessageStorageHelper.serializeExtraData(previous));
+            return statement.executeUpdateDelete() == 1;
+        }
+    }
+
     public synchronized void removeMessage(String channel, long id) {
         requireWrite();
         String tableName = MessagesContract.MessageEntry.getEscapedTableName(channel);
