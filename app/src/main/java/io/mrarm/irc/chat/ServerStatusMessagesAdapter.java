@@ -5,6 +5,12 @@ import android.content.Context;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.graphics.Typeface;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
+import android.text.style.StyleSpan;
+import androidx.core.graphics.ColorUtils;
+import java.text.SimpleDateFormat;
+import java.util.Locale;
 import androidx.recyclerview.widget.RecyclerView;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -35,6 +41,7 @@ import io.mrarm.irc.dialog.UserBottomSheetDialog;
 import io.mrarm.irc.dialog.NicknameContextMenu;
 import io.mrarm.irc.dialog.MenuBottomSheetDialog;
 import io.mrarm.irc.lua.MaskFinderManager;
+import io.mrarm.irc.lua.LuaAutoModReport;
 import io.mrarm.irc.lua.MaskFinderStatusMessageInfo;
 import io.mrarm.irc.irc.CallerIdAcceptManager;
 import io.mrarm.irc.irc.CallerIdStatusMessageInfo;
@@ -146,10 +153,12 @@ public class ServerStatusMessagesAdapter extends RecyclerView.Adapter<RecyclerVi
     public class MessageHolder extends RecyclerView.ViewHolder {
 
         private TextView mText;
+        private final int originalBottomPadding;
 
         public MessageHolder(View v) {
             super(v);
             mText = v.findViewById(R.id.chat_message);
+            originalBottomPadding = mText.getPaddingBottom();
             configureSelectableText(mText);
             v.setOnLongClickListener(view -> {
                 int position = getBindingAdapterPosition();
@@ -170,6 +179,13 @@ public class ServerStatusMessagesAdapter extends RecyclerView.Adapter<RecyclerVi
                 mText.setTextSize(TypedValue.COMPLEX_UNIT_SP, mFontSize);
 
             Context context = mText.getContext();
+            boolean autoMod = message instanceof LuaAutoModReport.Notice;
+            mText.setPadding(mText.getPaddingLeft(), mText.getPaddingTop(), mText.getPaddingRight(),
+                    originalBottomPadding + (autoMod ? Math.round(4 * mText.getResources().getDisplayMetrics().density) : 0));
+            if (autoMod) {
+                mText.setText(buildAutoModMessage(mText, (LuaAutoModReport.Notice) message));
+                return;
+            }
             if (message.getType() == StatusMessageInfo.MessageType.DISCONNECT_WARNING) {
                 mText.setText(AlignToPointSpan.apply(mText, MessageBuilder.getInstance(context)
                         .buildDisconnectWarning(message.getDate())));
@@ -193,6 +209,100 @@ public class ServerStatusMessagesAdapter extends RecyclerView.Adapter<RecyclerVi
             mText.setText(AlignToPointSpan.apply(mText, built));
         }
 
+    }
+
+    private CharSequence buildAutoModMessage(TextView view, LuaAutoModReport.Notice info) {
+        Context context = view.getContext();
+        // Derive contrast from the actual message text color, including light themes.
+        boolean dark = ColorUtils.calculateLuminance(view.getCurrentTextColor()) > 0.5;
+        int teal = dark ? 0xff65c8c0 : 0xff006a62;
+        int pink = dark ? 0xffe98ab0 : 0xff9b245d;
+        int blue = dark ? 0xff85bcff : 0xff145ca8;
+        int muted = dark ? 0xffb5b5b5 : 0xff565656;
+        int status = info.isMonitor() ? (dark ? 0xffe5b85c : 0xff805500) :
+                info.isWarning() ? (dark ? 0xffefa45b : 0xff984600) :
+                        (dark ? 0xffff8383 : 0xffb11e28);
+        int green = dark ? 0xff82cf90 : 0xff246c35;
+
+        SpannableStringBuilder text = new SpannableStringBuilder();
+        int start = text.length();
+        text.append(new SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(info.getDate()));
+        text.setSpan(new RelativeSizeSpan(0.82f), start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        tint(text, start, muted);
+        text.append("  ");
+        start = text.length();
+        text.append("AutoMod (").append(info.engine).append(")");
+        tint(text, start, teal);
+        text.setSpan(new StyleSpan(Typeface.BOLD), start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        text.append("  ");
+        start = text.length();
+        text.append(info.channel);
+        tint(text, start, pink);
+        text.append("\n");
+        appendAutoModNick(text, info, info.nick, blue);
+        for (String alias : info.aliases) {
+            if (alias.equalsIgnoreCase(info.nick)) continue;
+            text.append(" / ");
+            appendAutoModNick(text, info, alias, blue);
+        }
+        text.append("\n");
+        start = text.length();
+        if (info.level > 0) text.append("Infrazione ").append(Integer.toString(info.level)).append(" - ");
+        text.append(info.actionText());
+        if (info.isMonitor() && "B2".equals(info.engine))
+            text.append(" · ").append(info.explanation);
+        tint(text, start, status);
+        text.setSpan(new StyleSpan(Typeface.BOLD), start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (!info.isMonitor() || !"B2".equals(info.engine)) {
+            text.append("\n");
+            start = text.length();
+            text.append(info.explanation);
+            tint(text, start, muted);
+        }
+        if (info.original != null) {
+            text.append("\n");
+            start = text.length();
+            text.append(info.original);
+            if (start < text.length())
+                text.setSpan(new StyleSpan(Typeface.ITALIC), start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        String sent = info.sentText();
+        if (!sent.isEmpty()) {
+            text.append("\n");
+            start = text.length();
+            text.append("✓ Comando inviato: ").append(sent);
+            tint(text, start, green);
+            text.setSpan(new RelativeSizeSpan(0.85f), start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return text;
+    }
+
+    private void appendAutoModNick(SpannableStringBuilder text, LuaAutoModReport.Notice info,
+                                   String nick, int color) {
+        int start = text.length();
+        text.append(nick);
+        text.setSpan(new StyleSpan(Typeface.BOLD), start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        tint(text, start, color);
+        if (!info.isClickableNick(nick)) return;
+        text.setSpan(new LongClickableSpan() {
+            @Override public void onClick(@NonNull View widget) {
+                NicknameContextMenu.performQuickAction(widget.getContext(), mConnection,
+                        nick, info.channel, "whois");
+            }
+            @Override public boolean onLongClick(@NonNull View widget) {
+                NicknameContextMenu.show(widget.getContext(), mConnection, nick, info.channel);
+                return true;
+            }
+            @Override public void updateDrawState(@NonNull TextPaint ds) {
+                ds.setColor(color);
+                ds.setUnderlineText(true);
+            }
+        }, start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
+
+    private static void tint(SpannableStringBuilder text, int start, int color) {
+        if (start < text.length())
+            text.setSpan(new ForegroundColorSpan(color), start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
 
     /** Mask Finder rows are linked using trusted metadata, not regexes over IRC text. */

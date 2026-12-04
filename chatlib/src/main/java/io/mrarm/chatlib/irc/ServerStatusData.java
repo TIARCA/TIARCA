@@ -38,6 +38,17 @@ public class ServerStatusData {
         }
     }
 
+    public boolean notifyMessageChanged(StatusMessageInfo message) {
+        synchronized (messages) {
+            if (!messages.contains(message)) return false;
+        }
+        synchronized (messageListeners) {
+            for (StatusMessageListener listener : messageListeners)
+                listener.onStatusMessageChanged(message);
+        }
+        return true;
+    }
+
     public void subscribeMessages(StatusMessageListener listener) {
         synchronized (messageListeners) {
             messageListeners.add(listener);
