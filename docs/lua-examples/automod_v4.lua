@@ -433,6 +433,8 @@ local graphN=0
 -- Separate sparse samples avoid expanding every identity array from 8 to 16 slots.
 local slowN,slowSamples,slowSkipped=0,{},{}
 local slowPaused,slowGap=false,0
+-- Independent B2 conversation timestamp, bounded by the identity graph.
+local b2Talk={}
 local function slowForget(g)
 if slowSamples[g]then slowSamples[g]=nil;slowN=slowN-1 end
 slowSkipped[g]=nil
@@ -487,7 +489,7 @@ for i=1,#g[GA],3 do
 local k=g[GA][i]:lower()
 if n.active[k]==g then n.active[k]=nil end
 end
-slowForget(g)
+slowForget(g);b2Talk[g]=nil
 graph[g]=nil;graphN=graphN-1
 g[GK]=nil;g[GA]=nil;g[GW]=nil;g[7]=nil;g[8]=nil;g[9]=nil
 end
@@ -637,6 +639,7 @@ local function merge(a,b,now,win)
 if a==b then return a end
 if a[GL]<b[GL]then a,b=b,a end
 cMerge(a,b,now)
+b2Talk[a]=math.max(b2Talk[a]or 0,b2Talk[b]or 0)
 -- An identity merge can duplicate or omit observations. Abstain until the window is complete.
 if slowSamples[a]or slowSamples[b]or slowSkipped[a]or slowSkipped[b]then
 slowForget(a);slowForget(b)
@@ -1262,6 +1265,19 @@ if kind=="ad"then return "AD:"..adKey(rule,s,raw,toks)end
 local mk=microKey(e,s,raw)
 if mk then return "MICRO:"..adBase(mk)end
 end
+-- Additional whole-message B2 forms only. Do not change A/B1/C classification.
+local b2Forms={
+ ["chi fa 2 chiacchiere"]="MICRO:~chat",["chi fa due chiacchiere"]="MICRO:~chat",
+ ["chi vuole fare una chiacchierata"]="MICRO:~chat",["chi per chattare"]="MICRO:~chat",
+ ["una ragazza per due chiacchiere"]="B2_CHAT:f",["ragazze per parlare un po"]="B2_CHAT:f",
+ ["qualcuna matura per amicizia"]="B2_FRIEND:f:adult",
+ ["chi sposata o separata"]="B2_STATUS:f",["chi della mia zona"]="B2_ZONE:self"
+}
+local function b2Ad(e,s,key)
+ if key then return key end
+ if e.mentions and next(e.mentions)then return nil end
+ return b2Forms[(s:gsub("chiacchere","chiacchiere"))]
+end
 local function fingerprint(s)
 local h=0xcbf29ce484222325
 for i=1,#s do h=(h ~ s:byte(i))*0x100000001b3 end
@@ -1277,17 +1293,22 @@ local function slowObserve(e,id,now,raw,s,toks,kind,rule,c)
 if slowIgnored(raw,s)then return end
 local key=slowAd(e,s,raw,toks,kind,rule)
 local exact=fingerprint(s)
-local ad=key and fingerprint(key)or 0
+local bkey=b2Ad(e,s,key)
+local ad=bkey and fingerprint(bkey)or 0
 local ordinary=not key and kind=="normal"and #toks>=3
+local b2Ordinary=not bkey and kind=="normal"and #toks>=3
 local previousOrdinary=id[8]or 0
+local previousB2=b2Talk[id]or 0
 if ordinary then id[8]=now end
+if b2Ordinary then b2Talk[id]=now end
 local ch=e.channel:lower()
 local st=slowSamples[id]
 if st and st[1]~=ch then slowForget(id);st=nil;slowSkipped[id]=now end
 if not st then
-if not key and not(c.c and ordinary)then slowSkipped[id]=now;return end
+if not key and not(c.c and ordinary)and not(c.b2 and bkey)then slowSkipped[id]=now;return end
 if slowN>=128 then slowSkipped[id]=now;return end
-st={ch,"",now,math.max(slowSkipped[id]or 0,previousOrdinary),0}
+st={ch,"",now,math.max(slowSkipped[id]or 0,previousOrdinary),0,
+ math.max(slowSkipped[id]or 0,previousB2)}
 slowSamples[id]=st;slowSkipped[id]=nil;slowN=slowN+1
 end
 local rawRows=st[2]
@@ -1298,20 +1319,35 @@ local at,x,k,fl=string.unpack(SLOW_FMT,rawRows,i)
 if at<=now and now-at<=21600 then rows[#rows+1]={at,x,k,fl};lastT,lastX,lastA=at,x,k end
 end
 if lastT==now and lastX==exact and lastA==ad then return end
-rows[#rows+1]={now,exact,ad,ordinary and 1 or 0}
-if #rows>SLOW_MAX then st[4]=math.max(st[4],rows[1][1]);table.remove(rows,1)end
+-- Keep the existing 25-byte record. Bit 0 is C conversation; bit 1 is B2.
+rows[#rows+1]={now,exact,ad,(ordinary and 1 or 0)+(b2Ordinary and 2 or 0)}
+if #rows>SLOW_MAX then
+ st[4]=math.max(st[4],rows[1][1]);st[6]=math.max(st[6],rows[1][1]);table.remove(rows,1)
+end
 local packed={}
 for _,r in ipairs(rows)do packed[#packed+1]=string.pack(SLOW_FMT,r[1],r[2],r[3],r[4])end
 st[2],st[3]=table.concat(packed),now
 local missing=math.max(st[4],slowGap,slowSkipped[id]or 0)
-local bfrom=math.max(now-3600,c.b2Since or 0)
-if c.b2 and key and missing<bfrom and (id[8]or 0)<now-21600 and (st[5]==0 or now-st[5]>=300)then
-local hits,total,first=0,0,now
+local bfrom=now-3600
+local observed=c.b2ObservedSince or now
+local bmissing=math.max(st[6],slowGap,slowSkipped[id]or 0)
+-- After script start, re-enable or a disconnect require one observed hour.
+-- Incomplete older history is conservatively treated as one extra occurrence.
+if c.b2 and bkey and observed<=bfrom and bmissing<bfrom and (st[5]==0 or now-st[5]>=300)then
+local hits,total,first,n=0,0,now,0
+local distinct={}
+local older=(previousB2>=now-21600 and previousB2<bfrom)
+ or observed>now-21600 or bmissing>=now-21600
 for _,r in ipairs(rows)do
-if r[1]>=bfrom then total=total+1;if r[3]==ad then hits=hits+1;first=math.min(first,r[1])end end
+ if r[1]>=bfrom then
+  total=total+1
+  if r[3]==ad then hits=hits+1;first=math.min(first,r[1])end
+  if (r[4]&2)~=0 and not distinct[r[2]]then distinct[r[2]]=true;n=n+1 end
+ elseif (r[4]&2)~=0 then older=true end
 end
-if hits>=3 and hits*4>=total*3 and now-first>=300 then
-st[5]=now;slowReport(e,id,now,"B2","B2_HOUR",hits,total,3)
+local lim=(n==0 and 3 or n==1 and 4 or n<5 and 5 or 6)+(older and 1 or 0)
+if hits>=lim and hits*4>=total*3 and now-first>=300 then
+st[5]=now;slowReport(e,id,now,"B2","B2_HOUR",hits,total,lim)
 end
 end
 local cfrom=math.max(now-21600,c.cSince or 0)
@@ -1321,7 +1357,7 @@ for _,r in ipairs(rows)do
 if r[1]>=cfrom then
 total=total+1
 if r[2]==exact then hits=hits+1;first=math.min(first,r[1])
-elseif r[4]==1 then other=true end
+elseif (r[4]&1)~=0 then other=true end
 end
 end
 if key and (id[8]or 0)>=cfrom then other=true end
@@ -1354,6 +1390,7 @@ local c=config(e.server)
 if not c.on or not c.channels[e.channel:lower()]or(not c.a and not c.b and not c.c and not c.b2)then return end
 local now=tonumber(e.timestamp)or 0
 if now<=0 then return end
+if c.b2 and(not c.b2ObservedSince or now<c.b2ObservedSince)then c.b2ObservedSince=now end
 local ready=slowReady(now)
 local win=c.minutes*60
 local obs=observe(e,now,win,"message")
@@ -1494,6 +1531,7 @@ end
 api.on("disconnected",function(e)
 local n=nets[e.server]
 if n then n.active={}end
+local c=cfgs[e.server];if c then c.b2ObservedSince=nil end
 end)
 local function life(server)
 local c=cfgs[server]
@@ -1513,6 +1551,7 @@ if st and now-st[3]>21600 then slowForget(g)end
 if slowSkipped[g]and now-slowSkipped[g]>21600 then slowSkipped[g]=nil end
 if g[7]then local rows={};cRows(g[7],now,rows);g[7]=cPack(rows)end
 if g[8]and now-g[8]>TTL then g[8]=nil end
+if b2Talk[g]and now-b2Talk[g]>21600 then b2Talk[g]=nil end
 if g[9]and now-g[9]>TTL then g[9]=nil end
 if g[GW]then
 for ch,h in pairs(g[GW])do
@@ -1604,7 +1643,7 @@ if value~="monitor" and value~="off" and value~="on"then
 show("Uso: /lua mod motore b2 monitor|off (live non disponibile)");return end
 c.b2=value~="off"
 if saveCfg()then
-if c.b2~=old.b2 then c.b2Since=tonumber(e.timestamp)or 0 end
+if c.b2~=old.b2 then c.b2Since=tonumber(e.timestamp)or 0;c.b2ObservedSince=nil end
 show("Motore B2: "..(c.b2 and "MONITOR"or "OFF"))
 else cfgs[e.server]=old;show("Modifica annullata: salvataggio fallito")end
 return
