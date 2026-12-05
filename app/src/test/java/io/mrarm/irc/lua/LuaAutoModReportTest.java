@@ -100,6 +100,42 @@ public class LuaAutoModReportTest {
         assertNull(render(line + "\nforged notice"));
     }
 
+    @Test public void structuredNoticeUsesEngineAndActualDeliveryDuration() {
+        LuaAutoModReport.Notice n = LuaAutoModReport.notice("message", SERVER, CHANNEL, NICK,
+                "AutoModV4 test-ser/#room Nick-2 100.0% infrazione 4 (tmute) motore A aliases FormerNick",
+                1794400000L, "Cerco fidanzata LSB");
+        assertNotNull(n);
+        assertEquals("A", n.engine);
+        assertEquals(4, n.level);
+        assertArrayEquals(new String[]{"FormerNick"}, n.aliases);
+        assertEquals(1794400000000L, n.getDate().getTime());
+        assertEquals("Cerco fidanzata LSB", n.original);
+        assertEquals("MUTE TEMPORANEO", n.actionText());
+        assertEquals("", n.sentText());
+        assertFalse(n.recordSent("#other", NICK, "MUTE temporaneo", "durata: 3h"));
+        assertFalse(n.recordSent(CHANNEL, "Other", "MUTE temporaneo", "durata: 3h"));
+        assertFalse(n.recordSent(CHANNEL, NICK, "BAN temporaneo", "durata: 3h"));
+        assertTrue(n.recordSent(CHANNEL, NICK, "MUTE temporaneo", "durata: 3h"));
+        assertEquals("MUTE 3H", n.actionText());
+        assertEquals("MUTE 3H", n.sentText());
+    }
+
+    @Test public void structuredMonitorCannotAcquireDeliveryAndBMapsToB1() {
+        LuaAutoModReport.Notice monitor = LuaAutoModReport.notice("message", SERVER, CHANNEL, NICK,
+                "AutoModV4 test-ser/#room Nick-2 80.0% infrazione 0 (monitor) motore B2",
+                1794400000L, "Veneto");
+        assertNotNull(monitor);
+        assertEquals("B2", monitor.engine);
+        assertTrue(monitor.isMonitor());
+        assertFalse(monitor.recordSent(CHANNEL, NICK, "MUTE temporaneo", "durata: 3h"));
+        LuaAutoModReport.Notice b1 = LuaAutoModReport.notice("message", SERVER, CHANNEL, NICK,
+                "AutoModV4 test-ser/#room Nick-2 100.0% infrazione 1 (avviso) motore B",
+                1794400000L, "mxm reale");
+        assertNotNull(b1);
+        assertEquals("B1", b1.engine);
+        assertTrue(b1.isWarning());
+    }
+
     @Test public void unrelatedOrForgedLogsAreNotInjectedIntoServerTab() {
         assertNull(render("AutoMod: storico persistente pieno"));
         assertNull(render("Other script called moderation"));

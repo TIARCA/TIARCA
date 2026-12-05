@@ -16,6 +16,7 @@ import android.text.Spanned;
 import android.text.format.DateUtils;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.StyleSpan;
+import android.text.style.RelativeSizeSpan;
 import android.text.style.ClickableSpan;
 
 import com.google.gson.JsonArray;
@@ -604,9 +605,25 @@ public class MessageBuilder {
         } else {
             text = IRCColorUtils.getFormattedString(mContext, message.getMessage());
         }
-        return processFormat(mMessageFormat, message.getDate(), new NickWithPrefix(sender, null),
-                IRCColorUtils.getStatusTextColor(mContext), LinkHelper.addLinks(text),
-                senderClickSpan);
+        // Server diagnostics have a fixed, compact format, independent of chat presets.
+        SpannableStringBuilder result = new SpannableStringBuilder();
+        result.append(new SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(message.getDate()));
+        result.setSpan(new RelativeSizeSpan(0.82f), 0, result.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        result.setSpan(new ForegroundColorSpan(IRCColorUtils.getTimestampTextColor(mContext)),
+                0, result.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        result.append(" ");
+        if (sender != null && !sender.isEmpty()) {
+            int start = result.length();
+            result.append(sender);
+            result.setSpan(new ForegroundColorSpan(IRCColorUtils.getStatusTextColor(mContext)),
+                    start, result.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            result.setSpan(new StyleSpan(Typeface.BOLD), start, result.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            if (senderClickSpan != null)
+                result.setSpan(senderClickSpan, start, result.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            result.append(":\n");
+        }
+        result.append(LinkHelper.addLinks(text));
+        return result;
     }
 
     private CharSequence buildModeMessage(MessageSenderInfo sender,
