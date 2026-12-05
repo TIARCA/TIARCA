@@ -190,7 +190,8 @@ final class LuaScriptStorage {
         Snapshot before = snapshot(scriptId);
         if (expectedVersion != before.version)
             throw new IOException("Stale Lua storage revision");
-        if (actions == null || actions.size() > 36 || actions.size() % 3 != 0)
+        if (actions == null || actions.size() > LuaDiagnosticService.MAX_ACTIONS * 3 ||
+                actions.size() % 3 != 0)
             throw new IOException("Invalid Lua storage transaction");
         LinkedHashMap<String, String> values = new LinkedHashMap<>(before.values);
         for (int i = 0; i < actions.size(); i += 3) {
