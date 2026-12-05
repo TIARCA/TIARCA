@@ -9,7 +9,7 @@ PAGES = ("README.md", "API_REFERENCE.md", "EVENTS.md", "PERMISSIONS.md", "EXAMPL
 EXPECTED_API = {
     "on", "log", "heap_bytes", "send", "pm", "notice", "close_pms", "identity_v2", "get_user", "get_channels", "get_users",
     "refresh_users", "maskfind", "show", "show_list", "storage.get",
-    "storage.set", "storage.delete", "kick", "eject", "ban", "mode", "mute",
+    "storage.set", "storage.delete", "kick", "eject", "eject_real", "ban", "mode", "mute",
     "tban", "tmute", "kickban", "kicktban", "blacklist_action", "override_action",
     "last_message", "journal.append", "journal.export",
     "journal.rotate", "journal.export_archive", "journal.stats",

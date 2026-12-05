@@ -239,6 +239,25 @@ public class LuaModerationPolicyTest {
                 insp, "*net.vodafone.it\r\nMODE #room +N"));
     }
 
+    @Test public void realMaskEjectIsSeparateAndFailsClosed() {
+        OperatorCommandComposer.Dialect insp =
+                new OperatorCommandComposer.Dialect(",NmURa", "");
+        List<String> masks = LuaModerationPolicy.timedEjectRealMasks(
+                insp, "*net.vodafone.it", "[*/U] SimosNap Webchat User");
+        assertEquals(Arrays.asList(
+                "N:a:*!*@*net.vodafone.it+[?/U]?SimosNap?Webchat?User",
+                "m:U:a:*!*@*net.vodafone.it+[?/U]?SimosNap?Webchat?User"), masks);
+        assertTrue(LuaModerationPolicy.validRealMaskCommands("#room", masks));
+        assertNull(LuaModerationPolicy.timedEjectRealMasks(insp, "*net.vodafone.it", null));
+        assertNull(LuaModerationPolicy.timedEjectRealMasks(insp, "*net.vodafone.it", "   "));
+        assertNull(LuaModerationPolicy.timedEjectRealMasks(insp, "*net.vodafone.it", "***"));
+        assertNull(LuaModerationPolicy.timedEjectRealMasks(insp, "*net.vodafone.it", "Bad\r\nMODE"));
+        assertNull(LuaModerationPolicy.timedEjectRealMasks(
+                new OperatorCommandComposer.Dialect(",NmUR", ""), "*net.vodafone.it", "Black"));
+        assertEquals(Arrays.asList("N:*!*@*net.vodafone.it", "m:U:*!*@*net.vodafone.it"),
+                LuaModerationPolicy.timedEjectHostMasks(insp, "*net.vodafone.it"));
+    }
+
     @Test public void revokedPermissionDisablesExistingScriptActions() {
         LuaScriptStore.Script disabled = new LuaScriptStore.Script(
                 "0a14a509-49e4-4d79-8884-9504e76a252f",

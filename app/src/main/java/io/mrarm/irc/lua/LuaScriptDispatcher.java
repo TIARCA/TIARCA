@@ -1605,7 +1605,7 @@ public final class LuaScriptDispatcher {
                     "ban".equals(kind) || "mode".equals(kind) ||
                     "mute".equals(kind) || "tban".equals(kind) || "tmute".equals(kind) ||
                     "kban".equals(kind) || "ktban".equals(kind) ||
-                    "blkmod".equals(kind) || "eject".equals(kind)) {
+                    "blkmod".equals(kind) || ("eject".equals(kind) || "ejectr".equals(kind))) {
                 final String operation = kind;
                 if ("who".equals(operation)) {
                     io.post(() -> performIrcAction(script.id, request, operation, target, value));
@@ -1844,7 +1844,7 @@ public final class LuaScriptDispatcher {
         if (console.isPaused(request.server) ||
                 console.generation(request.server) != request.generation) return;
         LuaScriptStore.Script script = store.find(scriptId);
-        if ("eject".equals(kind) ?
+        if (("eject".equals(kind) || "ejectr".equals(kind)) ?
                 !LuaModerationPolicy.scopedEject(script, request.server, request.channel,
                         request.event, channel) :
                 !LuaModerationPolicy.scoped(script, request.server, request.channel,
@@ -1880,7 +1880,8 @@ public final class LuaScriptDispatcher {
      * another membership lookup would lose the user.
      */
     private void performEject(ServerConnectionInfo connection, IRCConnection api,
-                              LuaScriptStore.Script script, String channel, String value) {
+                              LuaScriptStore.Script script, String channel, String value,
+                              boolean realMask) {
         if (value == null) return;
         String[] parts = value.split("\\t", -1);
         if (parts.length != 2) return;
@@ -1916,14 +1917,22 @@ public final class LuaScriptDispatcher {
                 api.getServerConnectionData().getSupportList().getAccountExtban());
         // The two host-wide restrictions are scoped acting extbans, each
         // expiring after 6h. Never toggle the channel-wide +N mode.
-        List<String> timedHostMasks = LuaModerationPolicy.timedEjectHostMasks(
-                dialect, suffix);
+        List<String> timedHostMasks = realMask
+                ? LuaModerationPolicy.timedEjectRealMasks(dialect, suffix, identity.realname)
+                : LuaModerationPolicy.timedEjectHostMasks(dialect, suffix);
+        if (realMask && timedHostMasks == null) {
+            String error = "Kill: RealMask unavailable (missing/invalid realname or unsupported extban); no commands sent. Use Espelli manually if appropriate.";
+            store.recordLog(script.id, error);
+            main.post(() -> emitConsole(connection, error));
+            return;
+        }
         final String hostDuration = LuaModerationPolicy.EJECT_HOST_DURATION;
         if (timedHostMasks == null ||
                 (account != null && !"R:".equals(dialect.matching('R'))) ||
                 timedHostMasks.size() != 2 ||
                 dialect.timedCommand(channel, hostDuration, timedHostMasks.get(0)) == null ||
-                dialect.timedCommand(channel, hostDuration, timedHostMasks.get(1)) == null) {
+                dialect.timedCommand(channel, hostDuration, timedHostMasks.get(1)) == null ||
+                (realMask && !LuaModerationPolicy.validRealMaskCommands(channel, timedHostMasks))) {
             store.recordLog(script.id, "Eject rejected: timed host extbans unsupported");
             return;
         }
@@ -1961,7 +1970,7 @@ public final class LuaScriptDispatcher {
                 console.generation(request.server) != request.generation) return;
         LuaScriptStore.Script script = store.find(scriptId);
         boolean who = "who".equals(kind);
-        if ("eject".equals(kind) ?
+        if (("eject".equals(kind) || "ejectr".equals(kind)) ?
                 !LuaModerationPolicy.scopedEject(script, request.server, request.channel,
                         request.event, channel) :
                 !LuaModerationPolicy.scoped(script, request.server, request.channel,
@@ -1995,8 +2004,8 @@ public final class LuaScriptDispatcher {
                 return;
             }
 
-            if ("eject".equals(kind)) {
-                performEject(connection, api, script, channel, value);
+            if (("eject".equals(kind) || "ejectr".equals(kind))) {
+                performEject(connection, api, script, channel, value, "ejectr".equals(kind));
                 return;
             }
 
