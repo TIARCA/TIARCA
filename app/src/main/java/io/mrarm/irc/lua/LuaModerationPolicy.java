@@ -233,6 +233,41 @@ final class LuaModerationPolicy {
         return Arrays.asList("N:" + hostMask, "m:U:" + hostMask);
     }
 
+    /** Separate opt-in RealMask variant. Never silently fall back to a host-only mask.
+     * IRC globs cannot quote literal wildcard characters portably; use a single
+     * character wildcard instead of an unbounded star, including for spaces.
+     * Reject non-ASCII/control characters rather than guessing server matching semantics. */
+    static List<String> timedEjectRealMasks(OperatorCommandComposer.Dialect dialect,
+                                           String hostSuffix, String realname) {
+        if (timedEjectHostMasks(dialect, hostSuffix) == null ||
+                !"a:".equals(dialect.matching('a')) || realname == null ||
+                realname.trim().isEmpty() || realname.length() > 256)
+            return null;
+        StringBuilder pattern = new StringBuilder(realname.length());
+        boolean literal = false;
+        for (int i = 0; i < realname.length(); i++) {
+            char ch = realname.charAt(i);
+            if (ch < 32 || ch >= 127) return null;
+            if (ch == ' ' || ch == '*' || ch == '?' || ch == '+') {
+                pattern.append('?');
+            } else {
+                pattern.append(ch);
+                literal = true;
+            }
+        }
+        if (!literal) return null;
+        String mask = "a:*!*@" + hostSuffix + "+" + pattern;
+        return Arrays.asList("N:" + mask, "m:U:" + mask);
+    }
+
+    static boolean validRealMaskCommands(String channel, List<String> masks) {
+        for (String mask : masks) {
+            String command = "TBAN " + channel + " " + EJECT_HOST_DURATION + " " + mask;
+            if (command.getBytes(StandardCharsets.UTF_8).length > 510) return false;
+        }
+        return true;
+    }
+
     static boolean permittedMode(String mode) {
         return "+o".equals(mode) || "-o".equals(mode) ||
                 "+v".equals(mode) || "-v".equals(mode);

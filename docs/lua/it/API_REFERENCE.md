@@ -32,6 +32,7 @@
 | `tiarca.last_message(canale, nick, token)` | Cerca fino a 200 messaggi pubblici SQLite e invia evento `history` solo allo script richiedente | Dati persistenti + Identità; dopo evento `kick`, `ban`, `moderation_log`; stesso canale |
 | `tiarca.kick(canale, nick, motivo)` | Richiede KICK | Moderazione; OP |
 | `tiarca.eject(canale, nick, motivo)` | Espulsione manuale: due `TBAN` da `6h` limitati all'host ridotto (`N:*!*@host` per bloccare i cambi nick, `m:U:*!*@host` per il mute), eventuale `-v`, KICK e ban senza scadenza `R:account` se osservato, `nick!*@*` e `account!*@*` se diverso. Non imposta né rimuove il `+N` globale del canale. Richiede extban InspIRCd `N`, `m`, `U` (e `R` per account) e un host osservato | Identità e Moderazione; OP; solo comando locale |
+| `tiarca.eject_real(canale, nick, motivo)` | Come eject, ma i due TBAN da 6h usano `N:a:` e `m:U:a:` con host ridotto + realname osservato. Richiede `a:` annunciato e realname ASCII utilizzabile; spazi e caratteri jolly diventano wildcard di un carattere. Nessun ripiego automatico sul solo host. | Identità e Moderazione; OP; solo comando locale |
 | `tiarca.ban(canale, nick)` | Richiede ban host osservato | Moderazione; OP |
 | `tiarca.mode(canale, nick, modo)` | Solo `+o`, `-o`, `+v`, `-v` | Moderazione; OP |
 | `tiarca.mute(canale, nick)` | Richiede mute con dialetto IRC supportato | Moderazione; OP |

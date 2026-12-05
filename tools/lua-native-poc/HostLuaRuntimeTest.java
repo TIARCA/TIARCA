@@ -2495,6 +2495,24 @@ public final class HostLuaRuntimeTest {
         check(invalidNickname.length == 4 && "show".equals(invalidNickname[1]),
                 "Eject must reject malformed nicknames locally");
 
+        byte[] killScript = Files.readAllBytes(Path.of("docs/lua-examples/kill.lua"));
+        check("OK".equals(decode(NativeLuaRuntime.load(ID, killScript))), "Kill example loads");
+        String[] killServer = event(ID, "command", "", "", "kill #room Target");
+        check(killServer.length == 4 && "ejectr".equals(killServer[1]) &&
+                        "#room".equals(killServer[2]) &&
+                        "Target\tutente non gradito".equals(killServer[3]),
+                "Kill emits one distinct structured action");
+        String[] killChannel = event(ID, "command", "#room", "", "kill Target");
+        check(killChannel.length == 4 && "ejectr".equals(killChannel[1]),
+                "Kill works from channel tab");
+        String[] killWrong = event(ID, "command", "#room", "", "kill #other Target");
+        check(killWrong.length == 4 && "show".equals(killWrong[1]),
+                "Kill cannot target another channel");
+        String[] killOther = event(ID, "command", "#room", "", "espelli Target");
+        check(killOther.length == 1, "Kill does not intercept Espelli");
+        String[] killBad = event(ID, "command", "#room", "", "kill Bad!Nick");
+        check(killBad.length == 4 && "show".equals(killBad[1]), "Kill rejects invalid nick");
+
         NativeLuaRuntime.unload(ID);
         check(NativeLuaRuntime.dispatch(ID, "message", bytes("test-server"),
                 bytes("#x"), bytes("a"), bytes("b"), bytes("normal"), 0L,
