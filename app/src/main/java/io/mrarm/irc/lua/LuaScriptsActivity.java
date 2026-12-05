@@ -90,6 +90,13 @@ public final class LuaScriptsActivity extends ThemedActivity {
     private void render() {
         list.removeAllViews();
         list.addView(text(getString(R.string.lua_scripts_description), 15));
+        CheckBox failureAlerts = new CheckBox(this);
+        failureAlerts.setText(R.string.lua_scripts_notify_failure);
+        failureAlerts.setChecked(LuaFailureNotifications.isEnabled(this));
+        failureAlerts.setOnCheckedChangeListener((button, checked) ->
+                LuaFailureNotifications.setEnabled(this, checked));
+        list.addView(failureAlerts);
+        list.addView(text(getString(R.string.lua_scripts_notify_failure_summary), 14));
         list.addView(button(R.string.lua_scripts_import, this::openPicker));
         list.addView(button(R.string.lua_scripts_remove_all, () ->
                 new AlertDialog.Builder(this)

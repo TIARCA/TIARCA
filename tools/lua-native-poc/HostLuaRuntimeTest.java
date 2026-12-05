@@ -1193,7 +1193,32 @@ public final class HostLuaRuntimeTest {
         automodActive = false;
     }
 
+    private static void checkActionBudget() {
+        String source = "tiarca.on('command', function(e) "
+                + "for i=1,tonumber(e.text) do tiarca.log(tostring(i)) end end)";
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, bytes(source)))),
+                "Action budget test script loads");
+        for (int count : new int[]{12, 13, 32}) {
+            String[] result = event(OTHER, "command", "#room", "me", Integer.toString(count));
+            check(result.length == 1 + count * 3 && "OK".equals(result[0]),
+                    "Expected all " + count + " actions");
+            check(Integer.toString(count).equals(result[result.length - 1]),
+                    "Last queued action must be preserved");
+        }
+        String[] overflow = event(OTHER, "command", "#room", "me", "33");
+        check(overflow.length == 1 && overflow[0].contains("too many actions")
+                        && overflow[0].contains("limit=32")
+                        && overflow[0].contains("attempted=33")
+                        && overflow[0].contains("kind=log"),
+                "Overflow must report the budget and discard all queued actions");
+        String[] next = event(OTHER, "command", "#room", "me", "1");
+        check(next.length == 4 && "OK".equals(next[0]),
+                "Action budget must reset per event");
+        NativeLuaRuntime.unload(OTHER);
+    }
+
     public static void main(String[] args) throws Exception {
+        checkActionBudget();
         checkHarvester();
         checkStorageRevisions();
         checkV4Identity();

@@ -47,6 +47,8 @@ public final class LuaDiagnosticService extends Service {
     public static final String EXTRA_CAN_STORE = "can_store";
     public static final String EXTRA_REQUEST_ID = "request_id";
     public static final String EXTRA_ACTIONS = "actions";
+    // Keep in sync with MAX_ACTIONS in lua_script_runtime.c. Each action is a triple.
+    public static final int MAX_ACTIONS = 32;
     public static final String EXTRA_STATUS = "status";
     public static final String EXTRA_EVENT_MASK = "event_mask";
     public static final String EXTRA_LUA_BYTES = "lua_bytes";
@@ -369,7 +371,7 @@ public final class LuaDiagnosticService extends Service {
                                 request.putLong(EXTRA_NATIVE_NANOS, System.nanoTime() - nativeStart);
                         if (nativeActions == null || nativeActions.length < 1 ||
                                 (nativeActions.length - 1) % 3 != 0 ||
-                                nativeActions.length > 37) {
+                                nativeActions.length > 1 + MAX_ACTIONS * 3) {
                             status = "ERROR: Lua script not loaded";
                         } else {
                             status = NativeLuaRuntime.decode(nativeActions[0]);

@@ -98,7 +98,7 @@ A script error disables that script; normal IRC continues.
 ## Limits and security requirements
 
 - Each VM: 2 MiB Lua-managed memory, 200,000 Lua instructions per load
-  or dispatch, maximum 8 callbacks per event, 12 actions per event.
+  or dispatch, maximum 8 callbacks per event, 32 actions per event (including logs and storage writes). Overflow discards the queued actions and disables the script. Optional Android error notifications are off by default.
 - At most 32 in-flight events and bounded main-process IPC queue; additional
   messages are dropped instead of blocking IRC.
 - No \`io\`, \`os\`, \`package\`, \`debug\`, \`require\`, \`load\`, \`loadfile\`,

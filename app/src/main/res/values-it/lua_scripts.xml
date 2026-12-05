@@ -43,4 +43,9 @@
     <string name="lua_scripts_update">Aggiorna script</string>
     <string name="lua_scripts_update_confirm">Sostituire il codice di %1$s con %2$s? I dati salvati, il nome dello script, le reti e le autorizzazioni esistenti vengono conservati. Continua solo se ritieni affidabile il nuovo codice e compatibile con i dati salvati.</string>
     <string name="lua_scripts_updated">Script aggiornato</string>
+    <string name="lua_scripts_notify_failure">Notifica disattivazione script per errore</string>
+    <string name="lua_scripts_notify_failure_summary">Notifica Android facoltativa quando uno script viene disattivato automaticamente per errore. Richiede il permesso di notifica Android.</string>
+    <string name="lua_scripts_failure_channel">Errori script Lua</string>
+    <string name="lua_scripts_failure_title">Script Lua disattivato</string>
+    <string name="lua_scripts_failure_body">%1$s: %2$s</string>
 </resources>

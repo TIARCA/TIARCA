@@ -1368,7 +1368,7 @@ public final class LuaScriptDispatcher {
         String status = data.getString(LuaDiagnosticService.EXTRA_STATUS, "");
         ArrayList<String> actions = data.getStringArrayList(LuaDiagnosticService.EXTRA_ACTIONS);
         if (!id.equals(data.getString(LuaDiagnosticService.EXTRA_SCRIPT_ID)) ||
-                !"OK".equals(status) || actions == null || actions.size() > 36 ||
+                !"OK".equals(status) || actions == null || actions.size() > LuaDiagnosticService.MAX_ACTIONS * 3 ||
                 actions.size() % 3 != 0 || actions.contains(null)) {
             metrics.inc(LuaEngineMetrics.Count.CALLBACK_FAILED);
             store.fail(id, "OK".equals(status) ? "Lua returned invalid actions" : status);
