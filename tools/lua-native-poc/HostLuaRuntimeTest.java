@@ -618,6 +618,53 @@ public final class HostLuaRuntimeTest {
         automodActive = false;
     }
 
+    private static void checkV4SlowEnginesLive() throws Exception {
+        byte[] source = Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
+        automodStorage.clear();
+        automodActive = true;
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Slow live engines load");
+        long t = 1794500000L;
+        v4Event("command", "me", "mod canali add #room", t, null, "");
+        v4Event("command", "me", "mod motore a off", t, null, "");
+        v4Event("command", "me", "mod motore b1 off", t, null, "");
+        v4Event("command", "me", "mod motore b2 live", t, null, "");
+        v4Event("command", "me", "mod motore c live", t, null, "");
+        b2Message("Observe", "Bologna?", t+1, "observer");
+        b2Message("Observe", "Bologna?", t+301, "observer");
+        check(b2Message("Observe", "Bologna?", t+601, "observer")
+                .contains("infrazione 0 (monitor) motore B2"), "Global monitor blocks B2 live");
+
+        v4Event("command", "me", "mod modo live", t+602, null, "");
+        NativeLuaRuntime.unload(OTHER);
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Reload slow live settings");
+        String status = java.util.Arrays.toString(v4Event("command", "me", "mod stato", t+603, null, ""));
+        check(status.contains("Motore B2: LIVE") && status.contains("Motore C: LIVE"),
+                "Both live modes persist after reload");
+
+        b2Message("Slow", "Bologna?", t+610, "slow");
+        b2Message("Slow", "Bologna?", t+1210, "slow");
+        String b2 = b2Message("Slow", "Bologna?", t+1810, "slow");
+        check(b2.contains("infrazione 1 (avviso) motore B2"), "B2 requests a private warning");
+        String overlap = b2Message("Slow", "Bologna?", t+2410, "slow");
+        check(overlap.contains("infrazione 2 (tmute) motore B2") && !overlap.contains("motore C"),
+                "Overlapping B2 and C yield one decision");
+
+        v4Event("command", "me", "mod motore b2 off", t+2420, null, "");
+        String c = b2Message("Slow", "Bologna?", t+3010, "slow");
+        check(c.contains("infrazione 3 (tmute) motore C"), "C continues the shared escalation");
+
+        v4Event("command", "me", "mod motore b2 live", t+3020, null, "");
+        v4Event("command", "me", "mod motore b1 on", t+3020, null, "");
+        b2Message("Fast", "Donna in privato?", t+3030, "fast");
+        b2Message("Fast", "Donna in privato?", t+3330, "fast");
+        String fast = b2Message("Fast", "Donna in privato?", t+3630, "fast");
+        check(fast.contains("infrazione 1 (avviso) motore B rule") && !fast.contains("motore B2"),
+                "B1 keeps priority when B1 and B2 overlap");
+        NativeLuaRuntime.unload(OTHER);
+        automodStorage.clear();
+        automodActive = false;
+    }
+
     private static String b2Message(String nick, String message, long t, String account) {
         String[] result = v4Event("message", nick, message, t, "", account);
         check("OK".equals(result[0]), "B2 callback: " + java.util.Arrays.toString(result));
@@ -1068,6 +1115,11 @@ public final class HostLuaRuntimeTest {
                 "AutoModV4 test-ser/#room Mario 75.0% infrazione 0 (monitor) motore B2 rule B2_HOUR score 3 threshold 3 count 3 refs -",
                 "automod_v4.lua",t+4,empty,empty,empty,null,source));
         check(slowDecision.contains("\"engine\":\"B2\"") && slowDecision.contains("\"level\":0"), "Harvester retains B2 monitor reports");
+        String slowLiveDecision = harvesterLine(harvesterEvent("moderation_log","Mario",
+                "AutoModV4 test-ser/#room Mario 80.0% infrazione 2 (tmute) motore C rule C_EXACT_SIX score 4 threshold 4 count 4 refs -",
+                "automod_v4.lua",t+4,empty,empty,empty,null,source));
+        check(slowLiveDecision.contains("\"engine\":\"C\"") && slowLiveDecision.contains("\"level\":2")
+                && slowLiveDecision.contains("\"action\":\"tmute\""), "Harvester retains slow live reports");
         String[] fullExport = v4Event("command","me","harvester export",t+4,null,"");
         check(java.util.Arrays.asList(fullExport).contains("export") && java.util.Arrays.asList(fullExport).contains("1"), "Legacy full export action");
         String[] partialExport = v4Event("command","me","harvester export 6",t+4,null,"");
@@ -1226,6 +1278,7 @@ public final class HostLuaRuntimeTest {
         checkV4ReformulatedAdsAndCredit();
         checkV4EngineC();
         checkV4SlowEngines();
+        checkV4SlowEnginesLive();
         checkV4B2Graduated();
         checkV4MicroAnnouncements();
         checkV4BalancedLinks();

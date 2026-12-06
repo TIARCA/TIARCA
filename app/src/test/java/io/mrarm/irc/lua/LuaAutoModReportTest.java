@@ -56,7 +56,7 @@ public class LuaAutoModReportTest {
         assertTrue(generic.contains("MUTE TEMPORANEO"));
     }
 
-    @Test public void engineCIsReportedOnlyAsMonitorWithoutEscalation() {
+    @Test public void engineCDisplaysMonitorAndLiveDecisions() {
         String line = "AutoModV4 test-ser/#room Nick-2 100.0% infrazione 0 (monitor) motore C"
                 + " rule C_YOUNG_FAST score 3 threshold 3 count 3 refs -";
         String notice = render(line);
@@ -66,15 +66,19 @@ public class LuaAutoModReportTest {
         assertFalse(notice.contains("infrazione"));
         assertNull(render(line.replace("infrazione 0", "infrazione 1")));
         assertNull(render(line.replace("(monitor)", "(tban)")));
+        String live = line.replace("infrazione 0 (monitor)", "infrazione 2 (tmute)");
+        assertTrue(render(live).contains("infrazione 2, MUTE TEMPORANEO"));
     }
 
-    @Test public void engineB2IsMonitorOnlyAndDistinctFromB1() {
+    @Test public void engineB2DisplaysMonitorAndLiveDecisionsDistinctFromB1() {
         String line = "AutoModV4 test-ser/#room Nick-2 75.0% infrazione 0 (monitor) motore B2"
                 + " rule B2_HOUR score 3 threshold 3 count 3 refs -";
         assertTrue(render(line).contains("annunci B2"));
         assertTrue(render(line).contains("75.0%"));
         assertNull(render(line.replace("infrazione 0", "infrazione 1")));
         assertNull(render(line.replace("(monitor)", "(tban)")));
+        String live = line.replace("infrazione 0 (monitor)", "infrazione 2 (tmute)");
+        assertTrue(render(live).contains("infrazione 2, MUTE TEMPORANEO"));
         assertNotNull(render(line.replace("motore B2", "motore B1")));
     }
 

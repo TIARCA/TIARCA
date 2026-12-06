@@ -352,7 +352,7 @@ table.sort(channels)
 local row=table.concat({server,c.on and 1 or 0,c.mode,
 c.a and 1 or 0,c.b and 1 or 0,c.similarity,c.minutes,
 c.credit,c.minwords,c.epoch,table.concat(channels,",")},"\t")
-rows[#rows+1]=row.."\t"..c.rapid.."\t"..c.occ.."\t"..(c.c and 1 or 0).."\t"..(c.b2 and 1 or 0)
+rows[#rows+1]=row.."\t"..c.rapid.."\t"..c.occ.."\t"..(c.cLive and 2 or c.c and 1 or 0).."\t"..(c.b2Live and 2 or c.b2 and 1 or 0)
 end
 table.sort(rows)
 local raw=table.concat(rows,"\n")
@@ -385,12 +385,14 @@ c.epoch=tonumber(f[10])
 if f[12]then c.rapid=tonumber(f[12])end
 if f[13]then c.occ=tonumber(f[13])end
 if f[14]then
-if f[14]~="0" and f[14]~="1" then failed=true;return false end
-c.c=f[14]=="1"
+if f[14]~="0" and f[14]~="1" and f[14]~="2" then failed=true;return false end
+c.c=f[14]~="0"
+c.cLive=f[14]=="2"
 end
 if f[15]then
-if f[15]~="0" and f[15]~="1"then failed=true;return false end
-c.b2=f[15]=="1"
+if f[15]~="0" and f[15]~="1" and f[15]~="2" then failed=true;return false end
+c.b2=f[15]~="0"
+c.b2Live=f[15]=="2"
 end
 for field,limits in pairs(ranges)do
 local n=c[field]
@@ -993,7 +995,7 @@ if level==5 or(level==4 and needsBan(e))then return "tbankick" end
 return "tmute"
 end
 local function sanction(e,level,engine)
-local problem=engine=="A" and "messaggi ripetuti" or "annunci ripetuti"
+local problem=(engine=="A" or engine=="C")and "messaggi ripetuti" or "annunci ripetuti"
 local ch,nick=e.channel,e.nick
 if level==1 then
 api.pm(nick,"Ciao "..nick..", su "..ch.." sono stati rilevati "..
@@ -1156,7 +1158,7 @@ api.show("AutoMod V4",string.format("%s | %s%s\nAvvisi: %d\nMute 2m: %d\nMute 15
 period,ch or "tutti i canali",(period=="oggi" or period=="ieri")and(utc and " (UTC)" or " (Europe/Rome)")or "",
 sums[1],sums[2],sums[3],sums[4],sums[5],sums[6],sums[2]+sums[3]+sums[4]+sums[5]+sums[6],sums[7])..note)
 end
-local function detected(e,id,engine,rule,pct,h,now,c,g,lim)
+local function detected(e,id,engine,rule,pct,now,c,score,lim,count,refs)
 local pick,level,hist,links,keys=histFor(id,now,c)
 if not pick then api.log("V4: archivio identita/storico non leggibile; moderazione sospesa");return end
 local nextLev=math.min(5,level+1)
@@ -1173,19 +1175,29 @@ end
 local label=c.mode=="live" and(apply and action(e,nextLev)or "escalation")or "monitor"
 local line=string.format("AutoModV4 %s/%s %s %.1f%% infrazione %d (%s) motore %s",
 e.server:sub(1,8),e.channel,e.nick,pct,nextLev,label,engine)..
-string.format(" rule %s score %d threshold %d count %d refs %s",rule,h[HS],
-lim or c.similarity,g[N],
-((engine=="A" or lim==3)and(unref(g[P])..",")or "")..unref(g[S]))
+string.format(" rule %s score %d threshold %d count %d refs %s",rule,score,
+lim,count,refs)
 api.log(line..aliases(id,e,now,512-#line))
 api.log(string.format("WatchdogV4 %s %s/%s %s %s score=%d",
-engine,e.server:sub(1,8),e.channel,e.nick,rule,h[HS]))
+engine,e.server:sub(1,8),e.channel,e.nick,rule,score))
 if apply then sanction(e,nextLev,engine)end
 statRec(e,now,label,nextLev)
 end
--- The five existing A references suffice: no second message archive.
--- C is intentionally monitor-only. It never calls detected(), sanction(),
--- statRec(), or mutates a watchdog score or persistent escalation.
-local function cObserve(e,id,now,raw,text,toks,kind)
+local function fastReport(e,id,engine,rule,pct,h,now,c,g,lim)
+local refs=((engine=="A" or lim==3)and(unref(g[P])..",")or "")..unref(g[S])
+detected(e,id,engine,rule,pct,now,c,h[HS],lim or c.similarity,g[N],refs)
+end
+local function slowReport(e,id,now,engine,rule,hits,total,lim,pending)
+if pending then
+-- B2 is evaluated before C. One live decision per triggering message.
+if not pending[1]then pending[1]={engine,rule,100*hits/total,hits,lim}end
+return
+end
+local line=string.format("AutoModV4 %s/%s %s %.1f%% infrazione 0 (monitor) motore %s rule %s score %d threshold %d count %d refs -",
+e.server:sub(1,8),e.channel,e.nick,100*hits/total,engine,rule,hits,lim,hits)
+api.log(line..aliases(id,e,now,512-#line))
+end
+local function cObserve(e,id,now,raw,text,toks,kind,pending)
 if kind=="ignore"then return end
 local addressed=e.mentions and next(e.mentions)
 local form=not addressed and cForms[text]
@@ -1222,16 +1234,13 @@ local threshold=diversity>=2 and 3 or 5
 if hits>=threshold and hits*100>=80*total and
 (diversity>=2 or now-first>900)then
 id[9]=now
-local line=string.format("AutoModV4 %s/%s %s %.1f%% infrazione 0 (monitor) motore C rule C_%s_%s score %d threshold %d count %d refs -",
-e.server:sub(1,8),e.channel,e.nick,100*hits/total,cNames[form[1]],w[2],hits,threshold,hits)
-api.log(line..aliases(id,e,now,512-#line))
+slowReport(e,id,now,"C","C_"..cNames[form[1]].."_"..w[2],hits,total,threshold,pending)
 return
 end
 end
 end
 end
--- Experimental B2/C use independent bounded, volatile observations.
--- No calls to detected(), persistent history, credits or sanction actions.
+-- B2/C keep separate, bounded observations from the A/B1 watchdog.
 local slowGeo={teramana="teramo",teramano="teramo",teramani="teramo",teramane="teramo"}
 local slowGeoWords=dict("chi e di da dal dalla dalle del della dei degli delle in a zona qualcuna qualcuno qualche qualke nessuna nessuno f m donna donne uomo uomini ragazza ragazze ragazzo ragazzi provincia prov")
 local slowSocial=dict("rieccomi eccomi tornato tornata ritornato ritornata caduto caduta rientrato rientrata oi ohi hey ehi we wee weee miao bau")
@@ -1284,12 +1293,7 @@ for i=1,#s do h=(h ~ s:byte(i))*0x100000001b3 end
 return h
 end
 local SLOW_FMT,SLOW_LEN,SLOW_MAX="<I8i8i8B",25,16
-local function slowReport(e,id,now,engine,rule,hits,total,lim)
-local line=string.format("AutoModV4 %s/%s %s %.1f%% infrazione 0 (monitor) motore %s rule %s score %d threshold %d count %d refs -",
-e.server:sub(1,8),e.channel,e.nick,100*hits/total,engine,rule,hits,lim,hits)
-api.log(line..aliases(id,e,now,512-#line))
-end
-local function slowObserve(e,id,now,raw,s,toks,kind,rule,c)
+local function slowObserve(e,id,now,raw,s,toks,kind,rule,c,b2Pending,cPending)
 if slowIgnored(raw,s)then return end
 local key=slowAd(e,s,raw,toks,kind,rule)
 local exact=fingerprint(s)
@@ -1344,7 +1348,7 @@ for _,r in ipairs(rows)do
 end
 local lim=(n==0 and 3 or n==1 and 4 or n<5 and 5 or 6)+(older and 1 or 0)
 if hits>=lim and hits*4>=total*3 and now-first>=300 then
-st[5]=now;slowReport(e,id,now,"B2","B2_HOUR",hits,total,lim)
+st[5]=now;slowReport(e,id,now,"B2","B2_HOUR",hits,total,lim,b2Pending)
 end
 end
 local cfrom=math.max(now-21600,c.cSince or 0)
@@ -1359,7 +1363,7 @@ end
 end
 if key and (id[8]or 0)>=cfrom then other=true end
 if not other and hits>=4 and hits*5>=total*4 and now-first>=900 then
-id[9]=now;slowReport(e,id,now,"C","C_EXACT_SIX",hits,total,4)
+id[9]=now;slowReport(e,id,now,"C","C_EXACT_SIX",hits,total,4,cPending)
 end
 end
 end
@@ -1380,30 +1384,7 @@ unique[#unique+1]=r[K]
 end
 return true
 end
-api.on("message",function(e)
-if e.message_type~="normal" or not e.channel or
-not e.channel:match("^[#&+!]")or not e.nick or not load()then return end
-local c=config(e.server)
-if not c.on or not c.channels[e.channel:lower()]or(not c.a and not c.b and not c.c and not c.b2)then return end
-local now=tonumber(e.timestamp)or 0
-if now<=0 then return end
-local ready=slowReady(now)
-local win=c.minutes*60
-local obs=observe(e,now,win,"message")
-local raw=e.text or ""
-local text=normB(raw)
-local toks=words(text)
-local kind,rule=classify(raw,text,toks)
-kind,rule=context(e,raw,kind,rule)
--- Ignored whole-message greetings never enter any engine or its history.
-if kind=="ignore"then return end
-if c.c or c.b2 then
-local ci=identify(e,obs)
-if ci then
-if ready and slowReady(now)then slowObserve(e,ci,now,raw,text,toks,kind,rule,c)end
-if c.c then cObserve(e,ci,now,raw,text,toks,kind)end
-end
-end
+local function fastObserve(e,obs,now,win,raw,text,toks,kind,rule,c)
 if not c.a and not c.b then return end
 local mk,needG
 if c.b and(kind=="normal" or kind=="short")then
@@ -1427,6 +1408,7 @@ local h=getWatch(id,e.channel,now,win)
 h[HL]=now
 if kind=="normal" then h[5]=now end
 local src=ref(e.source_id)
+local hit=false
 if kind=="ad" and c.b then
 local lim=adLimit(rule,toks)
 local key=mk or adKey(rule,text,raw,toks)
@@ -1455,7 +1437,8 @@ local rapid=not mk and c.rapid>0 and now-g[T]<=c.rapid
 lim=math.max(lim,c.occ)
 if rapid or(g[N]>=lim and
 ((mk and now-g[F]>=60 and(not h[5]or now-h[5]>win))or(not mk and h[HS]>=lim)))then
-detected(e,id,"B",rapid and "RAPID_"..rule or rule,100,h,now,c,g,rapid and 2 or lim)
+fastReport(e,id,"B",rapid and "RAPID_"..rule or rule,100,h,now,c,g,rapid and 2 or lim)
+hit=true
 end
 g[P],g[S]=g[S],src
 g[T]=now
@@ -1489,7 +1472,8 @@ local rapid=c.rapid>0 and now-g[T]<=c.rapid and pct>=90
 if rapid then h[HS]=h[HS]+1 end
 g[N]=g[N]+1;g[K]=s;g[T]=now;g[F]=false
 if g[N]>=3 and h[HS]>=3 then
-detected(e,id,"A",rapid and "RAPID_SIMILAR" or "SIMILAR",pct,h,now,c,g)
+fastReport(e,id,"A",rapid and "RAPID_SIMILAR" or "SIMILAR",pct,h,now,c,g)
+hit=true
 end
 g[P],g[S]=g[S],src
 table.insert(reps,1,pack(g,false))
@@ -1505,6 +1489,40 @@ end
 h[HR]=plist(reps)
 elseif kind=="normal" then
 h[HS]=math.max(creditFloor(h,c),h[HS]-1)
+end
+return hit
+end
+api.on("message",function(e)
+if e.message_type~="normal" or not e.channel or
+not e.channel:match("^[#&+!]")or not e.nick or not load()then return end
+local c=config(e.server)
+if not c.on or not c.channels[e.channel:lower()]or(not c.a and not c.b and not c.c and not c.b2)then return end
+local now=tonumber(e.timestamp)or 0
+if now<=0 then return end
+local ready=slowReady(now)
+local win=c.minutes*60
+local obs=observe(e,now,win,"message")
+local raw=e.text or ""
+local text=normB(raw)
+local toks=words(text)
+local kind,rule=classify(raw,text,toks)
+kind,rule=context(e,raw,kind,rule)
+if kind=="ignore"then return end
+local pending,ci
+if c.c or c.b2 then
+ci=identify(e,obs)
+if ci then
+if c.mode=="live" and(c.b2Live or c.cLive)then pending={}end
+if ready and slowReady(now)then
+slowObserve(e,ci,now,raw,text,toks,kind,rule,c,c.b2Live and pending,c.cLive and pending)
+end
+if c.c then cObserve(e,ci,now,raw,text,toks,kind,c.cLive and pending)end
+end
+end
+local hit=fastObserve(e,obs,now,win,raw,text,toks,kind,rule,c)
+if not hit and pending and pending[1]then
+local d=pending[1]
+detected(e,ci,d[1],d[2],d[3],now,c,d[4],d[5],d[4],"-")
 end
 end)
 for _,name in ipairs({"join","nick","account","chghost"})do
@@ -1584,13 +1602,18 @@ api.log("V4: pulizia fallita: "..n)
 end
 end)
 local function show(s)api.show("AutoMod V4",s)end
+local function slowMode(c,engine)
+if not c[engine]then return "OFF" end
+if not c[engine.."Live"]then return "MONITOR" end
+return c.mode=="live" and "LIVE" or "MONITOR (modo globale; motore impostato su LIVE)"
+end
 local function help(topic)
 if topic=="" or topic=="generale" then
 show("/lua mod stato | on | off | modo monitor|live | canali add|drop #canale | canali list | close | reset")
 show("Guide: watchdog, whitelist, azioni, stats")
 show("/lua mod stats [oggi|ieri|1d|7d|30d|all] [#canale] [utc]")
 elseif topic=="watchdog" or topic=="parametri" then
-show("motore ripetizioni|annunci|b1 on|off; motore b2|c monitor|off; parametro somiglianza|finestra|credito|minparole|raffica|occorrenze N")
+show("motore ripetizioni|annunci|b1 on|off; motore b2|c live|monitor|off; parametro somiglianza|finestra|credito|minparole|raffica|occorrenze N")
 show("Annunci: minimo 3 (2-6); raffica 30s, 2 occorrenze; 0 disattiva raffica.")
 show("Credito: +1 beneficio dopo 5 messaggi normali distinti, massimo -3; entrambi i motori attivi.")
 elseif topic=="whitelist" then
@@ -1614,8 +1637,8 @@ local n=0 for _ in pairs(c.channels)do n=n+1 end
 show(string.format("%s; modo %s; ripetizioni %s; annunci %s; canali %d; somiglianza %d%%; finestra %dm; credito -%d; minparole %d; raffica %ds; occorrenze %d",
 c.on and "ON" or "OFF",c.mode,c.a and "ON" or "OFF",
 c.b and "ON" or "OFF",n,c.similarity,c.minutes,c.credit,c.minwords,c.rapid,c.occ))
-show("Motore B2: "..(c.b2 and "MONITOR (nessuna sanzione)"or "OFF")..(slowPaused and "; campionamento sospeso (heap/API)"or ""))
-show("Motore C: "..(c.c and "MONITOR (nessuna sanzione)"or "OFF").."; campioni lunghi "..slowN.."/128")
+show("Motore B2: "..slowMode(c,"b2")..(slowPaused and "; campionamento sospeso (heap/API)"or ""))
+show("Motore C: "..slowMode(c,"c").."; campioni lunghi "..slowN.."/128")
 return
 end
 local old={}
@@ -1633,32 +1656,29 @@ elseif op=="modo" and(rest=="monitor" or rest=="live")then
 c.mode=rest;finish()
 elseif op=="motore" then
 local group,value=rest:match("^(%S+)%s+(%S+)$")
-if group=="b2"then
-if value~="monitor" and value~="off" and value~="on"then
-show("Uso: /lua mod motore b2 monitor|off (live non disponibile)");return end
-c.b2=value~="off"
-if saveCfg()then
-if c.b2~=old.b2 then c.b2Since=tonumber(e.timestamp)or 0 end
-show("Motore B2: "..(c.b2 and "MONITOR"or "OFF"))
-else cfgs[e.server]=old;show("Modifica annullata: salvataggio fallito")end
-return
+if group=="antispam"then group="c" end
+if group=="b2" or group=="c" then
+if value~="live" and value~="monitor" and value~="off" and value~="on"then
+show("Uso: /lua mod motore "..group.." live|monitor|off");return end
+local live=group.."Live"
+c[group]=value~="off"
+c[live]=value=="live"
+if not saveCfg()then cfgs[e.server]=old;show("Modifica annullata: salvataggio fallito");return end
+if c[group]~=old[group] or c[live]~=(old[live]or false)then
+c[group.."Since"]=tonumber(e.timestamp)or 0
+if group=="c"then
+for g in pairs(graph)do
+if g[GN].server==e.server then g[7],g[8],g[9]=nil,nil,nil end end
 end
-if group=="c" or group=="antispam"then
-if value~="monitor" and value~="off" and value~="on"then
-show("Uso: /lua mod motore c monitor|off (live non disponibile)");return end
-c.c=value~="off"
-if saveCfg()then
-if c.c~=old.c then c.cSince=tonumber(e.timestamp)or 0;for g in pairs(graph)do
-if g[GN].server==e.server then g[7],g[8],g[9]=nil,nil,nil end end end
-show("Motore C: "..(c.c and "MONITOR"or "OFF"))
-else cfgs[e.server]=old;show("Modifica annullata: salvataggio fallito")end
+end
+show("Motore "..group:upper()..": "..slowMode(c,group))
 return
 end
 if value~="on" and value~="off" then
-show("Uso: /lua mod motore ripetizioni|annunci on|off; motore c monitor|off");return end
+show("Uso: /lua mod motore ripetizioni|annunci on|off; motore b2|c live|monitor|off");return end
 if group=="a" or group=="ripetizioni" then c.a=value=="on"
 elseif group=="b" or group=="b1" or group=="annunci" then c.b=value=="on"
-else show("Motori: ripetizioni, annunci (B1), b2 e c (monitor)");return end
+else show("Motori: ripetizioni, annunci (B1), b2 e c (live|monitor|off)");return end
 finish()
 elseif op=="parametro" then
 local name,value=rest:match("^(%S+)%s+(%d+)$")
