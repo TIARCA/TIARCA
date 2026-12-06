@@ -1197,7 +1197,7 @@
     <string name="pref_reply_swipe_title">Swipe a destra sul messaggio per rispondere</string>
     <string name="pref_reply_swipe_mode_title">Swipe a destra per rispondere</string>
     <string name="pref_reply_swipe_mode_message">Testo del messaggio</string>
-    <string name="pref_reply_swipe_mode_nickname">Solo nickname</string>
+    <string name="pref_reply_swipe_mode_nickname">Solo nickname (Rispondi ha la precedenza)</string>
     <string name="pref_reply_swipe_mode_custom">Usa i gesti nickname configurati</string>
     <string name="reply_send_failed">Risposta non inviata. Controlla la connessione o accorcia il messaggio.</string>
     <string name="reply_single_line">Usa una sola riga di testo oppure annulla la risposta prima di inviare un comando.</string>
