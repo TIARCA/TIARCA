@@ -576,7 +576,7 @@ public class ChannelInfoAdapter extends RecyclerView.Adapter {
                 colorId = IRCColorUtils.COLOR_MEMBER_HALF_OP;
             else if (prefix == '+')
                 colorId = IRCColorUtils.COLOR_MEMBER_VOICE;
-            text.setTextColor(IRCColorUtils.getColorById(text.getContext(), colorId));
+            text.setTextColor(IRCColorUtils.getMemberColor(text.getContext(), colorId));
             if (prefix != ' ')
                 text.setText(prefix + nickWithPrefix.getNick());
             else

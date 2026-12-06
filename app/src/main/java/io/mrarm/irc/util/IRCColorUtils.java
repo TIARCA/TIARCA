@@ -17,6 +17,7 @@ import android.util.TypedValue;
 import java.util.Arrays;
 
 import io.mrarm.irc.R;
+import io.mrarm.irc.util.theme.ThemeManager;
 
 public class IRCColorUtils {
 
@@ -76,6 +77,26 @@ public class IRCColorUtils {
         if (sColorValues == null)
             loadColors(context);
         return sColorValues[colorId];
+    }
+
+    /**
+     * Member rows use their own themed resources rather than the process-wide IRC palette.
+     * During a night-mode or preset transition that palette may have been loaded from
+     * an Activity with a different configuration.
+     */
+    public static int getMemberColor(Context context, int colorId) {
+        ThemeManager.ThemeResInfo theme = ThemeManager.getInstance(context).getCurrentTheme();
+        int style = theme != null ? theme.getIRCColorsResId() : R.style.AppTheme_IRCColors;
+        return resolveMemberColor(context, style, colorId);
+    }
+
+    static int resolveMemberColor(Context context, int style, int colorId) {
+        TypedArray colors = context.getTheme().obtainStyledAttributes(style, R.styleable.IRCColors);
+        try {
+            return colors.getColor(colorId, Color.RED);
+        } finally {
+            colors.recycle();
+        }
     }
 
     public static int getIrcColor(Context context, int colorId) {
