@@ -208,30 +208,47 @@ public class InterfaceSettingsFragment extends SettingsListFragment
                 getResources().getStringArray(R.array.pref_entries_nick_tap_action),
                 getResources().getStringArray(R.array.pref_entry_values_nick_tap_action))
                 .linkSetting(prefs, ChatSettings.PREF_NICK_TAP_ACTION));
-        a.add(new ListSetting(getString(R.string.pref_reply_swipe_mode_title),
+        ListSetting replySwipe = new ListSetting(getString(R.string.pref_reply_swipe_mode_title),
                 new String[]{getString(R.string.pref_reply_swipe_mode_message),
                         getString(R.string.pref_reply_swipe_mode_nickname),
                         getString(R.string.pref_reply_swipe_mode_custom)},
                 new String[]{ReplySwipeSettings.MESSAGE, ReplySwipeSettings.NICKNAME, ReplySwipeSettings.CUSTOM},
                 ReplySwipeSettings.getMode(prefs))
-                .linkPreference(prefs, ChatSettings.PREF_REPLY_SWIPE_MODE));
+                .linkPreference(prefs, ChatSettings.PREF_REPLY_SWIPE_MODE);
+        a.add(replySwipe);
         a.add(new SettingsHeader(getString(R.string.pref_header_nick_swipes)));
-        a.add(new ListSetting(getString(R.string.pref_title_nick_swipe_right_channel),
+        ListSetting channelSwipeRight = new ListSetting(getString(R.string.pref_title_nick_swipe_right_channel),
                 getResources().getStringArray(R.array.pref_entries_nick_swipe_channel_action),
                 getResources().getStringArray(R.array.pref_entry_values_nick_swipe_channel_action))
-                .linkSetting(prefs, ChatSettings.PREF_NICK_SWIPE_RIGHT_CHANNEL_ACTION));
+                .linkSetting(prefs, ChatSettings.PREF_NICK_SWIPE_RIGHT_CHANNEL_ACTION);
+        a.add(channelSwipeRight);
         a.add(new ListSetting(getString(R.string.pref_title_nick_swipe_left_channel),
                 getResources().getStringArray(R.array.pref_entries_nick_swipe_channel_action),
                 getResources().getStringArray(R.array.pref_entry_values_nick_swipe_channel_action))
                 .linkSetting(prefs, ChatSettings.PREF_NICK_SWIPE_LEFT_CHANNEL_ACTION));
-        a.add(new ListSetting(getString(R.string.pref_title_nick_swipe_right_private),
+        ListSetting privateSwipeRight = new ListSetting(getString(R.string.pref_title_nick_swipe_right_private),
                 getResources().getStringArray(R.array.pref_entries_nick_swipe_private_action),
                 getResources().getStringArray(R.array.pref_entry_values_nick_swipe_private_action))
-                .linkSetting(prefs, ChatSettings.PREF_NICK_SWIPE_RIGHT_PRIVATE_ACTION));
+                .linkSetting(prefs, ChatSettings.PREF_NICK_SWIPE_RIGHT_PRIVATE_ACTION);
+        a.add(privateSwipeRight);
         a.add(new ListSetting(getString(R.string.pref_title_nick_swipe_left_private),
                 getResources().getStringArray(R.array.pref_entries_nick_swipe_private_action),
                 getResources().getStringArray(R.array.pref_entry_values_nick_swipe_private_action))
                 .linkSetting(prefs, ChatSettings.PREF_NICK_SWIPE_LEFT_PRIVATE_ACTION));
+
+        Runnable updateRightSwipeNames = () -> {
+            boolean nicknameReply = ReplySwipeSettings.NICKNAME.equals(replySwipe.getSelectedOptionValue());
+            String channelRightTitle = getString(R.string.pref_title_nick_swipe_right_channel);
+            String privateRightTitle = getString(R.string.pref_title_nick_swipe_right_private);
+            channelSwipeRight.setName(nicknameReply
+                    ? getString(R.string.pref_title_nick_swipe_right_fallback, channelRightTitle)
+                    : channelRightTitle);
+            privateSwipeRight.setName(nicknameReply
+                    ? getString(R.string.pref_title_nick_swipe_right_fallback, privateRightTitle)
+                    : privateRightTitle);
+        };
+        updateRightSwipeNames.run();
+        replySwipe.addListener(entry -> updateRightSwipeNames.run());
         // Keep the old checkbox selection when upgrading; new installs default to (ops).
         StatusMessageDisplaySettings.migrateLegacyIfNeeded(prefs);
         a.add(new ListSetting(getString(R.string.pref_title_status_message_mode),

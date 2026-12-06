@@ -49,6 +49,13 @@ public class SimpleSetting extends SettingsListAdapter.Entry {
         return mName;
     }
 
+    public void setName(String name) {
+        if (mName.equals(name))
+            return;
+        mName = name;
+        onUpdated();
+    }
+
     public boolean isEnabled() {
         return mEnabled;
     }
