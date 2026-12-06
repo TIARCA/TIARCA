@@ -1192,6 +1192,10 @@
     <string name="action_reply_message">Reply</string>
     <string name="reply_cancel">Cancel reply</string>
     <string name="pref_reply_swipe_title">Swipe right on message to reply</string>
+    <string name="pref_reply_swipe_mode_title">Swipe right to reply</string>
+    <string name="pref_reply_swipe_mode_message">Message text</string>
+    <string name="pref_reply_swipe_mode_nickname">Nickname only</string>
+    <string name="pref_reply_swipe_mode_custom">Use configured nickname gestures</string>
     <string name="reply_send_failed">Reply not sent. Check the connection or shorten the message.</string>
     <string name="reply_single_line">Use one line of text, or cancel the reply before sending a command.</string>
     <string name="outgoing_confirmed">Confirmed by server (not a read receipt)</string>

@@ -21,9 +21,12 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
+import java.util.Date;
+
 import io.mrarm.irc.R;
 import io.mrarm.irc.config.RightClockSettings;
 import io.mrarm.irc.util.IRCColorUtils;
+import io.mrarm.irc.util.MessageBuilder;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
@@ -77,6 +80,33 @@ public class RightClockMessageTextViewTest {
         assertEquals(View.GONE, right.getVisibility());
         assertEquals("[06:58.20]", left.getText().toString());
         assertEquals("Nick: hello", message.getText().toString());
+    }
+
+    @Test
+    public void serverClockUsesBothLayoutsAndLeavesColoredMessageTextInPlace() {
+        CharSequence timestamp = MessageBuilder.getInstance(mContext).createServerTimestamp(new Date(0));
+        String messageText = "Long server text with the same color as the clock";
+        SpannableStringBuilder source = new SpannableStringBuilder(timestamp).append(" ").append(messageText);
+        source.setSpan(new ForegroundColorSpan(IRCColorUtils.getTimestampTextColor(mContext)),
+                timestamp.length() + 1, source.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+
+        for (int layout : new int[]{R.layout.chat_message, R.layout.chat_expandable_message}) {
+            View row = LayoutInflater.from(mContext).inflate(layout, null);
+            RightClockMessageTextView body = row.findViewById(R.id.chat_message);
+            TextView left = row.findViewById(R.id.chat_message_time_left);
+            TextView right = row.findViewById(R.id.chat_message_time);
+            RightClockSettings.setEnabled(mContext, false);
+            body.setText(source);
+            assertEquals(timestamp.toString(), left.getText().toString());
+            assertEquals(View.GONE, right.getVisibility());
+            assertEquals(messageText, body.getText().toString());
+
+            RightClockSettings.setEnabled(mContext, true);
+            body.setText(source);
+            assertEquals(View.GONE, left.getVisibility());
+            assertEquals(timestamp.toString(), right.getText().toString());
+            assertEquals(messageText, body.getText().toString());
+        }
     }
 
     @Test

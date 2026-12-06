@@ -320,9 +320,33 @@ public class MessageBuilder {
         return ret;
     }
 
+    /** Marks the event clock without relying on colors that may also appear in IRC text. */
+    public static final class ServerTimestampSpan extends ForegroundColorSpan {
+        private ServerTimestampSpan(int color) {
+            super(color);
+        }
+    }
+
+    public CharSequence createServerTimestamp(Date date) {
+        SpannableString time = new SpannableString(
+                new SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(date));
+        time.setSpan(new ServerTimestampSpan(IRCColorUtils.getTimestampTextColor(mContext)),
+                0, time.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        time.setSpan(new RelativeSizeSpan(0.82f), 0, time.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return time;
+    }
+
     public CharSequence buildDisconnectWarning(Date date) {
+        return buildDisconnectWarning(createTimestamp(date, true));
+    }
+
+    public CharSequence buildServerDisconnectWarning(Date date) {
+        return buildDisconnectWarning(createServerTimestamp(date));
+    }
+
+    private CharSequence buildDisconnectWarning(CharSequence timestamp) {
         ColoredTextBuilder builder = new ColoredTextBuilder();
-        builder.append(createTimestamp(date, true));
+        builder.append(timestamp);
         builder.append(" Disconnected", new ForegroundColorSpan(
                 ContextCompat.getColor(mContext, R.color.messageDisconnected)));
         return builder.getSpannable();
@@ -606,11 +630,7 @@ public class MessageBuilder {
             text = IRCColorUtils.getFormattedString(mContext, message.getMessage());
         }
         // Server diagnostics have a fixed, compact format, independent of chat presets.
-        SpannableStringBuilder result = new SpannableStringBuilder();
-        result.append(new SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(message.getDate()));
-        result.setSpan(new RelativeSizeSpan(0.82f), 0, result.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        result.setSpan(new ForegroundColorSpan(IRCColorUtils.getTimestampTextColor(mContext)),
-                0, result.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        SpannableStringBuilder result = new SpannableStringBuilder(createServerTimestamp(message.getDate()));
         result.append(" ");
         if (sender != null && !sender.isEmpty()) {
             int start = result.length();

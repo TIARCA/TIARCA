@@ -45,6 +45,7 @@ import io.mrarm.irc.ThemeEditorActivity;
 import io.mrarm.irc.ThemedActivity;
 import io.mrarm.irc.config.AppSettings;
 import io.mrarm.irc.config.ChatSettings;
+import io.mrarm.irc.config.ReplySwipeSettings;
 import io.mrarm.irc.config.StatusMessageDisplaySettings;
 import io.mrarm.irc.config.EventDisplaySettings;
 import io.mrarm.irc.dialog.MenuBottomSheetDialog;
@@ -207,8 +208,13 @@ public class InterfaceSettingsFragment extends SettingsListFragment
                 getResources().getStringArray(R.array.pref_entries_nick_tap_action),
                 getResources().getStringArray(R.array.pref_entry_values_nick_tap_action))
                 .linkSetting(prefs, ChatSettings.PREF_NICK_TAP_ACTION));
-        a.add(new CheckBoxSetting(getString(R.string.pref_reply_swipe_title), null)
-                .linkSetting(prefs, ChatSettings.PREF_REPLY_SWIPE_ENABLED));
+        a.add(new ListSetting(getString(R.string.pref_reply_swipe_mode_title),
+                new String[]{getString(R.string.pref_reply_swipe_mode_message),
+                        getString(R.string.pref_reply_swipe_mode_nickname),
+                        getString(R.string.pref_reply_swipe_mode_custom)},
+                new String[]{ReplySwipeSettings.MESSAGE, ReplySwipeSettings.NICKNAME, ReplySwipeSettings.CUSTOM},
+                ReplySwipeSettings.getMode(prefs))
+                .linkPreference(prefs, ChatSettings.PREF_REPLY_SWIPE_MODE));
         a.add(new SettingsHeader(getString(R.string.pref_header_nick_swipes)));
         a.add(new ListSetting(getString(R.string.pref_title_nick_swipe_right_channel),
                 getResources().getStringArray(R.array.pref_entries_nick_swipe_channel_action),
