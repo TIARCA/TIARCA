@@ -239,6 +239,14 @@ public class LuaModerationPolicyTest {
                 insp, "*net.vodafone.it\r\nMODE #room +N"));
     }
 
+    @Test public void whoisContinuationRequiresSameObservedMask() {
+        assertTrue(LuaModerationPolicy.sameWhoisMask("ident", "Host.EXAMPLE", "ident", "host.example"));
+        assertFalse(LuaModerationPolicy.sameWhoisMask("ident", "host.example", "other", "host.example"));
+        assertFalse(LuaModerationPolicy.sameWhoisMask("ident", "host.example", "ident", "other.example"));
+        assertFalse(LuaModerationPolicy.sameWhoisMask(null, "host.example", "ident", "host.example"));
+        assertFalse(LuaModerationPolicy.sameWhoisMask("ident", "host.example", "ident", null));
+    }
+
     @Test public void realMaskEjectIsSeparateAndFailsClosed() {
         OperatorCommandComposer.Dialect insp =
                 new OperatorCommandComposer.Dialect(",NmURa", "");

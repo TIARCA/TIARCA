@@ -9,6 +9,7 @@
 -- Nessun fallback automatico: usare Espelli manualmente se necessario.
 -- Un vecchio +N già impostato sul canale NON viene rimosso automaticamente.
 -- La funzionalità tiarca.eject_real richiede una build TIARCA che la includa.
+-- Il client aggiornato richiede automaticamente WHOIS se il realname manca.
 
 tiarca.on("command", function(event)
   local verb, args = (event.text or ""):match("^%s*(%S+)%s*(.-)%s*$")
