@@ -18,6 +18,8 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Map;
 
 import static org.junit.Assert.*;
@@ -215,6 +217,37 @@ public class LuaScriptStorageTest {
             assertNull(store.latestOutput(ID));
         } finally {
             store.clearAll();
+        }
+    }
+
+    @Test public void storageBatchAcceptsFullRuntimeActionBudget() throws Exception {
+        Application app = ApplicationProvider.getApplicationContext();
+        File dir = new File(app.getCacheDir(), "lua-action-budget-test");
+        assertTrue(dir.isDirectory() || dir.mkdirs());
+        LuaScriptStorage storage = new LuaScriptStorage(dir);
+        storage.delete(ID);
+        try {
+            ArrayList<String> actions = new ArrayList<>();
+            for (int i = 1; i < LuaDiagnosticService.MAX_ACTIONS; i++) {
+                Collections.addAll(actions, "log", "", "diagnostic");
+            }
+            Collections.addAll(actions, "store", "count", "1");
+            LuaScriptStorage.Snapshot committed =
+                    storage.applyBatch(ID, storage.snapshot(ID).version, actions);
+            assertEquals(Collections.singletonMap("count", "1"),
+                    new LuaScriptStorage(dir).read(ID));
+
+            Collections.addAll(actions, "store", "count", "2");
+            try {
+                storage.applyBatch(ID, committed.version, actions);
+                fail("Batch above the runtime action budget committed");
+            } catch (IOException expected) {
+                assertEquals("Invalid Lua storage transaction", expected.getMessage());
+            }
+            assertSame(committed, storage.snapshot(ID));
+            assertEquals("1", new LuaScriptStorage(dir).read(ID).get("count"));
+        } finally {
+            storage.delete(ID);
         }
     }
 
