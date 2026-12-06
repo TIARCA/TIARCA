@@ -42,8 +42,10 @@ import io.mrarm.irc.ServerConnectionInfo;
 import io.mrarm.chatlib.user.UserInfo;
 import io.mrarm.irc.R;
 import io.mrarm.irc.config.ChatSettings;
+import io.mrarm.irc.config.ReplySwipeSettings;
 import io.mrarm.irc.irc.CallerIdAcceptManager;
 import io.mrarm.irc.util.AlignToPointSpan;
+import io.mrarm.irc.util.DefaultPreferences;
 import io.mrarm.irc.util.MessageBuilder;
 import io.mrarm.irc.dialog.UserBottomSheetDialog;
 import io.mrarm.irc.dialog.NicknameContextMenu;
@@ -488,8 +490,8 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
             mReplyText = v.findViewById(R.id.chat_reply_text);
             mReplySwipe = new ReplySwipeTouchListener(mText,
                     () -> canReplyBoundItem() && (mSelectListener == null || !mSelectListener.hasActiveSelection())
-                            && io.mrarm.irc.util.DefaultPreferences.get(mText.getContext()).getBoolean(
-                                    ChatSettings.PREF_REPLY_SWIPE_ENABLED, true),
+                            && ReplySwipeSettings.MESSAGE.equals(ReplySwipeSettings.getMode(
+                                    DefaultPreferences.get(mText.getContext()))),
                     this::replyBoundItem);
             mText.setOnTouchListener(mReplySwipe);
             mAvatar.setOnClickListener(view -> {
@@ -550,6 +552,9 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
                 public String getSwipeAction(boolean right) {
                     boolean channel = NicknameContextMenu.isChannel(mFragment.getConnectionInfo(),
                             mFragment.getChannelName());
+                    if (right && ReplySwipeSettings.NICKNAME.equals(ReplySwipeSettings.getMode(
+                            DefaultPreferences.get(mText.getContext()))) && replyActionFor(nick) != null)
+                        return "reply";
                     String action = channel
                             ? (right ? ChatSettings.getNickSwipeRightChannelAction()
                                      : ChatSettings.getNickSwipeLeftChannelAction())

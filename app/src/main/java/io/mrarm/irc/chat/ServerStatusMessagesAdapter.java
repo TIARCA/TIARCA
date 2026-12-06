@@ -9,8 +9,6 @@ import android.text.style.ForegroundColorSpan;
 import android.text.style.RelativeSizeSpan;
 import android.text.style.StyleSpan;
 import androidx.core.graphics.ColorUtils;
-import java.text.SimpleDateFormat;
-import java.util.Locale;
 import androidx.recyclerview.widget.RecyclerView;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -146,7 +144,7 @@ public class ServerStatusMessagesAdapter extends RecyclerView.Adapter<RecyclerVi
             recordView = view;
         }
         void bind(WhowasStatusMessageInfo info) {
-            recordView.bind(mConnection, info.getResult());
+            recordView.bind(mConnection, info.getResult(), info.getDate());
         }
     }
 
@@ -188,7 +186,7 @@ public class ServerStatusMessagesAdapter extends RecyclerView.Adapter<RecyclerVi
             }
             if (message.getType() == StatusMessageInfo.MessageType.DISCONNECT_WARNING) {
                 mText.setText(AlignToPointSpan.apply(mText, MessageBuilder.getInstance(context)
-                        .buildDisconnectWarning(message.getDate())));
+                        .buildServerDisconnectWarning(message.getDate())));
                 return;
             }
             if (message instanceof CallerIdStatusMessageInfo) {
@@ -224,13 +222,10 @@ public class ServerStatusMessagesAdapter extends RecyclerView.Adapter<RecyclerVi
                         (dark ? 0xffff8383 : 0xffb11e28);
         int green = dark ? 0xff82cf90 : 0xff246c35;
 
-        SpannableStringBuilder text = new SpannableStringBuilder();
+        SpannableStringBuilder text = new SpannableStringBuilder(
+                MessageBuilder.getInstance(context).createServerTimestamp(info.getDate()));
+        text.append(" ");
         int start = text.length();
-        text.append(new SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(info.getDate()));
-        text.setSpan(new RelativeSizeSpan(0.82f), start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        tint(text, start, muted);
-        text.append("  ");
-        start = text.length();
         text.append("AutoMod (").append(info.engine).append(")");
         tint(text, start, teal);
         text.setSpan(new StyleSpan(Typeface.BOLD), start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);

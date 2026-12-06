@@ -6,8 +6,10 @@ import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
@@ -15,11 +17,14 @@ import android.widget.TextView;
 
 import androidx.core.widget.ImageViewCompat;
 
+import java.util.Date;
+
 import io.mrarm.irc.R;
 import io.mrarm.irc.ServerConnectionInfo;
 import io.mrarm.irc.dialog.NicknameContextMenu;
 import io.mrarm.irc.dialog.UserBottomSheetDialog;
 import io.mrarm.irc.irc.WhowasCommandHandler;
+import io.mrarm.irc.util.MessageBuilder;
 
 /** Interactive structured WHOWAS record displayed inline in the Server tab. */
 public class WhowasRecordView extends LinearLayout {
@@ -35,12 +40,12 @@ public class WhowasRecordView extends LinearLayout {
     public WhowasRecordView(Context context) {
         super(context);
         setOrientation(VERTICAL);
-        int p = dp(12);
-        setPadding(p, dp(8), p, dp(8));
-        title = new TextView(context);
+        setPadding(0, dp(8), 0, dp(8));
+        View header = LayoutInflater.from(context).inflate(R.layout.chat_message, this, false);
+        addView(header);
+        title = header.findViewById(R.id.chat_message);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         title.setTextSize(16);
-        addView(title, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         nick = addRow(R.string.user_nick, true);
         ident = addRow(R.string.whowas_ident, true);
         host = addRow(R.string.whowas_host, true);
@@ -50,8 +55,10 @@ public class WhowasRecordView extends LinearLayout {
         serverInfo = addRow(R.string.whowas_server_info, false);
     }
 
-    public void bind(ServerConnectionInfo connection, WhowasCommandHandler.Result result) {
-        title.setText(getContext().getString(R.string.whowas_record_title, result.nick));
+    public void bind(ServerConnectionInfo connection, WhowasCommandHandler.Result result, Date date) {
+        MessageBuilder builder = MessageBuilder.getInstance(getContext());
+        title.setText(TextUtils.concat(builder.createServerTimestamp(date), " ",
+                getContext().getString(R.string.whowas_record_title, result.nick)));
         bindRow(nick, result.nick);
         bindRow(ident, result.user);
         bindRow(host, result.host);
@@ -107,7 +114,10 @@ public class WhowasRecordView extends LinearLayout {
             copy.setContentDescription(getContext().getString(R.string.action_copy));
             row.addView(copy, new LayoutParams(dp(32), dp(32)));
         }
-        addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        LayoutParams rowParams = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        rowParams.setMarginStart(dp(12));
+        rowParams.setMarginEnd(dp(12));
+        addView(row, rowParams);
         return new Row(row, label, value, copy);
     }
 

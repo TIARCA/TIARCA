@@ -22,6 +22,8 @@ Channels support normal IRC messaging, nick/channel/command autocomplete, mIRC f
 
 ![channel chat](../images/02_chat_canale.jpg)
 
+Under **Chat interactions → Swipe right to reply → Nickname only**, swiping right on the sender opens the reply composer when supported. A swipe starting on the message text can switch tabs.
+
 ## 5. Private conversations
 Private conversations provide direct **Send** and **Ignore** actions in the toolbar. When caller-ID `+g` is active and you deliberately start a private conversation, TIARCA automatically performs the appropriate `ACCEPT +nick`; it does not add the nick when `+g` is inactive.
 
@@ -80,7 +82,7 @@ Development builds also support `!dice` (6 sides), `!dice 20` (2–2147483647 si
 ![quick commands](../images/14_comandi_rapidi.jpg)
 
 ## 16. Appearance and message format
-Light and dark themes are available together with extensive app-color customization, chat font options and configurable message formatting, including the optional right-side clock.
+Light and dark themes are available together with extensive app-color customization, chat font options and configurable message formatting, including the optional right-side clock. The same clock position applies to the Server tab.
 
 ![interface settings](../images/10_impostazioni_interfaccia.jpg)
 ![colors](../images/13_personalizzazione_colori.jpg)

@@ -55,6 +55,8 @@ prevalentemente orizzontale per non interferire con lo scorrimento della chat.
 Durante il gesto viene evidenziato il nickname e compare l'azione configurata;
 raggiunta la soglia di attivazione, TIARCA dà un breve feedback aptico.
 
+In **Interazioni nella chat → Swipe a destra per rispondere → Solo nickname**, lo swipe a destra sul nickname del mittente apre la risposta quando il messaggio la supporta. Dal testo puoi scorrere tra le schede.
+
 ## 5. Conversazioni private (PVT)
 
 ### Eventi di presenza nel privato
@@ -145,7 +147,7 @@ Nelle build di sviluppo, `!dice` lancia un dado da 6 lati, `!dice 20` un dado da
 
 TIARCA distingue il **Tema**, che fornisce la base chiara/scura e le risorse cromatiche, dal **Preset grafico**, che applica una configurazione completa dell'aspetto della chat. I preset integrati sono **Grafico chiaro**, **Grafico scuro**, **IRC chiaro**, **IRC scuro**, **Terminale** e **Daltonismo**; quando modifichi manualmente una preferenza gestita dal preset, lo stato diventa **Personalizzato**.
 
-In **Impostazioni → Interfaccia** puoi personalizzare colori, font e dimensione del testo, scegliere se usare lo stesso font in tutta l'app, avatar, timestamp, monocromia di bot/eventi, autocorrezione, campo di scrittura, barra superiore e formato dei messaggi. La **lingua dell'app resta separata** e non viene inclusa nei preset.
+In **Impostazioni → Interfaccia** puoi personalizzare colori, font e dimensione del testo, scegliere se usare lo stesso font in tutta l'app, avatar, timestamp, monocromia di bot/eventi, autocorrezione, campo di scrittura, barra superiore e formato dei messaggi. La **lingua dell'app resta separata** e non viene inclusa nei preset. La posizione dell’orario a sinistra o a destra si applica anche alla scheda Server.
 
 **Formato del messaggio** usa un'anteprima WYSIWYG e un editor avanzato a chip: **Tempo**, **Rientro**, **Mittente**, **Messaggio** e **Prefisso** possono essere selezionati e formattati direttamente. Il Rientro resta il punto di ancoraggio del testo quando una riga va a capo. Il timestamp può stare a sinistra o a destra; a sinistra la larghezza viene gestita automaticamente e non esiste più un'opzione utente separata “Larghezza fissa”.
 

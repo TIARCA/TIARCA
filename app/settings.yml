@@ -56,7 +56,10 @@ ChatSettings:
       pref: chat_text_autocorrect
     - spec: String nickTapAction = "details"
       enum: ["details", "insert_nick", "private"]
+    # Legacy body-swipe checkbox retained for existing settings and backups.
     - spec: boolean replySwipeEnabled = true
+    - spec: String replySwipeMode = "message"
+      enum: ["message", "nickname", "custom"]
     - spec: String nickSwipeRightChannelAction = "mention"
       enum: ["none", "mention", "whois", "private", "copy", "ignore", "monitor", "reply"]
     - spec: String nickSwipeLeftChannelAction = "whois"

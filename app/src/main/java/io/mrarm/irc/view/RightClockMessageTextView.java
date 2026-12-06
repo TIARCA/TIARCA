@@ -21,6 +21,7 @@ import io.mrarm.irc.config.RightClockSettings;
 import io.mrarm.irc.util.AlignToPointSpan;
 import io.mrarm.irc.util.DefaultPreferences;
 import io.mrarm.irc.util.FixedWidthTimestampSpan;
+import io.mrarm.irc.util.MessageBuilder;
 import io.mrarm.irc.util.IRCColorUtils;
 
 /**
@@ -290,6 +291,13 @@ public class RightClockMessageTextView extends AppCompatTextView
         if (!(source instanceof Spanned))
             return null;
         Spanned spanned = (Spanned) source;
+        for (MessageBuilder.ServerTimestampSpan clock :
+                spanned.getSpans(0, source.length(), MessageBuilder.ServerTimestampSpan.class)) {
+            int start = spanned.getSpanStart(clock);
+            int end = spanned.getSpanEnd(clock);
+            if (start >= 0 && end > start)
+                return new TimestampRange(start, end);
+        }
         ForegroundColorSpan[] spans = spanned.getSpans(0, source.length(), ForegroundColorSpan.class);
         int timestampColor = IRCColorUtils.getTimestampTextColor(context);
         TimestampRange best = null;
