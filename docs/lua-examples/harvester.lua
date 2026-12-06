@@ -191,7 +191,7 @@ for _,name in ipairs({"join","part","quit","nick","kick","mode","topic","account
      "^AutoModV4 %S+ %S+ ([%d.]+)%% infrazione (%d+) %((%w+)%) motore ([ABC][12]?) rule ([A-Z%d_]+) score (-?%d+) threshold (%d+) count (%d+) refs ([%w:,%-]+)$")
     local base=num("target",u(e.nick,e.sender))..field("script",e.message_type)
     if not pct or (engine~="A" and engine~="B" and engine~="B1" and engine~="B2" and engine~="C") then return base..field("report",e.text) end
-    if (engine=="B2" or engine=="C")and(level~="0" or action~="monitor")then return base..field("report",e.text)end
+    if (engine=="B2" or engine=="C")and((level=="0")~=(action=="monitor"))then return base..field("report",e.text)end
     local prior={}
     for id in refs:gmatch("[^,]+") do
      local ref=sourceRef(id,i)

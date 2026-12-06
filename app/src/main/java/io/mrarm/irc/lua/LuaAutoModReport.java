@@ -38,8 +38,9 @@ public final class LuaAutoModReport {
 
         boolean behavioral = "C".equals(match.group(8));
         boolean slowAds = "B2".equals(match.group(8));
-        if ((behavioral || slowAds) && (!"V4".equals(match.group(1)) || !"0".equals(match.group(6))
-                || !"monitor".equals(match.group(7)))) return null;
+        boolean monitor = "monitor".equals(match.group(7));
+        if ((behavioral || slowAds) && (!"V4".equals(match.group(1))
+                || monitor != "0".equals(match.group(6)))) return null;
 
         String action = actionLabel(match.group(7));
         // This comes from the Lua decision. Authorization or the IRC server may
@@ -51,11 +52,16 @@ public final class LuaAutoModReport {
                     : ": annunci, concentrazione " + match.group(5) + "%, infrazione ")
                 : ": ripetizione " + match.group(5) + "%, infrazione ";
         String aliases = match.group(14);
+        String detection;
+        if (slowAds || behavioral) {
+            detection = slowAds ? ": annunci B2, concentrazione " + match.group(5) + "%"
+                    : ": schema antispam C";
+            if (!monitor) detection += ", infrazione " + match.group(6);
+        } else {
+            detection = explanation + match.group(6);
+        }
         String result = match.group(3) + " - " + match.group(4) +
-                (aliases == null ? "" : "/" + aliases) +
-                (slowAds ? ": annunci B2, concentrazione " + match.group(5) + "%, " + action
-                        : behavioral ? ": schema antispam C, " + action
-                        : explanation + match.group(6) + ", " + action);
+                (aliases == null ? "" : "/" + aliases) + detection + ", " + action;
         if ("V4".equals(match.group(1))) {
             if (eventTimestamp > 0 && eventTimestamp <= Long.MAX_VALUE / 1000L)
                 result += " | " + new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.ROOT)
