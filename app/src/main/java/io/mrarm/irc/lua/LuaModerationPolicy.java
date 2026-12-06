@@ -233,6 +233,14 @@ final class LuaModerationPolicy {
         return Arrays.asList("N:" + hostMask, "m:U:" + hostMask);
     }
 
+    /** A WHOIS must confirm the same observed user mask, not just the nickname. */
+    static boolean sameWhoisMask(String expectedIdent, String expectedHost,
+                                 String observedIdent, String observedHost) {
+        return expectedIdent != null && !expectedIdent.isEmpty() &&
+                expectedHost != null && !expectedHost.isEmpty() &&
+                expectedIdent.equals(observedIdent) && expectedHost.equalsIgnoreCase(observedHost);
+    }
+
     /** Separate opt-in RealMask variant. Never silently fall back to a host-only mask.
      * IRC globs cannot quote literal wildcard characters portably; use a single
      * character wildcard instead of an unbounded star, including for spaces.

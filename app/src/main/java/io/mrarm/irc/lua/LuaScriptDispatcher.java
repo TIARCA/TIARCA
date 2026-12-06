@@ -1608,7 +1608,7 @@ public final class LuaScriptDispatcher {
                     "blkmod".equals(kind) || ("eject".equals(kind) || "ejectr".equals(kind))) {
                 final String operation = kind;
                 if ("who".equals(operation)) {
-                    io.post(() -> performIrcAction(script.id, request, operation, target, value));
+                    io.post(() -> performIrcAction(script.id, request, operation, target, value, null));
                 } else {
                     // Reserve ordered server-local slots; never drop the second part
                     // of a legitimate ban + kick merely because it is too soon.
@@ -1866,7 +1866,7 @@ public final class LuaScriptDispatcher {
                     store.recordLog(scriptId, "Moderation action expired in queue");
                     return;
                 }
-                performIrcAction(scriptId, request, kind, channel, value);
+                performIrcAction(scriptId, request, kind, channel, value, slot);
             } finally {
                 moderationPacer.complete(slot);
             }
@@ -1881,7 +1881,8 @@ public final class LuaScriptDispatcher {
      */
     private void performEject(ServerConnectionInfo connection, IRCConnection api,
                               LuaScriptStore.Script script, String channel, String value,
-                              boolean realMask) {
+                              boolean realMask, Pending request, LuaModerationPacer.Slot slot,
+                              boolean allowWhois) {
         if (value == null) return;
         String[] parts = value.split("\\t", -1);
         if (parts.length != 2) return;
@@ -1915,15 +1916,24 @@ public final class LuaScriptDispatcher {
         OperatorCommandComposer.Dialect dialect = new OperatorCommandComposer.Dialect(
                 api.getServerConnectionData().getSupportList().getExtban(),
                 api.getServerConnectionData().getSupportList().getAccountExtban());
+        if (realMask && (LuaModerationPolicy.timedEjectHostMasks(dialect, suffix) == null ||
+                !"a:".equals(dialect.matching('a')))) {
+            killFailure(connection, script.id, "RealMask extbans unsupported");
+            return;
+        }
+        if (realMask && identity.realname == null && allowWhois && slot != null &&
+                identity.ident != null && identity.host != null) {
+            requestKillWhois(connection, api, script, channel, value, nick, identity, request, slot);
+            return;
+        }
         // The two host-wide restrictions are scoped acting extbans, each
         // expiring after 6h. Never toggle the channel-wide +N mode.
         List<String> timedHostMasks = realMask
                 ? LuaModerationPolicy.timedEjectRealMasks(dialect, suffix, identity.realname)
                 : LuaModerationPolicy.timedEjectHostMasks(dialect, suffix);
         if (realMask && timedHostMasks == null) {
-            String error = "Kill: RealMask unavailable (missing/invalid realname or unsupported extban); no commands sent. Use Espelli manually if appropriate.";
-            store.recordLog(script.id, error);
-            main.post(() -> emitConsole(connection, error));
+            killFailure(connection, script.id, identity.realname == null ?
+                    "realname unavailable" : "realname invalid or unsupported");
             return;
         }
         final String hostDuration = LuaModerationPolicy.EJECT_HOST_DURATION;
@@ -1963,9 +1973,82 @@ public final class LuaScriptDispatcher {
         main.post(() -> emitConsole(connection, result));
     }
 
+    private void killFailure(ServerConnectionInfo connection, String scriptId, String detail) {
+        String error = "Kill: " + detail +
+                "; no moderation commands sent. Use Espelli manually if appropriate.";
+        store.recordLog(scriptId, error);
+        main.post(() -> emitConsole(connection, error));
+    }
+
+    /** Resume only the original, explicitly authorized local command, never a Lua callback. */
+    private boolean killWhoisCurrent(ServerConnectionInfo connection, IRCConnection api,
+                                     Pending request, LuaModerationPacer.Slot slot) {
+        return moderationPacer.isCurrent(slot) &&
+                !moderationPacer.isExpired(slot, SystemClock.elapsedRealtime()) &&
+                request.epoch == identityEpoch.get() &&
+                !console.isPaused(request.server) &&
+                console.generation(request.server) == request.generation &&
+                connection.isConnected() && connection.getApiInstance() == api;
+    }
+
+    private void requestKillWhois(ServerConnectionInfo connection, IRCConnection api,
+                                  LuaScriptStore.Script script, String channel, String value,
+                                  String nick, IrcIdentityCache.Identity before,
+                                  Pending request, LuaModerationPacer.Slot originalSlot) {
+        final String scriptId = script.id;
+        final long registration = api.getServerConnectionData().getRegistrationTimeMillis();
+        main.post(() -> emitConsole(connection, "Kill: WHOIS " + nick + " (realname missing)"));
+        api.sendWhois(nick, info -> io.post(() -> {
+            if (!killWhoisCurrent(connection, api, request, originalSlot) ||
+                    api.getServerConnectionData().getRegistrationTimeMillis() != registration) return;
+            if (info == null || info.getNick() == null ||
+                    !api.getServerConnectionData().getSupportList().getCaseMapping().equals(nick, info.getNick()) ||
+                    !LuaModerationPolicy.sameWhoisMask(before.ident, before.host,
+                            info.getUser(), info.getHost()) || info.getRealName() == null) {
+                killFailure(connection, scriptId, "WHOIS did not confirm the original target");
+                return;
+            }
+            // Re-enter the existing pacer: a delayed reply must not bypass ordering or limits.
+            LuaModerationPacer.Slot resume = moderationPacer.reserve(
+                    request.server, scriptId, SystemClock.elapsedRealtime());
+            if (resume == null) {
+                killFailure(connection, scriptId, "moderation queue full");
+                return;
+            }
+            boolean accepted = io.postDelayed(() -> {
+                try {
+                    if (!moderationPacer.isCurrent(resume) ||
+                            !killWhoisCurrent(connection, api, request, originalSlot) ||
+                            api.getServerConnectionData().getRegistrationTimeMillis() != registration) return;
+                    LuaScriptStore.Script current = store.find(scriptId);
+                    if (!LuaModerationPolicy.scopedEject(current, request.server, request.channel,
+                            request.event, channel)) return;
+                    IrcIdentityCache.Identity observed =
+                            api.getServerConnectionData().getIdentityCache().get(nick);
+                    if (observed == null || !LuaModerationPolicy.sameWhoisMask(
+                            before.ident, before.host, observed.ident, observed.host) ||
+                            !info.getRealName().equals(observed.realname)) {
+                        killFailure(connection, scriptId, "target identity changed or WHOIS data unavailable");
+                        return;
+                    }
+                    // Full live membership, OP, extban and mask validation again; no second WHOIS.
+                    performEject(connection, api, current, channel, value, true, request, resume, false);
+                } catch (RuntimeException ignored) {
+                    killFailure(connection, scriptId, "WHOIS continuation unavailable");
+                } finally {
+                    moderationPacer.complete(resume);
+                }
+            }, resume.delayMs);
+            if (!accepted) moderationPacer.complete(resume);
+        }), error -> io.post(() -> {
+            if (killWhoisCurrent(connection, api, request, originalSlot))
+                killFailure(connection, scriptId, "WHOIS failed or timed out");
+        }));
+    }
+
     /** Runs off the UI and IRC reader threads and rechecks consent at execution. */
     private void performIrcAction(String scriptId, Pending request, String kind,
-                                  String channel, String value) {
+                                  String channel, String value, LuaModerationPacer.Slot slot) {
         if (console.isPaused(request.server) ||
                 console.generation(request.server) != request.generation) return;
         LuaScriptStore.Script script = store.find(scriptId);
@@ -2005,7 +2088,7 @@ public final class LuaScriptDispatcher {
             }
 
             if (("eject".equals(kind) || "ejectr".equals(kind))) {
-                performEject(connection, api, script, channel, value, "ejectr".equals(kind));
+                performEject(connection, api, script, channel, value, "ejectr".equals(kind), request, slot, true);
                 return;
             }
 
