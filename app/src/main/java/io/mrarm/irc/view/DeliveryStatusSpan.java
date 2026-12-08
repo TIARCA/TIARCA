@@ -10,9 +10,11 @@ import io.mrarm.chatlib.dto.MessageInfo.DeliveryState;
 final class DeliveryStatusSpan extends ReplacementSpan {
     private final DeliveryState state;
     private final float density;
+    private final boolean beforeTimestamp;
 
-    DeliveryStatusSpan(Context context, DeliveryState state) {
+    DeliveryStatusSpan(Context context, DeliveryState state, boolean beforeTimestamp) {
         this.state = state;
+        this.beforeTimestamp = beforeTimestamp;
         density = context.getResources().getDisplayMetrics().density;
     }
 
@@ -32,7 +34,7 @@ final class DeliveryStatusSpan extends ReplacementSpan {
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(1.25f * density);
         p.setStrokeCap(Paint.Cap.ROUND);
-        float cx = x + 7 * density;
+        float cx = x + (beforeTimestamp ? 5 : 7) * density;
         float cy = y + (paint.ascent() + paint.descent()) / 2;
         float d = density;
         switch (state) {
