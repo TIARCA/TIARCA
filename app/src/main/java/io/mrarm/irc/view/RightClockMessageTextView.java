@@ -169,11 +169,14 @@ public class RightClockMessageTextView extends AppCompatTextView
         boolean visible = mDeliveryState != DeliveryState.NONE;
         // Reserve the same tiny column on the left for all rows, preserving nickname alignment.
         if (visible || !right) {
+            // The row is mirrored in RTL, but the clock and its mark are laid out left to right.
+            boolean beforeTimestamp = right != (clock.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL);
+            clock.setTextDirection(View.TEXT_DIRECTION_LTR);
             SpannableStringBuilder text = new SpannableStringBuilder(timestamp);
-            int start = text.length();
-            text.append("\uFFFC");
-            text.setSpan(new DeliveryStatusSpan(getContext(), mDeliveryState), start, text.length(),
-                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            int markStart = beforeTimestamp ? 0 : text.length();
+            text.insert(markStart, "\uFFFC");
+            text.setSpan(new DeliveryStatusSpan(getContext(), mDeliveryState, beforeTimestamp),
+                    markStart, markStart + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             clock.setText(text);
         } else clock.setText(timestamp);
         if (!visible) return;

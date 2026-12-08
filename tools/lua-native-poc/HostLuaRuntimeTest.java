@@ -338,11 +338,37 @@ public final class HostLuaRuntimeTest {
                         "Repeated whole greeting ignored: " + wishes[i] + " " + java.util.Arrays.toString(response));
             }
         }
-        String disguised = "ciao Marco cerco donne in privato";
-        v4Event("message", "GreetingAd", disguised, t+2200, "", "greeting-ad", "Marco");
-        check(java.util.Arrays.toString(v4Event("message", "GreetingAd", disguised,
-                t+2210, "", "greeting-ad", "Marco")).contains("motore B"),
-                "A greeting prefix does not exempt an explicit announcement");
+        // Journal regression (2026-12-07): English greetings addressed to different nicks.
+        String[] english = {"Principessaribelle hello my friend",
+                "Napoletana95__ hello my friend", "Wolffe hello my friend"};
+        int[] englishOffsets = {0, 193, 280};
+        for (int i = 0; i < english.length; i++) {
+            String[] response = v4Event("message", "Capellidoro", english[i],
+                    t+2200+englishOffsets[i], "", "greeting-journal-en");
+            check(response.length == 1 && "OK".equals(response[0]),
+                    "Journal English greeting ignored: " + java.util.Arrays.toString(response));
+        }
+        String[] french = {"Marco bonjour mon ami", "Bonne journée, Gianna !",
+                "BONNE SOIRÉE À TOUS", "À bientôt 👋"};
+        for (int i = 0; i < french.length; i++) {
+            for (int j = 0; j < 3; j++) {
+                String[] response = v4Event("message", "French"+i, french[i],
+                        t+2500+j*65, "", "greeting-fr-"+i);
+                check(response.length == 1 && "OK".equals(response[0]),
+                        "Repeated French greeting ignored: " + french[i] + " " + java.util.Arrays.toString(response));
+            }
+        }
+        String[] disguised = {"ciao Marco cerco donne in privato",
+                "hello my friend, cerco donne in privato", "bonjour mon ami, cerco donne in privato"};
+        for (int i = 0; i < disguised.length; i++) {
+            long at = t+2700+i*20;
+            String nick = "GreetingAd"+i;
+            String account = "greeting-ad-"+i;
+            v4Event("message", nick, disguised[i], at, "", account, "Marco");
+            check(java.util.Arrays.toString(v4Event("message", nick, disguised[i],
+                    at+10, "", account, "Marco")).contains("motore B"),
+                    "A greeting prefix does not exempt an explicit announcement: " + disguised[i]);
+        }
         NativeLuaRuntime.unload(OTHER);
         automodStorage.clear();
         automodActive = false;

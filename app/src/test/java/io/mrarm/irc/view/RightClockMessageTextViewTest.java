@@ -212,7 +212,7 @@ public class RightClockMessageTextViewTest {
     }
 
     @Test
-    public void outgoingMarkFollowsClockAndLeavesSelectableTextUntouched() {
+    public void outgoingMarkFacesMessageOnBothClockSidesWithoutChangingSelectableText() {
         LinearLayout row = inflateRow();
         RightClockMessageTextView body = row.findViewById(R.id.chat_message);
         TextView left = row.findViewById(R.id.chat_message_time_left);
@@ -224,12 +224,15 @@ public class RightClockMessageTextViewTest {
         CharSequence source = message("10:16", "Nick: hello");
         body.setText(source);
         assertEquals("Nick: hello", body.getText().toString());
+        assertEquals("10:16\uFFFC", left.getText().toString());
         assertEquals(1, ((android.text.Spanned) left.getText()).getSpans(0, left.getText().length(),
                 DeliveryStatusSpan.class).length);
         assertTrue(left.isLongClickable());
         RightClockSettings.setEnabled(mContext, true);
         body.setText(source);
         assertEquals(View.GONE, left.getVisibility());
+        assertEquals("\uFFFC10:16", right.getText().toString());
+        assertEquals("Nick: hello", body.getText().toString());
         assertEquals(1, ((android.text.Spanned) right.getText()).getSpans(0, right.getText().length(),
                 DeliveryStatusSpan.class).length);
         assertTrue(right.isLongClickable());

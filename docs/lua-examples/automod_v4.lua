@@ -41,7 +41,13 @@ for v in line:gmatch("%S+")do geo[v]=city;places[v]=true end
 end
 local greets={}
 for s in("ciao|salve|sera|buongiorno|buonasera|buonanotte|buona sera|buon pomeriggio|buona serata|"..
-"buona notte|a presto|a dopo|a domani|arrivederci|buon appetito|buone feste|ciao tutti|ciao a tutti|salve a tutti|sera a tutti|buonasera a tutti|buongiorno a tutti|buonanotte a tutti|un saluto a tutti|ciao chat"):gmatch("[^|]+")do greets[s]=true end
+"buona notte|a presto|a dopo|a domani|arrivederci|buon appetito|buone feste|ciao tutti|ciao a tutti|salve a tutti|sera a tutti|buonasera a tutti|buongiorno a tutti|buonanotte a tutti|un saluto a tutti|ciao chat|"..
+"hi|hello|hey|hello my friend|hi my friend|hey my friend|hello everyone|hi everyone|hey everyone|hello all|hi all|"..
+"good morning|good afternoon|good evening|good night|goodnight|good morning everyone|good evening everyone|"..
+"goodbye|bye|bye bye|see you|see you later|see you tomorrow|take care|have a good day|have a nice day|"..
+"bonjour|bonsoir|salut|coucou|bonjour mon ami|bonjour mon amie|salut mon ami|salut mon amie|"..
+"bonjour a tous|bonjour a toutes|bonsoir a tous|bonsoir a toutes|bonjour tout le monde|bonsoir tout le monde|"..
+"salut tout le monde|salut les amis|bonjour les amis|bonne journee|bon apres midi|bonne soiree|bonne soiree a tous|bonne nuit|au revoir|a demain|a bientot|a plus"):gmatch("[^|]+")do greets[s]=true end
 local function norm(s)
 s=(s or ""):lower():gsub("à","a"):gsub("è","e"):gsub("é","e")
 s=s:gsub("ì","i"):gsub("ò","o"):gsub("ù","u")
@@ -117,7 +123,8 @@ local function greet(raw)
 local s=norm(raw:gsub("\240\159[\128-\191][\128-\191]"," ")
 :gsub("\226[\152\153\157][\128-\191]"," ")
 :gsub("\239\184\143",""):gsub("\226\128\141","")
-:gsub("([%w])[_%-]+%f[%w]","%1"))
+:gsub("([%w])[_%-]+%f[%w]","%1")
+:gsub("À","a"):gsub("É","e"):gsub("ô","o"):gsub("Ô","o"))
 if gCore(s)then return true end
 local n,tail=s:match("^(%S+) (.+)$")
 if gNick(n)and gCore(tail)then return true end
