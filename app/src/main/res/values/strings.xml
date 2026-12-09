@@ -1204,4 +1204,24 @@
     <string name="outgoing_failed">Message not sent</string>
     <string name="outgoing_callerid">Recipient has enabled +g; message rejected</string>
     <string name="outgoing_channel_rejected">Cannot send to channel</string>
+    <string name="connection_event_attempt">Connecting to %1$s…</string>
+    <string name="connection_event_connected">Connected to %1$s</string>
+    <string name="connection_event_failed">Connection to %1$s failed: %2$s</string>
+    <string name="connection_event_lost">Connection to %1$s lost: %2$s</string>
+    <string name="connection_event_fallback">Trying the next configured server address</string>
+    <string name="connection_event_retry">Automatic retry scheduled in %1$d s</string>
+    <string name="connection_event_dns">DNS resolution failed</string>
+    <string name="connection_event_refused">Connection refused</string>
+    <string name="connection_event_timeout">Connection timed out</string>
+    <string name="connection_event_unreachable">Network or host unreachable</string>
+    <string name="connection_event_closed">Connection closed by the remote peer</string>
+    <string name="connection_event_reset">Connection reset</string>
+    <string name="connection_event_tls">SSL/TLS error</string>
+    <string name="connection_event_certificate">Certificate verification failed</string>
+    <string name="connection_event_certificate_rejected">Certificate rejected by user</string>
+    <string name="connection_event_banned">Server reports an IRC ban (465)</string>
+    <string name="connection_event_password">Server rejected the password (464)</string>
+    <string name="connection_event_connect_failed">Unable to establish the connection</string>
+    <string name="connection_event_io">Network I/O error</string>
+    <string name="connection_event_unknown">Unexpected connection error</string>
 </resources>

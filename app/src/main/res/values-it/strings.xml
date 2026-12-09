@@ -1207,4 +1207,24 @@
     <string name="outgoing_failed">Messaggio non inviato</string>
     <string name="outgoing_callerid">Il destinatario ha attivato +g: messaggio rifiutato</string>
     <string name="outgoing_channel_rejected">Impossibile inviare al canale</string>
+    <string name="connection_event_attempt">Connessione a %1$s…</string>
+    <string name="connection_event_connected">Connesso a %1$s</string>
+    <string name="connection_event_failed">Connessione a %1$s fallita: %2$s</string>
+    <string name="connection_event_lost">Connessione a %1$s persa: %2$s</string>
+    <string name="connection_event_fallback">Tentativo con il prossimo indirizzo server configurato</string>
+    <string name="connection_event_retry">Riconnessione automatica programmata tra %1$d s</string>
+    <string name="connection_event_dns">Risoluzione DNS fallita</string>
+    <string name="connection_event_refused">Connessione rifiutata</string>
+    <string name="connection_event_timeout">Tempo di connessione scaduto</string>
+    <string name="connection_event_unreachable">Rete o host non raggiungibile</string>
+    <string name="connection_event_closed">Connessione chiusa dal peer remoto</string>
+    <string name="connection_event_reset">Connessione interrotta (reset)</string>
+    <string name="connection_event_tls">Errore SSL/TLS</string>
+    <string name="connection_event_certificate">Verifica del certificato fallita</string>
+    <string name="connection_event_certificate_rejected">Certificato rifiutato dall’utente</string>
+    <string name="connection_event_banned">Il server segnala un ban IRC (465)</string>
+    <string name="connection_event_password">Il server ha rifiutato la password (464)</string>
+    <string name="connection_event_connect_failed">Impossibile stabilire la connessione</string>
+    <string name="connection_event_io">Errore di rete I/O</string>
+    <string name="connection_event_unknown">Errore di connessione imprevisto</string>
 </resources>
