@@ -588,6 +588,11 @@ public class MessageBuilder {
                                            ClickableSpan senderClickSpan) {
         CharSequence text;
         String sender = message.getSender();
+        if (message.getType() == StatusMessageInfo.MessageType.CONNECTION_EVENT) {
+            SpannableStringBuilder result = new SpannableStringBuilder(createServerTimestamp(message.getDate()));
+            result.append(" ").append(message.getMessage());
+            return result;
+        }
         if (message.getType() == StatusMessageInfo.MessageType.HOST_INFO) {
             HostInfoMessageInfo hostInfo = (HostInfoMessageInfo) message;
             SpannableString str = new SpannableString(mContext.getString(

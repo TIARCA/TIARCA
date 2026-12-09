@@ -17,6 +17,7 @@ import io.mrarm.chatlib.util.SimpleRequestExecutor;
 
 import javax.net.ssl.*;
 import java.io.IOException;
+import java.io.EOFException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Socket;
@@ -111,7 +112,7 @@ public class IRCConnection extends ServerConnectionApi {
                     overflow = true;
             }
             if (v == -1)
-                throw new IOException("read() returned -1");
+                throw new EOFException("IRC transport reached end of stream");
             // Drain an oversized line completely, never interpret its tail as a new command.
             if (overflow || length == 0)
                 continue;
@@ -438,7 +439,7 @@ public class IRCConnection extends ServerConnectionApi {
                     sslSocket.setUseClientMode(true);
                     sslSocket.startHandshake();
                     if (!hostnameVerifier.verify(request.getServerIP(), sslSocket.getSession()))
-                        throw new IOException("Failed to verify hostname: " + request.getServerIP());
+                        throw new SSLPeerUnverifiedException("Failed to verify hostname: " + request.getServerIP());
                 }
             } else {
                 socket = new Socket(request.getServerIP(), request.getServerPort());

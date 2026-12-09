@@ -5,6 +5,7 @@ import android.os.Looper;
 import android.util.Log;
 
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.Collections;
 import java.util.List;
 import java.util.LinkedHashSet;
@@ -21,6 +22,7 @@ import io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi;
 import io.mrarm.chatlib.android.storage.SQLiteMiscStorage;
 import io.mrarm.chatlib.android.storage.SQLiteChannelDataStorage;
 import io.mrarm.chatlib.dto.MessageId;
+import io.mrarm.chatlib.dto.StatusMessageInfo;
 import io.mrarm.chatlib.irc.IRCConnection;
 import io.mrarm.chatlib.irc.IRCConnectionRequest;
 import io.mrarm.chatlib.irc.ServerConnectionApi;
@@ -73,6 +75,7 @@ public class ServerConnectionInfo {
     private final List<InfoChangeListener> mInfoListeners = new ArrayList<>();
     private final List<ChannelListChangeListener> mChannelsListeners = new ArrayList<>();
     private int mCurrentReconnectAttempt = -1;
+    private final ConnectionDiagnostics mConnectionDiagnostics = new ConnectionDiagnostics();
     private int mActiveAddressIndex = 0;
     /** Number of alternative endpoints tried immediately in the current failover round. */
     private int mEndpointFailoverAttempts = 0;
@@ -238,7 +241,7 @@ public class ServerConnectionInfo {
             connection.addDisconnectListener((IRCConnection conn, Exception reason) -> {
                 Log.w("ServerConnectionInfo", "IRC transport disconnected: " +
                         reason.getClass().getSimpleName() + ": " + reason.getMessage());
-                notifyDisconnected();
+                notifyDisconnected(conn, reason);
             });
             createdNewConnection = true;
         } else {
@@ -249,12 +252,19 @@ public class ServerConnectionInfo {
 
         List<String> rejoinChannels = getChannels();
 
+        recordConnectionEvent(connection, "attempt",
+                mManager.getContext().getString(R.string.connection_event_attempt,
+                        connectionEndpoint()), null);
         connection.connect(mConnectionRequest, (Void v) -> {
             synchronized (this) {
                 mConnecting = false;
                 setConnected(true);
                 mCurrentReconnectAttempt = 0;
                 mEndpointFailoverAttempts = 0;
+                mConnectionDiagnostics.clear();
+                recordConnectionEvent(fConnection, "connected",
+                        mManager.getContext().getString(R.string.connection_event_connected,
+                                connectionEndpoint()), null);
                 mMonitoredUsers.synchronize(fConnection.getServerConnectionData());
 
                 if (mServerConfig.execCommandsConnected != null) {
@@ -282,15 +292,13 @@ public class ServerConnectionInfo {
             }
 
         }, (Exception e) -> {
-            if (e instanceof UserOverrideTrustManager.UserRejectedCertificateException ||
-                    (e.getCause() != null && e.getCause() instanceof
-                            UserOverrideTrustManager.UserRejectedCertificateException)) {
+            if (ConnectionDiagnostics.classify(e) == ConnectionDiagnostics.Failure.CERTIFICATE_REJECTED) {
                 Log.d("ServerConnectionInfo", "User rejected the certificate");
                 synchronized (this) {
                     mUserDisconnectRequest = true;
                 }
             }
-            notifyDisconnected();
+            notifyDisconnected(fConnection, e);
         });
 
         if (createdNewConnection) {
@@ -301,6 +309,7 @@ public class ServerConnectionInfo {
     private void disconnect(boolean userExecutedQuit) {
         synchronized (this) {
             mUserDisconnectRequest = true;
+            mConnectionDiagnostics.clear();
             mReconnectHandler.removeCallbacks(mReconnectRunnable);
             if (!isConnected() && isConnecting()) {
                 mConnecting = false;
@@ -353,7 +362,31 @@ public class ServerConnectionInfo {
         disconnect(true);
     }
 
-    private void notifyDisconnected() {
+    private String connectionEndpoint() {
+        return mConnectionRequest.getServerIP() + ":" + mConnectionRequest.getServerPort();
+    }
+
+    /** Local server-tab events are always available; exported diagnostics remain opt-in.
+     * Never copy arbitrary exception messages, IRC lines, or credentials into the exported log.
+     */
+    private void recordConnectionEvent(IRCConnection connection, String event,
+                                       String message, Exception error) {
+        String endpoint = connectionEndpoint();
+        String serverId = DiagnosticLog.pseudonym("server", getUUID().toString());
+        String endpointId = DiagnosticLog.pseudonym("endpoint", endpoint);
+        String diagnostic = serverId + " " + endpointId + " " + event
+                + " tls=" + mConnectionRequest.isUsingSSL();
+        if (error == null)
+            DiagnosticLog.i(mManager.getContext(), "CONNECTION", () -> diagnostic);
+        else
+            DiagnosticLog.w(mManager.getContext(), "CONNECTION", () -> diagnostic, error);
+        if (mConnectionDiagnostics.shouldShow(endpoint, event, android.os.SystemClock.elapsedRealtime()))
+            connection.getServerConnectionData().getServerStatusData().addMessage(
+                    new StatusMessageInfo(null, new Date(), StatusMessageInfo.MessageType.CONNECTION_EVENT,
+                            message));
+    }
+
+    private void notifyDisconnected(IRCConnection connection, Exception reason) {
         mPrivatePresenceHandler.post(() -> {
             for (Runnable task : mPendingPrivateOffline.values())
                 mPrivatePresenceHandler.removeCallbacks(task);
@@ -367,6 +400,17 @@ public class ServerConnectionInfo {
             // endpoint or unexpectedly queue another reconnect after a user disconnect.
             if (!mConnected && !mConnecting && !mDisconnecting)
                 return;
+            ConnectionDiagnostics.Failure failure = ConnectionDiagnostics.classify(reason);
+            if (!mDisconnecting && (!mUserDisconnectRequest ||
+                    failure == ConnectionDiagnostics.Failure.CERTIFICATE_REJECTED)) {
+                android.content.Context context = mManager.getContext();
+                String detail = context.getString(failure.messageRes);
+                if (failure == ConnectionDiagnostics.Failure.UNKNOWN && reason != null)
+                    detail += " (" + reason.getClass().getSimpleName() + ")";
+                recordConnectionEvent(connection, "failure." + failure.name(),
+                        context.getString(mConnected ? R.string.connection_event_lost :
+                                R.string.connection_event_failed, connectionEndpoint(), detail), reason);
+            }
             if (mAutoRunHelper != null)
                 mAutoRunHelper.cancelUserCommandExecution();
         }
@@ -392,6 +436,8 @@ public class ServerConnectionInfo {
                 Log.i("ServerConnectionInfo", "Endpoint failed; trying fallback " +
                         (mActiveAddressIndex + 1) + "/" + fallbackAddresses.size() +
                         " immediately");
+                recordConnectionEvent(connection, "fallback",
+                        mManager.getContext().getString(R.string.connection_event_fallback), null);
                 mReconnectQueueTime = System.nanoTime();
                 // Endpoint failover is part of this connection attempt and must not be gated by
                 // the user's later automatic-reconnection preference.
@@ -406,6 +452,11 @@ public class ServerConnectionInfo {
         if (reconnectDelay == -1)
             return;
         Log.i("ServerConnectionInfo", "Queuing reconnect in " + reconnectDelay + " ms");
+        if (!AppSettings.isReconnectWiFiOnly() ||
+                ServerConnectionManager.isWifiConnected(mManager.getContext()))
+            recordConnectionEvent(connection, "retry.delayMs=" + reconnectDelay,
+                    mManager.getContext().getString(R.string.connection_event_retry,
+                            (int) ((reconnectDelay + 999L) / 1000L)), null);
         mReconnectQueueTime = System.nanoTime();
         mReconnectHandler.postDelayed(mReconnectRunnable, reconnectDelay);
     }
