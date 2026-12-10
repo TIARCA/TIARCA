@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_header_message_swipes">Deslizar no corpo da mensagem</string>
+    <string name="server_list_connected_counts">Conectado, canais %1$d, privados %2$d</string>
+</resources>

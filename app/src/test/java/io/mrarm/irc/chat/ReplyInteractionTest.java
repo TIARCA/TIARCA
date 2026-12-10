@@ -29,4 +29,11 @@ public class ReplyInteractionTest {
         assertFalse(ReplySwipeTouchListener.rightIntent(50, 45, 40));
         assertFalse(ReplySwipeTouchListener.rightIntent(30, 0, 40));
     }
+    @Test public void bodyGestureRecognizesBothDirectionsWithoutReversingMidGesture() {
+        assertTrue(ReplySwipeTouchListener.directionalIntent(-50, 10, 40, false));
+        assertTrue(ReplySwipeTouchListener.directionalIntent(50, 10, 40, true));
+        assertFalse(ReplySwipeTouchListener.directionalIntent(50, 10, 40, false));
+        assertFalse(ReplySwipeTouchListener.directionalIntent(-50, 45, 40, false));
+        assertFalse(ReplySwipeTouchListener.directionalIntent(-30, 0, 40, false));
+    }
 }

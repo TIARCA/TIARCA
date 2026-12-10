@@ -13,6 +13,9 @@ import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
+
+import io.mrarm.irc.dialog.NicknameContextMenu;
 
 import io.mrarm.irc.config.ServerConfigData;
 import io.mrarm.irc.config.ServerConfigManager;
@@ -334,6 +337,18 @@ public class ServerListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
 
     }
 
+    /** Counts open tabs, excluding the server tab; channel prefixes come from IRC ISUPPORT. */
+    static int[] countConversations(List<String> names, Predicate<String> isChannel) {
+        int[] counts = new int[2];
+        if (names != null) {
+            for (String name : names) {
+                if (name != null && !name.isEmpty())
+                    counts[isChannel.test(name) ? 0 : 1]++;
+            }
+        }
+        return counts;
+    }
+
     public static class ConnectedServerHolder extends RecyclerView.ViewHolder {
 
         private ImageView mIcon;
@@ -370,8 +385,10 @@ public class ServerListAdapter extends RecyclerView.Adapter<RecyclerView.ViewHol
             if (connectionInfo.isConnected()) {
                 DrawableCompat.setTint(d, adapter.mColorConnected);
                 mIcon.setImageResource(R.drawable.ic_server_connected);
-                int channels = connectionInfo.getChannels().size();
-                mDesc.setText(mDesc.getResources().getQuantityString(R.plurals.server_list_connected, channels, channels));
+                int[] counts = countConversations(connectionInfo.getChannels(),
+                        name -> NicknameContextMenu.isChannel(connectionInfo, name));
+                mDesc.setText(mDesc.getResources().getString(R.string.server_list_connected_counts,
+                        counts[0], counts[1]));
             } else if (connectionInfo.isConnecting()) {
                 DrawableCompat.setTint(d, adapter.mColorConnecting);
                 mIcon.setImageResource(R.drawable.ic_refresh);

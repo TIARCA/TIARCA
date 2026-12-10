@@ -56,18 +56,26 @@ ChatSettings:
       pref: chat_text_autocorrect
     - spec: String nickTapAction = "details"
       enum: ["details", "insert_nick", "private"]
-    # Legacy body-swipe checkbox retained for existing settings and backups.
+    # Legacy reply settings read only when migrating old preferences and backups.
     - spec: boolean replySwipeEnabled = true
     - spec: String replySwipeMode = "message"
       enum: ["message", "nickname", "custom"]
-    - spec: String nickSwipeRightChannelAction = "mention"
-      enum: ["none", "mention", "whois", "private", "copy", "ignore", "monitor", "reply"]
-    - spec: String nickSwipeLeftChannelAction = "whois"
-      enum: ["none", "mention", "whois", "private", "copy", "ignore", "monitor", "reply"]
-    - spec: String nickSwipeRightPrivateAction = "copy"
-      enum: ["none", "whois", "copy", "ignore", "monitor", "reply"]
+    - spec: String nickSwipeRightChannelAction = "reply"
+      enum: ["none", "mention", "whois", "private", "copy", "ignore", "monitor", "reply", "insert_nick", "details"]
+    - spec: String nickSwipeLeftChannelAction = "private"
+      enum: ["none", "mention", "whois", "private", "copy", "ignore", "monitor", "reply", "insert_nick", "details"]
+    - spec: String nickSwipeRightPrivateAction = "reply"
+      enum: ["none", "whois", "copy", "ignore", "monitor", "reply", "insert_nick", "details"]
     - spec: String nickSwipeLeftPrivateAction = "whois"
-      enum: ["none", "whois", "copy", "ignore", "monitor", "reply"]
+      enum: ["none", "whois", "copy", "ignore", "monitor", "reply", "insert_nick", "details"]
+    - spec: String bodySwipeRightChannelAction = "none"
+      enum: ["none", "mention", "whois", "private", "copy", "ignore", "monitor", "reply", "insert_nick", "details"]
+    - spec: String bodySwipeLeftChannelAction = "none"
+      enum: ["none", "mention", "whois", "private", "copy", "ignore", "monitor", "reply", "insert_nick", "details"]
+    - spec: String bodySwipeRightPrivateAction = "none"
+      enum: ["none", "whois", "copy", "ignore", "monitor", "reply", "insert_nick", "details"]
+    - spec: String bodySwipeLeftPrivateAction = "none"
+      enum: ["none", "whois", "copy", "ignore", "monitor", "reply", "insert_nick", "details"]
     # Legacy checkbox kept to migrate existing installations and imported backups.
     - spec: boolean separateStatusMessages = false
     - spec: String statusMessageMode = "prefix"

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="pref_header_nick_swipes">Swipe sui nickname</string>
+    <string name="pref_header_nick_swipes">Swipe sul nickname</string>
     <string name="pref_title_nick_swipe_right_channel">Canali: swipe a destra</string>
     <string name="pref_title_nick_swipe_left_channel">Canali: swipe a sinistra</string>
     <string name="pref_title_nick_swipe_right_private">Privati: swipe a destra</string>
@@ -15,6 +15,8 @@
         <item>Ignora utente (apri finestra)</item>
         <item>Monitora utente (apri finestra)</item>
         <item>@string/action_reply_message</item>
+        <item>Inserisci nickname</item>
+        <item>Mostra informazioni utente</item>
     </string-array>
     <string-array name="pref_entries_nick_swipe_private_action">
         <item>Nessuna azione</item>
@@ -23,5 +25,7 @@
         <item>Ignora utente (apri finestra)</item>
         <item>Monitora utente (apri finestra)</item>
         <item>@string/action_reply_message</item>
+        <item>Inserisci nickname</item>
+        <item>Mostra informazioni utente</item>
     </string-array>
 </resources>

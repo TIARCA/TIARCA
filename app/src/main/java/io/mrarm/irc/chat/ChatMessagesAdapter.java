@@ -489,10 +489,8 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
             mReplyQuote = v.findViewById(R.id.chat_reply_quote);
             mReplyText = v.findViewById(R.id.chat_reply_text);
             mReplySwipe = new ReplySwipeTouchListener(mText,
-                    () -> canReplyBoundItem() && (mSelectListener == null || !mSelectListener.hasActiveSelection())
-                            && ReplySwipeSettings.MESSAGE.equals(ReplySwipeSettings.getMode(
-                                    DefaultPreferences.get(mText.getContext()))),
-                    this::replyBoundItem);
+                    right -> !"none".equals(getBodySwipeAction(right)),
+                    this::performBodySwipe);
             mText.setOnTouchListener(mReplySwipe);
             mAvatar.setOnClickListener(view -> {
                 Object tag = view.getTag();
@@ -514,6 +512,67 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
                 return true;
             });
             mText.setMovementMethod(SelectableLinkMovementMethod.getInstance());
+        }
+
+        private String boundSenderNick() {
+            if (mBoundItem == null || mBoundItem.mHidden || mBoundItem.mMessage == null
+                    || mBoundItem.mMessage.getSender() == null)
+                return null;
+            return mBoundItem.mMessage.getSender().getNick();
+        }
+
+        private boolean isChannelConversation() {
+            return NicknameContextMenu.isChannel(mFragment.getConnectionInfo(),
+                    mFragment.getChannelName());
+        }
+
+        private String getBodySwipeAction(boolean right) {
+            if (mSelectListener != null && mSelectListener.hasActiveSelection())
+                return "none";
+            String nick = boundSenderNick();
+            if (nick == null || nick.isEmpty())
+                return "none";
+            // Do not turn status-targeted messages or IRC events into body gestures.
+            MessageInfo message = mBoundItem.mMessage;
+            if (message.isStatusMessage() ||
+                    (message.getType() != MessageInfo.MessageType.NORMAL
+                    && message.getType() != MessageInfo.MessageType.ME))
+                return "none";
+            ReplySwipeSettings.migrateLegacyIfNeeded(DefaultPreferences.get(mText.getContext()));
+            String action = isChannelConversation()
+                    ? (right ? ChatSettings.getBodySwipeRightChannelAction()
+                             : ChatSettings.getBodySwipeLeftChannelAction())
+                    : (right ? ChatSettings.getBodySwipeRightPrivateAction()
+                             : ChatSettings.getBodySwipeLeftPrivateAction());
+            return "reply".equals(action) && !canReplyBoundItem() ? "none" : action;
+        }
+
+        private boolean performBodySwipe(boolean right) {
+            String action = getBodySwipeAction(right);
+            if ("reply".equals(action))
+                return replyBoundItem();
+            String nick = boundSenderNick();
+            return !"none".equals(action) && nick != null
+                    && performNicknameSwipeAction(mText, nick, action);
+        }
+
+        private boolean performNicknameSwipeAction(View widget, String nick, String action) {
+            if ("details".equals(action)) {
+                showUserDetails(widget, nick);
+                return true;
+            }
+            if ("insert_nick".equals(action)) {
+                if (mFragment.getParentFragment() instanceof ChatFragment) {
+                    ChatFragment parent = (ChatFragment) mFragment.getParentFragment();
+                    if (parent.getSendMessageHelper() != null) {
+                        parent.getSendMessageHelper().insertNicknameAsTabCompletion(nick);
+                        return true;
+                    }
+                }
+                return false;
+            }
+            return NicknameContextMenu.performQuickAction(widget.getContext(),
+                    mFragment.getConnectionInfo(), nick, mFragment.getChannelName(), action);
         }
 
         private boolean canReplyBoundItem() {
@@ -550,11 +609,10 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
 
                 @Override
                 public String getSwipeAction(boolean right) {
-                    boolean channel = NicknameContextMenu.isChannel(mFragment.getConnectionInfo(),
-                            mFragment.getChannelName());
-                    if (right && ReplySwipeSettings.NICKNAME.equals(ReplySwipeSettings.getMode(
-                            DefaultPreferences.get(mText.getContext()))) && replyActionFor(nick) != null)
-                        return "reply";
+                    if (mSelectListener != null && mSelectListener.hasActiveSelection())
+                        return "none";
+                    ReplySwipeSettings.migrateLegacyIfNeeded(DefaultPreferences.get(mText.getContext()));
+                    boolean channel = isChannelConversation();
                     String action = channel
                             ? (right ? ChatSettings.getNickSwipeRightChannelAction()
                                      : ChatSettings.getNickSwipeLeftChannelAction())
@@ -572,9 +630,8 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
                         action.run();
                         return true;
                     }
-                    return NicknameContextMenu.performQuickAction(widget.getContext(),
-                            mFragment.getConnectionInfo(), nick, mFragment.getChannelName(),
-                            getSwipeAction(right));
+                    String action = getSwipeAction(right);
+                    return !"none".equals(action) && performNicknameSwipeAction(widget, nick, action);
                 }
 
                 @Override

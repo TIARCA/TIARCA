@@ -200,25 +200,32 @@ public class BackupManagerTest {
     @Test
     public void replyGesturePreferencesKeepDefaultsAndSurviveBackup() throws Exception {
         android.content.SharedPreferences prefs = DefaultPreferences.get(context);
-        String swipe = ChatSettings.PREF_REPLY_SWIPE_ENABLED;
-        String nick = ChatSettings.PREF_NICK_SWIPE_RIGHT_CHANNEL_ACTION;
+        String[] keys = {
+                ChatSettings.PREF_NICK_SWIPE_RIGHT_CHANNEL_ACTION,
+                ChatSettings.PREF_NICK_SWIPE_LEFT_CHANNEL_ACTION,
+                ChatSettings.PREF_NICK_SWIPE_RIGHT_PRIVATE_ACTION,
+                ChatSettings.PREF_NICK_SWIPE_LEFT_PRIVATE_ACTION,
+                ChatSettings.PREF_BODY_SWIPE_RIGHT_CHANNEL_ACTION,
+                ChatSettings.PREF_BODY_SWIPE_LEFT_CHANNEL_ACTION,
+                ChatSettings.PREF_BODY_SWIPE_RIGHT_PRIVATE_ACTION,
+                ChatSettings.PREF_BODY_SWIPE_LEFT_PRIVATE_ACTION
+        };
+        String[] defaults = {"reply", "private", "reply", "whois", "none", "none", "none", "none"};
+        String[] custom = {"copy", "mention", "none", "monitor", "reply", "private", "whois", "reply"};
         try {
-            prefs.edit().remove(swipe).remove(nick).commit();
-            assertEquals(Boolean.TRUE, ChatSettings.getDefaultValue(swipe));
-            assertEquals("mention", ChatSettings.getDefaultValue(nick));
-
-            prefs.edit().putBoolean(swipe, false).putString(nick, "reply").commit();
+            for (int i = 0; i < keys.length; i++) {
+                prefs.edit().remove(keys[i]).commit();
+                assertEquals(defaults[i], ChatSettings.getDefaultValue(keys[i]));
+                prefs.edit().putString(keys[i], custom[i]).commit();
+            }
             File archive = new File(temporaryFolder.getRoot(), "reply-gestures.zip");
             BackupManager.createBackup(context, archive, null);
-            prefs.edit().remove(swipe).remove(nick).commit();
-            assertTrue(prefs.getBoolean(swipe, true));
-            assertEquals("mention", prefs.getString(nick, "mention"));
-
+            for (String key : keys) prefs.edit().remove(key).commit();
             BackupManager.restoreBackup(context, archive, null);
-            assertFalse(prefs.getBoolean(swipe, true));
-            assertEquals("reply", prefs.getString(nick, null));
+            for (int i = 0; i < keys.length; i++)
+                assertEquals(custom[i], prefs.getString(keys[i], null));
         } finally {
-            prefs.edit().remove(swipe).remove(nick).commit();
+            for (String key : keys) prefs.edit().remove(key).commit();
         }
     }
 
