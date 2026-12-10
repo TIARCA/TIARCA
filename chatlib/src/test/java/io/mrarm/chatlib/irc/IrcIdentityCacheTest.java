@@ -5,6 +5,25 @@ import java.util.Arrays;
 import static org.junit.Assert.*;
 
 public class IrcIdentityCacheTest {
+    @Test public void membershipTokenRejectsNickReuseDuringWhois() {
+        IrcIdentityCache cache = new IrcIdentityCache();
+        cache.memberJoined("#room", "Alice");
+        Object original = cache.membershipToken("#room", "Alice");
+        assertNotNull(original);
+        cache.note("Alice", "ident", "host", null);
+        assertSame(original, cache.membershipToken("#room", "Alice"));
+        cache.memberLeft("#room", "Alice");
+        assertNull(cache.membershipToken("#room", "Alice"));
+        cache.memberJoined("#room", "Alice");
+        assertNotSame(original, cache.membershipToken("#room", "Alice"));
+        Object second = cache.membershipToken("#room", "Alice");
+        cache.rename("Alice", "Other");
+        cache.rename("Other", "Alice");
+        assertNotSame(second, cache.membershipToken("#room", "Alice"));
+        cache.clear();
+        assertNull(cache.membershipToken("#room", "Alice"));
+    }
+
     @Test public void normalWhoReplyOnlySetsFieldsThatAreReallyKnown() {
         IrcIdentityCache cache = new IrcIdentityCache();
         cache.noteNumeric("352", Arrays.asList("me", "#room", "ident", "cloak.host",

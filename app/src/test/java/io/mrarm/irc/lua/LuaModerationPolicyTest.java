@@ -193,16 +193,25 @@ public class LuaModerationPolicyTest {
         assertFalse(LuaModerationPolicy.ejectableTarget(null));
     }
 
-    @Test public void revisedHostRequiresValidAndRecognizedSuffix() {
-        assertEquals("*net.vodafone.it", LuaModerationPolicy.revisedHost(
+    @Test public void revisedHostAcceptsAllSafeObservedHostFormats() {
+        assertEquals("SimosNap-u0sqs9net.vodafone.it", LuaModerationPolicy.revisedHost(
                 "SimosNap-u0sqs9net.vodafone.it"));
         assertEquals("*45.67.89", LuaModerationPolicy.revisedHost("123.45.67.89"));
         assertNull(LuaModerationPolicy.revisedHost("123.456.789.012"));
         assertEquals("*.example.com", LuaModerationPolicy.revisedHost(
                 "user.example.com"));
-        assertNull(LuaModerationPolicy.revisedHost("example.com"));
-        assertNull(LuaModerationPolicy.revisedHost(
+        assertEquals("example.com", LuaModerationPolicy.revisedHost("example.com"));
+        assertEquals("SimosNap-unknowncloak.example.com", LuaModerationPolicy.revisedHost(
                 "SimosNap-unknowncloak.example.com"));
+        assertEquals("SimosNap-nf6d8gsubs.proxad.net", LuaModerationPolicy.revisedHost(
+                "SimosNap-nf6d8gsubs.proxad.net"));
+        assertEquals("SimosNap-abcd.1234.5678.IP", LuaModerationPolicy.revisedHost(
+                "SimosNap-abcd.1234.5678.IP"));
+        assertEquals("2001:db8::1", LuaModerationPolicy.revisedHost("2001:db8::1"));
+        assertEquals("custom-vhost", LuaModerationPolicy.revisedHost("custom-vhost"));
+        assertNull(LuaModerationPolicy.revisedHost("bad:extban"));
+        assertNull(LuaModerationPolicy.revisedHost("2001:::1"));
+        assertNull(LuaModerationPolicy.revisedHost("*.example.com"));
         assertNull(LuaModerationPolicy.revisedHost(null));
         assertNull(LuaModerationPolicy.revisedHost("evil\r\nMODE #room +o attacker"));
     }
@@ -225,6 +234,12 @@ public class LuaModerationPolicyTest {
         assertEquals(Arrays.asList("N:*!*@*45.67.89", "m:U:*!*@*45.67.89"),
                 LuaModerationPolicy.timedEjectHostMasks(insp, "*45.67.89"));
 
+        assertEquals(Arrays.asList("N:*!*@2001:db8::1", "m:U:*!*@2001:db8::1"),
+                LuaModerationPolicy.timedEjectHostMasks(insp, "2001:db8::1"));
+        assertEquals(Arrays.asList("N:*!*@SimosNap-nf6d8gsubs.proxad.net",
+                "m:U:*!*@SimosNap-nf6d8gsubs.proxad.net"),
+                LuaModerationPolicy.timedEjectHostMasks(insp, "SimosNap-nf6d8gsubs.proxad.net"));
+
         // Do not fall back to global +N or an ordinary permanent host ban.
         assertNull(LuaModerationPolicy.timedEjectHostMasks(
                 new OperatorCommandComposer.Dialect(",mUR", ""), "*net.vodafone.it"));
@@ -240,6 +255,11 @@ public class LuaModerationPolicyTest {
     }
 
     @Test public void whoisContinuationRequiresSameObservedMask() {
+        assertTrue(LuaModerationPolicy.whoisMatchesKnownMask(null, null, "ident", "2001:db8::1"));
+        assertTrue(LuaModerationPolicy.whoisMatchesKnownMask("ident", null, "ident", "vhost"));
+        assertFalse(LuaModerationPolicy.whoisMatchesKnownMask("old", null, "new", "vhost"));
+        assertFalse(LuaModerationPolicy.whoisMatchesKnownMask(null, "old", "ident", "new"));
+        assertFalse(LuaModerationPolicy.whoisMatchesKnownMask(null, null, "ident", "*"));
         assertTrue(LuaModerationPolicy.sameWhoisMask("ident", "Host.EXAMPLE", "ident", "host.example"));
         assertFalse(LuaModerationPolicy.sameWhoisMask("ident", "host.example", "other", "host.example"));
         assertFalse(LuaModerationPolicy.sameWhoisMask("ident", "host.example", "ident", "other.example"));

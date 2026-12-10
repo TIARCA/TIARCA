@@ -55,6 +55,7 @@ public final class IrcIdentityCache {
     private final Map<String, Set<String>> channelMembers = new HashMap<>();
     private final Map<String, Integer> memberships = new HashMap<>();
     private final Map<String, String> sharedNicks = new HashMap<>();
+    private final Map<String, Object> membershipTokens = new HashMap<>();
     private int membershipCount;
     private boolean membershipOverflow;
     private long whoxExpiresAt;
@@ -166,6 +167,7 @@ public final class IrcIdentityCache {
         memberships.put(id, refs + 1);
         sharedNicks.put(id, nick);
         if (refs == 0) {
+            membershipTokens.put(id, new Object());
             Identity identity = recent.remove(id);
             if (identity != null) shared.put(id, identity);
         }
@@ -176,6 +178,7 @@ public final class IrcIdentityCache {
         int refs = memberships.getOrDefault(id, 0);
         if (refs <= 1) {
             memberships.remove(id);
+            membershipTokens.remove(id);
             sharedNicks.remove(id);
             shared.remove(id);
             recent.remove(id);
@@ -241,6 +244,12 @@ public final class IrcIdentityCache {
         return id != null && members != null && members.contains(id);
     }
 
+    /** Opaque lifetime token: changes when a nick leaves all shared channels,
+     * is reused or changes nick. Null means continuity cannot be established. */
+    public synchronized Object membershipToken(String channel, String nick) {
+        return hasSharedMember(channel, nick) ? membershipTokens.get(key(nick)) : null;
+    }
+
     /** Exact server-observed spelling, so point lookup need not scan the roster. */
     public synchronized String sharedMemberNick(String channel, String nick) {
         return hasSharedMember(channel, nick) ? sharedNicks.get(key(nick)) : null;
@@ -264,6 +273,8 @@ public final class IrcIdentityCache {
         int refs = memberships.getOrDefault(previous, 0);
         if (refs != 0) {
             memberships.remove(previous);
+            membershipTokens.remove(previous);
+            membershipTokens.put(next, new Object());
             memberships.put(next, refs);
             sharedNicks.remove(previous);
             sharedNicks.put(next, newNick);
@@ -286,6 +297,7 @@ public final class IrcIdentityCache {
             if (members.isEmpty()) it.remove();
         }
         memberships.remove(id);
+        membershipTokens.remove(id);
         sharedNicks.remove(id);
         shared.remove(id);
         recent.remove(id);
@@ -297,6 +309,7 @@ public final class IrcIdentityCache {
         channelMembers.clear();
         memberships.clear();
         sharedNicks.clear();
+        membershipTokens.clear();
         membershipCount = 0;
         membershipOverflow = false;
         whoxExpiresAt = 0L;

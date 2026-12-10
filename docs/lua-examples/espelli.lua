@@ -6,6 +6,7 @@
 -- autenticati) sono TBAN da 6h. Non imposta +N sull'intero canale.
 -- I ban nickname e account restano senza scadenza.
 -- ATTENZIONE: il suffisso host può coinvolgere altri utenti del provider.
+-- Host non riducibili: viene usato l'host intero; WHOIS automatico se manca.
 -- Un vecchio +N già impostato sul canale NON viene rimosso automaticamente.
 -- La funzionalità tiarca.eject richiede una build TIARCA che la includa.
 
