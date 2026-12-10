@@ -150,12 +150,14 @@ public class DiagnosticLogTest {
                 .setTimestamp(1700000001000L).setReason(ApplicationExitInfo.REASON_OTHER)
                 .setDescription("isolated not needed").build());
 
-        String disabled = Files.readString(DiagnosticLog.createShareFile(context).toPath());
+        String disabled = new String(Files.readAllBytes(DiagnosticLog.createShareFile(context).toPath()),
+                StandardCharsets.UTF_8);
         assertFalse(disabled.contains("PROCESS_EXIT"));
         DiagnosticLog.setEnabled(context, true);
         DiagnosticLog.resetForTests();
         DiagnosticLog.initialize(context);
-        String enabled = Files.readString(DiagnosticLog.createShareFile(context).toPath());
+        String enabled = new String(Files.readAllBytes(DiagnosticLog.createShareFile(context).toPath()),
+                StandardCharsets.UTF_8);
         assertTrue(enabled.contains("process=main"));
         assertTrue(enabled.contains("process=lua_sandbox"));
         assertTrue(enabled.contains("reason=SIGNALED(2), status=9, importance=125"));
@@ -168,7 +170,8 @@ public class DiagnosticLogTest {
         shadow.addApplicationExitInfo(ShadowActivityManager.ApplicationExitInfoBuilder.newBuilder()
                 .setProcessName(context.getPackageName()).setPid(789)
                 .setTimestamp(1700000002000L).setReason(ApplicationExitInfo.REASON_ANR).build());
-        String afterDisable = Files.readString(DiagnosticLog.createShareFile(context).toPath());
+        String afterDisable = new String(Files.readAllBytes(DiagnosticLog.createShareFile(context).toPath()),
+                StandardCharsets.UTF_8);
         assertFalse(afterDisable.contains("pid=789"));
     }
 
@@ -176,7 +179,8 @@ public class DiagnosticLogTest {
     @Config(sdk = 28)
     public void oldAndroidCanStillExportDiagnostics() throws Exception {
         DiagnosticLog.setEnabled(context, true);
-        String content = Files.readString(DiagnosticLog.createShareFile(context).toPath());
+        String content = new String(Files.readAllBytes(DiagnosticLog.createShareFile(context).toPath()),
+                StandardCharsets.UTF_8);
         assertTrue(content.contains("Diagnostic logging enabled"));
         assertFalse(content.contains("PROCESS_EXIT"));
     }
