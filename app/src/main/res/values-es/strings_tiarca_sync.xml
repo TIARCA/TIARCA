@@ -84,4 +84,8 @@
     <string name="ban_list_tab_exceptions">Excepciones</string>
     <string name="ban_list_exceptions_not_supported">Este servidor no admite excepciones (+e).</string>
     <string name="camera_permission_required">Se necesita permiso de cámara para hacer una foto.</string>
+    <string name="pref_title_battery_optimization">Optimización de batería</string>
+    <string name="pref_battery_exempt">Exento de la optimización de batería. Toca para abrir los ajustes de Android.</string>
+    <string name="pref_battery_restricted">No está exento: las conexiones en segundo plano pueden interrumpirse. Toca para abrir los ajustes de Android.</string>
+    <string name="pref_battery_status_unknown">Estado no disponible. Toca para abrir los ajustes de Android.</string>
 </resources>

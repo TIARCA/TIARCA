@@ -1,5 +1,7 @@
 package io.mrarm.irc.util;
 
+import android.app.ActivityManager;
+import android.app.ApplicationExitInfo;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Build;
@@ -16,7 +18,13 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.Locale;
 import java.util.TimeZone;
 import java.util.function.Supplier;
@@ -36,6 +44,9 @@ public final class DiagnosticLog {
 
     private static final String PREFS_NAME = "tiarca_diagnostics";
     private static final String PREF_ENABLED = "enabled";
+    private static final String PREF_SEEN_EXITS = "seen_process_exits";
+    private static final int MAX_EXIT_RECORDS = 128;
+    private static final int MAX_SEEN_EXITS = 256;
     private static final String DIR_NAME = "diagnostics";
     private static final String LOG_NAME = "tiarca-debug.log";
     private static final String OLD_LOG_NAME = "tiarca-debug.1.log";
@@ -73,8 +84,10 @@ public final class DiagnosticLog {
         sContext = context.getApplicationContext();
         sEnabled = preferences(sContext).getBoolean(PREF_ENABLED, false);
         sInitialized = true;
-        if (sEnabled)
+        if (sEnabled) {
             writeLine("I", "APP", "Diagnostic logger resumed after process start", null);
+            collectProcessExitsLocked();
+        }
     }
 
     public static boolean isEnabled(Context context) {
@@ -87,11 +100,13 @@ public final class DiagnosticLog {
         if (sContext == null || sEnabled == enabled)
             return;
         if (enabled) {
-            preferences(sContext).edit().putBoolean(PREF_ENABLED, true).commit();
+            preferences(sContext).edit().putBoolean(PREF_ENABLED, true)
+                    .remove(PREF_SEEN_EXITS).commit();
             sEnabled = true;
             clearFilesLocked();
             writeHeaderLocked();
             writeLine("I", "APP", "Diagnostic logging enabled", null);
+            collectProcessExitsLocked();
         } else {
             writeLine("I", "APP", "Diagnostic logging disabled", null);
             preferences(sContext).edit().putBoolean(PREF_ENABLED, false).apply();
@@ -180,6 +195,7 @@ public final class DiagnosticLog {
         ensureInitialized(context);
         if (sContext == null)
             throw new IOException("Diagnostic logger is not initialized");
+        collectProcessExitsLocked();
         File cacheDir = new File(sContext.getCacheDir(), DIR_NAME);
         if (!cacheDir.exists() && !cacheDir.mkdirs())
             throw new IOException("Unable to create diagnostics cache directory");
@@ -207,6 +223,95 @@ public final class DiagnosticLog {
         if (sEnabled) {
             writeHeaderLocked();
             writeLine("I", "APP", "Diagnostic log cleared", null);
+        }
+    }
+
+    /**
+     * Android keeps a bounded system history even when diagnostics are off. Query it only
+     * during an opted-in session (including on first enable), never in ordinary operation.
+     * Retain only structured fields: OEM descriptions and raw traces may contain private data.
+     */
+    private static void collectProcessExitsLocked() {
+        if (!sEnabled || sContext == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R)
+            return;
+        try {
+            ActivityManager manager = sContext.getSystemService(ActivityManager.class);
+            if (manager == null)
+                return;
+            List<ApplicationExitInfo> records = new ArrayList<>(
+                    manager.getHistoricalProcessExitReasons(sContext.getPackageName(), 0,
+                            MAX_EXIT_RECORDS));
+            records.sort(Comparator.comparingLong(ApplicationExitInfo::getTimestamp));
+            SharedPreferences prefs = preferences(sContext);
+            Set<String> seen = new HashSet<>(prefs.getStringSet(PREF_SEEN_EXITS,
+                    Collections.emptySet()));
+            boolean changed = false;
+            for (ApplicationExitInfo record : records) {
+                String process = record.getProcessName();
+                String packageName = sContext.getPackageName();
+                String role;
+                if (packageName.equals(process))
+                    role = "main";
+                else if (process != null && process.startsWith(packageName + ":lua_sandbox"))
+                    role = "lua_sandbox";
+                else if (process != null && process.startsWith(packageName + ":"))
+                    role = "other";
+                else
+                    continue;
+                String key = String.format(Locale.US, "%019d:%d:%s",
+                        record.getTimestamp(), record.getPid(), role);
+                if (seen.contains(key))
+                    continue;
+                String description = record.getDescription();
+                String safeDescription = description == null ? "none" :
+                        "isolated not needed".equals(description) ? "isolated_not_needed" :
+                                "available_omitted";
+                writeLine("I", "PROCESS_EXIT", "process=" + role +
+                        ", exitTime=" + new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z",
+                        Locale.US).format(new Date(record.getTimestamp())) +
+                        ", pid=" + record.getPid() +
+                        ", reason=" + exitReasonName(record.getReason()) +
+                        "(" + record.getReason() + ")" +
+                        ", status=" + record.getStatus() +
+                        ", importance=" + record.getImportance() +
+                        ", pssKiB=" + record.getPss() +
+                        ", rssKiB=" + record.getRss() +
+                        ", description=" + safeDescription, null);
+                seen.add(key);
+                changed = true;
+            }
+            if (changed) {
+                List<String> sorted = new ArrayList<>(seen);
+                Collections.sort(sorted);
+                Set<String> recent = new HashSet<>(sorted.subList(
+                        Math.max(0, sorted.size() - MAX_SEEN_EXITS), sorted.size()));
+                prefs.edit().putStringSet(PREF_SEEN_EXITS, recent).apply();
+            }
+        } catch (RuntimeException e) {
+            // OEM history access is best-effort; it must not interfere with IRC startup.
+            writeLine("W", "PROCESS_EXIT", "Android exit history unavailable", e);
+        }
+    }
+
+    private static String exitReasonName(int reason) {
+        switch (reason) {
+            case ApplicationExitInfo.REASON_EXIT_SELF: return "EXIT_SELF";
+            case ApplicationExitInfo.REASON_SIGNALED: return "SIGNALED";
+            case ApplicationExitInfo.REASON_LOW_MEMORY: return "LOW_MEMORY";
+            case ApplicationExitInfo.REASON_CRASH: return "CRASH";
+            case ApplicationExitInfo.REASON_CRASH_NATIVE: return "CRASH_NATIVE";
+            case ApplicationExitInfo.REASON_ANR: return "ANR";
+            case ApplicationExitInfo.REASON_INITIALIZATION_FAILURE: return "INITIALIZATION_FAILURE";
+            case ApplicationExitInfo.REASON_PERMISSION_CHANGE: return "PERMISSION_CHANGE";
+            case ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE: return "EXCESSIVE_RESOURCE_USAGE";
+            case ApplicationExitInfo.REASON_USER_REQUESTED: return "USER_REQUESTED";
+            case ApplicationExitInfo.REASON_USER_STOPPED: return "USER_STOPPED";
+            case ApplicationExitInfo.REASON_DEPENDENCY_DIED: return "DEPENDENCY_DIED";
+            case ApplicationExitInfo.REASON_OTHER: return "OTHER";
+            case ApplicationExitInfo.REASON_FREEZER: return "FREEZER";
+            case ApplicationExitInfo.REASON_PACKAGE_STATE_CHANGE: return "PACKAGE_STATE_CHANGE";
+            case ApplicationExitInfo.REASON_PACKAGE_UPDATED: return "PACKAGE_UPDATED";
+            default: return "UNKNOWN";
         }
     }
 

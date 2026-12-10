@@ -84,4 +84,8 @@
     <string name="ban_list_tab_exceptions">Ausnahmen</string>
     <string name="ban_list_exceptions_not_supported">Ausnahmen (+e) werden von diesem Server nicht unterstützt.</string>
     <string name="camera_permission_required">Zum Aufnehmen eines Fotos ist die Kameraberechtigung erforderlich.</string>
+    <string name="pref_title_battery_optimization">Akkuoptimierung</string>
+    <string name="pref_battery_exempt">Von der Akkuoptimierung ausgenommen. Tippen, um die Android-Einstellungen zu öffnen.</string>
+    <string name="pref_battery_restricted">Nicht ausgenommen: Hintergrundverbindungen können unterbrochen werden. Tippen, um die Android-Einstellungen zu öffnen.</string>
+    <string name="pref_battery_status_unknown">Status nicht verfügbar. Tippen, um die Android-Einstellungen zu öffnen.</string>
 </resources>

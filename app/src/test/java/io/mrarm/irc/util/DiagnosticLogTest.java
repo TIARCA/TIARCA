@@ -1,5 +1,7 @@
 package io.mrarm.irc.util;
 
+import android.app.ActivityManager;
+import android.app.ApplicationExitInfo;
 import android.content.Context;
 
 import androidx.test.core.app.ApplicationProvider;
@@ -10,6 +12,8 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
+import org.robolectric.Shadows;
+import org.robolectric.shadows.ShadowActivityManager;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -130,6 +134,55 @@ public class DiagnosticLogTest {
         assertNotEquals(one, other);
         assertTrue(one.startsWith("server-"));
         assertFalse(one.contains("11111111"));
+    }
+
+    @Test
+    public void processExitHistoryIsOptInAndDeduplicatedAcrossRestarts() throws Exception {
+        ActivityManager manager = context.getSystemService(ActivityManager.class);
+        ShadowActivityManager shadow = Shadows.shadowOf(manager);
+        shadow.addApplicationExitInfo(ShadowActivityManager.ApplicationExitInfoBuilder.newBuilder()
+                .setProcessName(context.getPackageName()).setPid(123)
+                .setTimestamp(1700000000000L).setReason(ApplicationExitInfo.REASON_SIGNALED)
+                .setStatus(9).setImportance(125).setPss(72000).setRss(137000)
+                .setDescription("private vendor description").build());
+        shadow.addApplicationExitInfo(ShadowActivityManager.ApplicationExitInfoBuilder.newBuilder()
+                .setProcessName(context.getPackageName() + ":lua_sandbox:service").setPid(456)
+                .setTimestamp(1700000001000L).setReason(ApplicationExitInfo.REASON_OTHER)
+                .setDescription("isolated not needed").build());
+
+        String disabled = new String(Files.readAllBytes(DiagnosticLog.createShareFile(context).toPath()),
+                StandardCharsets.UTF_8);
+        assertFalse(disabled.contains("PROCESS_EXIT"));
+        DiagnosticLog.setEnabled(context, true);
+        DiagnosticLog.resetForTests();
+        DiagnosticLog.initialize(context);
+        String enabled = new String(Files.readAllBytes(DiagnosticLog.createShareFile(context).toPath()),
+                StandardCharsets.UTF_8);
+        assertTrue(enabled.contains("process=main"));
+        assertTrue(enabled.contains("process=lua_sandbox"));
+        assertTrue(enabled.contains("reason=SIGNALED(2), status=9, importance=125"));
+        assertTrue(enabled.contains("pssKiB=72000"));
+        assertTrue(enabled.contains("description=isolated_not_needed"));
+        assertFalse(enabled.contains("private vendor description"));
+        assertEquals(2, enabled.split("I/PROCESS_EXIT", -1).length - 1);
+
+        DiagnosticLog.setEnabled(context, false);
+        shadow.addApplicationExitInfo(ShadowActivityManager.ApplicationExitInfoBuilder.newBuilder()
+                .setProcessName(context.getPackageName()).setPid(789)
+                .setTimestamp(1700000002000L).setReason(ApplicationExitInfo.REASON_ANR).build());
+        String afterDisable = new String(Files.readAllBytes(DiagnosticLog.createShareFile(context).toPath()),
+                StandardCharsets.UTF_8);
+        assertFalse(afterDisable.contains("pid=789"));
+    }
+
+    @Test
+    @Config(sdk = 28)
+    public void oldAndroidCanStillExportDiagnostics() throws Exception {
+        DiagnosticLog.setEnabled(context, true);
+        String content = new String(Files.readAllBytes(DiagnosticLog.createShareFile(context).toPath()),
+                StandardCharsets.UTF_8);
+        assertTrue(content.contains("Diagnostic logging enabled"));
+        assertFalse(content.contains("PROCESS_EXIT"));
     }
 
     private static void deleteRecursively(File file) {

@@ -78,4 +78,8 @@
     <string name="ban_list_tab_exceptions">Exceptions</string>
     <string name="ban_list_exceptions_not_supported">Les exceptions (+e) ne sont pas prises en charge par ce serveur.</string>
     <string name="camera_permission_required">L’autorisation d’utiliser l’appareil photo est requise pour prendre une photo.</string>
+    <string name="pref_title_battery_optimization">Optimisation de la batterie</string>
+    <string name="pref_battery_exempt">Exempté de l’optimisation de la batterie. Touchez pour ouvrir les paramètres Android.</string>
+    <string name="pref_battery_restricted">Non exempté : les connexions en arrière-plan peuvent être interrompues. Touchez pour ouvrir les paramètres Android.</string>
+    <string name="pref_battery_status_unknown">État indisponible. Touchez pour ouvrir les paramètres Android.</string>
 </resources>

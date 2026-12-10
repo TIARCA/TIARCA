@@ -88,4 +88,8 @@
     <string name="ban_list_tab_exceptions">Wyjątki</string>
     <string name="ban_list_exceptions_not_supported">Ten serwer nie obsługuje wyjątków (+e).</string>
     <string name="camera_permission_required">Do zrobienia zdjęcia wymagane jest uprawnienie do aparatu.</string>
+    <string name="pref_title_battery_optimization">Optymalizacja baterii</string>
+    <string name="pref_battery_exempt">Wyłączono optymalizację baterii dla aplikacji. Dotknij, aby otworzyć ustawienia Androida.</string>
+    <string name="pref_battery_restricted">Optymalizacja aktywna: połączenia w tle mogą zostać przerwane. Dotknij, aby otworzyć ustawienia Androida.</string>
+    <string name="pref_battery_status_unknown">Stan niedostępny. Dotknij, aby otworzyć ustawienia Androida.</string>
 </resources>

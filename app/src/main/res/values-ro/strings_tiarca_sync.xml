@@ -86,4 +86,8 @@
     <string name="ban_list_tab_exceptions">Excepții</string>
     <string name="ban_list_exceptions_not_supported">Acest server nu acceptă excepții (+e).</string>
     <string name="camera_permission_required">Este necesară permisiunea pentru cameră pentru a face o fotografie.</string>
+    <string name="pref_title_battery_optimization">Optimizarea bateriei</string>
+    <string name="pref_battery_exempt">Exceptată de la optimizarea bateriei. Atinge pentru a deschide setările Android.</string>
+    <string name="pref_battery_restricted">Fără excepție: conexiunile în fundal pot fi întrerupte. Atinge pentru a deschide setările Android.</string>
+    <string name="pref_battery_status_unknown">Stare indisponibilă. Atinge pentru a deschide setările Android.</string>
 </resources>
