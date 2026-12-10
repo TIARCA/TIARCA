@@ -8,33 +8,37 @@ import android.view.ViewConfiguration;
 import android.view.ViewParent;
 import android.widget.TextView;
 import androidx.recyclerview.widget.RecyclerView;
-import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import io.mrarm.irc.util.SelectableLinkMovementMethod;
 
-/** A right drag on ordinary message text; nickname/link gestures keep their existing handling. */
+/** Independent left/right body gestures; clickable nickname and link spans retain their handling. */
 final class ReplySwipeTouchListener implements View.OnTouchListener {
     private final TextView text;
-    private final BooleanSupplier eligible;
-    private final BooleanSupplier reply;
-    private boolean tracking, dragging, feedback;
+    private final Predicate<Boolean> eligible;
+    private final Predicate<Boolean> perform;
+    private boolean tracking, dragging, feedback, right;
     private float downX, downY;
     private ViewParent pagerParent;
 
-    ReplySwipeTouchListener(TextView text, BooleanSupplier eligible, BooleanSupplier reply) {
+    ReplySwipeTouchListener(TextView text, Predicate<Boolean> eligible, Predicate<Boolean> perform) {
         this.text = text;
         this.eligible = eligible;
-        this.reply = reply;
+        this.perform = perform;
     }
 
     static boolean rightIntent(float dx, float dy, float distance) {
         return dx >= distance && dx > Math.abs(dy) * 1.5f;
     }
 
+    static boolean directionalIntent(float dx, float dy, float distance, boolean right) {
+        return rightIntent(right ? dx : -dx, dy, distance);
+    }
+
     @Override public boolean onTouch(View view, MotionEvent event) {
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             reset();
-            if (!eligible.getAsBoolean())
+            if (!eligible.test(true) && !eligible.test(false))
                 return false;
             if (text.getText() instanceof Spannable &&
                     SelectableLinkMovementMethod.getClickableSpan(text, (Spannable) text.getText(), event) != null)
@@ -42,8 +46,7 @@ final class ReplySwipeTouchListener implements View.OnTouchListener {
             downX = event.getRawX();
             downY = event.getRawY();
             tracking = true;
-            // Hold the outer pager, not the RecyclerView: vertical scroll and long press
-            // still reach its existing selection listener.
+            // Keep vertical scrolling and long press available to the RecyclerView.
             ViewParent parent = text.getParent();
             while (parent != null && !(parent instanceof RecyclerView))
                 parent = parent.getParent();
@@ -62,13 +65,19 @@ final class ReplySwipeTouchListener implements View.OnTouchListener {
         float threshold = 40f * density;
         if (action == MotionEvent.ACTION_MOVE) {
             if (!dragging) {
-                if (!eligible.getAsBoolean()
+                if ((!eligible.test(true) && !eligible.test(false))
                         || event.getEventTime() - event.getDownTime() >= ViewConfiguration.getLongPressTimeout()) {
                     reset();
                     return false;
                 }
                 int slop = ViewConfiguration.get(text.getContext()).getScaledTouchSlop();
-                if (rightIntent(dx, dy, slop)) {
+                boolean candidateRight = dx > 0;
+                if (directionalIntent(dx, dy, slop, candidateRight)) {
+                    if (!eligible.test(candidateRight)) {
+                        reset();
+                        return false;
+                    }
+                    right = candidateRight;
                     dragging = true;
                     text.cancelLongPress();
                     MotionEvent cancel = MotionEvent.obtain(event);
@@ -77,14 +86,15 @@ final class ReplySwipeTouchListener implements View.OnTouchListener {
                     cancel.recycle();
                     if (text.getParent() != null)
                         text.getParent().requestDisallowInterceptTouchEvent(true);
-                } else if (dx < -slop || Math.abs(dy) > slop && Math.abs(dy) >= Math.abs(dx)) {
+                } else if (Math.abs(dy) > slop && Math.abs(dy) >= Math.abs(dx)) {
                     reset();
                     return false;
                 }
             }
             if (dragging) {
-                text.setTranslationX(Math.max(0, Math.min(dx, 48f * density)));
-                boolean complete = rightIntent(dx, dy, threshold);
+                float distance = Math.max(0, Math.min(right ? dx : -dx, 48f * density));
+                text.setTranslationX(right ? distance : -distance);
+                boolean complete = directionalIntent(dx, dy, threshold, right);
                 if (complete && !feedback)
                     text.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                 feedback = complete;
@@ -92,10 +102,11 @@ final class ReplySwipeTouchListener implements View.OnTouchListener {
             }
         } else if (action == MotionEvent.ACTION_UP) {
             boolean handled = dragging;
-            boolean complete = dragging && rightIntent(dx, dy, threshold);
+            boolean direction = right;
+            boolean complete = dragging && directionalIntent(dx, dy, threshold, direction);
             reset();
-            if (complete && eligible.getAsBoolean())
-                reply.getAsBoolean();
+            if (complete && eligible.test(direction))
+                perform.test(direction);
             return handled;
         } else if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_POINTER_DOWN) {
             boolean handled = dragging;

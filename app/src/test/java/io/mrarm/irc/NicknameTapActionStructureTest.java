@@ -59,11 +59,15 @@ public class NicknameTapActionStructureTest {
     @Test
     public void swipePreferencesAndActionRoutingAreWired() throws IOException {
         String settings = read("app/settings.yml", "settings.yml");
-        assertTrue(settings.contains("nickSwipeRightChannelAction = \"mention\""));
-        assertTrue(settings.contains("nickSwipeLeftChannelAction = \"whois\""));
-        assertTrue(settings.contains("nickSwipeRightPrivateAction = \"copy\""));
+        assertTrue(settings.contains("nickSwipeRightChannelAction = \"reply\""));
+        assertTrue(settings.contains("nickSwipeLeftChannelAction = \"private\""));
+        assertTrue(settings.contains("nickSwipeRightPrivateAction = \"reply\""));
         assertTrue(settings.contains("nickSwipeLeftPrivateAction = \"whois\""));
 
+        assertTrue(settings.contains("bodySwipeRightChannelAction = \"none\""));
+        assertTrue(settings.contains("bodySwipeLeftChannelAction = \"none\""));
+        assertTrue(settings.contains("bodySwipeRightPrivateAction = \"none\""));
+        assertTrue(settings.contains("bodySwipeLeftPrivateAction = \"none\""));
         String adapter = read(
                 "app/src/main/java/io/mrarm/irc/chat/ChatMessagesAdapter.java",
                 "src/main/java/io/mrarm/irc/chat/ChatMessagesAdapter.java");
@@ -76,6 +80,10 @@ public class NicknameTapActionStructureTest {
         assertTrue(ui.contains("PREF_NICK_SWIPE_LEFT_CHANNEL_ACTION"));
         assertTrue(ui.contains("PREF_NICK_SWIPE_RIGHT_PRIVATE_ACTION"));
         assertTrue(ui.contains("PREF_NICK_SWIPE_LEFT_PRIVATE_ACTION"));
+        assertTrue(ui.contains("PREF_BODY_SWIPE_RIGHT_CHANNEL_ACTION"));
+        assertTrue(ui.contains("PREF_BODY_SWIPE_LEFT_CHANNEL_ACTION"));
+        assertTrue(ui.contains("PREF_BODY_SWIPE_RIGHT_PRIVATE_ACTION"));
+        assertTrue(ui.contains("PREF_BODY_SWIPE_LEFT_PRIVATE_ACTION"));
     }
 
     private static String read(String rootPath, String modulePath) throws IOException {

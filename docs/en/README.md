@@ -22,7 +22,7 @@ Channels support normal IRC messaging, nick/channel/command autocomplete, mIRC f
 
 ![channel chat](../images/02_chat_canale.jpg)
 
-Under **Chat interactions → Swipe right to reply → Nickname only**, swiping right on the sender opens the reply composer when supported. A swipe starting on the message text can switch tabs.
+Under **Settings → Interface → Chat interactions**, configure left and right swipes separately on nicknames and message bodies, for channels and private conversations. On a fresh install, swiping right on a nickname opens Reply when supported; left opens a private conversation in channels or WHOIS in private conversations. Body gestures default to No action, allowing tab navigation. Explicit legacy preferences are migrated; an unavailable Reply does not trigger a fallback action. The network list displays separate counts for channels and private conversations.
 
 ## 5. Private conversations
 Private conversations provide direct **Send** and **Ignore** actions in the toolbar. When caller-ID `+g` is active and you deliberately start a private conversation, TIARCA automatically performs the appropriate `ACCEPT +nick`; it does not add the nick when `+g` is inactive.

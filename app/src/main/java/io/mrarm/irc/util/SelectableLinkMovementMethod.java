@@ -83,6 +83,11 @@ public final class SelectableLinkMovementMethod extends ArrowKeyMovementMethod {
             int slop = ViewConfiguration.get(widget.getContext()).getScaledTouchSlop();
             if (pressedSpan instanceof SwipeableLongClickableSpan
                     && isHorizontalSwipeIntent(dx, dy, slop)) {
+                if ("none".equals(((SwipeableLongClickableSpan) pressedSpan).getSwipeAction(dx > 0))) {
+                    widget.removeCallbacks(longPressRunnable);
+                    clearPressedSpan();
+                    return false;
+                }
                 horizontalSwipeActive = true;
                 widget.removeCallbacks(longPressRunnable);
                 if (widget.getParent() != null)

@@ -41,21 +41,20 @@ Una volta entrato in un canale puoi leggere e inviare messaggi, usare autocomple
 
 ![chat canale](../images/02_chat_canale.jpg)
 
-### Swipe sui nickname
-Nei messaggi dei canali, uno swipe orizzontale **sul nickname** verso destra
-inserisce una menzione nel campo di scrittura; verso sinistra apre WHOIS.
-Nei messaggi privati, lo swipe verso destra copia il nickname e quello verso sinistra
-apre WHOIS. Queste quattro azioni sono configurabili separatamente in
-**Impostazioni → Interfaccia → Interazioni nella chat → Swipe sui nickname**.
-Tra le alternative ci sono l'apertura del PVT, Ignora e Monitora (queste ultime
-aprono le rispettive finestre e non agiscono silenziosamente). Il tocco breve
-e la pressione prolungata mantengono il comportamento già configurato.
-Lo swipe parte soltanto dal nickname, non dal resto del messaggio, e deve essere
-prevalentemente orizzontale per non interferire con lo scorrimento della chat.
-Durante il gesto viene evidenziato il nickname e compare l'azione configurata;
-raggiunta la soglia di attivazione, TIARCA dà un breve feedback aptico.
+### Swipe sul nickname e sul corpo del messaggio
+In **Impostazioni → Interfaccia → Interazioni nella chat** puoi configurare separatamente
+otto gesti: a destra e a sinistra sul nickname e sul corpo del messaggio,
+sia nei canali sia nei PVT. Nelle nuove installazioni lo swipe a destra sul nickname
+apre **Rispondi** quando il messaggio lo supporta; a sinistra apre il PVT nei canali
+e WHOIS nei privati. Sul corpo del messaggio tutti e quattro i gesti sono disattivati
+per impostazione predefinita, così puoi scorrere tra le schede.
+Tra le alternative ci sono l'inserimento o la copia del nickname, le informazioni utente,
+Ignora e Monitora (queste ultime aprono le rispettive finestre).
+Il tocco breve e la pressione prolungata mantengono il comportamento già configurato.
+Le vecchie preferenze esplicite vengono migrate; una risposta non disponibile non
+esegue automaticamente un'altra azione.
 
-In **Interazioni nella chat → Swipe a destra per rispondere → Solo nickname**, lo swipe a destra sul nickname del mittente apre la risposta quando il messaggio la supporta. Dal testo puoi scorrere tra le schede.
+La schermata delle reti indica separatamente il numero di canali e di PVT aperti.
 
 ## 5. Conversazioni private (PVT)
 
