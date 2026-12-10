@@ -46,6 +46,7 @@ public class ChatMessageSearchDialog {
     private boolean loading;
     private boolean loadFailed;
     private CheckBox includeEvents;
+    private CheckBox wholeWords;
 
     public ChatMessageSearchDialog(Activity activity, ChatFragment fragment) {
         this.activity = activity;
@@ -75,6 +76,11 @@ public class ChatMessageSearchDialog {
         includeEvents = new CheckBox(activity);
         includeEvents.setText(R.string.search_messages_include_events);
         root.addView(includeEvents, new LinearLayout.LayoutParams(-1, -2));
+
+        wholeWords = new CheckBox(activity);
+        wholeWords.setText(R.string.search_messages_whole_words);
+        wholeWords.setChecked(false);
+        root.addView(wholeWords, new LinearLayout.LayoutParams(-1, -2));
 
         status = new TextView(activity);
         status.setText(R.string.search_messages_loading);
@@ -115,6 +121,7 @@ public class ChatMessageSearchDialog {
             @Override public void afterTextChanged(Editable s) { }
         });
         includeEvents.setOnCheckedChangeListener((button, checked) -> loadMessages());
+        wholeWords.setOnCheckedChangeListener((button, checked) -> filter());
         dialog.setOnDismissListener(ignored -> ++loadGeneration);
         dialog.show();
         query.requestFocus();
@@ -160,10 +167,11 @@ public class ChatMessageSearchDialog {
         if (query == null)
             return;
         String value = query.getText().toString().trim();
+        boolean exact = wholeWords.isChecked();
         matches.clear();
         if (!value.isEmpty()) {
             for (Result result : allMessages) {
-                if (ChatMessageSearchContent.matches(result.nick, result.body, value))
+                if (ChatMessageSearchContent.matches(result.nick, result.body, value, exact))
                     matches.add(result);
             }
         }
@@ -204,16 +212,25 @@ public class ChatMessageSearchDialog {
         String text = date + "  " + result.nick + "\n" + result.body;
         SpannableString highlighted = new SpannableString(text);
         String needle = query.getText().toString().trim();
+        boolean exact = wholeWords.isChecked();
+        int nickOffset = date.length() + 2;
+        highlightMatches(highlighted, result.nick, needle, nickOffset, exact);
+        highlightMatches(highlighted, result.body, needle, nickOffset + result.nick.length() + 1, exact);
+        preview.setText(highlighted);
+    }
+
+    private static void highlightMatches(SpannableString highlighted, String field,
+                                         String needle, int offset, boolean wholeWords) {
         int start = 0;
-        while (!needle.isEmpty() &&
-                (start = ChatMessageSearchContent.indexOfIgnoreCase(text, needle, start)) >= 0) {
-            highlighted.setSpan(new StyleSpan(Typeface.BOLD), start, start + needle.length(),
+        while ((start = ChatMessageSearchContent.indexOfIgnoreCase(
+                field, needle, start, wholeWords)) >= 0) {
+            int end = start + needle.length();
+            highlighted.setSpan(new StyleSpan(Typeface.BOLD), offset + start, offset + end,
                     Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
             highlighted.setSpan(new BackgroundColorSpan(Color.rgb(100, 60, 130)),
-                    start, start + needle.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-            start += needle.length();
+                    offset + start, offset + end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            start = end;
         }
-        preview.setText(highlighted);
     }
 
     private void openCurrentResult(AlertDialog dialog) {

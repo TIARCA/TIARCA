@@ -67,6 +67,34 @@ public class ChatMessageSearchContentTest {
         assertTrue(matches(new MessageInfo(null, date, "New topic", TOPIC), "topic"));
     }
 
+    @Test public void wholeWordsRejectSubstringsButAcceptPunctuationAndCase() {
+        for (String value : Arrays.asList("nutriente", "minuto", "nutella", "nut123",
+                "supernut", "nut_foo", "ànut", "nuté", "nut\u0301")) {
+            assertTrue(value, ChatMessageSearchContent.matches("", value, "nut"));
+            assertFalse(value, ChatMessageSearchContent.matches("", value, "nut", true));
+        }
+        for (String value : Arrays.asList("nut", "NUT", "Ciao nut!", "(nut)", "nut, nut",
+                "🙂nut🙂", "MODE +b nut!*@*"))
+            assertTrue(value, ChatMessageSearchContent.matches("", value, "nut", true));
+        assertTrue(ChatMessageSearchContent.matches("NUT", "hello", "nut", true));
+        assertFalse(ChatMessageSearchContent.matches("nut123", "hello", "nut", true));
+        assertFalse(ChatMessageSearchContent.matches("", "", "", true));
+    }
+
+    @Test public void wholeWordOffsetsAndLiteralPhrases() {
+        String text = "nutriente nut, NUT";
+        assertEquals(10, ChatMessageSearchContent.indexOfIgnoreCase(text, "nut", 0, true));
+        assertEquals(15, ChatMessageSearchContent.indexOfIgnoreCase(text, "nut", 13, true));
+        assertEquals(-1, ChatMessageSearchContent.indexOfIgnoreCase(text, "nut", 18, true));
+        assertEquals(2, ChatMessageSearchContent.indexOfIgnoreCase("İ Nick", "nick", 0, true));
+        assertTrue(ChatMessageSearchContent.matches("", "Ciao buon giorno!", "buon giorno", true));
+        assertFalse(ChatMessageSearchContent.matches("", "Ciao buon giornoso!", "buon giorno", true));
+        assertTrue(ChatMessageSearchContent.matches("", "MODE +v nut", "+v nut", true));
+        assertFalse(ChatMessageSearchContent.matches("", "MODE +v nut123", "+v nut", true));
+        assertFalse(ChatMessageSearchContent.matches("", "abc", "a.c", true));
+        assertTrue(ChatMessageSearchContent.matches("", "a.c", "a.c", true));
+    }
+
     @Test public void highlightingUsesOriginalStringOffsets() {
         assertEquals(2, ChatMessageSearchContent.indexOfIgnoreCase("İ Nick", "nick", 0));
         assertFalse(ChatMessageSearchContent.matches("", "", ""));
