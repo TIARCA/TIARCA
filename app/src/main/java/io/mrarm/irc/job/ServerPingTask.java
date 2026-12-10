@@ -20,6 +20,13 @@ public class ServerPingTask {
     private static final long PING_TASK_TIMEOUT_MS = 30 * 1000L;
 
     public static void pingServers(Context ctx, DoneCallback cb) {
+        // A periodic ping is for existing connections, not a way to resurrect a dead
+        // application or start an IRC foreground service from the background.
+        if (!ServerConnectionManager.hasInstance()) {
+            io.mrarm.irc.util.DiagnosticLog.d(ctx, "SERVICE", () -> "Ping skipped: no active connection manager");
+            cb.onDone();
+            return;
+        }
         List<ServerConnectionInfo> servers =
                 ServerConnectionManager.getInstance(ctx).getConnections();
         List<IRCConnection> serversToPing = new ArrayList<>();

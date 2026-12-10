@@ -72,6 +72,7 @@ public class IRCService extends Service implements ServerConnectionManager.Conne
         ServerPingScheduler.getInstance(this).onWifiStateChanged(wifi);
     };
 
+    private static boolean sRestoringConnections;
     private boolean mCreatedChannel = false;
     private LuaScriptDispatcher luaScripts;
 
@@ -83,6 +84,10 @@ public class IRCService extends Service implements ServerConnectionManager.Conne
             new HashMap<>();
 
     public static void start(Context context) {
+        // The system is already starting this service. Restoring saved connections must
+        // not issue another background startForegroundService request from onCreate().
+        if (sRestoringConnections)
+            return;
         Intent intent = new Intent(context, IRCService.class);
         intent.setAction(ACTION_START_FOREGROUND);
         context.startForegroundService(intent);
@@ -113,9 +118,15 @@ public class IRCService extends Service implements ServerConnectionManager.Conne
         luaScripts = LuaScriptDispatcher.get(this);
         luaScripts.start();
 
-        for (ServerConnectionInfo connection : ServerConnectionManager.getInstance(this).getConnections())
-            onConnectionAdded(connection);
-        ServerConnectionManager.getInstance(this).addListener(this);
+        sRestoringConnections = true;
+        try {
+            ServerConnectionManager manager = ServerConnectionManager.getInstance(this);
+            for (ServerConnectionInfo connection : manager.getConnections())
+                onConnectionAdded(connection);
+            manager.addListener(this);
+        } finally {
+            sRestoringConnections = false;
+        }
 
         startConnectivityMonitoring();
 
@@ -145,9 +156,14 @@ public class IRCService extends Service implements ServerConnectionManager.Conne
         String action = intent != null ? intent.getAction() : null;
         DiagnosticLog.d(this, "SERVICE", () -> "Service start action=" + action +
                 ", flags=" + flags + ", startId=" + startId);
-        if (action == null)
-            return START_STICKY;
-        if (action.equals(ACTION_START_FOREGROUND)) {
+        if (intent == null) {
+            DiagnosticLog.i(this, "SERVICE", () -> "Restoring sticky IRC service after process death");
+            if (ServerConnectionManager.getInstance(this).getConnections().isEmpty()) {
+                stopSelf(startId);
+                return START_NOT_STICKY;
+            }
+        }
+        if (intent == null || ACTION_START_FOREGROUND.equals(action)) {
             if (!mCreatedChannel) {
                 createNotificationChannel(this);
                 mCreatedChannel = true;

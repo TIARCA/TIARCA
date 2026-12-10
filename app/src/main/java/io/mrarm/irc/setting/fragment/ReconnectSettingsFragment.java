@@ -1,6 +1,11 @@
 package io.mrarm.irc.setting.fragment;
 
+import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import io.mrarm.irc.util.DefaultPreferences;
@@ -9,12 +14,15 @@ import io.mrarm.irc.IRCService;
 import io.mrarm.irc.R;
 import io.mrarm.irc.config.AppSettings;
 import io.mrarm.irc.setting.CheckBoxSetting;
+import io.mrarm.irc.setting.ClickableSetting;
 import io.mrarm.irc.setting.IntervalSetting;
 import io.mrarm.irc.setting.ReconnectIntervalSetting;
 import io.mrarm.irc.setting.SettingsListAdapter;
 
 public class ReconnectSettingsFragment extends SettingsListFragment
         implements NamedSettingsFragment {
+
+    private ClickableSetting mBatterySetting;
 
     @Override
     public String getName() {
@@ -59,7 +67,33 @@ public class ReconnectSettingsFragment extends SettingsListFragment
         bootSetting.setChecked(isStartOnBootEnabled());
         bootSetting.addListener((e) -> setStartOnBootEnabled(bootSetting.isChecked()));
         a.add(bootSetting);
+        mBatterySetting = new ClickableSetting(getString(R.string.pref_title_battery_optimization),
+                batteryDescription());
+        mBatterySetting.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (ActivityNotFoundException e) {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + requireContext().getPackageName())));
+            }
+        });
+        a.add(mBatterySetting);
         return a;
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (mBatterySetting != null)
+            mBatterySetting.setDescription(batteryDescription());
+    }
+
+    private String batteryDescription() {
+        PowerManager manager = requireContext().getSystemService(PowerManager.class);
+        if (manager == null)
+            return getString(R.string.pref_battery_status_unknown);
+        return getString(manager.isIgnoringBatteryOptimizations(requireContext().getPackageName())
+                ? R.string.pref_battery_exempt : R.string.pref_battery_restricted);
     }
 
     private boolean isStartOnBootEnabled() {

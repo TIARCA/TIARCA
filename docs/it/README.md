@@ -187,6 +187,8 @@ IRC non è un unico server software: network differenti possono usare InspIRCd, 
 
 Per i report difficili da riprodurre esiste una modalità diagnostica nascosta: tocca sette volte **Informazioni su TIARCA** per mostrare i controlli di debug. Il log è separato da Logcat, è disattivato finché non viene abilitato e applica sanitizzazione/pseudonimizzazione prima della condivisione. Usa comunque sempre prudenza e controlla il file prima di pubblicarlo in una issue.
 
+Da Android 11, mentre il log diagnostico è abilitato, TIARCA recupera anche le terminazioni recenti conservate dal sistema (processo principale e sandbox Lua), con orario, causa, segnale/stato, importanza e ultimo campione di memoria. Lo storico Android può essere incompleto e un SIGKILL non identifica necessariamente chi lo ha inviato. Non vengono inclusi trace o descrizioni libere del produttore. Nelle impostazioni di riconnessione trovi inoltre lo stato dell’esenzione dalle ottimizzazioni batteria e un collegamento alle impostazioni Android; l’esenzione non garantisce il riavvio su tutti i dispositivi.
+
 ## 21. Privacy e sicurezza
 
 IRC non va considerato automaticamente privato o cifrato end-to-end. TLS protegge il collegamento tra client e server quando utilizzato, ma non trasforma IRC in un sistema E2EE. Non pubblicare password, token SASL o informazioni personali nei canali, negli screenshot o nelle issue GitHub.

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_title_battery_optimization">Battery optimization</string>
+    <string name="pref_battery_exempt">Exempt from battery optimization. Tap to open Android settings.</string>
+    <string name="pref_battery_restricted">Not exempt: background connections may be interrupted. Tap to open Android settings.</string>
+    <string name="pref_battery_status_unknown">Battery optimization status unavailable. Tap to open Android settings.</string>
+</resources>
