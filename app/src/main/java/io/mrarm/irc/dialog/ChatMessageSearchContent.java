@@ -78,15 +78,35 @@ final class ChatMessageSearchContent {
     }
 
     static int indexOfIgnoreCase(String text, String value, int from) {
-        for (int i = from; i <= text.length() - value.length(); i++) {
-            if (text.regionMatches(true, i, value, 0, value.length()))
+        return indexOfIgnoreCase(text, value, from, false);
+    }
+
+    /** Literal matching, preserving UTF-16 offsets for Android highlighting. */
+    static int indexOfIgnoreCase(String text, String value, int from, boolean wholeWords) {
+        if (value.isEmpty()) return -1;
+        for (int i = Math.max(0, from); i <= text.length() - value.length(); i++) {
+            int end = i + value.length();
+            if (text.regionMatches(true, i, value, 0, value.length()) &&
+                    (!wholeWords || ((i == 0 || !isWordCharacter(text.codePointBefore(i))) &&
+                            (end == text.length() || !isWordCharacter(text.codePointAt(end))))))
                 return i;
         }
         return -1;
     }
 
+    private static boolean isWordCharacter(int codePoint) {
+        int type = Character.getType(codePoint);
+        return Character.isLetterOrDigit(codePoint) || codePoint == '_' ||
+                type == Character.NON_SPACING_MARK || type == Character.COMBINING_SPACING_MARK ||
+                type == Character.ENCLOSING_MARK;
+    }
+
     static boolean matches(String nick, String body, String value) {
-        return !value.isEmpty() && (indexOfIgnoreCase(nick, value, 0) >= 0 ||
-                indexOfIgnoreCase(body, value, 0) >= 0);
+        return matches(nick, body, value, false);
+    }
+
+    static boolean matches(String nick, String body, String value, boolean wholeWords) {
+        return indexOfIgnoreCase(nick, value, 0, wholeWords) >= 0 ||
+                indexOfIgnoreCase(body, value, 0, wholeWords) >= 0;
     }
 }

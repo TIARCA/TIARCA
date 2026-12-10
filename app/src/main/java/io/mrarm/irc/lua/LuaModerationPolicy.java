@@ -177,33 +177,42 @@ final class LuaModerationPolicy {
                 "+".equals(member.getNickPrefixes().toString());
     }
 
-    /** Deliberately broad suffix requested for a manual SimosNap moderation.
-     * Unknown cloaks, malformed IPs and short domains fail closed. */
-    static String revisedHost(String host) {
-        if (!validBanHost(host)) return null;
-        String lower = host.toLowerCase(Locale.ROOT);
-        if (lower.startsWith("simosnap-")) {
-            int firstDot = lower.indexOf('.');
-            int net = firstDot < 0 ? -1 : lower.lastIndexOf("net.", firstDot);
-            return net > "simosnap-".length() && firstDot == net + 3 &&
-                    firstDot < host.length() - 2 ? "*" + host.substring(net) : null;
-        }
-        if (host.matches("[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+")) {
-            String[] parts = host.split("\\.", -1);
+    /** Preserve literal IRC hosts when a safe reduction cannot be inferred. */
+    static boolean validEjectHost(String host) {
+        if (host == null || host.isEmpty() || host.indexOf('+') >= 0) return false;
+        if (host.indexOf(':') >= 0) {
+            // Numeric IPv6 only: no DNS lookups, scopes, or extban syntax.
+            if (host.length() > 45 || !host.matches("[0-9A-Fa-f:.]+")) return false;
             try {
-                for (String part : parts) {
-                    if (part.length() > 3 || Integer.parseInt(part) > 255)
-                        return null;
-                }
-            } catch (NumberFormatException ex) {
-                return null;
+                java.net.InetAddress.getByName(host);
+                return true;
+            } catch (java.net.UnknownHostException ex) {
+                return false;
             }
-            return "*" + host.substring(host.indexOf('.') + 1);
         }
-        if (host.matches("[0-9.]+")) return null;
+        if (!validBanHost(host) || host.startsWith(".") || host.endsWith(".") ||
+                host.contains("..")) return false;
+        if (host.matches("[0-9.]+") && host.indexOf('.') >= 0) {
+            String[] parts = host.split("\\.", -1);
+            if (parts.length != 4) return false;
+            for (String part : parts) {
+                if (part.length() > 3 || Integer.parseInt(part) > 255) return false;
+            }
+        }
+        return true;
+    }
+
+    static String revisedHost(String host) {
+        if (!validEjectHost(host)) return null;
+        // An opaque cloak does not expose a reliable boundary between the
+        // hash and provider. Use the complete observed host, not a guessed
+        // suffix that could include unrelated users.
+        if (host.regionMatches(true, 0, "SimosNap-", 0, 9) ||
+                host.indexOf(':') >= 0) return host;
+        if (host.matches("[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+"))
+            return "*" + host.substring(host.indexOf('.') + 1);
         int firstDot = host.indexOf('.');
-        if (firstDot < 1 || firstDot == host.lastIndexOf('.') ||
-                host.endsWith(".")) return null;
+        if (firstDot < 1 || firstDot == host.lastIndexOf('.')) return host;
         return "*." + host.substring(firstDot + 1);
     }
 
@@ -222,8 +231,10 @@ final class LuaModerationPolicy {
     static List<String> timedEjectHostMasks(OperatorCommandComposer.Dialect dialect,
                                             String hostSuffix) {
         if (dialect == null || hostSuffix == null ||
-                hostSuffix.length() < 4 || !hostSuffix.startsWith("*") ||
-                !validBanHost(hostSuffix.substring(1)) ||
+                !(hostSuffix.startsWith("*") ? hostSuffix.length() >= 4 &&
+                        validBanHost(hostSuffix.substring(1).startsWith(".") ?
+                                hostSuffix.substring(2) : hostSuffix.substring(1)) :
+                        validEjectHost(hostSuffix)) ||
                 !dialect.isInspStyle() || !dialect.supportsTimed() ||
                 !"N:".equals(dialect.acting('N')) ||
                 !"m:".equals(dialect.acting('m')) ||
@@ -231,6 +242,14 @@ final class LuaModerationPolicy {
             return null;
         String hostMask = "*!*@" + hostSuffix;
         return Arrays.asList("N:" + hostMask, "m:U:" + hostMask);
+    }
+
+    /** Compare every previously known mask component, even if the cache was incomplete. */
+    static boolean whoisMatchesKnownMask(String expectedIdent, String expectedHost,
+                                         String observedIdent, String observedHost) {
+        return observedIdent != null && !observedIdent.isEmpty() && validEjectHost(observedHost) &&
+                (expectedIdent == null || expectedIdent.equals(observedIdent)) &&
+                (expectedHost == null || expectedHost.equalsIgnoreCase(observedHost));
     }
 
     /** A WHOIS must confirm the same observed user mask, not just the nickname. */

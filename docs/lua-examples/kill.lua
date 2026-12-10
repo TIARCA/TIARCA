@@ -5,11 +5,11 @@
 -- I due extban host N: (no nick change) e m:U: (mute utenti non
 -- autenticati) sono TBAN da 6h. Non imposta +N sull'intero canale.
 -- I ban nickname e account restano senza scadenza.
--- RealMask restringe i TBAN a host ridotto + realname osservato.
+-- RealMask usa host ridotto quando possibile, altrimenti host intero + realname osservato.
 -- Nessun fallback automatico: usare Espelli manualmente se necessario.
 -- Un vecchio +N già impostato sul canale NON viene rimosso automaticamente.
 -- La funzionalità tiarca.eject_real richiede una build TIARCA che la includa.
--- Il client aggiornato richiede automaticamente WHOIS se il realname manca.
+-- Il client aggiornato richiede automaticamente WHOIS se host o realname mancano.
 
 tiarca.on("command", function(event)
   local verb, args = (event.text or ""):match("^%s*(%S+)%s*(.-)%s*$")
