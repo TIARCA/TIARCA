@@ -70,6 +70,65 @@ final class LuaArchiveIdentity {
         }
     }
 
+    /** Native mode is intentionally distinct from the sampled 6a wire format.
+     * No partial component or account anchor can authorize a history transfer. */
+    String resolve(Context context, String[] captured, String nick, long eventSeconds) {
+        long generation = IdentityArchive.generation();
+        long revision = IdentityArchive.moderationRevision();
+        String missing = unavailable(generation, revision);
+        long now = System.currentTimeMillis();
+        if (!IdentityArchiveSettings.isEnabled(context) || captured == null ||
+                captured.length != CAPTURE_FIELDS ||
+                !Long.toString(generation).equals(captured[7]) ||
+                eventSeconds < now / 1000 - 300 || eventSeconds > now / 1000 + 300) return missing;
+        try {
+            IdentityRecognition.Sample observation = new IdentityRecognition.Sample(
+                    captured[5], IRCCaseMapping.valueOf(captured[6]), nick,
+                    captured[0], captured[1], captured[3], now);
+            if (!observation.valid() || IdentityRecognition.keys(observation).isEmpty()
+                    || !IdentityArchive.exists(context)) return missing;
+            IdentityArchive archive = IdentityArchive.get(context);
+            synchronized (archive) {
+                if (generation != IdentityArchive.generation() ||
+                        revision != IdentityArchive.moderationRevision() ||
+                        !IdentityArchiveSettings.isEnabled(context)) return missing;
+                long node = archive.findObservationNode(observation);
+                if (node == 0) return missing; // Collector may not have committed yet.
+                IdentityArchive.Candidates component = archive.related(node, now, LIMIT);
+                if (!component.complete || !component.ids.contains(node)) return missing;
+                String instance = archive.archiveInstance();
+                if (instance == null) return missing;
+                // Legacy root migration is permitted only for an active, unblocked
+                // exact account or host+ident membership of this observation.
+                IdentityArchive.MembershipPage page = archive.inspectMemberships(node, now, LIMIT);
+                int flags = 0;
+                if (page.complete) for (IdentityArchive.Membership m : page.rows) {
+                    if (m.blocked || m.other != 0) continue;
+                    if ("ACCOUNT".equals(m.kind)) flags |= 1;
+                    if ("HOST_IDENT".equals(m.kind)) flags |= 2;
+                }
+                String encoded = encode(generation, node, 0, component.ids);
+                if (!encoded.startsWith("ok|") || generation != IdentityArchive.generation() ||
+                        revision != IdentityArchive.moderationRevision() ||
+                        !IdentityArchiveSettings.isEnabled(context)) return missing;
+                return "native|" + generation + "|" + revision + "|" + instance + "|" +
+                        node + "|" + flags + "|" + encoded.substring(encoded.lastIndexOf('|') + 1);
+            }
+        } catch (RuntimeException unavailable) {
+            return missing;
+        }
+    }
+
+    static String unavailable(long generation, long revision) {
+        return "native|" + generation + "|" + revision + "||0|0|";
+    }
+
+    static boolean currentNative(Context context, String wire) {
+        if (wire == null || !IdentityArchiveSettings.isEnabled(context)) return false;
+        return wire.startsWith("native|" + IdentityArchive.generation() + "|" +
+                IdentityArchive.moderationRevision() + "|");
+    }
+
     static boolean current(Context context, String wire) {
         if (!IdentityArchiveSettings.isEnabled(context) || wire == null) return false;
         int start = wire.indexOf('|');

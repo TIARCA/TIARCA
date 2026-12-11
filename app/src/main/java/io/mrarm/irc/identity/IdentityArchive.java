@@ -40,6 +40,24 @@ public final class IdentityArchive {
     private static final java.util.concurrent.atomic.AtomicLong generation = new java.util.concurrent.atomic.AtomicLong();
     public static long generation() { return generation.get(); }
     public static void invalidatePending() { generation.incrementAndGet(); }
+    private static final java.util.concurrent.atomic.AtomicLong moderationRevision = new java.util.concurrent.atomic.AtomicLong();
+    public static long moderationRevision() { return moderationRevision.get(); }
+    static void invalidateModerationEvidence() { moderationRevision.incrementAndGet(); }
+    private String archiveInstance;
+
+    /** Durable namespace for node references stored outside this database.
+     * A deleted/recreated archive must never reuse the previous namespace. */
+    public synchronized String archiveInstance() {
+        if (!file.exists()) return null;
+        if (archiveInstance == null) {
+            try (Cursor c = store.getReadableDatabase().rawQuery(
+                    "SELECT instance FROM identity_metadata WHERE id=1", null)) {
+                if (!c.moveToFirst()) throw new IllegalStateException("Missing archive namespace");
+                archiveInstance = c.getString(0);
+            }
+        }
+        return archiveInstance;
+    }
 
     public static synchronized IdentityArchive get(Context context) {
         Context appContext = context.getApplicationContext();
@@ -609,13 +627,17 @@ public final class IdentityArchive {
         update.put("blocked",blocked?1:0);
         String previous=m.blocked?"1":"0";
         if(m.other!=0) {
-            return db.update("identity_links",update,"left_id=? AND right_id=? AND kind=? AND blocked=? AND last_seen>=?",
+            boolean changed = db.update("identity_links",update,"left_id=? AND right_id=? AND kind=? AND blocked=? AND last_seen>=?",
                     new String[]{str(Math.min(m.node,m.other)),str(Math.max(m.node,m.other)),m.kind,previous,cutoff})==1;
+            if(changed) invalidateModerationEvidence();
+            return changed;
         }
         long[] k=keyRefs(db,null,IdentityRecognition.Kind.valueOf(m.kind),m.key);
-        return db.update("recognition_keys",update,"identity_id=? AND kind=? AND p1=? AND p2=? AND p3=? AND blocked=?"
+        boolean changed = db.update("recognition_keys",update,"identity_id=? AND kind=? AND p1=? AND p2=? AND p3=? AND blocked=?"
                         +" AND identity_id IN(SELECT identity_id FROM recognition_dates WHERE last_seen>=?)",
                 new String[]{str(m.node),str(k[0]),str(k[1]),str(k[2]),str(k[3]),previous,cutoff})==1;
+        if(changed) invalidateModerationEvidence();
+        return changed;
     }
 
     /** Render stored evidence without exposing the internal length-prefix encoding.
@@ -647,11 +669,13 @@ public final class IdentityArchive {
         long[] k=keyRefs(db,null,IdentityRecognition.Kind.valueOf(kind),key);
         db.execSQL("UPDATE recognition_keys SET blocked=? WHERE identity_id=? AND kind=? AND p1=? AND p2=? AND p3=?",
                 new Object[]{blocked?1:0,id,k[0],k[1],k[2],k[3]});
+        invalidateModerationEvidence();
     }
     public synchronized void suppressTransition(long from,long to,String kind,boolean blocked) {
         if(!file.exists())return;
         store.getWritableDatabase().execSQL("UPDATE identity_links SET blocked=? WHERE left_id=? AND right_id=? AND kind=?",
                 new Object[]{blocked?1:0,Math.min(from,to),Math.max(from,to),kind});
+        invalidateModerationEvidence();
     }
 
     // Persistent codes are explicit: enum declaration order may change.
@@ -1004,6 +1028,7 @@ public final class IdentityArchive {
 
     public synchronized void close() {
         store.close();
+        archiveInstance = null;
         clearCache();
         lastPrune = 0;
     }
@@ -1020,7 +1045,7 @@ public final class IdentityArchive {
     }
 
     private static final class Store extends SQLiteOpenHelper {
-        Store(Context context, String path) { super(context,path,null,6); }
+        Store(Context context, String path) { super(context,path,null,7); }
         @Override public void onConfigure(SQLiteDatabase db) {
             db.setForeignKeyConstraintsEnabled(true);
         }
@@ -1042,6 +1067,12 @@ public final class IdentityArchive {
             createRecognitionTables(db);
             createAccountAnchors(db);
             createPrivateBindings(db);
+            createMetadata(db);
+        }
+        private void createMetadata(SQLiteDatabase db) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS identity_metadata(id INTEGER PRIMARY KEY CHECK(id=1),instance TEXT NOT NULL)");
+            db.execSQL("INSERT OR IGNORE INTO identity_metadata(id,instance) VALUES(1,?)",
+                    new Object[]{java.util.UUID.randomUUID().toString()});
         }
         private void createPrivateBindings(SQLiteDatabase db) {
             db.execSQL("CREATE TABLE private_query_accounts(server TEXT NOT NULL,network TEXT NOT NULL,"
@@ -1195,7 +1226,7 @@ public final class IdentityArchive {
         }
 
         @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-            if(newVersion!=6||oldVersion<1||oldVersion>5)
+            if(newVersion!=7||oldVersion<1||oldVersion>6)
                 throw new IllegalStateException("Unsupported identity archive migration");
             if(oldVersion==1) createRecognitionTables(db);
             else if(oldVersion==2||oldVersion==3) migrateCompact(db);
@@ -1205,7 +1236,8 @@ public final class IdentityArchive {
             }
             // Existing account observations do not prove ownership of a PVT.
             // Never backfill query bindings from a nickname/account search.
-            createPrivateBindings(db);
+            if(oldVersion<6) createPrivateBindings(db);
+            createMetadata(db);
         }
     }
 }

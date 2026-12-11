@@ -173,6 +173,8 @@ public final class LuaScriptDispatcher {
         long storageVersion = -1;
         String sourceId = "";
         long receivedNanos, sentNanos;
+        String[] archiveCapture;
+        String archiveWire;
         LuaAutoModReport.Notice autoModNotice;
         boolean ambiguousAutoModNotice;
 
@@ -1122,19 +1124,8 @@ public final class LuaScriptDispatcher {
                     data.putString(LuaDiagnosticService.EXTRA_TEXT, deliveredText);
                     if (sender != null && script.allowUserInfo &&
                             subscriptions.mayUseIdentityV2(script.id, server)) {
-                        String[] delivery = sender;
-                        if (sender.length == LuaArchiveIdentity.CAPTURE_FIELDS) {
-                            delivery = Arrays.copyOf(sender, 5);
-                            // The archive is opt-in and its IDs are only delivered to the
-                            // existing V4 identity-v2 consumer, not unrelated scripts.
-                            if (!legacy && LuaModerationPolicy.v4Script(script)) {
-                                String shadow = archiveIdentity.sample(context, sender, nick, time);
-                                if (shadow != null) {
-                                    delivery = Arrays.copyOf(delivery, 6);
-                                    delivery[5] = shadow;
-                                }
-                            }
-                        }
+                        String[] delivery = sender.length == LuaArchiveIdentity.CAPTURE_FIELDS ?
+                                Arrays.copyOf(sender, 5) : sender;
                         data.putStringArray(LuaDiagnosticService.EXTRA_SENDER, delivery);
                     }
                     data.putString(LuaDiagnosticService.EXTRA_MESSAGE_TYPE, messageType);
@@ -1166,6 +1157,10 @@ public final class LuaScriptDispatcher {
                             "message".equals(event) || "identity".equals(event) ? deliveredText : "",
                             time, query);
                     identity.sourceId = sourceId;
+                    if (!legacy && script.allowUserInfo && LuaModerationPolicy.v4Script(script) &&
+                            "message".equals(event) && "normal".equals(messageType) &&
+                            sender != null && sender.length == LuaArchiveIdentity.CAPTURE_FIELDS)
+                        identity.archiveCapture = sender;
                     identity.slot = slot;
                     identity.epoch = currentEpoch;
                     identity.receivedNanos = receivedNanos;
@@ -1237,14 +1232,19 @@ public final class LuaScriptDispatcher {
                 finishSlot(request.slot);
                 return;
             }
-            // Archive clear/disable/restore may occur while this serialized slot
-            // waits for a preceding callback. Strip stale shadow metadata.
+            // Resolve at dispatch, after previous callbacks and storage commits,
+            // not at enqueue. Missing native evidence never falls back to the old graph.
             String[] preparedSender = data.getStringArray(LuaDiagnosticService.EXTRA_SENDER);
-            if (preparedSender != null && preparedSender.length == 6 &&
-                    (!LuaModerationPolicy.v4Script(script) ||
-                            !LuaArchiveIdentity.current(context, preparedSender[5]))) {
-                data.putStringArray(LuaDiagnosticService.EXTRA_SENDER,
-                        Arrays.copyOf(preparedSender, 5));
+            if (preparedSender != null && preparedSender.length == 5 && script.allowUserInfo &&
+                    LuaModerationPolicy.v4Script(script) && "message".equals(request.event) &&
+                    "normal".equals(data.getString(LuaDiagnosticService.EXTRA_MESSAGE_TYPE)) &&
+                    subscriptions.usesIdentityV2(script.id, request.server) &&
+                    io.mrarm.irc.identity.IdentityArchiveSettings.isEnabled(context)) {
+                request.archiveWire = archiveIdentity.resolve(context, request.archiveCapture,
+                        request.nick, request.eventTimestamp);
+                String[] delivery = Arrays.copyOf(preparedSender, 6);
+                delivery[5] = request.archiveWire;
+                data.putStringArray(LuaDiagnosticService.EXTRA_SENDER, delivery);
             }
             request.sentNanos = System.nanoTime();
             metrics.queue(request.sentNanos - request.receivedNanos);
@@ -1415,6 +1415,11 @@ public final class LuaScriptDispatcher {
             finishSlot(request.slot);
             return;
         }
+        if (request.archiveWire != null && !LuaArchiveIdentity.currentNative(context, request.archiveWire)) {
+            metrics.inc(LuaEngineMetrics.Count.EFFECTS_SKIPPED);
+            finishSlot(request.slot);
+            return;
+        }
         boolean mutates = false;
         for (int i = 0; i < actions.size(); i += 3)
             if ("store".equals(actions.get(i)) || "erase".equals(actions.get(i))) mutates = true;
@@ -1427,7 +1432,8 @@ public final class LuaScriptDispatcher {
                 return;
             }
             io.post(() -> {
-                if (!currentEvent(request)) {
+                if (!currentEvent(request) || (request.archiveWire != null &&
+                        !LuaArchiveIdentity.currentNative(context, request.archiveWire))) {
                     metrics.inc(LuaEngineMetrics.Count.EFFECTS_SKIPPED);
                     finishSlot(request.slot); return;
                 }
@@ -1458,6 +1464,10 @@ public final class LuaScriptDispatcher {
         try {
             LuaScriptStore.Script script = store.find(request.scriptId);
             if (!currentEvent(request) || script == null || !script.isEnabledOn(request.server)) {
+                metrics.inc(LuaEngineMetrics.Count.EFFECTS_SKIPPED);
+                return;
+            }
+            if (request.archiveWire != null && !LuaArchiveIdentity.currentNative(context, request.archiveWire)) {
                 metrics.inc(LuaEngineMetrics.Count.EFFECTS_SKIPPED);
                 return;
             }

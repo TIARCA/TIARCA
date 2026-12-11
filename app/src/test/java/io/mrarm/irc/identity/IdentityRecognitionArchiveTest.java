@@ -225,7 +225,7 @@ public class IdentityRecognitionArchiveTest {
             java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
             try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
                     file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY)) {
-                assertEquals(6,db.getVersion());
+                assertEquals(7,db.getVersion());
                 try(android.database.Cursor cur=db.rawQuery("PRAGMA index_info(recognition_lookup)",null)) {
                     assertEquals(4,cur.getCount());
                 }

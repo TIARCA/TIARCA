@@ -42,5 +42,6 @@ public final class IdentityArchiveSettings {
     public static void setRetentionDays(Context context, int days) {
         if (!validDays(days)) throw new IllegalArgumentException("Invalid retention");
         DefaultPreferences.get(context).edit().putInt(RETENTION, days).apply();
+        IdentityArchive.invalidateModerationEvidence();
     }
 }
