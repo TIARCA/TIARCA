@@ -165,6 +165,10 @@ public class BackupManager {
                     zipFile.getFileHeader(BACKUP_PREFERENCES_PATH))));
             importPreferencesFromJson(context, reader);
             reader.close();
+            // The archive is local-only, and must not survive a settings restore.
+            // Use this restore's context, not SettingsHelper's cached context.
+            if (!io.mrarm.irc.identity.IdentityArchive.get(context).clear())
+                throw new IOException("Unable to clear local identity archive");
 
             List<UUID> removeLogServers = new ArrayList<>();
             ServerConnectionManager.getInstance(context).disconnectAndRemoveAllConnections(true);

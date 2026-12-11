@@ -39,8 +39,20 @@ public final class IdentityArchive {
     private long lastPrune;
 
     public static synchronized IdentityArchive get(Context context) {
-        if (instance == null) instance = new IdentityArchive(context);
+        Context appContext = context.getApplicationContext();
+        // Keep the helper and preferences tied to the same application context.
+        // In particular, a recreated test application must not reuse the previous
+        // application's singleton (including its closed database and preferences).
+        if (instance != null && instance.context != appContext) {
+            instance.close();
+            instance = null;
+        }
+        if (instance == null) instance = new IdentityArchive(appContext);
         return instance;
+    }
+
+    public static boolean exists(Context context) {
+        return new File(context.getApplicationContext().getNoBackupFilesDir(), FILE_NAME).exists();
     }
 
     // Package-private to test reopening the store without resetting application state.

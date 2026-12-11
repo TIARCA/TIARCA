@@ -532,6 +532,7 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
                 NotificationRuleManager.getUserRules(ctx).clear();
                 CommandAliasManager.getInstance(ctx).getUserAliases().clear();
                 SettingsHelper.getInstance(ctx).clear();
+                io.mrarm.irc.identity.IdentityArchive.get(ctx).clear();
                 NotificationCountStorage.getInstance(ctx).close();
 
                 File files = ctx.getFilesDir();

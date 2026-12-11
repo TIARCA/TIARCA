@@ -85,8 +85,6 @@ public class SettingsHelper implements SharedPreferences.OnSharedPreferenceChang
         for (File file : getCustomFiles())
             file.delete();
         mPreferences.edit().clear().commit();
-        // Identity history is a local derived archive, never restored from a settings backup.
-        io.mrarm.irc.identity.IdentityArchive.get(mContext).clear();
     }
 
     @Override
