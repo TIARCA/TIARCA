@@ -180,3 +180,44 @@ from the 7/14/30-day technical graph:
 
 This supersedes earlier statements that each account-bearing observation
 node itself remains permanent. No PVT or AutoMod consumer is connected yet.
+
+
+## Phase 4 — Sgamanick native archive browser
+
+The nickname context menu opens Sgamanick next to WHOIS, scoped to the same
+actual endpoint/network as the collector. Storage settings → Identity archive
+→ Sgamanick opens the offline browser across all stored networks. Collection
+can be disabled without losing access to existing, non-expired records.
+No new IRC requests are issued, and the browser does not open private
+conversations, modify AutoMod or identify a currently connected user.
+
+- Exact-field discovery by nickname, ident, host or authenticated account.
+  Nick and account use the stored tuple CASEMAPPING where available; legacy
+  raw searches and ident/host use ASCII case-insensitive comparison.
+  Permanent legacy account records retain exact spelling.
+- Results are separate observations, with network, raw mask, account and
+  first/last dates. Permanent account anchors appear separately on account
+  searches, with their own ID namespace. No nickname-only identity merge.
+- Explicit search, 50 observations and 50 account anchors per page. Expired
+  technical observations are filtered even before physical pruning.
+  No new large search indexes or schema changes; explicit local scans
+  use existing tables on a worker. Actual Android latency is unverified.
+- Inspect an observation's raw masks, related graph and active/excluded
+  key memberships or explicit transitions. The graph initially displays
+  up to 128 nodes, expandable to 512, and explicitly reports incomplete
+  results. Representative path evidence may be indirect. Cloak suffixes
+  are not decoded IP addresses. Search pages are live snapshots, not a
+  frozen cursor across edits/collection.
+- Tap an evidence row to confirm exclusion or restoration. The operation
+  affects only that exact membership or transition; alternate paths may
+  still connect the nodes. Exclusion expires with the underlying technical
+  evidence. A generation and previous-state check reject stale edits
+  after clear/restore or another edit. No account-anchor or history fusion.
+- UI uses themed native dialog widgets, English and Italian translations
+  (other locales fall back to English). All SQLite reads/writes execute on
+  a worker; closed/stale dialog callbacks are ignored.
+- Tests cover search scope, CASEMAPPING, exact matching, pagination,
+  expiry, account anchors, reversible exclusions, stale edit prevention
+  and no database creation on empty archive searches. Device testing of
+  layout/theme/accessibility, large-archive search latency and navigation
+  remains necessary. PVT and AutoMod integrations remain later phases.

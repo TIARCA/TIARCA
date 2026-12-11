@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="identity_browser_title">Sgamanick</string>
+    <string name="identity_browser_query">Valore esatto da cercare</string>
+    <string name="identity_browser_search">Cerca nell’archivio</string>
+    <string name="identity_browser_back">Indietro</string>
+    <string name="identity_browser_unknown">Sconosciuto</string>
+    <string name="identity_browser_all_networks">Tutte le reti</string>
+    <string name="identity_browser_intro">Archivio locale · %1$s · %2$d giorni di storico tecnico. I risultati sono osservazioni, non prove di identità.</string>
+    <string name="identity_browser_disabled">Raccolta disattivata. I dati esistenti sono consultabili.</string>
+    <string name="identity_browser_account_value">Account: %1$s</string>
+    <string name="identity_browser_dates">Prima: %1$s · Ultima: %2$s</string>
+    <string name="identity_browser_anchor_title">Account %1$s · ID permanente %2$d</string>
+    <string name="identity_browser_exact_case">Grafia esatta (archivio precedente)</string>
+    <string name="identity_browser_node_title">Osservazione #%1$d</string>
+    <string name="identity_browser_blocked">Esclusa</string>
+    <string name="identity_browser_active">Attiva</string>
+    <string name="identity_browser_last">Ultima osservazione: %1$s</string>
+    <string name="identity_browser_loading">Lettura archivio locale…</string>
+    <string name="identity_browser_changed">L’archivio o l’evidenza è cambiato oppure è scaduto. Ripeti la ricerca.</string>
+    <string name="identity_browser_error">Impossibile leggere l’archivio locale.</string>
+    <string name="identity_browser_invalid_query">Inserisci un valore esatto valido, senza spazi.</string>
+    <string name="identity_browser_previous">Pagina precedente</string>
+    <string name="identity_browser_next">Pagina successiva</string>
+    <string name="identity_browser_page">Pagina %1$d · %2$d osservazioni · %3$d account permanenti</string>
+    <string name="identity_browser_no_results">Nessuna osservazione o account corrispondente nell’ambito selezionato.</string>
+    <string name="identity_browser_more_results">Altri risultati disponibili nella pagina successiva.</string>
+    <string name="identity_browser_find_account_observations">Cerca osservazioni dell’account</string>
+    <string name="identity_browser_anchor_notice">Record permanente dell’account. Non identifica una persona e non ripristina le maschere scadute.</string>
+    <string name="identity_browser_related">Mostra osservazioni correlate</string>
+    <string name="identity_browser_masks_limited">Sono mostrate solo le maschere più recenti.</string>
+    <string name="identity_browser_no_evidence">Nessuna evidenza di riconoscimento attiva o esclusa per questa osservazione.</string>
+    <string name="identity_browser_evidence_help">Evidenze di riconoscimento: tocca una voce per escluderla o ripristinarla.</string>
+    <string name="identity_browser_limited">Risultato incompleto: raggiunto il limite di sicurezza. Potrebbero esserci altre osservazioni o evidenze.</string>
+    <string name="identity_browser_node_notice">Osservazioni storiche, non utenti attuali verificati. Le correlazioni possono essere indirette.</string>
+    <string name="identity_browser_selected">Selezionata</string>
+    <string name="identity_browser_path">Evidenze lungo il percorso: %1$s</string>
+    <string name="identity_browser_expand">Estendi ricerca a 512 osservazioni</string>
+    <string name="identity_browser_related_count">Osservazioni correlate mostrate: %1$d</string>
+    <string name="identity_browser_restore">Ripristina evidenza</string>
+    <string name="identity_browser_exclude">Escludi evidenza</string>
+    <string name="identity_browser_restore_confirm">Ripristinare questa specifica associazione o transizione? Le altre esclusioni restano invariate.</string>
+    <string name="identity_browser_exclude_confirm">Escludere l’associazione di questa osservazione alla chiave selezionata oppure la transizione selezionata? Altri percorsi potrebbero ancora collegare le osservazioni. Puoi ripristinare l’evidenza finché rimane nell’archivio.</string>
+    <string name="identity_kind_account">Account autenticato</string>
+    <string name="identity_kind_nick_change">Cambio nickname osservato</string>
+    <string name="identity_kind_nick_ident">Nick + ident</string>
+    <string name="identity_kind_nick_provider">Nick + provider</string>
+    <string name="identity_kind_nick_ip1">Nick + suffisso cloak IP1</string>
+    <string name="identity_kind_nick_ip2">Nick + suffisso cloak IP2</string>
+    <string name="identity_kind_host_ident">Host + ident</string>
+    <string name="identity_kind_ident_provider">Ident + provider</string>
+    <string name="identity_kind_ident_ip1">Ident + suffisso cloak IP1</string>
+    <string name="identity_kind_ident_ip2">Ident + suffisso cloak IP2</string>
+    <string name="identity_kind_account_change">Cambio account osservato</string>
+    <string name="identity_kind_chghost">Cambio host osservato</string>
+    <string-array name="identity_browser_fields">
+        <item>Nickname</item>
+        <item>Ident</item>
+        <item>Host</item>
+        <item>Account</item>
+    </string-array>
+</resources>
