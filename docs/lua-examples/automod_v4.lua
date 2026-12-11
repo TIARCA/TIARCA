@@ -503,6 +503,30 @@ slowForget(g);b2Talk[g]=nil
 graph[g]=nil;graphN=graphN-1
 g[GK]=nil;g[GA]=nil;g[GW]=nil;g[7]=nil;g[8]=nil;g[9]=nil
 end
+-- Quiet identities carry no detector samples. Under heap pressure, release
+-- their transient legacy/session index entries before allocating new state.
+-- Native recognition and persisted infractions remain in their own stores.
+local function trimQuiet()
+if not api.heap_bytes or graphN<512 then return end
+local used=api.heap_bytes()
+if used<1450*1024 then return end
+local target=used>=1700*1024 and 512 or 720
+if graphN<=target then return end
+local quiet={}
+for g in pairs(graph)do
+if not g[GW]and not g[7]and not g[8]and not g[9]and
+not slowSamples[g]and not slowSkipped[g]and not b2Talk[g]then quiet[#quiet+1]=g end
+end
+table.sort(quiet,function(a,b)
+if a[GL]~=b[GL]then return a[GL]<b[GL]end
+if a[GN].server~=b[GN].server then return a[GN].server<b[GN].server end
+return a[GI]<b[GI]
+end)
+for _,g in ipairs(quiet)do
+if graphN<=target then break end
+forget(g)
+end
+end
 local function addName(g,n,at)
 local k=valid(n)
 if k=="" or #n>64 or n:find("[/:]")then return end
@@ -1697,6 +1721,7 @@ local c=config(e.server)
 if not c.on or not c.channels[e.channel:lower()]or(not c.a and not c.b and not c.c and not c.b2)then return end
 local now=tonumber(e.timestamp)or 0
 if now<=0 then return end
+trimQuiet()
 local ready=slowReady(now)
 local win=c.minutes*60
 local enabled,obs=native.observe(e,now)
@@ -1732,7 +1757,7 @@ local c=config(e.server)
 if not c.on or not next(c.channels)or(e.channel and e.channel~="" and
 not c.channels[e.channel:lower()])then return end
 local now=tonumber(e.timestamp)or 0
-if now>0 and not native.mode[e.server]then slowReady(now);observe(e,now,c.minutes*60,event)end
+if now>0 and not native.mode[e.server]then trimQuiet();slowReady(now);observe(e,now,c.minutes*60,event)end
 end)
 end
 for _,name in ipairs({"quit","part"})do
