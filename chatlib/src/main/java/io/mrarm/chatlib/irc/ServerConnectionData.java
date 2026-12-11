@@ -22,6 +22,15 @@ public class ServerConnectionData {
     private String userHost;
     private final HashMap<String, ChannelData> joinedChannels = new HashMap<>();
     private final IrcIdentityCache identityCache = new IrcIdentityCache();
+    private volatile PassiveIdentityObserver passiveIdentityObserver;
+
+    public void setPassiveIdentityObserver(PassiveIdentityObserver observer) {
+        passiveIdentityObserver = observer;
+    }
+
+    public PassiveIdentityObserver getPassiveIdentityObserver() {
+        return passiveIdentityObserver;
+    }
     private final OutgoingMessageTracker outgoingMessages = new OutgoingMessageTracker(this);
 
     public OutgoingMessageTracker getOutgoingMessages() { return outgoingMessages; }

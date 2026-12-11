@@ -339,16 +339,18 @@ public final class IrcIdentityCache {
         } else if ("330".equals(command) && params.size() >= 3) {
             note(params.get(1), null, null, params.get(2));
         } else if ("354".equals(command) && params.size() >= 7) {
-            synchronized (this) {
-                if (System.currentTimeMillis() >= whoxExpiresAt ||
-                        !WHOX_TOKEN.equals(params.get(1))) return;
-            }
+            if (!acceptsWhox(params)) return;
             // IRCv3 WHOX replies always use canonical field order, regardless
             // of the order in %tnuhaf: token, user, host, nick, flags, account.
             // WHO #channel %tnuhaf,042 => 354 <me> 042 <user> <host>
             // <nick> <flags> <account>
             note(params.get(4), params.get(2), params.get(3), params.get(6));
         }
+    }
+
+    public synchronized boolean acceptsWhox(List<String> params) {
+        return params != null && params.size() >= 7 && System.currentTimeMillis() < whoxExpiresAt
+                && WHOX_TOKEN.equals(params.get(1));
     }
 
     public static String whoxToken() {

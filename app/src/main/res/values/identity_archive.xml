@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="identity_archive_title">Identity archive (preparation)</string>
-    <string name="identity_archive_enable">Enable archive for future collection (currently off)</string>
+    <string name="identity_archive_title">Identity archive</string>
+    <string name="identity_archive_enable">Enable local identity collection (currently off)</string>
     <string name="identity_archive_disable">Disable archive (currently on)</string>
     <string name="identity_archive_retention">Technical history retention: %1$d days</string>
     <string name="identity_archive_retention_title">Technical history retention</string>

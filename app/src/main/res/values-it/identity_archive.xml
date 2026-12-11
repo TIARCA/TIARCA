@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="identity_archive_title">Archivio identità (preparazione)</string>
-    <string name="identity_archive_enable">Attiva archivio per la futura raccolta (ora disattivato)</string>
+    <string name="identity_archive_title">Archivio identità</string>
+    <string name="identity_archive_enable">Attiva raccolta locale delle identità (ora disattivata)</string>
     <string name="identity_archive_disable">Disattiva archivio (ora attivo)</string>
     <string name="identity_archive_retention">Conservazione storico tecnico: %1$d giorni</string>
     <string name="identity_archive_retention_title">Conservazione storico tecnico</string>

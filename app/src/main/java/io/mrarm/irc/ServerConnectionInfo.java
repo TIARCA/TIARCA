@@ -249,6 +249,11 @@ public class ServerConnectionInfo {
         }
 
         IRCConnection fConnection = connection;
+        // A new observer captures the actual endpoint for this transport attempt,
+        // including fallback endpoints. It never uses the editable network label.
+        connection.getServerConnectionData().setPassiveIdentityObserver(
+                io.mrarm.irc.identity.IdentityCollector.forEndpoint(mManager.getContext(),
+                        mConnectionRequest.getServerIP(), mConnectionRequest.getServerPort()));
 
         List<String> rejoinChannels = getChannels();
 

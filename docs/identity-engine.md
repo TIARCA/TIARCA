@@ -1,8 +1,8 @@
 # TIARCA Identity Engine — phase 1
 
-This is storage infrastructure only. It does not collect IRC observations yet and does
-not change PVT, MONITOR, Harvester or AutoMod behavior. The archive is opt-in (default
-off); the Storage settings row explicitly identifies the preparation stage.
+Phase 1 introduced storage infrastructure only; phase 2 below adds passive collection.
+Neither phase changes PVT, MONITOR, Harvester or AutoMod behavior. The archive is opt-in (default
+off); the Storage settings row controls collection.
 The next phase will supply trusted network keys, IRC case mapping, observation sources,
 continuity and the agreed matching rules. No nick/host/account match or graph union is
 performed here. IDs are local to the lifetime of the archive; deleting it invalidates
@@ -35,3 +35,47 @@ all IDs, and no existing feature currently stores references to them.
 * The eight matching criteria, cloak interpretation, reversible indirect evidence,
   live event ingestion and integration are deliberately deferred. No release
   version changes. Phase 1 must pass both distribution CI variants before phase 2.
+
+## Phase 2 — passive recognition and reversible evidence
+
+The archive remains disabled by default; enabling it now enables passive collection.
+PVT, MONITOR and Lua consumers are unchanged. Only the local archive receives these
+observations, not Lua or a remote service. A tuple node is an observation anchor, NOT
+a person or a resolved identity. The graph exposes direct candidates and a bounded
+transitive component with explicit evidence and a completeness flag. Neither result
+is authorization to merge a PVT or transfer an infraction. Phase 3 must measure
+ambiguities and component sizes before consumers are connected.
+
+* Account, observed NICK, nick+ident, nick+provider, nick+IP cloak suffix,
+  host+ident, ident+provider, ident+IP cloak suffix. ACCOUNT and CHGHOST are
+  explicit server-observed continuity, not independent weak matching keys.
+  Different accounts and simultaneous sessions are not automatic vetoes.
+* Keep the existing AutoMod generic ident/nick/host filters, but no host-only,
+  nick-only, ident-only, provider-only or IP-only matches. Account keys are permanent;
+  other keys and explicit continuity edges expire individually after the selected
+  retention interval. IRC CASEMAPPING is applied to nickname/account keys.
+* SimosNap provider extraction follows the previous AutoMod heuristic. IP1/IP2
+  compare the last one/two labels before .IP, with total label count as part of the key.
+  These are cloak equality heuristics, not decoded IPs or verified CIDR/provider.
+  See https://www.unrealircd.org/docs/Cloaking; SimosNap-specific mapping is unverified.
+* The official irc.simosnap.com and legacy .org endpoint share a scope; other endpoints
+  are conservatively isolated by actual hostname and port, not display name.
+  Mapping other servers of the same network remains future work.
+* Raw tuples are deduplicated within the retention window; all candidate edges are
+  derived from currently valid keys or explicit transitions. No physical merge.
+  Suppression of one key membership/transition is reversible; alternate graph paths
+  may still connect nodes. Limits expose incomplete results instead of selecting
+  an arbitrary candidate. Sgamanick UI and final ambiguity policy remain later phases.
+* Passive observations from parsed live IRC prefixes, extended JOIN, account-tag,
+  NICK/ACCOUNT/CHGHOST, standard WHO/WHOIS and validated WHOX. Account-only
+  replies never inherit a historical cached mask. Batch playback and timestamps
+  more than five minutes away are excluded from the central parser; untagged replay
+  cannot be distinguished.
+* One serial background writer, at most 4096 queued events, batches up to 128
+  (archive supports 512), per-tuple 60-second dedup refresh, bounded 4096-key
+  recent cache. Queue saturation and failed writes are logged without identity data.
+  Disable/clear invalidates pending writes. Timing is approximate by up to the
+  refresh interval; resource costs are not measured yet.
+* Database schema v2 adds key/transition indexes without deleting v1 raw records.
+  Existing phase-1 observations are not retroactively matched because no live
+  collector existed then. No new dependencies/permissions or version changes.

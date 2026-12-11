@@ -103,6 +103,15 @@ public final class WhoXAccountHandler implements CommandDisconnectHandler {
                     return;
             }
             remember(params.get(2), params.get(3));
+            io.mrarm.chatlib.irc.PassiveIdentityObserver observer = connection.getPassiveIdentityObserver();
+            if (observer != null && sender != null && sender.getUser() == null && sender.getHost() == null
+                    && !tags.containsKey("batch") && !tags.containsKey("time")) {
+                try {
+                    observer.observe(connection.getSupportList().getCaseMapping(), params.get(2),
+                            null, null, params.get(3), null, null, null, null, null,
+                            System.currentTimeMillis());
+                } catch (RuntimeException ignored) { /* Passive observation must not break WHOX. */ }
+            }
             return;
         }
         if (numeric == RPL_ENDOFWHO && params.size() >= 2) {
