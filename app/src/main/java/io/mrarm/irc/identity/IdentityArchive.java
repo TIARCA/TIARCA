@@ -311,6 +311,7 @@ public final class IdentityArchive {
     /**
      * Bounded graph walk, recomputed from current evidence. Expiration or suppressing
      * an edge can split the component; no union-find or destructive history merge.
+     * Evidence is representative (one star per shared key), not every possible pair.
      * A truncated result must never be treated as a definitive identity.
      */
     public synchronized Candidates related(long id,long now,int limit) {
@@ -326,30 +327,65 @@ public final class IdentityArchive {
         java.util.ArrayDeque<Long> queue=new java.util.ArrayDeque<>();
         seen.add(id);queue.add(id);
         boolean complete=true;
-        // Bound both nodes and individual evidence rows, even for heavily shared keys.
+        // A shared key is a hyperedge, not a clique of independently observed
+        // pairwise edges. Expand each active key once and return a representative
+        // star of evidence. Traversal still considers every active membership.
         int edgeLimit=Math.min(4096,limit*16);
-        while(!queue.isEmpty()) {
+        java.util.Set<String> expandedKeys=new java.util.HashSet<>();
+        java.util.Set<String> expandedLinks=new java.util.HashSet<>();
+        String network;
+        try(Cursor c=db.rawQuery("SELECT network FROM identities WHERE id=?",
+                new String[]{Long.toString(id)})) {
+            if(!c.moveToFirst()) return new Candidates(seen,edges,true);
+            network=c.getString(0);
+        }
+        while(!queue.isEmpty() && complete) {
             long from=queue.remove();
-            String sql="SELECT y.identity_id,x.kind,a.value,min(x.last_seen,y.last_seen)"
-                    + " FROM recognition_keys x JOIN recognition_keys y ON x.kind=y.kind AND x.key_atom=y.key_atom"
-                    + " JOIN identities tx ON tx.id=x.identity_id JOIN identities ty ON ty.id=y.identity_id"
-                    + " JOIN atoms a ON a.id=x.key_atom WHERE x.identity_id=? AND y.identity_id<>x.identity_id"
-                    + " AND tx.network=ty.network AND x.blocked=0 AND y.blocked=0"
-                    + " AND (x.kind='ACCOUNT' OR (x.last_seen>=? AND y.last_seen>=?))"
-                    + " UNION ALL SELECT CASE WHEN left_id=? THEN right_id ELSE left_id END,kind,'',last_seen"
-                    + " FROM identity_links WHERE (left_id=? OR right_id=?) AND blocked=0 AND last_seen>=? LIMIT ?";
             String f=Long.toString(from),c=Long.toString(cutoff);
-            try(Cursor r=db.rawQuery(sql,new String[]{f,c,c,f,f,f,c,Integer.toString(edgeLimit+1)})) {
-                while(r.moveToNext()) {
-                    long to=r.getLong(0);
+            try(Cursor keys=db.rawQuery("SELECT k.kind,k.key_atom,a.value,k.last_seen"
+                    + " FROM recognition_keys k JOIN atoms a ON a.id=k.key_atom"
+                    + " WHERE k.identity_id=? AND k.blocked=0"
+                    + " AND (k.kind='ACCOUNT' OR k.last_seen>=?) ORDER BY k.kind,k.key_atom",
+                    new String[]{f,c})) {
+                while(complete && keys.moveToNext()) {
+                    String kind=keys.getString(0),atomId=keys.getString(1),value=keys.getString(2);
+                    long lastSeen=keys.getLong(3);
+                    if(!expandedKeys.add(kind+":"+atomId)) continue;
+                    try(Cursor members=db.rawQuery("SELECT k.identity_id,k.last_seen FROM recognition_keys k"
+                            + " JOIN identities t ON t.id=k.identity_id"
+                            + " WHERE k.kind=? AND k.key_atom=? AND k.identity_id<>?"
+                            + " AND t.network=? AND k.blocked=0"
+                            + " AND (k.kind='ACCOUNT' OR k.last_seen>=?)"
+                            + " ORDER BY k.identity_id LIMIT ?",
+                            new String[]{kind,atomId,f,network,c,Integer.toString(edgeLimit+1)})) {
+                        while(members.moveToNext()) {
+                            long to=members.getLong(0);
+                            if(edges.size()>=edgeLimit || (seen.size()>=limit&&!seen.contains(to))) {
+                                complete=false;break;
+                            }
+                            edges.add(new Evidence(from,to,kind,value,Math.min(lastSeen,members.getLong(1))));
+                            if(seen.add(to))queue.add(to);
+                        }
+                    }
+                }
+            }
+            if(!complete)break;
+            try(Cursor links=db.rawQuery("SELECT left_id,right_id,kind,last_seen FROM identity_links"
+                    + " WHERE (left_id=? OR right_id=?) AND blocked=0 AND last_seen>=?"
+                    + " ORDER BY left_id,right_id,kind",
+                    new String[]{f,f,c})) {
+                while(links.moveToNext()) {
+                    long left=links.getLong(0),right=links.getLong(1);
+                    String kind=links.getString(2);
+                    if(!expandedLinks.add(left+":"+right+":"+kind))continue;
+                    long to=left==from?right:left;
                     if(edges.size()>=edgeLimit || (seen.size()>=limit&&!seen.contains(to))) {
                         complete=false;break;
                     }
-                    edges.add(new Evidence(from,to,r.getString(1),r.getString(2),r.getLong(3)));
-                    if(seen.add(to)) queue.add(to);
+                    edges.add(new Evidence(from,to,kind,"",links.getLong(3)));
+                    if(seen.add(to))queue.add(to);
                 }
             }
-            if(!complete) break;
         }
         return new Candidates(seen,edges,complete);
     }

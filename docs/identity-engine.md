@@ -81,3 +81,17 @@ ambiguities and component sizes before consumers are connected.
 * Database schema v2 adds key/transition indexes without deleting v1 raw records.
   Existing phase-1 observations are not retroactively matched because no live
   collector existed then. No new dependencies/permissions or version changes.
+
+
+## Phase 3 — graph validation and representative evidence
+
+The phase-2 graph walk enumerated every ordered pair sharing a key. This
+exhausted the evidence budget even for components well below 512 nodes.
+The walk now expands each active key once, retaining its membership evidence
+as a representative star, and visits each explicit transition once.
+It preserves connectivity and per-membership suppression, but does not
+enumerate every redundant pair. Direct lookup remains unchanged. Results
+that exceed the node/evidence cap are still marked incomplete.
+A dense synthetic account component and a node-limit regression test cover
+this behavior. See the separate phase-3 validation report for aggregate
+journal measurements and unresolved resource limits.

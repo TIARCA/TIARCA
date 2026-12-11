@@ -111,4 +111,32 @@ public class IdentityRecognitionArchiveTest {
         assertFalse(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(a)),previous));
         assertEquals(0,archive.findObservationNode(a));
     }
+    @Test public void sharedKeyExpandsOnceInsteadOfQuadraticPairs() {
+        // A 128-node account clique previously exhausted the 4096-evidence budget.
+        // Use distinct masks and generic idents to isolate the account key.
+        IdentityRecognition.Sample[] samples=new IdentityRecognition.Sample[128];
+        for(int i=0;i<samples.length;i++)
+            samples[i]=s("one","Nick"+i,"guest","host"+i,"sharedAccount",now);
+        write(samples);
+        long root=archive.findObservationNode(samples[0]);
+        IdentityArchive.Candidates result=archive.related(root,now,512);
+        assertTrue(result.complete);
+        assertEquals(128,result.ids.size());
+        assertEquals(127,result.evidence.size());
+        assertTrue(result.evidence.stream().allMatch(e->"ACCOUNT".equals(e.kind)));
+        archive.suppressKey(root,"ACCOUNT",result.evidence.get(0).key,true);
+        assertEquals(1,archive.related(root,now,512).ids.size());
+        assertEquals(127,archive.related(archive.findObservationNode(samples[1]),now,512).ids.size());
+    }
+
+    @Test public void sharedKeyOverNodeLimitIsExplicitlyIncomplete() {
+        IdentityRecognition.Sample[] samples=new IdentityRecognition.Sample[65];
+        for(int i=0;i<samples.length;i++)
+            samples[i]=s("one","Nick"+i,"guest","host"+i,"sharedAccount",now);
+        write(samples);
+        IdentityArchive.Candidates result=archive.related(archive.findObservationNode(samples[0]),now,64);
+        assertFalse(result.complete);
+        assertEquals(64,result.ids.size());
+    }
+
 }
