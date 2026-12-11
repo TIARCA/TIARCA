@@ -1356,6 +1356,15 @@ public final class HostLuaRuntimeTest {
                     new byte[][]{bytes("ident"), bytes("host"), bytes("+"), bytes("*")}));
             check(direct.length == 4 && "Alice:+:*:true".equals(direct[3]),
                     "Sender available without roster");
+            // The sixth sender field is an optional read-only v2 message observation.
+            String[] withArchive = collect(NativeLuaRuntime.dispatchWithIdentity(OTHER, "message",
+                    bytes("test-server"), bytes("#room"), bytes("Alice"), bytes("hello"),
+                    bytes("normal"), 0L, new byte[0][], new int[0], false,
+                    new byte[0][], false, true, new byte[0][], false,
+                    new byte[][]{bytes("ident"), bytes("host"), bytes("+"), bytes("*"),
+                            bytes(""), bytes("ok|1|10|0|10,11")}));
+            check(withArchive.length == 4 && "Alice:+:*:true".equals(withArchive[3]),
+                    "Optional archive metadata preserves existing sender behavior");
             String[] denied = event(OTHER, "message", "#room", "Alice", "hello");
             check(denied.length == 4 && "no sender".equals(denied[3]),
                     "No sender without identity permission");

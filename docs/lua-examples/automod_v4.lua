@@ -1499,6 +1499,38 @@ h[HS]=math.max(creditFloor(h,c),h[HS]-1)
 end
 return hit
 end
+-- Phase 6 shadow: compare bounded, read-only native evidence with the legacy
+-- graph. No native observation is used to transfer history or trigger actions.
+local shadow={rows={},generation="",ok=0,missing=0,incomplete=0,same=0,split=0,join=0,unresolved=0}
+function shadow.observe(e,g)
+local raw=e.sender and e.sender.archive_identity
+if not raw then return end
+local status,gen,node,account,ids=raw:match("^(%a+)|(%d+)|(%d+)|(%d+)|([%d,]*)$")
+if not status then return end
+if shadow.generation~=gen then
+shadow.rows={};shadow.generation=gen
+end
+if status=="missing" then shadow.missing=shadow.missing+1;return end
+if status~="ok" then shadow.incomplete=shadow.incomplete+1;return end
+shadow.ok=shadow.ok+1
+if not g then shadow.unresolved=shadow.unresolved+1;return end
+local members={}
+for id in ids:gmatch("%d+")do members[id]=true end
+local root=g[GI]
+local same,split,join=false,false,false
+for _,p in ipairs(shadow.rows)do
+if p[1]==e.server then
+if p[2]==root then
+if members[p[3]]then same=true else split=true end
+elseif members[p[3]]then join=true end
+end
+end
+if same then shadow.same=shadow.same+1 end
+if split then shadow.split=shadow.split+1 end
+if join then shadow.join=shadow.join+1 end
+if #shadow.rows>=64 then table.remove(shadow.rows,1)end
+shadow.rows[#shadow.rows+1]={e.server,root,node}
+end
 api.on("message",function(e)
 if e.message_type~="normal" or not e.channel or
 not e.channel:match("^[#&+!]")or not e.nick or not load()then return end
@@ -1509,6 +1541,7 @@ if now<=0 then return end
 local ready=slowReady(now)
 local win=c.minutes*60
 local obs=observe(e,now,win,"message")
+shadow.observe(e,obs)
 local raw=e.text or ""
 local text=normB(raw)
 local toks=words(text)
@@ -1617,7 +1650,7 @@ end
 local function help(topic)
 if topic=="" or topic=="generale" then
 show("/lua mod stato | on | off | modo monitor|live | canali add|drop #canale | canali list | close | reset")
-show("Guide: watchdog, whitelist, azioni, stats")
+show("Guide: watchdog, whitelist, azioni, stats; /lua mod identita (confronto nativo)")
 show("/lua mod stats [oggi|ieri|1d|7d|30d|all] [#canale] [utc]")
 elseif topic=="watchdog" or topic=="parametri" then
 show("motore ripetizioni|annunci|b1 on|off; motore b2|c live|monitor|off; parametro somiglianza|finestra|credito|minparole|raffica|occorrenze N")
@@ -1636,6 +1669,8 @@ if not op then if raw:match("^%s*mod%s*$")then help("")end;return end
 if op=="help" then help(rest);return end
 if op=="close" and rest=="" then api.close_pms();return end
 if op=="stats" then flushStats();statShow(e,rest);return end
+if op=="identita" and rest=="" then
+show(string.format("Identity shadow: complete %d; missing %d; incomplete %d; legacy unresolved %d; same %d; possible split %d; possible join %d",shadow.ok,shadow.missing,shadow.incomplete,shadow.unresolved,shadow.same,shadow.split,shadow.join));return end
 failed=false
 if not load()then show("Archivio indisponibile; moderazione sospesa");return end
 local c=config(e.server)
@@ -1756,6 +1791,7 @@ c.epoch=c.epoch+1
 if saveCfg()then
 for g in pairs(graph)do if g[GN].server==e.server then forget(g)end end
 nets[e.server]=nil
+shadow.rows={};shadow.ok=0;shadow.missing=0;shadow.incomplete=0;shadow.same=0;shadow.split=0;shadow.join=0;shadow.unresolved=0
 show("Cronologia ed escalation azzerate")
 else c.epoch=old.epoch;show("Reset non riuscito")end
 else show("Comando ignoto: /lua mod help")end

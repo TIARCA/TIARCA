@@ -280,3 +280,39 @@ no-merge and stale guard rollback, and WHOX request-local observations.
 Device verification of incoming messages, NICK chains, reconnect after process
 death, alias reuse and large daily-history scans remains required. Per user
 instruction, the signed Candidate is deferred until the end of phase 6.
+
+
+## Phase 6a — read-only AutoMod shadow bridge (preparatory stage)
+
+The existing V4 Lua graph and sanctions remain authoritative while we compare
+native and legacy recognition. No escalation history is migrated in this
+stage and no native ID becomes a moderation key. A live ordinary channel
+message can carry optional `e.sender.archive_identity` for AutoMod V4 only,
+with the existing user-info permission, identity-v2 opt-in and archive opt-in.
+Scope/CASEMAPPING and archive generation are captured from the actual message
+callback; the coordinator samples at most one lookup per two seconds. The
+lookup is read-only, exact observation anchor followed by the reversible
+native graph (64-node cap); it never synthesizes edges. Because the collector
+is asynchronous, missing observations are normal and are reported separately.
+Unkeyed observations are not guessed from a nickname/host; they are missing.
+
+Wire format: `status|generation|node|account|node,node,...`. IDs are decimal
+strings, not Lua floating-point numbers; account anchors and technical nodes
+have different namespaces. Only complete results contain IDs. No IDs should
+be persisted by a script across archive clear or restore. Missing/incomplete
+results do not change legacy behavior. `/lua mod identita` reports process/VM
+sample counters and possible disagreements against the most recent 64
+comparisons, without logging nicknames, hosts, accounts or IDs. Differences
+can reflect root changes, graph expiry, asynchronous observations, sampling
+or genuine matching differences; counters overlap and are not percentages
+or proof that a sanction should be transferred. Reset clears comparison state
+without touching the native archive. No new preferences or backup contents.
+
+This preparatory stage deliberately does not implement the final reversible
+escalation binding/migration or remove the Lua graph. Permanent account IDs
+cannot stand in for expiring observation nodes, and a graph component cannot
+be assigned a permanent canonical ID without a split/reconciliation policy.
+Migration must preserve timestamps, escalation levels, server scope, resets
+and previously suppressed links; never import a host-only legacy association
+as approved evidence. Device measurements and regression tests remain needed
+before activation. No Candidate or release at this stage.

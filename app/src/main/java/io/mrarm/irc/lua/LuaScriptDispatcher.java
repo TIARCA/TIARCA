@@ -80,6 +80,8 @@ public final class LuaScriptDispatcher {
     private final java.util.concurrent.atomic.AtomicLong observationSequence = new java.util.concurrent.atomic.AtomicLong();
     private final LuaDispatchSlots dispatchSlots = new LuaDispatchSlots(MAX_PENDING_EVENTS);
     private final LuaEngineMetrics metrics = new LuaEngineMetrics();
+    // Coordinator worker only; diagnostic sampling never delays the IRC parser.
+    private final LuaArchiveIdentity archiveIdentity = new LuaArchiveIdentity();
     // Coordinator worker only; the sandbox caches the last full committed revision.
     private final Map<String, Long> sentStorageVersions = new HashMap<>();
     private final AtomicInteger queuedEvents = new AtomicInteger();
@@ -654,6 +656,20 @@ public final class LuaScriptDispatcher {
                 }
             }
         }
+        // Capture the actual endpoint/mapping with the immutable live message.
+        // Never reconstruct scope from a later connection or historical replay.
+        if ("message".equals(event) && "normal".equals(messageType) &&
+                sender.hasLiveIdentityObservation() && observed != null && observed.length == 5) {
+            try {
+                if (connection.getApiInstance() instanceof ServerConnectionApi) {
+                    ServerConnectionData live = ((ServerConnectionApi) connection.getApiInstance())
+                            .getServerConnectionData();
+                    observed = LuaArchiveIdentity.capture(context, observed,
+                            connection.getIdentityArchiveNetwork(),
+                            live.getSupportList().getCaseMapping());
+                }
+            } catch (RuntimeException unavailable) { /* Legacy sender remains valid. */ }
+        }
         enqueueWithData(event, server, channel, sender.getNick(), value, messageType,
                 timestamp, null, null, null, observed, null);
     }
@@ -1105,8 +1121,22 @@ public final class LuaScriptDispatcher {
                     data.putString(LuaDiagnosticService.EXTRA_NICK, nick);
                     data.putString(LuaDiagnosticService.EXTRA_TEXT, deliveredText);
                     if (sender != null && script.allowUserInfo &&
-                            subscriptions.mayUseIdentityV2(script.id, server))
-                        data.putStringArray(LuaDiagnosticService.EXTRA_SENDER, sender);
+                            subscriptions.mayUseIdentityV2(script.id, server)) {
+                        String[] delivery = sender;
+                        if (sender.length == LuaArchiveIdentity.CAPTURE_FIELDS) {
+                            delivery = Arrays.copyOf(sender, 5);
+                            // The archive is opt-in and its IDs are only delivered to the
+                            // existing V4 identity-v2 consumer, not unrelated scripts.
+                            if (!legacy && LuaModerationPolicy.v4Script(script)) {
+                                String shadow = archiveIdentity.sample(context, sender, nick, time);
+                                if (shadow != null) {
+                                    delivery = Arrays.copyOf(delivery, 6);
+                                    delivery[5] = shadow;
+                                }
+                            }
+                        }
+                        data.putStringArray(LuaDiagnosticService.EXTRA_SENDER, delivery);
+                    }
                     data.putString(LuaDiagnosticService.EXTRA_MESSAGE_TYPE, messageType);
                     if ("history".equals(event)) {
                         data.putString(LuaDiagnosticService.EXTRA_HISTORY_IDENT,
