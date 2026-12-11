@@ -43,6 +43,7 @@ public final class IdentityRecognition {
         public final IRCCaseMapping mapping;
         public final long at;
         private final String rawTuple;
+        final String isolatedScope;
         private final List<Key> generatedKeys;
         public Sample(String network, IRCCaseMapping mapping, String nick, String ident,
                       String host, String account, long at) {
@@ -61,6 +62,7 @@ public final class IdentityRecognition {
             generatedKeys=generateKeys(this);
             String isolated=generatedKeys.isEmpty()?
                     (scope==null||scope.isEmpty()?java.util.UUID.randomUUID().toString():scope):"";
+            isolatedScope=isolated;
             rawTuple=pack(this.network,this.mapping.name(),this.nick,this.ident,this.host,this.account,isolated);
         }
         public boolean valid() {
@@ -117,11 +119,28 @@ public final class IdentityRecognition {
         return i.length() >= 5 && !GENERIC_IDENT.contains(i);
     }
     // Length prefix makes combinations collision-free even with punctuation.
-    private static String pack(String... values) {
+    static String pack(String... values) {
         StringBuilder b=new StringBuilder();
         for(String v:values) b.append(v.length()).append(':').append(v);
         return b.toString();
     }
+    /** Inverse of pack; lengths are Java UTF-16 code units, not UTF-8 bytes. */
+    static String[] unpack(String packed, int count) {
+        String[] parts=new String[count];
+        int offset=0;
+        for(int i=0;i<count;i++) {
+            int colon=packed.indexOf(':',offset);
+            if(colon<=offset)throw new IllegalArgumentException("Invalid packed identity value");
+            int length=Integer.parseInt(packed.substring(offset,colon));
+            if(length<0||length>packed.length()-colon-1)
+                throw new IllegalArgumentException("Invalid packed identity length");
+            offset=colon+1+length;
+            parts[i]=packed.substring(colon+1,offset);
+        }
+        if(offset!=packed.length())throw new IllegalArgumentException("Trailing packed identity value");
+        return parts;
+    }
+
     private static void add(List<Key> keys, Kind kind, String... values) {
         keys.add(new Key(kind,pack(values)));
     }
