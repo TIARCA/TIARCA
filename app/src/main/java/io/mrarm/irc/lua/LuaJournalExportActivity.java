@@ -6,7 +6,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.widget.TextView;
-import androidx.activity.result.ActivityLauncher;
+import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
 import io.mrarm.irc.R;
@@ -21,7 +21,7 @@ public final class LuaJournalExportActivity extends ThemedActivity {
     private String script, server, archiveName, filename, verifiedDigest;
     private int phase; // 0 picker, 1 copying, 2 confirmed export, 3 deleting
     private TextView status;
-    private final ActivityLauncher<String> picker = registerForActivityResult(
+    private final ActivityResultLauncher<String> picker = registerForActivityResult(
             new ActivityResultContracts.CreateDocument("application/x-ndjson"), this::save);
 
     static void open(Context context, String script, String server, String archive, String filename) {
