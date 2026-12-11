@@ -270,6 +270,19 @@ public final class IdentityArchive {
         public boolean ambiguous() { return !complete || ids.size()>1; }
     }
 
+    /** Exact raw observation anchor, not a recognized identity. Worker-only. */
+    public synchronized long findObservationNode(IdentityRecognition.Sample sample) {
+        if(!sample.valid()||!file.exists())return 0;
+        long cutoff=sample.at-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
+        try(Cursor c=store.getReadableDatabase().rawQuery("SELECT x.identity_id FROM observed_nodes x"
+                + " JOIN atoms a ON a.id=x.tuple JOIN identities t ON t.id=x.identity_id"
+                + " WHERE a.value=? AND t.network=? AND x.last_seen>=?"
+                + " ORDER BY x.last_seen DESC,x.identity_id LIMIT 1",
+                new String[]{sample.tuple(),sample.network,Long.toString(cutoff)})) {
+            return c.moveToFirst()?c.getLong(0):0;
+        }
+    }
+
     /** Direct candidates only; never choose one silently. Lookup is worker-only. */
     public synchronized Candidates findCandidates(IdentityRecognition.Sample sample, int limit) {
         checkLimit(limit);

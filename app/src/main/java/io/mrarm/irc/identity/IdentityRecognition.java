@@ -42,8 +42,15 @@ public final class IdentityRecognition {
         public final String network, nick, ident, host, account;
         public final IRCCaseMapping mapping;
         public final long at;
+        private final String rawTuple;
+        private final List<Key> generatedKeys;
         public Sample(String network, IRCCaseMapping mapping, String nick, String ident,
                       String host, String account, long at) {
+            this(network,mapping,nick,ident,host,account,at,"");
+        }
+        /** Scope is used only when no approved matching key exists. */
+        public Sample(String network, IRCCaseMapping mapping, String nick, String ident,
+                      String host, String account, long at, String scope) {
             this.network = clean(network,256);
             this.mapping = mapping == null ? IRCCaseMapping.RFC1459 : mapping;
             this.nick = clean(nick,64);
@@ -51,13 +58,17 @@ public final class IdentityRecognition {
             this.host = clean(host,192);
             this.account = "0".equals(account) ? "*" : clean(account,64);
             this.at = at;
+            generatedKeys=generateKeys(this);
+            String isolated=generatedKeys.isEmpty()?
+                    (scope==null||scope.isEmpty()?java.util.UUID.randomUUID().toString():scope):"";
+            rawTuple=pack(this.network,this.mapping.name(),this.nick,this.ident,this.host,this.account,isolated);
         }
         public boolean valid() {
             return !network.isEmpty() && !nick.isEmpty() && at > 0 &&
                     ((!ident.isEmpty() && !host.isEmpty()) || authenticated(account));
         }
         // Only a deduplication key for raw observations, never a recognition rule.
-        String tuple() { return pack(network, mapping.name(), nick, ident, host, account); }
+        String tuple() { return rawTuple; }
     }
 
     public static final class Event {
@@ -115,7 +126,9 @@ public final class IdentityRecognition {
         keys.add(new Key(kind,pack(values)));
     }
 
-    public static List<Key> keys(Sample s) {
+    public static List<Key> keys(Sample s) { return s.generatedKeys; }
+
+    private static List<Key> generateKeys(Sample s) {
         if (!s.valid()) return Collections.emptyList();
         List<Key> result=new ArrayList<>(9);
         String n=fold(s.nick,s.mapping), a=fold(s.account,s.mapping);

@@ -61,7 +61,9 @@ ambiguities and component sizes before consumers are connected.
 * The official irc.simosnap.com and legacy .org endpoint share a scope; other endpoints
   are conservatively isolated by actual hostname and port, not display name.
   Mapping other servers of the same network remains future work.
-* Raw tuples are deduplicated within the retention window; all candidate edges are
+* Keyed raw tuples are deduplicated within the retention window; unkeyed tuples are
+  isolated by observed nickname lifetime/transport (JOIN, PART, QUIT and NICK reset
+  that lifetime conservatively). No raw tuple alone is a match rule. Candidate edges are
   derived from currently valid keys or explicit transitions. No physical merge.
   Suppression of one key membership/transition is reversible; alternate graph paths
   may still connect nodes. Limits expose incomplete results instead of selecting
@@ -71,7 +73,7 @@ ambiguities and component sizes before consumers are connected.
   replies never inherit a historical cached mask. Batch playback and timestamps
   more than five minutes away are excluded from the central parser; untagged replay
   cannot be distinguished.
-* One serial background writer, at most 4096 queued events, batches up to 128
+* One serial background writer, 200 ms coalescing, at most 4096 queued events, batches up to 128
   (archive supports 512), per-tuple 60-second dedup refresh, bounded 4096-key
   recent cache. Queue saturation and failed writes are logged without identity data.
   Disable/clear invalidates pending writes. Timing is approximate by up to the

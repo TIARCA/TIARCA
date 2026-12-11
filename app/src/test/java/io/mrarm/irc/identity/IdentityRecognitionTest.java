@@ -1,0 +1,65 @@
+package io.mrarm.irc.identity;
+
+import io.mrarm.chatlib.irc.IRCCaseMapping;
+import org.junit.Test;
+import java.util.Set;
+import java.util.HashSet;
+import java.util.Arrays;
+import static org.junit.Assert.*;
+import static io.mrarm.irc.identity.IdentityRecognition.Kind.*;
+
+public class IdentityRecognitionTest {
+    private static IdentityRecognition.Sample sample(String nick,String ident,String host,String account) {
+        return new IdentityRecognition.Sample(IdentityRecognition.SIMOSNAP,IRCCaseMapping.RFC1459,
+                nick,ident,host,account,1000);
+    }
+    private static Set<IdentityRecognition.Kind> kinds(IdentityRecognition.Sample sample) {
+        Set<IdentityRecognition.Kind> result=new HashSet<>();
+        for(IdentityRecognition.Key key:IdentityRecognition.keys(sample))result.add(key.kind);
+        return result;
+    }
+    private static String key(IdentityRecognition.Sample sample, IdentityRecognition.Kind kind) {
+        for(IdentityRecognition.Key k:IdentityRecognition.keys(sample))if(k.kind==kind)return k.value;
+        return null;
+    }
+    @Test public void domainAndCloakCriteriaAreDistinct() {
+        assertEquals(new HashSet<>(Arrays.asList(ACCOUNT,NICK_IDENT,NICK_PROVIDER,HOST_IDENT,IDENT_PROVIDER)),
+                kinds(sample("Alice","abcdef","SimosNap-aaa.retail.telecomitalia.it","Account")));
+        assertEquals(new HashSet<>(Arrays.asList(NICK_IDENT,NICK_IP1,NICK_IP2,HOST_IDENT,IDENT_IP1,IDENT_IP2)),
+                kinds(sample("Alice","abcdef","SimosNap-aaa.bbb.ccc.IP","*")));
+        assertEquals(new HashSet<>(Arrays.asList(NICK_IDENT,HOST_IDENT)),
+                kinds(sample("Alice","abcdef","ordinary.example.net","0")));
+    }
+    @Test public void neverMatchStandaloneGenericFields() {
+        assertTrue(kinds(sample("Guest12","android","SimosNap-aaa.bbb.ccc.IP",null)).isEmpty());
+        assertTrue(kinds(sample("Alice","guest","localhost",null)).isEmpty());
+        assertFalse(kinds(sample("Alice","abcdef","SimosNap-a..ccc.IP",null)).contains(NICK_IP1));
+        assertNull(key(sample("Alice","abcdef","SimosNap-a.b.c.IP",null),NICK_PROVIDER));
+    }
+    @Test public void providerAndIpSuffixKeysFollowObservedLabels() {
+        IdentityRecognition.Sample a=sample("Alice","abcdef","SimosNap-a.foo.example.co.uk",null);
+        IdentityRecognition.Sample b=sample("Alice","abcdef","SimosNap-b.bar.example.co.uk",null);
+        assertEquals(key(a,NICK_PROVIDER),key(b,NICK_PROVIDER));
+        IdentityRecognition.Sample x=sample("Alice","abcdef","SimosNap-a.x.y.IP",null);
+        IdentityRecognition.Sample y=sample("Alice","abcdef","SimosNap-b.z.y.IP",null);
+        assertEquals(key(x,NICK_IP1),key(y,NICK_IP1));
+        assertNotEquals(key(x,NICK_IP2),key(y,NICK_IP2));
+        assertNotEquals(key(x,NICK_IP1),key(sample("Alice","abcdef","SimosNap-b.z.w.y.IP",null),NICK_IP1));
+    }
+    @Test public void caseMappingAndNetworkIsolation() {
+        assertEquals(key(sample("A[ce","abcdef","host",null),NICK_IDENT),
+                key(sample("a{ce","abcdef","host",null),NICK_IDENT));
+        IdentityRecognition.Sample ascii=new IdentityRecognition.Sample(IdentityRecognition.SIMOSNAP,
+                IRCCaseMapping.ASCII,"a{ce","abcdef","host",null,1000);
+        assertNotEquals(key(ascii,NICK_IDENT),key(sample("a{ce","abcdef","host",null),NICK_IDENT));
+        assertEquals(IdentityRecognition.SIMOSNAP,IdentityRecognition.network("irc.simosnap.org",6697));
+        assertNotEquals(IdentityRecognition.network("irc.simosnap.com",6697),
+                IdentityRecognition.network("not-simosnap.example",6697));
+        assertFalse(kinds(new IdentityRecognition.Sample("other",IRCCaseMapping.ASCII,
+                "Alice","abcdef","SimosNap-a.b.c.IP",null,1000)).contains(NICK_IP1));
+    }
+    @Test public void unkeyedObservationsDoNotShareUnscopedAnchor() {
+        assertNotEquals(sample("Guest1","guest","localhost",null).tuple(),
+                sample("Guest1","guest","localhost",null).tuple());
+    }
+}

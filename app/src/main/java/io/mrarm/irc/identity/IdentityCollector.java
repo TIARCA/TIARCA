@@ -4,7 +4,6 @@ import android.content.Context;
 import android.util.Log;
 import io.mrarm.chatlib.irc.IRCCaseMapping;
 import io.mrarm.chatlib.irc.PassiveIdentityObserver;
-import io.mrarm.irc.util.AppExecutors;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -19,9 +18,22 @@ public final class IdentityCollector implements PassiveIdentityObserver {
     private static final int QUEUE_LIMIT=4096, RECENT_LIMIT=4096, BATCH=128;
     private static final long REFRESH_MS=60_000L;
     private static IdentityCollector instance;
+    private static final java.util.concurrent.ScheduledExecutorService executor =
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread thread = new Thread(r, "IdentityArchive");
+                thread.setDaemon(true);
+                return thread;
+            });
     private final Context context;
     private final String network;
     private final Writer writer;
+    private final String transport = java.util.UUID.randomUUID().toString();
+    private long serial, scopeGeneration=-1;
+    private final LinkedHashMap<String,String> scopes=new LinkedHashMap<String,String>(64,.75f,true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String,String> eldest) {
+            return size()>RECENT_LIMIT;
+        }
+    };
     private IdentityCollector(Context context,String network,Writer writer) {
         this.context=context;this.network=network;this.writer=writer;
     }
@@ -35,19 +47,41 @@ public final class IdentityCollector implements PassiveIdentityObserver {
         Context app=context.getApplicationContext();
         return new IdentityCollector(app,IdentityRecognition.network(host,port),shared(app));
     }
-    @Override public void observe(IRCCaseMapping mapping,String nick,String ident,String host,String account,
+    @Override public boolean enabled() {
+        return !network.isEmpty() && IdentityArchiveSettings.isEnabled(context);
+    }
+
+    private String nickKey(String nick) {
+        return nick==null?"":nick.toLowerCase(java.util.Locale.ROOT);
+    }
+    private String scope(String nick) {
+        return scopes.computeIfAbsent(nickKey(nick),key->transport+":"+(++serial));
+    }
+
+    @Override public synchronized void observe(IRCCaseMapping mapping,String nick,String ident,String host,String account,
                                   String newNick,String newIdent,String newHost,String newAccount,
                                   String transition,long receivedAt) {
         long g=IdentityArchive.generation();
-        if(network.isEmpty()||!IdentityArchiveSettings.isEnabled(context))return;
-        IdentityRecognition.Sample before=new IdentityRecognition.Sample(network,mapping,nick,ident,host,account,receivedAt);
+        if(!enabled())return;
+        if(scopeGeneration!=g) {scopes.clear();scopeGeneration=g;}
+        // An exact raw tuple is not a ninth criterion. Unkeyed records use
+        // a transport/observed-nick lifetime, not a 30-day shared tuple.
+        if("JOIN".equals(transition)) scopes.remove(nickKey(nick));
+        IdentityRecognition.Sample before=new IdentityRecognition.Sample(network,mapping,nick,ident,host,account,receivedAt,scope(nick));
         if(!before.valid())return;
         IdentityRecognition.Event event;
-        if(transition!=null) {
-            IdentityRecognition.Sample after=new IdentityRecognition.Sample(network,mapping,newNick,newIdent,newHost,newAccount,receivedAt);
+        if(newNick!=null && transition!=null) {
+            if("NICK_CHANGE".equals(transition)) {
+                scopes.remove(nickKey(nick));
+                scopes.remove(nickKey(newNick));
+            }
+            IdentityRecognition.Sample after=new IdentityRecognition.Sample(network,mapping,newNick,newIdent,newHost,newAccount,receivedAt,scope(newNick));
             if(!after.valid())return;
             event=new IdentityRecognition.Event(before,after,IdentityRecognition.Kind.valueOf(transition));
-        } else event=new IdentityRecognition.Event(before);
+        } else {
+            event=new IdentityRecognition.Event(before);
+            if("QUIT".equals(transition)||"PART".equals(transition)) scopes.remove(nickKey(nick));
+        }
         writer.offer(event,g);
     }
     private static final class Pending {
@@ -85,7 +119,7 @@ public final class IdentityCollector implements PassiveIdentityObserver {
             queue.addLast(new Pending(event,g));
             if(!running) {
                 running=true;
-                AppExecutors.IO.execute(this::drain);
+                executor.schedule(this::drain,200,java.util.concurrent.TimeUnit.MILLISECONDS);
             }
         }
 

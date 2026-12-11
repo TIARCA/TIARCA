@@ -122,6 +122,7 @@ public class MessageHandler {
         PassiveIdentityObserver observer=connection.getPassiveIdentityObserver();
         if(observer==null || prefix==null || tags.containsKey("batch")) return;
         try {
+            if(!observer.enabled()) return;
             long now=System.currentTimeMillis();
             if(tags.containsKey("time")) {
                 String time=tags.get("time");
@@ -169,7 +170,9 @@ public class MessageHandler {
                     break;
                 default: return;
             }
-            observer.observe(mapping,n,i,h,a,null,null,null,null,null,now);
+            String lifecycle = "JOIN".equals(command)||"QUIT".equals(command)||"PART".equals(command)
+                    ? command : null;
+            observer.observe(mapping,n,i,h,a,null,null,null,null,lifecycle,now);
         } catch(RuntimeException ignored) {
             // Invalid timestamp/observer input cannot interrupt the IRC reader.
         }
