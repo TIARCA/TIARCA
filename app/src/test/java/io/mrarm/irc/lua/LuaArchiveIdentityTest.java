@@ -107,6 +107,25 @@ public class LuaArchiveIdentityTest {
         String recreated = bridge.resolve(context, capture("abcde", "same.example", "acct"), "Alice", now / 1000);
         assertNotEquals(initial[3], recreated.split("\\|")[3]);
     }
+    @Test public void v6UpgradeAddsNamespaceWithoutChangingObservationIds() {
+        IdentityRecognition.Sample a = observation(NET,"Alice","abcde","same.example","acct");
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(a)),
+                IdentityArchive.generation()));
+        long id=archive.findObservationNode(a);
+        archive.close();
+        java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+            db.execSQL("DROP TABLE identity_metadata");
+            db.setVersion(6);
+        }
+        assertEquals(id,archive.findObservationNode(a));
+        String namespace=archive.archiveInstance();
+        assertNotNull(namespace);
+        assertEquals(36,namespace.length());
+        archive.close();
+        assertEquals(namespace,archive.archiveInstance());
+    }
     @Test public void noArchiveCreationAndClearInvalidatesCapturedSender() {
         String[] captured = capture("abcde", "same.example", "");
         long generation = IdentityArchive.generation();

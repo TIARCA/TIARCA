@@ -378,3 +378,5 @@ behavior and real-device performance must be measured with the final Candidate.
 Tests cover native component growth/split, scope, archive namespace persistence,
 legacy adoption, reset and B2/C shared escalation. Host JNI tests inject
 synthetic native components; they are not end-to-end IRC/device verification.
+
+The phase-6b stress follow-up removes the superseded Lua shadow comparison and reduces transient statistics allocations (exact wire-size accounting, prefix offsets and one final serialization). A full pending statistics queue retries instead of dropping all subsequent entries until a timer. No heap/CPU limit or stress assertion is relaxed.

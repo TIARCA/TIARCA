@@ -1207,20 +1207,9 @@ rows[#rows+1]={server,ch,tonumber(start),tonumber(cut),cnt,events}
 end
 return rows
 end
-local function statEnc(rows)
-local out={}
-for i,r in ipairs(rows)do
-out[i]=table.concat({r[1],r[2],r[3],r[4],table.concat(r[5],","),r[6]},"\t")
-end
-return table.concat(out,"\n")
-end
 local function statWrite(q)
 local key=statKey(q[1],q[2])
 local rows=statRows(api.storage.get(key))
-local function trim(v)
-local t=tonumber(v[6]:sub(1,10),16)
-v[4]=math.max(v[4],t);v[6]=v[6]:sub(12)
-end
 local count=0
 for _,q in ipairs(statQ)do
 if statKey(q[1],q[2])~=key then break end
@@ -1236,33 +1225,62 @@ end
 r[3]=math.min(r[3],q[3])
 r[5][q[4]]=r[5][q[4]]+1
 r[6]=r[6]..string.format("%010x%d",q[3],q[4])
-while #r[6]>0 and tonumber(r[6]:sub(1,10),16)<q[3]-30*86400 do trim(r)end
+local pos=1
+while pos<=#r[6]do
+local t=tonumber(r[6]:sub(pos,pos+9),16)
+if t>=q[3]-30*86400 then break end
+r[4]=math.max(r[4],t);pos=pos+11
 end
-local raw=statEnc(rows)
-while #raw>4096 do
-local eld
-for _,v in ipairs(rows)do
-if #v[6]>0 and(not eld or v[6]:sub(1,10)<eld[6]:sub(1,10))then eld=v end
+if pos>1 then r[6]=r[6]:sub(pos)end
+end
+-- Size accounting uses the exact wire length. Drop event prefixes by offset,
+-- not by repeatedly allocating and re-encoding a 4 KiB shard near the heap cap.
+local size=#rows-1
+for _,r in ipairs(rows)do
+r[7]=table.concat(r[5],",");r[8]=1
+size=size+#r[1]+#r[2]+#tostring(r[3])+#tostring(r[4])+#r[7]+#r[6]+5
+end
+while size>4096 do
+local eld,stamp
+for _,r in ipairs(rows)do
+if r[8]<=#r[6]then
+local s=r[6]:sub(r[8],r[8]+9)
+if not stamp or s<stamp then eld,stamp=r,s end
+end
 end
 if not eld then error("statistiche piene")end
-trim(eld);raw=statEnc(rows)
+local digits=#tostring(eld[4])
+eld[4]=math.max(eld[4],tonumber(stamp,16));eld[8]=eld[8]+11
+size=size-11+#tostring(eld[4])-digits
 end
+local out={}
+for i,r in ipairs(rows)do
+out[i]=table.concat({r[1],r[2],r[3],r[4],r[7],r[6]:sub(r[8])},"\t")
+end
+local raw=table.concat(out,"\n")
+if #raw~=size then error("statistiche: dimensione incoerente")end
 api.storage.set(key,raw)
 return count
 end
 local function flushStats()
-if #statQ==0 then return end
+if #statQ==0 then return false end
 local ok,n=pcall(statWrite,statQ[1])
 if ok then for i=1,n do table.remove(statQ,1)end end
+return ok
 end
 local function statRec(e,now,label,level)
 local k=label=="monitor" and 7 or label=="avviso" and 1 or
 label=="tmute" and level or label=="tbankick" and(level==4 and 5 or 6)
 if not k then return end
+-- Retry a full queue instead of turning one temporary allocation failure
+-- into permanent loss until a timer. At most one successful write per callback.
+local flushed=false
+if #statQ>=32 then
+flushed=flushStats()
 if #statQ>=32 then statLost=statLost+1;return end
+end
 statQ[#statQ+1]={e.server,e.channel:lower(),now,k}
--- Stats follow sanctions to avoid cancelling actions.
-flushStats()
+if not flushed then flushStats()end
 end
 -- Rome midnight (EU DST) or UTC.
 local function statOff(t)
@@ -1360,6 +1378,7 @@ api.log(line..aliases(id,e,now,512-#line))
 api.log(string.format("WatchdogV4 %s %s/%s %s %s score=%d",
 engine,e.server:sub(1,8),e.channel,e.nick,rule,score))
 if apply then sanction(e,nextLev,engine)end
+hist,links,keys,legacy=nil,nil,nil,nil
 statRec(e,now,label,nextLev)
 end
 local function fastReport(e,id,engine,rule,pct,h,now,c,g,lim)
@@ -1671,38 +1690,6 @@ h[HS]=math.max(creditFloor(h,c),h[HS]-1)
 end
 return hit
 end
--- Phase 6 shadow: compare bounded, read-only native evidence with the legacy
--- graph. No native observation is used to transfer history or trigger actions.
-local shadow={rows={},generation="",ok=0,missing=0,incomplete=0,same=0,split=0,join=0,unresolved=0}
-function shadow.observe(e,g)
-local raw=e.sender and e.sender.archive_identity
-if not raw then return end
-local status,gen,node,account,ids=raw:match("^(%a+)|(%d+)|(%d+)|(%d+)|([%d,]*)$")
-if not status then return end
-if shadow.generation~=gen then
-shadow.rows={};shadow.generation=gen
-end
-if status=="missing" then shadow.missing=shadow.missing+1;return end
-if status~="ok" then shadow.incomplete=shadow.incomplete+1;return end
-shadow.ok=shadow.ok+1
-if not g then shadow.unresolved=shadow.unresolved+1;return end
-local members={}
-for id in ids:gmatch("%d+")do members[id]=true end
-local root=g[GI]
-local same,split,join=false,false,false
-for _,p in ipairs(shadow.rows)do
-if p[1]==e.server then
-if p[2]==root then
-if members[p[3]]then same=true else split=true end
-elseif members[p[3]]then join=true end
-end
-end
-if same then shadow.same=shadow.same+1 end
-if split then shadow.split=shadow.split+1 end
-if join then shadow.join=shadow.join+1 end
-if #shadow.rows>=64 then table.remove(shadow.rows,1)end
-shadow.rows[#shadow.rows+1]={e.server,root,node}
-end
 api.on("message",function(e)
 if e.message_type~="normal" or not e.channel or
 not e.channel:match("^[#&+!]")or not e.nick or not load()then return end
@@ -1713,7 +1700,7 @@ if now<=0 then return end
 local ready=slowReady(now)
 local win=c.minutes*60
 local enabled,obs=native.observe(e,now)
-if not enabled then obs=observe(e,now,win,"message");shadow.observe(e,obs)end
+if not enabled then obs=observe(e,now,win,"message")end
 local raw=e.text or ""
 local text=normB(raw)
 local toks=words(text)
@@ -1842,8 +1829,7 @@ if op=="help" then help(rest);return end
 if op=="close" and rest=="" then api.close_pms();return end
 if op=="stats" then flushStats();statShow(e,rest);return end
 if op=="identita" and rest=="" then
-show(string.format("Identity native: %s; complete %d; missing/incomplete %d; volatile resets %d; legacy rows adopted %d",native.mode[e.server]and "ON"or "OFF",native.ok,native.missing,native.restarts,native.migrated))
-show(string.format("Identity shadow: complete %d; missing %d; incomplete %d; legacy unresolved %d; same %d; possible split %d; possible join %d",shadow.ok,shadow.missing,shadow.incomplete,shadow.unresolved,shadow.same,shadow.split,shadow.join));return end
+show(string.format("Identity native: %s; complete %d; missing/incomplete %d; volatile resets %d; legacy rows adopted %d",native.mode[e.server]and "ON"or "OFF",native.ok,native.missing,native.restarts,native.migrated));return end
 failed=false
 if not load()then show("Archivio indisponibile; moderazione sospesa");return end
 local c=config(e.server)
@@ -1965,7 +1951,6 @@ if saveCfg()then
 for g in pairs(graph)do if g[GN].server==e.server then forget(g)end end
 nets[e.server]=nil
 native.ok=0;native.missing=0;native.restarts=0;native.migrated=0
-shadow.rows={};shadow.ok=0;shadow.missing=0;shadow.incomplete=0;shadow.same=0;shadow.split=0;shadow.join=0;shadow.unresolved=0
 show("Cronologia ed escalation azzerate")
 else c.epoch=old.epoch;show("Reset non riuscito")end
 else show("Comando ignoto: /lua mod help")end

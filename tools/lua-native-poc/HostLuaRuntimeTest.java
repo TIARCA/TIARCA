@@ -1352,9 +1352,15 @@ public final class HostLuaRuntimeTest {
         nativeMessage("Alias","cerco ragazza",t+11,"",recreated,"11","11",0,2);
         check(nativeMessage("Alias","cerco ragazza",t+12,"",recreated,"11","11",0,2)
                 .contains("infrazione 1"), "Recreated archive cannot reuse old node IDs");
-        v4Event("command","me","mod reset",t+13,null,"");
-        nativeMessage("Alias","cerco ragazza",t+14,"",instance,"11","11",0,2);
-        check(nativeMessage("Alias","cerco ragazza",t+15,"",instance,"11","11",0,2)
+        String repeated="forza sveglia che mi fate venire sonno";
+        nativeMessage("Repeat",repeated,t+13,"",instance,"30","30",0,2);
+        nativeMessage("Repeat",repeated,t+14,"",instance,"30","30",0,2);
+        String repeat=nativeMessage("RepeatAlias",repeated,t+15,"",instance,"31","30,31",0,2);
+        check(repeat.contains("motore A") && repeat.contains("infrazione 1"),
+                "Native A retains samples on component growth: "+repeat);
+        v4Event("command","me","mod reset",t+16,null,"");
+        nativeMessage("Alias","cerco ragazza",t+17,"",instance,"11","11",0,2);
+        check(nativeMessage("Alias","cerco ragazza",t+18,"",instance,"11","11",0,2)
                 .contains("infrazione 1"), "Reset epoch rejects native history");
         NativeLuaRuntime.unload(OTHER);
         automodStorage.clear();

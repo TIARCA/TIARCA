@@ -38,6 +38,7 @@ import io.mrarm.chatlib.irc.IrcIdentityCache;
 import io.mrarm.chatlib.irc.IRCConnection;
 import io.mrarm.chatlib.irc.ServerConnectionData;
 import io.mrarm.irc.R;
+import io.mrarm.irc.identity.IdentityArchiveSettings;
 import io.mrarm.irc.util.ChannelOperatorUtils;
 import io.mrarm.irc.dialog.OperatorCommandComposer;
 import io.mrarm.chatlib.dto.MessageSenderInfo;
@@ -1239,7 +1240,7 @@ public final class LuaScriptDispatcher {
                     LuaModerationPolicy.v4Script(script) && "message".equals(request.event) &&
                     "normal".equals(data.getString(LuaDiagnosticService.EXTRA_MESSAGE_TYPE)) &&
                     subscriptions.usesIdentityV2(script.id, request.server) &&
-                    io.mrarm.irc.identity.IdentityArchiveSettings.isEnabled(context)) {
+                    IdentityArchiveSettings.isEnabled(context)) {
                 request.archiveWire = archiveIdentity.resolve(context, request.archiveCapture,
                         request.nick, request.eventTimestamp);
                 String[] delivery = Arrays.copyOf(preparedSender, 6);
