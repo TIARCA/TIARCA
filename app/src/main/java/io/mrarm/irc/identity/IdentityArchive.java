@@ -235,13 +235,19 @@ public final class IdentityArchive {
                     new Object[]{s.at,id});
         }
         writeObservation(db,atoms,new Observation(id,s.nick,s.ident,s.host,s.account,s.at));
-        for(IdentityRecognition.Key key: IdentityRecognition.keys(s)) {
+        // All keys of an exact tuple are generated and observed together.
+        // Date sharing is local to this node, never to its correlated component.
+        List<IdentityRecognition.Key> keys=IdentityRecognition.keys(s);
+        if(!keys.isEmpty()) {
+            db.execSQL("INSERT OR IGNORE INTO recognition_dates(identity_id,first_seen,last_seen) VALUES(?,?,?)",
+                    new Object[]{id,s.at,s.at});
+            db.execSQL("UPDATE recognition_dates SET first_seen=min(first_seen,?),last_seen=max(last_seen,?)"
+                    + " WHERE identity_id=?",new Object[]{s.at,s.at,id});
+        }
+        for(IdentityRecognition.Key key:keys) {
             long[] k=keyRefs(db,atoms,key.kind,key.value);
-            db.execSQL("INSERT OR IGNORE INTO recognition_keys(identity_id,kind,p1,p2,p3,first_seen,last_seen)"
-                    + " VALUES(?,?,?,?,?,?,?)",new Object[]{id,k[0],k[1],k[2],k[3],s.at,s.at});
-            db.execSQL("UPDATE recognition_keys SET first_seen=min(first_seen,?),last_seen=max(last_seen,?)"
-                    + " WHERE identity_id=? AND kind=? AND p1=? AND p2=? AND p3=?",
-                    new Object[]{s.at,s.at,id,k[0],k[1],k[2],k[3]});
+            db.execSQL("INSERT OR IGNORE INTO recognition_keys(identity_id,kind,p1,p2,p3)"
+                    + " VALUES(?,?,?,?,?)",new Object[]{id,k[0],k[1],k[2],k[3]});
         }
         return id;
     }
@@ -287,10 +293,11 @@ public final class IdentityArchive {
         for(IdentityRecognition.Key k:IdentityRecognition.keys(sample)) {
             long[] refs=keyRefs(db,null,k.kind,k.value);
             if(refs[1]==0||refs[2]==0||refs[3]==0)continue;
-            try(Cursor c=db.rawQuery("SELECT k.identity_id,k.last_seen FROM recognition_keys k"
+            try(Cursor c=db.rawQuery("SELECT k.identity_id,d.last_seen FROM recognition_keys k"
                     + " JOIN identities t ON t.id=k.identity_id"
+                    + " JOIN recognition_dates d ON d.identity_id=k.identity_id"
                     + " WHERE t.network=? AND k.kind=? AND k.p1=? AND k.p2=? AND k.p3=? AND k.blocked=0"
-                    + " AND (k.kind=1 OR k.last_seen>=?) ORDER BY k.identity_id LIMIT ?",
+                    + " AND (k.kind=1 OR d.last_seen>=?) ORDER BY k.identity_id LIMIT ?",
                     new String[]{sample.network,str(refs[0]),str(refs[1]),str(refs[2]),str(refs[3]),
                             str(cutoff),str(limit+1)})) {
                 int n=0;
@@ -337,11 +344,12 @@ public final class IdentityArchive {
         while(!queue.isEmpty() && complete) {
             long from=queue.remove();
             String f=Long.toString(from),c=Long.toString(cutoff);
-            try(Cursor keys=db.rawQuery("SELECT k.kind,k.p1,k.p2,k.p3,k.last_seen,a.value,b.value,d.value"
+            try(Cursor keys=db.rawQuery("SELECT k.kind,k.p1,k.p2,k.p3,dt.last_seen,a.value,b.value,d.value"
                     + " FROM recognition_keys k JOIN atoms a ON a.id=k.p1"
                     + " JOIN atoms b ON b.id=k.p2 JOIN atoms d ON d.id=k.p3"
+                    + " JOIN recognition_dates dt ON dt.identity_id=k.identity_id"
                     + " WHERE k.identity_id=? AND k.blocked=0"
-                    + " AND (k.kind=1 OR k.last_seen>=?) ORDER BY k.kind,k.p1,k.p2,k.p3",
+                    + " AND (k.kind=1 OR dt.last_seen>=?) ORDER BY k.kind,k.p1,k.p2,k.p3",
                     new String[]{f,c})) {
                 while(complete && keys.moveToNext()) {
                     String code=keys.getString(0),p1=keys.getString(1),p2=keys.getString(2),p3=keys.getString(3);
@@ -352,11 +360,12 @@ public final class IdentityArchive {
                             ?IdentityRecognition.pack(keys.getString(5),keys.getString(6))
                             :IdentityRecognition.pack(keys.getString(5),keys.getString(6),keys.getString(7));
                     long lastSeen=keys.getLong(4);
-                    try(Cursor members=db.rawQuery("SELECT k.identity_id,k.last_seen FROM recognition_keys k"
+                    try(Cursor members=db.rawQuery("SELECT k.identity_id,d.last_seen FROM recognition_keys k"
                             + " JOIN identities t ON t.id=k.identity_id"
+                            + " JOIN recognition_dates d ON d.identity_id=k.identity_id"
                             + " WHERE k.kind=? AND k.p1=? AND k.p2=? AND k.p3=? AND k.identity_id<>?"
                             + " AND t.network=? AND k.blocked=0"
-                            + " AND (k.kind=1 OR k.last_seen>=?)"
+                            + " AND (k.kind=1 OR d.last_seen>=?)"
                             + " ORDER BY k.identity_id LIMIT ?",
                             new String[]{code,p1,p2,p3,f,network,c,Integer.toString(edgeLimit+1)})) {
                         while(members.moveToNext()) {
@@ -572,7 +581,10 @@ public final class IdentityArchive {
         try {
             db.delete("masks","last_seen < ?",new String[]{Long.toString(cutoff)});
             db.delete("observed_nodes","last_seen < ?",new String[]{Long.toString(cutoff)});
-            db.delete("recognition_keys","kind <> 1 AND last_seen < ?",new String[]{Long.toString(cutoff)});
+            db.execSQL("DELETE FROM recognition_keys WHERE kind<>1 AND identity_id IN"
+                    + " (SELECT identity_id FROM recognition_dates WHERE last_seen<?)",new Object[]{cutoff});
+            db.execSQL("DELETE FROM recognition_dates WHERE last_seen<? AND identity_id NOT IN"
+                    + " (SELECT identity_id FROM recognition_keys)",new Object[]{cutoff});
             db.delete("identity_links","last_seen < ?",new String[]{Long.toString(cutoff)});
             db.execSQL("DELETE FROM identities WHERE last_seen < ?"
                     + " AND id NOT IN (SELECT identity_id FROM masks)"
@@ -649,10 +661,12 @@ public final class IdentityArchive {
             db.execSQL("CREATE INDEX observed_nodes_lookup ON observed_nodes(mapping,nick,ident,host,account,scope,last_seen)");
             db.execSQL("CREATE TABLE recognition_keys(identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,"
                     + "kind INTEGER NOT NULL,p1 INTEGER NOT NULL REFERENCES atoms(id),p2 INTEGER NOT NULL REFERENCES atoms(id),"
-                    + "p3 INTEGER NOT NULL REFERENCES atoms(id),first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,"
+                    + "p3 INTEGER NOT NULL REFERENCES atoms(id),"
                     + "blocked INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(identity_id,kind,p1,p2,p3)) WITHOUT ROWID");
             db.execSQL("CREATE INDEX recognition_lookup ON recognition_keys(kind,p1,p2,p3)");
-            db.execSQL("CREATE INDEX recognition_expiry ON recognition_keys(last_seen)");
+            db.execSQL("CREATE TABLE recognition_dates(identity_id INTEGER PRIMARY KEY REFERENCES identities(id) ON DELETE CASCADE,"
+                    + "first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL)");
+            db.execSQL("CREATE INDEX recognition_dates_expiry ON recognition_dates(last_seen)");
         }
 
         private void createRecognitionTables(SQLiteDatabase db) {
@@ -723,8 +737,17 @@ public final class IdentityArchive {
                     if(count<256)break;
                 }
             }
-            db.execSQL("INSERT INTO recognition_keys(identity_id,kind,p1,p2,p3,first_seen,last_seen,blocked)"
-                    + " SELECT k.identity_id,m.code,m.p1,m.p2,m.p3,k.first_seen,k.last_seen,k.blocked"
+            // v2/v3 write the same timestamp pair to every key of an exact
+            // tuple. Verify the invariant before sharing dates, not afterwards.
+            // A database outside this invariant must not be silently rewritten.
+            try(Cursor c=db.rawQuery("SELECT identity_id FROM recognition_keys_legacy GROUP BY identity_id"
+                    + " HAVING min(first_seen)<>max(first_seen) OR min(last_seen)<>max(last_seen) LIMIT 1",null)) {
+                if(c.moveToFirst())throw new IllegalStateException("Inconsistent legacy recognition dates");
+            }
+            db.execSQL("INSERT INTO recognition_dates SELECT identity_id,min(first_seen),max(last_seen)"
+                    + " FROM recognition_keys_legacy GROUP BY identity_id");
+            db.execSQL("INSERT INTO recognition_keys(identity_id,kind,p1,p2,p3,blocked)"
+                    + " SELECT k.identity_id,m.code,m.p1,m.p2,m.p3,k.blocked"
                     + " FROM recognition_keys_legacy k JOIN identity_key_migration m"
                     + " ON m.kind=k.kind AND m.key_atom=k.key_atom");
             if(count(db,"observed_nodes")!=count(db,"observed_nodes_legacy")
