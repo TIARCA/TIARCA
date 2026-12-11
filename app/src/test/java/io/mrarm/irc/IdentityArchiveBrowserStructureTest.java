@@ -1,0 +1,32 @@
+package io.mrarm.irc;
+
+import org.junit.Test;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import static org.junit.Assert.*;
+
+public class IdentityArchiveBrowserStructureTest {
+    private static String read(String path) throws Exception {
+        Path p=Paths.get("app",path);
+        if(!Files.exists(p))p=Paths.get(path);
+        return new String(Files.readAllBytes(p),StandardCharsets.UTF_8);
+    }
+
+    @Test public void allEntryPointsOpenTheSameBrowser() throws Exception {
+        String menu=read("src/main/java/io/mrarm/irc/dialog/NicknameContextMenu.java");
+        String whois=read("src/main/java/io/mrarm/irc/dialog/UserBottomSheetDialog.java");
+        String storage=read("src/main/java/io/mrarm/irc/StorageSettingsAdapter.java");
+        assertTrue(menu.contains("IdentityArchiveBrowser.show(context,archiveNetwork,targetNick)"));
+        assertTrue(whois.contains("IdentityArchiveBrowser.show(mContext,network,mNick)"));
+        assertTrue(storage.contains("IdentityArchiveBrowser.show(ctx,null,null)"));
+        String browser=read("src/main/java/io/mrarm/irc/dialog/IdentityArchiveBrowser.java");
+        assertTrue(browser.contains("AppExecutors.IO.execute"));
+        assertTrue(browser.contains("expected!=IdentityArchive.generation()"));
+        assertTrue(browser.contains("setMembershipBlocked"));
+        assertFalse(browser.contains("sendWhois("));
+        assertFalse(browser.contains("sendCommandRaw("));
+        assertFalse(browser.contains("joinChannels("));
+    }
+}

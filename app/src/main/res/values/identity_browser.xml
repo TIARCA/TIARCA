@@ -25,7 +25,7 @@
     <string name="identity_browser_page">Page %1$d · %2$d observations · %3$d permanent accounts</string>
     <string name="identity_browser_no_results">No matching observations or accounts in the selected scope.</string>
     <string name="identity_browser_more_results">More results available on the next page.</string>
-    <string name="identity_browser_find_account_observations">Find account observations</string>
+    <string name="identity_browser_find_account_observations">Search this account name</string>
     <string name="identity_browser_anchor_notice">Permanent account record. It does not identify a person or restore expired masks.</string>
     <string name="identity_browser_related">Show related observations</string>
     <string name="identity_browser_masks_limited">Only the most recent masks are shown.</string>
@@ -53,6 +53,8 @@
     <string name="identity_kind_ident_ip2">Ident + cloak suffix IP2</string>
     <string name="identity_kind_account_change">Observed account change</string>
     <string name="identity_kind_chghost">Observed host change</string>
+    <string name="identity_browser_whois_hint">Open local identity archive</string>
+    <string name="identity_browser_nicks">Observed nicknames (%1$d): %2$s</string>
     <string-array name="identity_browser_fields">
         <item>Nickname</item>
         <item>Ident</item>

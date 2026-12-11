@@ -851,14 +851,26 @@ public class UserBottomSheetDialog {
             return new EntryHolder(view);
         }
 
+        private boolean hasArchiveAction() {
+            return mConnection!=null && !mConnection.getIdentityArchiveNetwork().isEmpty();
+        }
+
+        private boolean isArchiveAction(int position) {
+            return hasArchiveAction() && position==mEntries.size();
+        }
+
         @Override
         public void onBindViewHolder(RecyclerView.ViewHolder holder, int position) {
-            ((EntryHolder) holder).bind(mEntries.get(position));
+            Pair<String,String> entry=isArchiveAction(position)
+                    ?new Pair<>(mContext.getString(R.string.identity_browser_title),
+                            mContext.getString(R.string.identity_browser_whois_hint))
+                    :mEntries.get(position);
+            ((EntryHolder) holder).bind(entry);
         }
 
         @Override
         public int getItemCount() {
-            return mEntries.size();
+            return mEntries.size()+(hasArchiveAction()?1:0);
         }
 
         private class EntryHolder extends RecyclerView.ViewHolder {
@@ -870,11 +882,22 @@ public class UserBottomSheetDialog {
                 mTitle = itemView.findViewById(R.id.title);
                 mValue = itemView.findViewById(R.id.value);
                 itemView.setOnLongClickListener((View v) -> {
+                    if(isArchiveAction(getBindingAdapterPosition()))return false;
                     copyValueToClipboard(v.getContext(), mTitle.getText(), mValue.getText());
                     return true;
                 });
                 itemView.setOnClickListener(v -> {
-                    if (mWhoisRetryAvailable && getBindingAdapterPosition() == 0 &&
+                    int position=getBindingAdapterPosition();
+                    if(position==RecyclerView.NO_POSITION)return;
+                    if(isArchiveAction(position)) {
+                        if(mNick!=null&&!mNick.isEmpty()) {
+                            String network=mConnection.getIdentityArchiveNetwork();
+                            mDialog.dismiss();
+                            IdentityArchiveBrowser.show(mContext,network,mNick);
+                        }
+                        return;
+                    }
+                    if (mWhoisRetryAvailable && position == 0 &&
                             mNick != null && mConnection != null && mConnection.getApiInstance() != null)
                         requestData(mNick, mConnection.getApiInstance());
                 });

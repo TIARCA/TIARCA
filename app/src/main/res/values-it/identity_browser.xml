@@ -25,7 +25,7 @@
     <string name="identity_browser_page">Pagina %1$d · %2$d osservazioni · %3$d account permanenti</string>
     <string name="identity_browser_no_results">Nessuna osservazione o account corrispondente nell’ambito selezionato.</string>
     <string name="identity_browser_more_results">Altri risultati disponibili nella pagina successiva.</string>
-    <string name="identity_browser_find_account_observations">Cerca osservazioni dell’account</string>
+    <string name="identity_browser_find_account_observations">Cerca questo nome account</string>
     <string name="identity_browser_anchor_notice">Record permanente dell’account. Non identifica una persona e non ripristina le maschere scadute.</string>
     <string name="identity_browser_related">Mostra osservazioni correlate</string>
     <string name="identity_browser_masks_limited">Sono mostrate solo le maschere più recenti.</string>
@@ -53,6 +53,8 @@
     <string name="identity_kind_ident_ip2">Ident + suffisso cloak IP2</string>
     <string name="identity_kind_account_change">Cambio account osservato</string>
     <string name="identity_kind_chghost">Cambio host osservato</string>
+    <string name="identity_browser_whois_hint">Apri archivio identità locale</string>
+    <string name="identity_browser_nicks">Nickname osservati (%1$d): %2$s</string>
     <string-array name="identity_browser_fields">
         <item>Nickname</item>
         <item>Ident</item>

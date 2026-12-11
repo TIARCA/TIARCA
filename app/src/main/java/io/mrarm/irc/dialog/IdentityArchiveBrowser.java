@@ -116,6 +116,7 @@ public final class IdentityArchiveBrowser {
 
         status=new TextView(themed);
         status.setTextIsSelectable(true);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         status.setPadding(0,dp(6),0,dp(6));
         root.addView(status);
         list=new ListView(themed);
@@ -218,8 +219,11 @@ public final class IdentityArchiveBrowser {
     private void render(String text,List<Row> result) {
         status.setText(text);
         rows.clear();rows.addAll(result);
+        adapter.setNotifyOnChange(false);
         adapter.clear();
-        for(Row row:rows)adapter.add(row.text);
+        List<String> labels=new ArrayList<>(rows.size());
+        for(Row row:rows)labels.add(row.text);
+        adapter.addAll(labels);
         adapter.notifyDataSetChanged();
         list.setSelection(0);
         search.setEnabled(true);
@@ -361,6 +365,17 @@ public final class IdentityArchiveBrowser {
             return new RelatedData(candidates,nodes);
         },result->{
             List<Row> data=new ArrayList<>();
+            java.util.Set<String> nicks=new java.util.LinkedHashSet<>();
+            long cutoff=System.currentTimeMillis()-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
+            for(IdentityArchive.Snapshot s:result.nodes)
+                for(IdentityArchive.Mask m:s.masks)if(m.lastSeen>=cutoff)nicks.add(m.nick);
+            if(!nicks.isEmpty()) {
+                List<String> sample=new ArrayList<>(nicks);
+                int max=Math.min(32,sample.size());
+                data.add(new Row(tr(R.string.identity_browser_nicks,nicks.size(),
+                        android.text.TextUtils.join(", ",sample.subList(0,max)))
+                        +(sample.size()>max?" …":""),null));
+            }
             for(IdentityArchive.Snapshot s:result.nodes) {
                 StringBuilder label=new StringBuilder(tr(R.string.identity_browser_node_title,s.id));
                 if(s.id==id)label.append(" · ").append(tr(R.string.identity_browser_selected));
@@ -368,9 +383,14 @@ public final class IdentityArchiveBrowser {
                 if(s.id!=id) {
                     List<String> reasons=new ArrayList<>();
                     for(IdentityArchive.Evidence edge:result.candidates.evidence)
-                        if(edge.to==s.id&&!reasons.contains(kind(edge.kind)))reasons.add(kind(edge.kind));
+                        if(edge.to==s.id) {
+                            String reason="#"+edge.from+" · "+kind(edge.kind);
+                            if(!edge.key.isEmpty())reason+=" ("+IdentityArchive.describeKey(edge.kind,edge.key)+")";
+                            if(!reasons.contains(reason))reasons.add(reason);
+                        }
                     if(!reasons.isEmpty())label.append("\n").append(tr(R.string.identity_browser_path,
-                            android.text.TextUtils.join(", ",reasons)));
+                            android.text.TextUtils.join("; ",reasons.subList(0,Math.min(3,reasons.size()))))
+                            + (reasons.size()>3?" …":""));
                 }
                 data.add(new Row(label.toString(),()->showNode(s.id,g,()->showRelated(id,g,limit))));
             }

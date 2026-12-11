@@ -184,8 +184,9 @@ node itself remains permanent. No PVT or AutoMod consumer is connected yet.
 
 ## Phase 4 — Sgamanick native archive browser
 
-The nickname context menu opens Sgamanick next to WHOIS, scoped to the same
-actual endpoint/network as the collector. Storage settings → Identity archive
+The nickname context menu opens Sgamanick next to WHOIS, and the WHOIS
+panel also includes a local archive action, scoped to the same actual
+endpoint/network as the collector. Storage settings → Identity archive
 → Sgamanick opens the offline browser across all stored networks. Collection
 can be disabled without losing access to existing, non-expired records.
 No new IRC requests are issued, and the browser does not open private
@@ -205,7 +206,8 @@ conversations, modify AutoMod or identify a currently connected user.
 - Inspect an observation's raw masks, related graph and active/excluded
   key memberships or explicit transitions. The graph initially displays
   up to 128 nodes, expandable to 512, and explicitly reports incomplete
-  results. Representative path evidence may be indirect. Cloak suffixes
+  results. A nickname summary lists observed spellings and representative path evidence
+includes the source node and key; paths may be indirect. Cloak suffixes
   are not decoded IP addresses. Search pages are live snapshots, not a
   frozen cursor across edits/collection.
 - Tap an evidence row to confirm exclusion or restoration. The operation
