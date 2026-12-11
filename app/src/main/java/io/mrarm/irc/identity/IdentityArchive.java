@@ -277,8 +277,8 @@ public final class IdentityArchive {
         if(!sample.valid()||!file.exists())return 0;
         long cutoff=sample.at-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
         SQLiteDatabase db=store.getReadableDatabase();
-        long[] tuple=tupleRefs(db,null,s);
-        return lookupNode(db,tuple,s.network,cutoff);
+        long[] tuple=tupleRefs(db,null,sample);
+        return lookupNode(db,tuple,sample.network,cutoff);
     }
 
     /** Direct candidates only; never choose one silently. Lookup is worker-only. */
