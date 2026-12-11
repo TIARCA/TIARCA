@@ -524,6 +524,12 @@ public class ServerConnectionInfo {
         return mServerConfig.shouldHideJoinPartMessages();
     }
 
+    /** Same endpoint scope used by the passive identity collector. */
+    public String getIdentityArchiveNetwork() {
+        return mConnectionRequest==null?"":io.mrarm.irc.identity.IdentityRecognition.network(
+                mConnectionRequest.getServerIP(),mConnectionRequest.getServerPort());
+    }
+
     public String getServerAddress() {
         List<String> addresses = mServerConfig.getConnectionAddresses();
         return addresses.isEmpty() ? mServerConfig.address :

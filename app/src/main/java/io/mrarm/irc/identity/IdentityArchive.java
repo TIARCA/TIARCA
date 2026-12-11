@@ -437,6 +437,205 @@ public final class IdentityArchive {
         return new Candidates(seen,edges,complete);
     }
 
+    public enum SearchField { NICK, IDENT, HOST, ACCOUNT }
+
+    public static final class SearchHit {
+        public final long id;
+        public final String network;
+        public final Mask mask;
+        SearchHit(Cursor c) {
+            mask=new Mask(c);id=c.getLong(6);network=c.getString(7);
+        }
+    }
+
+    public static final class SearchPage {
+        public final List<SearchHit> observations;
+        public final List<AccountAnchor> accounts;
+        public final boolean more;
+        SearchPage(List<SearchHit> observations,List<AccountAnchor> accounts,boolean more) {
+            this.observations=Collections.unmodifiableList(observations);
+            this.accounts=Collections.unmodifiableList(accounts);
+            this.more=more;
+        }
+    }
+
+    /**
+     * Explicit, exact-field discovery; never a recognition rule. Use the existing
+     * atom dictionary rather than creating more large indexes for an occasional
+     * user-initiated search. All queries run off the UI/IRC threads. The account
+     * page is separate from the observed masks and never joins their identities.
+     * Each page has an independent limit for observations and account anchors.
+     */
+    public synchronized SearchPage searchLocal(String network,SearchField field,String query,
+                                               long now,int offset,int limit) {
+        if(field==null||now<=0||offset<0||limit<1||limit>100)
+            throw new IllegalArgumentException("Invalid local identity search");
+        query=value(query,field==SearchField.HOST?192:64,true);
+        if(network!=null)network=value(network,256,true);
+        List<SearchHit> hits=new ArrayList<>();
+        List<AccountAnchor> anchors=new ArrayList<>();
+        if(!file.exists())return new SearchPage(hits,anchors,false);
+        SQLiteDatabase db=store.getReadableDatabase();
+        long cutoff=now-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
+        String column;
+        switch(field) {
+            case NICK:column="n.value";break;
+            case IDENT:column="i.value";break;
+            case HOST:column="h.value";break;
+            case ACCOUNT:column="a.value";break;
+            default:throw new IllegalArgumentException("Unknown search field");
+        }
+        List<String> args=new ArrayList<>();
+        args.add(str(cutoff));
+        if(network!=null)args.add(network);
+        String condition;
+        if(field==SearchField.NICK||field==SearchField.ACCOUNT) {
+            // CASEMAPPING is taken from each observed tuple, not from the
+            // current connection. Legacy raw rows fall back to ASCII discovery.
+            condition=foldedSearch(column,"o.mapping",false,args,query);
+        } else {
+            condition=column+" = ? COLLATE NOCASE";
+            args.add(query);
+        }
+        args.add(str(limit+1));args.add(str(offset));
+        try(Cursor c=db.rawQuery("SELECT n.value,i.value,h.value,a.value,m.first_seen,m.last_seen,m.identity_id,t.network"
+                + " FROM masks m JOIN identities t ON t.id=m.identity_id"
+                + " JOIN atoms n ON n.id=m.nick JOIN atoms i ON i.id=m.ident"
+                + " JOIN atoms h ON h.id=m.host JOIN atoms a ON a.id=m.account"
+                + " LEFT JOIN observed_nodes o ON o.identity_id=m.identity_id"
+                + " WHERE m.last_seen>=?" +(network==null?"":" AND t.network=?")
+                + " AND "+condition+" ORDER BY m.last_seen DESC,m.identity_id,m.nick,m.ident,m.host,m.account LIMIT ? OFFSET ?",
+                args.toArray(new String[0]))) {
+            while(c.moveToNext())hits.add(new SearchHit(c));
+        }
+        if(field==SearchField.ACCOUNT && IdentityRecognition.authenticated(query)) {
+            args.clear();
+            if(network!=null)args.add(network);
+            condition=foldedSearch("a.value","x.mapping",true,args,query);
+            args.add(str(limit+1));args.add(str(offset));
+            try(Cursor c=db.rawQuery("SELECT x.id,x.network,x.mapping,a.value,x.first_seen,x.last_seen"
+                    + " FROM account_anchors x JOIN atoms a ON a.id=x.account WHERE "
+                    +(network==null?"":"x.network=? AND ")+condition
+                    +" ORDER BY x.last_seen DESC,x.id LIMIT ? OFFSET ?",args.toArray(new String[0]))) {
+                while(c.moveToNext())anchors.add(new AccountAnchor(c));
+            }
+        }
+        boolean more=hits.size()>limit||anchors.size()>limit;
+        if(hits.size()>limit)hits.remove(hits.size()-1);
+        if(anchors.size()>limit)anchors.remove(anchors.size()-1);
+        return new SearchPage(hits,anchors,more);
+    }
+
+    // SQLite lower() is ASCII, as is IRC CASEMAPPING. All expressions and
+    // columns are internally selected; query text is always bound separately.
+    private static String foldedSearch(String column,String mapping,boolean exactLegacy,
+                                       List<String> args,String query) {
+        String ascii="lower("+column+")";
+        String strict="replace(replace(replace("+ascii+",'[','{'),']','}'),char(92),'|')";
+        String rfc="replace("+strict+",'^','~')";
+        String fallback=exactLegacy?column:ascii;
+        args.add(IdentityRecognition.fold(query,io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459));
+        args.add(IdentityRecognition.fold(query,io.mrarm.chatlib.irc.IRCCaseMapping.STRICT_RFC1459));
+        args.add(IdentityRecognition.fold(query,io.mrarm.chatlib.irc.IRCCaseMapping.ASCII));
+        args.add(exactLegacy?query:IdentityRecognition.fold(query,io.mrarm.chatlib.irc.IRCCaseMapping.ASCII));
+        return "(CASE "+mapping+" WHEN 2 THEN "+rfc+" WHEN 3 THEN "+strict
+                +" WHEN 1 THEN "+ascii+" ELSE "+fallback+" END"
+                +" = CASE "+mapping+" WHEN 2 THEN ? WHEN 3 THEN ? WHEN 1 THEN ? ELSE ? END)";
+    }
+
+    /** Active or suppressed evidence attached to one node. No implicit merges. */
+    public static final class Membership {
+        public final long node,other,lastSeen;
+        public final String kind,key;
+        public final boolean blocked;
+        Membership(long node,long other,long lastSeen,String kind,String key,boolean blocked) {
+            this.node=node;this.other=other;this.lastSeen=lastSeen;
+            this.kind=kind;this.key=key;this.blocked=blocked;
+        }
+    }
+
+    public static final class MembershipPage {
+        public final List<Membership> rows;
+        public final boolean complete;
+        MembershipPage(List<Membership> rows,boolean complete) {
+            this.rows=Collections.unmodifiableList(rows);this.complete=complete;
+        }
+    }
+
+    /** Includes suppressed evidence, so a manual separation can be reversed.
+     * A bound applies to the combined key and transition list. */
+    public synchronized MembershipPage inspectMemberships(long id,long now,int limit) {
+        checkLimit(limit);
+        List<Membership> rows=new ArrayList<>();
+        if(!file.exists())return new MembershipPage(rows,true);
+        SQLiteDatabase db=store.getReadableDatabase();
+        String cutoff=str(now-IdentityArchiveSettings.retentionDays(context)*DAY_MS);
+        try(Cursor c=db.rawQuery("SELECT k.kind,a.value,b.value,d.value,dt.last_seen,k.blocked"
+                +" FROM recognition_keys k JOIN atoms a ON a.id=k.p1 JOIN atoms b ON b.id=k.p2"
+                +" JOIN atoms d ON d.id=k.p3 JOIN recognition_dates dt ON dt.identity_id=k.identity_id"
+                +" WHERE k.identity_id=? AND dt.last_seen>=? ORDER BY k.kind,k.p1,k.p2,k.p3 LIMIT ?",
+                new String[]{str(id),cutoff,str(limit+1)})) {
+            while(c.moveToNext()) {
+                IdentityRecognition.Kind kind=kindFromCode(c.getInt(0));
+                String packed=keyArity(kind)==2?IdentityRecognition.pack(c.getString(1),c.getString(2))
+                        :IdentityRecognition.pack(c.getString(1),c.getString(2),c.getString(3));
+                rows.add(new Membership(id,0,c.getLong(4),kind.name(),packed,c.getInt(5)!=0));
+            }
+        }
+        if(rows.size()<=limit) {
+            try(Cursor c=db.rawQuery("SELECT left_id,right_id,kind,last_seen,blocked FROM identity_links"
+                    +" WHERE (left_id=? OR right_id=?) AND last_seen>=?"
+                    +" ORDER BY last_seen DESC,left_id,right_id,kind LIMIT ?",
+                    new String[]{str(id),str(id),cutoff,str(limit+1-rows.size())})) {
+                while(c.moveToNext())rows.add(new Membership(id,c.getLong(0)==id?c.getLong(1):c.getLong(0),
+                        c.getLong(3),c.getString(2),"",c.getInt(4)!=0));
+            }
+        }
+        boolean complete=rows.size()<=limit;
+        if(!complete)rows.remove(rows.size()-1);
+        return new MembershipPage(rows,complete);
+    }
+
+    /**
+     * Confirmed UI edit of an existing, still-valid membership. The generation
+     * protects against a dialog left open across a clear/restore (IDs may be reused).
+     * Compare the current blocked state too: do not overwrite a newer manual edit.
+     */
+    public synchronized boolean setMembershipBlocked(Membership m,long expectedGeneration,long now,boolean blocked) {
+        if(m==null||expectedGeneration!=generation()||!file.exists()||m.blocked==blocked)return false;
+        SQLiteDatabase db=store.getWritableDatabase();
+        String cutoff=str(now-IdentityArchiveSettings.retentionDays(context)*DAY_MS);
+        ContentValues update=new ContentValues();
+        update.put("blocked",blocked?1:0);
+        String previous=m.blocked?"1":"0";
+        if(m.other!=0) {
+            return db.update("identity_links",update,"left_id=? AND right_id=? AND kind=? AND blocked=? AND last_seen>=?",
+                    new String[]{str(Math.min(m.node,m.other)),str(Math.max(m.node,m.other)),m.kind,previous,cutoff})==1;
+        }
+        long[] k=keyRefs(db,null,IdentityRecognition.Kind.valueOf(m.kind),m.key);
+        return db.update("recognition_keys",update,"identity_id=? AND kind=? AND p1=? AND p2=? AND p3=? AND blocked=?"
+                        +" AND identity_id IN(SELECT identity_id FROM recognition_dates WHERE last_seen>=?)",
+                new String[]{str(m.node),str(k[0]),str(k[1]),str(k[2]),str(k[3]),previous,cutoff})==1;
+    }
+
+    /** Render stored evidence without exposing the internal length-prefix encoding.
+     * IP1/IP2 values are opaque cloak suffixes, never decoded IP addresses. */
+    public static String describeKey(String kindName,String key) {
+        IdentityRecognition.Kind kind=IdentityRecognition.Kind.valueOf(kindName);
+        if(key.isEmpty())return "";
+        String[] parts=IdentityRecognition.unpack(key,keyArity(kind));
+        int start=(kind==IdentityRecognition.Kind.ACCOUNT||kind==IdentityRecognition.Kind.NICK_IDENT
+                ||kind==IdentityRecognition.Kind.NICK_PROVIDER||kind==IdentityRecognition.Kind.NICK_IP1
+                ||kind==IdentityRecognition.Kind.NICK_IP2)?1:0;
+        if(kind==IdentityRecognition.Kind.NICK_IP1||kind==IdentityRecognition.Kind.NICK_IP2
+                ||kind==IdentityRecognition.Kind.IDENT_IP1||kind==IdentityRecognition.Kind.IDENT_IP2) {
+            int n=(kind==IdentityRecognition.Kind.NICK_IP2||kind==IdentityRecognition.Kind.IDENT_IP2)?3:2;
+            String[] suffix=IdentityRecognition.unpack(parts[parts.length-1],n);
+            parts[parts.length-1]=n==3?suffix[1]+"."+suffix[2]+".IP":suffix[1]+".IP";
+        }
+        return android.text.TextUtils.join(" + ",java.util.Arrays.copyOfRange(parts,start,parts.length));
+    }
+
     private static void checkLimit(int limit) {
         if(limit<1||limit>512) throw new IllegalArgumentException("Invalid candidate limit");
     }
