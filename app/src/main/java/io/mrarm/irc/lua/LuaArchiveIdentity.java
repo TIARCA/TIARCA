@@ -70,6 +70,14 @@ final class LuaArchiveIdentity {
         }
     }
 
+    static boolean current(Context context, String wire) {
+        if (!IdentityArchiveSettings.isEnabled(context) || wire == null) return false;
+        int start = wire.indexOf('|');
+        int end = wire.indexOf('|', start + 1);
+        return start >= 0 && end > start &&
+                Long.toString(IdentityArchive.generation()).equals(wire.substring(start + 1, end));
+    }
+
     private static String status(String value, long generation) {
         return value + "|" + generation + "|0|0|";
     }
@@ -77,13 +85,13 @@ final class LuaArchiveIdentity {
     static String encode(long generation, long node, long account, List<Long> ids) {
         if (node <= 0 || ids.isEmpty() || ids.size() > LIMIT || !ids.contains(node))
             return status("incomplete", generation);
+        for (Long id : ids) if (id == null || id <= 0) return status("incomplete", generation);
         ArrayList<Long> sorted = new ArrayList<>(ids);
         Collections.sort(sorted);
         StringBuilder out = new StringBuilder("ok|").append(generation).append('|')
                 .append(node).append('|').append(account).append('|');
         boolean first = true;
         for (Long id : sorted) {
-            if (id == null || id <= 0) return status("incomplete", generation);
             if (!first) out.append(',');
             first = false;
             out.append(id);

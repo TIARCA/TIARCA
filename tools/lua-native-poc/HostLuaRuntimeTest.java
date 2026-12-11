@@ -1338,7 +1338,8 @@ public final class HostLuaRuntimeTest {
             String identityScript = "tiarca.identity_v2()\n"
                     + "tiarca.on('message', function(e) "
                     + "if e.sender then tiarca.log(e.sender.nick..':'..e.sender.prefix..':'.."
-                    + "tostring(e.sender.account)..':'..tostring(e.sender.account_known)) "
+                    + "tostring(e.sender.account)..':'..tostring(e.sender.account_known).."
+                    + "(e.sender.archive_identity and ':'..e.sender.archive_identity or '')) "
                     + "else tiarca.log('no sender') end end)\n"
                     + "tiarca.on('command', function(e) "
                     + "tiarca.get_users(e.channel,{token='voice',prefix='+',limit=100}) end)\n"
@@ -1363,8 +1364,8 @@ public final class HostLuaRuntimeTest {
                     new byte[0][], false, true, new byte[0][], false,
                     new byte[][]{bytes("ident"), bytes("host"), bytes("+"), bytes("*"),
                             bytes(""), bytes("ok|1|10|0|10,11")}));
-            check(withArchive.length == 4 && "Alice:+:*:true".equals(withArchive[3]),
-                    "Optional archive metadata preserves existing sender behavior");
+            check(withArchive.length == 4 && "Alice:+:*:true:ok|1|10|0|10,11".equals(withArchive[3]),
+                    "Optional archive metadata reaches Lua without changing existing sender fields");
             String[] denied = event(OTHER, "message", "#room", "Alice", "hello");
             check(denied.length == 4 && "no sender".equals(denied[3]),
                     "No sender without identity permission");

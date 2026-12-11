@@ -1237,6 +1237,15 @@ public final class LuaScriptDispatcher {
                 finishSlot(request.slot);
                 return;
             }
+            // Archive clear/disable/restore may occur while this serialized slot
+            // waits for a preceding callback. Strip stale shadow metadata.
+            String[] preparedSender = data.getStringArray(LuaDiagnosticService.EXTRA_SENDER);
+            if (preparedSender != null && preparedSender.length == 6 &&
+                    (!LuaModerationPolicy.v4Script(script) ||
+                            !LuaArchiveIdentity.current(context, preparedSender[5]))) {
+                data.putStringArray(LuaDiagnosticService.EXTRA_SENDER,
+                        Arrays.copyOf(preparedSender, 5));
+            }
             request.sentNanos = System.nanoTime();
             metrics.queue(request.sentNanos - request.receivedNanos);
             // Messenger may recycle the Message after send; inspect Bundle first.

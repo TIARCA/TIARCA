@@ -63,3 +63,7 @@ To enable both engines on a network, run `/lua mod modo live`, `/lua mod motore 
 Nella scheda SERVER i report AutoMod sono strutturati per motore (A, B1, B2, C), con ora, nickname/alias selezionabili per WHOIS, infrazione, azione e testo originale. L'invio di un comando può aggiornare il report della stessa richiesta; non conferma l'esecuzione lato IRC. Per vedere e archiviare anche i report live di B2/C, serve un APK aggiornato con Harvester aggiornato.
 
 The Server tab displays structured AutoMod reports with engine, time, WHOIS links, infraction, action and original text. A command dispatch can update the report from the same request; it does not confirm server-side execution. An updated APK and Harvester are needed to display and archive B2/C live reports.
+
+### Identity Engine phase 6a / confronto nativo (preparatorio)
+
+`/lua mod identita` mostra i contatori diagnostici della VM: campioni completi, mancanti, incompleti, non risolti dal grafo Lua e possibili concordanze/divergenze. Richiede il nuovo APK e l'archivio identità attivo; lo script aggiornato rimane compatibile con APK privi del campo sperimentale. I campioni sono limitati e i contatori possono sovrapporsi. Nessuna infrazione viene migrata o trasferita dal grafo nativo in questo stadio; la logica live resta identica. Non si tratta di una modalità monitor dei motori di moderazione.
