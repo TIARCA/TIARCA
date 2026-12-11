@@ -95,7 +95,8 @@ public final class WhoXAccountHandler implements CommandDisconnectHandler {
         int numeric = CommandHandler.toNumeric(command);
         if (numeric == RPL_WHOSPCRPL) {
             // WHO #channel %tna,NNN -> requester, token, nick, account
-            if (params.size() < 4)
+            if (params.size() < 4||sender==null||sender.getUser()!=null||sender.getHost()!=null
+                    ||tags.containsKey("batch")||tags.containsKey("time"))
                 return;
             String token = params.get(1);
             synchronized (this) {
@@ -114,7 +115,8 @@ public final class WhoXAccountHandler implements CommandDisconnectHandler {
             }
             return;
         }
-        if (numeric == RPL_ENDOFWHO && params.size() >= 2) {
+        if (numeric == RPL_ENDOFWHO && params.size() >= 2&&sender!=null
+                &&sender.getUser()==null&&sender.getHost()==null&&!tags.containsKey("batch")&&!tags.containsKey("time")) {
             String channel = params.get(1);
             List<Runnable> callbacks = new ArrayList<>();
             synchronized (this) {
