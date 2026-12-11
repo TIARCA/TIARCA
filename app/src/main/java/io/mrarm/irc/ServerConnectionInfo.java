@@ -101,8 +101,18 @@ public class ServerConnectionInfo {
                 thread.setDaemon(true);
                 return thread;
             });
-    private final Map<String,String> mPrivateObservedAccounts=new LinkedHashMap<>();
-    private final Set<String> mPrivateSafeRenames=new LinkedHashSet<>();
+    private static final class PrivateLiveEvidence {
+        final String ident,host;
+        final long generation;
+        String account;
+        boolean whoisStarted;
+        long lastRecordAt;
+        PrivateLiveEvidence(String ident,String host,long generation) {
+            this.ident=ident;this.host=host;this.generation=generation;
+        }
+    }
+    private final Map<String,PrivateLiveEvidence> mPrivateObservedAccounts=new LinkedHashMap<>();
+    private final Set<String> mPrivatePendingNickMoves=new LinkedHashSet<>();
     private final MonitoredUsersManager mMonitoredUsers;
     private final MonitoredUsersNotificationManager mMonitoredUsersNotifications;
     private final android.os.Handler mPrivatePresenceHandler =
@@ -935,22 +945,44 @@ public class ServerConnectionInfo {
         if(network.isEmpty())return;
         long epoch=mPrivateTransportEpoch,g=IdentityArchive.generation(),at=System.currentTimeMillis();
         String key=nick.toLowerCase(Locale.ROOT);
-        String signature=ident+"\\u0000"+host+"\\u0000"+(account==null?"":account);
+        final PrivateLiveEvidence observation;
+        boolean record=false,lookup=false;
         synchronized(this) {
-            if(signature.equals(mPrivateObservedAccounts.get(key)))return;
-            if(mPrivateObservedAccounts.size()>=512&&!mPrivateObservedAccounts.containsKey(key))return;
-            mPrivateObservedAccounts.put(key,signature);
+            PrivateLiveEvidence previous=mPrivateObservedAccounts.get(key);
+            if(previous==null||previous.generation!=g||!previous.ident.equals(ident)
+                    ||!previous.host.equalsIgnoreCase(host)) {
+                if(previous==null&&mPrivateObservedAccounts.size()>=512)return;
+                previous=new PrivateLiveEvidence(ident,host,g);
+                mPrivateObservedAccounts.put(key,previous);
+            }
+            observation=previous;
+            if(account!=null) {
+                if(PrivateAccountReconnectPolicy.authenticated(account)) {
+                    record=!mapping.equals(account,observation.account)||at-observation.lastRecordAt>=300_000L;
+                    observation.account=account;
+                    if(record)observation.lastRecordAt=at;
+                } else {
+                    observation.account="*";
+                }
+                // A server account tag (including logout) supersedes a pending WHOIS.
+                observation.whoisStarted=true;
+            } else if(!observation.whoisStarted&&observation.account==null) {
+                observation.whoisStarted=true;
+                lookup=true;
+            }
         }
-        if(PrivateAccountReconnectPolicy.authenticated(account)) {
+        if(record) {
             queuePrivateBinding(network,mapping,nick,ident,host,account,at,g);
-        } else if(account==null) {
+        } else if(lookup) {
             api.sendWhois(nick,info -> {
                 if(info==null||!archiveSessionCurrent(api,network,mapping,epoch,g)
                         ||!mapping.equals(nick,info.getNick())||!ident.equals(info.getUser())
                         ||!host.equalsIgnoreCase(info.getHost())
                         ||!PrivateAccountReconnectPolicy.authenticated(info.getLoggedInAsAccount()))return;
                 synchronized(this) {
-                    if(!signature.equals(mPrivateObservedAccounts.get(key)))return;
+                    if(mPrivateObservedAccounts.get(key)!=observation||observation.account!=null)return;
+                    observation.account=info.getLoggedInAsAccount();
+                    observation.lastRecordAt=at;
                 }
                 queuePrivateBinding(network,mapping,nick,ident,host,info.getLoggedInAsAccount(),at,g);
             },error -> {});
@@ -998,6 +1030,10 @@ public class ServerConnectionInfo {
                     if(b!=null&&!b.conflicted) {bound.put(nick,b.account);bindings.put(nick,b);}
                 }
                 if(bound.isEmpty())return;
+                // Track only accounts of interest and old nicknames for this scan.
+                // The general WHOX cache is bounded and may contain unrelated
+                // historical/current lookups; it is not proof of unique presence.
+                Map<String,String> observed=new LinkedHashMap<>();
                 AtomicInteger pending=new AtomicInteger(scan.size());
                 java.util.concurrent.atomic.AtomicBoolean failed=new java.util.concurrent.atomic.AtomicBoolean();
                 for(String channel:scan) {
@@ -1007,14 +1043,31 @@ public class ServerConnectionInfo {
                         if(!finished.compareAndSet(false,true))return;
                         if(pending.decrementAndGet()==0&&!failed.get()
                                 &&archiveSessionCurrent(connection,network,mapping,epoch,g)) {
+                            Map<String,String> snapshot;
+                            synchronized(observed) {snapshot=new LinkedHashMap<>(observed);}
                             Map<String,String> renames=PrivateAccountReconnectPolicy.findRenames(
-                                    queries,bound,handler.snapshotCurrentAccounts(),mapping);
+                                    queries,bound,snapshot,mapping);
                             for(Map.Entry<String,String> rename:renames.entrySet())
                                 verifyArchivedPrivateRename(connection,network,mapping,epoch,g,
-                                        rename.getKey(),rename.getValue(),bindings.get(rename.getKey()),queries,bound,handler);
+                                        rename.getKey(),rename.getValue(),bindings.get(rename.getKey()));
                         }
                     };
-                    String token=handler.begin(channel,done);
+                    String token=handler.begin(channel,done,(nick,account)->{
+                        boolean relevant=false;
+                        for(String query:queries)if(mapping.equals(query,nick)) {relevant=true;break;}
+                        if(!relevant&&PrivateAccountReconnectPolicy.authenticated(account))
+                            for(String expected:bound.values())if(mapping.equals(expected,account)) {relevant=true;break;}
+                        synchronized(observed) {
+                            String existing=null;
+                            for(String n:observed.keySet())if(mapping.equals(n,nick)) {existing=n;break;}
+                            if(existing!=null) {
+                                if(!mapping.equals(observed.get(existing),account))failed.set(true);
+                            } else if(relevant) {
+                                if(observed.size()>=512)failed.set(true);
+                                else observed.put(nick,account);
+                            }
+                        }
+                    });
                     connection.sendCommandRaw("WHO "+channel+" %tna,"+token,null,error->{failed.set(true);done.run();});
                 }
             } catch(RuntimeException e) {Log.w("ServerConnectionInfo","Private identity reconciliation unavailable");}
@@ -1022,8 +1075,7 @@ public class ServerConnectionInfo {
     }
 
     private void verifyArchivedPrivateRename(IRCConnection connection,String network,IRCCaseMapping mapping,
-            long epoch,long generation,String oldNick,String newNick,IdentityArchive.PrivateBinding binding,
-            List<String> queries,Map<String,String> bound,WhoXAccountHandler handler) {
+            long epoch,long generation,String oldNick,String newNick,IdentityArchive.PrivateBinding binding) {
         if(binding==null||!archiveSessionCurrent(connection,network,mapping,epoch,generation)
                 ||!hasOpenConversation(oldNick)||hasOpenConversation(newNick))return;
         // A timeout, disconnected transport or other WHOIS failure is not proof
@@ -1036,10 +1088,17 @@ public class ServerConnectionInfo {
                 if(info==null||!archiveSessionCurrent(connection,network,mapping,epoch,generation)
                         ||!mapping.equals(newNick,info.getNick())
                         ||!mapping.equals(binding.account,info.getLoggedInAsAccount()))return;
-                String candidate=PrivateAccountReconnectPolicy.findRenames(queries,bound,
-                        handler.snapshotCurrentAccounts(),mapping).get(oldNick);
-                if(candidate==null||!mapping.equals(candidate,newNick))return;
-                safePrivateHistoryMove(connection,network,mapping,epoch,generation,oldNick,newNick,binding,true);
+                // Recheck the transport, current mask and binding on the
+                // serial worker before moving any history.
+                String ident=info.getUser(),host=info.getHost();
+                if(ident==null||host==null)return;
+                PRIVATE_IDENTITY_WORKER.execute(()->{
+                    io.mrarm.chatlib.irc.IrcIdentityCache.Identity live=
+                            connection.getServerConnectionData().getIdentityCache().get(newNick);
+                    if(live==null||!ident.equals(live.ident)||!host.equalsIgnoreCase(live.host)
+                            ||!live.accountKnown||!mapping.equals(binding.account,live.account))return;
+                    safePrivateHistoryMove(connection,network,mapping,epoch,generation,oldNick,newNick,binding,true);
+                });
             },failure->{});
         });
     }
@@ -1049,7 +1108,12 @@ public class ServerConnectionInfo {
     private void followVerifiedLiveNickChange(ServerConnectionData data,String oldNick,String newNick) {
         ChatApi api=getApiInstance();
         if(!(api instanceof ServerConnectionApi)||((ServerConnectionApi)api).getServerConnectionData()!=data
-                ||!hasOpenConversation(oldNick)||hasOpenConversation(newNick))return;
+                ||oldNick==null||newNick==null||oldNick.equalsIgnoreCase(newNick))return;
+        synchronized(this) {
+            if((!hasOpenConversation(oldNick)&&!mPrivatePendingNickMoves.contains(oldNick.toLowerCase(Locale.ROOT)))
+                    ||hasOpenConversation(newNick))return;
+            mPrivatePendingNickMoves.add(newNick.toLowerCase(Locale.ROOT));
+        }
         String network=getIdentityArchiveNetwork();
         IRCCaseMapping mapping=data.getSupportList().getCaseMapping();
         long epoch=mPrivateTransportEpoch,g=IdentityArchive.generation();
@@ -1059,6 +1123,7 @@ public class ServerConnectionInfo {
                         .findPrivateBinding(getUUID().toString(),network,mapping,oldNick);
                 safePrivateHistoryMove(api,network,mapping,epoch,g,oldNick,newNick,binding,false);
             } catch(RuntimeException e) {Log.w("ServerConnectionInfo","Private nickname continuity unavailable");}
+            finally {synchronized(this) {mPrivatePendingNickMoves.remove(newNick.toLowerCase(Locale.ROOT));}}
         });
     }
 
@@ -1070,11 +1135,7 @@ public class ServerConnectionInfo {
                 ||(binding!=null&&binding.conflicted)||(reconnect&&binding==null))return;
         MessageStorageApi storage=api.getMessageStorageApi();
         if(!(storage instanceof SQLiteMessageStorageApi))return;
-        String server=getUUID().toString(),renameKey=oldNick.toLowerCase(Locale.ROOT);
-        synchronized(this) {
-            if(!mPrivateSafeRenames.isEmpty())return;
-            mPrivateSafeRenames.add(renameKey);
-        }
+        String server=getUUID().toString();
         IdentityArchive archive=IdentityArchive.get(mManager.getContext());
         java.util.function.BooleanSupplier valid=()->{
             if(!archiveSessionCurrent(api,network,mapping,epoch,generation)
@@ -1085,6 +1146,9 @@ public class ServerConnectionInfo {
                     &&archive.findPrivateBinding(server,network,mapping,newNick)==null;
         };
         try {
+            // The serial private worker waits for the separate storage
+            // executor, not the UI or IRC thread. Consecutive NICK changes
+            // can therefore follow the result of the preceding move.
             ((SQLiteMessageStorageApi)storage).renameChannelIfUnused(oldNick,newNick,valid,ok->{
                 try {
                     if(!ok)return;
@@ -1099,13 +1163,10 @@ public class ServerConnectionInfo {
                         finishPrivateConversationRename(oldNick,newNick);
                     }
                 } catch(RuntimeException e) {Log.w("ServerConnectionInfo","Private history metadata update failed");}
-                finally {synchronized(this) {mPrivateSafeRenames.remove(renameKey);}}
-            },error->{
-                synchronized(this) {mPrivateSafeRenames.remove(renameKey);}
-                Log.w("ServerConnectionInfo","Non-merging private history move failed");
-            });
-        } catch(RuntimeException e) {
-            synchronized(this) {mPrivateSafeRenames.remove(renameKey);}
+            },error->Log.w("ServerConnectionInfo","Non-merging private history move failed")).get();
+        } catch(InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch(java.util.concurrent.ExecutionException|RuntimeException e) {
             Log.w("ServerConnectionInfo","Non-merging private history move unavailable");
         }
     }

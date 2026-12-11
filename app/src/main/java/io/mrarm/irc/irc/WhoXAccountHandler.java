@@ -44,13 +44,19 @@ public final class WhoXAccountHandler implements CommandDisconnectHandler {
     }
 
     public synchronized String begin(String channel, Runnable callback) {
+        return begin(channel,callback,null);
+    }
+
+    /** Optional request-local observation sink, independent of the bounded cache. */
+    public synchronized String begin(String channel,Runnable callback,
+                                      java.util.function.BiConsumer<String,String> observer) {
         int value = NEXT_TOKEN.getAndIncrement();
         if (value > 999) {
             NEXT_TOKEN.set(701);
             value = 700;
         }
         String token = String.valueOf(value);
-        requests.put(token, new Request(channel, callback));
+        requests.put(token, new Request(channel, callback,observer));
         while (requests.size() > MAX_REQUESTS)
             requests.remove(requests.keySet().iterator().next());
         return token;
@@ -99,11 +105,13 @@ public final class WhoXAccountHandler implements CommandDisconnectHandler {
                     ||tags.containsKey("batch")||tags.containsKey("time"))
                 return;
             String token = params.get(1);
+            Request request;
             synchronized (this) {
-                if (!requests.containsKey(token))
-                    return;
+                request=requests.get(token);
+                if(request==null)return;
             }
             remember(params.get(2), params.get(3));
+            if(request.observer!=null)request.observer.accept(params.get(2),params.get(3));
             io.mrarm.chatlib.irc.PassiveIdentityObserver observer = connection.getPassiveIdentityObserver();
             if (observer != null && sender != null && sender.getUser() == null && sender.getHost() == null
                     && !tags.containsKey("batch") && !tags.containsKey("time")) {
@@ -175,9 +183,9 @@ public final class WhoXAccountHandler implements CommandDisconnectHandler {
     private static final class Request {
         final String channel;
         final Runnable callback;
-        Request(String channel, Runnable callback) {
-            this.channel = channel;
-            this.callback = callback;
+        final java.util.function.BiConsumer<String,String> observer;
+        Request(String channel,Runnable callback,java.util.function.BiConsumer<String,String> observer) {
+            this.channel=channel;this.callback=callback;this.observer=observer;
         }
     }
 }
