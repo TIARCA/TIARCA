@@ -94,6 +94,14 @@ public final class WhoXAccountHandler implements CommandDisconnectHandler {
         return new LinkedHashMap<>(currentAccounts);
     }
 
+    private static boolean freshServerReply(MessagePrefix sender,Map<String,String> tags) {
+        if(sender==null||sender.getUser()!=null||sender.getHost()!=null||tags.containsKey("batch"))return false;
+        if(!tags.containsKey("time"))return true;
+        try {
+            return Math.abs(System.currentTimeMillis()-java.time.Instant.parse(tags.get("time")).toEpochMilli())<=300_000L;
+        } catch(RuntimeException e) {return false;}
+    }
+
     @Override
     public void handle(ServerConnectionData connection, MessagePrefix sender, String command,
                        List<String> params, Map<String, String> tags)
@@ -101,9 +109,7 @@ public final class WhoXAccountHandler implements CommandDisconnectHandler {
         int numeric = CommandHandler.toNumeric(command);
         if (numeric == RPL_WHOSPCRPL) {
             // WHO #channel %tna,NNN -> requester, token, nick, account
-            if (params.size() < 4||sender==null||sender.getUser()!=null||sender.getHost()!=null
-                    ||tags.containsKey("batch")||tags.containsKey("time"))
-                return;
+            if (params.size() < 4||!freshServerReply(sender,tags))return;
             String token = params.get(1);
             Request request;
             synchronized (this) {
@@ -123,8 +129,7 @@ public final class WhoXAccountHandler implements CommandDisconnectHandler {
             }
             return;
         }
-        if (numeric == RPL_ENDOFWHO && params.size() >= 2&&sender!=null
-                &&sender.getUser()==null&&sender.getHost()==null&&!tags.containsKey("batch")&&!tags.containsKey("time")) {
+        if (numeric == RPL_ENDOFWHO && params.size() >= 2&&freshServerReply(sender,tags)) {
             String channel = params.get(1);
             List<Runnable> callbacks = new ArrayList<>();
             synchronized (this) {

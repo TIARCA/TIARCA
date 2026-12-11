@@ -71,17 +71,21 @@ public final class ServiceMessageCommandHandler implements CommandHandler {
                     StatusMessageInfo.MessageType.NOTICE, text));
             return;
         }
-        delegate.handle(data, prefix, command, params, tags);
-        // Only a direct incoming live PRIVMSG can establish PVT ownership.
-        // Do not infer identity from the nickname in an old tab or from a replay.
-        if(direct&&!ctcp&&"PRIVMSG".equals(command)&&user!=null&&host!=null&&nick!=null
+        // Queue the history-existence check before the delegate stores the
+        // first message. Historic nick-based PVTs require explicit confirmation.
+        boolean reusedAlias=false;
+        if(direct&&!ctcp&&"PRIVMSG".equals(command)&&text!=null&&user!=null&&host!=null&&nick!=null
                 &&!tags.containsKey("batch")&&!connection.isTrustedService(nick,user,host)) {
             try {
                 String time=tags.get("time");
                 if(!tags.containsKey("time")||(time!=null&&Math.abs(System.currentTimeMillis()
-                        -java.time.Instant.parse(time).toEpochMilli())<=300_000L))
+                        -java.time.Instant.parse(time).toEpochMilli())<=300_000L)) {
+                    reusedAlias=connection.clearPrivateAliasForIncoming(nick);
                     connection.observePrivateMessageIdentity(data,nick,user,host,tags.get("account"));
+                }
             } catch(RuntimeException ignored) { /* Identity collection never interrupts chat. */ }
         }
+        delegate.handle(data, prefix, command, params, tags);
+        if(reusedAlias)connection.addStoredConversation(nick);
     }
 }

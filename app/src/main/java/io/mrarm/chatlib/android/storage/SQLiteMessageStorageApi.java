@@ -329,6 +329,22 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         }, callback, errorCallback);
     }
 
+    /** Queue before the first incoming message is stored. Read only, and
+     * inspect recent daily files first; any existing table is a prior history. */
+    public Future<Boolean> isPrivateHistoryUnused(String channel,ResponseCallback<Boolean> callback,
+                                                   ResponseErrorCallback errorCallback) {
+        return executor.queue(()->{
+            List<Long> ids;
+            synchronized(files) {ids=new ArrayList<>(availableFilesDesc);}
+            for(long id:ids) {
+                SQLiteMessageStorageFile file=openFileFor(id,true);
+                try {if(file.hasChannelHistoryTable(channel))return false;}
+                finally {file.removeReference();}
+            }
+            return true;
+        },callback,errorCallback);
+    }
+
     /**
      * Reconnection must not merge two private histories. Preflight every daily
      * file on the same serialized storage executor as message writes. Roll

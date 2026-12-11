@@ -764,7 +764,7 @@ public final class IdentityArchive {
      * it is not silently replaced or used for automatic reconnection.
      */
     public synchronized boolean rememberPrivateAccount(String server,IdentityRecognition.Sample sample,
-                                                        long expectedGeneration) {
+                                                        long expectedGeneration,boolean allowCreate) {
         if(expectedGeneration!=generation()||!IdentityArchiveSettings.isEnabled(context)||sample==null
                 ||!sample.valid()||sample.ident.isEmpty()||sample.host.isEmpty()
                 ||!IdentityRecognition.authenticated(sample.account))return false;
@@ -774,6 +774,8 @@ public final class IdentityArchive {
         SQLiteDatabase db=store.getWritableDatabase();
         db.beginTransaction();
         try {
+            PrivateBinding previous=readPrivateBinding(db,server,sample.network,sample.mapping,sample.nick);
+            if(previous==null&&!allowCreate)return false;
             long account=atom(db,new HashMap<>(),IdentityRecognition.fold(sample.account,sample.mapping));
             int mapping=mappingCode(sample.mapping);
             rememberAccount(db,sample.network,mapping,account,sample.at,sample.at);
@@ -785,8 +787,9 @@ public final class IdentityArchive {
                     + " first_seen=min(first_seen,?),last_seen=max(last_seen,?)"
                     + " WHERE server=? AND network=? AND mapping=? AND nick=?",
                     new Object[]{anchor.id,sample.at,sample.at,server,sample.network,mapping,nick});
+            PrivateBinding result=readPrivateBinding(db,server,sample.network,sample.mapping,sample.nick);
             db.setTransactionSuccessful();
-            return true;
+            return result!=null&&!result.conflicted&&result.accountId==anchor.id;
         } finally {db.endTransaction();}
     }
 

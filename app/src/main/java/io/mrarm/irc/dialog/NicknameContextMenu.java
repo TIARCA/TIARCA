@@ -68,6 +68,13 @@ public final class NicknameContextMenu {
                 return true;
             });
         }
+        if(!self&&!service&&connection.hasOpenConversation(targetNick)
+                &&io.mrarm.irc.identity.IdentityArchiveSettings.isEnabled(context)) {
+            menu.addItem(R.string.private_identity_bind_title,R.drawable.ic_info,item -> {
+                connection.confirmPrivateHistoryAccount(context,targetNick);
+                return true;
+            });
+        }
         if (!self && !service && connection.getMonitoredUsersManager().isSupported(api.getServerConnectionData())) {
             MonitoredUsersManager monitored = connection.getMonitoredUsersManager();
             boolean alreadyMonitored = monitored.isMonitored(api.getServerConnectionData(), targetNick);

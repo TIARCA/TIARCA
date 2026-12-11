@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="private_identity_bind_title">Collega storico PVT all’account</string>
+    <string name="private_identity_bind_confirm">Il server conferma che %1$s usa attualmente l’account %2$s. Collegare lo storico PVT salvato sotto questo nickname a tale account? I messaggi precedenti potrebbero appartenere a un altro utente. Conferma solo se sai che si tratta della stessa conversazione.</string>
+    <string name="private_identity_bind_done">Storico PVT collegato all’account.</string>
+    <string name="private_identity_bind_failed">Impossibile collegare lo storico PVT. L’account potrebbe non essere verificato, essere cambiato o risultare in conflitto.</string>
+</resources>

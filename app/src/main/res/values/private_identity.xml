@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="private_identity_bind_title">Link private history to account</string>
+    <string name="private_identity_bind_confirm">The server confirms that %1$s is currently using account %2$s. Link the private history stored under this nickname to that account? Older messages may belong to a different user. Only confirm if you know this is the same conversation.</string>
+    <string name="private_identity_bind_done">Private history linked to account.</string>
+    <string name="private_identity_bind_failed">Could not link private history. The account may be unverified, changed or conflicting.</string>
+</resources>
