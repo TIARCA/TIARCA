@@ -85,15 +85,23 @@ final class LuaArchiveIdentity {
             IdentityRecognition.Sample observation = new IdentityRecognition.Sample(
                     captured[5], IRCCaseMapping.valueOf(captured[6]), nick,
                     captured[0], captured[1], captured[3], now);
-            if (!observation.valid() || IdentityRecognition.keys(observation).isEmpty()
-                    || !IdentityArchive.exists(context)) return missing;
+            if (!observation.valid() || IdentityRecognition.keys(observation).isEmpty()) return missing;
             IdentityArchive archive = IdentityArchive.get(context);
             synchronized (archive) {
                 if (generation != IdentityArchive.generation() ||
                         revision != IdentityArchive.moderationRevision() ||
                         !IdentityArchiveSettings.isEnabled(context)) return missing;
                 long node = archive.findObservationNode(observation);
-                if (node == 0) return missing; // Collector may not have committed yet.
+                // The passive writer coalesces for 200 ms. For a live, keyed
+                // message only, ensure its exact observation exists before the
+                // watchdog sees it. The same tuple is deduplicated by the archive.
+                // No network requests and no writes on the IRC/UI callback.
+                if (node == 0) {
+                    if (!archive.recordRecognitionBatch(Collections.singletonList(
+                            new IdentityRecognition.Event(observation)), generation)) return missing;
+                    node = archive.findObservationNode(observation);
+                    if (node == 0) return missing;
+                }
                 IdentityArchive.Candidates component = archive.related(node, now, LIMIT);
                 if (!component.complete || !component.ids.contains(node)) return missing;
                 String instance = archive.archiveInstance();

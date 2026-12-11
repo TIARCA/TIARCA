@@ -74,6 +74,39 @@ public class LuaArchiveIdentityTest {
                 Collections.singletonList(aId)),
                 new LuaArchiveIdentity().sample(context, captured, "Alice", now / 1000));
     }
+    @Test public void nativeNamespaceSurvivesReopenButNotClearAndHonorsSuppression() {
+        LuaArchiveIdentity bridge = new LuaArchiveIdentity();
+        String[] captured = capture("abcde", "same.example", "acct");
+        assertFalse(IdentityArchive.exists(context));
+        String first = bridge.resolve(context, captured, "Alice", now / 1000);
+        String[] initial = first.split("\\|", -1);
+        assertEquals(7, initial.length);
+        assertEquals("native", initial[0]);
+        assertEquals(36, initial[3].length());
+        assertEquals("3", initial[5]);
+        assertEquals(initial[4], initial[6]);
+        assertTrue(LuaArchiveIdentity.currentNative(context, first));
+        long node = Long.parseLong(initial[4]);
+        IdentityRecognition.Sample b = observation(NET, "Bob", "abcde", "same.example", "");
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(b)),
+                IdentityArchive.generation()));
+        long other = archive.findObservationNode(b);
+        String joined = bridge.resolve(context, captured, "Alice", now / 1000);
+        assertTrue(Arrays.asList(joined.split("\\|")[6].split(",")).contains(Long.toString(other)));
+        IdentityArchive.Evidence edge = archive.related(node, System.currentTimeMillis(), 64).evidence.get(0);
+        archive.suppressKey(node, edge.kind, edge.key, true);
+        assertFalse(LuaArchiveIdentity.currentNative(context, joined));
+        String split = bridge.resolve(context, captured, "Alice", now / 1000);
+        assertEquals(initial[4], split.split("\\|")[6]);
+        assertEquals("1", split.split("\\|")[5]);
+        archive.close();
+        assertEquals(initial[3], archive.archiveInstance());
+        assertTrue(archive.clear());
+        assertFalse(LuaArchiveIdentity.currentNative(context, split));
+        assertEquals("0", bridge.resolve(context, captured, "Alice", now / 1000).split("\\|",-1)[4]);
+        String recreated = bridge.resolve(context, capture("abcde", "same.example", "acct"), "Alice", now / 1000);
+        assertNotEquals(initial[3], recreated.split("\\|")[3]);
+    }
     @Test public void noArchiveCreationAndClearInvalidatesCapturedSender() {
         String[] captured = capture("abcde", "same.example", "");
         long generation = IdentityArchive.generation();

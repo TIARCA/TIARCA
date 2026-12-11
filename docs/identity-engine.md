@@ -316,3 +316,65 @@ Migration must preserve timestamps, escalation levels, server scope, resets
 and previously suppressed links; never import a host-only legacy association
 as approved evidence. Device measurements and regression tests remain needed
 before activation. No Candidate or release at this stage.
+
+
+## Phase 6b — native AutoMod recognition and reversible escalation anchors (schema v7)
+
+When the identity archive is enabled, the existing AutoMod V4 consumer receives
+native evidence on every eligible live ordinary message instead of the sampled
+6a shadow payload. The coordinator resolves the exact observed sender in the
+actual endpoint/mapping scope, then reads its bounded component (64 nodes).
+If the asynchronous collector has not yet committed a keyed live observation,
+the worker records that exact sample first; raw tuples remain deduplicated.
+No IRC requests or new permissions. Unknown/unkeyed/oversized/incomplete evidence
+abstains rather than falling back to host-only recognition. Old APKs and disabled
+archives retain the legacy path for compatibility. Update the installed V4
+script in place (same script ID) to activate native behavior on the new APK.
+
+All four detectors consume a bounded volatile watchdog group using the native
+component. The old Lua recognition rules and persistent graph links are not
+used in native mode. A single growing component may retain its samples; a split
+or multiple previously sampled groups joining resets volatile samples rather
+than contaminating them. Manual exclusion/restoration or retention changes
+invalidate queued evidence and reset volatile native state on the next message.
+Ordinary expiry is recognized on subsequent component lookup. A lost/incomplete
+lookup abstains; this may reduce recall. The legacy fallback is still present
+in source for disabled archives and older APKs. The existing per-engine sample
+and action budgets, thresholds, permissions and durations are unchanged.
+
+A small v7 metadata table provides a durable random archive namespace. Native
+escalation rows use server UUID, archive namespace and actual observation ID
+in the existing twenty Lua history shards, never a permanent component root.
+Each decision considers only current component members, choosing maximum fresh
+level (latest timestamp on ties), and records a new actual sanction only on the
+sender's own observation. Suppression cannot retroactively undo a sanction
+already applied but stops future transfer of the other node's stored history.
+The 24h escalation expiry and 10s level-five cooldown are preserved, as is the
+reset epoch. Existing Lua storage quotas and transactional commit-before-action
+policy remain; no new storage keys or duplicated persistent native graph.
+
+Legacy escalation is adopted lazily at the next actual live sanction: an exact
+current authenticated account or distinctive host+ident root must have an active
+unblocked native key, matching server UUID and no conflicting legacy primary
+or redirect. Old alias links are never imported as evidence; ambiguous, host-only,
+and unmatched old rows stay untouched until their original expiry. Original
+levels/timestamps are read without renewal until an actual new sanction; then
+the adopted row is removed in the same Lua storage transaction as the new row.
+The old format did not record actual endpoint or originating observation, so
+historical provenance of even exact roots cannot be independently established.
+This is a conservative migration, not a guarantee of transferring every previous
+infraction. Backups preserve Lua history but not the local native archive;
+restoring settings into a new archive or clearing it isolates old native IDs,
+which remain inert until expiry. Disabling native collection uses the legacy
+history only; re-enabling the same archive reuses its native rows. Clear does
+not delete chats or Lua settings. No new preference or release version.
+
+Revisions are checked before accepting callback effects, before the storage
+transaction and before delivering actions. An edit between a completed Lua
+storage transaction and action delivery can leave a recorded escalation with
+no sanction delivered; cross-store/IRC atomicity is not guaranteed. Native
+queries are bounded but per-message database work, RAM, queue losses, retention
+behavior and real-device performance must be measured with the final Candidate.
+Tests cover native component growth/split, scope, archive namespace persistence,
+legacy adoption, reset and B2/C shared escalation. Host JNI tests inject
+synthetic native components; they are not end-to-end IRC/device verification.

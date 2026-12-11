@@ -1295,11 +1295,104 @@ public final class HostLuaRuntimeTest {
         NativeLuaRuntime.unload(OTHER);
     }
 
+    private static String nativeMessage(String nick, String message, long t, String account,
+            String instance, String node, String component, int flags, int revision) {
+        String wire = "native|1|" + revision + "|" + instance + "|" + node + "|" + flags + "|" + component;
+        String[] r = collect(NativeLuaRuntime.dispatchWithIdentity(OTHER, "message",
+                bytes("test-server"), bytes("#room"), bytes(nick), bytes(message), bytes("normal"), t,
+                new byte[0][], new int[0], false, new byte[0][], false, true, automodSnapshot(), true,
+                new byte[][]{bytes("ident"), bytes("native.example"), bytes(""), bytes(account),
+                        bytes(""), bytes(wire)}));
+        check("OK".equals(r[0]), "Native V4 callback: " + java.util.Arrays.toString(r));
+        return java.util.Arrays.toString(r);
+    }
+
+    private static void checkV4NativeIdentity() throws Exception {
+        byte[] source = Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
+        String instance = "01234567-89ab-cdef-0123-456789abcdef";
+        String recreated = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        long t = 1794500000L;
+        automodStorage.clear();
+        automodActive = true;
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Native identity V4 loads");
+        v4Event("command", "me", "mod canali add #room", t, null, "");
+        v4Event("command", "me", "mod modo live", t, null, "");
+        String legacy = "test-server/a:legacyacct";
+        String oldHost = "test-server/h:native.example";
+        automodStorage.merge(v4ShardKey(v4Shard(legacy)), legacy + "\t2\t" + (t-10) + "\t1",
+                (a,b) -> a+"\n"+b);
+        automodStorage.merge(v4ShardKey(v4Shard(oldHost)), oldHost + "\t4\t" + (t-10) + "\t1",
+                (a,b) -> a+"\n"+b);
+        check(!nativeMessage("Alice","cerco ragazza",t+1,"legacyacct",instance,"10","10",3,0)
+                .contains("infrazione"), "First native observation");
+        String migrated = nativeMessage("Alias","cerco ragazza",t+2,"legacyacct",instance,"11","10,11",3,0);
+        check(migrated.contains("infrazione 3") && migrated.contains("motore B"), "Native growth keeps samples and adopts exact history: "+migrated);
+        String nativeKey = "test-server/n:" + instance + ":11";
+        check(automodStorage.get(v4ShardKey(v4Shard(nativeKey))).contains(nativeKey+"\t3\t"+(t+2)+"\t1"),
+                "Sanction is anchored to actual sender");
+        check(!automodStorage.getOrDefault(v4ShardKey(v4Shard(legacy)), "").contains(legacy+"\t"),
+                "Adopted row removed atomically with next actual sanction");
+        check(automodStorage.get(v4ShardKey(v4Shard(oldHost))).contains(oldHost+"\t4\t"),
+                "Host-only legacy history preserved but not adopted");
+        check(automodStorage.keySet().stream().noneMatch(k -> k.startsWith("v4.g")),
+                "Native mode does not write duplicate identity links");
+        // New revision after a manual split drops contaminated detector state.
+        check(!nativeMessage("Alice","cerco ragazza",t+3,"",instance,"10","10",0,1).contains("infrazione"),
+                "Split drops merged volatile samples");
+        String split = nativeMessage("Alice","cerco ragazza",t+4,"",instance,"10","10",0,1);
+        check(split.contains("infrazione 1"), "Split cannot inherit node 11 escalation: "+split);
+        NativeLuaRuntime.unload(OTHER);
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Native history reloads");
+        nativeMessage("Alias","cerco ragazza",t+5,"legacyacct",instance,"11","11",0,1);
+        String persisted = nativeMessage("Alias","cerco ragazza",t+6,"legacyacct",instance,"11","11",0,1);
+        check(persisted.contains("infrazione 4"), "Native row survives VM restart: "+persisted);
+        for (int i=0;i<3;i++)
+            check(!nativeMessage("Unknown","cerco ragazza",t+7+i,"legacyacct","","0","",0,1)
+                    .contains("infrazione"), "Missing native evidence never falls back to legacy");
+        nativeMessage("Alias","cerco ragazza",t+11,"",recreated,"11","11",0,2);
+        check(nativeMessage("Alias","cerco ragazza",t+12,"",recreated,"11","11",0,2)
+                .contains("infrazione 1"), "Recreated archive cannot reuse old node IDs");
+        v4Event("command","me","mod reset",t+13,null,"");
+        nativeMessage("Alias","cerco ragazza",t+14,"",instance,"11","11",0,2);
+        check(nativeMessage("Alias","cerco ragazza",t+15,"",instance,"11","11",0,2)
+                .contains("infrazione 1"), "Reset epoch rejects native history");
+        NativeLuaRuntime.unload(OTHER);
+        automodStorage.clear();
+        automodActive=false;
+    }
+
+    private static void checkV4NativeSlowEngines() throws Exception {
+        byte[] source = Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
+        String instance = "01234567-89ab-cdef-0123-456789abcdef";
+        long t = 1794500000L;
+        automodStorage.clear(); automodActive=true;
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Native slow engines load");
+        v4Event("command", "me", "mod canali add #room", t, null, "");
+        v4Event("command", "me", "mod modo live", t, null, "");
+        v4Event("command", "me", "mod motore a off", t, null, "");
+        v4Event("command", "me", "mod motore b1 off", t, null, "");
+        v4Event("command", "me", "mod motore b2 live", t, null, "");
+        v4Event("command", "me", "mod motore c live", t, null, "");
+        nativeMessage("Slow","Bologna?",t+610,"slow",instance,"20","20",0,0);
+        nativeMessage("SlowAlias","Bologna?",t+1210,"slow",instance,"21","20,21",0,0);
+        String b2 = nativeMessage("SlowAlias","Bologna?",t+1810,"slow",instance,"21","20,21",0,0);
+        check(b2.contains("infrazione 1 (avviso) motore B2"), "Native B2 shares component samples: "+b2);
+        String overlap = nativeMessage("Slow","Bologna?",t+2410,"slow",instance,"20","20,21",0,0);
+        check(overlap.contains("infrazione 2 (tmute) motore B2") && !overlap.contains("motore C"),
+                "Native B2 and C share precedence");
+        v4Event("command", "me", "mod motore b2 off", t+2420, null, "");
+        String c = nativeMessage("Slow","Bologna?",t+3010,"slow",instance,"20","20,21",0,0);
+        check(c.contains("infrazione 3 (tmute) motore C"), "Native C continues shared escalation: "+c);
+        NativeLuaRuntime.unload(OTHER); automodStorage.clear(); automodActive=false;
+    }
+
     public static void main(String[] args) throws Exception {
         checkActionBudget();
         checkHarvester();
         checkStorageRevisions();
         checkV4Identity();
+        checkV4NativeIdentity();
+        checkV4NativeSlowEngines();
         checkV4RefinementsAndGraph();
         checkV4ReformulatedAdsAndCredit();
         checkV4EngineC();
