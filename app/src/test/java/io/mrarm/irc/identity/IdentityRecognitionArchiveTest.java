@@ -139,29 +139,154 @@ public class IdentityRecognitionArchiveTest {
         assertEquals(64,result.ids.size());
     }
 
-    @Test public void upgradeFromV2RetainsNodesAndRecognitionEvidence() {
-        IdentityRecognition.Sample a=s("one","Alice","abcdef","host1","account1",now);
-        IdentityRecognition.Sample b=s("one","Alice","abcdef","host2","account2",now);
-        write(a,b);
-        long root=archive.findObservationNode(a);
+    private long legacyAtom(android.database.sqlite.SQLiteDatabase db,String value) {
+        db.execSQL("INSERT OR IGNORE INTO atoms(value) VALUES(?)",new Object[]{value});
+        try(android.database.Cursor c=db.rawQuery("SELECT id FROM atoms WHERE value=?",new String[]{value})) {
+            assertTrue(c.moveToFirst());
+            return c.getLong(0);
+        }
+    }
+
+    /** Rebuild only the recognition tables using the real v2/v3 DDL.
+     * Common masks, account records, identity IDs and explicit links stay in place.
+     */
+    private void legacyFixture(int version, IdentityRecognition.Sample[] samples,long[] ids) {
         archive.close();
         java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
         try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
                 file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
-            db.execSQL("DROP INDEX recognition_lookup");
-            db.execSQL("CREATE INDEX recognition_lookup ON recognition_keys(kind,key_atom,last_seen)");
-            db.setVersion(2);
+            db.execSQL("DROP TABLE observed_nodes");
+            db.execSQL("DROP TABLE recognition_keys");
+            db.execSQL("DROP TABLE recognition_dates");
+            db.execSQL("CREATE TABLE observed_nodes(identity_id INTEGER PRIMARY KEY REFERENCES identities(id) ON DELETE CASCADE,"
+                    + "tuple INTEGER NOT NULL REFERENCES atoms(id),last_seen INTEGER NOT NULL)");
+            db.execSQL("CREATE INDEX observed_nodes_lookup ON observed_nodes(tuple,last_seen)");
+            db.execSQL("CREATE TABLE recognition_keys(identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,"
+                    + "kind TEXT NOT NULL,key_atom INTEGER NOT NULL REFERENCES atoms(id),first_seen INTEGER NOT NULL,"
+                    + "last_seen INTEGER NOT NULL,blocked INTEGER NOT NULL DEFAULT 0,"
+                    + "PRIMARY KEY(identity_id,kind,key_atom)) WITHOUT ROWID");
+            db.execSQL("CREATE INDEX recognition_lookup ON recognition_keys(kind,key_atom"
+                    +(version==2?",last_seen":"")+")");
+            db.execSQL("CREATE INDEX recognition_expiry ON recognition_keys(last_seen)");
+            for(int j=0;j<samples.length;j++) {
+                IdentityRecognition.Sample s=samples[j];
+                db.execSQL("INSERT INTO observed_nodes VALUES(?,?,?)",
+                        new Object[]{ids[j],legacyAtom(db,s.tuple()),s.at});
+                for(IdentityRecognition.Key key:IdentityRecognition.keys(s)) {
+                    // Preserve a previously rejected key membership as well as raw dates.
+                    int blocked=j==0&&key.kind==IdentityRecognition.Kind.NICK_IDENT?1:0;
+                    db.execSQL("INSERT INTO recognition_keys VALUES(?,?,?,?,?,?)",
+                            new Object[]{ids[j],key.kind.name(),legacyAtom(db,key.value),s.at,s.at,blocked});
+                }
+            }
+            db.setVersion(version);
         }
-        assertEquals(root,archive.findObservationNode(a));
-        assertEquals(2,archive.related(root,now,512).ids.size());
-        archive.close();
-        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
-                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY)) {
-            assertEquals(3,db.getVersion());
-            try(android.database.Cursor cursor=db.rawQuery("PRAGMA index_info(recognition_lookup)",null)) {
-                assertEquals(2,cursor.getCount());
+    }
+
+    @Test public void upgradeFromV2AndV3RetainsNodesDatesAndSuppressedEvidence() {
+        for(int version:new int[]{2,3}) {
+            assertTrue(archive.clear());
+            String net=IdentityRecognition.SIMOSNAP;
+            IdentityRecognition.Sample a=s(net,"Alice[","abcdef","SimosNap-a.x.y.IP","account1",now-1000);
+            IdentityRecognition.Sample b=s(net,"Alice[","abcdef","SimosNap-b.z.w.IP","account2",now);
+            IdentityRecognition.Sample c=s(net,"Carol","otherid","SimosNap-c.foo.provider.net","account1",now);
+            IdentityRecognition.Sample g1=s(net,"Guest1","guest","localhost",null,now);
+            IdentityRecognition.Sample g2=s(net,"Guest2","guest","localhost",null,now);
+            write(a,b,c);
+            assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(g1,g2,
+                    IdentityRecognition.Kind.NICK_CHANGE)),IdentityArchive.generation()));
+            IdentityRecognition.Sample[] samples={a,b,c,g1,g2};
+            long[] ids=new long[samples.length];
+            for(int i=0;i<ids.length;i++) {
+                ids[i]=archive.findObservationNode(samples[i]);
+                assertTrue(ids[i]>0);
+            }
+            String blockedKey=IdentityRecognition.keys(a).stream()
+                    .filter(k->k.kind==IdentityRecognition.Kind.NICK_IDENT).findFirst().get().value;
+            legacyFixture(version,samples,ids);
+            for(int i=0;i<ids.length;i++)assertEquals(ids[i],archive.findObservationNode(samples[i]));
+            assertEquals(now-1000,archive.readIdentity(ids[0]).masks.get(0).firstSeen);
+            assertEquals(2,archive.related(ids[0],now,512).ids.size());
+            assertEquals(2,archive.related(ids[3],now,512).ids.size());
+            archive.suppressKey(ids[0],"NICK_IDENT",blockedKey,false);
+            assertEquals(3,archive.related(ids[0],now,512).ids.size());
+            assertTrue(archive.related(ids[0],now,512).evidence.stream()
+                    .anyMatch(e->e.kind.equals("NICK_IDENT")&&e.key.equals(blockedKey)&&e.lastSeen==now-1000));
+            write(a);
+            archive.close();
+            java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
+            try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                    file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY)) {
+                assertEquals(4,db.getVersion());
+                try(android.database.Cursor cur=db.rawQuery("PRAGMA index_info(recognition_lookup)",null)) {
+                    assertEquals(4,cur.getCount());
+                }
+                try(android.database.Cursor cur=db.rawQuery("SELECT count(*) FROM recognition_dates",null)) {
+                    assertTrue(cur.moveToFirst());
+                    assertEquals(3,cur.getInt(0));
+                }
+                try(android.database.Cursor cur=db.rawQuery("PRAGMA foreign_key_check",null)) {
+                    assertFalse(cur.moveToFirst());
+                }
             }
         }
+    }
+
+    @Test public void upgradeFromV1PreservesRawObservations() {
+        long id=archive.createIdentity("one",now);
+        assertTrue(archive.recordBatch(Collections.singletonList(new IdentityArchive.Observation(
+                id,"Alice","abcdef","host","account",now))));
+        archive.close();
+        java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+            db.execSQL("DROP TABLE observed_nodes");
+            db.execSQL("DROP TABLE recognition_keys");
+            db.execSQL("DROP TABLE recognition_dates");
+            db.execSQL("DROP TABLE identity_links");
+            db.setVersion(1);
+        }
+        assertEquals(id,archive.readIdentity(id).id);
+        assertEquals("Alice",archive.readIdentity(id).masks.get(0).nick);
+        assertEquals(Collections.singletonList(id),archive.findAccount("one","account",0,10));
+        IdentityRecognition.Sample sample=s("one","Alice","abcdef","host","account",now);
+        write(sample);
+        assertTrue(archive.findObservationNode(sample)>0);
+    }
+
+    @Test public void sharedDatesOnlyRefreshTheActuallyObservedTuple() {
+        long earlier=now-20L*86400000L, future=now+11L*86400000L;
+        IdentityRecognition.Sample a=s("one","Alice","abcdef","host1","account1",earlier);
+        IdentityRecognition.Sample b=s("one","Alice","abcdef","host2","account2",now);
+        write(a,b);
+        long ai=archive.findObservationNode(a);
+        long bi=archive.findObservationNode(b);
+        IdentityRecognition.Sample refreshed=s("one","Alice","abcdef","host2","account2",future);
+        write(refreshed);
+        assertEquals(bi,archive.findObservationNode(refreshed));
+        archive.maintain(future,true);
+        assertNotNull(archive.readIdentity(ai)); // permanent account evidence remains
+        assertTrue(archive.readIdentity(ai).masks.isEmpty());
+        assertEquals(1,archive.related(bi,future,512).ids.size());
+        IdentityRecognition.Sample query=s("one","Alice","abcdef","host1","account1",future);
+        assertTrue(archive.findCandidates(query,512).evidence.stream()
+                .filter(e->e.to==ai).allMatch(e->e.kind.equals("ACCOUNT")));
+        assertTrue(archive.findCandidates(query,512).evidence.stream()
+                .anyMatch(e->e.to==ai&&e.kind.equals("ACCOUNT")&&e.lastSeen==earlier));
+    }
+
+    @Test public void compactKeysRetainExactPackingIncludingSupplementaryCharacters() {
+        String[] parts={"RFC1459","Nick\uD83D\uDE00:[]","3:abc"};
+        assertArrayEquals(parts,IdentityRecognition.unpack(IdentityRecognition.pack(parts),parts.length));
+        IdentityRecognition.Sample a=s("one","Nick\uD83D\uDE00[","abcdef","host1","account",now);
+        IdentityRecognition.Sample b=s("one","Nick\uD83D\uDE00{","abcdef","host2","other",now);
+        write(a,b);
+        long ai=archive.findObservationNode(a);
+        assertEquals(2,archive.related(ai,now,512).ids.size());
+        String key=IdentityRecognition.keys(a).stream()
+                .filter(k->k.kind==IdentityRecognition.Kind.NICK_IDENT).findFirst().get().value;
+        assertTrue(archive.related(ai,now,512).evidence.stream()
+                .anyMatch(e->e.kind.equals("NICK_IDENT")&&e.key.equals(key)));
     }
 
 }

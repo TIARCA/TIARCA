@@ -109,3 +109,35 @@ dropped, invalidated, written and failed event counters, queue high-water mark,
 batch timings and database/sidecar bytes. No raw nickname, host, account,
 network label or message body is logged. This is diagnostic instrumentation,
 not an Android battery or RAM measurement.
+
+
+## Phase 3bis — compact, lossless archive storage (schema v4)
+
+The matching rules and retention periods are unchanged. Raw tuple fields and
+recognition-key components are stored as numeric references to the existing
+atom dictionary; full packed strings are no longer duplicated on disk.
+Recognition kinds and IRC case mappings have explicit stable integer codes.
+Public evidence still returns exactly the previous packed key representation.
+No hashes, approximate matching, lossy compression or reduced timestamp
+precision are introduced.
+
+All recognition keys of a single exact observation node are generated and
+updated together. Their first/last timestamp pair is therefore stored once in
+recognition_dates. Different raw tuples/nodes keep independent dates even
+when they belong to the same correlated component. Account keys retain
+their ordinary non-expiring behavior; technical memberships are pruned on
+their own node dates. Key suppression remains per membership.
+
+SQLiteOpenHelper migrates v1, v2 and v3 archives transactionally, retaining
+raw masks, identity IDs, account records, explicit transitions, timestamp
+precision and blocked flags. Migration checks that legacy key dates agree
+within each exact tuple node, and verifies copied row counts; inconsistent
+data causes rollback, not a silent destructive rewrite. Legacy packed
+values are decoded in bounded pages. Migrating a large existing file may
+temporarily require substantial free disk space. Freed SQLite pages are
+reused; the file is not automatically VACUUMed. New archives use the compact
+schema from creation.
+
+See the phase-3 validation report for the measured comparison of the
+desktop SQLite models. Actual Android size, migration time, peak temporary
+space and runtime remain unverified until Candidate/device tests.

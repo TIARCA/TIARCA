@@ -118,3 +118,45 @@ approximately 32–344 ms. These are worker-only queries.
 - On-device RAM, CPU, battery, exact 30-day size, session continuity and
   false associations remain unverified. Separate general correlation from
   authorization to reuse a private conversation or moderation history.
+
+
+## Phase 3bis — compact storage experiment
+
+A second local SQLite 3.46.1 experiment used the first 25,000 distinct
+valid raw tuples in the accessible journal prefix. The source prefix
+contained 149,529 valid JSONL rows, zero malformed lines through the
+cutoff, from 2026-11-28 09:18:05 UTC to 2026-11-29 06:50:24 UTC
+(21h 32m 19s, including connection gaps). The input was the locally
+accessible portion of harvester-simosnap-mmv-20261211-133409-full.jsonl;
+it was not assumed to be the entire export.
+
+All three models used the same 25,000 raw tuples, 95,154 distinct
+recognition keys and 127,967 key memberships, with original millisecond
+timestamps. The experiment is a bulk snapshot model: explicit NICK
+transition rows are not populated, and keyless raw tuples are not split
+by historical session lifetimes. No actual Android writer, concurrent
+load or 30-day observation is simulated. The measured sizes are after
+VACUUM so that free pages and allocation differences do not dominate
+the comparison.
+
+| Model | SQLite file bytes after VACUUM |
+| --- | ---: |
+| Phase 3 (v3) | 31,277,056 |
+| Numeric tuple/key components and kinds | 19,304,448 |
+| Numeric components plus shared node recognition dates (v4) | 15,233,024 |
+
+The compact v4 model is 51.30% smaller than the v3 model on this sample.
+Numeric components alone saved 38.28%. The timestamp-sharing invariant
+held for every keyed node in the model. The actual code checks it during
+migration. No criterion or association was removed. The original
+full-sample v3 projection of approximately 975 MB per 30 days, scaled by
+this sample's size ratio, gives approximately 475 MB per 30 days.
+This is a projection from two differently sized samples, not a measured
+30-day file size or an upper bound. Permanent accounts, repeated users,
+SQLite page fragmentation and real event ingestion may change growth.
+
+Migration preserves existing IDs and explicit links, original dates and
+suppression flags. Reclaimed pages in an already populated database are
+reused without an automatic VACUUM; actual physical shrink is not
+guaranteed. The implementation and device measurements must be validated
+by CI and a signed Candidate before dependent features consume the graph.
