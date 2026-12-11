@@ -37,6 +37,9 @@ public final class IdentityArchive {
     private final LinkedHashMap<Long, Snapshot> cache = new LinkedHashMap<>(16, .75f, true);
     private int cacheBytes;
     private long lastPrune;
+    private static final java.util.concurrent.atomic.AtomicLong generation = new java.util.concurrent.atomic.AtomicLong();
+    public static long generation() { return generation.get(); }
+    public static void invalidatePending() { generation.incrementAndGet(); }
 
     public static synchronized IdentityArchive get(Context context) {
         Context appContext = context.getApplicationContext();
@@ -146,23 +149,7 @@ public final class IdentityArchive {
         db.beginTransaction();
         try {
             for (Observation o : observations) {
-                long n = atom(db, atoms, o.nick), i = atom(db, atoms, o.ident);
-                long h = atom(db, atoms, o.host), a = atom(db, atoms, o.account);
-                // Foreign keys reject an unknown identity, rolling back the whole batch.
-                db.execSQL("INSERT OR IGNORE INTO masks(identity_id,nick,ident,host,account,first_seen,last_seen)"
-                        + " VALUES(?,?,?,?,?,?,?)", new Object[]{o.identityId,n,i,h,a,o.seenAt,o.seenAt});
-                db.execSQL("UPDATE masks SET first_seen=min(first_seen,?),last_seen=max(last_seen,?)"
-                        + " WHERE identity_id=? AND nick=? AND ident=? AND host=? AND account=?",
-                        new Object[]{o.seenAt,o.seenAt,o.identityId,n,i,h,a});
-                db.execSQL("UPDATE identities SET first_seen=min(first_seen,?),last_seen=max(last_seen,?) WHERE id=?",
-                        new Object[]{o.seenAt,o.seenAt,o.identityId});
-                if (!o.account.isEmpty() && !"*".equals(o.account)) {
-                    db.execSQL("INSERT OR IGNORE INTO accounts(identity_id,account,first_seen,last_seen)"
-                            + " VALUES(?,?,?,?)", new Object[]{o.identityId,a,o.seenAt,o.seenAt});
-                    db.execSQL("UPDATE accounts SET first_seen=min(first_seen,?),last_seen=max(last_seen,?)"
-                            + " WHERE identity_id=? AND account=?",
-                            new Object[]{o.seenAt,o.seenAt,o.identityId,a});
-                }
+                writeObservation(db, atoms, o);
             }
             db.setTransactionSuccessful();
         } finally {
@@ -171,6 +158,203 @@ public final class IdentityArchive {
         for (Observation o : observations) invalidate(o.identityId);
         maintain(System.currentTimeMillis(), false);
         return true;
+    }
+
+    private void writeObservation(SQLiteDatabase db, Map<String, Long> atoms, Observation o) {
+        long n = atom(db, atoms, o.nick), i = atom(db, atoms, o.ident);
+        long h = atom(db, atoms, o.host), a = atom(db, atoms, o.account);
+        // Foreign keys reject an unknown identity, rolling back the whole batch.
+        db.execSQL("INSERT OR IGNORE INTO masks(identity_id,nick,ident,host,account,first_seen,last_seen)"
+                + " VALUES(?,?,?,?,?,?,?)", new Object[]{o.identityId,n,i,h,a,o.seenAt,o.seenAt});
+        db.execSQL("UPDATE masks SET first_seen=min(first_seen,?),last_seen=max(last_seen,?)"
+                + " WHERE identity_id=? AND nick=? AND ident=? AND host=? AND account=?",
+                new Object[]{o.seenAt,o.seenAt,o.identityId,n,i,h,a});
+        db.execSQL("UPDATE identities SET first_seen=min(first_seen,?),last_seen=max(last_seen,?) WHERE id=?",
+                new Object[]{o.seenAt,o.seenAt,o.identityId});
+        if (!o.account.isEmpty() && !"*".equals(o.account)) {
+            db.execSQL("INSERT OR IGNORE INTO accounts(identity_id,account,first_seen,last_seen)"
+                    + " VALUES(?,?,?,?)", new Object[]{o.identityId,a,o.seenAt,o.seenAt});
+            db.execSQL("UPDATE accounts SET first_seen=min(first_seen,?),last_seen=max(last_seen,?)"
+                    + " WHERE identity_id=? AND account=?",
+                    new Object[]{o.seenAt,o.seenAt,o.identityId,a});
+        }
+    }
+
+    /**
+     * A raw tuple node is NOT a resolved person. Its recognition keys and explicit
+     * session transitions form reversible candidate edges. No identity IDs are merged.
+     * The whole bounded batch, including both sides of a NICK, is atomic.
+     */
+    public synchronized boolean recordRecognitionBatch(List<IdentityRecognition.Event> events, long expectedGeneration) {
+        if (expectedGeneration != generation() || !IdentityArchiveSettings.isEnabled(context)) return false;
+        if (events.size() > BATCH_LIMIT) throw new IllegalArgumentException("Batch too large");
+        if (events.isEmpty()) return true;
+        SQLiteDatabase db = store.getWritableDatabase();
+        Map<String, Long> atoms = new HashMap<>();
+        java.util.Set<Long> changed = new java.util.HashSet<>();
+        db.beginTransaction();
+        try {
+            for (IdentityRecognition.Event event : events) {
+                if (event.before == null || !event.before.valid()) continue;
+                long from = recordSample(db, atoms, event.before);
+                changed.add(from);
+                if (event.after != null && event.after.valid()) {
+                    long to = recordSample(db, atoms, event.after);
+                    changed.add(to);
+                    if (from != to) {
+                        Object[] args = {Math.min(from,to),Math.max(from,to),event.transition.name(),
+                                event.before.at,event.before.at};
+                        db.execSQL("INSERT OR IGNORE INTO identity_links(left_id,right_id,kind,first_seen,last_seen)"
+                                + " VALUES(?,?,?,?,?)",args);
+                        db.execSQL("UPDATE identity_links SET first_seen=min(first_seen,?),last_seen=max(last_seen,?)"
+                                + " WHERE left_id=? AND right_id=? AND kind=?",
+                                new Object[]{event.before.at,event.before.at,args[0],args[1],args[2]});
+                    }
+                }
+            }
+            db.setTransactionSuccessful();
+        } finally { db.endTransaction(); }
+        for (Long id : changed) invalidate(id);
+        maintain(System.currentTimeMillis(), false);
+        return true;
+    }
+
+    private long recordSample(SQLiteDatabase db, Map<String, Long> atoms, IdentityRecognition.Sample s) {
+        long tuple = atom(db, atoms, s.tuple());
+        long cutoff = s.at - IdentityArchiveSettings.retentionDays(context)*DAY_MS;
+        long id = 0;
+        try (Cursor c = db.rawQuery("SELECT x.identity_id FROM observed_nodes x JOIN identities t ON t.id=x.identity_id"
+                + " WHERE x.tuple=? AND t.network=? AND x.last_seen>=? ORDER BY x.last_seen DESC,x.identity_id LIMIT 1",
+                new String[]{Long.toString(tuple),s.network,Long.toString(cutoff)})) {
+            if(c.moveToFirst()) id=c.getLong(0);
+        }
+        if(id==0) {
+            ContentValues row=new ContentValues();
+            row.put("network",s.network); row.put("first_seen",s.at); row.put("last_seen",s.at);
+            id=db.insertOrThrow("identities",null,row);
+            db.execSQL("INSERT INTO observed_nodes(identity_id,tuple,last_seen) VALUES(?,?,?)",
+                    new Object[]{id,tuple,s.at});
+        } else {
+            db.execSQL("UPDATE observed_nodes SET last_seen=max(last_seen,?) WHERE identity_id=?",
+                    new Object[]{s.at,id});
+        }
+        writeObservation(db,atoms,new Observation(id,s.nick,s.ident,s.host,s.account,s.at));
+        for(IdentityRecognition.Key key: IdentityRecognition.keys(s)) {
+            long keyId=atom(db,atoms,key.value);
+            db.execSQL("INSERT OR IGNORE INTO recognition_keys(identity_id,kind,key_atom,first_seen,last_seen)"
+                    + " VALUES(?,?,?,?,?)",new Object[]{id,key.kind.name(),keyId,s.at,s.at});
+            db.execSQL("UPDATE recognition_keys SET first_seen=min(first_seen,?),last_seen=max(last_seen,?)"
+                    + " WHERE identity_id=? AND kind=? AND key_atom=?",
+                    new Object[]{s.at,s.at,id,key.kind.name(),keyId});
+        }
+        return id;
+    }
+
+    public static final class Evidence {
+        public final long from, to, lastSeen;
+        public final String kind, key;
+        Evidence(long from, long to, String kind, String key, long lastSeen) {
+            this.from=from;this.to=to;this.kind=kind;this.key=key;this.lastSeen=lastSeen;
+        }
+    }
+
+    public static final class Candidates {
+        public final List<Long> ids;
+        public final List<Evidence> evidence;
+        public final boolean complete;
+        Candidates(java.util.Set<Long> ids, List<Evidence> evidence, boolean complete) {
+            this.ids=Collections.unmodifiableList(new ArrayList<>(ids));
+            this.evidence=Collections.unmodifiableList(evidence);
+            this.complete=complete;
+        }
+        public boolean ambiguous() { return !complete || ids.size()>1; }
+    }
+
+    /** Direct candidates only; never choose one silently. Lookup is worker-only. */
+    public synchronized Candidates findCandidates(IdentityRecognition.Sample sample, int limit) {
+        checkLimit(limit);
+        java.util.Set<Long> ids=new java.util.LinkedHashSet<>();
+        List<Evidence> edges=new ArrayList<>();
+        if(!sample.valid() || !file.exists()) return new Candidates(ids,edges,true);
+        SQLiteDatabase db=store.getReadableDatabase();
+        long cutoff=sample.at-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
+        boolean complete=true;
+        for(IdentityRecognition.Key k:IdentityRecognition.keys(sample)) {
+            try(Cursor c=db.rawQuery("SELECT k.identity_id,k.last_seen FROM recognition_keys k"
+                    + " JOIN atoms a ON a.id=k.key_atom JOIN identities t ON t.id=k.identity_id"
+                    + " WHERE t.network=? AND k.kind=? AND a.value=? AND k.blocked=0"
+                    + " AND (k.kind='ACCOUNT' OR k.last_seen>=?) ORDER BY k.identity_id LIMIT ?",
+                    new String[]{sample.network,k.kind.name(),k.value,Long.toString(cutoff),Integer.toString(limit+1)})) {
+                int n=0;
+                while(c.moveToNext()) {
+                    if(++n>limit || (ids.size()>=limit&&!ids.contains(c.getLong(0)))) {complete=false;break;}
+                    ids.add(c.getLong(0));edges.add(new Evidence(0,c.getLong(0),k.kind.name(),k.value,c.getLong(1)));
+                }
+            }
+        }
+        return new Candidates(ids,edges,complete);
+    }
+
+    /**
+     * Bounded graph walk, recomputed from current evidence. Expiration or suppressing
+     * an edge can split the component; no union-find or destructive history merge.
+     * A truncated result must never be treated as a definitive identity.
+     */
+    public synchronized Candidates related(long id,long now,int limit) {
+        checkLimit(limit);
+        java.util.Set<Long> seen=new java.util.LinkedHashSet<>();
+        List<Evidence> edges=new ArrayList<>();
+        if(!file.exists()) return new Candidates(seen,edges,true);
+        SQLiteDatabase db=store.getReadableDatabase();
+        try(Cursor c=db.rawQuery("SELECT id FROM identities WHERE id=?",new String[]{Long.toString(id)})) {
+            if(!c.moveToFirst()) return new Candidates(seen,edges,true);
+        }
+        long cutoff=now-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
+        java.util.ArrayDeque<Long> queue=new java.util.ArrayDeque<>();
+        seen.add(id);queue.add(id);
+        boolean complete=true;
+        // Bound both nodes and individual evidence rows, even for heavily shared keys.
+        int edgeLimit=Math.min(4096,limit*16);
+        while(!queue.isEmpty()) {
+            long from=queue.remove();
+            String sql="SELECT y.identity_id,x.kind,a.value,min(x.last_seen,y.last_seen)"
+                    + " FROM recognition_keys x JOIN recognition_keys y ON x.kind=y.kind AND x.key_atom=y.key_atom"
+                    + " JOIN identities tx ON tx.id=x.identity_id JOIN identities ty ON ty.id=y.identity_id"
+                    + " JOIN atoms a ON a.id=x.key_atom WHERE x.identity_id=? AND y.identity_id<>x.identity_id"
+                    + " AND tx.network=ty.network AND x.blocked=0 AND y.blocked=0"
+                    + " AND (x.kind='ACCOUNT' OR (x.last_seen>=? AND y.last_seen>=?))"
+                    + " UNION ALL SELECT CASE WHEN left_id=? THEN right_id ELSE left_id END,kind,'',last_seen"
+                    + " FROM identity_links WHERE (left_id=? OR right_id=?) AND blocked=0 AND last_seen>=? LIMIT ?";
+            String f=Long.toString(from),c=Long.toString(cutoff);
+            try(Cursor r=db.rawQuery(sql,new String[]{f,c,c,f,f,f,c,Integer.toString(edgeLimit+1)})) {
+                while(r.moveToNext()) {
+                    long to=r.getLong(0);
+                    if(edges.size()>=edgeLimit || (seen.size()>=limit&&!seen.contains(to))) {
+                        complete=false;break;
+                    }
+                    edges.add(new Evidence(from,to,r.getString(1),r.getString(2),r.getLong(3)));
+                    if(seen.add(to)) queue.add(to);
+                }
+            }
+            if(!complete) break;
+        }
+        return new Candidates(seen,edges,complete);
+    }
+
+    private static void checkLimit(int limit) {
+        if(limit<1||limit>512) throw new IllegalArgumentException("Invalid candidate limit");
+    }
+
+    /** Reversible rejection of one observed key on one node; later observations do not unblock it. */
+    public synchronized void suppressKey(long id,String kind,String key,boolean blocked) {
+        if(!file.exists())return;
+        store.getWritableDatabase().execSQL("UPDATE recognition_keys SET blocked=? WHERE identity_id=? AND kind=?"
+                + " AND key_atom IN(SELECT id FROM atoms WHERE value=?)",new Object[]{blocked?1:0,id,kind,key});
+    }
+    public synchronized void suppressTransition(long from,long to,String kind,boolean blocked) {
+        if(!file.exists())return;
+        store.getWritableDatabase().execSQL("UPDATE identity_links SET blocked=? WHERE left_id=? AND right_id=? AND kind=?",
+                new Object[]{blocked?1:0,Math.min(from,to),Math.max(from,to),kind});
     }
 
     private long atom(SQLiteDatabase db, Map<String, Long> batch, String value) {
@@ -262,11 +446,17 @@ public final class IdentityArchive {
         db.beginTransaction();
         try {
             db.delete("masks","last_seen < ?",new String[]{Long.toString(cutoff)});
+            db.delete("observed_nodes","last_seen < ?",new String[]{Long.toString(cutoff)});
+            db.delete("recognition_keys","kind <> 'ACCOUNT' AND last_seen < ?",new String[]{Long.toString(cutoff)});
+            db.delete("identity_links","last_seen < ?",new String[]{Long.toString(cutoff)});
             db.execSQL("DELETE FROM identities WHERE last_seen < ?"
                     + " AND id NOT IN (SELECT identity_id FROM masks)"
-                    + " AND id NOT IN (SELECT identity_id FROM accounts)",new Object[]{cutoff});
+                    + " AND id NOT IN (SELECT identity_id FROM accounts)"
+                    + " AND id NOT IN (SELECT left_id FROM identity_links UNION SELECT right_id FROM identity_links)",
+                    new Object[]{cutoff});
             db.execSQL("DELETE FROM atoms WHERE id NOT IN (SELECT nick FROM masks UNION SELECT ident FROM masks"
-                    + " UNION SELECT host FROM masks UNION SELECT account FROM masks UNION SELECT account FROM accounts)");
+                    + " UNION SELECT host FROM masks UNION SELECT account FROM masks UNION SELECT account FROM accounts"
+                    + " UNION SELECT tuple FROM observed_nodes UNION SELECT key_atom FROM recognition_keys)");
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
@@ -284,6 +474,7 @@ public final class IdentityArchive {
 
     /** Clear the derived archive, not chat history or Lua state. */
     public synchronized boolean clear() {
+        invalidatePending();
         close();
         SQLiteDatabase.deleteDatabase(file);
         boolean removed = !file.exists() && !new File(file.getPath()+"-wal").exists()
@@ -293,7 +484,7 @@ public final class IdentityArchive {
     }
 
     private static final class Store extends SQLiteOpenHelper {
-        Store(Context context, String path) { super(context,path,null,1); }
+        Store(Context context, String path) { super(context,path,null,2); }
         @Override public void onConfigure(SQLiteDatabase db) {
             db.setForeignKeyConstraintsEnabled(true);
         }
@@ -312,8 +503,27 @@ public final class IdentityArchive {
                     + "account INTEGER NOT NULL REFERENCES atoms(id),first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,"
                     + "PRIMARY KEY(identity_id,account)) WITHOUT ROWID");
             db.execSQL("CREATE INDEX accounts_lookup ON accounts(account,identity_id)");
+            createRecognitionTables(db);
+        }
+        private void createRecognitionTables(SQLiteDatabase db) {
+            db.execSQL("CREATE TABLE observed_nodes(identity_id INTEGER PRIMARY KEY REFERENCES identities(id) ON DELETE CASCADE,"
+                    + "tuple INTEGER NOT NULL REFERENCES atoms(id),last_seen INTEGER NOT NULL)");
+            db.execSQL("CREATE INDEX observed_nodes_lookup ON observed_nodes(tuple,last_seen)");
+            db.execSQL("CREATE TABLE recognition_keys(identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,"
+                    + "kind TEXT NOT NULL,key_atom INTEGER NOT NULL REFERENCES atoms(id),first_seen INTEGER NOT NULL,"
+                    + "last_seen INTEGER NOT NULL,blocked INTEGER NOT NULL DEFAULT 0,"
+                    + "PRIMARY KEY(identity_id,kind,key_atom)) WITHOUT ROWID");
+            db.execSQL("CREATE INDEX recognition_lookup ON recognition_keys(kind,key_atom,last_seen)");
+            db.execSQL("CREATE INDEX recognition_expiry ON recognition_keys(last_seen)");
+            db.execSQL("CREATE TABLE identity_links(left_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,"
+                    + "right_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,kind TEXT NOT NULL,"
+                    + "first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,blocked INTEGER NOT NULL DEFAULT 0,"
+                    + "CHECK(left_id<right_id),PRIMARY KEY(left_id,right_id,kind)) WITHOUT ROWID");
+            db.execSQL("CREATE INDEX identity_links_right ON identity_links(right_id)");
+            db.execSQL("CREATE INDEX identity_links_expiry ON identity_links(last_seen)");
         }
         @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+            if(oldVersion==1 && newVersion==2) { createRecognitionTables(db); return; }
             throw new IllegalStateException("Unsupported identity archive migration");
         }
     }

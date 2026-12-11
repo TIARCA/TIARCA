@@ -36,6 +36,7 @@ public final class IdentityArchiveSettings {
 
     public static void setEnabled(Context context, boolean enabled) {
         DefaultPreferences.get(context).edit().putBoolean(ENABLED, enabled).apply();
+        IdentityArchive.invalidatePending();
     }
 
     public static void setRetentionDays(Context context, int days) {
