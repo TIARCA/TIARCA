@@ -208,6 +208,11 @@
             android:isolatedProcess="true"
             android:process=":lua_sandbox" />
         <activity
+            android:name=".lua.LuaJournalExportActivity"
+            android:exported="false"
+            android:configChanges="keyboardHidden|orientation|screenSize|screenLayout"
+            android:label="@string/lua_journal_save_title" />
+        <activity
             android:name=".lua.LuaScriptsActivity"
             android:exported="false"
             android:label="@string/lua_scripts_title" />

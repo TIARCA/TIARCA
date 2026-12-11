@@ -110,6 +110,52 @@ public class LuaScriptJournalTest {
                         .get(0)).getString("event"));
     }
 
+    @Test public void verifiedExportDeletesOnlyExactRotatedArchiveAfterConfirmation() throws Exception {
+        journal.append(SCRIPT, A, "{\"event\":\"first\"}");
+        File original = journal.rotateArchive(SCRIPT, A);
+        journal.append(SCRIPT, A, "{\"event\":\"second\"}");
+        File newer = journal.rotateArchive(SCRIPT, A);
+        journal.append(SCRIPT, A, "{\"event\":\"live\"}");
+        journal.append(SCRIPT, B, "{\"event\":\"other\"}");
+        java.io.ByteArrayOutputStream saved = new java.io.ByteArrayOutputStream();
+        String digest = LuaScriptJournal.copyVerified(original, saved,
+                () -> new java.io.ByteArrayInputStream(saved.toByteArray()));
+        assertTrue(original.exists()); // copy alone never deletes
+        try {
+            journal.deleteConfirmedArchive(SCRIPT, B, original.getName(), digest);
+            fail("cross-network deletion");
+        } catch (IOException expected) { }
+        try {
+            journal.deleteConfirmedArchive(SCRIPT, A, original.getName(), "0".repeat(64));
+            fail("unverified deletion");
+        } catch (IOException expected) { }
+        assertTrue(original.exists());
+        journal.deleteConfirmedArchive(SCRIPT, A, original.getName(), digest);
+        assertFalse(original.exists());
+        assertTrue(newer.exists());
+        assertTrue(journal.size(SCRIPT, A)>0);
+        assertTrue(journal.size(SCRIPT, B)>0);
+        assertEquals("{\"event\":\"first\"}\n", saved.toString("UTF-8"));
+    }
+
+    @Test public void failedVerificationKeepsArchiveAndNewCollection() throws Exception {
+        journal.append(SCRIPT, A, "{\"event\":\"keep\"}");
+        File original = journal.rotateArchive(SCRIPT, A);
+        try {
+            LuaScriptJournal.copyVerified(original, new java.io.ByteArrayOutputStream(),
+                    () -> new java.io.ByteArrayInputStream(new byte[0]));
+            fail("Accepted incomplete destination");
+        } catch (IOException expected) { }
+        assertTrue(original.exists());
+        assertEquals(original, journal.latestArchive(SCRIPT,A));
+        journal.append(SCRIPT,A,"{\"event\":\"new\"}");
+        assertTrue(journal.size(SCRIPT,A)>0);
+        try {
+            journal.requireArchive(SCRIPT,A,"../"+original.getName());
+            fail("Accepted traversal");
+        } catch (IOException expected) { }
+    }
+
     @Test public void partialExportCarriesDefinitionsAndDoesNotMutateSource() throws Exception {
         journal.append(SCRIPT, A, "{\"epoch\":1,\"segment\":1,\"ts\":100,\"defs\":[[1,\"nick\",\"Alice\"]],\"text\":\"old\"}");
         journal.append(SCRIPT, A, "{\"epoch\":1,\"segment\":1,\"ts\":400,\"defs\":[[2,\"identity\",[1,0,0,0,0]]],\"text\":\"old2\"}");

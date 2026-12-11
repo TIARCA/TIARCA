@@ -1585,8 +1585,33 @@ public final class LuaScriptDispatcher {
                 // moderation or collection logic runs in the Android host.
                 if (!script.allowStorage || !"command".equals(request.event) ||
                         !target.isEmpty() || !"1".equals(value)) continue;
+                // The old script already emits rotate/archive actions for these
+                // commands. Only an explicit local Harvester command can opt into
+                // the native verified save-and-confirm UI; no Lua deletion API.
+                final boolean verifiedSave = "harvester.lua".equals(script.name) &&
+                        (("rotate".equals(kind) && "harvester exportreset confirm".equals(
+                                request.commandText.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " "))) ||
+                         ("archive".equals(kind) && "harvester archive confirm".equals(
+                                request.commandText.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " "))));
                 io.post(() -> {
                     try {
+                        if (verifiedSave) {
+                            java.io.File archive = "rotate".equals(kind)
+                                    ? journal.rotateArchive(script.id, request.server)
+                                    : journal.latestArchive(script.id, request.server);
+                            String filename = LuaScriptJournal.archiveExportName(script.name,
+                                    journalNetworkName(request.server), archive);
+                            main.post(() -> {
+                                try {
+                                    LuaJournalExportActivity.open(context, script.id, request.server,
+                                            archive.getName(), filename);
+                                } catch (RuntimeException error) {
+                                    console.log(request.server, script.name,
+                                            "Lua journal save unavailable; archive retained");
+                                }
+                            });
+                            return;
+                        }
                         java.io.File snapshot = "rotate".equals(kind)
                                 ? journal.rotate(script.id, request.server, script.name, journalNetworkName(request.server))
                                 : journal.snapshotLastArchive(script.id, request.server, script.name, journalNetworkName(request.server));
