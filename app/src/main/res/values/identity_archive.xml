@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="identity_archive_title">Identity archive (preparation)</string>
+    <string name="identity_archive_enable">Enable archive for future collection (currently off)</string>
+    <string name="identity_archive_disable">Disable archive (currently on)</string>
+    <string name="identity_archive_retention">Technical history retention: %1$d days</string>
+    <string name="identity_archive_retention_title">Technical history retention</string>
+    <string name="identity_archive_days">%1$d days</string>
+    <string name="identity_archive_clear">Delete identity archive</string>
+    <string name="identity_archive_clear_confirm">Delete locally stored identity observations and account links? Chat history and moderation records are not deleted.</string>
+    <string name="identity_archive_done">Identity archive updated</string>
+    <string name="identity_archive_failed">Could not update identity archive</string>
+</resources>

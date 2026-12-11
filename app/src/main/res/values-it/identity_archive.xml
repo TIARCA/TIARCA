@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="identity_archive_title">Archivio identità (preparazione)</string>
+    <string name="identity_archive_enable">Attiva archivio per la futura raccolta (ora disattivato)</string>
+    <string name="identity_archive_disable">Disattiva archivio (ora attivo)</string>
+    <string name="identity_archive_retention">Conservazione storico tecnico: %1$d giorni</string>
+    <string name="identity_archive_retention_title">Conservazione storico tecnico</string>
+    <string name="identity_archive_days">%1$d giorni</string>
+    <string name="identity_archive_clear">Elimina archivio identità</string>
+    <string name="identity_archive_clear_confirm">Eliminare le osservazioni delle identità e i collegamenti agli account salvati in locale? Le conversazioni e i dati di moderazione non verranno cancellati.</string>
+    <string name="identity_archive_done">Archivio identità aggiornato</string>
+    <string name="identity_archive_failed">Impossibile aggiornare l\'archivio identità</string>
+</resources>

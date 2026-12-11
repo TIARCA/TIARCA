@@ -64,6 +64,33 @@ public class BackupManagerTest {
     }
 
     @Test
+    public void identityArchivePreferencesRoundTripButDerivedDataIsCleared() throws Exception {
+        io.mrarm.irc.identity.IdentityArchiveSettings.setEnabled(context, true);
+        io.mrarm.irc.identity.IdentityArchiveSettings.setRetentionDays(context, 14);
+        io.mrarm.irc.identity.IdentityArchive archive =
+                io.mrarm.irc.identity.IdentityArchive.get(context);
+        archive.clear();
+        long now = System.currentTimeMillis();
+        long id = archive.createIdentity("network-a", now);
+        archive.recordBatch(java.util.Collections.singletonList(
+                new io.mrarm.irc.identity.IdentityArchive.Observation(id, "Nick", "ident",
+                        "host.example", "account", now)));
+        File backup = temporaryFolder.newFile("identity-settings.zip");
+        backup.delete();
+        BackupManager.createBackup(context, backup, null);
+        io.mrarm.irc.identity.IdentityArchiveSettings.setEnabled(context, false);
+        io.mrarm.irc.identity.IdentityArchiveSettings.setRetentionDays(context, 7);
+        BackupManager.restoreBackup(context, backup, null);
+        assertTrue(io.mrarm.irc.identity.IdentityArchiveSettings.isEnabled(context));
+        assertEquals(14, io.mrarm.irc.identity.IdentityArchiveSettings.retentionDays(context));
+        assertNull(archive.readIdentity(id));
+        archive.clear();
+        DefaultPreferences.get(context).edit()
+                .remove(io.mrarm.irc.identity.IdentityArchiveSettings.ENABLED)
+                .remove(io.mrarm.irc.identity.IdentityArchiveSettings.RETENTION).commit();
+    }
+
+    @Test
     public void roundTripBackupAndRestorePreservesMonitorListAndNetworkAssociations() throws Exception {
         ServerConfigManager configManager = ServerConfigManager.getInstance(context);
 
