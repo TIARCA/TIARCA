@@ -724,6 +724,100 @@ public final class IdentityArchive {
         return lookupAccountAnchor(store.getReadableDatabase(),network,mapping,account);
     }
 
+    /** PVT ownership evidence is scoped to the chat-history server configuration.
+     * This is not a graph node, and cannot be inferred by a nickname search.
+     */
+    public static final class PrivateBinding {
+        public final long accountId, firstSeen, lastSeen;
+        public final String account;
+        public final boolean conflicted;
+        PrivateBinding(Cursor c) {
+            accountId=c.getLong(0);account=c.getString(1);
+            firstSeen=c.getLong(2);lastSeen=c.getLong(3);conflicted=c.getInt(4)!=0;
+        }
+    }
+
+    private static String queryKey(io.mrarm.chatlib.irc.IRCCaseMapping mapping,String nick) {
+        return IdentityRecognition.fold(IdentityRecognition.clean(nick,64),mapping);
+    }
+
+    private static PrivateBinding readPrivateBinding(SQLiteDatabase db,String server,String network,
+            io.mrarm.chatlib.irc.IRCCaseMapping mapping,String nick) {
+        try(Cursor c=db.rawQuery("SELECT p.account_id,a.value,p.first_seen,p.last_seen,p.conflicted"
+                + " FROM private_query_accounts p JOIN account_anchors x ON x.id=p.account_id"
+                + " JOIN atoms a ON a.id=x.account WHERE p.server=? AND p.network=? AND p.mapping=? AND p.nick=?",
+                new String[]{server,network,str(mappingCode(mapping)),queryKey(mapping,nick)})) {
+            return c.moveToFirst()?new PrivateBinding(c):null;
+        }
+    }
+
+    public synchronized PrivateBinding findPrivateBinding(String server,String network,
+            io.mrarm.chatlib.irc.IRCCaseMapping mapping,String nick) {
+        if(mapping==null||!file.exists()||!IdentityArchiveSettings.isEnabled(context))return null;
+        return readPrivateBinding(store.getReadableDatabase(),server,network,mapping,nick);
+    }
+
+    /** Called only with a live PVT's authenticated sender (account-tag, or
+     * verified WHOIS for that same observed mask). Never bind from a bare nick,
+     * a historical archive search or a general channel observation.
+     * A different observed account makes the existing binding conflicted;
+     * it is not silently replaced or used for automatic reconnection.
+     */
+    public synchronized boolean rememberPrivateAccount(String server,IdentityRecognition.Sample sample,
+                                                        long expectedGeneration) {
+        if(expectedGeneration!=generation()||!IdentityArchiveSettings.isEnabled(context)||sample==null
+                ||!sample.valid()||sample.ident.isEmpty()||sample.host.isEmpty()
+                ||!IdentityRecognition.authenticated(sample.account))return false;
+        server=IdentityRecognition.clean(server,128);
+        if(server.isEmpty())return false;
+        String nick=queryKey(sample.mapping,sample.nick);
+        SQLiteDatabase db=store.getWritableDatabase();
+        db.beginTransaction();
+        try {
+            long account=atom(db,new HashMap<>(),IdentityRecognition.fold(sample.account,sample.mapping));
+            int mapping=mappingCode(sample.mapping);
+            rememberAccount(db,sample.network,mapping,account,sample.at,sample.at);
+            AccountAnchor anchor=lookupAccountAnchor(db,sample.network,sample.mapping,sample.account);
+            if(anchor==null)throw new IllegalStateException("Missing private account anchor");
+            db.execSQL("INSERT OR IGNORE INTO private_query_accounts(server,network,mapping,nick,account_id,first_seen,last_seen)"
+                    + " VALUES(?,?,?,?,?,?,?)",new Object[]{server,sample.network,mapping,nick,anchor.id,sample.at,sample.at});
+            db.execSQL("UPDATE private_query_accounts SET conflicted=CASE WHEN account_id<>? THEN 1 ELSE conflicted END,"
+                    + " first_seen=min(first_seen,?),last_seen=max(last_seen,?)"
+                    + " WHERE server=? AND network=? AND mapping=? AND nick=?",
+                    new Object[]{anchor.id,sample.at,sample.at,server,sample.network,mapping,nick});
+            db.setTransactionSuccessful();
+            return true;
+        } finally {db.endTransaction();}
+    }
+
+    /** A local move may never overwrite another private history binding.
+     * Account IDs and observation-node IDs remain distinct.
+     */
+    public synchronized boolean canMovePrivateBinding(String server,String network,
+            io.mrarm.chatlib.irc.IRCCaseMapping mapping,String oldNick,String newNick,long accountId,
+            long expectedGeneration) {
+        if(expectedGeneration!=generation()||mapping==null||!file.exists()
+                ||!IdentityArchiveSettings.isEnabled(context)||mapping.equals(oldNick,newNick))return false;
+        SQLiteDatabase db=store.getReadableDatabase();
+        PrivateBinding old=readPrivateBinding(db,server,network,mapping,oldNick);
+        return old!=null&&!old.conflicted&&old.accountId==accountId
+                &&readPrivateBinding(db,server,network,mapping,newNick)==null;
+    }
+
+    /** Commit metadata only after the history storage reports a successful
+     * non-merging rename. If another binding appeared, leave it untouched.
+     */
+    public synchronized boolean movePrivateBinding(String server,String network,
+            io.mrarm.chatlib.irc.IRCCaseMapping mapping,String oldNick,String newNick,long accountId,
+            long expectedGeneration) {
+        if(!canMovePrivateBinding(server,network,mapping,oldNick,newNick,accountId,expectedGeneration))return false;
+        ContentValues update=new ContentValues();
+        update.put("nick",queryKey(mapping,newNick));
+        return store.getWritableDatabase().update("private_query_accounts",update,
+                "server=? AND network=? AND mapping=? AND nick=? AND account_id=? AND conflicted=0",
+                new String[]{server,network,str(mappingCode(mapping)),queryKey(mapping,oldNick),str(accountId)})==1;
+    }
+
     public synchronized AccountAnchor readAccountAnchor(long id) {
         if(id<=0||!file.exists())return null;
         try(Cursor c=store.getReadableDatabase().rawQuery("SELECT x.id,x.network,x.mapping,a.value,x.first_seen,x.last_seen"
@@ -923,7 +1017,7 @@ public final class IdentityArchive {
     }
 
     private static final class Store extends SQLiteOpenHelper {
-        Store(Context context, String path) { super(context,path,null,5); }
+        Store(Context context, String path) { super(context,path,null,6); }
         @Override public void onConfigure(SQLiteDatabase db) {
             db.setForeignKeyConstraintsEnabled(true);
         }
@@ -944,6 +1038,15 @@ public final class IdentityArchive {
             db.execSQL("CREATE INDEX accounts_lookup ON accounts(account,identity_id)");
             createRecognitionTables(db);
             createAccountAnchors(db);
+            createPrivateBindings(db);
+        }
+        private void createPrivateBindings(SQLiteDatabase db) {
+            db.execSQL("CREATE TABLE private_query_accounts(server TEXT NOT NULL,network TEXT NOT NULL,"
+                    + "mapping INTEGER NOT NULL,nick TEXT NOT NULL,account_id INTEGER NOT NULL"
+                    + " REFERENCES account_anchors(id) ON DELETE CASCADE,"
+                    + "first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,"
+                    + "conflicted INTEGER NOT NULL DEFAULT 0,"
+                    + "PRIMARY KEY(server,network,mapping,nick)) WITHOUT ROWID");
         }
         private void createAccountAnchors(SQLiteDatabase db) {
             db.execSQL("CREATE TABLE account_anchors(id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -1089,12 +1192,17 @@ public final class IdentityArchive {
         }
 
         @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-            if(newVersion!=5||oldVersion<1||oldVersion>4)
+            if(newVersion!=6||oldVersion<1||oldVersion>5)
                 throw new IllegalStateException("Unsupported identity archive migration");
             if(oldVersion==1) createRecognitionTables(db);
             else if(oldVersion==2||oldVersion==3) migrateCompact(db);
-            createAccountAnchors(db);
-            migrateAccountAnchors(db);
+            if(oldVersion<5) {
+                createAccountAnchors(db);
+                migrateAccountAnchors(db);
+            }
+            // Existing account observations do not prove ownership of a PVT.
+            // Never backfill query bindings from a nickname/account search.
+            createPrivateBindings(db);
         }
     }
 }
