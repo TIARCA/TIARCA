@@ -1,0 +1,120 @@
+# Identity Engine — phase 3 validation report
+
+## Scope and reproducibility
+
+Baseline code: phase 2 commit e5dee5f520127c7325600a26aae2996017de346b.
+CI #1384 and #1385 and reproducibility audit #556 were green.
+The private journal itself is not in this repository. Only aggregate
+results are recorded here. Run locally:
+
+    python3 tools/identity_replay.py /path/to/private-harvester.jsonl
+
+The tested input contained 463,745,913 bytes, 2,282,742 valid compact JSONL
+rows, no malformed JSON and no unresolved user definitions. Time bounds
+2026-11-28 09:18:05 UTC to 2026-12-11 12:34:09 UTC (13.136 days, including
+disconnect gaps). SHA-256:
+2f3e4fd2bd6bdbb24d6a8fb4c34ee82e5afb7ebac90862b61638af7a74d5496a.
+The local aggregate script reproduced the counts in a second execution.
+
+This is a snapshot simulation of the phase-2 recognition rules, not a
+chronological replay of all Android parser/writer events. It assumes
+SimosNap / RFC1459, retains the entire input (less than 30 days), collapses
+exact raw tuples and reconstructs NICK edges where possible. Harvester
+observations may include cached account/mask fields, while the actual live
+parser uses raw observations; WHO/WHOX coverage differs. Old/new ACCOUNT
+and CHGHOST edges cannot be reconstructed reliably from the recorded
+fields. Forty-four keyless raw tuples are excluded from the component
+counts (the actual collector separates their lifetimes).
+No known-person ground truth or false-positive rate is available.
+
+## Aggregate results
+
+| Measurement | Count |
+| --- | ---: |
+| Raw distinct tuples, including reconstructed NICK destinations | 343,385 |
+| Keyed nodes | 343,341 |
+| Unique keys | 991,189 |
+| Key memberships | 1,730,123 |
+| Groups from keys alone | 77,035 |
+| Distinct undirected NICK links | 20,471 |
+| Groups after NICK links | 77,025 |
+| Groups with multiple observed authenticated accounts | 402 |
+| Distinct normalized authenticated accounts | 8,721 |
+| Groups larger than 512 nodes | 4 |
+| Groups with more than 4,096 pairwise evidence rows | 448 |
+| Keyed nodes in those 448 groups | 44,965 |
+
+Largest groups: 763, 730, 711, 590, 496, 442, 385, 384, 355, 330 nodes.
+Multiple accounts are not automatically different people; the graph
+remains candidate evidence. The largest key membership count is 727.
+The eight agreed criteria remain enabled. No account-conflict veto
+or new policy is introduced.
+
+A full traversal of every pair sharing a key would emit up to 1,103,588
+evidence rows in one group. Expanding each key once (a representative
+star) and each explicit transition once reduces the maximum to 4,034.
+No full component exceeds the 4,096 absolute evidence limit under this
+representation. Node limits still apply; lower requested limits also
+reduce the evidence budget. The six largest components under 512 nodes
+were fully returned in a local SQL walk, whereas the old walk truncated
+all six. The four larger components remain correctly incomplete.
+The change preserves edges as evidence of shared keys, not a permanent
+union. It does not assert that every member is the same human.
+
+## Desktop SQLite model
+
+A local SQLite 3.46.1 model used the actual phase-2 DDL, exact key packing,
+one tuple node per observed raw tuple, first/last timestamps, and 20,471
+NICK links (transition timestamps approximated from tuple observations).
+It was bulk-populated, without Android queue throttling or durability
+overhead, so neither the write time nor size is a device measurement.
+No private rows or database file are committed.
+
+| Structure | Occupied bytes |
+| --- | ---: |
+| Whole database including indexes | 445,399,040 |
+| atoms plus unique index | 190,554,112 |
+| recognition_keys plus two indexes | 187,568,128 |
+| Old recognition_lookup index | 57,544,704 |
+| Narrow replacement index (kind,key_atom) | 39,288,832 |
+| Difference in occupied pages | 18,255,872 |
+
+At the observed rate, a linear 30-day projection of the original schema
+is approximately 1.02 GB; actual growth is unverified and may be lower
+with returning users. A narrower index reduces used pages, not necessarily
+the physical size of an existing database; freed pages are reused. The
+initial 100–170 MB target for 30 days is not supported by this measurement.
+Further compact storage design is a remaining task; do not silently
+shorten retention or remove recognition criteria.
+
+Direct SQL lookup, 1,000 deterministic randomly sampled keyed tuples,
+all their keys, local desktop database: median 0.161 ms, p95 0.632 ms,
+max 3.094 ms, before the index change. These are not Android timings.
+The narrower index removes the temporary ORDER BY sort in EXPLAIN QUERY PLAN.
+For 100 randomly chosen components, median old/new bounded SQL walks
+were 1.675/0.091 ms. This comparison is descriptive only: the new walk
+can do more work to return results that were previously truncated.
+For the six largest complete components the new local walk took
+approximately 32–344 ms. These are worker-only queries.
+
+## Implementation and verification gates
+
+- Representative evidence traversal, regression tests for dense keys and
+  explicit incompleteness; schema v3 index migration and migration test.
+- Aggregate IDENTITY diagnostic records include queue, deduplication,
+  dropped/failed/invalidated/written events, batch count and timings,
+  peak queue and database/sidecar size; only when debug logging is enabled.
+- New CI and reproducibility results must be checked on the actual phase-3 head.
+- Do not connect PVT or AutoMod to candidate evidence yet.
+- For a signed Candidate choose the phase-3 branch in the existing manual
+  Build TIARCA Candidate workflow; do not create a release or tag.
+- Compare on the same handset, comparable network/channels and durations,
+  archive disabled vs enabled, preferably at least 24 hours each. Record
+  message/event volume and connection gaps, diagnostics, Android PSS
+  (adb shell dumpsys meminfo io.tiarca.irc), CPU and batterystats before/after.
+  Keep screen activity, charging, Wi-Fi/mobile, debug logging and Lua scripts
+  comparable. Check no drops/failures under normal load, bounded queue,
+  process restart, archive disable/clear, retention, reset, backup/restore.
+- On-device RAM, CPU, battery, exact 30-day size, session continuity and
+  false associations remain unverified. Separate general correlation from
+  authorization to reuse a private conversation or moderation history.
