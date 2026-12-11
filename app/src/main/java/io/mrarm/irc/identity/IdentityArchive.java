@@ -150,6 +150,17 @@ public final class IdentityArchive {
         try {
             for (Observation o : observations) {
                 writeObservation(db, atoms, o);
+                // The raw phase-1 API has no trusted CASEMAPPING. Keep its exact
+                // account spelling in a separate legacy scope, never infer a fold.
+                if (IdentityRecognition.authenticated(o.account)) {
+                    String network;
+                    try (Cursor c=db.rawQuery("SELECT network FROM identities WHERE id=?",
+                            new String[]{str(o.identityId)})) {
+                        if(!c.moveToFirst())throw new IllegalStateException("Missing identity");
+                        network=c.getString(0);
+                    }
+                    rememberAccount(db,network,0,atom(db,atoms,o.account),o.seenAt,o.seenAt);
+                }
             }
             db.setTransactionSuccessful();
         } finally {
@@ -246,6 +257,8 @@ public final class IdentityArchive {
         }
         for(IdentityRecognition.Key key:keys) {
             long[] k=keyRefs(db,atoms,key.kind,key.value);
+            if(key.kind==IdentityRecognition.Kind.ACCOUNT)
+                rememberAccount(db,s.network,mappingCode(s.mapping),k[2],s.at,s.at);
             db.execSQL("INSERT OR IGNORE INTO recognition_keys(identity_id,kind,p1,p2,p3)"
                     + " VALUES(?,?,?,?,?)",new Object[]{id,k[0],k[1],k[2],k[3]});
         }
@@ -260,14 +273,38 @@ public final class IdentityArchive {
         }
     }
 
+    /**
+     * Permanent record of a server-observed account, not a person's identity
+     * or a graph node. This ID has its own namespace and survives mask expiry.
+     */
+    public static final class AccountAnchor {
+        public final long id, firstSeen, lastSeen;
+        public final String network, account;
+        /** Null only for legacy exact-case records with unknown CASEMAPPING. */
+        public final io.mrarm.chatlib.irc.IRCCaseMapping mapping;
+        AccountAnchor(Cursor c) {
+            id=c.getLong(0);network=c.getString(1);
+            int code=c.getInt(2);
+            mapping=code==0?null:mappingFromCode(code);
+            account=c.getString(3);firstSeen=c.getLong(4);lastSeen=c.getLong(5);
+        }
+    }
+
     public static final class Candidates {
         public final List<Long> ids;
         public final List<Evidence> evidence;
         public final boolean complete;
+        /** Separate account observation, never an extra candidate or authorization
+         * to bypass a suppressed edge. Related() returns only the live graph. */
+        public final AccountAnchor accountAnchor;
         Candidates(java.util.Set<Long> ids, List<Evidence> evidence, boolean complete) {
+            this(ids,evidence,complete,null);
+        }
+        Candidates(java.util.Set<Long> ids, List<Evidence> evidence, boolean complete, AccountAnchor accountAnchor) {
             this.ids=Collections.unmodifiableList(new ArrayList<>(ids));
             this.evidence=Collections.unmodifiableList(evidence);
             this.complete=complete;
+            this.accountAnchor=accountAnchor;
         }
         public boolean ambiguous() { return !complete || ids.size()>1; }
     }
@@ -297,7 +334,7 @@ public final class IdentityArchive {
                     + " JOIN identities t ON t.id=k.identity_id"
                     + " JOIN recognition_dates d ON d.identity_id=k.identity_id"
                     + " WHERE t.network=? AND k.kind=? AND k.p1=? AND k.p2=? AND k.p3=? AND k.blocked=0"
-                    + " AND (k.kind=1 OR d.last_seen>=?) ORDER BY k.identity_id LIMIT ?",
+                    + " AND d.last_seen>=? ORDER BY k.identity_id LIMIT ?",
                     new String[]{sample.network,str(refs[0]),str(refs[1]),str(refs[2]),str(refs[3]),
                             str(cutoff),str(limit+1)})) {
                 int n=0;
@@ -307,7 +344,7 @@ public final class IdentityArchive {
                 }
             }
         }
-        return new Candidates(ids,edges,complete);
+        return new Candidates(ids,edges,complete,lookupAccountAnchor(db,sample.network,sample.mapping,sample.account));
     }
 
     /**
@@ -349,7 +386,7 @@ public final class IdentityArchive {
                     + " JOIN atoms b ON b.id=k.p2 JOIN atoms d ON d.id=k.p3"
                     + " JOIN recognition_dates dt ON dt.identity_id=k.identity_id"
                     + " WHERE k.identity_id=? AND k.blocked=0"
-                    + " AND (k.kind=1 OR dt.last_seen>=?) ORDER BY k.kind,k.p1,k.p2,k.p3",
+                    + " AND dt.last_seen>=? ORDER BY k.kind,k.p1,k.p2,k.p3",
                     new String[]{f,c})) {
                 while(complete && keys.moveToNext()) {
                     String code=keys.getString(0),p1=keys.getString(1),p2=keys.getString(2),p3=keys.getString(3);
@@ -365,7 +402,7 @@ public final class IdentityArchive {
                             + " JOIN recognition_dates d ON d.identity_id=k.identity_id"
                             + " WHERE k.kind=? AND k.p1=? AND k.p2=? AND k.p3=? AND k.identity_id<>?"
                             + " AND t.network=? AND k.blocked=0"
-                            + " AND (k.kind=1 OR d.last_seen>=?)"
+                            + " AND d.last_seen>=?"
                             + " ORDER BY k.identity_id LIMIT ?",
                             new String[]{code,p1,p2,p3,f,network,c,Integer.toString(edgeLimit+1)})) {
                         while(members.moveToNext()) {
@@ -460,7 +497,56 @@ public final class IdentityArchive {
         }
     }
 
+    private static io.mrarm.chatlib.irc.IRCCaseMapping mappingFromCode(int code) {
+        switch(code) {
+            case 1:return io.mrarm.chatlib.irc.IRCCaseMapping.ASCII;
+            case 2:return io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459;
+            case 3:return io.mrarm.chatlib.irc.IRCCaseMapping.STRICT_RFC1459;
+            default:throw new IllegalArgumentException("Unknown IRC case mapping code");
+        }
+    }
+
     private static String str(long v) { return Long.toString(v); }
+
+    private static void rememberAccount(SQLiteDatabase db,String network,int mapping,long account,
+                                        long first,long last) {
+        db.execSQL("INSERT OR IGNORE INTO account_anchors(network,mapping,account,first_seen,last_seen)"
+                + " VALUES(?,?,?,?,?)",new Object[]{network,mapping,account,first,last});
+        db.execSQL("UPDATE account_anchors SET first_seen=min(first_seen,?),last_seen=max(last_seen,?)"
+                + " WHERE network=? AND mapping=? AND account=?",
+                new Object[]{first,last,network,mapping,account});
+    }
+
+    /** Stable account reference; does not imply continuity with any expired mask.
+     * A null mapping explicitly requests legacy exact-case records only. */
+    public synchronized AccountAnchor findAccountAnchor(String network,
+            io.mrarm.chatlib.irc.IRCCaseMapping mapping,String account) {
+        if(!file.exists())return null;
+        return lookupAccountAnchor(store.getReadableDatabase(),network,mapping,account);
+    }
+
+    public synchronized AccountAnchor readAccountAnchor(long id) {
+        if(id<=0||!file.exists())return null;
+        try(Cursor c=store.getReadableDatabase().rawQuery("SELECT x.id,x.network,x.mapping,a.value,x.first_seen,x.last_seen"
+                + " FROM account_anchors x JOIN atoms a ON a.id=x.account WHERE x.id=?",
+                new String[]{str(id)})) {
+            return c.moveToFirst()?new AccountAnchor(c):null;
+        }
+    }
+
+    private static AccountAnchor lookupAccountAnchor(SQLiteDatabase db,String network,
+            io.mrarm.chatlib.irc.IRCCaseMapping mapping,String account) {
+        network=IdentityRecognition.clean(network,256);
+        account=IdentityRecognition.clean(account,64);
+        if(network.isEmpty()||!IdentityRecognition.authenticated(account))return null;
+        if(mapping!=null)account=IdentityRecognition.fold(account,mapping);
+        try(Cursor c=db.rawQuery("SELECT x.id,x.network,x.mapping,a.value,x.first_seen,x.last_seen"
+                + " FROM account_anchors x JOIN atoms a ON a.id=x.account"
+                + " WHERE x.network=? AND x.mapping=? AND a.value=?",
+                new String[]{network,str(mapping==null?0:mappingCode(mapping)),account})) {
+            return c.moveToFirst()?new AccountAnchor(c):null;
+        }
+    }
 
     /** Null batch means read-only lookup: no atom is created by a query. */
     private static long ref(SQLiteDatabase db, Map<String,Long> batch,String value) {
@@ -544,7 +630,8 @@ public final class IdentityArchive {
         return rows;
     }
 
-    /** Account evidence survives ordinary technical-observation expiration. No automatic merging. */
+    /** Exact raw account memberships in the technical archive; use
+     * findAccountAnchor() for the separate permanent account record. */
     public synchronized List<Long> findAccount(String network, String account, int offset, int limit) {
         network = value(network,256,true);
         account = value(account,64,true);
@@ -554,8 +641,9 @@ public final class IdentityArchive {
         List<Long> ids = new ArrayList<>();
         try (Cursor c = store.getReadableDatabase().rawQuery("SELECT x.identity_id FROM accounts x"
                 + " JOIN atoms a ON a.id=x.account JOIN identities t ON t.id=x.identity_id"
-                + " WHERE t.network=? AND a.value=? ORDER BY x.identity_id LIMIT ? OFFSET ?",
-                new String[]{network,account,Integer.toString(limit),Integer.toString(offset)})) {
+                + " WHERE t.network=? AND a.value=? AND x.last_seen>=? ORDER BY x.identity_id LIMIT ? OFFSET ?",
+                new String[]{network,account,str(System.currentTimeMillis()-IdentityArchiveSettings.retentionDays(context)*DAY_MS),
+                        Integer.toString(limit),Integer.toString(offset)})) {
             while (c.moveToNext()) ids.add(c.getLong(0));
         }
         return Collections.unmodifiableList(ids);
@@ -581,8 +669,11 @@ public final class IdentityArchive {
         try {
             db.delete("masks","last_seen < ?",new String[]{Long.toString(cutoff)});
             db.delete("observed_nodes","last_seen < ?",new String[]{Long.toString(cutoff)});
-            db.execSQL("DELETE FROM recognition_keys WHERE kind<>1 AND identity_id IN"
+            // Permanent account metadata lives in account_anchors, not old
+            // observation nodes. All graph memberships (including ACCOUNT) expire.
+            db.execSQL("DELETE FROM recognition_keys WHERE identity_id IN"
                     + " (SELECT identity_id FROM recognition_dates WHERE last_seen<?)",new Object[]{cutoff});
+            db.delete("accounts","last_seen < ?",new String[]{str(cutoff)});
             db.execSQL("DELETE FROM recognition_dates WHERE last_seen<? AND identity_id NOT IN"
                     + " (SELECT identity_id FROM recognition_keys)",new Object[]{cutoff});
             db.delete("identity_links","last_seen < ?",new String[]{Long.toString(cutoff)});
@@ -596,7 +687,8 @@ public final class IdentityArchive {
                     + " UNION SELECT nick FROM observed_nodes UNION SELECT ident FROM observed_nodes"
                     + " UNION SELECT host FROM observed_nodes UNION SELECT account FROM observed_nodes"
                     + " UNION SELECT scope FROM observed_nodes UNION SELECT p1 FROM recognition_keys"
-                    + " UNION SELECT p2 FROM recognition_keys UNION SELECT p3 FROM recognition_keys)");
+                    + " UNION SELECT p2 FROM recognition_keys UNION SELECT p3 FROM recognition_keys"
+                    + " UNION SELECT account FROM account_anchors)");
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
@@ -632,7 +724,7 @@ public final class IdentityArchive {
     }
 
     private static final class Store extends SQLiteOpenHelper {
-        Store(Context context, String path) { super(context,path,null,4); }
+        Store(Context context, String path) { super(context,path,null,5); }
         @Override public void onConfigure(SQLiteDatabase db) {
             db.setForeignKeyConstraintsEnabled(true);
         }
@@ -652,7 +744,33 @@ public final class IdentityArchive {
                     + "PRIMARY KEY(identity_id,account)) WITHOUT ROWID");
             db.execSQL("CREATE INDEX accounts_lookup ON accounts(account,identity_id)");
             createRecognitionTables(db);
+            createAccountAnchors(db);
         }
+        private void createAccountAnchors(SQLiteDatabase db) {
+            db.execSQL("CREATE TABLE account_anchors(id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                    + "network TEXT NOT NULL,mapping INTEGER NOT NULL CHECK(mapping BETWEEN 0 AND 3),"
+                    + "account INTEGER NOT NULL REFERENCES atoms(id),first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,"
+                    + "UNIQUE(network,mapping,account))");
+        }
+
+        /** Aggregate prior authenticated account observations without changing
+         * active graph memberships or their blocked flags. No new graph edges. */
+        private void migrateAccountAnchors(SQLiteDatabase db) {
+            db.execSQL("INSERT INTO account_anchors(network,mapping,account,first_seen,last_seen)"
+                    + " SELECT t.network,CASE m.value WHEN 'ASCII' THEN 1 WHEN 'RFC1459' THEN 2"
+                    + " WHEN 'STRICT_RFC1459' THEN 3 ELSE -1 END,k.p2,min(d.first_seen),max(d.last_seen)"
+                    + " FROM recognition_keys k JOIN recognition_dates d ON d.identity_id=k.identity_id"
+                    + " JOIN identities t ON t.id=k.identity_id JOIN atoms m ON m.id=k.p1"
+                    + " WHERE k.kind=1 GROUP BY t.network,k.p1,k.p2");
+            // Phase-1 records with no recognition account key have no reliable
+            // mapping metadata. Preserve exact names in a separate scope.
+            db.execSQL("INSERT INTO account_anchors(network,mapping,account,first_seen,last_seen)"
+                    + " SELECT t.network,0,a.account,min(a.first_seen),max(a.last_seen)"
+                    + " FROM accounts a JOIN identities t ON t.id=a.identity_id"
+                    + " WHERE NOT EXISTS(SELECT 1 FROM recognition_keys k WHERE k.identity_id=a.identity_id AND k.kind=1)"
+                    + " GROUP BY t.network,a.account");
+        }
+
         private void createCompactTables(SQLiteDatabase db) {
             db.execSQL("CREATE TABLE observed_nodes(identity_id INTEGER PRIMARY KEY REFERENCES identities(id) ON DELETE CASCADE,"
                     + "mapping INTEGER NOT NULL,nick INTEGER NOT NULL REFERENCES atoms(id),"
@@ -772,9 +890,12 @@ public final class IdentityArchive {
         }
 
         @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-            if(newVersion==4 && oldVersion==1) { createRecognitionTables(db); return; }
-            if(newVersion==4 && (oldVersion==2||oldVersion==3)) { migrateCompact(db); return; }
-            throw new IllegalStateException("Unsupported identity archive migration");
+            if(newVersion!=5||oldVersion<1||oldVersion>4)
+                throw new IllegalStateException("Unsupported identity archive migration");
+            if(oldVersion==1) createRecognitionTables(db);
+            else if(oldVersion==2||oldVersion==3) migrateCompact(db);
+            createAccountAnchors(db);
+            migrateAccountAnchors(db);
         }
     }
 }

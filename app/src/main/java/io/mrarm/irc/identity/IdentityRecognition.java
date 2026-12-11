@@ -99,7 +99,7 @@ public final class IdentityRecognition {
         return s;
     }
     static boolean authenticated(String a) { return !a.isEmpty() && !"*".equals(a) && !"0".equals(a); }
-    private static String fold(String s, IRCCaseMapping mapping) {
+    static String fold(String s, IRCCaseMapping mapping) {
         StringBuilder b = new StringBuilder(s.length());
         for (int i=0;i<s.length();i++) {
             char c=s.charAt(i);
