@@ -160,3 +160,18 @@ suppression flags. Reclaimed pages in an already populated database are
 reused without an automatic VACUUM; actual physical shrink is not
 guaranteed. The implementation and device measurements must be validated
 by CI and a signed Candidate before dependent features consume the graph.
+
+
+## Phase 3bis follow-up — bounded technical history
+
+The schema-v4 code retained authenticated observation nodes indefinitely,
+including when their masks and technical recognition keys had expired.
+Schema v5 retains a separate normalized account record instead. The live
+graph is still reversible; permanent account metadata never reattaches an
+expired mask. A synthetic 60-day regression test checks that one account
+changing masks daily leaves exactly one account anchor and only the
+31 inclusive daily observations in the rolling 30-day window. This test
+is an intended verification gate, not a measured Android file size.
+The previous approximately 475 MB projection was for v4 and remains an
+order-of-magnitude estimate for the technical window; v5 needs a new
+size benchmark. Existing file pages freed at cleanup are reusable.

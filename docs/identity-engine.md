@@ -141,3 +141,42 @@ schema from creation.
 See the phase-3 validation report for the measured comparison of the
 desktop SQLite models. Actual Android size, migration time, peak temporary
 space and runtime remain unverified until Candidate/device tests.
+
+
+## Phase 3bis follow-up — permanent account anchors (schema v5)
+
+Schema v4 retained one permanent account membership, recognition-date row
+and identity node per distinct authenticated mask. This could grow forever
+even for the same account. Schema v5 separates permanent account metadata
+from the 7/14/30-day technical graph:
+
+* One stable `account_anchors` row per network, trusted CASEMAPPING and
+  normalized authenticated account, with first/last observation times.
+  The raw phase-1 API has no trusted CASEMAPPING, so its legacy exact-case
+  records remain in a separate scope. No guessed cross-mapping links.
+* All live node memberships (including ACCOUNT), raw account records and
+  recognition dates expire with their own technical observation. Expired
+  nodes are deleted when no remaining evidence requires them. The account
+  anchor and its dictionary string remain; old nick/ident/host values do
+  not survive solely because the account authenticated.
+* `findAccountAnchor` and `readAccountAnchor` use a separate ID namespace.
+  Direct `Candidates.accountAnchor` is account metadata, not a graph node,
+  not a match to a person and not a way to bypass suppressed edges.
+  `findAccount` now returns only non-expired raw node memberships.
+  Existing live graph criteria and per-node suppression are unchanged.
+  Expired technical node IDs are deliberately not aliases of account IDs.
+  Future PVT/moderation integrations must use the appropriate ID type.
+* Transactional migration from v1-v4 groups existing observations into
+  account anchors (min first_seen/max last_seen); existing technical nodes,
+  explicit links and blocked flags remain until their ordinary expiration.
+  Legacy records without mapping metadata keep exact-case scope. Reset,
+  restore and explicit archive deletion clear both stores together.
+* Regression tests cover 60 days of rotating masks with one persistent
+  account, distinct networks and case mappings, suppression, v4 migration,
+  earlier migrations and legacy raw accounts. Disk pages are reused, not
+  automatically VACUUMed. Permanent growth now depends on newly observed
+  accounts/scopes rather than expired masks; physical file size, migration
+  and performance on Android are not measured by these tests.
+
+This supersedes earlier statements that each account-bearing observation
+node itself remains permanent. No PVT or AutoMod consumer is connected yet.

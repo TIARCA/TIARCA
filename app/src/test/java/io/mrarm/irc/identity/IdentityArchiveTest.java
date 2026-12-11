@@ -83,9 +83,12 @@ public class IdentityArchiveTest {
         assertEquals("New",archive.readIdentity(a).masks.get(0).nick);
         assertEquals(Collections.singletonList(a),archive.findAccount("network-a","acct",0,10));
         assertNull(archive.readIdentity(b));
+        IdentityArchive.AccountAnchor anchor=archive.findAccountAnchor("network-a",null,"acct");
+        assertNotNull(anchor);
         archive.maintain(now+31L*86400000L,true);
-        assertTrue(archive.readIdentity(a).masks.isEmpty());
-        assertEquals(Collections.singletonList(a),archive.findAccount("network-a","acct",0,10));
+        assertNull(archive.readIdentity(a));
+        assertTrue(archive.findAccount("network-a","acct",0,10).isEmpty());
+        assertEquals(anchor.id,archive.findAccountAnchor("network-a",null,"acct").id);
     }
 
     @Test public void batchRollsBackOnUnknownIdAndCacheInvalidates() {

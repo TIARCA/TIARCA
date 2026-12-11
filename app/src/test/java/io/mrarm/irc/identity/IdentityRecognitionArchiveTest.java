@@ -97,12 +97,14 @@ public class IdentityRecognitionArchiveTest {
         assertEquals(2,archive.related(archive.findObservationNode(b),now,32).ids.size());
         IdentityRecognition.Sample query=s("one","Alice","abcdef","host1","account1",future);
         IdentityArchive.Candidates candidates=archive.findCandidates(query,32);
-        assertTrue(candidates.evidence.stream().anyMatch(e->e.kind.equals("ACCOUNT")));
-        assertFalse(candidates.evidence.stream().anyMatch(e->e.to==archive.findObservationNode(a)
-                &&!e.kind.equals("ACCOUNT")));
+        long oldNode=archive.findObservationNode(a);
+        assertNotNull(candidates.accountAnchor);
+        assertEquals("account1",candidates.accountAnchor.account);
+        assertFalse(candidates.ids.contains(oldNode));
         archive.maintain(future,true);
         assertEquals(1,archive.related(archive.findObservationNode(b),future,32).ids.size());
-        assertTrue(archive.findCandidates(query,32).evidence.stream().anyMatch(e->e.kind.equals("ACCOUNT")));
+        assertNull(archive.readIdentity(oldNode));
+        assertEquals(candidates.accountAnchor.id,archive.findCandidates(query,32).accountAnchor.id);
     }
     @Test public void staleQueueGenerationCannotRecreateClearedArchive() {
         IdentityRecognition.Sample a=s("one","Alice","abcdef","host1","",now);
@@ -155,6 +157,7 @@ public class IdentityRecognitionArchiveTest {
         java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
         try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
                 file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+            db.execSQL("DROP TABLE account_anchors");
             db.execSQL("DROP TABLE observed_nodes");
             db.execSQL("DROP TABLE recognition_keys");
             db.execSQL("DROP TABLE recognition_dates");
@@ -205,6 +208,10 @@ public class IdentityRecognitionArchiveTest {
                     .filter(k->k.kind==IdentityRecognition.Kind.NICK_IDENT).findFirst().get().value;
             legacyFixture(version,samples,ids);
             for(int i=0;i<ids.length;i++)assertEquals(ids[i],archive.findObservationNode(samples[i]));
+            IdentityArchive.AccountAnchor migrated=archive.findAccountAnchor(net,IRCCaseMapping.RFC1459,"ACCOUNT1");
+            assertNotNull(migrated);
+            assertEquals(now-1000,migrated.firstSeen);
+            assertEquals(now,migrated.lastSeen);
             assertEquals(now-1000,archive.readIdentity(ids[0]).masks.get(0).firstSeen);
             assertEquals(2,archive.related(ids[0],now,512).ids.size());
             assertEquals(2,archive.related(ids[3],now,512).ids.size());
@@ -217,7 +224,7 @@ public class IdentityRecognitionArchiveTest {
             java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
             try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
                     file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY)) {
-                assertEquals(4,db.getVersion());
+                assertEquals(5,db.getVersion());
                 try(android.database.Cursor cur=db.rawQuery("PRAGMA index_info(recognition_lookup)",null)) {
                     assertEquals(4,cur.getCount());
                 }
@@ -240,6 +247,7 @@ public class IdentityRecognitionArchiveTest {
         java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
         try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
                 file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+            db.execSQL("DROP TABLE account_anchors");
             db.execSQL("DROP TABLE observed_nodes");
             db.execSQL("DROP TABLE recognition_keys");
             db.execSQL("DROP TABLE recognition_dates");
@@ -249,6 +257,8 @@ public class IdentityRecognitionArchiveTest {
         assertEquals(id,archive.readIdentity(id).id);
         assertEquals("Alice",archive.readIdentity(id).masks.get(0).nick);
         assertEquals(Collections.singletonList(id),archive.findAccount("one","account",0,10));
+        assertNotNull(archive.findAccountAnchor("one",null,"account"));
+        assertNull(archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"account"));
         IdentityRecognition.Sample sample=s("one","Alice","abcdef","host","account",now);
         write(sample);
         assertTrue(archive.findObservationNode(sample)>0);
@@ -265,14 +275,13 @@ public class IdentityRecognitionArchiveTest {
         write(refreshed);
         assertEquals(bi,archive.findObservationNode(refreshed));
         archive.maintain(future,true);
-        assertNotNull(archive.readIdentity(ai)); // permanent account evidence remains
-        assertTrue(archive.readIdentity(ai).masks.isEmpty());
+        assertNull(archive.readIdentity(ai)); // expired node is no longer retained
         assertEquals(1,archive.related(bi,future,512).ids.size());
         IdentityRecognition.Sample query=s("one","Alice","abcdef","host1","account1",future);
-        assertTrue(archive.findCandidates(query,512).evidence.stream()
-                .filter(e->e.to==ai).allMatch(e->e.kind.equals("ACCOUNT")));
-        assertTrue(archive.findCandidates(query,512).evidence.stream()
-                .anyMatch(e->e.to==ai&&e.kind.equals("ACCOUNT")&&e.lastSeen==earlier));
+        IdentityArchive.Candidates candidates=archive.findCandidates(query,512);
+        assertFalse(candidates.ids.contains(ai));
+        assertNotNull(candidates.accountAnchor);
+        assertEquals(earlier,candidates.accountAnchor.lastSeen);
     }
 
     @Test public void compactKeysRetainExactPackingIncludingSupplementaryCharacters() {
@@ -287,6 +296,127 @@ public class IdentityRecognitionArchiveTest {
                 .filter(k->k.kind==IdentityRecognition.Kind.NICK_IDENT).findFirst().get().value;
         assertTrue(archive.related(ai,now,512).evidence.stream()
                 .anyMatch(e->e.kind.equals("NICK_IDENT")&&e.key.equals(key)));
+    }
+
+    @Test public void stableAccountAnchorAcrossChangingMasksAndSixtyDays() {
+        long day=86400000L;
+        long first=now;
+        IdentityRecognition.Sample a=s("one","Alice","abcdef","host0","AcCt",first);
+        write(a);
+        long oldNode=archive.findObservationNode(a);
+        IdentityArchive.AccountAnchor anchor=archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"acct");
+        assertNotNull(anchor);
+        for(int d=1;d<=60;d++) {
+            // Different nickname, ident and host every day; identical account.
+            long at=first+d*day;
+            write(s("one","Nick"+d,"ident"+d,"host"+d,"ACCT",at));
+            archive.maintain(at,true);
+        }
+        long end=first+60*day;
+        archive.close();
+        IdentityArchive.AccountAnchor after=archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"acct");
+        assertEquals(anchor.id,after.id);
+        assertEquals(first,after.firstSeen);
+        assertEquals(end,after.lastSeen);
+        assertEquals(after.id,archive.readAccountAnchor(after.id).id);
+        assertNull(archive.readIdentity(oldNode));
+        IdentityRecognition.Sample query=s("one","NewNick","newident","newhost","acct",end);
+        IdentityArchive.Candidates candidates=archive.findCandidates(query,512);
+        assertEquals(31,candidates.ids.size()); // inclusive cutoff
+        assertEquals(anchor.id,candidates.accountAnchor.id);
+        java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY)) {
+            for(String table:new String[]{"identities","masks","observed_nodes","accounts","recognition_dates"}) {
+                try(android.database.Cursor c=db.rawQuery("SELECT count(*) FROM "+table,null)) {
+                    assertTrue(c.moveToFirst());
+                    assertEquals(table,31,c.getInt(0));
+                }
+            }
+            try(android.database.Cursor c=db.rawQuery("SELECT count(*) FROM account_anchors",null)) {
+                assertTrue(c.moveToFirst());assertEquals(1,c.getInt(0));
+            }
+            try(android.database.Cursor c=db.rawQuery("PRAGMA foreign_key_check",null)) {
+                assertFalse(c.moveToFirst());
+            }
+        }
+        archive.maintain(end+31*day,true);
+        IdentityRecognition.Sample later=s("one","Later","another","newhost","acct",end+31*day);
+        IdentityArchive.Candidates expired=archive.findCandidates(later,512);
+        assertTrue(expired.ids.isEmpty());
+        assertEquals(anchor.id,expired.accountAnchor.id);
+        write(later);
+        assertEquals(anchor.id,archive.findCandidates(later,512).accountAnchor.id);
+        assertTrue(archive.clear());
+        assertNull(archive.readAccountAnchor(anchor.id));
+    }
+
+    @Test public void permanentAccountScopeAndSuppressionRemainSeparate() {
+        IdentityRecognition.Sample a=s("one","Alice","guest","host1","A[cct",now);
+        IdentityRecognition.Sample b=s("one","Bob","guest","host2","a{cct",now);
+        IdentityRecognition.Sample other=s("two","Alice","guest","host1","A[cct",now);
+        IdentityRecognition.Sample ascii=new IdentityRecognition.Sample("one",IRCCaseMapping.ASCII,
+                "Alice","guest","host1","A[cct",now);
+        write(a,b,other,ascii);
+        IdentityArchive.AccountAnchor anchor=archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"A[cct");
+        assertNotNull(anchor);
+        assertEquals(anchor.id,archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"a{cct").id);
+        assertNotEquals(anchor.id,archive.findAccountAnchor("two",IRCCaseMapping.RFC1459,"A[cct").id);
+        assertNotEquals(anchor.id,archive.findAccountAnchor("one",IRCCaseMapping.ASCII,"A[cct").id);
+        assertNull(archive.findAccountAnchor("one",IRCCaseMapping.ASCII,"a{cct"));
+        assertNull(archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"*"));
+        assertNull(archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"0"));
+        long ai=archive.findObservationNode(a),bi=archive.findObservationNode(b);
+        String key=IdentityRecognition.keys(a).get(0).value;
+        archive.suppressKey(ai,"ACCOUNT",key,true);
+        write(a);
+        assertEquals(Collections.singletonList(ai),archive.related(ai,now,512).ids);
+        IdentityArchive.Candidates direct=archive.findCandidates(a,512);
+        assertEquals(Collections.singletonList(bi),direct.ids);
+        assertEquals(anchor.id,direct.accountAnchor.id);
+    }
+
+    @Test public void upgradeFromV4AggregatesAccountsWithoutChangingActiveGraph() {
+        long first=now-20L*86400000L, future=now+11L*86400000L;
+        IdentityRecognition.Sample a=s("one","Alice","abcdef","host1","Account",first);
+        IdentityRecognition.Sample b=s("one","Bob","otherid","host2","account",now);
+        IdentityRecognition.Sample c=s("two","Bob","otherid","host2","account",now);
+        write(a,b,c);
+        long ai=archive.findObservationNode(a),bi=archive.findObservationNode(b);
+        String key=IdentityRecognition.keys(a).get(0).value;
+        archive.suppressKey(ai,"ACCOUNT",key,true);
+        archive.close();
+        java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+            db.execSQL("DROP TABLE account_anchors");
+            db.setVersion(4);
+        }
+        IdentityArchive.AccountAnchor anchor=archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"ACCOUNT");
+        assertNotNull(anchor);
+        assertEquals(first,anchor.firstSeen);
+        assertEquals(now,anchor.lastSeen);
+        assertEquals(ai,archive.findObservationNode(a));
+        assertEquals(bi,archive.findObservationNode(b));
+        assertEquals(Collections.singletonList(ai),archive.related(ai,now,512).ids);
+        archive.maintain(future,true);
+        assertNull(archive.readIdentity(ai));
+        assertNotNull(archive.readIdentity(bi));
+        assertEquals(anchor.id,archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"account").id);
+    }
+
+    @Test public void legacyExactAccountAnchorSurvivesAllRawNodes() {
+        long old=now-20L*86400000L;
+        long a=archive.createIdentity("one",old),b=archive.createIdentity("one",now);
+        assertTrue(archive.recordBatch(Arrays.asList(
+                new IdentityArchive.Observation(a,"Alice","abcdef","host1","Exact",old),
+                new IdentityArchive.Observation(b,"Bob","otherid","host2","Exact",now))));
+        IdentityArchive.AccountAnchor anchor=archive.findAccountAnchor("one",null,"Exact");
+        assertNotNull(anchor);assertEquals(old,anchor.firstSeen);
+        assertNull(archive.findAccountAnchor("one",null,"exact"));
+        archive.maintain(now+31L*86400000L,true);
+        assertNull(archive.readIdentity(a));assertNull(archive.readIdentity(b));
+        assertEquals(anchor.id,archive.findAccountAnchor("one",null,"Exact").id);
     }
 
 }
