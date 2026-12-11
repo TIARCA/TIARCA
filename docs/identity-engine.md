@@ -95,3 +95,17 @@ that exceed the node/evidence cap are still marked incomplete.
 A dense synthetic account component and a node-limit regression test cover
 this behavior. See the separate phase-3 validation report for aggregate
 journal measurements and unresolved resource limits.
+
+Schema v3 narrows the recognition lookup index to (kind,key_atom). SQLite's
+WITHOUT ROWID secondary index already contains identity_id, allowing the
+candidate order without a temporary sort. Migration from v1 and v2 retains
+existing observations; index rebuild does not immediately shrink an existing
+file, whose freed pages remain reusable.
+
+When debug logging is enabled, the background writer emits at most one
+aggregate IDENTITY record per five minutes of active collection (also the
+first batch). It contains process-lifetime offered, accepted, deduplicated,
+dropped, invalidated, written and failed event counters, queue high-water mark,
+batch timings and database/sidecar bytes. No raw nickname, host, account,
+network label or message body is logged. This is diagnostic instrumentation,
+not an Android battery or RAM measurement.

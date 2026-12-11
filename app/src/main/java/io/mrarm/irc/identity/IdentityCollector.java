@@ -98,16 +98,24 @@ public final class IdentityCollector implements PassiveIdentityObserver {
             }
         };
         private long generation=-1,dropped;
+        private long offered,accepted,deduplicated,invalidated,written,failed,batches;
+        private long writeNanos,maxWriteNanos,lastReport;
+        private int queuePeak;
         private boolean running;
         Writer(Context context){this.context=context;}
 
         synchronized void offer(IdentityRecognition.Event event,long g) {
-            if(g!=IdentityArchive.generation())return;
-            if(generation!=g) {queue.clear();recent.clear();generation=g;}
+            offered++;
+            if(g!=IdentityArchive.generation()) {invalidated++;return;}
+            if(generation!=g) {
+                invalidated+=queue.size();queue.clear();recent.clear();generation=g;
+            }
             String key=event.before.tuple();
             if(event.after==null) {
                 Long last=recent.get(key);
-                if(last!=null&&event.before.at>=last&&event.before.at-last<REFRESH_MS)return;
+                if(last!=null&&event.before.at>=last&&event.before.at-last<REFRESH_MS) {
+                    deduplicated++;return;
+                }
             }
             if(queue.size()>=QUEUE_LIMIT) {
                 if(++dropped==1||dropped%1000==0)
@@ -117,6 +125,8 @@ public final class IdentityCollector implements PassiveIdentityObserver {
             recent.put(key,event.before.at);
             if(event.after!=null)recent.put(event.after.tuple(),event.after.at);
             queue.addLast(new Pending(event,g));
+            accepted++;
+            queuePeak=Math.max(queuePeak,queue.size());
             if(!running) {
                 running=true;
                 executor.schedule(this::drain,200,java.util.concurrent.TimeUnit.MILLISECONDS);
@@ -133,16 +143,52 @@ public final class IdentityCollector implements PassiveIdentityObserver {
                     while(batch.size()<BATCH&&!queue.isEmpty()&&queue.peekFirst().generation==g)
                         batch.add(queue.removeFirst().event);
                 }
+                long start=android.os.SystemClock.elapsedRealtimeNanos();
+                int outcome=0;
+                IdentityArchive archive=null;
                 try {
-                    boolean written=IdentityArchive.get(context).recordRecognitionBatch(batch,g);
-                    if(!written) discardRecent(g);
+                    archive=IdentityArchive.get(context);
+                    if(archive.recordRecognitionBatch(batch,g)) outcome=1;
+                    else discardRecent(g);
                 } catch(RuntimeException e) {
+                    outcome=-1;
                     discardRecent(g);
                     Log.w("IdentityCollector","Identity batch failed; size="+batch.size()
                             + " error="+e.getClass().getSimpleName());
                 }
+                long duration=android.os.SystemClock.elapsedRealtimeNanos()-start;
+                String report=noteBatch(batch.size(),outcome,duration);
+                if(report!=null && archive!=null) {
+                    try {
+                        long bytes=archive.diskBytes();
+                        io.mrarm.irc.util.DiagnosticLog.i(context,"IDENTITY",
+                                () -> report+" diskBytes="+bytes);
+                    } catch(RuntimeException ignored) {
+                        // Optional diagnostics must never stop the writer.
+                    }
+                }
             }
         }
+        /** Process-lifetime aggregate counters, no raw identities or message text. */
+        private synchronized String noteBatch(int size,int outcome,long nanos) {
+            batches++;
+            if(outcome==1)written+=size;
+            else if(outcome==0)invalidated+=size;
+            else failed+=size;
+            writeNanos+=nanos;
+            maxWriteNanos=Math.max(maxWriteNanos,nanos);
+            long now=android.os.SystemClock.elapsedRealtime();
+            if(lastReport!=0 && now-lastReport<300_000L)return null;
+            if(!io.mrarm.irc.util.DiagnosticLog.isEnabled(context))return null;
+            lastReport=now;
+            return "offered="+offered+" accepted="+accepted+" deduplicated="+deduplicated
+                    +" dropped="+dropped+" invalidated="+invalidated+" written="+written
+                    +" failed="+failed+" batches="+batches+" queued="+queue.size()
+                    +" queuePeak="+queuePeak+" recent="+recent.size()
+                    +" meanBatchMs="+(writeNanos/batches/1_000_000.0)
+                    +" maxBatchMs="+(maxWriteNanos/1_000_000.0);
+        }
+
         private synchronized void discardRecent(long g) {
             if(g==generation)recent.clear(); // failed observations must be eligible for retry
         }

@@ -139,4 +139,29 @@ public class IdentityRecognitionArchiveTest {
         assertEquals(64,result.ids.size());
     }
 
+    @Test public void upgradeFromV2RetainsNodesAndRecognitionEvidence() {
+        IdentityRecognition.Sample a=s("one","Alice","abcdef","host1","account1",now);
+        IdentityRecognition.Sample b=s("one","Alice","abcdef","host2","account2",now);
+        write(a,b);
+        long root=archive.findObservationNode(a);
+        archive.close();
+        java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+            db.execSQL("DROP INDEX recognition_lookup");
+            db.execSQL("CREATE INDEX recognition_lookup ON recognition_keys(kind,key_atom,last_seen)");
+            db.setVersion(2);
+        }
+        assertEquals(root,archive.findObservationNode(a));
+        assertEquals(2,archive.related(root,now,512).ids.size());
+        archive.close();
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY)) {
+            assertEquals(3,db.getVersion());
+            try(android.database.Cursor cursor=db.rawQuery("PRAGMA index_info(recognition_lookup)",null)) {
+                assertEquals(2,cursor.getCount());
+            }
+        }
+    }
+
 }

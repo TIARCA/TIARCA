@@ -515,6 +515,14 @@ public final class IdentityArchive {
         lastPrune = now;
     }
 
+    /** Worker-only, aggregate diagnostics: includes transient SQLite sidecars. */
+    long diskBytes() {
+        long size=file.length();
+        for(String suffix:new String[]{"-wal","-shm","-journal"})
+            size+=new File(file.getPath()+suffix).length();
+        return size;
+    }
+
     public synchronized void close() {
         store.close();
         clearCache();
@@ -533,7 +541,7 @@ public final class IdentityArchive {
     }
 
     private static final class Store extends SQLiteOpenHelper {
-        Store(Context context, String path) { super(context,path,null,2); }
+        Store(Context context, String path) { super(context,path,null,3); }
         @Override public void onConfigure(SQLiteDatabase db) {
             db.setForeignKeyConstraintsEnabled(true);
         }
@@ -562,7 +570,9 @@ public final class IdentityArchive {
                     + "kind TEXT NOT NULL,key_atom INTEGER NOT NULL REFERENCES atoms(id),first_seen INTEGER NOT NULL,"
                     + "last_seen INTEGER NOT NULL,blocked INTEGER NOT NULL DEFAULT 0,"
                     + "PRIMARY KEY(identity_id,kind,key_atom)) WITHOUT ROWID");
-            db.execSQL("CREATE INDEX recognition_lookup ON recognition_keys(kind,key_atom,last_seen)");
+            // WITHOUT ROWID secondary indexes include the remaining primary-key
+            // column identity_id. This supports ordered candidate reads directly.
+            db.execSQL("CREATE INDEX recognition_lookup ON recognition_keys(kind,key_atom)");
             db.execSQL("CREATE INDEX recognition_expiry ON recognition_keys(last_seen)");
             db.execSQL("CREATE TABLE identity_links(left_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,"
                     + "right_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,kind TEXT NOT NULL,"
@@ -572,7 +582,12 @@ public final class IdentityArchive {
             db.execSQL("CREATE INDEX identity_links_expiry ON identity_links(last_seen)");
         }
         @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-            if(oldVersion==1 && newVersion==2) { createRecognitionTables(db); return; }
+            if(oldVersion==1 && newVersion==3) { createRecognitionTables(db); return; }
+            if(oldVersion==2 && newVersion==3) {
+                db.execSQL("DROP INDEX recognition_lookup");
+                db.execSQL("CREATE INDEX recognition_lookup ON recognition_keys(kind,key_atom)");
+                return;
+            }
             throw new IllegalStateException("Unsupported identity archive migration");
         }
     }
