@@ -223,3 +223,60 @@ includes the source node and key; paths may be indirect. Cloak suffixes
   and no database creation on empty archive searches. Device testing of
   layout/theme/accessibility, large-archive search latency and navigation
   remains necessary. PVT and AutoMod integrations remain later phases.
+
+
+## Phase 5 — scoped private-query account continuity (schema v6)
+
+The archive's stable account anchor is distinct from a chat-history nickname.
+A small `private_query_accounts` table associates a particular private
+history (server configuration UUID, actual network, CASEMAPPING, folded nick)
+with an authenticated account anchor. It stores first/last observation times
+and a sticky conflict flag. It is not a new account/host recognition criterion.
+An archive reset/restore/deletion clears this derived association with the
+archive; private message storage itself is unchanged by archive deletion.
+Migration v1–v5 creates the table without guessing ownership from old masks.
+
+With collection enabled, a live incoming PVT with an account tag can establish
+a binding for a new history. Without an account tag, one WHOIS per observed
+mask/session may verify the exact sender mask and account. Batch playback and
+old server-time are excluded; untagged replay is not distinguishable in all
+cases. The unused-history check is queued before the incoming message is
+stored. Existing unbound nick-based histories are not automatically assigned
+to a current account: the nickname menu offers an explicit "Link private
+history to account" action with fresh WHOIS and a confirmation warning.
+A conflicting authenticated account blocks automatic moves rather than silently
+replacing the stored account. Conflict resolution UI is not provided yet.
+
+On reconnect, the existing SimosNap WHOX path uses request-local observations
+for open, persistently bound private tabs. The candidate must be unique among
+the scanned joined channels and among old tabs, not already open, and confirmed
+by a new WHOIS with the same account and mask. The old nick must receive numeric
+401 (not a timeout or transport failure). Transport, archive generation,
+scope, current peer identity and binding are checked again before and during
+a move. This is not a claim of global nickname uniqueness on the network.
+The other technical recognition rules remain available to Sgamanick, but do
+not independently authorize a private history move.
+
+Actual live NICK continuity uses the existing nick event plus the observed
+peer account (or a new history observed in this session with matching mask).
+A reused old nickname receiving a new PVT stops being an alias of the renamed
+tab. With the archive disabled, legacy behavior remains; reconnect no longer
+treats arbitrary WHOIS errors as nickname absence.
+
+The guarded move runs on the serialized daily message-storage executor:
+preflight all files; if any destination history table exists, leave both
+histories separate. Otherwise rename source tables without merging or changing
+row IDs. Ordinary failures or stale guards roll back completed table moves.
+The visible tab and scoped binding change only after storage reports success.
+Separate daily SQLite files and the identity archive are not one crash-atomic
+transaction. Abrupt process death during a move and nick reuse in the legacy
+nick-keyed message store remain limitations; this is not a complete replacement
+of the chat storage model. Existing conflicting/ambiguous PVTs stay separate.
+No new PVT consumer is enabled if archive collection is off.
+
+New tests cover migration without backfill, durable scoped bindings, conflict,
+generation, exact account matching, clone/destination ambiguity, storage
+no-merge and stale guard rollback, and WHOX request-local observations.
+Device verification of incoming messages, NICK chains, reconnect after process
+death, alias reuse and large daily-history scans remains required. Per user
+instruction, the signed Candidate is deferred until the end of phase 6.

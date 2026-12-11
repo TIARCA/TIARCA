@@ -157,6 +157,7 @@ public class IdentityRecognitionArchiveTest {
         java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
         try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
                 file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+            db.execSQL("DROP TABLE private_query_accounts");
             db.execSQL("DROP TABLE account_anchors");
             db.execSQL("DROP TABLE observed_nodes");
             db.execSQL("DROP TABLE recognition_keys");
@@ -224,7 +225,7 @@ public class IdentityRecognitionArchiveTest {
             java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
             try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
                     file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY)) {
-                assertEquals(5,db.getVersion());
+                assertEquals(6,db.getVersion());
                 try(android.database.Cursor cur=db.rawQuery("PRAGMA index_info(recognition_lookup)",null)) {
                     assertEquals(4,cur.getCount());
                 }
@@ -247,6 +248,7 @@ public class IdentityRecognitionArchiveTest {
         java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
         try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
                 file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+            db.execSQL("DROP TABLE private_query_accounts");
             db.execSQL("DROP TABLE account_anchors");
             db.execSQL("DROP TABLE observed_nodes");
             db.execSQL("DROP TABLE recognition_keys");
@@ -389,6 +391,7 @@ public class IdentityRecognitionArchiveTest {
         java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
         try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
                 file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+            db.execSQL("DROP TABLE private_query_accounts");
             db.execSQL("DROP TABLE account_anchors");
             db.setVersion(4);
         }
