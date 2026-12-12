@@ -86,6 +86,30 @@ final class LuaArchiveIdentity {
                 IdentityArchive.moderationRevision() + "|");
     }
 
+    /** Host-only expansion of a verified direct-only wire. Never crosses IPC.
+     * A stale revision or archive namespace cannot authorize inheritance. */
+    static List<Long> fullInfractionNodes(Context context,String wire) {
+        if(wire==null)return Collections.emptyList();
+        String[] f=wire.split("\\|",-1);
+        if(f.length!=7||!"4".equals(f[5])||!f[4].equals(f[6])||
+                !currentNative(context,wire))return Collections.emptyList();
+        try {
+            long node=Long.parseLong(f[4]);
+            if(node<=0)return Collections.emptyList();
+            IdentityArchive archive=IdentityArchive.get(context);
+            synchronized(archive) {
+                if(!currentNative(context,wire)||!f[3].equals(archive.archiveInstance()))
+                    return Collections.emptyList();
+                IdentityArchive.Candidates component=archive.relatedComplete(node,System.currentTimeMillis());
+                if(!component.complete||!component.ids.contains(node)||!currentNative(context,wire))
+                    return Collections.emptyList();
+                return component.ids;
+            }
+        } catch(RuntimeException failure) {
+            return Collections.emptyList();
+        }
+    }
+
     static String componentIds(long node,List<Long> ids) {
         if(node<=0||ids.isEmpty()||ids.size()>LIMIT||!ids.contains(node))return null;
         for(Long id:ids)if(id==null||id<=0)return null;

@@ -85,6 +85,69 @@ public class LuaAutoModStorageTest {
         assertEquals(row(last,1,NOW,1),value(snap(last,Long.toString(last),NOW+3),target));
     }
 
+    @Test public void strongestHistoryBeyondFirstSqlBatchRemainsReachable() throws Exception {
+        save(1,1,NOW,1);
+        save(270,4,NOW+1,1);
+        save(269,3,NOW+2,1);
+        String ids=java.util.stream.LongStream.rangeClosed(1,270)
+                .mapToObj(Long::toString).collect(java.util.stream.Collectors.joining(","));
+        LuaScriptStorage.Snapshot selected=snap(1,ids,NOW+3);
+        assertEquals(row(270,4,NOW+1,1),value(selected,shard(270)));
+        // A later actual-sender sanction must not overwrite the source alias.
+        String next=row(1,5,NOW+3,1);
+        String payload=shard(1).equals(shard(270))?row(270,4,NOW+1,1)+"\n"+next:next;
+        assertTrue(db.commit(SCRIPT,selected.version,Arrays.asList("store",shard(1),payload)));
+        assertEquals(row(270,4,NOW+1,1),value(snap(270,"270",NOW+4),shard(270)));
+        assertEquals(next,value(snap(1,"1",NOW+4),shard(1)));
+    }
+
+    @Test public void oversizedRealComponentProjectsOnlyVerifiedSenderAndHonorsSplit() throws Exception {
+        io.mrarm.irc.identity.IdentityArchive archive=io.mrarm.irc.identity.IdentityArchive.get(context);
+        archive.clear();
+        try {
+            long now=System.currentTimeMillis();
+            java.util.List<io.mrarm.irc.identity.IdentityRecognition.Event> events=new java.util.ArrayList<>();
+            java.util.List<io.mrarm.irc.identity.IdentityRecognition.Sample> samples=new java.util.ArrayList<>();
+            for(int i=0;i<70;i++) {
+                io.mrarm.irc.identity.IdentityRecognition.Sample sample=new io.mrarm.irc.identity.IdentityRecognition.Sample(
+                        io.mrarm.irc.identity.IdentityRecognition.SIMOSNAP,
+                        io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,"Large"+i,"guest","host"+i,"largeAccount",now);
+                samples.add(sample);
+                events.add(new io.mrarm.irc.identity.IdentityRecognition.Event(sample));
+            }
+            assertTrue(archive.recordRecognitionBatch(events,io.mrarm.irc.identity.IdentityArchive.generation()));
+            long first=archive.findObservationNode(samples.get(0));
+            long last=archive.findObservationNode(samples.get(69));
+            assertTrue(first>0&&last>0&&first!=last);
+            String instance=archive.archiveInstance();
+            long seconds=now/1000;
+            String lastKey=SERVER+"/n:"+instance+":"+last;
+            int h=0;
+            for(char c:lastKey.toCharArray())h=(h*33+c)%20;
+            String lastShard=String.format(java.util.Locale.ROOT,"v4.s%02d",h);
+            String lastRow=lastKey+"\t4\t"+seconds+"\t1";
+            String seed="native|1|0|"+instance+"|"+last+"|0|"+last;
+            LuaScriptStorage.Snapshot initial=db.snapshot(SCRIPT,SERVER,seed,seconds,false);
+            assertTrue(db.commit(SCRIPT,initial.version,Arrays.asList("store",lastShard,lastRow)));
+            String[] capture=LuaArchiveIdentity.capture(context,new String[]{"guest","host0","","largeAccount",""},
+                    io.mrarm.irc.identity.IdentityRecognition.SIMOSNAP,io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459);
+            LuaArchiveIdentity bridge=new LuaArchiveIdentity();
+            String wire=bridge.resolve(context,capture,"Large0",seconds);
+            assertEquals("4",wire.split("\\|",-1)[5]);
+            String firstKey=SERVER+"/n:"+instance+":"+first;
+            h=0;
+            for(char c:firstKey.toCharArray())h=(h*33+c)%20;
+            String firstShard=String.format(java.util.Locale.ROOT,"v4.s%02d",h);
+            LuaScriptStorage.Snapshot projected=db.snapshot(SCRIPT,SERVER,wire,seconds+1,false);
+            assertEquals(firstKey+"\t4\t"+seconds+"\t1",value(projected,firstShard));
+            io.mrarm.irc.identity.IdentityArchive.Evidence edge=archive.related(first,now,64).evidence.get(0);
+            archive.suppressKey(first,edge.kind,edge.key,true);
+            String separated=bridge.resolve(context,capture,"Large0",seconds);
+            assertNull(value(db.snapshot(SCRIPT,SERVER,separated,seconds+2,false),firstShard));
+            assertEquals(lastRow,value(db.snapshot(SCRIPT,SERVER,seed,seconds+2,false),lastShard));
+        } finally { archive.clear(); }
+    }
+
     @Test public void migratesNativeRowsAndKeepsSettingsWithoutPortableNodeReferences() throws Exception {
         legacy.apply(SCRIPT,"store",shard(1),row(1,2,NOW,1));
         legacy.apply(SCRIPT,"store","v4.allow","allowlist");

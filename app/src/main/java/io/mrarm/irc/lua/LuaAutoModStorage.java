@@ -24,12 +24,14 @@ import java.util.Objects;
 final class LuaAutoModStorage extends SQLiteOpenHelper {
     private static final long TTL = 86400L;
     private final File file;
+    private final Context context;
     private final LuaScriptStorage legacy;
     private final Map<String, Projection> pending = new HashMap<>();
 
     LuaAutoModStorage(Context context, File directory, LuaScriptStorage legacy) {
         super(context, new File(directory,"automod.sqlite").getAbsolutePath(), null, 1);
         this.file = new File(directory,"automod.sqlite");
+        this.context = context.getApplicationContext();
         this.legacy = legacy;
     }
 
@@ -166,22 +168,38 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     private static Row best(SQLiteDatabase db,String script,String server,String instance,
-                            String ids,long at,long epoch) throws IOException {
+                            Iterable<Long> ids,long at,long epoch) throws IOException {
         Row best=null;
-        // A primary-key lookup for each verified native node. No full history scan.
-        for(String s:ids.split(",")) {
-            long node;
-            try { node=Long.parseLong(s); }catch(NumberFormatException e){throw new IOException("Invalid identity node",e);}
-            if(node<=0)throw new IOException("Invalid identity node");
-            try(Cursor c=db.rawQuery("SELECT level,at FROM infractions WHERE script=? AND server=? AND instance=? AND node=? AND epoch=? AND at>? AND at<=?",
-                    new String[]{script,server,instance,s,Long.toString(epoch),Long.toString(at-TTL),Long.toString(at)})) {
-                if(c.moveToFirst()) {
-                    Row row=new Row(server,instance,node,c.getInt(0),c.getLong(1),epoch);
-                    if(best==null||row.level>best.level||(row.level==best.level&&row.at>best.at))best=row;
-                }
+        // Batch primary-key lookups; the batch size only bounds SQL parameters,
+        // never the number of related nodes evaluated.
+        List<String> batch=new ArrayList<>(250);
+        for(Long node:ids) {
+            if(node==null||node<=0)throw new IOException("Invalid identity node");
+            batch.add(Long.toString(node));
+            if(batch.size()==250) {
+                best=better(best,bestBatch(db,script,server,instance,batch,at,epoch));
+                batch.clear();
             }
         }
+        if(!batch.isEmpty())best=better(best,bestBatch(db,script,server,instance,batch,at,epoch));
         return best;
+    }
+
+    private static Row better(Row a,Row b) {
+        return b!=null&&(a==null||b.level>a.level||(b.level==a.level&&b.at>a.at))?b:a;
+    }
+
+    private static Row bestBatch(SQLiteDatabase db,String script,String server,String instance,
+                                 List<String> nodes,long at,long epoch) {
+        List<String> args=new ArrayList<>(6+nodes.size());
+        java.util.Collections.addAll(args,script,server,instance,Long.toString(epoch),
+                Long.toString(at-TTL),Long.toString(at));
+        args.addAll(nodes);
+        String marks=String.join(",",java.util.Collections.nCopies(nodes.size(),"?"));
+        try(Cursor c=db.rawQuery("SELECT node,level,at FROM infractions WHERE script=? AND server=? AND instance=? AND epoch=? AND at>? AND at<=? AND node IN ("+marks+") ORDER BY level DESC,at DESC,node ASC LIMIT 1",
+                args.toArray(new String[0]))) {
+            return c.moveToFirst()?new Row(server,instance,c.getLong(0),c.getInt(1),c.getLong(2),epoch):null;
+        }
     }
 
     synchronized LuaScriptStorage.Snapshot snapshot(String script,String server,String wire,long at,boolean timer) throws IOException {
@@ -196,8 +214,20 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                 String[] f=wire.split("\\|",-1);
                 if(f.length==7&&"native".equals(f[0])&&LuaScriptStorage.validId(f[3])&&!"0".equals(f[4])) {
                     instance=f[3];node=Long.parseLong(f[4]);
-                    Row row=best(db,script,server,instance,f[6],at,currentEpoch);
+                    List<Long> nodes=new ArrayList<>();
+                    for(String id:f[6].split(","))nodes.add(Long.parseLong(id));
+                    boolean direct="4".equals(f[5]);
+                    if(direct) {
+                        List<Long> full=LuaArchiveIdentity.fullInfractionNodes(context,wire);
+                        if(!full.isEmpty())nodes=full;
+                    }
+                    Row row=best(db,script,server,instance,nodes,at,currentEpoch);
                     if(row!=null) {
+                        // Lua sees only the actual sender in direct-only mode.
+                        // Project the highest level onto that key for this event,
+                        // without altering the originating alias row in SQLite.
+                        if(direct&&row.node!=node)
+                            row=new Row(server,instance,node,row.level,row.at,row.epoch);
                         values.put(row.shard(),row.wire());
                         projected.put(row.key(),row.wire());
                     }

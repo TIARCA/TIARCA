@@ -64,6 +64,26 @@ public class LuaArchiveIdentityTest {
         assertEquals("4",fields[5]);
         assertEquals(fields[4],fields[6]);
     }
+    @Test public void fullHostHistoryExpansionIsUnboundedAndHonorsSuppression() {
+        java.util.List<IdentityRecognition.Event> events=new java.util.ArrayList<>();
+        for(int i=0;i<270;i++)events.add(new IdentityRecognition.Event(
+                observation(NET,"Many"+i,"guest","host"+i,"largeAccount")));
+        assertTrue(archive.recordRecognitionBatch(events,IdentityArchive.generation()));
+        LuaArchiveIdentity bridge=new LuaArchiveIdentity();
+        String[] captured=capture("guest","host0","largeAccount");
+        String wire=bridge.resolve(context,captured,"Many0",now/1000);
+        assertEquals("4",wire.split("\\|",-1)[5]);
+        java.util.List<Long> ids=LuaArchiveIdentity.fullInfractionNodes(context,wire);
+        assertEquals(270,ids.size());
+        long first=archive.findObservationNode(observation(NET,"Many0","guest","host0","largeAccount"));
+        long last=archive.findObservationNode(observation(NET,"Many269","guest","host269","largeAccount"));
+        assertTrue(ids.contains(last));
+        IdentityArchive.Evidence edge=archive.related(first,now,64).evidence.get(0);
+        archive.suppressKey(first,edge.kind,edge.key,true);
+        assertTrue(LuaArchiveIdentity.fullInfractionNodes(context,wire).isEmpty());
+        String separated=bridge.resolve(context,captured,"Many0",now/1000);
+        assertEquals(Long.toString(first),separated.split("\\|",-1)[6]);
+    }
     @Test public void actualGraphUsesScopedEvidenceNotHostAlone() {
         IdentityRecognition.Sample a = observation(NET, "Alice", "abcde", "same.example", "acct");
         IdentityRecognition.Sample b = observation(NET, "Alice2", "abcde", "same.example", "");
