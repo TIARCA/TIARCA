@@ -38,7 +38,6 @@ import io.mrarm.chatlib.irc.IrcIdentityCache;
 import io.mrarm.chatlib.irc.IRCConnection;
 import io.mrarm.chatlib.irc.ServerConnectionData;
 import io.mrarm.irc.R;
-import io.mrarm.irc.identity.IdentityArchiveSettings;
 import io.mrarm.irc.util.ChannelOperatorUtils;
 import io.mrarm.irc.util.StyledAttributesHelper;
 import io.mrarm.irc.dialog.OperatorCommandComposer;
@@ -82,7 +81,7 @@ public final class LuaScriptDispatcher {
     private final java.util.concurrent.atomic.AtomicLong observationSequence = new java.util.concurrent.atomic.AtomicLong();
     private final LuaDispatchSlots dispatchSlots = new LuaDispatchSlots(MAX_PENDING_EVENTS);
     private final LuaEngineMetrics metrics = new LuaEngineMetrics();
-    // Coordinator worker only; diagnostic sampling never delays the IRC parser.
+    // Coordinator worker only; live identity resolution never delays the IRC parser.
     private final LuaArchiveIdentity archiveIdentity = new LuaArchiveIdentity();
     // Coordinator worker only; the sandbox caches the last full committed revision.
     private final Map<String, Long> sentStorageVersions = new HashMap<>();
@@ -677,7 +676,7 @@ public final class LuaScriptDispatcher {
                             connection.getIdentityArchiveNetwork(),
                             live.getSupportList().getCaseMapping(),scope);
                 }
-            } catch (RuntimeException unavailable) { /* Legacy sender remains valid. */ }
+            } catch (RuntimeException unavailable) { /* No authoritative archive capture; fail closed at dispatch. */ }
         }
         enqueueWithData(event, server, channel, sender.getNick(), value, messageType,
                 timestamp, null, null, null, observed, null);
@@ -1245,8 +1244,7 @@ public final class LuaScriptDispatcher {
             if (preparedSender != null && preparedSender.length == 5 && script.allowUserInfo &&
                     LuaModerationPolicy.v4Script(script) && "message".equals(request.event) &&
                     "normal".equals(data.getString(LuaDiagnosticService.EXTRA_MESSAGE_TYPE)) &&
-                    subscriptions.usesIdentityV2(script.id, request.server) &&
-                    IdentityArchiveSettings.isEnabled(context)) {
+                    subscriptions.usesIdentityV2(script.id, request.server)) {
                 request.archiveWire = archiveIdentity.resolve(context, request.archiveCapture,
                         request.nick, request.eventTimestamp);
                 String[] delivery = Arrays.copyOf(preparedSender, 6);

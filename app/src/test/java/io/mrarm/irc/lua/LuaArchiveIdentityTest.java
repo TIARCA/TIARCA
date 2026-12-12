@@ -62,17 +62,16 @@ public class LuaArchiveIdentityTest {
                 new IdentityRecognition.Event(b), new IdentityRecognition.Event(unrelated),
                 new IdentityRecognition.Event(foreign)), IdentityArchive.generation()));
         long aId = archive.findObservationNode(a), bId = archive.findObservationNode(b);
-        long anchor = archive.findAccountAnchor(NET, MAPPING, "acct").id;
         String[] captured = capture("abcde", "same.example", "acct");
-        String actual = new LuaArchiveIdentity().sample(context, captured, "Alice", now / 1000);
-        assertEquals(LuaArchiveIdentity.encode(IdentityArchive.generation(), aId, anchor,
-                Arrays.asList(aId, bId)), actual);
-        assertTrue(LuaArchiveIdentity.current(context, actual));
+        String actual = new LuaArchiveIdentity().resolve(context, captured, "Alice", now / 1000);
+        assertEquals(Long.toString(aId),actual.split("\\|",-1)[4]);
+        assertEquals(new java.util.HashSet<>(Arrays.asList(Long.toString(aId),Long.toString(bId))),
+                new java.util.HashSet<>(Arrays.asList(actual.split("\\|",-1)[6].split(","))));
+        assertTrue(LuaArchiveIdentity.currentNative(context, actual));
         IdentityArchive.Evidence edge = archive.related(aId, now, 64).evidence.get(0);
         archive.suppressKey(aId, edge.kind, edge.key, true);
-        assertEquals(LuaArchiveIdentity.encode(IdentityArchive.generation(), aId, anchor,
-                Collections.singletonList(aId)),
-                new LuaArchiveIdentity().sample(context, captured, "Alice", now / 1000));
+        assertEquals(Long.toString(aId),new LuaArchiveIdentity().resolve(context, captured, "Alice", now / 1000)
+                .split("\\|",-1)[6]);
     }
     @Test public void nativeNamespaceSurvivesReopenButNotClearAndHonorsSuppression() {
         LuaArchiveIdentity bridge = new LuaArchiveIdentity();
@@ -130,17 +129,18 @@ public class LuaArchiveIdentityTest {
         assertEquals(1,b.split("\\|",-1)[6].split(",").length);
     }
 
-    @Test public void noArchiveCreationAndClearInvalidatesCapturedSender() {
-        String[] captured = capture("abcde", "same.example", "");
-        long generation = IdentityArchive.generation();
+    @Test public void nativeModerationWorksWithPassiveCollectionDisabled() {
+        IdentityArchiveSettings.setEnabled(context,false);
         assertFalse(IdentityArchive.exists(context));
-        assertEquals("missing|" + generation + "|0|0|",
-                new LuaArchiveIdentity().sample(context, captured, "Alice", now / 1000));
-        assertFalse(IdentityArchive.exists(context));
+        String[] captured=capture("abcde","same.example","");
+        assertEquals(LuaArchiveIdentity.CAPTURE_FIELDS,captured.length);
+        LuaArchiveIdentity bridge=new LuaArchiveIdentity();
+        String wire=bridge.resolve(context,captured,"Alice",now/1000);
+        assertNotEquals("0",wire.split("\\|",-1)[4]);
+        assertTrue(LuaArchiveIdentity.currentNative(context,wire));
+        assertTrue(IdentityArchive.exists(context));
         archive.clear();
-        assertNull(new LuaArchiveIdentity().sample(context, captured, "Alice", now / 1000));
-        assertFalse(LuaArchiveIdentity.current(context, "ok|" + generation + "|1|0|1"));
-        IdentityArchiveSettings.setEnabled(context, false);
-        assertEquals(5, capture("abcde", "same.example", "").length);
+        assertFalse(LuaArchiveIdentity.currentNative(context,wire));
+        assertEquals("0",bridge.resolve(context,captured,"Alice",now/1000).split("\\|",-1)[4]);
     }
 }

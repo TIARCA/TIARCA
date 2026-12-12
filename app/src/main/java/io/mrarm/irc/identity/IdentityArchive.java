@@ -147,6 +147,13 @@ public final class IdentityArchive {
     }
 
     synchronized boolean recordPrivateRecognition(IdentityRecognition.Event event,long expectedGeneration) {
+        return recordLiveRecognition(event,expectedGeneration);
+    }
+
+    /** Explicit live consumers (PVT and AutoMod) use the same archive even
+     * when optional passive channel collection is off. Call only with an
+     * immutable observed live sample, never with a history/replay event. */
+    public synchronized boolean recordLiveRecognition(IdentityRecognition.Event event,long expectedGeneration) {
         return recordRecognition(java.util.Collections.singletonList(event),expectedGeneration);
     }
 
