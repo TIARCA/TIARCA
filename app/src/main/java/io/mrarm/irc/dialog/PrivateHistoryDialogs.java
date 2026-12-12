@@ -33,7 +33,7 @@ public final class PrivateHistoryDialogs {
                 if(progress.isShowing())progress.dismiss();
                 if(ctx instanceof Activity&&(((Activity)ctx).isFinishing()||((Activity)ctx).isDestroyed()))return;
                 if(ok)result.accept(data);
-                else Toast.makeText(ctx,R.string.private_history_failed,Toast.LENGTH_LONG).show();
+                else Toast.makeText(ctx,R.string.history_failed,Toast.LENGTH_LONG).show();
             });
         });
     }
@@ -43,42 +43,46 @@ public final class PrivateHistoryDialogs {
     private static void changed(Context ctx) {
         ChatLogStorageManager.getInstance(ctx).refreshAfterPrivateHistoryChange();
     }
-    public static void showSettings(Context ctx) {
-        int days=PrivateHistoryManager.retentionDays(ctx);
-        new AlertDialog.Builder(ctx).setTitle(R.string.private_history_title)
-                .setItems(new String[]{ctx.getString(R.string.private_history_manage),
+    public static void showSettings(Context ctx) {showSettings(ctx,false);}
+    public static void showChannelSettings(Context ctx) {showSettings(ctx,true);}
+    private static void showSettings(Context ctx,boolean channel) {
+        int days=PrivateHistoryManager.retentionDays(ctx,channel);
+        new AlertDialog.Builder(ctx).setTitle(channel?R.string.channel_history_title:R.string.private_history_title)
+                .setItems(new String[]{ctx.getString(channel?R.string.channel_history_manage:R.string.private_history_manage),
                         ctx.getString(R.string.private_history_period,period(ctx,days)),
-                        ctx.getString(R.string.private_history_clean_now),ctx.getString(R.string.private_history_policy_title)},(d,which)->{
-                    if(which==0)showList(ctx);
-                    else if(which==1)choosePeriod(ctx);
-                    else if(which==3)new AlertDialog.Builder(ctx).setMessage(R.string.private_history_policy_note)
+                        ctx.getString(channel?R.string.channel_history_clean_now:R.string.private_history_clean_now),ctx.getString(R.string.private_history_policy_title)},(d,which)->{
+                    if(which==0)showList(ctx,channel);
+                    else if(which==1)choosePeriod(ctx,channel);
+                    else if(which==3)new AlertDialog.Builder(ctx).setMessage(channel?R.string.channel_history_policy_note:R.string.private_history_policy_note)
                             .setPositiveButton(android.R.string.ok,null).show();
                     else if(days==0)new AlertDialog.Builder(ctx).setMessage(R.string.private_history_cleanup_disabled)
                             .setPositiveButton(android.R.string.ok,null).show();
-                    else new AlertDialog.Builder(ctx).setMessage(ctx.getString(R.string.private_history_cleanup_confirm,days))
+                    else new AlertDialog.Builder(ctx).setMessage(ctx.getString(channel?R.string.channel_history_cleanup_confirm:R.string.private_history_cleanup_confirm,days))
                             .setNegativeButton(R.string.action_cancel,null).setPositiveButton(R.string.action_delete,(x,y)->
-                                run(ctx,()->PrivateHistoryManager.cleanAll(ctx),count->{
+                                run(ctx,()->PrivateHistoryManager.cleanAll(ctx,channel),count->{
                                     changed(ctx);
-                                    Toast.makeText(ctx,R.string.private_history_done,Toast.LENGTH_SHORT).show();
+                                    Toast.makeText(ctx,R.string.history_updated,Toast.LENGTH_SHORT).show();
                                 })).show();
                 }).setNegativeButton(R.string.action_cancel,null).show();
     }
-    private static void choosePeriod(Context ctx) {
+    private static void choosePeriod(Context ctx,boolean channel) {
         String[] labels=new String[PERIODS.length];int selected=0;
         for(int i=0;i<PERIODS.length;i++) {
             labels[i]=period(ctx,PERIODS[i]);
-            if(PERIODS[i]==PrivateHistoryManager.retentionDays(ctx))selected=i;
+            if(PERIODS[i]==PrivateHistoryManager.retentionDays(ctx,channel))selected=i;
         }
-        new AlertDialog.Builder(ctx).setTitle(R.string.private_history_period_title)
+        new AlertDialog.Builder(ctx).setTitle(channel?R.string.channel_history_period_title:R.string.private_history_period_title)
                 .setSingleChoiceItems(labels,selected,(d,which)->{
-                    PrivateHistoryManager.setRetentionDays(ctx,PERIODS[which]);
-                    d.dismiss();showSettings(ctx);
+                    PrivateHistoryManager.setRetentionDays(ctx,channel,PERIODS[which]);
+                    d.dismiss();showSettings(ctx,channel);
                 }).setNegativeButton(R.string.action_cancel,null).show();
     }
-    public static void showList(Context ctx) {
-        run(ctx,()->PrivateHistoryManager.list(ctx),rows->showRows(ctx,rows));
+    public static void showList(Context ctx) {showList(ctx,false);}
+    private static void showList(Context ctx,boolean channel) {
+        run(ctx,()->PrivateHistoryManager.list(ctx,channel),rows->showRows(ctx,rows,channel));
     }
     private static String name(Context ctx,PrivateHistoryManager.Row row) {
+        if(row.channelHistory&&row.owners.contains("null"))return ctx.getString(R.string.channel_history_console);
         return row.nick.isEmpty()?ctx.getString(R.string.private_history_unknown):row.nick;
     }
     private static String label(Context ctx,PrivateHistoryManager.Row row) {
@@ -91,18 +95,19 @@ public final class PrivateHistoryDialogs {
                 android.text.format.Formatter.formatShortFileSize(ctx,row.bytes));
     }
     private static int dp(Context ctx,int n) {return (int)(ctx.getResources().getDisplayMetrics().density*n+.5f);}
-    private static void showRows(Context ctx,List<PrivateHistoryManager.Row> rows) {
+    private static void showRows(Context ctx,List<PrivateHistoryManager.Row> rows,boolean channel) {
         if(rows.isEmpty()) {
-            new AlertDialog.Builder(ctx).setTitle(R.string.private_history_manage).setMessage(R.string.private_history_empty)
+            new AlertDialog.Builder(ctx).setTitle(channel?R.string.channel_history_manage:R.string.private_history_manage)
+                    .setMessage(channel?R.string.channel_history_empty:R.string.private_history_empty)
                     .setPositiveButton(android.R.string.ok,null).show();return;
         }
         LinearLayout layout=new LinearLayout(ctx);layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(dp(ctx,16),dp(ctx,8),dp(ctx,16),dp(ctx,8));
-        EditText search=new EditText(ctx);search.setSingleLine(true);search.setHint(R.string.private_history_search);
+        EditText search=new EditText(ctx);search.setSingleLine(true);search.setHint(channel?R.string.channel_history_search:R.string.private_history_search);
         layout.addView(search);
         Spinner sort=new Spinner(ctx);
         String[] sorts={ctx.getString(R.string.private_history_sort_recent),ctx.getString(R.string.private_history_sort_old),
-                ctx.getString(R.string.private_history_sort_nick),ctx.getString(R.string.private_history_sort_count),
+                ctx.getString(channel?R.string.channel_history_sort_name:R.string.private_history_sort_nick),ctx.getString(R.string.private_history_sort_count),
                 ctx.getString(R.string.private_history_sort_size)};
         ArrayAdapter<String> sortAdapter=new ArrayAdapter<>(ctx,android.R.layout.simple_spinner_item,sorts);
         sortAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);sort.setAdapter(sortAdapter);layout.addView(sort);
@@ -116,7 +121,8 @@ public final class PrivateHistoryDialogs {
         Runnable count=()->summary.setText(ctx.getString(R.string.private_history_selected,selected.size()));
         Runnable refresh=()->{
             visible.clear();
-            for(PrivateHistoryManager.Row row:rows)if(row.matches(search.getText().toString().trim()))visible.add(row);
+            for(PrivateHistoryManager.Row row:rows)if(row.matches(search.getText().toString().trim())||name(ctx,row).toLowerCase(Locale.ROOT)
+                    .contains(search.getText().toString().trim().toLowerCase(Locale.ROOT)))visible.add(row);
             Comparator<PrivateHistoryManager.Row> comparator;
             switch(sort.getSelectedItemPosition()) {
                 case 1:comparator=Comparator.comparingLong(r->r.lastMessage);break;
@@ -154,18 +160,18 @@ public final class PrivateHistoryDialogs {
             }
             refresh.run();
         });
-        AlertDialog dialog=new AlertDialog.Builder(ctx).setTitle(R.string.private_history_manage).setView(layout)
+        AlertDialog dialog=new AlertDialog.Builder(ctx).setTitle(channel?R.string.channel_history_manage:R.string.private_history_manage).setView(layout)
                 .setNegativeButton(R.string.action_close,null).setNeutralButton(R.string.private_history_protection,null)
                 .setPositiveButton(R.string.action_delete,null).create();
         dialog.setOnShowListener(d->{
             refresh.run();
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
                 List<PrivateHistoryManager.Row> chosen=chosen(rows,selected);
-                if(!chosen.isEmpty())confirmDelete(ctx,chosen,()->{dialog.dismiss();showList(ctx);});
+                if(!chosen.isEmpty())confirmDelete(ctx,chosen,()->{dialog.dismiss();showList(ctx,channel);});
             });
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
                 List<PrivateHistoryManager.Row> chosen=chosen(rows,selected);
-                if(!chosen.isEmpty())chooseProtection(ctx,chosen,()->{dialog.dismiss();showList(ctx);});
+                if(!chosen.isEmpty())chooseProtection(ctx,chosen,()->{dialog.dismiss();showList(ctx,channel);});
             });
         });
         dialog.show();
@@ -176,25 +182,29 @@ public final class PrivateHistoryDialogs {
         return result;
     }
     private static void confirmDelete(Context ctx,List<PrivateHistoryManager.Row> rows,Runnable done) {
-        new AlertDialog.Builder(ctx).setTitle(R.string.private_history_delete)
-                .setMessage(ctx.getString(R.string.private_history_delete_confirm,rows.size()))
+        boolean channel=rows.get(0).channelHistory;
+        new AlertDialog.Builder(ctx).setTitle(channel?R.string.channel_history_delete:R.string.private_history_delete)
+                .setMessage(ctx.getString(channel?R.string.channel_history_delete_confirm:R.string.private_history_delete_confirm,rows.size()))
                 .setNegativeButton(R.string.action_cancel,null)
                 .setPositiveButton(R.string.action_delete,(d,w)->run(ctx,()->PrivateHistoryManager.delete(ctx,rows),count->{
-                    changed(ctx);Toast.makeText(ctx,R.string.private_history_done,Toast.LENGTH_SHORT).show();
+                    changed(ctx);Toast.makeText(ctx,R.string.history_updated,Toast.LENGTH_SHORT).show();
                     if(done!=null)done.run();
                 })).show();
     }
     private static void chooseProtection(Context ctx,List<PrivateHistoryManager.Row> rows,Runnable done) {
         new AlertDialog.Builder(ctx).setTitle(R.string.private_history_protection)
                 .setItems(new String[]{ctx.getString(R.string.private_history_protect),ctx.getString(R.string.private_history_unprotect)},(d,which)->{
-                    for(PrivateHistoryManager.Row row:rows)PrivateHistoryManager.setProtected(ctx,row.server,row.owners,which==0);
+                    for(PrivateHistoryManager.Row row:rows)PrivateHistoryManager.setProtected(ctx,row,which==0);
                     changed(ctx);if(done!=null)done.run();
                 }).setNegativeButton(R.string.action_cancel,null).show();
     }
     public static void showConversation(Context ctx,ServerConnectionInfo server,String nick,boolean delete) {
-        if(nick==null||server==null)return;
-        run(ctx,()->PrivateHistoryManager.current(ctx,server,nick),row->{
-            if(row==null){Toast.makeText(ctx,R.string.private_history_empty,Toast.LENGTH_SHORT).show();return;}
+        showConversation(ctx,server,nick,delete,false);
+    }
+    public static void showConversation(Context ctx,ServerConnectionInfo server,String nick,boolean delete,boolean channel) {
+        if((nick==null&&!channel)||server==null)return;
+        run(ctx,()->channel?PrivateHistoryManager.currentChannel(ctx,server,nick):PrivateHistoryManager.current(ctx,server,nick),row->{
+            if(row==null){Toast.makeText(ctx,channel?R.string.channel_history_empty:R.string.private_history_empty,Toast.LENGTH_SHORT).show();return;}
             List<PrivateHistoryManager.Row> rows=Collections.singletonList(row);
             if(delete)confirmDelete(ctx,rows,null);
             else chooseProtection(ctx,rows,null);

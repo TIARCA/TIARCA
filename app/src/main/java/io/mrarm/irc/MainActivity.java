@@ -831,8 +831,10 @@ public class MainActivity extends ThemedActivity implements IRCApplication.ExitC
             menu.findItem(R.id.action_direct_ignore).setVisible(inDirectChat);
             menu.findItem(R.id.action_close_private_conversation).setVisible(inDirectChat);
             boolean privateHistory=inDirectChat&&!fragment.getConnectionInfo().isKnownServiceNick(fragment.getCurrentChannel());
-            menu.findItem(R.id.action_private_history_delete).setVisible(privateHistory);
-            menu.findItem(R.id.action_private_history_protect).setVisible(privateHistory);
+            boolean channelHistory=fragment.getCurrentChannel()!=null&&!inDirectChat;
+            menu.findItem(R.id.action_private_history_delete).setVisible(privateHistory||channelHistory)
+                    .setTitle(channelHistory?R.string.channel_history_delete:R.string.private_history_delete);
+            menu.findItem(R.id.action_private_history_protect).setVisible(privateHistory||channelHistory);
             menu.findItem(R.id.action_direct_whois).setVisible(connected && inDirectChat);
             MenuItem acceptToggle = menu.findItem(R.id.action_callerid_accept_toggle);
             boolean showAcceptToggle = connected && inDirectChat &&
@@ -973,7 +975,11 @@ public class MainActivity extends ThemedActivity implements IRCApplication.ExitC
         } else if (id == R.id.action_private_history_delete || id == R.id.action_private_history_protect) {
             ChatFragment fragment=(ChatFragment)getCurrentFragment();
             io.mrarm.irc.dialog.PrivateHistoryDialogs.showConversation(this,fragment.getConnectionInfo(),
-                    fragment.getCurrentChannel(),id==R.id.action_private_history_delete);
+                    fragment.getCurrentChannel(),id==R.id.action_private_history_delete,
+                    fragment.getCurrentChannel()!=null&&!fragment.getCurrentChannel().isEmpty()
+                    &&((io.mrarm.chatlib.irc.ServerConnectionApi)fragment.getConnectionInfo().getApiInstance())
+                    .getServerConnectionData().getSupportList().getSupportedChannelTypes()
+                    .contains(fragment.getCurrentChannel().charAt(0)));
         } else if (id == R.id.action_close_private_conversation) {
             ChatFragment fragment = (ChatFragment) getCurrentFragment();
             String nick = fragment.getCurrentChannel();

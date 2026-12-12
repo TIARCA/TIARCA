@@ -29,4 +29,18 @@
     <string name="private_history_done">Storici PVT aggiornati</string>
     <string name="private_history_failed">Impossibile completare l’operazione sugli storici PVT. Alcune modifiche potrebbero essere già state applicate.</string>
     <string name="private_history_policy_title">Come funziona la conservazione</string>
+    <string name="channel_history_title">Storici dei canali</string>
+    <string name="channel_history_manage">Gestisci storici dei canali</string>
+    <string name="channel_history_clean_now">Elimina adesso gli storici dei canali inattivi</string>
+    <string name="channel_history_period_title">Elimina gli storici dei canali inattivi dopo</string>
+    <string name="channel_history_cleanup_confirm">Eliminare definitivamente gli storici non protetti dei canali senza messaggi negli ultimi %1$d giorni?</string>
+    <string name="channel_history_policy_note">L’inattività si calcola dall’ultimo messaggio inviato o ricevuto, non da entrate o uscite. Gli storici protetti sono esclusi dalla pulizia automatica. La console del server è elencata separatamente.</string>
+    <string name="channel_history_console">Console del server</string>
+    <string name="channel_history_search">Cerca canale o server</string>
+    <string name="channel_history_sort_name">Nome del canale</string>
+    <string name="channel_history_delete">Elimina storico del canale</string>
+    <string name="channel_history_delete_confirm">Eliminare definitivamente i %1$d storici selezionati di canali o console? Anche gli storici protetti possono essere eliminati manualmente. L’operazione è irreversibile.</string>
+    <string name="channel_history_empty">Nessuno storico dei canali salvato</string>
+    <string name="history_updated">Storici aggiornati</string>
+    <string name="history_failed">Impossibile completare l’operazione sugli storici. Alcune modifiche potrebbero essere già state applicate.</string>
 </resources>

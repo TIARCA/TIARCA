@@ -21,7 +21,43 @@ import java.util.*;
 public final class PrivateHistoryManager {
     public static final String RETENTION="private_history_retention_days";
     public static final String PROTECTED_PREFIX="private_history_protected_";
+    public static final String CHANNEL_RETENTION="channel_history_retention_days";
+    public static final String CHANNEL_PROTECTED_PREFIX="channel_history_protected_";
     private PrivateHistoryManager() {}
+
+    public static int retentionDays(Context ctx,boolean channel) {
+        if(!channel)return retentionDays(ctx);
+        try {
+            int days=DefaultPreferences.get(ctx).getInt(CHANNEL_RETENTION,30);
+            return validDays(days)?days:30;
+        } catch(ClassCastException e) {return 30;}
+    }
+    public static void setRetentionDays(Context ctx,boolean channel,int days) {
+        if(!channel){setRetentionDays(ctx,days);return;}
+        if(!validDays(days))throw new IllegalArgumentException("Invalid channel retention");
+        DefaultPreferences.get(ctx).edit().putInt(CHANNEL_RETENTION,days).apply();
+    }
+    public static synchronized Set<String> protectedChannels(Context ctx,UUID server) {
+        try {
+            return new HashSet<>(DefaultPreferences.get(ctx).getStringSet(CHANNEL_PROTECTED_PREFIX+server,Collections.emptySet()));
+        } catch(ClassCastException e) {return new HashSet<>();}
+    }
+    private static void saveChannelProtections(Context ctx,UUID server,Set<String> channels) {
+        SharedPreferences.Editor editor=DefaultPreferences.get(ctx).edit();
+        if(channels.isEmpty())editor.remove(CHANNEL_PROTECTED_PREFIX+server);
+        else editor.putStringSet(CHANNEL_PROTECTED_PREFIX+server,channels);
+        editor.apply();
+    }
+    public static synchronized void setProtected(Context ctx,Row row,boolean protect) {
+        if(!row.channelHistory){setProtected(ctx,row.server,row.owners,protect);return;}
+        Set<String> current=protectedChannels(ctx,row.server);
+        if(protect?current.addAll(row.owners):current.removeAll(row.owners))
+            saveChannelProtections(ctx,row.server,current);
+    }
+    public static synchronized void reconcileChannels(Context ctx,UUID server,Set<String> channels) {
+        Set<String> current=protectedChannels(ctx,server);
+        if(current.retainAll(channels))saveChannelProtections(ctx,server,current);
+    }
 
     public static int retentionDays(Context ctx) {
         try {
@@ -119,10 +155,11 @@ public final class PrivateHistoryManager {
         public final String serverName,nick,account;
         public final Set<String> owners,aliases;
         public final long lastMessage,count,bytes;
-        public final boolean protectedHistory;
+        public final boolean protectedHistory,channelHistory;
         Row(UUID server,String serverName,Set<String> owners,Map<String,PrivateHistoryEntry> entries,
             IdentityArchive archive,Set<String> protectedOwners) {
             this.server=server;this.serverName=serverName;this.owners=Collections.unmodifiableSet(new TreeSet<>(owners));
+            channelHistory=false;
             long last=0,messages=0,size=0;String name="",acct="";
             Set<String> names=new LinkedHashSet<>();
             String instance=archive.archiveInstance();
@@ -152,7 +189,13 @@ public final class PrivateHistoryManager {
             lastMessage=last;count=messages;bytes=size;
             protectedHistory=!Collections.disjoint(owners,protectedOwners);
         }
-        public String key() {return server+"/"+String.join("|",owners);}
+        Row(UUID server,String serverName,PrivateHistoryEntry entry,Set<String> protectedChannels) {
+            this.server=server;this.serverName=serverName;channelHistory=true;
+            owners=Collections.singleton(entry.owner);aliases=entry.aliases;
+            nick=entry.nick;account="";lastMessage=entry.lastMessage;count=entry.messages;bytes=entry.bytes;
+            protectedHistory=protectedChannels.contains(entry.owner);
+        }
+        public String key() {return server+"/"+(channelHistory?"channel/":"private/")+String.join("|",owners);}
         public boolean matches(String query) {
             String q=query.toLowerCase(Locale.ROOT);
             if(nick.toLowerCase(Locale.ROOT).contains(q)||account.toLowerCase(Locale.ROOT).contains(q)
@@ -162,7 +205,7 @@ public final class PrivateHistoryManager {
         }
     }
 
-    private static Map<UUID,String> servers(Context ctx) {
+    public static Map<UUID,String> servers(Context ctx) {
         ServerConfigManager manager=ServerConfigManager.getInstance(ctx);
         Map<UUID,String> result=new LinkedHashMap<>();
         for(ServerConfigData server:manager.getServers())result.put(server.uuid,server.name);
@@ -170,6 +213,13 @@ public final class PrivateHistoryManager {
         if(dirs!=null)for(File dir:dirs)if(dir.isDirectory())try {
             UUID id=UUID.fromString(dir.getName());result.putIfAbsent(id,id.toString());
         } catch(IllegalArgumentException ignored) {}
+        for(String key:DefaultPreferences.get(ctx).getAll().keySet()) {
+            String prefix=key.startsWith(PROTECTED_PREFIX)?PROTECTED_PREFIX:
+                    key.startsWith(CHANNEL_PROTECTED_PREFIX)?CHANNEL_PROTECTED_PREFIX:null;
+            if(prefix!=null)try {
+                UUID id=UUID.fromString(key.substring(prefix.length()));result.putIfAbsent(id,id.toString());
+            } catch(IllegalArgumentException ignored) {}
+        }
         return result;
     }
     /** Run only on a maintenance worker, never while holding the archive lock.
@@ -197,6 +247,30 @@ public final class PrivateHistoryManager {
         archive.maintain(System.currentTimeMillis(),true);
     }
 
+    public static List<Row> list(Context ctx,boolean channel) throws Exception {
+        if(!channel)return list(ctx);
+        List<Row> result=new ArrayList<>();
+        for(Map.Entry<UUID,String> server:servers(ctx).entrySet()) {
+            UUID id=server.getKey();
+            Map<String,PrivateHistoryEntry> entries=withStorage(ctx,id,storage->storage.listChannelHistories().get());
+            if(entries==null)entries=Collections.emptyMap();
+            reconcileChannels(ctx,id,entries.keySet());
+            Set<String> protectedSet=protectedChannels(ctx,id);
+            for(PrivateHistoryEntry entry:entries.values())
+                result.add(new Row(id,server.getValue(),entry,protectedSet));
+        }
+        return result;
+    }
+    public static Row currentChannel(Context ctx,ServerConnectionInfo connection,String channel) throws Exception {
+        if(connection==null||connection.getApiInstance()==null
+                ||!(connection.getApiInstance().getMessageStorageApi() instanceof SQLiteMessageStorageApi))return null;
+        SQLiteMessageStorageApi storage=(SQLiteMessageStorageApi)connection.getApiInstance().getMessageStorageApi();
+        if(storage.getPrivateHistoryScope(channel).get()!=null)return null;
+        Map<String,PrivateHistoryEntry> entries=storage.listChannelHistories().get();
+        PrivateHistoryEntry entry=entries.get(io.mrarm.chatlib.android.storage.SQLiteMessageStorageFile.channelHistoryKey(channel));
+        UUID server=connection.getUUID();
+        return entry==null?null:new Row(server,servers(ctx).getOrDefault(server,server.toString()),entry,protectedChannels(ctx,server));
+    }
     public static List<Row> list(Context ctx) throws Exception {
         List<Row> result=new ArrayList<>();
         IdentityArchive archive=IdentityArchive.get(ctx);
@@ -225,8 +299,18 @@ public final class PrivateHistoryManager {
     }
     public static int delete(Context ctx,Collection<Row> rows) throws Exception {
         Map<UUID,Set<String>> selected=new LinkedHashMap<>();
-        for(Row row:rows)selected.computeIfAbsent(row.server,k->new HashSet<>()).addAll(row.owners);
+        Map<UUID,Set<String>> channels=new LinkedHashMap<>();
+        for(Row row:rows)(row.channelHistory?channels:selected).computeIfAbsent(row.server,k->new HashSet<>()).addAll(row.owners);
         int deleted=0;
+        for(Map.Entry<UUID,Set<String>> server:channels.entrySet()) {
+            UUID id=server.getKey();
+            Integer count=withStorage(ctx,id,storage->{
+                int removed=storage.deleteChannelHistories(server.getValue(),0,Collections::emptySet).get();
+                reconcileChannels(ctx,id,storage.listChannelHistories().get().keySet());
+                return removed;
+            });
+            if(count!=null)deleted+=count;
+        }
         for(Map.Entry<UUID,Set<String>> server:selected.entrySet()) {
             Integer count=withStorage(ctx,server.getKey(),s->s.deletePrivateHistories(server.getValue(),0,Collections.emptySet()).get());
             if(count!=null)deleted+=count;
@@ -243,9 +327,21 @@ public final class PrivateHistoryManager {
         if(deleted==null)reconcile(ctx,server,Collections.emptySet());
         return deleted==null?0:deleted;
     }
-    public static int cleanAll(Context ctx) throws Exception {
+    public static int maintainChannels(Context ctx,UUID server) throws Exception {
+        int days=retentionDays(ctx,true);
+        Integer deleted=withStorage(ctx,server,storage->{
+            int count=days==0?0:storage.deleteChannelHistories(Collections.emptySet(),
+                    System.currentTimeMillis()-days*86400000L,()->protectedChannels(ctx,server)).get();
+            reconcileChannels(ctx,server,storage.listChannelHistories().get().keySet());
+            return count;
+        });
+        if(deleted==null)reconcileChannels(ctx,server,Collections.emptySet());
+        return deleted==null?0:deleted;
+    }
+    public static int cleanAll(Context ctx) throws Exception {return cleanAll(ctx,false);}
+    public static int cleanAll(Context ctx,boolean channel) throws Exception {
         int count=0;
-        for(UUID server:servers(ctx).keySet())count+=maintain(ctx,server);
+        for(UUID server:servers(ctx).keySet())count+=channel?maintainChannels(ctx,server):maintain(ctx,server);
         return count;
     }
 
