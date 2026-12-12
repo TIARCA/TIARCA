@@ -247,6 +247,11 @@ public class ServerConnectionInfo {
                     nick -> NotificationManager.getInstance().processCallerIdRequest(this, nick));
             connection.getUserInfoApi().subscribeNickChanges((info, oldNick, newNick) -> {
                 renameServiceNick(oldNick, newNick);
+                if(!isKnownServiceNick(oldNick)&&hasOpenConversation(oldNick)
+                        &&!IdentityArchiveSettings.isEnabled(mManager.getContext())) {
+                    Runnable transition=router.capturePrivateNickChange(oldNick,newNick);
+                    if(transition!=null)storage.queuePrivateTransition(transition);
+                }
                 followIdentityPrivateNickChange(oldNick,newNick);
                 rememberPrivateConversationNickChange(oldNick, newNick);
                 mMonitoredUsers.onNickChanged(monitoredConnectionData, oldNick, newNick);
@@ -1028,7 +1033,7 @@ public class ServerConnectionInfo {
             if (onRegistered != null)
                 onRegistered.run();
         }, null);
-        if(IdentityArchiveSettings.isEnabled(mManager.getContext())&&isConnected()
+        if(isConnected()
                 &&api instanceof ServerConnectionApi&&!isKnownServiceNick(target)) {
             ServerConnectionData data=((ServerConnectionApi)api).getServerConnectionData();
             synchronized(this) {mQueryNickAliases.remove(target.toLowerCase(Locale.ROOT));}

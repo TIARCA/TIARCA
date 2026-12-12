@@ -434,7 +434,7 @@ public class SQLiteMessageStorageFile {
         boolean peers=tableExists("tiarca_private_peers");
         String nick=peers?"coalesce(p.nick,'')":"''";
         try(Cursor c=database.rawQuery("SELECT h.private_owner,"+nick+","
-                +"coalesce(max(CASE WHEN h.type IN (0,1,2) THEN h.date END),max(h.date)),"
+                +"coalesce(max(CASE WHEN h.type IN (0,1,2) THEN h.date END),0),"
                 +"sum(CASE WHEN h.type IN (0,1,2) THEN 1 ELSE 0 END),"
                 +"sum(coalesce(length(CAST(h.text AS BLOB)),0)+coalesce(length(CAST(h.sender_data AS BLOB)),0)"
                 +"+coalesce(length(h.sender_uuid),0)+coalesce(length(CAST(h.extra AS BLOB)),0)+length(h.private_owner)+24)"
@@ -452,7 +452,7 @@ public class SQLiteMessageStorageFile {
     public synchronized void deletePrivateOwners(java.util.Set<String> owners) {
         if(owners.isEmpty()||!requestRead()||!tableExists("tiarca_private_history_v2"))return;
         requireWrite();
-        database.execSQL("PRAGMA secure_delete=ON");
+        try(Cursor secure=database.rawQuery("PRAGMA secure_delete=ON",null)) { secure.moveToFirst(); }
         database.beginTransaction();
         try {
             for(String owner:owners) {
@@ -469,7 +469,10 @@ public class SQLiteMessageStorageFile {
         try(Cursor c=database.rawQuery("PRAGMA freelist_count",null)) {
             if(!c.moveToFirst()||c.getLong(0)==0)return;
         }
-        database.execSQL("VACUUM");
+        for(SQLiteStatement statement:createMessageStatements.values())statement.close();
+        createMessageStatements.clear();
+        try { database.execSQL("VACUUM"); }
+        catch(SQLiteException e) { android.util.Log.w("PrivateHistory","Compaction deferred; freed pages remain reusable",e); }
     }
 
     private boolean tableExists(String name) {

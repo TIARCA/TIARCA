@@ -56,6 +56,8 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     public void setPrivateHistoryRouter(java.util.function.BiFunction<String,MessageInfo,
             java.util.function.Supplier<PrivateHistoryScope>> router) { privateRouter=router; }
 
+    public void queuePrivateTransition(Runnable task) { executor.queue(task); }
+
     private java.util.function.Supplier<PrivateHistoryScope> captureHistory(String channel,MessageInfo message) {
         java.util.function.BiFunction<String,MessageInfo,java.util.function.Supplier<PrivateHistoryScope>> router=privateRouter;
         java.util.function.Supplier<PrivateHistoryScope> captured=router==null?null:router.apply(channel,message);
@@ -80,11 +82,11 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     private File getFilePathFor(long dateId) {
         Calendar c = Calendar.getInstance();
         c.set((int) (dateId / 32 / 12), (int) ((dateId / 32) % 12), (int) (dateId % 32));
-        return new File(directory, fileNameFormat.format(c.getTime()));
+        synchronized(fileNameFormat) { return new File(directory, fileNameFormat.format(c.getTime())); }
     }
 
     private long getDateIdFromFileName(String fileName) throws ParseException {
-        return getDateIdentifier(fileNameFormat.parse(fileName));
+        synchronized(fileNameFormat) { return getDateIdentifier(fileNameFormat.parse(fileName)); }
     }
 
     private SQLiteMessageStorageFile openFileFor(long dateId, boolean readOnly) {

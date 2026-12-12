@@ -78,6 +78,27 @@ public final class PrivateHistoryRouter {
         return unresolved.computeIfAbsent(key,n->"session/"+UUID.randomUUID());
     }
 
+    /** Capture only a server-confirmed rename of a currently open PVT. */
+    public Runnable capturePrivateNickChange(String oldNick,String newNick) {
+        IRCCaseMapping mapping=data.getSupportList().getCaseMapping();
+        IrcIdentityCache.Identity peer=data.getIdentityCache().get(newNick);
+        if(peer==null)peer=data.getIdentityCache().get(oldNick);
+        if(peer==null)return null;
+        long at=System.currentTimeMillis(),g=IdentityArchive.generation(),epoch=transport();
+        String account=peer.accountKnown?(peer.account==null?"*":peer.account):null;
+        String net=network.get();
+        IdentityRecognition.Sample before=new IdentityRecognition.Sample(net,mapping,oldNick,peer.ident,peer.host,account,at,null);
+        IdentityRecognition.Sample after=new IdentityRecognition.Sample(net,mapping,newNick,peer.ident,peer.host,account,at,null);
+        if(!before.valid()||!after.valid())return null;
+        return ()->{
+            if(epoch!=transport()||g!=IdentityArchive.generation())return;
+            try {
+                IdentityArchive.get(context).recordPrivateRecognition(
+                        new IdentityRecognition.Event(before,after,IdentityRecognition.Kind.NICK_CHANGE),g);
+            } catch(RuntimeException e) { Log.w("PrivateHistory","Could not record private nick change",e); }
+        };
+    }
+
     public Supplier<PrivateHistoryScope> capture(String nick,MessageInfo message) {
         if(nick==null||nick.isEmpty()||data.getSupportList().getStatusMessageChannel(nick)!=null
                 ||data.getSupportList().getSupportedChannelTypes().contains(nick.charAt(0)))return null;
@@ -113,10 +134,10 @@ public final class PrivateHistoryRouter {
         String key=IdentityRecognition.fold(nick,mapping);
         // Keep the last confirmed conversation visible when its peer quits.
         // This is read-only UI continuity; it never assigns new messages.
-        Remembered previous=message==null&&!sample.valid()&&IdentityArchiveSettings.isEnabled(context)?remembered(key):null;
+        Remembered previous=message==null&&!sample.valid()?remembered(key):null;
         return ()->{
             try {
-                if(sample.valid()&&IdentityArchiveSettings.isEnabled(context)&&generation==IdentityArchive.generation()) {
+                if(sample.valid()&&generation==IdentityArchive.generation()) {
                     PrivateHistoryScope result=resolve(IdentityArchive.get(context),sample,generation,!replay);
                     if(result!=null) {
                         if(!replay)remember(key,result,generation,revision,epoch);
@@ -146,7 +167,7 @@ public final class PrivateHistoryRouter {
             long node=archive.findObservationNode(sample);
             if(node==0) {
                 if(!recordIfMissing)return null;
-                if(!archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(sample)),generation))return null;
+                if(!archive.recordPrivateRecognition(new IdentityRecognition.Event(sample),generation))return null;
                 node=archive.findObservationNode(sample);
                 if(node==0)return null;
             }

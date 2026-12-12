@@ -226,7 +226,16 @@ public final class IdentityArchive {
      * The whole bounded batch, including both sides of a NICK, is atomic.
      */
     public synchronized boolean recordRecognitionBatch(List<IdentityRecognition.Event> events, long expectedGeneration) {
-        if (expectedGeneration != generation() || !IdentityArchiveSettings.isEnabled(context)) return false;
+        if (!IdentityArchiveSettings.isEnabled(context)) return false;
+        return recordRecognition(events,expectedGeneration);
+    }
+
+    synchronized boolean recordPrivateRecognition(IdentityRecognition.Event event,long expectedGeneration) {
+        return recordRecognition(java.util.Collections.singletonList(event),expectedGeneration);
+    }
+
+    private boolean recordRecognition(List<IdentityRecognition.Event> events,long expectedGeneration) {
+        if (expectedGeneration != generation()) return false;
         if (events.size() > BATCH_LIMIT) throw new IllegalArgumentException("Batch too large");
         if (events.isEmpty()) return true;
         checkLiveGeneration();
