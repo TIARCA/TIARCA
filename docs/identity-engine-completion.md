@@ -1,0 +1,97 @@
+# TIARCA — Identity Engine completion plan
+
+Approved work started 2026-12-12, baseline `4b4f356` on
+`feature/identity-engine-complete`, PR #346. Baseline CI #1437 and
+reproducibility #608 passed. Version 0.9.10 (91000) unchanged.
+This is the completion checklist, not a claim that the features are finished.
+
+Principles: one authoritative identity engine; no legacy recognizer as a
+fallback; no arbitrary threshold that silently stops a feature or loses
+useful data. Bound memory by incremental queries, batching, deduplication
+and time-based expiration. Safety limits must have explicit behavior and
+diagnostics; do not remove isolation or make ambiguous associations.
+Prefer minimal changes and keep unrelated functionality intact.
+Keep main unchanged until Candidate validation. Do not tag, publish or
+advance version. Check live code and CI at every phase boundary.
+
+## 1. History administration
+- [ ] Public channel history inventory (including closed channels),
+  searchable by name/server, sort by activity/name/count/size, real
+  message count/date, estimated payload size, single/multi deletion,
+  protection, direct chat menu and live refresh.
+- [ ] Independent public retention: 30/60/90/180/365 days or unlimited;
+  inactivity based on actual message, not presence events; manual cleanup.
+- [ ] Shared storage administration for public/private histories, including
+  removed server configurations with retained logs; preserve unrelated
+  histories, protected rows and pending message IDs.
+- [ ] Replace automatic whole-daily-file quota deletion with selective
+  oldest unprotected history deletion; retain configured limits, explain
+  soft limits when protected data/SQLite overhead prevent reaching them.
+- [ ] Release identity pins and local protection references after all
+  deletion paths (manual, timed, quota, server removal, clear logs);
+  remove empty daily files safely without reusing live message IDs.
+- [ ] Preferences/defaults/reset/backup; local protection ownership follows
+  retained data, not a backup that does not contain histories.
+- [ ] Regression tests for mixed daily databases, multi-day activity,
+  protection, quota, offline histories, and UI refresh; CI and reproducibility.
+
+## 2. Identity Engine integration
+- [ ] Recover initially unresolved private messages only when subsequent
+  live evidence authorizes association; never use a reused nickname alone.
+- [ ] Reconnect PVT routing independent of optional passive collection.
+- [ ] Refresh observed timestamps for direct PVT/AutoMod usage without
+  redundant rows; ensure maintenance even without fresh observations.
+- [ ] Recover historical avatars from verified message identity; no avatar
+  inheritance by nickname reuse; keep 16/8 MiB RAM caches.
+- [ ] Investigate duplicate visible channel users separately from archive.
+- [ ] Replace PVT 64-node and engine 512-node/4096-edge functional
+  truncation with incremental authoritative queries. Preserve ambiguity
+  and suppressed evidence; paginate presentation, not recognition.
+- [ ] Review retained 32 aliases/16 keys per criterion; avoid loss of
+  needed strong PVT evidence; review 4096-event collector queue/drop path.
+- [ ] Test cross-nick, restart, account changes, suppression, expired data,
+  passive disabled and crowded channels.
+
+## 3. AutoMod
+- [ ] No complete loss of moderation above 64 nodes or incomplete identity
+  graph; verify current sender without inheriting unverified infractions.
+- [ ] Move observation/sample and infraction storage to Java/SQLite with
+  Lua rules retained; one native identity graph; preserve rule behavior.
+- [ ] Review 1024 groups, 128 B2/C sampled identities, 16 observations,
+  1400/1200 KiB heap suspension, Lua 32-event input queue and 20 x 8192
+  byte infraction shards; no silent loss of actionable events or blocked
+  sanctions due to full storage. Review additional limits in A/B1/B2/C.
+- [ ] Preserve isolation, watchdog/safety, authorization, whitelist,
+  credits, statistics and escalation semantics; explicitly report gaps.
+- [ ] Remove obsolete recognition/infraction data; installed script must
+  be updated in place for Candidate, not silently replaced.
+- [ ] Regression and realistic burst/long-window load tests.
+
+## 4. Kill / Espelli
+- [ ] Verify remaining SimosNap cloak case ending 37.IP, all supported
+  host shapes and ban scope; avoid unnecessary broad bans.
+- [ ] Test command routing and observed target evidence.
+
+## 5. Cleanup and storage
+- [ ] Full repository/runtime audit of old schemas, code, references and
+  documentation; one implementation, cleanup-only legacy references.
+- [ ] Verify lifecycles of account anchors, node pins, protections,
+  orphan atoms, Lua state and retained files; account anchors without PVT
+  follow ordinary retention; PVT-owned anchors remain while needed.
+- [ ] Automatic SQLite compaction on a worker only when free pages are
+  **more than 25%** of total and **at least 10 MiB** recoverable;
+  check free disk, avoid concurrent writes, defer safely if needed.
+- [ ] Measure current schema at 7/14/30/60/90 days with comparable input;
+  distinguish live data, reusable pages and physical file bytes.
+- [ ] Update final architecture and user-facing docs; historical
+  experiments clearly labelled, not current measurements.
+
+## 6. Validation and merge
+- [ ] Feature/regression tests, realistic thousands-user stress and
+  multi-day replay; verify resource use, retention, reset, backup/restore.
+- [ ] CI and reproducibility on final HEAD.
+- [ ] Signed Candidate; update installed AutoMod V4 in place.
+- [ ] Real Android tests including away auto/manual reconnect,
+  correct PVT destination, horizontal close controls, identities, public
+  and private history administration, avatars, Kill/Espelli, AutoMod.
+- [ ] Merge to main only after validation; no version bump/release.
