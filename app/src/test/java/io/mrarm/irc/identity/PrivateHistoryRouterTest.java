@@ -43,6 +43,8 @@ public class PrivateHistoryRouterTest {
                 sample("one",RFC,"Marylean","Marylean",now),IdentityArchive.generation());
         assertNotNull(first);
         assertTrue(first.owner.contains("/account/"));
+        // Simulate the storage before-write callback for a real retained PVT.
+        archive.pinPrivateOwner("server1",first.owner);
         io.mrarm.chatlib.android.storage.PrivateHistoryScope second=PrivateHistoryRouter.resolve(archive,
                 sample("one",RFC,"Marylean_away","Marylean",now+1000),IdentityArchive.generation());
         assertEquals(first.owner,second.owner);
@@ -53,6 +55,21 @@ public class PrivateHistoryRouterTest {
         io.mrarm.chatlib.android.storage.PrivateHistoryScope later=PrivateHistoryRouter.resolve(archive,
                 sample("one",RFC,"Marylean_again","Marylean",now+60L*86400000L+1000),IdentityArchive.generation());
         assertEquals(first.owner,later.owner);
+    }
+
+    @Test public void merelyResolvingPrivateScopeDoesNotKeepUnusedAccountForever() {
+        io.mrarm.chatlib.android.storage.PrivateHistoryScope first=PrivateHistoryRouter.resolve(archive,
+                sample("one",RFC,"Marylean","Marylean",now),IdentityArchive.generation());
+        assertNotNull(first);
+        assertTrue(first.owner.contains("/account/"));
+        long future=now+31L*86400000L;
+        archive.maintain(future,true);
+        assertNull(archive.findAccountAnchor("one",RFC,"Marylean"));
+        io.mrarm.chatlib.android.storage.PrivateHistoryScope later=PrivateHistoryRouter.resolve(archive,
+                sample("one",RFC,"Marylean_again","Marylean",future),IdentityArchive.generation());
+        assertNotNull(later);
+        assertTrue(later.owner.contains("/account/"));
+        assertNotEquals(first.owner,later.owner);
     }
 
     @Test public void privateHistoryProjectsStrongRelatedNodesAndHonorsBlockedEvidence() {

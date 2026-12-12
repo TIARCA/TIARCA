@@ -92,8 +92,9 @@ public class IdentityArchiveBrowserTest {
         assertTrue(after.observations.isEmpty());
         assertEquals(1,after.accounts.size());
         archive.maintain(now+31*DAY,true);
-        assertEquals(after.accounts.get(0).id,
-                search("one",IdentityArchive.SearchField.ACCOUNT,"acct",now+31*DAY,0,50).accounts.get(0).id);
+        // Unpinned accounts now expire with the ordinary archive retention.
+        assertTrue(search("one",IdentityArchive.SearchField.ACCOUNT,"acct",now+31*DAY,0,50).accounts.isEmpty());
+        assertNull(archive.readAccountAnchor(after.accounts.get(0).id));
     }
 
     @Test public void excludedEvidenceCanBeRestoredWithoutRecreatingExpiredNodes() {
