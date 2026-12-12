@@ -70,6 +70,23 @@ Do not mark the phase finished solely on compilation.
 - [ ] Test cross-nick, restart, account changes, suppression, expired data,
   passive disabled and crowded channels.
 
+### Phase 2 implementation status (2026-12-12)
+
+CI #1449/#1451 and reproducibility #620/#622 passed on the earlier
+integration changes: PVT reconnect and isolated-session recovery,
+historical account/avatar evidence, unique channel UUID roster, complete
+PVT strong-evidence projection and paginated archive consultation,
+without fixed 32-alias/16-key truncation of PVT-pinned evidence.
+CI #1453 passed the writer burst/retry and SQLite compaction tests.
+
+Additional changes: no fixed shared-roster membership or live-session
+hint count, routing hints released when PVT tabs close, reply-original
+lookup across retained daily files, and refresh of exact observations
+during AutoMod even with passive collection disabled. New regression
+tests cover the former count boundaries and ten retained daily files.
+These additional changes require CI, reproducibility and real Android
+validation; the complete AutoMod migration below is still open.
+
 ## 3. AutoMod
 - [ ] No complete loss of moderation above 64 nodes or incomplete identity
   graph; verify current sender without inheriting unverified infractions.
@@ -90,6 +107,13 @@ Do not mark the phase finished solely on compilation.
   host shapes and ban scope; avoid unnecessary broad bans.
 - [ ] Test command routing and observed target evidence.
 
+The short SimosNap cloak with one suffix label before .IP now follows
+the same reduction as longer cloaks: e.g. *.37.IP, *.100.37.IP or
+*.npn.100.37.IP. The existing permission gates, 6-hour host restrictions,
+RealMask realname matching and permanent nickname/account bans are
+unchanged. Tests cover both Kill and Espelli; live server behavior
+requires Candidate verification.
+
 ## 5. Cleanup and storage
 - [ ] Full repository/runtime audit of old schemas, code, references and
   documentation; one implementation, cleanup-only legacy references.
@@ -99,6 +123,10 @@ Do not mark the phase finished solely on compilation.
 - [ ] Automatic SQLite compaction on a worker only when free pages are
   **more than 25%** of total and **at least 10 MiB** recoverable;
   check free disk, avoid concurrent writes, defer safely if needed.
+  Implemented shared compaction policy for identity and chat DBs;
+  threshold tests and real SQLite manual-VACUUM test passed #1453.
+  Quota deletion counts occupied pages instead of deleting useful history
+  to remove reusable pages. Additional free-disk guard requires final CI.
 - [ ] Measure current schema at 7/14/30/60/90 days with comparable input;
   distinguish live data, reusable pages and physical file bytes.
 - [ ] Update final architecture and user-facing docs; historical

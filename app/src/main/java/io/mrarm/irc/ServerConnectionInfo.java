@@ -299,7 +299,8 @@ public class ServerConnectionInfo {
         // including fallback endpoints. It never uses the editable network label.
         connection.getServerConnectionData().setPassiveIdentityObserver(
                 io.mrarm.irc.identity.IdentityCollector.forEndpoint(mManager.getContext(),
-                        mConnectionRequest.getServerIP(), mConnectionRequest.getServerPort()));
+                        mConnectionRequest.getServerIP(), mConnectionRequest.getServerPort(),
+                        connection.getServerConnectionData().getIdentityCache()));
 
         List<String> rejoinChannels = getChannels();
 
@@ -1100,8 +1101,10 @@ public class ServerConnectionInfo {
         synchronized (this) {
             aliases = new LinkedHashMap<>(mQueryNickAliases);
         }
-        for (String target : PrivateConversationAliases.buildCloseTargets(aliases, channel))
+        for (String target : PrivateConversationAliases.buildCloseTargets(aliases, channel)) {
+            if(mPrivateHistoryRouter!=null)mPrivateHistoryRouter.closeConversation(target);
             getApiInstance().leaveChannel(target, reason, null, null);
+        }
     }
 
     public void setChannels(List<String> channels) {

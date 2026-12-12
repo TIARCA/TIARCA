@@ -126,6 +126,23 @@ public class LuaArchiveIdentityTest {
         assertEquals(1,b.split("\\|",-1)[6].split(",").length);
     }
 
+    @Test public void liveModerationRefreshesExactAliasAndAccountWithoutPassiveCollection() {
+        IdentityArchiveSettings.setEnabled(context,false);
+        long old=now-120_000L;
+        long g=IdentityArchive.generation();
+        IdentityRecognition.Sample first=new IdentityRecognition.Sample(NET,MAPPING,
+                "Alice","abcde","same.example","acct",old);
+        assertTrue(archive.recordLiveRecognition(new IdentityRecognition.Event(first),g));
+        long node=archive.findObservationNode(first);
+        assertEquals(old,archive.readIdentity(node).lastSeen);
+        assertEquals(old,archive.findAccountAnchor(NET,MAPPING,"acct").lastSeen);
+        String wire=new LuaArchiveIdentity().resolve(context,capture("abcde","same.example","acct"),
+                "Alice",now/1000);
+        assertEquals(Long.toString(node),wire.split("\\|",-1)[4]);
+        assertTrue(archive.readIdentity(node).lastSeen>=now);
+        assertTrue(archive.findAccountAnchor(NET,MAPPING,"acct").lastSeen>=now);
+    }
+
     @Test public void nativeModerationWorksWithPassiveCollectionDisabled() {
         IdentityArchiveSettings.setEnabled(context,false);
         assertFalse(IdentityArchive.exists(context));

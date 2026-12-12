@@ -7,6 +7,7 @@
 -- I ban nickname e account restano senza scadenza.
 -- ATTENZIONE: il suffisso host può coinvolgere altri utenti del provider.
 -- Host non riducibili: viene usato l'host intero; WHOIS automatico se manca.
+-- Cloak .IP: conserva tutti i segmenti dopo il primo (es. *.37.IP o *.100.37.IP).
 -- Un vecchio +N già impostato sul canale NON viene rimosso automaticamente.
 -- La funzionalità tiarca.eject richiede una build TIARCA che la includa.
 

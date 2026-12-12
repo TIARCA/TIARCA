@@ -20,6 +20,32 @@ public class IdentityCollectorWriterTest {
                 "Nick"+i,"ident","host",null,at));
     }
 
+    @Test public void liveScopesAreNotEvictedByOtherSharedMembers() {
+        Context context=ApplicationProvider.getApplicationContext();
+        io.mrarm.chatlib.irc.IrcIdentityCache cache=new io.mrarm.chatlib.irc.IrcIdentityCache();
+        IdentityArchiveSettings.setEnabled(context,true);
+        try {
+            IdentityCollector.Writer writer=new IdentityCollector.Writer(context,(job,delay)->{},
+                    (events,g)->true);
+            IdentityCollector collector=new IdentityCollector(context,"one",writer,cache);
+            long now=System.currentTimeMillis();
+            for(int i=0;i<4500;i++) {
+                String nick="Nick"+i;
+                cache.memberJoined("#room",nick);
+                cache.note(nick,"ident","host",null);
+                collector.observe(IRCCaseMapping.RFC1459,nick,"ident","host",null,
+                        null,null,null,null,"JOIN",now);
+            }
+            String first=collector.liveScope(IRCCaseMapping.RFC1459,"Nick0","ident","host",null);
+            assertNotNull(first);
+            collector.pruneScopes();
+            assertEquals(first,collector.liveScope(IRCCaseMapping.RFC1459,"Nick0","ident","host",null));
+            cache.memberLeft("#room","Nick0");
+            collector.pruneScopes();
+            assertNull(collector.liveScope(IRCCaseMapping.RFC1459,"Nick0","ident","host",null));
+        } finally {IdentityArchiveSettings.setEnabled(context,false);}
+    }
+
     @Test public void burstBeyondOldQueueLimitPreservesEveryDistinctObservation() {
         Context context=ApplicationProvider.getApplicationContext();
         ArrayDeque<Runnable> jobs=new ArrayDeque<>();

@@ -38,11 +38,10 @@ public final class IdentityArchive {
     private int cacheBytes;
     private static final long AMBIGUOUS=-1;
     private long liveGeneration=-1;
-    private final LinkedHashMap<String,Long> liveScopes=new LinkedHashMap<String,Long>(64,.75f,true) {
-        @Override protected boolean removeEldestEntry(Map.Entry<String,Long> entry) {
-            return size()>CACHE_IDENTITIES;
-        }
-    };
+    // A transport's Session owns the token strongly. Its transient hint
+    // disappears when that session and its queued events are no longer live.
+    // Do not evict an active session because other users have been observed.
+    private final Map<String,Long> liveScopes=new java.util.WeakHashMap<>();
     private void checkLiveGeneration() {
         long g=generation();
         if(liveGeneration!=g) {liveScopes.clear();liveGeneration=g;}
@@ -321,6 +320,38 @@ public final class IdentityArchive {
         checkLiveGeneration();
         long id=resolveNode(db,sample,cutoff,0,true);
         return id>0?id:0;
+    }
+
+    /** A live moderation consumer must refresh the exact observed alias and
+     * account even with passive collection disabled. The minute interval only
+     * coalesces repeated writes; it never limits distinct identities. */
+    public synchronized long ensureModerationObservation(IdentityRecognition.Sample sample,long expectedGeneration) {
+        if(expectedGeneration!=generation()||!sample.valid())return 0;
+        long node=findObservationNode(sample);
+        boolean refresh=node==0;
+        if(!refresh) {
+            SQLiteDatabase db=store.getReadableDatabase();
+            try(Cursor c=db.rawQuery("SELECT last_seen FROM identity_aliases WHERE identity_id=? AND mask_key=?",
+                    new String[]{str(node),maskKey(sample)})) {
+                refresh=!c.moveToFirst()||c.getLong(0)<sample.at-60_000L;
+            }
+            if(!refresh&&IdentityRecognition.authenticated(sample.account)) {
+                for(IdentityRecognition.Key key:IdentityRecognition.keys(sample)) {
+                    if(key.kind!=IdentityRecognition.Kind.ACCOUNT)continue;
+                    long[] k=keyRefs(db,null,key.kind,key.value);
+                    try(Cursor c=db.rawQuery("SELECT last_seen FROM recognition_keys WHERE identity_id=? AND kind=? AND p1=? AND p2=? AND p3=?",
+                            new String[]{str(node),str(k[0]),str(k[1]),str(k[2]),str(k[3])})) {
+                        refresh=!c.moveToFirst()||c.getLong(0)<sample.at-60_000L;
+                    }
+                }
+            }
+        }
+        if(refresh) {
+            if(!recordLiveRecognition(new IdentityRecognition.Event(sample),expectedGeneration))return 0;
+            node=findObservationNode(sample);
+        }
+        if(node>0&&!sample.sessionScope.isEmpty())liveScopes.put(sample.sessionScope,node);
+        return node;
     }
 
     /** Direct candidates only; never choose one silently. Lookup is worker-only. */

@@ -6,6 +6,7 @@
 -- autenticati) sono TBAN da 6h. Non imposta +N sull'intero canale.
 -- I ban nickname e account restano senza scadenza.
 -- RealMask usa host ridotto quando possibile, altrimenti host intero + realname osservato.
+-- Cloak .IP: conserva tutti i segmenti dopo il primo (es. *.37.IP o *.100.37.IP).
 -- Nessun fallback automatico: usare Espelli manualmente se necessario.
 -- Un vecchio +N già impostato sul canale NON viene rimosso automaticamente.
 -- La funzionalità tiarca.eject_real richiede una build TIARCA che la includa.

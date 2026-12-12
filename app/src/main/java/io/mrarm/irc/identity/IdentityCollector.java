@@ -3,6 +3,7 @@ package io.mrarm.irc.identity;
 import android.content.Context;
 import android.util.Log;
 import io.mrarm.chatlib.irc.IRCCaseMapping;
+import io.mrarm.chatlib.irc.IrcIdentityCache;
 import io.mrarm.chatlib.irc.PassiveIdentityObserver;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -27,36 +28,40 @@ public final class IdentityCollector implements PassiveIdentityObserver {
     private final Context context;
     private final String network;
     private final Writer writer;
+    private final IrcIdentityCache liveCache;
+    private long nextScopePrune;
     private final String transport = java.util.UUID.randomUUID().toString();
     private long serial, scopeGeneration=-1;
     private static final class Session {
         final String scope,ident,host;
         final IRCCaseMapping mapping;
-        String authenticated="";
-        Session(String scope,IRCCaseMapping mapping,String ident,String host) {
-            this.scope=scope;this.mapping=mapping;this.ident=ident;this.host=host;
+        String nick,authenticated="";
+        Session(String scope,IRCCaseMapping mapping,String nick,String ident,String host) {
+            this.scope=scope;this.mapping=mapping;this.nick=nick;this.ident=ident;this.host=host;
         }
         boolean matches(IRCCaseMapping m,String i,String h) {
             return mapping==m&&ident.equals(i)&&host.equalsIgnoreCase(h);
         }
     }
-    private final LinkedHashMap<String,Session> scopes=new LinkedHashMap<String,Session>(64,.75f,true) {
-        @Override protected boolean removeEldestEntry(Map.Entry<String,Session> eldest) {
-            return size()>RECENT_LIMIT;
-        }
-    };
-    private IdentityCollector(Context context,String network,Writer writer) {
-        this.context=context;this.network=network;this.writer=writer;
+    private final Map<String,Session> scopes=new java.util.HashMap<>();
+    IdentityCollector(Context context,String network,Writer writer,IrcIdentityCache liveCache) {
+        this.context=context;this.network=network;this.writer=writer;this.liveCache=liveCache;
+    }
+
+    // Keep sessions while their live roster/cache evidence exists, not until
+    // an unrelated count is reached. The observer is recreated per transport.
+    synchronized void pruneScopes() {
+        if(liveCache!=null)scopes.values().removeIf(s->!liveCache.hasLiveObservation(s.nick));
     }
     private static synchronized Writer shared(Context context) {
         Context app=context.getApplicationContext();
         if(instance==null||instance.context!=app)
-            instance=new IdentityCollector(app,"",new Writer(app));
+            instance=new IdentityCollector(app,"",new Writer(app),null);
         return instance.writer;
     }
-    public static PassiveIdentityObserver forEndpoint(Context context,String host,int port) {
+    public static PassiveIdentityObserver forEndpoint(Context context,String host,int port,IrcIdentityCache cache) {
         Context app=context.getApplicationContext();
-        return new IdentityCollector(app,IdentityRecognition.network(host,port),shared(app));
+        return new IdentityCollector(app,IdentityRecognition.network(host,port),shared(app),cache);
     }
     @Override public boolean enabled() {
         return !network.isEmpty() && IdentityArchiveSettings.isEnabled(context);
@@ -65,8 +70,8 @@ public final class IdentityCollector implements PassiveIdentityObserver {
     private String nickKey(IRCCaseMapping mapping,String nick) {
         return mapping.name()+":"+(nick==null?"":IdentityRecognition.fold(nick,mapping));
     }
-    private Session fresh(IRCCaseMapping mapping,String ident,String host) {
-        return new Session(transport+":"+(++serial),mapping,ident,host);
+    private Session fresh(IRCCaseMapping mapping,String nick,String ident,String host) {
+        return new Session(transport+":"+(++serial),mapping,nick,ident,host);
     }
     private boolean authenticated(String account) {
         return account!=null&&IdentityRecognition.authenticated(account);
@@ -92,7 +97,9 @@ public final class IdentityCollector implements PassiveIdentityObserver {
                                   String transition,long receivedAt) {
         long g=IdentityArchive.generation();
         if(!enabled())return;
-        if(scopeGeneration!=g) {scopes.clear();scopeGeneration=g;}
+        if(scopeGeneration!=g) {scopes.clear();scopeGeneration=g;nextScopePrune=0;}
+        long clock=android.os.SystemClock.elapsedRealtime();
+        if(clock>=nextScopePrune) {pruneScopes();nextScopePrune=clock+REFRESH_MS;}
         if(mapping==null)mapping=IRCCaseMapping.RFC1459;
         IdentityRecognition.Sample raw=new IdentityRecognition.Sample(network,mapping,nick,ident,host,account,receivedAt);
         if(!raw.valid()) {
@@ -105,7 +112,7 @@ public final class IdentityCollector implements PassiveIdentityObserver {
         // the persistent technical-mask key. No account is inferred as live.
         if(session==null||"JOIN".equals(transition)||!session.matches(mapping,raw.ident,raw.host)
                 ||conflict(session,raw.account)) {
-            session=fresh(mapping,raw.ident,raw.host);scopes.put(key,session);
+            session=fresh(mapping,raw.nick,raw.ident,raw.host);scopes.put(key,session);
         }
         noteAccount(session,raw.account);
         IdentityRecognition.Sample before=new IdentityRecognition.Sample(network,mapping,nick,ident,host,account,receivedAt,session.scope);
@@ -115,9 +122,10 @@ public final class IdentityCollector implements PassiveIdentityObserver {
             if(!next.valid())return;
             Session afterSession=session;
             if(!session.matches(mapping,next.ident,next.host)||conflict(session,next.account)) {
-                afterSession=fresh(mapping,next.ident,next.host);
+                afterSession=fresh(mapping,next.nick,next.ident,next.host);
             }
             noteAccount(afterSession,next.account);
+            afterSession.nick=next.nick;
             scopes.remove(key);
             scopes.put(nickKey(mapping,newNick),afterSession);
             IdentityRecognition.Sample after=new IdentityRecognition.Sample(network,mapping,newNick,newIdent,newHost,newAccount,

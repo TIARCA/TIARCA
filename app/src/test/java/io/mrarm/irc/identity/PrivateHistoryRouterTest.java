@@ -106,6 +106,16 @@ public class PrivateHistoryRouterTest {
         assertEquals(1,PrivateHistoryRouter.resolve(archive,first,g).visibleOwners.size());
     }
 
+    @Test public void manyOpenUnresolvedConversationsKeepTheirOwnScopeUntilClosed() {
+        io.mrarm.chatlib.irc.ServerConnectionData data=new io.mrarm.chatlib.irc.ServerConnectionData();
+        PrivateHistoryRouter router=new PrivateHistoryRouter(context,data,()->"one","server");
+        String first=router.capture("Nick0",null).get().owner;
+        for(int i=1;i<600;i++)router.capture("Nick"+i,null).get();
+        assertEquals(first,router.capture("Nick0",null).get().owner);
+        router.closeConversation("Nick0");
+        assertNotEquals(first,router.capture("Nick0",null).get().owner);
+    }
+
     @Test public void liveMembershipRecoversTemporaryHistoryButNickReuseDoesNot() {
         IdentityArchive shared=IdentityArchive.get(context);
         shared.clear();

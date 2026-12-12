@@ -49,16 +49,11 @@ final class LuaArchiveIdentity {
             synchronized (archive) {
                 if (generation != IdentityArchive.generation() ||
                         revision != IdentityArchive.moderationRevision()) return missing;
-                long node = archive.findObservationNode(observation);
-                // The passive writer coalesces for 200 ms. For a live, keyed
-                // message only, ensure its exact observation exists before the
-                // watchdog sees it. The same tuple is deduplicated by the archive.
-                // No network requests and no writes on the IRC/UI callback.
-                if (node == 0) {
-                    if (!archive.recordLiveRecognition(new IdentityRecognition.Event(observation), generation)) return missing;
-                    node = archive.findObservationNode(observation);
-                    if (node == 0) return missing;
-                }
+                // The passive writer may not have delivered this observation
+                // yet (or may be disabled). Refresh the actual alias/account
+                // without refreshing unrelated aliases or doing network I/O.
+                long node=archive.ensureModerationObservation(observation,generation);
+                if(node==0)return missing;
                 IdentityArchive.Candidates component = archive.related(node, now, LIMIT);
                 if (!component.complete || !component.ids.contains(node)) return missing;
                 String instance = archive.archiveInstance();

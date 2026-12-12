@@ -29,9 +29,7 @@ public final class PrivateHistoryRouter {
         boolean written;
     }
     private final Map<Object,PendingSession> pendingSessions = new java.util.WeakHashMap<>();
-    private final Map<String,String> unresolved = new LinkedHashMap<String,String>(64,.75f,true) {
-        @Override protected boolean removeEldestEntry(Map.Entry<String,String> e) { return size()>512; }
-    };
+    private final Map<String,String> unresolved = new LinkedHashMap<>();
 
     public PrivateHistoryRouter(Context context, ServerConnectionData data, Supplier<String> network, String server) {
         this.context=context.getApplicationContext();this.data=data;this.network=network;this.server=server;
@@ -45,12 +43,8 @@ public final class PrivateHistoryRouter {
             this.scope=scope;this.generation=generation;this.revision=revision;this.token=token;
         }
     }
-    private final Map<String,Remembered> lastVerified=new LinkedHashMap<String,Remembered>(64,.75f,true) {
-        @Override protected boolean removeEldestEntry(Map.Entry<String,Remembered> e) {return size()>512;}
-    };
-    private final Map<String,Remembered> priorVerified=new LinkedHashMap<String,Remembered>(64,.75f,true) {
-        @Override protected boolean removeEldestEntry(Map.Entry<String,Remembered> e) {return size()>512;}
-    };
+    private final Map<String,Remembered> lastVerified=new LinkedHashMap<>();
+    private final Map<String,Remembered> priorVerified=new LinkedHashMap<>();
     private long transport;
     public synchronized void reset() {
         // Keep only stable owners as UI routing hints across automatic reconnect.
@@ -77,6 +71,15 @@ public final class PrivateHistoryRouter {
         if(nick==null)return;
         String prefix=unresolvedPrefix(nick,data.getSupportList().getCaseMapping());
         unresolved.keySet().removeIf(key->key.startsWith(prefix));
+    }
+    /** Closing a tab releases its transient routing hints, not stored history.
+     * QUIT intentionally calls forget() instead, to keep the open tab readable. */
+    public synchronized void closeConversation(String nick) {
+        if(nick==null)return;
+        forget(nick);
+        String key=IdentityRecognition.fold(nick,data.getSupportList().getCaseMapping());
+        lastVerified.remove(key);
+        priorVerified.remove(key);
     }
     private synchronized String fallback(String nick,IRCCaseMapping mapping,String ident,String host,String account) {
         String key=unresolvedPrefix(nick,mapping)+IdentityRecognition.pack(

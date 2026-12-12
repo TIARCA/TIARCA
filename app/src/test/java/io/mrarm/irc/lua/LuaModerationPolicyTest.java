@@ -209,6 +209,11 @@ public class LuaModerationPolicyTest {
                 "SimosNap-4blrs9subs.proxad.net"));
         assertEquals("*.1234.5678.IP", LuaModerationPolicy.revisedHost(
                 "SimosNap-abcd.1234.5678.IP"));
+        assertEquals("*.37.IP", LuaModerationPolicy.revisedHost("SimosNap-a1b2c3.37.IP"));
+        assertEquals("*.100.37.IP", LuaModerationPolicy.revisedHost("SimosNap-a1b2c3.100.37.IP"));
+        assertEquals("*.npn.100.37.IP", LuaModerationPolicy.revisedHost("SimosNap-a3i.npn.100.37.IP"));
+        assertEquals("*.37.ip", LuaModerationPolicy.revisedHost("simosnap-ABcd.37.ip"));
+        assertEquals("SimosNap-abcd.IP", LuaModerationPolicy.revisedHost("SimosNap-abcd.IP"));
         assertEquals("*.m325.2ae2.043e.2a0e.IP", LuaModerationPolicy.revisedHost(
                 "SimosNap-kajq4n.m325.2ae2.043e.2a0e.IP"));
         assertEquals("SimosNap-abcdef.other.example", LuaModerationPolicy.revisedHost(
@@ -248,6 +253,10 @@ public class LuaModerationPolicyTest {
                 "m:U:*!*@*subs.proxad.net"),
                 LuaModerationPolicy.timedEjectHostMasks(insp,
                         LuaModerationPolicy.revisedHost("SimosNap-nf6d8gsubs.proxad.net")));
+
+        assertEquals(Arrays.asList("N:*!*@*.37.IP","m:U:*!*@*.37.IP"),
+                LuaModerationPolicy.timedEjectHostMasks(insp,
+                        LuaModerationPolicy.revisedHost("SimosNap-a1b2c3.37.IP")));
 
         // Do not fall back to global +N or an ordinary permanent host ban.
         assertNull(LuaModerationPolicy.timedEjectHostMasks(
@@ -292,6 +301,11 @@ public class LuaModerationPolicyTest {
                 "N:a:*!*@*subs.proxad.net+[?/U]?SimosNap?Webchat?User",
                 "m:U:a:*!*@*subs.proxad.net+[?/U]?SimosNap?Webchat?User"), proxad);
         assertTrue(LuaModerationPolicy.validRealMaskCommands("#room", proxad));
+        List<String> shortIp=LuaModerationPolicy.timedEjectRealMasks(insp,
+                LuaModerationPolicy.revisedHost("SimosNap-a1b2c3.37.IP"),"SimosNap Webchat User");
+        assertEquals(Arrays.asList("N:a:*!*@*.37.IP+SimosNap?Webchat?User",
+                "m:U:a:*!*@*.37.IP+SimosNap?Webchat?User"),shortIp);
+        assertTrue(LuaModerationPolicy.validRealMaskCommands("#room",shortIp));
         assertNull(LuaModerationPolicy.timedEjectRealMasks(insp, "*net.vodafone.it", null));
         assertNull(LuaModerationPolicy.timedEjectRealMasks(insp, "*net.vodafone.it", "   "));
         assertNull(LuaModerationPolicy.timedEjectRealMasks(insp, "*net.vodafone.it", "***"));

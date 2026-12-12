@@ -15,10 +15,8 @@ import java.util.Set;
  * No scripting permission is implied merely by caching data already received.
  */
 public final class IrcIdentityCache {
-    // Shared members are retained independently of transient WHO/PVT churn.
-    // Bounds are safety limits, not protocol limits or performance measurements.
-    static final int MAX_SHARED = 16384;
-    static final int MAX_MEMBERSHIPS = 65536;
+    // Shared membership follows the actual joined channel rosters. Only
+    // transient non-member lookups use a bounded cache.
     static final int MAX_RECENT = 4096;
     private static final long WHOX_WINDOW_MS = 20_000L;
     private static final String WHOX_TOKEN = "042";
@@ -56,7 +54,6 @@ public final class IrcIdentityCache {
     private final Map<String, Integer> memberships = new HashMap<>();
     private final Map<String, String> sharedNicks = new HashMap<>();
     private final Map<String, Object> membershipTokens = new HashMap<>();
-    private int membershipCount;
     private boolean membershipOverflow;
     private long whoxExpiresAt;
 
@@ -157,17 +154,11 @@ public final class IrcIdentityCache {
             sharedNicks.put(id, nick);
             return;
         }
-        if (membershipCount >= MAX_MEMBERSHIPS ||
-                (!memberships.containsKey(id) && memberships.size() >= MAX_SHARED)) {
-            membershipOverflow = true;
-            return; // Never evict another still-shared identity to make room.
-        }
         if (members == null) {
             members = new HashSet<>();
             channelMembers.put(ch, members);
         }
         members.add(id);
-        membershipCount++;
         int refs = memberships.getOrDefault(id, 0);
         memberships.put(id, refs + 1);
         sharedNicks.put(id, nick);
@@ -179,7 +170,6 @@ public final class IrcIdentityCache {
     }
 
     private void release(String id) {
-        membershipCount--;
         int refs = memberships.getOrDefault(id, 0);
         if (refs <= 1) {
             memberships.remove(id);
@@ -246,6 +236,12 @@ public final class IrcIdentityCache {
     public synchronized int sharedChannelCount(String nick) {
         String id = key(nick);
         return id == null ? 0 : memberships.getOrDefault(id, 0);
+    }
+
+    /** Does not alter LRU order while pruning transport-local recognition hints. */
+    public synchronized boolean hasLiveObservation(String nick) {
+        String id=key(nick);
+        return id!=null&&(memberships.containsKey(id)||recent.containsKey(id));
     }
 
     /** Local membership evidence only; a negative result can be incomplete. */
@@ -326,7 +322,6 @@ public final class IrcIdentityCache {
         memberships.clear();
         sharedNicks.clear();
         membershipTokens.clear();
-        membershipCount = 0;
         membershipOverflow = false;
         whoxExpiresAt = 0L;
     }

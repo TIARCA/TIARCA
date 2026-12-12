@@ -211,7 +211,9 @@ final class LuaModerationPolicy {
             String lower = host.toLowerCase(Locale.ROOT);
             if (lower.matches("simosnap-[a-z0-9]{6}(?:net|subs)(?:\\.[a-z0-9-]+){2,}"))
                 return "*" + host.substring("SimosNap-".length() + 6);
-            if (lower.matches("simosnap-[a-z0-9]+(?:\\.[a-z0-9]{1,8}){2,4}\\.ip"))
+            // Short cloaks ending in e.g. 37.IP are valid too. Keep every
+            // suffix label after the opaque first component; never reduce to *.IP.
+            if (lower.matches("simosnap-[a-z0-9]+(?:\\.[a-z0-9]{1,8}){1,4}\\.ip"))
                 return "*" + host.substring(host.indexOf('.'));
             return host;
         }

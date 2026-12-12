@@ -177,16 +177,20 @@ public class IrcIdentityCacheTest {
         assertNull(cache.get("Alice").account);
     }
 
-    @Test public void sharedCapacityIsBoundedWithoutEvictingExistingMembers() {
+    @Test public void actualRosterRetainsAllMembersBeyondFormerCapacity() {
         IrcIdentityCache cache = new IrcIdentityCache();
         cache.memberJoined("#a", "first");
         cache.note("first", "ident", "host", "registered");
-        for (int i = 1; i < IrcIdentityCache.MAX_SHARED; i++)
-            cache.memberJoined("#a", "member" + i);
+        for (int i = 0; i < 17000; i++)
+            for (int ch = 0; ch < 4; ch++)
+                cache.memberJoined("#room"+ch, "member" + i);
         assertTrue(cache.membershipTrackingComplete());
-        cache.memberJoined("#a", "overflow");
-        assertFalse(cache.membershipTrackingComplete());
+        assertEquals(4,cache.sharedChannelCount("member16999"));
+        assertNotNull(cache.membershipToken("#room3","member16999"));
         assertEquals("registered", cache.get("first").account);
+        for(int ch=0;ch<4;ch++)cache.channelLeft("#room"+ch);
+        assertEquals(0,cache.sharedChannelCount("member16999"));
+        assertNull(cache.membershipToken("member16999"));
         cache.clear();
         assertNull(cache.get("first"));
         assertTrue(cache.membershipTrackingComplete());

@@ -24,6 +24,37 @@ public class SQLiteReplyOriginalTest {
         return builder.build();
     }
 
+    @Test public void replyFindsOriginalBeyondSevenRetainedDailyFiles() throws Exception {
+        Context context=ApplicationProvider.getApplicationContext();
+        File dir=new File(context.getCacheDir(),"reply-days-"+UUID.randomUUID());
+        assertTrue(dir.mkdirs());
+        SQLiteMessageStorageApi storage=new SQLiteMessageStorageApi(dir);
+        int replyId=0;
+        try {
+            for(int day=1;day<=10;day++) {
+                long dateId=2026L*32*12+day;
+                SQLiteMessageStorageFile file=new SQLiteMessageStorageFile(storage,dateId,
+                        new File(dir,String.format(java.util.Locale.ROOT,"messages-2026-01-%02d.db",day)),false);
+                try {
+                    if(day==1)file.addMessage("#room",message("original","ten days earlier",false));
+                    else if(day==10)replyId=(int)file.addMessage("#room",message("reply","reply",false));
+                    else file.addMessage("#room",message("other"+day,"other",false));
+                } finally {file.close(false);}
+            }
+            storage.open();
+            SQLiteMessageStorageApi.ReplyOriginal result=storage.findReplyOriginal("#room",
+                    new SQLiteMessageStorageApi.MyMessageId(2026L*32*12+10,replyId),"original",
+                    false,null,null).get();
+            assertNotNull(result);
+            assertEquals("ten days earlier",result.message.getMessage());
+        } finally {
+            storage.dispose();
+            File[] files=dir.listFiles();
+            if(files!=null)for(File file:files)file.delete();
+            dir.delete();
+        }
+    }
+
     @Test public void exactMatchIsConversationScopedAndBeforeReply() {
         Context context = ApplicationProvider.getApplicationContext();
         File dir = new File(context.getCacheDir(), "reply-history-" + UUID.randomUUID());

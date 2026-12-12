@@ -1,6 +1,22 @@
 # TIARCA Identity Engine — development history
 
-> Current branch: schema v16. The sections below document historical phases, not the current storage contract. Current technical observations are stored in `observed_nodes`, with independently dated aliases, recognition keys and explicit transitions. The old phase-1 recording API, duplicate `masks`/`accounts` tables, exact-case anchors without a trusted CASEMAPPING and `private_query_accounts` are removed. PVTs use the central engine's owner namespace in `tiarca_private_history_v2`; old nickname/channel message tables are reset once (daily schema v3). Valid account anchors and existing current owner IDs survive the v14/v15 upgrades. In v16, account anchors follow the configured 7/14/30-day identity retention unless referenced by an actual private-history owner (direct account ID or retained verified node evidence). Existing Candidate archives first reconcile stored private owners across configured and retained log directories before expiring old accounts. Failed inventories postpone account expiry rather than detach histories; deleting the last referencing PVT releases the retention pin. No change to PVT history retention itself. A bounded, separate in-memory LRU cache holds small (16 MiB) and large (8 MiB) SimosNap avatars with a 24-hour refresh-on-access interval. No persistent avatar files are created.
+> Current branch: schema v17. The sections below document historical phases, not the current storage contract. Current technical observations are stored in `observed_nodes`, with independently dated aliases, recognition keys and explicit transitions. The old phase-1 recording API, duplicate `masks`/`accounts` tables, exact-case anchors without a trusted CASEMAPPING and `private_query_accounts` are removed. PVTs use the central engine's owner namespace in `tiarca_private_history_v2`; old nickname/channel message tables are reset once (daily schema v3). Valid account anchors and existing current owner IDs survive the v14/v15 upgrades. In v16, account anchors follow the configured 7/14/30-day identity retention unless referenced by an actual private-history owner (direct account ID or retained verified node evidence). Existing Candidate archives first reconcile stored private owners across configured and retained log directories before expiring old accounts. Failed inventories postpone account expiry rather than detach histories; deleting the last referencing PVT releases the retention pin. No change to PVT history retention itself. A bounded, separate in-memory LRU cache holds small (16 MiB) and large (8 MiB) SimosNap avatars with a 24-hour refresh-on-access interval. No persistent avatar files are created.
+
+**Current integration (2026-12-12):** v17 persists only verified links
+from temporary PVT sessions to actual owners. Historical messages retain
+observed accounts; older rows use uniquely supported, dated identity
+evidence for avatars. PVT strong-evidence projection and the paginated
+archive browser are no longer truncated at 64 or 512 nodes. Live shared
+rosters and session hints follow membership/transport lifetimes, not a
+fixed user count. The passive writer admits distinct observations without
+the former 4096-event drop threshold and retries transient SQLite write
+failures in order (the queue is still process-local). Transactions remain
+batched. AutoMod refreshes the exact live alias/account; its detector
+samples and infraction shards still require the native migration.
+Automatic worker-side VACUUM runs only with >25% free pages, at least
+10 MiB recoverable and enough temporary disk space. Quota enforcement
+distinguishes occupied pages from reusable free pages. The dated
+historical experiments below are not current performance measurements.
 
 Current AutoMod contract: only central native node components authorize detector grouping and escalation. Explicit live AutoMod observations can be recorded even when optional passive collection is disabled. The Lua fallback graph, shadow bridge and legacy escalation adoption are removed; maintenance deletes obsolete links and non-native escalation rows while preserving valid native sanctions, configuration and statistics. The existing user-imported script must be updated in place. The sections below are historical.
 

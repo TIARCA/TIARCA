@@ -303,7 +303,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         }
     }
 
-    /** Search at most seven daily history files, never on the UI thread. */
+    /** Search retained daily history, newest first, never on the UI thread. */
     public Future<ReplyOriginal> findReplyOriginal(String channel, MessageId before, String ircId,
             boolean statusMessage, ResponseCallback<ReplyOriginal> callback,
             ResponseErrorCallback errorCallback) {
@@ -318,10 +318,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             synchronized (files) {
                 dates = new ArrayList<>(availableFilesDesc.tailSet(anchor.fileDateId));
             }
-            int checked = 0;
             for (long date : dates) {
-                if (checked++ >= 7)
-                    break;
                 SQLiteMessageStorageFile file = openFileFor(date, true);
                 try {
                     ReplyOriginal original = file.findReplyOriginal(channel,

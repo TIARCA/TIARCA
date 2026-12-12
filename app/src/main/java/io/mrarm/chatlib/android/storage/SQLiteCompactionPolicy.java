@@ -20,7 +20,18 @@ public final class SQLiteCompactionPolicy {
     }
 
     public static boolean shouldCompact(SQLiteDatabase db) {
-        return qualifies(pragma(db,"page_size"),pragma(db,"page_count"),pragma(db,"freelist_count"));
+        if(db.inTransaction())return false;
+        long pageSize=pragma(db,"page_size"),pages=pragma(db,"page_count"),free=pragma(db,"freelist_count");
+        if(!qualifies(pageSize,pages,free))return false;
+        // SQLite VACUUM can require up to twice the original database size
+        // in free disk space. Keep reusable pages if the temporary copy will not fit.
+        java.io.File file=new java.io.File(db.getPath());
+        java.io.File directory=file.getParentFile();
+        if(directory==null||directory.getUsableSpace()/2<Math.multiplyExact(pageSize,pages)) {
+            android.util.Log.w("SQLiteCompaction","Compaction deferred: insufficient temporary disk space");
+            return false;
+        }
+        return true;
     }
 
     public static long occupiedBytes(SQLiteDatabase db) {
