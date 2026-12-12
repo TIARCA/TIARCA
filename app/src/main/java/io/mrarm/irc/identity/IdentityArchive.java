@@ -831,7 +831,50 @@ public final class IdentityArchive {
         try {return Long.parseLong(owner.substring((instance+"/"+kind+"/").length()));}
         catch(NumberFormatException e) {return 0;}
     }
+    /** Persist only a previously isolated session whose live continuity was verified.
+     * Physical message IDs and rows remain unchanged. No nickname-only association. */
+    synchronized boolean linkPrivateSession(String server,String session,String owner) {
+        if(session==null||!session.startsWith("session/")||server==null
+                ||(privateOwnerId(owner,"node")<=0&&privateOwnerId(owner,"account")<=0))return false;
+        SQLiteDatabase db=store.getWritableDatabase();
+        db.beginTransaction();
+        try {
+            db.execSQL("INSERT OR IGNORE INTO private_session_links(server,session,owner) VALUES(?,?,?)",
+                    new Object[]{server,session,owner});
+            if(!owner.equals(privateSessionTarget(session)))return false;
+            pinPrivateOwner(server,owner);
+            db.setTransactionSuccessful();
+            return true;
+        } finally {db.endTransaction();}
+    }
+
+    synchronized String privateSessionTarget(String session) {
+        if(!file.exists())return null;
+        try(Cursor c=store.getReadableDatabase().rawQuery(
+                "SELECT owner FROM private_session_links WHERE session=?",new String[]{session})) {
+            return c.moveToFirst()?c.getString(0):null;
+        }
+    }
+
+    synchronized io.mrarm.chatlib.android.storage.PrivateHistoryScope withPrivateSessions(
+            io.mrarm.chatlib.android.storage.PrivateHistoryScope scope) {
+        if(!file.exists())return scope;
+        java.util.Set<String> owners=new java.util.LinkedHashSet<>(scope.visibleOwners);
+        SQLiteDatabase db=store.getReadableDatabase();
+        for(String owner:scope.visibleOwners) {
+            try(Cursor c=db.rawQuery("SELECT session FROM private_session_links WHERE owner=?",new String[]{owner})) {
+                while(c.moveToNext())owners.add(c.getString(0));
+            }
+        }
+        return new io.mrarm.chatlib.android.storage.PrivateHistoryScope(scope.owner,owners);
+    }
+
     public synchronized void pinPrivateOwner(String server,String owner) {
+        if(owner!=null&&owner.startsWith("session/")) {
+            String target=privateSessionTarget(owner);
+            if(target==null)return;
+            owner=target;
+        }
         long account=privateOwnerId(owner,"account");
         if(account>0) {
             store.getWritableDatabase().execSQL("INSERT OR IGNORE INTO private_account_pins(server,account_id)"
@@ -849,7 +892,12 @@ public final class IdentityArchive {
         if(!file.exists())return;
         SQLiteDatabase db=store.getWritableDatabase();
         java.util.Set<Long> keep=new java.util.HashSet<>(),keepAccounts=new java.util.HashSet<>();
-        for(String owner:owners) {
+        java.util.List<String> obsoleteSessions=new ArrayList<>();
+        try(Cursor c=db.rawQuery("SELECT session FROM private_session_links WHERE server=?",new String[]{server})) {
+            while(c.moveToNext())if(!owners.contains(c.getString(0)))obsoleteSessions.add(c.getString(0));
+        }
+        for(String original:owners) {
+            String owner=original.startsWith("session/")?privateSessionTarget(original):original;
             long id=privateOwnerId(owner,"node");if(id>0)keep.add(id);
             long account=privateOwnerId(owner,"account");if(account>0)keepAccounts.add(account);
         }
@@ -862,6 +910,7 @@ public final class IdentityArchive {
         }
         db.beginTransaction();
         try {
+            for(String session:obsoleteSessions)db.delete("private_session_links","server=? AND session=?",new String[]{server,session});
             for(long id:remove)db.delete("private_history_pins","server=? AND identity_id=?",new String[]{server,str(id)});
             for(long id:removeAccounts)db.delete("private_account_pins","server=? AND account_id=?",new String[]{server,str(id)});
             for(String owner:owners)pinPrivateOwner(server,owner);
@@ -874,7 +923,7 @@ public final class IdentityArchive {
     public synchronized java.util.Set<String> privateOwnerServers() {
         java.util.Set<String> servers=new java.util.HashSet<>();
         if(!file.exists())return servers;
-        try(Cursor c=store.getReadableDatabase().rawQuery("SELECT server FROM private_history_pins UNION SELECT server FROM private_account_pins",null)) {
+        try(Cursor c=store.getReadableDatabase().rawQuery("SELECT server FROM private_history_pins UNION SELECT server FROM private_account_pins UNION SELECT server FROM private_session_links",null)) {
             while(c.moveToNext())servers.add(c.getString(0));
         }
         return servers;
@@ -1181,7 +1230,7 @@ public final class IdentityArchive {
     }
 
     private static final class Store extends SQLiteOpenHelper {
-        Store(Context context, String path) { super(context,path,null,16); }
+        Store(Context context, String path) { super(context,path,null,17); }
         @Override public void onConfigure(SQLiteDatabase db) {
             db.setForeignKeyConstraintsEnabled(true);
         }
@@ -1192,6 +1241,12 @@ public final class IdentityArchive {
             createTechnicalTables(db);
             createPrivatePins(db);
             createAccountPins(db);
+            createSessionLinks(db);
+        }
+        private void createSessionLinks(SQLiteDatabase db) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS private_session_links(server TEXT NOT NULL,session TEXT PRIMARY KEY,owner TEXT NOT NULL) WITHOUT ROWID");
+            db.execSQL("CREATE INDEX IF NOT EXISTS private_session_links_owner ON private_session_links(owner)");
+            db.execSQL("CREATE INDEX IF NOT EXISTS private_session_links_server ON private_session_links(server)");
         }
         private void createAccountPins(SQLiteDatabase db) {
             db.execSQL("CREATE TABLE IF NOT EXISTS private_account_pins(server TEXT NOT NULL,account_id INTEGER NOT NULL REFERENCES account_anchors(id) ON DELETE CASCADE,PRIMARY KEY(server,account_id)) WITHOUT ROWID");
@@ -1246,8 +1301,10 @@ public final class IdentityArchive {
         }
 
         @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {
-            if(newVersion!=16||oldVersion<1||oldVersion>15)
+            if(newVersion!=17||oldVersion<1||oldVersion>16)
                 throw new IllegalStateException("Unsupported identity archive schema");
+            createSessionLinks(db);
+            if(oldVersion==16)return;
             // A single destructive cleanup of unused Candidate structures. The
             // live graph, account IDs, namespace and PVT references are preserved.
             db.execSQL("DROP TABLE IF EXISTS private_query_accounts");

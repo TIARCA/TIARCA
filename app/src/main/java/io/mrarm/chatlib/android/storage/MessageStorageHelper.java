@@ -44,6 +44,12 @@ class MessageStorageHelper {
                 type = t;
         }
         JsonObject o = gson.fromJson(extraData, JsonObject.class);
+        // Persist account evidence, never live-observation flags.
+        if(sender!=null&&o!=null) {
+            String account=readOptionalString(o,"observedAccount");
+            if(account!=null)sender=new MessageSenderInfo(sender.getNick(),sender.getUser(),sender.getHost(),
+                    sender.getNickPrefixes(),sender.getUserUUID(),sender.isAutomated(),false,false,account);
+        }
         // TODO: These should be moved to builders as well?
         if (type == MessageInfo.MessageType.NICK_CHANGE)
             return new NickChangeMessageInfo(sender, date, o.get(PROP_NICKCHANGE_NEWNICK).getAsString());
@@ -123,6 +129,8 @@ class MessageStorageHelper {
 
     static String serializeExtraData(MessageInfo info) {
         JsonObject object = new JsonObject();
+        if(info.getSender()!=null&&info.getSender().getObservedAccount()!=null)
+            object.addProperty("observedAccount",info.getSender().getObservedAccount());
         if (info.getDeliveryState() != MessageInfo.DeliveryState.NONE) {
             object.addProperty("deliveryState", info.getDeliveryState().name());
             if (info.getOutgoingId() != null) object.addProperty("outgoingId", info.getOutgoingId());

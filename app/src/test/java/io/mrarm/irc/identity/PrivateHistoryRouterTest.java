@@ -106,6 +106,47 @@ public class PrivateHistoryRouterTest {
         assertEquals(1,PrivateHistoryRouter.resolve(archive,first,g).visibleOwners.size());
     }
 
+    @Test public void liveMembershipRecoversTemporaryHistoryButNickReuseDoesNot() {
+        IdentityArchive shared=IdentityArchive.get(context);
+        shared.clear();
+        try {
+            io.mrarm.chatlib.irc.ServerConnectionData data=new io.mrarm.chatlib.irc.ServerConnectionData();
+            PrivateHistoryRouter router=new PrivateHistoryRouter(context,data,()->"one","server");
+            io.mrarm.chatlib.irc.IrcIdentityCache cache=data.getIdentityCache();
+            io.mrarm.chatlib.dto.MessageInfo outgoing=new io.mrarm.chatlib.dto.MessageInfo(null,
+                    new java.util.Date(),"outgoing",io.mrarm.chatlib.dto.MessageInfo.MessageType.NORMAL);
+            cache.memberJoined("#room","Nick");
+            String old=router.capture("Nick",outgoing).get().owner;
+            cache.memberLeft("#room","Nick");
+            cache.memberJoined("#room","Nick");
+            String current=router.capture("Nick",outgoing).get().owner;
+            assertNotEquals(old,current);
+            cache.note("Nick","distinctIdent","host","acct");
+            io.mrarm.chatlib.android.storage.PrivateHistoryScope resolved=router.captureVerifiedPeer("Nick").get();
+            assertTrue(resolved.owner.contains("/account/"));
+            assertTrue(resolved.visibleOwners.contains(current));
+            assertFalse(resolved.visibleOwners.contains(old));
+        } finally {shared.clear();}
+    }
+
+    @Test public void linkedTemporaryHistorySurvivesReopenAndIsRemovedWithItsLastReference() {
+        long g=IdentityArchive.generation();
+        IdentityRecognition.Sample first=sample("one",RFC,"First","acct",now);
+        io.mrarm.chatlib.android.storage.PrivateHistoryScope scope=PrivateHistoryRouter.resolve(archive,first,g);
+        String session="session/"+java.util.UUID.randomUUID();
+        assertTrue(archive.linkPrivateSession("server",session,scope.owner));
+        archive.close();
+        assertTrue(PrivateHistoryRouter.resolve(archive,first,g).visibleOwners.contains(session));
+        assertEquals(scope.owner,PrivateHistoryRouter.storedScope(archive,session,now).owner);
+        archive.reconcilePrivateOwners("server",Collections.singleton(session));
+        archive.maintain(now+60L*86400000L,true);
+        assertNotNull(archive.findAccountAnchor("one",RFC,"acct"));
+        archive.reconcilePrivateOwners("server",Collections.emptySet());
+        assertNull(archive.privateSessionTarget(session));
+        archive.maintain(now+60L*86400000L,true);
+        assertNull(archive.findAccountAnchor("one",RFC,"acct"));
+    }
+
     @Test public void directPrivateRecognitionWorksWithoutPassiveCollection() {
         IdentityArchiveSettings.setEnabled(context,false);
         long g=IdentityArchive.generation();

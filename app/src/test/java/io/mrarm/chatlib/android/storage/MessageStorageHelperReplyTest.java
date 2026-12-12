@@ -32,6 +32,21 @@ public class MessageStorageHelperReplyTest {
         }
     }
 
+    @Test public void historicalAccountSurvivesReloadWithoutLiveAuthority() {
+        for(String account:new String[]{"account","*",null}) {
+            io.mrarm.chatlib.dto.MessageSenderInfo sender=new io.mrarm.chatlib.dto.MessageSenderInfo(
+                    "Nick","ident","host",null,null,false,true,true,account);
+            MessageInfo original=new MessageInfo(sender,new Date(),"hello",MessageInfo.MessageType.NORMAL);
+            MessageInfo restored=MessageStorageHelper.deserializeMessage(
+                    MessageStorageHelper.deserializeSenderInfo(MessageStorageHelper.serializeSenderInfo(sender),null),
+                    original.getDate(),original.getMessage(),original.getType().asInt(),
+                    MessageStorageHelper.serializeExtraData(original));
+            assertEquals(account,restored.getSender().getObservedAccount());
+            assertFalse(restored.getSender().hasLiveIdentityObservation());
+            assertFalse(restored.getSender().wasLiveChannelMember());
+        }
+    }
+
     @Test public void outgoingMetadataSurvivesHistoryReload() {
         MessageInfo original = new MessageInfo(null, new Date(), "hello", MessageInfo.MessageType.NORMAL)
                 .withDelivery(MessageInfo.DeliveryState.FAILED, "local-id", "716");

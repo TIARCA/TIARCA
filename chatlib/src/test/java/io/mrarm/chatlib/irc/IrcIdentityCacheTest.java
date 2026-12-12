@@ -24,6 +24,19 @@ public class IrcIdentityCacheTest {
         assertNull(cache.membershipToken("#room", "Alice"));
     }
 
+    @Test public void membershipTokenInvalidatesUnobservedMaskOrConflictingAccount() {
+        IrcIdentityCache cache=new IrcIdentityCache();
+        cache.memberJoined("#room","Nick");
+        Object initial=cache.membershipToken("Nick");
+        cache.note("Nick","ident","host","acct");
+        assertSame(initial,cache.membershipToken("Nick"));
+        cache.note("Nick","ident","host","other");
+        Object second=cache.membershipToken("Nick");
+        assertNotSame(initial,second);
+        cache.note("Nick","newIdent","host",null);
+        assertNotSame(second,cache.membershipToken("Nick"));
+    }
+
     @Test public void normalWhoReplyOnlySetsFieldsThatAreReallyKnown() {
         IrcIdentityCache cache = new IrcIdentityCache();
         cache.noteNumeric("352", Arrays.asList("me", "#room", "ident", "cloak.host",

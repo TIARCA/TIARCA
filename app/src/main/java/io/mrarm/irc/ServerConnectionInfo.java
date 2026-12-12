@@ -193,7 +193,7 @@ public class ServerConnectionInfo {
             ServerConfigManager configManager = ServerConfigManager.getInstance(mManager.getContext());
             SQLiteMessageStorageApi storage=new SQLiteMessageStorageApi(configManager.getServerChatLogDir(getUUID()));
             io.mrarm.irc.identity.PrivateHistoryRouter router=new io.mrarm.irc.identity.PrivateHistoryRouter(
-                    mManager.getContext(),connection.getServerConnectionData(),this::getIdentityArchiveNetwork);
+                    mManager.getContext(),connection.getServerConnectionData(),this::getIdentityArchiveNetwork,getUUID().toString());
             mPrivateHistoryRouter=router;
             storage.setPrivateHistoryRouter(router::capture);
             storage.setPrivateHistoryListeners(scope->{

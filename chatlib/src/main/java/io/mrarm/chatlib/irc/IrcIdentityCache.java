@@ -99,8 +99,13 @@ public final class IrcIdentityCache {
         // handled separately and retains the verified account.
         if (old != null && ((user != null && old.ident != null && !user.equals(old.ident)) ||
                 (hostname != null && old.host != null &&
-                        !hostname.equalsIgnoreCase(old.host))))
+                        !hostname.equalsIgnoreCase(old.host)))) {
+            if (memberships.containsKey(id)) membershipTokens.put(id,new Object());
             old = null;
+        }
+        if (old != null && old.accountKnown && (loggedOut || acct != null)
+                && !java.util.Objects.equals(old.account,acct) && memberships.containsKey(id))
+            membershipTokens.put(id,new Object());
         boolean accountKnown = loggedOut || acct != null ||
                 (old != null && old.accountKnown);
         if (old != null) {
@@ -254,6 +259,11 @@ public final class IrcIdentityCache {
      * is reused or changes nick. Null means continuity cannot be established. */
     public synchronized Object membershipToken(String channel, String nick) {
         return hasSharedMember(channel, nick) ? membershipTokens.get(key(nick)) : null;
+    }
+
+    /** Proof of uninterrupted shared membership, never inferred from nickname history. */
+    public synchronized Object membershipToken(String nick) {
+        return membershipTokens.get(key(nick));
     }
 
     /** Exact server-observed spelling, so point lookup need not scan the roster. */

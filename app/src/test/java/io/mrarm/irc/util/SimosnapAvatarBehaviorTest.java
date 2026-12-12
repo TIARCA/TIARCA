@@ -120,8 +120,12 @@ public class SimosnapAvatarBehaviorTest {
         cache.note("Nick","new","host","newAccount");
         io.mrarm.chatlib.dto.MessageSenderInfo old=new io.mrarm.chatlib.dto.MessageSenderInfo("Nick","old","host",null,null);
         assertNull(SimosnapAvatarManager.observedMessageAccount(cache,old));
-        io.mrarm.chatlib.dto.MessageSenderInfo current=new io.mrarm.chatlib.dto.MessageSenderInfo("Nick","new","host",null,null);
+        io.mrarm.chatlib.dto.MessageSenderInfo current=new io.mrarm.chatlib.dto.MessageSenderInfo("Nick","new","host",null,null,false,true,false,null);
         assertEquals("newAccount",SimosnapAvatarManager.observedMessageAccount(cache,current));
+        io.mrarm.chatlib.dto.MessageSenderInfo stored=new io.mrarm.chatlib.dto.MessageSenderInfo("Nick","new","host",null,null);
+        assertNull(SimosnapAvatarManager.observedMessageAccount(cache,stored));
+        io.mrarm.chatlib.dto.MessageSenderInfo verified=new io.mrarm.chatlib.dto.MessageSenderInfo("Nick","new","host",null,null,false,false,false,"oldAccount");
+        assertEquals("oldAccount",SimosnapAvatarManager.observedMessageAccount(cache,verified));
     }
 
     @Test

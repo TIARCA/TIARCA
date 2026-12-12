@@ -50,7 +50,9 @@ public final class SimosnapAvatarManager {
 
     /** A historical message must not inherit the avatar of a new nick occupant. */
     public static String getMessageAccount(ServerConnectionInfo connection,io.mrarm.chatlib.dto.MessageSenderInfo sender) {
-        if(sender==null||!isSupported(connection)||!(connection.getApiInstance() instanceof ServerConnectionApi))return null;
+        if(sender==null||!isSupported(connection))return null;
+        if(sender.getObservedAccount()!=null)return chooseAccount(null,sender.getObservedAccount());
+        if(!(connection.getApiInstance() instanceof ServerConnectionApi))return null;
         return observedMessageAccount(((ServerConnectionApi)connection.getApiInstance())
                 .getServerConnectionData().getIdentityCache(),sender);
     }
@@ -58,6 +60,7 @@ public final class SimosnapAvatarManager {
     static String observedMessageAccount(IrcIdentityCache cache,io.mrarm.chatlib.dto.MessageSenderInfo sender) {
         String observed=sender.getObservedAccount();
         if(observed!=null)return chooseAccount(null,observed);
+        if(!sender.hasLiveIdentityObservation())return null;
         IrcIdentityCache.Identity live=cache.get(sender.getNick());
         if(live==null||!live.accountKnown||sender.getUser()==null||sender.getHost()==null
                 ||!sender.getUser().equals(live.ident)||!sender.getHost().equalsIgnoreCase(live.host))return null;
