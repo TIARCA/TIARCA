@@ -38,3 +38,5 @@ After a sandbox interruption the host may send a best-effort recovery notificati
 No new dependency, Android permission, version, tag or release. This branch changes generic engine interfaces and adds native/Java regression cases, including privacy and realname, source ID, cached modes, failure feedback and updated native V4 stress input. CI/reproducibility and real-device acceptance must be checked before merge or Candidate use.
 
 Sources: [#303](https://github.com/TIARCA/TIARCA/pull/303), [#304](https://github.com/TIARCA/TIARCA/pull/304), [events](../lua/en/EVENTS.md), [API](../lua/en/API_REFERENCE.md), [migration](../lua/en/MIGRATION.md).
+
+The former Moderation Collector example and its dedicated documentation have been removed. On devices with that independently imported script still installed, disable or remove it manually after exporting any needed journals. No installed script data is deleted automatically.

@@ -116,7 +116,7 @@ public final class HostLuaRuntimeTest {
     }
 
 
-    private static String[] collectorEvent(String event, String nick, String text,
+    private static String[] journalApiEvent(String event, String nick, String text,
                                            String messageType, long when) {
         byte[][] roster = new byte[][]{
                 bytes("Target"), bytes(""), bytes("ident"),
@@ -1167,6 +1167,12 @@ public final class HostLuaRuntimeTest {
         String after = harvesterLine(v4Event("message", "Mario", "after restart", t+5, "+", "*"));
         check(after.contains("\"epoch\":2") && after.contains("\"defs\""),
                 "Persisted activation and new epoch with self-contained definitions after reload");
+        check(!java.util.Arrays.asList(v4Event("command","me","harvester exportreset",t+6,null,"")).contains("rotate"),
+                "Harvester rotation requires confirm");
+        check(java.util.Arrays.asList(v4Event("command","me","harvester exportreset confirm",t+6,null,"")).contains("rotate"),
+                "Harvester confirmed rotation requests host archive");
+        check(java.util.Arrays.asList(v4Event("command","me","harvester archive confirm",t+6,null,"")).contains("archive"),
+                "Harvester can recover saved archive");
         check("OK".equals(v4Event("command", "me", "harvester off", t+6, null, "")[0]), "Harvester stop");
         check(v4Event("message", "Mario", "after stop", t+7, "", "*").length == 1,
                 "No journal when off");
@@ -2315,193 +2321,24 @@ public final class HostLuaRuntimeTest {
         check(java.util.Arrays.toString(afterReset).contains("(kick)"),
                 "Next repeated message after stats reset must retain escalation level");
 
-        // Standalone Collector: load the actual shipped Lua source and exercise
-        // generic script actions, rather than a Java host-side collector.
+        // Keep generic history API regression coverage independent of the retired Collector.
         automodStorage.clear();
         automodActive = true;
-        String collectorSource = Files.readString(
-                Path.of("docs/lua-examples/moderation_collector.lua"));
-        String collectorLoad = decode(NativeLuaRuntime.load(ID, bytes(collectorSource)));
-        check("OK".equals(collectorLoad),
-                "Standalone collector Lua source must load: " + collectorLoad);
+        String historyFixture = "tiarca.on('kick',function(e) tiarca.last_message(e.channel,e.message_type,'1') end)\n"
+                + "tiarca.on('history',function(e) tiarca.journal.append('{\"ident\":\"'..(e.ident or '').."
+                + "'\",\"host\":\"'..(e.host or '')..'\",\"text\":\"'..e.text..'\"}') end)";
+        check("OK".equals(decode(NativeLuaRuntime.load(ID, bytes(historyFixture)))),
+                "Generic history fixture loads");
+        String[] historyRequest = journalApiEvent("kick","ChannelOp","spam","Target",1794405000L);
+        check(historyRequest.length == 4 && "history".equals(historyRequest[1]) &&
+                "#room".equals(historyRequest[2]) && ("Target" + (char)9 + "1").equals(historyRequest[3]),
+                "KICK can request last stored public message");
+        String[] historyReply = historyWithStoredSender();
+        check(historyReply.length == 4 && "journal".equals(historyReply[1]) &&
+                historyReply[3].contains("saved-ident") && historyReply[3].contains("saved.host.example") &&
+                historyReply[3].contains("Messaggio precedente"), "Stored sender and message reach generic history API");
+        NativeLuaRuntime.unload(ID);
 
-        String[] collectorKick = collectorEvent("kick", "ChannelOp", "spam",
-                "Target", 1794405000L);
-        check(collectorKick.length == 4 && "OK".equals(collectorKick[0]) &&
-                        "history".equals(collectorKick[1]) &&
-                        "#room".equals(collectorKick[2]) &&
-                        ("Target" + (char)9 + "1").equals(collectorKick[3]),
-                "KICK asks for the target's last stored channel message");
-        String[] kickHistory = historyWithStoredSender();
-        check(kickHistory.length == 4 && "journal".equals(kickHistory[1]) &&
-                        kickHistory[3].contains("\"event\":\"kick\"") &&
-                        kickHistory[3].contains("\"operator\":\"ChannelOp\"") &&
-                        kickHistory[3].contains("\"reason\":\"spam\"") &&
-                        kickHistory[3].contains("\"last_message\":{") &&
-                        kickHistory[3].contains("\"ident\":\"saved-ident\"") &&
-                        kickHistory[3].contains("\"host\":\"saved.host.example\"") &&
-                        kickHistory[3].contains("Messaggio precedente"),
-                "KICK JSONL must contain operator, reason and SQLite message/identity");
-
-        String[] collectorAutoMod = collectorEvent("moderation_log", "Target",
-                "AutoMod test-ser/#room Target 78.0% infrazione 2 (mute)",
-                "automod_antiripetizione.lua", 1794405010L);
-        check(collectorAutoMod.length == 4 && "history".equals(collectorAutoMod[1]) &&
-                        ("Target" + (char)9 + "2").equals(collectorAutoMod[3]),
-                "AutoMod mute decision asks for last historical public message");
-        String[] autoHistory = collectorEvent("history", "Target",
-                "Messaggio ripetuto", "2", 1794405010L);
-        check(autoHistory.length == 4 && "journal".equals(autoHistory[1]) &&
-                        autoHistory[3].contains("\"event\":\"automod\"") &&
-                        autoHistory[3].contains("\"action\":\"mute\"") &&
-                        autoHistory[3].contains("\"similarity_percent\":78.0") &&
-                        autoHistory[3].contains("\"infraction_level\":2") &&
-                        autoHistory[3].contains("Messaggio ripetuto"),
-                "AutoMod JSONL must contain action, detection data and context");
-
-        String[] collectorBan = collectorEvent("ban", "ChannelOp",
-                "Target!*@*", "", 1794405020L);
-        check(collectorBan.length == 4 && "history".equals(collectorBan[1]) &&
-                        ("Target" + (char)9 + "3").equals(collectorBan[3]),
-                "Exact-nick ban requests target history");
-        String[] banHistory = collectorEvent("history", "Target",
-                "Ultimo ban", "3", 1794405019L);
-        check(banHistory.length == 4 && "journal".equals(banHistory[1]) &&
-                        banHistory[3].contains("\"event\":\"ban\"") &&
-                        banHistory[3].contains("\"operator\":\"ChannelOp\"") &&
-                        banHistory[3].contains("\"ban_mask\":\"Target!*@*\""),
-                "Observed ban JSONL must contain setter, mask and message context");
-
-        String[] ambiguous = collectorEvent("ban", "ChannelOp", "*!*@other.example",
-                "", 1794405030L);
-        check(ambiguous.length == 4 && "journal".equals(ambiguous[1]) &&
-                        ambiguous[3].contains("\"nickname\":null") &&
-                        ambiguous[3].contains("\"last_message\":null"),
-                "Generic unmatched ban must not invent a victim or chat evidence");
-
-        // The imported AutoMod filename can differ from the repository example.
-        // A previously hardcoded filename silently discarded these real events.
-        String[] renamedAutoMod = collectorEvent("moderation_log", "Target",
-                "AutoMod test-ser/#room Target 100.0% infrazione 1 (avviso)",
-                "automod.lua", 1794405031L);
-        check(renamedAutoMod.length == 4 && "history".equals(renamedAutoMod[1]) &&
-                        ("Target" + (char)9 + "4").equals(renamedAutoMod[3]),
-                "Collector must capture AutoMod reports from automod.lua");
-        String[] renamedHistory = collectorEvent("history", "Target",
-                "Ultimo messaggio avvisato", "4", 1794405030L);
-        check(renamedHistory.length == 4 &&
-                        "journal".equals(renamedHistory[1]) &&
-                        renamedHistory[3].contains("\"action\":\"avviso\"") &&
-                        renamedHistory[3].contains("\"source_script\":\"automod.lua\"") &&
-                        renamedHistory[3].contains("Ultimo messaggio avvisato"),
-                "Renamed AutoMod warning must be archived with last message");
-
-        String[] customAutoMod = collectorEvent("moderation_log", "Target",
-                "AutoMod test-ser/#room Target 75.0% infrazione 2 (kick)",
-                "my_custom_script.lua", 1794405032L);
-        check(customAutoMod.length == 4 &&
-                        ("Target" + (char)9 + "5").equals(customAutoMod[3]),
-                "Collector must not rely on any AutoMod source filename");
-        String[] customHistory = collectorEvent("history", "Target",
-                "Ultima ripetizione", "5", 1794405031L);
-        check(customHistory.length == 4 &&
-                        customHistory[3].contains("\"action\":\"kick\"") &&
-                        customHistory[3].contains("\"source_script\":\"my_custom_script.lua\""),
-                "AutoMod kick is retained under a custom script name");
-
-        String[] unrelatedLog = collectorEvent("moderation_log", "Target",
-                "Other script called moderation", "automod.lua", 1794405033L);
-        check(unrelatedLog.length == 1 && "OK".equals(unrelatedLog[0]),
-                "Do not archive unrelated Lua logs as AutoMod events");
-        String[] forgedNick = collectorEvent("moderation_log", "Target",
-                "AutoMod test-ser/#room SomeoneElse 75.0% infrazione 1 (avviso)",
-                "automod.lua", 1794405034L);
-        check(forgedNick.length == 1 && "OK".equals(forgedNick[0]),
-                "Do not attribute AutoMod records to the wrong nickname");
-
-        String[] off = collectorEvent("command", "self", "collector off",
-                "", 1794405040L);
-        check("OK".equals(off[0]) &&
-                        "off".equals(automodStorage.get("collector.test-server")),
-                "OFF state must be persisted by the Lua script");
-        String[] silent = collectorEvent("kick", "ChannelOp", "again",
-                "Target", 1794405050L);
-        check(silent.length == 1 && "OK".equals(silent[0]),
-                "With Collector OFF: no SQLite history request or journal action");
-        String[] on = collectorEvent("command", "self", "collector on",
-                "", 1794405060L);
-        check("OK".equals(on[0]) &&
-                        "on".equals(automodStorage.get("collector.test-server")),
-                "ON state must be persisted by the Lua script");
-        check(collectorEvent("kick", "ChannelOp", "again",
-                "Target", 1794405070L).length == 4,
-                "Collector resumes after ON");
-        String[] offWithPending = collectorEvent("command", "self", "collector off",
-                "", 1794405071L);
-        check(offWithPending.length == 7 &&
-                        "journal".equals(offWithPending[1]) &&
-                        offWithPending[3].contains("\"event\":\"kick\"") &&
-                        offWithPending[3].contains("\"last_message\":null") &&
-                        "show".equals(offWithPending[4]),
-                "OFF flushes already detected moderation events before stopping");
-        collectorEvent("command", "self", "collector on", "", 1794405072L);
-        check(collectorEvent("kick", "ChannelOp", "disconnect",
-                "Target", 1794405073L).length == 4,
-                "A pending record remains before disconnection");
-
-        String[] disconnectedCollector = collectorEvent("disconnected", "", "",
-                "", 1794405080L);
-        check(disconnectedCollector.length == 4 &&
-                        "journal".equals(disconnectedCollector[1]) &&
-                        disconnectedCollector[3].contains("\"event\":\"kick\"") &&
-                        disconnectedCollector[3].contains("\"last_message\":null"),
-                "A disconnect must flush pending moderation records without fabricating context");
-
-        // Scope defaults to all channels, then persists per-network selection.
-        String[] filtered = collectorEvent("command", "self",
-                "collector channels add #room", "", 1794405090L);
-        check("only:#room".equals(automodStorage.get("colch.test-server")) &&
-                        java.util.Arrays.toString(filtered).contains("show"),
-                "Adding one channel persists an allowlist");
-        String[] otherChannel = collect(NativeLuaRuntime.dispatch(ID, "kick",
-                bytes("test-server"), bytes("#elsewhere"), bytes("Operator"),
-                bytes("spam"), bytes("Target"), 1794405091L,
-                new byte[0][], new int[0], false, new byte[0][], false,
-                true, automodSnapshot(), true));
-        check(otherChannel.length == 1 && "OK".equals(otherChannel[0]),
-                "Collector ignores KICK outside selected channels");
-        collectorEvent("command", "self", "collector channels del #room",
-                "", 1794405092L);
-        check("none".equals(automodStorage.get("colch.test-server")),
-                "Removing the last channel must not silently enable all channels");
-        check(collectorEvent("kick", "Operator", "spam", "Target",
-                1794405093L).length == 1,
-                "Empty selection excludes every channel");
-        collectorEvent("command", "self", "collector channels all",
-                "", 1794405094L);
-        check("all".equals(automodStorage.get("colch.test-server")),
-                "Explicit all mode restores original monitoring behavior");
-        check(collectorEvent("kick", "Operator", "spam", "Target",
-                1794405095L).length == 4,
-                "All channels mode still requests SQLite context");
-
-        String[] awaitingConfirmation = collectorEvent("command", "self",
-                "collector exportreset", "", 1794405096L);
-        check(awaitingConfirmation.length == 4 &&
-                        "show".equals(awaitingConfirmation[1]),
-                "Collector reset must require an explicit confirm command");
-        String[] confirmed = collectorEvent("command", "self",
-                "collector exportreset confirm", "", 1794405097L);
-        check(confirmed.length == 10 &&
-                        "journal".equals(confirmed[1]) &&
-                        "rotate".equals(confirmed[4]) &&
-                        "show".equals(confirmed[7]),
-                "Confirmed rotation flushes pending events before rotating");
-        String[] recoveredArchive = collectorEvent("command", "self",
-                "collector archive", "", 1794405098L);
-        check(recoveredArchive.length == 7 &&
-                        "archive".equals(recoveredArchive[1]),
-                "A cancelled archive share can be re-requested");
         // AutoMod B: two recognized announcements within 20m, then one more
         // recognized announcement immediately advances the shared escalation.
         automodStorage.clear();
@@ -2550,111 +2387,6 @@ public final class HostLuaRuntimeTest {
                         !java.util.Arrays.asList(differentUser).contains("tmute"),
                 "A distinct account on the same host must not inherit a ban");
         automodActive = false;
-
-        NativeLuaRuntime.unload(ID);
-        check("OK".equals(decode(NativeLuaRuntime.load(ID, bytes(collectorSource)))),
-                "Collector source reloads cleanly after channel changes");
-        check(collectorEvent("kick", "Operator", "spam", "Target",
-                1794405100L).length == 4,
-                "Persisted ALL channel scope is restored after reload");
-
-        // Collector V2: source must remain importable within native Lua limit.
-        check(bytes(collectorSource).length <= 131072,
-                "Collector V2 must fit the Lua 128 KiB source limit");
-        check(collectorEvent("message", "Target",
-                "cerco persone in privato", "normal", 1794405110L).length == 1,
-                "The first ordinary message stays only in bounded memory");
-        String[] repeatTwo = collectorEvent("message", "Target",
-                "cerco persone in privato", "normal", 1794405111L);
-        check(repeatTwo.length == 4 && "journal".equals(repeatTwo[1]) &&
-                        repeatTwo[3].contains("\"schema\":2") &&
-                        repeatTwo[3].contains("\"event\":\"candidate\"") &&
-                        repeatTwo[3].contains("\"candidate_stage\":\"repeat_2\"") &&
-                        repeatTwo[3].contains("\"execution\":\"shadow_only\"") &&
-                        repeatTwo[3].contains("\"context_messages\":[{"),
-                "Second matching message is logged as shadow-only evidence");
-        String[] repeatThree = collectorEvent("message", "Target",
-                "cerco persone in privato", "normal", 1794405112L);
-        check(repeatThree.length == 4 &&
-                        repeatThree[3].contains("\"candidate_stage\":\"would_warn\"") &&
-                        repeatThree[3].contains("\"candidate_occurrences\":3"),
-                "Third matching message simulates a warning, never sends one");
-        String[] repeatFour = collectorEvent("message", "Target",
-                "cerco persone in privato", "normal", 1794405113L);
-        check(repeatFour.length == 4 &&
-                        "journal".equals(repeatFour[1]) &&
-                        repeatFour[3].contains("would_mute_120s") &&
-                        repeatFour[3].contains("shadow_only"),
-                "Fourth matching message is audit-only, no IRC moderation request");
-        String[] kickWithContext = collectorEvent("kick", "ChannelOp",
-                "spam", "Target", 1794405114L);
-        check(kickWithContext.length == 4 && "history".equals(kickWithContext[1]),
-                "Observed kick still requests SQLite history");
-        String contextToken = kickWithContext[3].substring(
-                kickWithContext[3].lastIndexOf('\t') + 1);
-        String[] missingSql = collectorEvent("history", "Target",
-                "", contextToken, 0L);
-        check(missingSql.length == 4 &&
-                        missingSql[3].contains("\"history_status\":\"not_found_in_last_200\"") &&
-                        missingSql[3].contains("\"context_messages\":[{") &&
-                        missingSql[3].contains("\"source\":\"live_buffer\"") &&
-                        missingSql[3].contains("\"message_age_seconds\":1"),
-                "SQLite miss retains observed context and an explicit reason");
-
-        // A separate observed IRC KICK may be associated with a recent
-        // AutoMod request, but only as a temporal correlation, not proof.
-        String[] request = collectorEvent("moderation_log", "Target",
-                "AutoMod test-ser/#room Target 81.0% infrazione 2 (kick)",
-                "automod.lua", 1794405120L);
-        check(request.length == 4 && "history".equals(request[1]),
-                "AutoMod request remains an independent history-bearing event");
-        String[] observedKick = collectorEvent("kick", "ChannelOp",
-                "non ripetere", "Target", 1794405122L);
-        String kickToken = observedKick[3].substring(
-                observedKick[3].lastIndexOf('\t') + 1);
-        String[] linked = collectorEvent("history", "Target",
-                "", kickToken, 0L);
-        check(linked.length == 4 &&
-                        linked[3].contains("\"correlation\":\"same_nick_10s\"") &&
-                        linked[3].contains("\"case_id\":\""),
-                "Correlate same-channel/nick nearby KICK, without confirming cause");
-
-
-        // Collector V2 must also log very short repeated phrases.
-        check(collectorEvent("message", "Target", "ciao",
-                "normal", 1794405130L).length == 1 &&
-                collectorEvent("message", "Target", "ciao",
-                "normal", 1794405131L).length == 1,
-                "One-word repetitions must remain below the minimum");
-        check(collectorEvent("message", "Target", "cerco f",
-                "normal", 1794405132L).length == 1,
-                "First two-word message is buffered, not archived");
-        String[] twoWords = collectorEvent("message", "Target", "cerco f",
-                "normal", 1794405133L);
-        check(twoWords.length == 4 &&
-                "journal".equals(twoWords[1]) &&
-                twoWords[3].contains("repeat_2") &&
-                twoWords[3].contains("cerco f"),
-                "Repeated two-word messages must produce shadow-only evidence");
-        String[] twoWordWarning = collectorEvent("message", "Target", "cerco f",
-                "normal", 1794405134L);
-        check(twoWordWarning.length == 4 &&
-                twoWordWarning[3].contains("would_warn"),
-                "Three repeated two-word messages simulate a warning");
-        String[] twoWordMute = collectorEvent("message", "Target", "cerco f",
-                "normal", 1794405135L);
-        check(twoWordMute.length == 4 &&
-                twoWordMute[3].contains("would_mute_120s"),
-                "Four repeated two-word messages simulate a mute");
-        check(collectorEvent("message", "Target", "m 08",
-                "normal", 1794405136L).length == 1,
-                "First short message containing numbers is buffered");
-        String[] numericShort = collectorEvent("message", "Target", "m 08",
-                "normal", 1794405137L);
-        check(numericShort.length == 4 &&
-                numericShort[3].contains("repeat_2") &&
-                numericShort[3].contains("m 08"),
-                "Repeated two-word numeric message preserves digits in evidence");
 
         // Explicit compound moderation API must remain one structured action,
         // including when the command originates in the server tab.
