@@ -45,11 +45,53 @@ public final class SimosnapAvatarLoader {
                     return size() > MAX_MISSING_ENTRIES;
                 }
             };
-    private static final LruCache<String, Bitmap> CACHE = new LruCache<String, Bitmap>(4096) {
-        @Override protected int sizeOf(String key, Bitmap value) {
-            return Math.max(1, value.getByteCount() / 1024);
+    static final int SMALL_CACHE_BYTES = 16 * 1024 * 1024;
+    static final int LARGE_CACHE_BYTES = 8 * 1024 * 1024;
+    static final long IMAGE_TTL_MS = 24 * 60 * 60_000L;
+
+    // Independent byte-weighted LRU caches. A full-size request cannot evict
+    // thumbnails used by the message list. Expired images refresh on demand.
+    static final class AvatarCache {
+        private static final class Entry {
+            final Bitmap bitmap;
+            final long loadedAt;
+            Entry(Bitmap bitmap,long loadedAt) {
+                this.bitmap=bitmap;
+                this.loadedAt=loadedAt;
+            }
         }
-    };
+        private final LruCache<String,Entry> entries;
+        AvatarCache(int maxBytes) {
+            entries=new LruCache<String,Entry>(maxBytes) {
+                @Override protected int sizeOf(String key,Entry entry) {
+                    return Math.max(1,entry.bitmap.getByteCount());
+                }
+            };
+        }
+        synchronized Bitmap get(String key,long now) {
+            Entry entry=entries.get(key);
+            if(entry==null)return null;
+            if(now<entry.loadedAt||now-entry.loadedAt>=IMAGE_TTL_MS) {
+                entries.remove(key);
+                return null;
+            }
+            return entry.bitmap;
+        }
+        synchronized void put(String key,Bitmap bitmap,long now) {
+            entries.put(key,new Entry(bitmap,now));
+        }
+    }
+
+    private static final AvatarCache SMALL_CACHE=new AvatarCache(SMALL_CACHE_BYTES);
+    private static final AvatarCache LARGE_CACHE=new AvatarCache(LARGE_CACHE_BYTES);
+
+    static AvatarCache cacheForUrl(String url) {
+        return url.startsWith(LARGE_BASE)?LARGE_CACHE:SMALL_CACHE;
+    }
+
+    private static Bitmap cached(String url) {
+        return cacheForUrl(url).get(url,SystemClock.elapsedRealtime());
+    }
 
     private SimosnapAvatarLoader() { }
 
@@ -73,13 +115,13 @@ public final class SimosnapAvatarLoader {
 
         // A cached thumbnail is only a fallback for a large request. Do not let it suppress a
         // first attempt to fetch the full-size avatar.
-        Bitmap cached = CACHE.get(requestKey);
+        Bitmap cached = cached(requestKey);
         if (cached != null) {
             showIfCurrent(view, requestKey, cached, callback);
             return;
         }
         if (urls.length > 1 && isRecentlyMissing(requestKey)) {
-            Bitmap fallbackCached = CACHE.get(urls[1]);
+            Bitmap fallbackCached = cached(urls[1]);
             if (fallbackCached != null) {
                 showIfCurrent(view, requestKey, fallbackCached, callback);
                 return;
@@ -89,7 +131,7 @@ public final class SimosnapAvatarLoader {
         EXECUTOR.execute(() -> {
             Bitmap bitmap = null;
             for (String url : urls) {
-                Bitmap cachedCandidate = CACHE.get(url);
+                Bitmap cachedCandidate = cached(url);
                 if (cachedCandidate != null) {
                     bitmap = cachedCandidate;
                     break;
@@ -99,7 +141,7 @@ public final class SimosnapAvatarLoader {
 
                 DownloadResult result = download(url);
                 if (result.bitmap != null) {
-                    CACHE.put(url, result.bitmap);
+                    cacheForUrl(url).put(url,result.bitmap,SystemClock.elapsedRealtime());
                     bitmap = result.bitmap;
                     break;
                 }

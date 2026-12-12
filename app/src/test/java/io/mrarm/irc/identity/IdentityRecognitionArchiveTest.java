@@ -454,11 +454,17 @@ public class IdentityRecognitionArchiveTest {
             db.execSQL("CREATE TABLE masks(dummy TEXT)");
             db.execSQL("CREATE TABLE accounts(dummy TEXT)");
             db.execSQL("CREATE TABLE private_query_accounts(dummy TEXT)");
+            // Simulate the old anchor schema, which accepted mapping=0.
+            db.execSQL("PRAGMA ignore_check_constraints=ON");
+            db.execSQL("INSERT INTO account_anchors(network,mapping,account,first_seen,last_seen)"
+                    + " SELECT network,0,account,first_seen,last_seen FROM account_anchors WHERE id=?",new Object[]{account});
+            db.execSQL("PRAGMA ignore_check_constraints=OFF");
             db.setVersion(13);
         }
         assertEquals(namespace,archive.archiveInstance());
         assertEquals(node,archive.findObservationNode(a));
         assertEquals(account,archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"acct").id);
+        assertEquals(1,archive.searchLocal("one",IdentityArchive.SearchField.ACCOUNT,"acct",now,0,50).accounts.size());
         assertEquals("Alice",archive.readIdentity(node).masks.get(0).nick);
         archive.maintain(now+31L*86400000L,true);
         assertNotNull(archive.readIdentity(node));

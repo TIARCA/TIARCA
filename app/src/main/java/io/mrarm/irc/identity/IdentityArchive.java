@@ -278,12 +278,11 @@ public final class IdentityArchive {
     public static final class AccountAnchor {
         public final long id, firstSeen, lastSeen;
         public final String network, account;
-        /** Null only for legacy exact-case records with unknown CASEMAPPING. */
         public final io.mrarm.chatlib.irc.IRCCaseMapping mapping;
         AccountAnchor(Cursor c) {
             id=c.getLong(0);network=c.getString(1);
             int code=c.getInt(2);
-            mapping=code==0?null:mappingFromCode(code);
+            mapping=mappingFromCode(code);
             account=c.getString(3);firstSeen=c.getLong(4);lastSeen=c.getLong(5);
         }
     }
@@ -487,7 +486,7 @@ public final class IdentityArchive {
         String condition;
         if(field==SearchField.NICK||field==SearchField.ACCOUNT) {
             // CASEMAPPING is taken from each observed tuple.
-            condition=foldedSearch(column,"m.mapping",false,args,query);
+            condition=foldedSearch(column,"m.mapping",args,query);
         } else {
             condition=column+" = ? COLLATE NOCASE";
             args.add(query);
@@ -497,7 +496,7 @@ public final class IdentityArchive {
             String table=nick?"identity_aliases":"recognition_keys";
             String key=nick?"nick":"p2";
             args.add(str(cutoff));
-            String aliasCondition=foldedSearch("v.value","m.mapping",false,args,query);
+            String aliasCondition=foldedSearch("v.value","m.mapping",args,query);
             condition="("+condition+" OR EXISTS(SELECT 1 FROM "+table+" x JOIN atoms v ON v.id=x."+key
                     +" WHERE x.identity_id=m.identity_id"+(nick?"":" AND x.kind=1")
                     +" AND x.last_seen>=? AND "+aliasCondition+"))";
@@ -517,7 +516,7 @@ public final class IdentityArchive {
         if(field==SearchField.ACCOUNT && IdentityRecognition.authenticated(query)) {
             args.clear();
             if(network!=null)args.add(network);
-            condition=foldedSearch("a.value","x.mapping",true,args,query);
+            condition=foldedSearch("a.value","x.mapping",args,query);
             args.add(str(limit+1));args.add(str(offset));
             try(Cursor c=db.rawQuery("SELECT x.id,x.network,x.mapping,a.value,x.first_seen,x.last_seen"
                     + " FROM account_anchors x JOIN atoms a ON a.id=x.account WHERE "
@@ -534,19 +533,16 @@ public final class IdentityArchive {
 
     // SQLite lower() is ASCII, as is IRC CASEMAPPING. All expressions and
     // columns are internally selected; query text is always bound separately.
-    private static String foldedSearch(String column,String mapping,boolean exactLegacy,
-                                       List<String> args,String query) {
+    private static String foldedSearch(String column,String mapping,List<String> args,String query) {
         String ascii="lower("+column+")";
         String strict="replace(replace(replace("+ascii+",'[','{'),']','}'),char(92),'|')";
         String rfc="replace("+strict+",'^','~')";
-        String fallback=exactLegacy?column:ascii;
         args.add(IdentityRecognition.fold(query,io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459));
         args.add(IdentityRecognition.fold(query,io.mrarm.chatlib.irc.IRCCaseMapping.STRICT_RFC1459));
         args.add(IdentityRecognition.fold(query,io.mrarm.chatlib.irc.IRCCaseMapping.ASCII));
-        args.add(exactLegacy?query:IdentityRecognition.fold(query,io.mrarm.chatlib.irc.IRCCaseMapping.ASCII));
         return "(CASE "+mapping+" WHEN 2 THEN "+rfc+" WHEN 3 THEN "+strict
-                +" WHEN 1 THEN "+ascii+" ELSE "+fallback+" END"
-                +" = CASE "+mapping+" WHEN 2 THEN ? WHEN 3 THEN ? WHEN 1 THEN ? ELSE ? END)";
+                +" ELSE "+ascii+" END"
+                +" = CASE "+mapping+" WHEN 2 THEN ? WHEN 3 THEN ? ELSE ? END)";
     }
 
     /** Active or suppressed evidence attached to one node. No implicit merges. */
@@ -728,8 +724,7 @@ public final class IdentityArchive {
                 new Object[]{first,last,network,mapping,account});
     }
 
-    /** Stable account reference; does not imply continuity with any expired mask.
-     * A null mapping explicitly requests legacy exact-case records only. */
+    /** Stable account reference; does not imply continuity with any expired mask. */
     public synchronized AccountAnchor findAccountAnchor(String network,
             io.mrarm.chatlib.irc.IRCCaseMapping mapping,String account) {
         if(!file.exists())return null;
@@ -806,12 +801,12 @@ public final class IdentityArchive {
             io.mrarm.chatlib.irc.IRCCaseMapping mapping,String account) {
         network=IdentityRecognition.clean(network,256);
         account=IdentityRecognition.clean(account,64);
-        if(network.isEmpty()||!IdentityRecognition.authenticated(account))return null;
-        if(mapping!=null)account=IdentityRecognition.fold(account,mapping);
+        if(mapping==null||network.isEmpty()||!IdentityRecognition.authenticated(account))return null;
+        account=IdentityRecognition.fold(account,mapping);
         try(Cursor c=db.rawQuery("SELECT x.id,x.network,x.mapping,a.value,x.first_seen,x.last_seen"
                 + " FROM account_anchors x JOIN atoms a ON a.id=x.account"
                 + " WHERE x.network=? AND x.mapping=? AND a.value=?",
-                new String[]{network,str(mapping==null?0:mappingCode(mapping)),account})) {
+                new String[]{network,str(mappingCode(mapping)),account})) {
             return c.moveToFirst()?new AccountAnchor(c):null;
         }
     }
@@ -1047,7 +1042,7 @@ public final class IdentityArchive {
     }
 
     private static final class Store extends SQLiteOpenHelper {
-        Store(Context context, String path) { super(context,path,null,14); }
+        Store(Context context, String path) { super(context,path,null,15); }
         @Override public void onConfigure(SQLiteDatabase db) {
             db.setForeignKeyConstraintsEnabled(true);
         }
@@ -1100,13 +1095,13 @@ public final class IdentityArchive {
         }
         private void createAccountAnchors(SQLiteDatabase db) {
             db.execSQL("CREATE TABLE account_anchors(id INTEGER PRIMARY KEY AUTOINCREMENT,"
-                    + "network TEXT NOT NULL,mapping INTEGER NOT NULL CHECK(mapping BETWEEN 0 AND 3),"
+                    + "network TEXT NOT NULL,mapping INTEGER NOT NULL CHECK(mapping BETWEEN 1 AND 3),"
                     + "account INTEGER NOT NULL REFERENCES atoms(id),first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,"
                     + "UNIQUE(network,mapping,account))");
         }
 
         @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {
-            if(newVersion!=14||oldVersion<1||oldVersion>13)
+            if(newVersion!=15||oldVersion<1||oldVersion>14)
                 throw new IllegalStateException("Unsupported identity archive schema");
             // A single destructive cleanup of unused Candidate structures. The
             // live graph, account IDs, namespace and PVT references are preserved.
@@ -1116,6 +1111,9 @@ public final class IdentityArchive {
                 db.execSQL("DROP TABLE IF EXISTS accounts");
                 db.execSQL("DELETE FROM identities WHERE id NOT IN(SELECT identity_id FROM observed_nodes)");
                 if(oldVersion<13)createPrivatePins(db);
+                // Only the removed phase-one API used mapping=0. Such rows
+                // never authorized current account-owned private histories.
+                db.delete("account_anchors","mapping=0",null);
                 return;
             }
             // Older Candidate schemas used incompatible technical observations.
@@ -1129,6 +1127,7 @@ public final class IdentityArchive {
                 db.execSQL("DROP TABLE IF EXISTS atoms");
                 onCreate(db);
             } else {
+                db.delete("account_anchors","mapping=0",null);
                 db.execSQL("DELETE FROM atoms WHERE id NOT IN(SELECT account FROM account_anchors)");
                 createMetadata(db);
                 createTechnicalTables(db);

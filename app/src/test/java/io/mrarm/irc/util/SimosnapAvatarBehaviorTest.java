@@ -144,6 +144,30 @@ public class SimosnapAvatarBehaviorTest {
     }
 
     @Test
+    public void smallAndLargeUseSeparateBoundedCaches() {
+        String[] urls=SimosnapAvatarLoader.getCandidateUrls("ExampleAccount",true);
+        assertEquals(16*1024*1024,SimosnapAvatarLoader.SMALL_CACHE_BYTES);
+        assertEquals(8*1024*1024,SimosnapAvatarLoader.LARGE_CACHE_BYTES);
+        assertTrue(SimosnapAvatarLoader.cacheForUrl(urls[0])!=SimosnapAvatarLoader.cacheForUrl(urls[1]));
+        assertTrue(SimosnapAvatarLoader.cacheForUrl(urls[1])==
+                SimosnapAvatarLoader.cacheForUrl(SimosnapAvatarLoader.getCandidateUrls("Another",false)[0]));
+    }
+
+    @Test
+    public void bitmapCacheEvictsLeastRecentlyUsedAndExpiresWithoutRefreshingAge() {
+        android.graphics.Bitmap image=android.graphics.Bitmap.createBitmap(40,40,android.graphics.Bitmap.Config.ARGB_8888);
+        SimosnapAvatarLoader.AvatarCache cache=new SimosnapAvatarLoader.AvatarCache(2*image.getByteCount());
+        cache.put("a",image,10);
+        cache.put("b",image,20);
+        assertEquals(image,cache.get("a",30));
+        cache.put("c",image,40);
+        assertNull(cache.get("b",41));
+        assertEquals(image,cache.get("a",SimosnapAvatarLoader.IMAGE_TTL_MS+9));
+        assertNull(cache.get("a",SimosnapAvatarLoader.IMAGE_TTL_MS+10));
+        assertEquals(image,cache.get("c",SimosnapAvatarLoader.IMAGE_TTL_MS+10));
+    }
+
+    @Test
     public void onlyConfirmedNotFoundIsNegativeCached() {
         assertTrue(SimosnapAvatarLoader.isPermanentMissingStatus(404));
         assertFalse(SimosnapAvatarLoader.isPermanentMissingStatus(500));
