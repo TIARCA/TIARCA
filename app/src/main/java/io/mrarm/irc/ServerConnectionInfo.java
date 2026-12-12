@@ -195,7 +195,7 @@ public class ServerConnectionInfo {
             io.mrarm.irc.identity.PrivateHistoryRouter router=new io.mrarm.irc.identity.PrivateHistoryRouter(
                     mManager.getContext(),connection.getServerConnectionData(),this::getIdentityArchiveNetwork);
             mPrivateHistoryRouter=router;
-            storage.setPrivateHistoryRouter((nick,message)->isKnownServiceNick(nick)?null:router.capture(nick,message));
+            storage.setPrivateHistoryRouter(router::capture);
             storage.setPrivateHistoryListeners(scope->{
                 try {
                     IdentityArchive.get(mManager.getContext()).pinPrivateOwner(getUUID().toString(),scope.owner);
@@ -305,6 +305,14 @@ public class ServerConnectionInfo {
                 mManager.getContext().getString(R.string.connection_event_attempt,
                         connectionEndpoint()), null);
         connection.connect(mConnectionRequest, (Void v) -> {
+            // MOTD completion follows ISUPPORT: the server's advertised CHANTYPES
+            // are available. Purge old nickname tables on the storage executor.
+            if(fConnection.getMessageStorageApi() instanceof SQLiteMessageStorageApi) {
+                String types=fConnection.getServerConnectionData().getSupportList().getSupportedChannelTypes().toString();
+                ((SQLiteMessageStorageApi)fConnection.getMessageStorageApi()).purgeLegacyPrivateHistories(types,
+                        count->{if(count>0)Log.i("ServerConnectionInfo","Removed legacy PVT tables: "+count);},
+                        error->Log.w("ServerConnectionInfo","Legacy private history cleanup incomplete",error));
+            }
             synchronized (this) {
                 mConnecting = false;
                 setConnected(true);

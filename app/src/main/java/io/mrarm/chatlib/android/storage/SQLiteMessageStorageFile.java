@@ -21,7 +21,7 @@ import io.mrarm.chatlib.dto.MessageInfo;
 public class SQLiteMessageStorageFile {
 
     private static final int AUTO_REMOVE_DELAY = 60 * 1000; // a minute
-    private static final int CURRENT_DATABASE_VERSION = 1;
+    private static final int CURRENT_DATABASE_VERSION = 2;
 
     private final SQLiteMessageStorageApi owner;
     private final long key;
@@ -426,6 +426,47 @@ public class SQLiteMessageStorageFile {
                 new String[]{String.valueOf(firstId), String.valueOf(lastId)});
     }
 
+    /** Upgrade only after server ISUPPORT is known. The old schema used the same
+     * prefix for channel and private logs; never drop a potential channel table. */
+    public synchronized int purgeLegacyPrivateTables(String channelTypes) {
+        if(channelTypes==null||!requestRead()||database.getVersion()>=CURRENT_DATABASE_VERSION)return 0;
+        List<String> obsolete=new ArrayList<>();
+        String prefix=MessagesContract.MessageEntry.TABLE_NAME_PREFIX;
+        String keepPrefixes="#&+!"+channelTypes;
+        try(Cursor c=database.rawQuery("SELECT name FROM sqlite_master WHERE type='table'",null)) {
+            while(c.moveToNext()) {
+                String name=c.getString(0);
+                if(!name.startsWith(prefix))continue;
+                String target=name.substring(prefix.length());
+                if(isLegacyPrivateTarget(target,keepPrefixes))obsolete.add(name);
+            }
+        }
+        requireWrite();
+        try(Cursor secure=database.rawQuery("PRAGMA secure_delete=ON",null)) {secure.moveToFirst();}
+        for(SQLiteStatement statement:createMessageStatements.values())statement.close();
+        createMessageStatements.clear();
+        database.beginTransaction();
+        try {
+            for(String name:obsolete)
+                database.execSQL("DROP TABLE "+android.database.DatabaseUtils.sqlEscapeString(name));
+            database.setVersion(CURRENT_DATABASE_VERSION);
+            database.setTransactionSuccessful();
+        } finally {database.endTransaction();}
+        if(!obsolete.isEmpty())compactFreedPages();
+        return obsolete.size();
+    }
+
+    /** IRC nickname alphabet, including server extensions allowing leading digits
+     * and Unicode letters. Unclassifiable names are deliberately left untouched. */
+    static boolean isLegacyPrivateTarget(String target,String keepPrefixes) {
+        if(target==null||target.isEmpty()||keepPrefixes.indexOf(target.charAt(0))>=0)return false;
+        for(int i=0;i<target.length();i++) {
+            char ch=target.charAt(i);
+            if(!Character.isLetterOrDigit(ch)&&"[]\\`_^{}|-".indexOf(ch)<0)return false;
+        }
+        return true;
+    }
+
     /** Count real messages separately from presence events. Byte count is a logical estimate. */
     public synchronized List<PrivateHistoryEntry> privateHistoryEntries() {
         List<PrivateHistoryEntry> rows=new ArrayList<>();
@@ -465,6 +506,10 @@ public class SQLiteMessageStorageFile {
             }
             database.setTransactionSuccessful();
         } finally {database.endTransaction();}
+        compactFreedPages();
+    }
+
+    private void compactFreedPages() {
         // Compact on the serialized storage worker, not on the IRC/UI thread.
         try(Cursor c=database.rawQuery("PRAGMA freelist_count",null)) {
             if(!c.moveToFirst()||c.getLong(0)==0)return;

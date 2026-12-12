@@ -365,6 +365,20 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         }
     }
 
+    /** Serialized one-time database upgrade after the server's channel types are known. */
+    public Future<Integer> purgeLegacyPrivateHistories(String channelTypes,
+            ResponseCallback<Integer> callback,ResponseErrorCallback errorCallback) {
+        return executor.queue(()->{
+            int removed=0;
+            for(long id:existingDailyFiles()) {
+                SQLiteMessageStorageFile file=openFileFor(id,true);
+                try {removed+=file.purgeLegacyPrivateTables(channelTypes);}
+                finally {file.removeReference();file.close(true);}
+            }
+            return removed;
+        },callback,errorCallback);
+    }
+
     private Map<String,PrivateHistoryEntry> privateInventory() {
         Map<String,PrivateHistoryEntry> result=new HashMap<>();
         for(long id:existingDailyFiles()) {

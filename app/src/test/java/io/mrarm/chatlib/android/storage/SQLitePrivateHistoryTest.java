@@ -86,6 +86,46 @@ public class SQLitePrivateHistoryTest {
         file.removeMessage("Mario", id);
         assertTrue(!file.updateOutgoingMessage("Mario", id, echo, local));
     }
+    @Test public void legacyPrivateUpgradePreservesChannelsAndNewHistory() {
+        add("Marylean","old private");
+        add("Marylean_away","old alias");
+        add("NickServ","old service");
+        add("#amicizia","channel");
+        add("&local","local channel");
+        add("+modeless","modeless channel");
+        add("!safe","safe channel");
+        add("~custom","custom channel");
+        add("@#amicizia","status channel");
+        add("x-custom","custom letter prefix");
+        add("ambiguous:name","unclassified target");
+        PrivateHistoryScope owner=new PrivateHistoryScope("account/1");
+        file.addMessage("Marylean",new MessageInfo(null,new Date(),"new private",MessageInfo.MessageType.NORMAL),owner);
+        file.close(false);
+        File dbFile=new File(directory,"messages-test.db");
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                dbFile.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+            db.setVersion(1);
+        }
+        file=new SQLiteMessageStorageFile(storage,1L,dbFile,true);
+        assertEquals(3,file.purgeLegacyPrivateTables("#~x"));
+        assertEquals(0,file.purgeLegacyPrivateTables("#~x"));
+        assertEquals(java.util.Collections.singletonList("channel"),messages("#amicizia"));
+        assertEquals(java.util.Collections.singletonList("local channel"),messages("&local"));
+        assertEquals(java.util.Collections.singletonList("modeless channel"),messages("+modeless"));
+        assertEquals(java.util.Collections.singletonList("safe channel"),messages("!safe"));
+        assertEquals(java.util.Collections.singletonList("custom channel"),messages("~custom"));
+        assertEquals(java.util.Collections.singletonList("status channel"),messages("@#amicizia"));
+        assertEquals(java.util.Collections.singletonList("custom letter prefix"),messages("x-custom"));
+        assertEquals(java.util.Collections.singletonList("unclassified target"),messages("ambiguous:name"));
+        assertEquals("new private",file.getMessages("Marylean",-1,0,10,false,null,owner).getMessages().get(0).getMessage());
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                dbFile.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
+                android.database.Cursor c=db.rawQuery("SELECT count(*) FROM sqlite_master WHERE name IN ('messages_Marylean','messages_Marylean_away','messages_NickServ')",null)) {
+            assertTrue(c.moveToFirst());
+            assertEquals(0,c.getInt(0));
+        }
+    }
+
     @Test public void privateRowsAreOwnedByIdentityNotNickname() throws Exception {
         java.util.Map<String,PrivateHistoryScope> scopes=new java.util.HashMap<>();
         scopes.put("Marylean",new PrivateHistoryScope("account/1"));
