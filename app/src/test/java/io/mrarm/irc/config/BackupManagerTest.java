@@ -72,11 +72,15 @@ public class BackupManagerTest {
         assertTrue(archive.clear());
         assertTrue(io.mrarm.irc.identity.IdentityArchiveSettings.isEnabled(context));
         long now = System.currentTimeMillis();
-        long id = archive.createIdentity("network-a", now);
-        assertTrue("Enabled archive must create a positive identity ID", id > 0);
-        archive.recordBatch(java.util.Collections.singletonList(
-                new io.mrarm.irc.identity.IdentityArchive.Observation(id, "Nick", "ident",
-                        "host.example", "account", now)));
+        io.mrarm.irc.identity.IdentityRecognition.Sample sample =
+                new io.mrarm.irc.identity.IdentityRecognition.Sample("network-a",
+                        io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,"Nick","ident",
+                        "host.example","account",now);
+        assertTrue(archive.recordRecognitionBatch(java.util.Collections.singletonList(
+                new io.mrarm.irc.identity.IdentityRecognition.Event(sample)),
+                io.mrarm.irc.identity.IdentityArchive.generation()));
+        long id=archive.findObservationNode(sample);
+        assertTrue("Enabled archive must create a positive identity ID",id>0);
         assertNotNull(archive.readIdentity(id));
         File backup = temporaryFolder.newFile("identity-settings.zip");
         backup.delete();
