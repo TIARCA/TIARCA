@@ -309,7 +309,7 @@ public class IdentityRecognitionArchiveTest {
         java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
         try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
                 file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
-            for(String table:new String[]{"identities","masks","observed_nodes"}) {
+            for(String table:new String[]{"identities","observed_nodes"}) {
                 try(android.database.Cursor c=db.rawQuery("SELECT count(*) FROM "+table,null)) {
                     assertTrue(c.moveToFirst());assertEquals(table,1,c.getInt(0));
                 }
@@ -388,7 +388,7 @@ public class IdentityRecognitionArchiveTest {
         java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
         try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
                 file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY)) {
-            for(String table:new String[]{"identities","masks","observed_nodes","accounts"}) {
+            for(String table:new String[]{"identities","observed_nodes"}) {
                 try(android.database.Cursor c=db.rawQuery("SELECT count(*) FROM "+table,null)) {
                     assertTrue(c.moveToFirst());
                     assertEquals(table,31,c.getInt(0));
@@ -439,18 +439,35 @@ public class IdentityRecognitionArchiveTest {
 
 
 
-    @Test public void legacyExactAccountAnchorSurvivesAllRawNodes() {
-        long old=now-20L*86400000L;
-        long a=archive.createIdentity("one",old),b=archive.createIdentity("one",now);
-        assertTrue(archive.recordBatch(Arrays.asList(
-                new IdentityArchive.Observation(a,"Alice","abcdef","host1","Exact",old),
-                new IdentityArchive.Observation(b,"Bob","otherid","host2","Exact",now))));
-        IdentityArchive.AccountAnchor anchor=archive.findAccountAnchor("one",null,"Exact");
-        assertNotNull(anchor);assertEquals(old,anchor.firstSeen);
-        assertNull(archive.findAccountAnchor("one",null,"exact"));
-        archive.maintain(now+31L*86400000L,true);
-        assertNull(archive.readIdentity(a));assertNull(archive.readIdentity(b));
-        assertEquals(anchor.id,archive.findAccountAnchor("one",null,"Exact").id);
-    }
 
+    @Test public void upgradeRemovesDuplicateTablesWithoutChangingOwnerNamespace() {
+        IdentityRecognition.Sample a=s("one","Alice","abcdef","host","acct",now);
+        write(a);
+        long node=archive.findObservationNode(a);
+        long account=archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"acct").id;
+        String namespace=archive.archiveInstance();
+        archive.pinPrivateOwner("server",namespace+"/node/"+node);
+        archive.close();
+        java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+            db.execSQL("CREATE TABLE masks(dummy TEXT)");
+            db.execSQL("CREATE TABLE accounts(dummy TEXT)");
+            db.execSQL("CREATE TABLE private_query_accounts(dummy TEXT)");
+            db.setVersion(13);
+        }
+        assertEquals(namespace,archive.archiveInstance());
+        assertEquals(node,archive.findObservationNode(a));
+        assertEquals(account,archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"acct").id);
+        assertEquals("Alice",archive.readIdentity(node).masks.get(0).nick);
+        archive.maintain(now+31L*86400000L,true);
+        assertNotNull(archive.readIdentity(node));
+        archive.close();
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
+                android.database.Cursor c=db.rawQuery("SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('masks','accounts','private_query_accounts')",null)) {
+            assertTrue(c.moveToFirst());
+            assertEquals(0,c.getInt(0));
+        }
+    }
 }

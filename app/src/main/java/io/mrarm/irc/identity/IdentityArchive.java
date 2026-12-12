@@ -94,22 +94,6 @@ public final class IdentityArchive {
         store = new Store(this.context, file.getAbsolutePath());
     }
 
-    public static final class Observation {
-        public final long identityId, seenAt;
-        public final String nick, ident, host, account;
-        public Observation(long identityId, String nick, String ident, String host,
-                           String account, long seenAt) {
-            if (identityId <= 0 || seenAt <= 0) throw new IllegalArgumentException("Invalid observation");
-            this.identityId = identityId;
-            this.seenAt = seenAt;
-            this.nick = value(nick, 64, true);
-            this.ident = value(ident, 64, false);
-            this.host = value(host, 192, false);
-            // Empty means unknown; * means explicit logout. Do not equate either to an account.
-            this.account = "0".equals(account) ? "*" : value(account, 64, false);
-        }
-    }
-
     public static final class Mask {
         public final String nick, ident, host, account;
         public final long firstSeen, lastSeen;
@@ -150,74 +134,6 @@ public final class IdentityArchive {
                 throw new IllegalArgumentException("Invalid identity field");
         }
         return v;
-    }
-
-    /** Caller supplies a trusted, network-scoped key, not the user's display name. */
-    public synchronized long createIdentity(String network, long seenAt) {
-        if (!IdentityArchiveSettings.isEnabled(context)) return 0;
-        network = value(network, 256, true);
-        if (seenAt <= 0) throw new IllegalArgumentException("Invalid timestamp");
-        ContentValues row = new ContentValues();
-        row.put("network", network);
-        row.put("first_seen", seenAt);
-        row.put("last_seen", seenAt);
-        return store.getWritableDatabase().insertOrThrow("identities", null, row);
-    }
-
-    /**
-     * One transaction for a bounded batch. Exact observed tuples are deduplicated.
-     * Raw case is preserved; IRC case mapping and matching belong to the next phase.
-     * No inference or union is performed. Different IDs may share the same tuple/account.
-     */
-    public synchronized boolean recordBatch(List<Observation> observations) {
-        if (!IdentityArchiveSettings.isEnabled(context)) return false;
-        if (observations.size() > BATCH_LIMIT) throw new IllegalArgumentException("Batch too large");
-        if (observations.isEmpty()) return true;
-        SQLiteDatabase db = store.getWritableDatabase();
-        Map<String, Long> atoms = new HashMap<>();
-        db.beginTransaction();
-        try {
-            for (Observation o : observations) {
-                writeObservation(db, atoms, o);
-                // The raw phase-1 API has no trusted CASEMAPPING. Keep its exact
-                // account spelling in a separate legacy scope, never infer a fold.
-                if (IdentityRecognition.authenticated(o.account)) {
-                    String network;
-                    try (Cursor c=db.rawQuery("SELECT network FROM identities WHERE id=?",
-                            new String[]{str(o.identityId)})) {
-                        if(!c.moveToFirst())throw new IllegalStateException("Missing identity");
-                        network=c.getString(0);
-                    }
-                    rememberAccount(db,network,0,atom(db,atoms,o.account),o.seenAt,o.seenAt);
-                }
-            }
-            db.setTransactionSuccessful();
-        } finally {
-            db.endTransaction();
-        }
-        for (Observation o : observations) invalidate(o.identityId);
-        maintain(System.currentTimeMillis(), false);
-        return true;
-    }
-
-    private void writeObservation(SQLiteDatabase db, Map<String, Long> atoms, Observation o) {
-        long n = atom(db, atoms, o.nick), i = atom(db, atoms, o.ident);
-        long h = atom(db, atoms, o.host), a = atom(db, atoms, o.account);
-        // Foreign keys reject an unknown identity, rolling back the whole batch.
-        db.execSQL("INSERT OR IGNORE INTO masks(identity_id,nick,ident,host,account,first_seen,last_seen)"
-                + " VALUES(?,?,?,?,?,?,?)", new Object[]{o.identityId,n,i,h,a,o.seenAt,o.seenAt});
-        db.execSQL("UPDATE masks SET first_seen=min(first_seen,?),last_seen=max(last_seen,?)"
-                + " WHERE identity_id=? AND nick=? AND ident=? AND host=? AND account=?",
-                new Object[]{o.seenAt,o.seenAt,o.identityId,n,i,h,a});
-        db.execSQL("UPDATE identities SET first_seen=min(first_seen,?),last_seen=max(last_seen,?) WHERE id=?",
-                new Object[]{o.seenAt,o.seenAt,o.identityId});
-        if (!o.account.isEmpty() && !"*".equals(o.account)) {
-            db.execSQL("INSERT OR IGNORE INTO accounts(identity_id,account,first_seen,last_seen)"
-                    + " VALUES(?,?,?,?)", new Object[]{o.identityId,a,o.seenAt,o.seenAt});
-            db.execSQL("UPDATE accounts SET first_seen=min(first_seen,?),last_seen=max(last_seen,?)"
-                    + " WHERE identity_id=? AND account=?",
-                    new Object[]{o.seenAt,o.seenAt,o.identityId,a});
-        }
     }
 
     /**
@@ -333,20 +249,6 @@ public final class IdentityArchive {
                 new Object[]{s.at,n,s.at,s.at,id,maskKey});
         db.execSQL("UPDATE identities SET first_seen=min(first_seen,?),last_seen=max(last_seen,?) WHERE id=?",
                 new Object[]{s.at,s.at,id});
-        // Only one canonical card per technical identity. Dated aliases retain
-        // old nicknames; no repeated masks for absent account tags.
-        db.execSQL("DELETE FROM masks WHERE identity_id=? AND EXISTS(SELECT 1 FROM observed_nodes o"
-                + " WHERE o.identity_id=masks.identity_id AND (o.nick<>masks.nick OR o.ident<>masks.ident"
-                + " OR o.host<>masks.host OR o.account<>masks.account))",new Object[]{id});
-        db.execSQL("INSERT OR REPLACE INTO masks(identity_id,nick,ident,host,account,first_seen,last_seen)"
-                + " SELECT o.identity_id,o.nick,o.ident,o.host,o.account,x.first_seen,o.last_seen FROM observed_nodes o"
-                + " JOIN identities x ON x.id=o.identity_id WHERE o.identity_id=?",new Object[]{id});
-        if(!accountKey.isEmpty()) {
-            db.execSQL("INSERT OR IGNORE INTO accounts(identity_id,account,first_seen,last_seen) VALUES(?,?,?,?)",
-                    new Object[]{id,rawAccount,s.at,s.at});
-            db.execSQL("UPDATE accounts SET first_seen=min(first_seen,?),last_seen=max(last_seen,?)"
-                    + " WHERE identity_id=? AND account=?",new Object[]{s.at,s.at,id,rawAccount});
-        }
         for(IdentityRecognition.Key key:IdentityRecognition.keys(s)) {
             long[] k=keyRefs(db,atoms,key.kind,key.value);
             if(key.kind==IdentityRecognition.Kind.ACCOUNT)
@@ -584,31 +486,31 @@ public final class IdentityArchive {
         if(network!=null)args.add(network);
         String condition;
         if(field==SearchField.NICK||field==SearchField.ACCOUNT) {
-            // CASEMAPPING is taken from each observed tuple, not from the
-            // current connection. Legacy raw rows fall back to ASCII discovery.
-            condition=foldedSearch(column,"o.mapping",false,args,query);
+            // CASEMAPPING is taken from each observed tuple.
+            condition=foldedSearch(column,"m.mapping",false,args,query);
         } else {
             condition=column+" = ? COLLATE NOCASE";
             args.add(query);
         }
         if(field==SearchField.NICK || field==SearchField.ACCOUNT) {
-            String table=field==SearchField.NICK?"identity_aliases":"accounts";
-            String key=field==SearchField.NICK?"nick":"account";
+            boolean nick=field==SearchField.NICK;
+            String table=nick?"identity_aliases":"recognition_keys";
+            String key=nick?"nick":"p2";
             args.add(str(cutoff));
-            String aliasCondition=foldedSearch("v.value","o.mapping",false,args,query);
+            String aliasCondition=foldedSearch("v.value","m.mapping",false,args,query);
             condition="("+condition+" OR EXISTS(SELECT 1 FROM "+table+" x JOIN atoms v ON v.id=x."+key
-                    +" WHERE x.identity_id=m.identity_id AND x.last_seen>=? AND "+aliasCondition+"))";
+                    +" WHERE x.identity_id=m.identity_id"+(nick?"":" AND x.kind=1")
+                    +" AND x.last_seen>=? AND "+aliasCondition+"))";
         }
         args.add(str(limit+1));args.add(str(offset));
         // One result per technical segment; aliases lead to its latest actual
         // mask, not a fabricated combination of a past nick and current account.
-        try(Cursor c=db.rawQuery("SELECT n.value,i.value,h.value,a.value,m.first_seen,max(m.last_seen),m.identity_id,t.network"
-                + " FROM masks m JOIN identities t ON t.id=m.identity_id"
+        try(Cursor c=db.rawQuery("SELECT n.value,i.value,h.value,a.value,t.first_seen,m.last_seen,m.identity_id,t.network"
+                + " FROM observed_nodes m JOIN identities t ON t.id=m.identity_id"
                 + " JOIN atoms n ON n.id=m.nick JOIN atoms i ON i.id=m.ident"
                 + " JOIN atoms h ON h.id=m.host JOIN atoms a ON a.id=m.account"
-                + " LEFT JOIN observed_nodes o ON o.identity_id=m.identity_id"
                 + " WHERE m.last_seen>=?" +(network==null?"":" AND t.network=?")
-                + " AND "+condition+" GROUP BY m.identity_id ORDER BY max(m.last_seen) DESC,m.identity_id LIMIT ? OFFSET ?",
+                + " AND "+condition+" ORDER BY m.last_seen DESC,m.identity_id LIMIT ? OFFSET ?",
                 args.toArray(new String[0]))) {
             while(c.moveToNext())hits.add(new SearchHit(c));
         }
@@ -1055,33 +957,14 @@ public final class IdentityArchive {
 
     private List<Mask> readMasksInternal(SQLiteDatabase db, long id, int offset, int limit) {
         List<Mask> rows = new ArrayList<>();
-        try (Cursor c = db.rawQuery("SELECT n.value,i.value,h.value,a.value,m.first_seen,m.last_seen"
-                + " FROM masks m JOIN atoms n ON n.id=m.nick JOIN atoms i ON i.id=m.ident"
+        try (Cursor c = db.rawQuery("SELECT n.value,i.value,h.value,a.value,t.first_seen,m.last_seen"
+                + " FROM observed_nodes m JOIN identities t ON t.id=m.identity_id JOIN atoms n ON n.id=m.nick JOIN atoms i ON i.id=m.ident"
                 + " JOIN atoms h ON h.id=m.host JOIN atoms a ON a.id=m.account"
                 + " WHERE m.identity_id=? ORDER BY m.last_seen DESC,m.nick,m.ident,m.host,m.account LIMIT ? OFFSET ?",
                 new String[]{Long.toString(id),Integer.toString(limit),Integer.toString(offset)})) {
             while (c.moveToNext()) rows.add(new Mask(c));
         }
         return rows;
-    }
-
-    /** Exact raw account memberships in the technical archive; use
-     * findAccountAnchor() for the separate permanent account record. */
-    public synchronized List<Long> findAccount(String network, String account, int offset, int limit) {
-        network = value(network,256,true);
-        account = value(account,64,true);
-        if ("*".equals(account) || "0".equals(account) || offset < 0 || limit < 1 || limit > BATCH_LIMIT)
-            throw new IllegalArgumentException("Invalid account query");
-        if (!file.exists()) return Collections.emptyList();
-        List<Long> ids = new ArrayList<>();
-        try (Cursor c = store.getReadableDatabase().rawQuery("SELECT x.identity_id FROM accounts x"
-                + " JOIN atoms a ON a.id=x.account JOIN identities t ON t.id=x.identity_id"
-                + " WHERE t.network=? AND a.value=? AND x.last_seen>=? ORDER BY x.identity_id LIMIT ? OFFSET ?",
-                new String[]{network,account,str(System.currentTimeMillis()-IdentityArchiveSettings.retentionDays(context)*DAY_MS),
-                        Integer.toString(limit),Integer.toString(offset)})) {
-            while (c.moveToNext()) ids.add(c.getLong(0));
-        }
-        return Collections.unmodifiableList(ids);
     }
 
     private void invalidate(long id) {
@@ -1102,7 +985,6 @@ public final class IdentityArchive {
         SQLiteDatabase db = store.getWritableDatabase();
         db.beginTransaction();
         try {
-            db.delete("masks","last_seen < ? AND NOT "+pinned("masks.identity_id"),new String[]{str(cutoff)});
             db.delete("observed_nodes","last_seen < ? AND NOT "+pinned("observed_nodes.identity_id"),new String[]{str(cutoff)});
             // Old weak evidence and all session events still expire normally.
             db.delete("recognition_keys","last_seen < ? AND (kind NOT IN (1,7) OR NOT "
@@ -1117,16 +999,12 @@ public final class IdentityArchive {
                     +" WHERE k.identity_id=recognition_keys.identity_id AND k.kind=recognition_keys.kind"
                     +" ORDER BY k.last_seen DESC,k.p1,k.p2,k.p3 LIMIT 16)",new Object[]{cutoff});
             db.delete("identity_session_events","at < ?",new String[]{str(cutoff)});
-            db.delete("accounts","last_seen < ?",new String[]{str(cutoff)});
             db.delete("identity_links","last_seen < ? AND NOT "+retainedLink(),new String[]{str(cutoff)});
             db.execSQL("DELETE FROM identities WHERE last_seen < ?"
-                    + " AND id NOT IN (SELECT identity_id FROM masks)"
-                    + " AND id NOT IN (SELECT identity_id FROM accounts)"
+                    + " AND id NOT IN (SELECT identity_id FROM observed_nodes)"
                     + " AND id NOT IN (SELECT left_id FROM identity_links UNION SELECT right_id FROM identity_links)",
                     new Object[]{cutoff});
-            db.execSQL("DELETE FROM atoms WHERE id NOT IN (SELECT nick FROM masks UNION SELECT ident FROM masks"
-                    + " UNION SELECT host FROM masks UNION SELECT account FROM masks UNION SELECT account FROM accounts"
-                    + " UNION SELECT nick FROM observed_nodes UNION SELECT ident FROM observed_nodes"
+            db.execSQL("DELETE FROM atoms WHERE id NOT IN (SELECT nick FROM observed_nodes UNION SELECT ident FROM observed_nodes"
                     + " UNION SELECT host FROM observed_nodes UNION SELECT account FROM observed_nodes"
                     + " UNION SELECT account_key FROM observed_nodes UNION SELECT p1 FROM recognition_keys"
                     + " UNION SELECT p2 FROM recognition_keys UNION SELECT p3 FROM recognition_keys"
@@ -1169,7 +1047,7 @@ public final class IdentityArchive {
     }
 
     private static final class Store extends SQLiteOpenHelper {
-        Store(Context context, String path) { super(context,path,null,13); }
+        Store(Context context, String path) { super(context,path,null,14); }
         @Override public void onConfigure(SQLiteDatabase db) {
             db.setForeignKeyConstraintsEnabled(true);
         }
@@ -1188,16 +1066,6 @@ public final class IdentityArchive {
             db.execSQL("CREATE TABLE identities(id INTEGER PRIMARY KEY AUTOINCREMENT,network TEXT NOT NULL,"
                     + "first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL)");
             db.execSQL("CREATE INDEX identities_network ON identities(network)");
-            db.execSQL("CREATE TABLE masks(identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,"
-                    + "nick INTEGER NOT NULL REFERENCES atoms(id),ident INTEGER NOT NULL REFERENCES atoms(id),"
-                    + "host INTEGER NOT NULL REFERENCES atoms(id),account INTEGER NOT NULL REFERENCES atoms(id),"
-                    + "first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,"
-                    + "PRIMARY KEY(identity_id,nick,ident,host,account)) WITHOUT ROWID");
-            db.execSQL("CREATE INDEX masks_last ON masks(last_seen)");
-            db.execSQL("CREATE TABLE accounts(identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,"
-                    + "account INTEGER NOT NULL REFERENCES atoms(id),first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,"
-                    + "PRIMARY KEY(identity_id,account)) WITHOUT ROWID");
-            db.execSQL("CREATE INDEX accounts_lookup ON accounts(account,identity_id)");
             db.execSQL("CREATE TABLE observed_nodes(identity_id INTEGER PRIMARY KEY REFERENCES identities(id) ON DELETE CASCADE,"
                     + "mapping INTEGER NOT NULL,nick INTEGER NOT NULL REFERENCES atoms(id),"
                     + "ident INTEGER NOT NULL REFERENCES atoms(id),host INTEGER NOT NULL REFERENCES atoms(id),"
@@ -1238,11 +1106,18 @@ public final class IdentityArchive {
         }
 
         @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {
-            if(newVersion!=13||oldVersion<1||oldVersion>12)
+            if(newVersion!=14||oldVersion<1||oldVersion>13)
                 throw new IllegalStateException("Unsupported identity archive schema");
-            // Remove obsolete PVT bindings. Keep the current graph and owner namespace.
+            // A single destructive cleanup of unused Candidate structures. The
+            // live graph, account IDs, namespace and PVT references are preserved.
             db.execSQL("DROP TABLE IF EXISTS private_query_accounts");
-            if(oldVersion>=11){createPrivatePins(db);return;}
+            if(oldVersion>=11){
+                db.execSQL("DROP TABLE IF EXISTS masks");
+                db.execSQL("DROP TABLE IF EXISTS accounts");
+                db.execSQL("DELETE FROM identities WHERE id NOT IN(SELECT identity_id FROM observed_nodes)");
+                if(oldVersion<13)createPrivatePins(db);
+                return;
+            }
             // Older Candidate schemas used incompatible technical observations.
             db.execSQL("DROP TABLE IF EXISTS private_history_pins");
             for(String table:new String[]{"identity_sessions","identity_session_events","identity_aliases",
