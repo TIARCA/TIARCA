@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="private_history_title">Private conversations</string>
+    <string name="private_history_manage">Manage private histories</string>
+    <string name="private_history_period">Automatic deletion: %1$s</string>
+    <string name="private_history_period_title">Delete inactive private conversations after</string>
+    <string name="private_history_unlimited">Off / unlimited</string>
+    <string name="private_history_clean_now">Delete inactive histories now</string>
+    <string name="private_history_cleanup_disabled">Select a retention period first.</string>
+    <string name="private_history_cleanup_confirm">Permanently delete unprotected private conversations with no messages in the last %1$d days?</string>
+    <string name="private_history_policy_note">Inactivity is measured from the last sent or received message. Protected histories are excluded from automatic deletion. Shared daily files containing protected histories are kept even if a storage limit is exceeded.</string>
+    <string name="private_history_unknown">Unidentified conversation</string>
+    <string name="private_history_protected">Protected</string>
+    <string name="private_history_row">%1$s · %2$d messages · approx. %3$s</string>
+    <string name="private_history_search">Search nick, account or server</string>
+    <string name="private_history_sort_recent">Most recent first</string>
+    <string name="private_history_sort_old">Oldest first</string>
+    <string name="private_history_sort_nick">Nickname</string>
+    <string name="private_history_sort_count">Message count</string>
+    <string name="private_history_sort_size">Estimated size</string>
+    <string name="private_history_select_all">Select / deselect visible</string>
+    <string name="private_history_selected">%1$d selected</string>
+    <string name="private_history_protection">Automatic deletion protection</string>
+    <string name="private_history_protect">Protect selected history</string>
+    <string name="private_history_unprotect">Remove protection</string>
+    <string name="private_history_delete">Delete private history</string>
+    <string name="private_history_delete_confirm">Permanently delete the history of %1$d selected private conversations, including any associated previous nicknames? Protected histories can also be deleted manually. This cannot be undone.</string>
+    <string name="private_history_empty">No stored private history</string>
+    <string name="private_history_done">Private histories updated</string>
+    <string name="private_history_failed">Unable to complete private history operation. Some changes may already have been applied.</string>
+</resources>

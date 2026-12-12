@@ -46,6 +46,7 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
     public static final int TYPE_SERVER_LOGS = 1;
     public static final int TYPE_CONFIGURATION_SUMMARY = 2;
     private static final int TYPE_IDENTITY_ARCHIVE = 3;
+    private static final int TYPE_PRIVATE_HISTORY = 4;
 
     private List<ServerLogsEntry> mServerLogEntries = new ArrayList<>();
     private SpaceCalculateTask mAsyncTask = null;
@@ -96,6 +97,9 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
             View view = LayoutInflater.from(parent.getContext())
                     .inflate(R.layout.settings_storage_chat_logs_entry, parent, false);
             return new IdentityArchiveHolder(view);
+        } else if (viewType == TYPE_PRIVATE_HISTORY) {
+            View view=LayoutInflater.from(parent.getContext()).inflate(R.layout.settings_storage_chat_logs_entry,parent,false);
+            return new PrivateHistoryHolder(view);
         } else if (viewType == TYPE_CONFIGURATION_SUMMARY) {
             View view = LayoutInflater.from(parent.getContext())
                     .inflate(R.layout.settings_storage_configuration_summary, parent, false);
@@ -113,6 +117,8 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
             ((ServerLogsHolder) holder).bind(mServerLogEntries.get(position - 1), position - 1);
         } else if (type == TYPE_IDENTITY_ARCHIVE) {
             ((IdentityArchiveHolder) holder).bind();
+        } else if (type == TYPE_PRIVATE_HISTORY) {
+            ((PrivateHistoryHolder)holder).bind();
         } else if (type == TYPE_CONFIGURATION_SUMMARY) {
             ((ConfigurationSummaryHolder) holder).bind();
         }
@@ -120,7 +126,7 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
 
     @Override
     public int getItemCount() {
-        return 1 + mServerLogEntries.size() + 2;
+        return 1 + mServerLogEntries.size() + 3;
     }
 
     @Override
@@ -131,7 +137,8 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
             return TYPE_SERVER_LOGS;
         if (position == 1 + mServerLogEntries.size())
             return TYPE_IDENTITY_ARCHIVE;
-        if (position == 2 + mServerLogEntries.size())
+        if (position == 2 + mServerLogEntries.size())return TYPE_PRIVATE_HISTORY;
+        if (position == 3 + mServerLogEntries.size())
             return TYPE_CONFIGURATION_SUMMARY;
         return -1;
     }
@@ -285,6 +292,15 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
             mText.setTag(entry.uuid);
         }
 
+    }
+
+    private static class PrivateHistoryHolder extends RecyclerView.ViewHolder {
+        private final TextView text;
+        PrivateHistoryHolder(View view) {
+            super(view);text=view.findViewById(R.id.text);
+            view.setOnClickListener(v->io.mrarm.irc.dialog.PrivateHistoryDialogs.showSettings(v.getContext()));
+        }
+        void bind() {text.setText(R.string.private_history_title);}
     }
 
     private class IdentityArchiveHolder extends RecyclerView.ViewHolder {

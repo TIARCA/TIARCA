@@ -830,6 +830,9 @@ public class MainActivity extends ThemedActivity implements IRCApplication.ExitC
                     SharingSettings.hasAnySendOption(this));
             menu.findItem(R.id.action_direct_ignore).setVisible(inDirectChat);
             menu.findItem(R.id.action_close_private_conversation).setVisible(inDirectChat);
+            boolean privateHistory=inDirectChat&&!fragment.getConnectionInfo().isKnownServiceNick(fragment.getCurrentChannel());
+            menu.findItem(R.id.action_private_history_delete).setVisible(privateHistory);
+            menu.findItem(R.id.action_private_history_protect).setVisible(privateHistory);
             menu.findItem(R.id.action_direct_whois).setVisible(connected && inDirectChat);
             MenuItem acceptToggle = menu.findItem(R.id.action_callerid_accept_toggle);
             boolean showAcceptToggle = connected && inDirectChat &&
@@ -967,6 +970,10 @@ public class MainActivity extends ThemedActivity implements IRCApplication.ExitC
             ChatFragment fragment = (ChatFragment) getCurrentFragment();
             io.mrarm.irc.dialog.IgnoreUserDialog.show(this, fragment.getConnectionInfo(),
                     fragment.getCurrentChannel(), null, null);
+        } else if (id == R.id.action_private_history_delete || id == R.id.action_private_history_protect) {
+            ChatFragment fragment=(ChatFragment)getCurrentFragment();
+            io.mrarm.irc.dialog.PrivateHistoryDialogs.showConversation(this,fragment.getConnectionInfo(),
+                    fragment.getCurrentChannel(),id==R.id.action_private_history_delete);
         } else if (id == R.id.action_close_private_conversation) {
             ChatFragment fragment = (ChatFragment) getCurrentFragment();
             String nick = fragment.getCurrentChannel();

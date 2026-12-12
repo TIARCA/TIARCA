@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="private_history_title">Conversazioni private</string>
+    <string name="private_history_manage">Gestisci storici PVT</string>
+    <string name="private_history_period">Eliminazione automatica: %1$s</string>
+    <string name="private_history_period_title">Elimina i PVT inattivi dopo</string>
+    <string name="private_history_unlimited">Disattivata / illimitata</string>
+    <string name="private_history_clean_now">Elimina adesso i PVT inattivi</string>
+    <string name="private_history_cleanup_disabled">Seleziona prima un periodo di conservazione.</string>
+    <string name="private_history_cleanup_confirm">Eliminare definitivamente i PVT non protetti senza messaggi negli ultimi %1$d giorni?</string>
+    <string name="private_history_policy_note">L’inattività si calcola dall’ultimo messaggio inviato o ricevuto. I PVT protetti sono esclusi dalla pulizia automatica. I file giornalieri condivisi che li contengono vengono conservati anche oltre il limite di spazio.</string>
+    <string name="private_history_unknown">Conversazione non identificata</string>
+    <string name="private_history_protected">Protetto</string>
+    <string name="private_history_row">%1$s · %2$d messaggi · circa %3$s</string>
+    <string name="private_history_search">Cerca nickname, account o server</string>
+    <string name="private_history_sort_recent">Più recenti prima</string>
+    <string name="private_history_sort_old">Più vecchi prima</string>
+    <string name="private_history_sort_nick">Nickname</string>
+    <string name="private_history_sort_count">Numero di messaggi</string>
+    <string name="private_history_sort_size">Spazio stimato</string>
+    <string name="private_history_select_all">Seleziona / deseleziona visibili</string>
+    <string name="private_history_selected">%1$d selezionati</string>
+    <string name="private_history_protection">Protezione dalla cancellazione automatica</string>
+    <string name="private_history_protect">Proteggi storico selezionato</string>
+    <string name="private_history_unprotect">Rimuovi protezione</string>
+    <string name="private_history_delete">Elimina storico PVT</string>
+    <string name="private_history_delete_confirm">Eliminare definitivamente gli storici dei %1$d PVT selezionati, inclusi gli eventuali nickname precedenti associati? Anche gli storici protetti possono essere eliminati manualmente. L’operazione è irreversibile.</string>
+    <string name="private_history_empty">Nessuno storico PVT salvato</string>
+    <string name="private_history_done">Storici PVT aggiornati</string>
+    <string name="private_history_failed">Impossibile completare l’operazione sugli storici PVT. Alcune modifiche potrebbero essere già state applicate.</string>
+</resources>
