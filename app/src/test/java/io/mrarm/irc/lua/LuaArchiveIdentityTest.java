@@ -43,15 +43,12 @@ public class LuaArchiveIdentityTest {
     private String[] capture(String ident, String host, String account) {
         return LuaArchiveIdentity.capture(context, new String[]{ident, host, "", account, ""}, NET, MAPPING);
     }
-    @Test public void metadataKeepsNodeAndAccountNamespacesSeparate() {
-        assertEquals("ok|3|9|7|2,9,10", LuaArchiveIdentity.encode(3,9,7,
-                Arrays.asList(10L,9L,2L)));
+    @Test public void componentOnlyContainsNativeNodeIds() {
+        assertEquals("2,9,10",LuaArchiveIdentity.componentIds(9,Arrays.asList(10L,9L,2L)));
     }
     @Test public void incompleteOrOversizeNeverLooksAuthoritative() {
-        assertEquals("incomplete|3|0|0|", LuaArchiveIdentity.encode(3,9,0,
-                Collections.singletonList(2L)));
-        assertEquals("incomplete|3|0|0|", LuaArchiveIdentity.encode(3,9,0,
-                Collections.nCopies(65,9L)));
+        assertNull(LuaArchiveIdentity.componentIds(9,Collections.singletonList(2L)));
+        assertNull(LuaArchiveIdentity.componentIds(9,Collections.nCopies(65,9L)));
     }
     @Test public void actualGraphUsesScopedEvidenceNotHostAlone() {
         IdentityRecognition.Sample a = observation(NET, "Alice", "abcde", "same.example", "acct");

@@ -66,6 +66,11 @@ public final class HostLuaStressTest {
                 false, EMPTY, false, true, snapshot==null?storage:snapshot, true, sender,
                 snapshot==null?revision:committedRevision,
                 b("message".equals(kind) ? SERVER + ":" + (++observations) : ""), EMPTY, null);
+        // Presence does not enter the Lua VM: the central engine owns recognition.
+        if ("join".equals(kind)||"nick".equals(kind)) {
+            check(result==null,"Native-only AutoMod must not subscribe to "+kind);
+            return EMPTY;
+        }
         check(result != null && result.length >= 1 && "OK".equals(s(result[0])),
                 "Runtime failed: " + kind + " " + s(nick) + " " + (result == null ? "null" : s(result[0])));
         if(snapshot!=null) {

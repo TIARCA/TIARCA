@@ -202,10 +202,13 @@ public final class HostLuaRuntimeTest {
         byte[][] sender = prefix == null ? new byte[0][] :
                 new byte[][]{bytes(ident), bytes(host), bytes(prefix), bytes(account),bytes(""),
                         bytes("native|1|0|"+V4_INSTANCE+"|"+node+"|0|"+node)};
-        return collect(NativeLuaRuntime.dispatchWithIdentity(OTHER, event,
+        byte[][] reply=NativeLuaRuntime.dispatchWithIdentity(OTHER, event,
                 bytes("test-server"), bytes("#room"), bytes(nick), bytes(text), bytes("normal"), time,
                 new byte[0][], new int[0], false, roster, false, true,
-                automodSnapshot(), true, sender));
+                automodSnapshot(), true, sender);
+        // No callback on a disconnect: central ownership and detector state are retained.
+        if(reply==null&&"disconnected".equals(event))return new String[0];
+        return collect(reply);
     }
 
     private static void checkV4Identity() throws Exception {

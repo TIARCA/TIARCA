@@ -1,5 +1,9 @@
 # AutoMod v4 — affinamento / refinement
 
+> **Comportamento attuale — Identity Engine unico.** Le note storiche sotto riportate descrivono le fasi precedenti, non il riconoscimento attuale. Occorre la nuova APK e aggiornare lo script esistente con **Aggiorna script**, mantenendo ID, consensi, configurazione, whitelist e statistiche. A/B1/B2/C usano esclusivamente le componenti native, anche con la raccolta passiva disattivata. Risultato mancante o incompleto: astensione, nessun riconoscimento Lua alternativo. Le sanzioni native conservano la scadenza di 24 ore e i limiti esistenti. Le vecchie infrazioni basate su firme account/host non sono trasferite; i blocchi di collegamenti obsoleti e le righe non native sono eliminati dalla manutenzione a partizioni. Nessun nuovo collegamento persistente Lua viene scritto. Le soglie dei rilevatori non cambiano. /lua mod identita mostra lo stato del collegamento nativo e i contatori. Testare la Candidate prima del rilascio.
+
+## Note di sviluppo storiche
+
 Aggiornare lo script esistente con **Aggiorna script**, mantenendo lo stesso ID e i consensi. Il sorgente attuale richiede almeno 48 KiB; il limite delle nuove Candidate TIARCA è 128 KiB; non cambia la versione stabile. Le impostazioni e i 20 shard storici v4.sNN restano compatibili. I nuovi shard v4.g0–5 sono separati, entro le quote preesistenti di 32 chiavi/128 KiB. Non cancellare o reimportare lo script se si vuole preservare lo storico.
 
 - Motore A: cinque riferimenti per identità e canale, soglia configurata per l'ultimo riferimento, uguaglianza esatta per quelli precedenti. +1 aggiuntivo con somiglianza ≥90% entro il parametro raffica (default 30 s), sempre almeno tre occorrenze e punteggio ≥3.

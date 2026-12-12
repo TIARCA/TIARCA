@@ -63,11 +63,11 @@ final class LuaArchiveIdentity {
                 if (!component.complete || !component.ids.contains(node)) return missing;
                 String instance = archive.archiveInstance();
                 if (instance == null) return missing;
-                String encoded = encode(generation, node, 0, component.ids);
-                if (!encoded.startsWith("ok|") || generation != IdentityArchive.generation() ||
-                        revision != IdentityArchive.moderationRevision()) return missing;
+                String ids=componentIds(node,component.ids);
+                if(ids==null||generation!=IdentityArchive.generation()||
+                        revision!=IdentityArchive.moderationRevision()) return missing;
                 return "native|" + generation + "|" + revision + "|" + instance + "|" +
-                        node + "|0|" + encoded.substring(encoded.lastIndexOf('|') + 1);
+                        node + "|0|" + ids;
             }
         } catch (RuntimeException unavailable) {
             return missing;
@@ -84,18 +84,12 @@ final class LuaArchiveIdentity {
                 IdentityArchive.moderationRevision() + "|");
     }
 
-    private static String status(String value, long generation) {
-        return value + "|" + generation + "|0|0|";
-    }
-
-    static String encode(long generation, long node, long account, List<Long> ids) {
-        if (node <= 0 || ids.isEmpty() || ids.size() > LIMIT || !ids.contains(node))
-            return status("incomplete", generation);
-        for (Long id : ids) if (id == null || id <= 0) return status("incomplete", generation);
+    static String componentIds(long node,List<Long> ids) {
+        if(node<=0||ids.isEmpty()||ids.size()>LIMIT||!ids.contains(node))return null;
+        for(Long id:ids)if(id==null||id<=0)return null;
         ArrayList<Long> sorted = new ArrayList<>(ids);
         Collections.sort(sorted);
-        StringBuilder out = new StringBuilder("ok|").append(generation).append('|')
-                .append(node).append('|').append(account).append('|');
+        StringBuilder out = new StringBuilder();
         boolean first = true;
         for (Long id : sorted) {
             if (!first) out.append(',');

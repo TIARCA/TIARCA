@@ -2,6 +2,8 @@
 
 > Current branch: schema v15. The sections below document historical phases, not the current storage contract. Current technical observations are stored in `observed_nodes`, with independently dated aliases, recognition keys and explicit transitions. The old phase-1 recording API, duplicate `masks`/`accounts` tables, exact-case anchors without a trusted CASEMAPPING and `private_query_accounts` are removed. PVTs use the central engine's owner namespace in `tiarca_private_history_v2`; old nickname/channel message tables are reset once (daily schema v3). Valid account anchors and existing current owner IDs survive the v14/v15 upgrades. A bounded, separate in-memory LRU cache holds small (16 MiB) and large (8 MiB) SimosNap avatars with a 24-hour refresh-on-access interval. No persistent avatar files are created.
 
+Current AutoMod contract: only central native node components authorize detector grouping and escalation. Explicit live AutoMod observations can be recorded even when optional passive collection is disabled. The Lua fallback graph, shadow bridge and legacy escalation adoption are removed; maintenance deletes obsolete links and non-native escalation rows while preserving valid native sanctions, configuration and statistics. The existing user-imported script must be updated in place. The sections below are historical.
+
 ## Phase 1 (historical)
 
 Phase 1 introduced storage infrastructure only; phase 2 below adds passive collection.
