@@ -236,7 +236,10 @@ public class ServerConnectionManager {
             }
         }
         ServerConnectionInfo connectionInfo = new ServerConnectionInfo(this, data, request, saslOptions, joinChannels);
-        connectionInfo.connect();
+        if (saveAutoconnect)
+            connectionInfo.connect();
+        else
+            connectionInfo.connectAutomatically();
         addConnection(connectionInfo, saveAutoconnect);
         return connectionInfo;
     }

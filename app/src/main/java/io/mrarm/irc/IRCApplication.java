@@ -75,6 +75,7 @@ public class IRCApplication extends Application implements Application.ActivityL
         DiagnosticLog.d(this, "APP", () ->
                 "Clearing session restore state after intentional exit");
         clearConnectedServersFile();
+        io.mrarm.irc.irc.AwayResumeState.clearAll(this);
         preferences.edit().remove(PREF_INTENTIONAL_EXIT).apply();
     }
 
@@ -125,6 +126,7 @@ public class IRCApplication extends Application implements Application.ActivityL
         }
         DiagnosticLog.i(this, "APP", () -> "Explicit app exit requested");
         SettingsHelper.getPreferences().edit().putBoolean(PREF_INTENTIONAL_EXIT, true).commit();
+        io.mrarm.irc.irc.AwayResumeState.clearAll(this);
         for (ExitCallback exitCallback : mExitCallbacks)
             exitCallback.onAppExiting();
         for (Activity activity : mActivities)

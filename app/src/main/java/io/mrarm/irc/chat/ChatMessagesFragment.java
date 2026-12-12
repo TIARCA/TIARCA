@@ -331,9 +331,8 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
             mRecyclerView.setAdapter(mStatusAdapter);
         }
 
-        if (mIsResumed)
-            ((ChatFragment) getParentFragment()).getSendMessageHelper()
-                    .setCurrentChannel(mChannelName);
+        if (mIsResumed && getParentFragment() instanceof ChatFragment)
+            ((ChatFragment) getParentFragment()).scheduleComposerSync();
 
         updateUnreadCounter();
 
@@ -720,8 +719,7 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
         }
         if (getParentFragment() != null) {
             updateParentCurrentChannel();
-            ((ChatFragment) getParentFragment()).getSendMessageHelper()
-                    .setCurrentChannel(mChannelName);
+            ((ChatFragment) getParentFragment()).scheduleComposerSync();
         }
         if (mConnection != null) {
             mConnection.getNotificationManager().getChannelManager(mChannelName, true).setOpened(getContext(), true);

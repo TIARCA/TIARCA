@@ -75,6 +75,8 @@ public class ChatPagerAdapter extends FragmentStateAdapter {
                 new ArrayList<>(connectionChannels);
         lastPrivateQueryRename = PrivateQueryListUpdate.findSingleRename(previous, updated,
                 getSupportedChannelPrefixes());
+        if (channels != null && previous.equals(updated))
+            return;
         channels = updated;
 
         Iterator<Map.Entry<String, Long>> it = channelIds.entrySet().iterator();
@@ -136,6 +138,11 @@ public class ChatPagerAdapter extends FragmentStateAdapter {
         if (position == 0)
             return null;
         return channels.get(position - 1);
+    }
+
+    public int findExactChannel(String channel) {
+        String name = PrivateQueryListUpdate.findIgnoreCase(channels, channel);
+        return name == null ? 0 : channels.indexOf(name) + 1;
     }
 
     public int findChannel(String channel) {

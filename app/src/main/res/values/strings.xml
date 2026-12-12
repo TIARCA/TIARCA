@@ -1183,9 +1183,11 @@
     <string name="operator_composer_country_invalid">Enter a two-letter ISO country code (e.g. IT).</string>
     <string name="lua_close_pvt_title">Close private conversations</string>
     <string name="lua_close_pvt_empty">No private conversations are open</string>
-    <string name="lua_close_pvt_select_all">Select all</string>
-    <string name="lua_close_pvt_deselect_all">Deselect all</string>
+    <string name="lua_close_pvt_select_all">All</string>
+    <string name="lua_close_pvt_deselect_all">None</string>
     <string name="lua_close_pvt_selected">Close selected</string>
+    <string name="lua_close_pvt_selected_count">Close (%1$d)</string>
+    <string name="chat_target_changing">Conversation is changing. Wait until it is visible before sending.</string>
     <string name="lua_close_pvt_result">Private chats closed: %1$d; not closed: %2$d</string>
     <string name="reply_original_loading">Loading original message…</string>
     <string name="reply_original_unavailable">Original message unavailable</string>

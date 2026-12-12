@@ -167,11 +167,22 @@ public class ServerConnectionInfo {
     }
 
     public void connect() {
+        connect(false);
+    }
+
+    /** Service recovery, endpoint failover and automatic network reconnection. */
+    public void connectAutomatically() {
+        connect(true);
+    }
+
+    private void connect(boolean automatic) {
         synchronized (this) {
             if (mDisconnecting)
                 throw new RuntimeException("Trying to connect with mDisconnecting set");
-            if (mConnected || mConnecting)
+            if (mConnected || mConnecting || (automatic && mUserDisconnectRequest))
                 return;
+            if (!automatic)
+                io.mrarm.irc.irc.AwayResumeState.clear(mManager.getContext(), getUUID());
             mConnecting = true;
             mPrivateTransportEpoch++;
             mPrivateObservedAccounts.clear();
@@ -282,6 +293,7 @@ public class ServerConnectionInfo {
         }
 
         IRCConnection fConnection = connection;
+        io.mrarm.irc.irc.AwayStateManager.get(this).attachTo(connection);
         // A new observer captures the actual endpoint for this transport attempt,
         // including fallback endpoints. It never uses the editable network label.
         connection.getServerConnectionData().setPassiveIdentityObserver(
@@ -334,6 +346,7 @@ public class ServerConnectionInfo {
                 Log.d("ServerConnectionInfo", "User rejected the certificate");
                 synchronized (this) {
                     mUserDisconnectRequest = true;
+                    io.mrarm.irc.irc.AwayResumeState.clear(mManager.getContext(), getUUID());
                 }
             }
             notifyDisconnected(fConnection, e);
@@ -347,6 +360,7 @@ public class ServerConnectionInfo {
     private void disconnect(boolean userExecutedQuit) {
         synchronized (this) {
             mUserDisconnectRequest = true;
+            io.mrarm.irc.irc.AwayResumeState.clear(mManager.getContext(), getUUID());
             mConnectionDiagnostics.clear();
             mReconnectHandler.removeCallbacks(mReconnectRunnable);
             if (!isConnected() && isConnecting()) {
@@ -482,7 +496,7 @@ public class ServerConnectionInfo {
                 mReconnectQueueTime = System.nanoTime();
                 // Endpoint failover is part of this connection attempt and must not be gated by
                 // the user's later automatic-reconnection preference.
-                mReconnectHandler.post(this::connect);
+                mReconnectHandler.post(this::connectAutomatically);
                 return;
             }
         }
@@ -533,14 +547,14 @@ public class ServerConnectionInfo {
                 (AppSettings.isReconnectWiFiOnly() && !hasWifi))
             return;
         if (AppSettings.isReconnectOnConnectivityChangeEnabled()) {
-            connect(); // this will be ignored if we are already connected
+            connectAutomatically(); // ignored if already connected or explicitly disconnected
         } else if (mReconnectQueueTime != -1L) {
             long reconnectDelay = mManager.getReconnectDelay(mCurrentReconnectAttempt++);
             if (reconnectDelay == -1)
                 return;
             reconnectDelay = reconnectDelay - (System.nanoTime() - mReconnectQueueTime) / 1000000L;
             if (reconnectDelay <= 0L)
-                connect();
+                connectAutomatically();
             else
                 mReconnectHandler.postDelayed(mReconnectRunnable, reconnectDelay);
         }
@@ -1527,7 +1541,7 @@ public class ServerConnectionInfo {
         if (!AppSettings.isReconnectEnabled() || (AppSettings.isReconnectWiFiOnly() &&
                 !ServerConnectionManager.isWifiConnected(mManager.getContext())))
             return;
-        this.connect();
+        this.connectAutomatically();
     };
 
     public interface InfoChangeListener {

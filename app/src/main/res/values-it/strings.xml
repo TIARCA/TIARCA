@@ -1186,9 +1186,11 @@
     <string name="operator_composer_country_invalid">Inserisci un codice paese ISO di due lettere (es. IT).</string>
     <string name="lua_close_pvt_title">Chiudi conversazioni private</string>
     <string name="lua_close_pvt_empty">Nessuna conversazione privata aperta</string>
-    <string name="lua_close_pvt_select_all">Seleziona tutto</string>
-    <string name="lua_close_pvt_deselect_all">Deseleziona tutto</string>
+    <string name="lua_close_pvt_select_all">Tutti</string>
+    <string name="lua_close_pvt_deselect_all">Nessuno</string>
     <string name="lua_close_pvt_selected">Chiudi selezionati</string>
+    <string name="lua_close_pvt_selected_count">Chiudi (%1$d)</string>
+    <string name="chat_target_changing">Cambio di conversazione in corso. Attendi che sia visibile prima di inviare.</string>
     <string name="lua_close_pvt_result">PVT chiusi: %1$d; non chiusi: %2$d</string>
     <string name="reply_original_loading">Caricamento messaggio originale…</string>
     <string name="reply_original_unavailable">Messaggio originale non disponibile</string>

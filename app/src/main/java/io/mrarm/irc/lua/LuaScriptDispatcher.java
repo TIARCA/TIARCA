@@ -1849,52 +1849,101 @@ public final class LuaScriptDispatcher {
             for (int i = 0; i < selection.length; i++)
                 selection[i] = isAutoModPrivateTab(
                         owners.get(i).getUUID().toString(), nicks.get(i));
-            androidx.appcompat.app.AlertDialog dialog =
+            androidx.appcompat.app.AlertDialog.Builder builder =
                     new androidx.appcompat.app.AlertDialog.Builder(activity)
-                    .setTitle(R.string.lua_close_pvt_title)
-                    .setMultiChoiceItems(labels.toArray(new String[0]), selection,
-                            (d, which, checked) -> selection[which] = checked)
-                    .setNegativeButton(R.string.action_cancel, null)
-                    .setNeutralButton(R.string.lua_close_pvt_select_all, null)
-                    .setPositiveButton(R.string.lua_close_pvt_selected, (d, which) -> {
-                        int attempted = 0, closed = 0;
-                        for (int i = 0; i < selection.length; i++) {
-                            if (!selection[i]) continue;
-                            attempted++;
-                            ServerConnectionInfo conn = owners.get(i);
-                            String nick = nicks.get(i);
-                            try {
-                                if (conn.hasOpenConversation(nick)) {
-                                    conn.closePrivateConversation(nick, "");
-                                    if (!conn.hasOpenConversation(nick)) closed++;
-                                }
-                            } catch (RuntimeException ignored) {
-                                // Continue with the remaining user-approved tabs.
-                            }
+                            .setTitle(R.string.lua_close_pvt_title);
+            android.content.Context dialogContext = builder.getContext();
+            android.widget.LinearLayout root = new android.widget.LinearLayout(dialogContext);
+            root.setOrientation(android.widget.LinearLayout.VERTICAL);
+            android.widget.ListView list = new android.widget.ListView(dialogContext);
+            list.setChoiceMode(android.widget.ListView.CHOICE_MODE_MULTIPLE);
+            list.setAdapter(new android.widget.ArrayAdapter<>(dialogContext,
+                    android.R.layout.simple_list_item_multiple_choice, labels));
+            android.graphics.Rect visible = new android.graphics.Rect();
+            activity.getWindow().getDecorView().getWindowVisibleDisplayFrame(visible);
+            float density = dialogContext.getResources().getDisplayMetrics().density;
+            int available = visible.height() > 0 ? visible.height()
+                    : dialogContext.getResources().getDisplayMetrics().heightPixels;
+            int rowHeight = Math.round(56 * density);
+            int listHeight = Math.min(rowHeight * labels.size(),
+                    Math.max(rowHeight, (int) (available * 0.55f)));
+            root.addView(list, new android.widget.LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT, listHeight, 1f));
+            android.widget.LinearLayout actions = new android.widget.LinearLayout(dialogContext);
+            actions.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+            actions.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            androidx.appcompat.widget.AppCompatButton selectAll = privateCloseButton(dialogContext);
+            androidx.appcompat.widget.AppCompatButton cancel = privateCloseButton(dialogContext);
+            androidx.appcompat.widget.AppCompatButton close = privateCloseButton(dialogContext);
+            cancel.setText(R.string.action_cancel);
+            for (android.widget.Button button : new android.widget.Button[]{selectAll, cancel, close})
+                actions.addView(button, new android.widget.LinearLayout.LayoutParams(
+                        0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            root.addView(actions, new android.widget.LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
+            androidx.appcompat.app.AlertDialog dialog = builder.setView(root).create();
+            Runnable refresh = () -> {
+                int count = 0;
+                for (boolean item : selection) if (item) count++;
+                selectAll.setText(count == selection.length ? R.string.lua_close_pvt_deselect_all
+                        : R.string.lua_close_pvt_select_all);
+                close.setText(activity.getString(R.string.lua_close_pvt_selected_count, count));
+                close.setEnabled(count > 0);
+            };
+            for (int i = 0; i < selection.length; i++) list.setItemChecked(i, selection[i]);
+            list.setOnItemClickListener((parent, view, position, id) -> {
+                selection[position] = list.isItemChecked(position);
+                refresh.run();
+            });
+            selectAll.setOnClickListener(v -> {
+                boolean all = true;
+                for (boolean item : selection) if (!item) { all = false; break; }
+                for (int i = 0; i < selection.length; i++) {
+                    selection[i] = !all;
+                    list.setItemChecked(i, !all);
+                }
+                refresh.run();
+            });
+            cancel.setOnClickListener(v -> dialog.dismiss());
+            close.setOnClickListener(v -> {
+                int attempted = 0, closed = 0;
+                for (int i = 0; i < selection.length; i++) {
+                    if (!selection[i]) continue;
+                    attempted++;
+                    ServerConnectionInfo conn = owners.get(i);
+                    String nick = nicks.get(i);
+                    try {
+                        if (conn.hasOpenConversation(nick)) {
+                            conn.closePrivateConversation(nick, "");
+                            if (!conn.hasOpenConversation(nick)) closed++;
                         }
-                        for (ServerConnectionInfo conn : owners) {
-                            privateTabs.prune(conn.getUUID().toString(), conn.getChannels());
-                        }
-                        android.widget.Toast.makeText(activity,
-                                activity.getString(R.string.lua_close_pvt_result,
-                                        closed, attempted - closed), android.widget.Toast.LENGTH_LONG)
-                                .show();
-                    }).create();
-            dialog.setOnShowListener(d -> dialog.getButton(
-                    androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL)
-                    .setOnClickListener(v -> {
-                        boolean all = true;
-                        for (boolean item : selection) if (!item) { all = false; break; }
-                        for (int i = 0; i < selection.length; i++) {
-                            selection[i] = !all;
-                            dialog.getListView().setItemChecked(i, !all);
-                        }
-                        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL)
-                                .setText(all ? R.string.lua_close_pvt_select_all :
-                                        R.string.lua_close_pvt_deselect_all);
-                    }));
+                    } catch (RuntimeException ignored) {
+                        // Continue with the remaining user-approved tabs.
+                    }
+                }
+                for (ServerConnectionInfo conn : owners)
+                    privateTabs.prune(conn.getUUID().toString(), conn.getChannels());
+                android.widget.Toast.makeText(activity,
+                        activity.getString(R.string.lua_close_pvt_result,
+                                closed, attempted - closed), android.widget.Toast.LENGTH_LONG).show();
+                dialog.dismiss();
+            });
+            refresh.run();
             dialog.show();
         });
+    }
+
+    private static androidx.appcompat.widget.AppCompatButton privateCloseButton(android.content.Context context) {
+        androidx.appcompat.widget.AppCompatButton button = new androidx.appcompat.widget.AppCompatButton(
+                context, null, android.R.attr.borderlessButtonStyle);
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        button.setPadding(0, button.getPaddingTop(), 0, button.getPaddingBottom());
+        button.setSingleLine(false);
+        button.setTextColor(io.mrarm.irc.util.StyledAttributesHelper.getColor(
+                context, R.attr.colorAccent, button.getCurrentTextColor()));
+        return button;
     }
 
     /** Local-only cleanup. Does not send IRC messages or touch moderation history. */
