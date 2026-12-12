@@ -29,8 +29,19 @@ public final class IdentityCollector implements PassiveIdentityObserver {
     private final Writer writer;
     private final String transport = java.util.UUID.randomUUID().toString();
     private long serial, scopeGeneration=-1;
-    private final LinkedHashMap<String,String> scopes=new LinkedHashMap<String,String>(64,.75f,true) {
-        @Override protected boolean removeEldestEntry(Map.Entry<String,String> eldest) {
+    private static final class Session {
+        final String scope,ident,host;
+        final IRCCaseMapping mapping;
+        String authenticated="";
+        Session(String scope,IRCCaseMapping mapping,String ident,String host) {
+            this.scope=scope;this.mapping=mapping;this.ident=ident;this.host=host;
+        }
+        boolean matches(IRCCaseMapping m,String i,String h) {
+            return mapping==m&&ident.equals(i)&&host.equalsIgnoreCase(h);
+        }
+    }
+    private final LinkedHashMap<String,Session> scopes=new LinkedHashMap<String,Session>(64,.75f,true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String,Session> eldest) {
             return size()>RECENT_LIMIT;
         }
     };
@@ -51,11 +62,29 @@ public final class IdentityCollector implements PassiveIdentityObserver {
         return !network.isEmpty() && IdentityArchiveSettings.isEnabled(context);
     }
 
-    private String nickKey(String nick) {
-        return nick==null?"":nick.toLowerCase(java.util.Locale.ROOT);
+    private String nickKey(IRCCaseMapping mapping,String nick) {
+        return mapping.name()+":"+(nick==null?"":IdentityRecognition.fold(nick,mapping));
     }
-    private String scope(String nick) {
-        return scopes.computeIfAbsent(nickKey(nick),key->transport+":"+(++serial));
+    private Session fresh(IRCCaseMapping mapping,String ident,String host) {
+        return new Session(transport+":"+(++serial),mapping,ident,host);
+    }
+    private boolean authenticated(String account) {
+        return account!=null&&IdentityRecognition.authenticated(account);
+    }
+    private boolean conflict(Session s,String account) {
+        return authenticated(account)&&!s.authenticated.isEmpty()
+                &&!s.authenticated.equals(IdentityRecognition.fold(account,s.mapping));
+    }
+    private void noteAccount(Session s,String account) {
+        if(authenticated(account))s.authenticated=IdentityRecognition.fold(account,s.mapping);
+    }
+
+    /** Immutable token captured from the same parsed live message, not a later
+     * historical nickname lookup. The parser observes PRIVMSG before dispatch. */
+    public synchronized String liveScope(IRCCaseMapping mapping,String nick,String ident,String host,String account) {
+        if(!enabled()||scopeGeneration!=IdentityArchive.generation()||mapping==null)return null;
+        Session s=scopes.get(nickKey(mapping,nick));
+        return s!=null&&s.matches(mapping,ident,host)&&!conflict(s,account)?s.scope:null;
     }
 
     @Override public synchronized void observe(IRCCaseMapping mapping,String nick,String ident,String host,String account,
@@ -64,23 +93,39 @@ public final class IdentityCollector implements PassiveIdentityObserver {
         long g=IdentityArchive.generation();
         if(!enabled())return;
         if(scopeGeneration!=g) {scopes.clear();scopeGeneration=g;}
-        // An exact raw tuple is not a ninth criterion. Unkeyed records use
-        // a transport/observed-nick lifetime, not a 30-day shared tuple.
-        if("JOIN".equals(transition)) scopes.remove(nickKey(nick));
-        IdentityRecognition.Sample before=new IdentityRecognition.Sample(network,mapping,nick,ident,host,account,receivedAt,scope(nick));
-        if(!before.valid()&&!before.accountObservation())return;
+        if(mapping==null)mapping=IRCCaseMapping.RFC1459;
+        IdentityRecognition.Sample raw=new IdentityRecognition.Sample(network,mapping,nick,ident,host,account,receivedAt);
+        if(!raw.valid()) {
+            if(raw.accountObservation())writer.offer(new IdentityRecognition.Event(raw),g);
+            return;
+        }
+        String key=nickKey(mapping,nick);
+        Session session=scopes.get(key);
+        // JOIN/PART boundaries are conservative when shared-channel lifetime
+        // is not known. No account is inferred from historical masks.
+        if(session==null||"JOIN".equals(transition)||!session.matches(mapping,raw.ident,raw.host)
+                ||conflict(session,raw.account)) {
+            session=fresh(mapping,raw.ident,raw.host);scopes.put(key,session);
+        }
+        noteAccount(session,raw.account);
+        IdentityRecognition.Sample before=new IdentityRecognition.Sample(network,mapping,nick,ident,host,account,receivedAt,session.scope);
         IdentityRecognition.Event event;
-        if(newNick!=null && transition!=null && before.valid()) {
-            if("NICK_CHANGE".equals(transition)) {
-                scopes.remove(nickKey(nick));
-                scopes.remove(nickKey(newNick));
+        if(newNick!=null&&transition!=null) {
+            IdentityRecognition.Sample next=new IdentityRecognition.Sample(network,mapping,newNick,newIdent,newHost,newAccount,receivedAt);
+            if(!next.valid())return;
+            Session afterSession=session;
+            if(!session.matches(mapping,next.ident,next.host)||conflict(session,next.account)) {
+                afterSession=fresh(mapping,next.ident,next.host);
             }
-            IdentityRecognition.Sample after=new IdentityRecognition.Sample(network,mapping,newNick,newIdent,newHost,newAccount,receivedAt,scope(newNick));
-            if(!after.valid())return;
+            noteAccount(afterSession,next.account);
+            scopes.remove(key);
+            scopes.put(nickKey(mapping,newNick),afterSession);
+            IdentityRecognition.Sample after=new IdentityRecognition.Sample(network,mapping,newNick,newIdent,newHost,newAccount,
+                    receivedAt,afterSession.scope);
             event=new IdentityRecognition.Event(before,after,IdentityRecognition.Kind.valueOf(transition));
         } else {
             event=new IdentityRecognition.Event(before);
-            if("QUIT".equals(transition)||"PART".equals(transition)) scopes.remove(nickKey(nick));
+            if("QUIT".equals(transition)||"PART".equals(transition))scopes.remove(key);
         }
         writer.offer(event,g);
     }
@@ -110,7 +155,7 @@ public final class IdentityCollector implements PassiveIdentityObserver {
             if(generation!=g) {
                 invalidated+=queue.size();queue.clear();recent.clear();generation=g;
             }
-            String key=event.before.tuple();
+            String key=event.before.tuple()+"/"+event.before.sessionScope;
             if(event.after==null) {
                 Long last=recent.get(key);
                 if(last!=null&&event.before.at>=last&&event.before.at-last<REFRESH_MS) {
@@ -123,7 +168,7 @@ public final class IdentityCollector implements PassiveIdentityObserver {
                 return;
             }
             recent.put(key,event.before.at);
-            if(event.after!=null)recent.put(event.after.tuple(),event.after.at);
+            if(event.after!=null)recent.put(event.after.tuple()+"/"+event.after.sessionScope,event.after.at);
             queue.addLast(new Pending(event,g));
             accepted++;
             queuePeak=Math.max(queuePeak,queue.size());

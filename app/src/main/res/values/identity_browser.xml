@@ -75,6 +75,7 @@
     <string name="identity_browser_details_action">Details and related identities</string>
     <string name="identity_browser_linked_mask">Linked observation: %1$s</string>
     <string name="identity_browser_link_unavailable">Linked observation unavailable</string>
+    <string name="identity_browser_session_history">Session history</string>
     <string-array name="identity_browser_fields">
         <item>Nickname</item>
         <item>Ident</item>

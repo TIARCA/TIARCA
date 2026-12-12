@@ -225,7 +225,7 @@ public class IdentityRecognitionArchiveTest {
             java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
             try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
                     file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY)) {
-                assertEquals(7,db.getVersion());
+                assertEquals(8,db.getVersion());
                 try(android.database.Cursor cur=db.rawQuery("PRAGMA index_info(recognition_lookup)",null)) {
                     assertEquals(4,cur.getCount());
                 }
@@ -264,6 +264,58 @@ public class IdentityRecognitionArchiveTest {
         IdentityRecognition.Sample sample=s("one","Alice","abcdef","host","account",now);
         write(sample);
         assertTrue(archive.findObservationNode(sample)>0);
+    }
+
+    @Test public void liveSegmentKeepsNickAndAccountHistoryWithIndependentExpiry() {
+        long day=86400000L,old=now-20*day;
+        IdentityRecognition.Sample a=new IdentityRecognition.Sample("one",IRCCaseMapping.RFC1459,
+                "Alice","abcdef","host",null,old,"live:1");
+        IdentityRecognition.Sample login=new IdentityRecognition.Sample("one",IRCCaseMapping.RFC1459,
+                "Alice","abcdef","host","acct",old,"live:1");
+        IdentityRecognition.Sample renamed=new IdentityRecognition.Sample("one",IRCCaseMapping.RFC1459,
+                "Bob","abcdef","host","acct",now,"live:1");
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(a,login,
+                IdentityRecognition.Kind.ACCOUNT_CHANGE)),IdentityArchive.generation()));
+        long id=archive.findObservationNode(a);
+        assertTrue(id>0);assertEquals(id,archive.findObservationNode(login));
+        IdentityRecognition.Sample before=new IdentityRecognition.Sample("one",IRCCaseMapping.RFC1459,
+                "Alice","abcdef","host","acct",now,"live:1");
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(before,renamed,
+                IdentityRecognition.Kind.NICK_CHANGE)),IdentityArchive.generation()));
+        assertEquals(id,archive.findObservationNode(renamed));
+        assertEquals(2,archive.readSessionEvents(id,now,32).size());
+        assertEquals(1,archive.related(id,now,32).ids.size());
+        assertEquals(1,archive.searchLocal("one",IdentityArchive.SearchField.HOST,"host",now,0,50).observations.size());
+        // Refresh Bob alone; Alice's old nick key expires independently.
+        long future=now+31*day;
+        IdentityRecognition.Sample refresh=new IdentityRecognition.Sample("one",IRCCaseMapping.RFC1459,
+                "Bob","abcdef","host","acct",now+20*day,"live:1");
+        write(refresh);
+        archive.maintain(future,true);
+        assertTrue(archive.searchLocal("one",IdentityArchive.SearchField.NICK,"Alice",future,0,50).observations.isEmpty());
+        assertTrue(archive.inspectMemberships(id,future,32).rows.stream().noneMatch(m->
+                "NICK_IDENT".equals(m.kind)&&IdentityArchive.describeKey(m.kind,m.key).contains("alice")));
+        assertEquals(1,archive.searchLocal("one",IdentityArchive.SearchField.NICK,"Bob",future,0,50).observations.size());
+    }
+
+    @Test public void accountlessNewSessionDoesNotReusePreviousAuthenticatedSegment() {
+        IdentityRecognition.Sample a=new IdentityRecognition.Sample("one",IRCCaseMapping.RFC1459,
+                "Alice","guest","host","acct",now,"session:a");
+        IdentityRecognition.Sample out=new IdentityRecognition.Sample("one",IRCCaseMapping.RFC1459,
+                "Alice","guest","host","*",now,"session:a");
+        IdentityRecognition.Sample b=new IdentityRecognition.Sample("one",IRCCaseMapping.RFC1459,
+                "Alice","guest","host","*",now,"session:b");
+        write(a,out,b);
+        long ai=archive.findObservationNode(a),bi=archive.findObservationNode(b);
+        assertTrue(ai>0&&bi>0);assertNotEquals(ai,bi);
+        assertEquals(ai,archive.findObservationNode(out));
+        assertEquals(1,archive.related(bi,now,32).ids.size());
+        IdentityRecognition.Sample different=new IdentityRecognition.Sample("one",IRCCaseMapping.RFC1459,
+                "Alice","guest","host","other",now,"session:c");
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(out,different,
+                IdentityRecognition.Kind.ACCOUNT_CHANGE)),IdentityArchive.generation()));
+        assertNotEquals(ai,archive.findObservationNode(different));
+        assertEquals(2,archive.related(ai,now,32).ids.size());
     }
 
     @Test public void sharedDatesOnlyRefreshTheActuallyObservedTuple() {

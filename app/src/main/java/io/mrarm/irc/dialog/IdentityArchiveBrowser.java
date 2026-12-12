@@ -91,10 +91,12 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
         final IdentityArchive.MembershipPage memberships;
         final List<IdentityArchive.Mask> masks;
         final java.util.Map<Long,IdentityArchive.Mask> linkedMasks;
+        final List<IdentityArchive.SessionEvent> events;
         NodeData(IdentityArchive.Snapshot snapshot,IdentityArchive.MembershipPage memberships,
-                 List<IdentityArchive.Mask> masks,java.util.Map<Long,IdentityArchive.Mask> linkedMasks) {
+                 List<IdentityArchive.Mask> masks,java.util.Map<Long,IdentityArchive.Mask> linkedMasks,
+                 List<IdentityArchive.SessionEvent> events) {
             this.snapshot=snapshot;this.memberships=memberships;this.masks=masks;
-            this.linkedMasks=linkedMasks;
+            this.linkedMasks=linkedMasks;this.events=events;
         }
     }
     private static final class RelatedData {
@@ -656,13 +658,22 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
                 }
                 linked.put(m.other,newest);
             }
-            return new NodeData(s,memberships,masks,linked);
+            return new NodeData(s,memberships,masks,linked,a.readSessionEvents(id,now,DETAIL_LIMIT));
         },result->{
             if(result==null) {render(tr(R.string.identity_browser_changed),Collections.emptyList());return;}
             List<Row> data=new ArrayList<>();
             data.add(new Row(tr(R.string.identity_browser_related),()->showRelated(id,g,DETAIL_LIMIT)));
             for(IdentityArchive.Mask m:result.masks)data.add(maskRow(m,result.snapshot.network,null,null));
             if(!result.snapshot.complete)data.add(new Row(tr(R.string.identity_browser_masks_limited),null));
+            if(!result.events.isEmpty()) {
+                data.add(new Row(tr(R.string.identity_browser_session_history),null));
+                for(IdentityArchive.SessionEvent event:result.events) {
+                    String detail="NICK_CHANGE".equals(event.kind)?
+                            event.beforeNick+" → "+event.afterNick:
+                            tr(R.string.identity_browser_account_value,accountLabel(event.account));
+                    data.add(new Row(kind(event.kind)+"\n"+detail+"\n"+date(event.at),null));
+                }
+            }
             if(result.memberships.rows.isEmpty())
                 data.add(new Row(tr(R.string.identity_browser_no_evidence),null));
             else data.add(new Row(tr(R.string.identity_browser_evidence_help),null));

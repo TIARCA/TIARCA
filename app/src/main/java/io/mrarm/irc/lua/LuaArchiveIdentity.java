@@ -17,19 +17,24 @@ import io.mrarm.irc.identity.IdentityRecognition;
  * No lookup creates an observation or bypasses a blocked graph membership.
  */
 final class LuaArchiveIdentity {
-    static final int CAPTURE_FIELDS = 8;
+    static final int CAPTURE_FIELDS = 9;
     private static final long SAMPLE_INTERVAL_MS = 2000;
     private static final int LIMIT = 64;
     private long nextSample;
 
     static String[] capture(Context context, String[] sender, String network,
                             IRCCaseMapping mapping) {
-        if (!IdentityArchiveSettings.isEnabled(context) || network == null ||
+        return capture(context,sender,network,mapping,"");
+    }
+
+    static String[] capture(Context context,String[] sender,String network,IRCCaseMapping mapping,String scope) {
+        if (scope==null || !IdentityArchiveSettings.isEnabled(context) || network == null ||
                 network.isEmpty() || mapping == null || sender.length != 5) return sender;
         String[] result = Arrays.copyOf(sender, CAPTURE_FIELDS);
         result[5] = network;
         result[6] = mapping.name();
         result[7] = Long.toString(IdentityArchive.generation());
+        result[8] = scope;
         return result;
     }
 
@@ -46,7 +51,7 @@ final class LuaArchiveIdentity {
         try {
             IdentityRecognition.Sample observation = new IdentityRecognition.Sample(
                     captured[5], IRCCaseMapping.valueOf(captured[6]), nick,
-                    captured[0], captured[1], captured[3], now);
+                    captured[0], captured[1], captured[3], now, captured[8]);
             if (!observation.valid() || IdentityRecognition.keys(observation).isEmpty()
                     || !IdentityArchive.exists(context))
                 return status("missing", generation);
@@ -84,7 +89,7 @@ final class LuaArchiveIdentity {
         try {
             IdentityRecognition.Sample observation = new IdentityRecognition.Sample(
                     captured[5], IRCCaseMapping.valueOf(captured[6]), nick,
-                    captured[0], captured[1], captured[3], now);
+                    captured[0], captured[1], captured[3], now, captured[8]);
             if (!observation.valid() || IdentityRecognition.keys(observation).isEmpty()) return missing;
             IdentityArchive archive = IdentityArchive.get(context);
             synchronized (archive) {
@@ -112,8 +117,11 @@ final class LuaArchiveIdentity {
                 int flags = 0;
                 if (page.complete) for (IdentityArchive.Membership m : page.rows) {
                     if (m.blocked || m.other != 0) continue;
-                    if ("ACCOUNT".equals(m.kind)) flags |= 1;
-                    if ("HOST_IDENT".equals(m.kind)) flags |= 2;
+                    for (IdentityRecognition.Key key : IdentityRecognition.keys(observation)) {
+                        if(!key.kind.name().equals(m.kind)||!key.value.equals(m.key))continue;
+                        if ("ACCOUNT".equals(m.kind)) flags |= 1;
+                        if ("HOST_IDENT".equals(m.kind)) flags |= 2;
+                    }
                 }
                 String encoded = encode(generation, node, 0, component.ids);
                 if (!encoded.startsWith("ok|") || generation != IdentityArchive.generation() ||

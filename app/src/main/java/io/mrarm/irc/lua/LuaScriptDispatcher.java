@@ -667,9 +667,14 @@ public final class LuaScriptDispatcher {
                 if (connection.getApiInstance() instanceof ServerConnectionApi) {
                     ServerConnectionData live = ((ServerConnectionApi) connection.getApiInstance())
                             .getServerConnectionData();
+                    io.mrarm.chatlib.irc.PassiveIdentityObserver observer=live.getPassiveIdentityObserver();
+                    String scope=observer instanceof io.mrarm.irc.identity.IdentityCollector?
+                            ((io.mrarm.irc.identity.IdentityCollector)observer).liveScope(
+                                    live.getSupportList().getCaseMapping(),sender.getNick(),
+                                    observed[0],observed[1],observed[3]):null;
                     observed = LuaArchiveIdentity.capture(context, observed,
                             connection.getIdentityArchiveNetwork(),
-                            live.getSupportList().getCaseMapping());
+                            live.getSupportList().getCaseMapping(),scope);
                 }
             } catch (RuntimeException unavailable) { /* Legacy sender remains valid. */ }
         }

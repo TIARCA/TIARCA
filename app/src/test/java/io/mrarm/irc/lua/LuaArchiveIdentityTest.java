@@ -126,6 +126,17 @@ public class LuaArchiveIdentityTest {
         archive.close();
         assertEquals(namespace,archive.archiveInstance());
     }
+    @Test public void nativeBridgeUsesOneAnchorForLiveSegmentAliases() {
+        LuaArchiveIdentity bridge=new LuaArchiveIdentity();
+        String[] first=LuaArchiveIdentity.capture(context,new String[]{"abcdef","host","","",""},NET,MAPPING,"transport:1");
+        String[] second=LuaArchiveIdentity.capture(context,new String[]{"abcdef","host","","acct",""},NET,MAPPING,"transport:1");
+        String a=bridge.resolve(context,first,"Alice",now/1000);
+        String b=bridge.resolve(context,second,"Bob",now/1000);
+        assertNotEquals("0",a.split("\\|",-1)[4]);
+        assertEquals(a.split("\\|",-1)[4],b.split("\\|",-1)[4]);
+        assertEquals(1,b.split("\\|",-1)[6].split(",").length);
+    }
+
     @Test public void noArchiveCreationAndClearInvalidatesCapturedSender() {
         String[] captured = capture("abcde", "same.example", "");
         long generation = IdentityArchive.generation();

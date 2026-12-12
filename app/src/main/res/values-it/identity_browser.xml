@@ -75,6 +75,7 @@
     <string name="identity_browser_details_action">Dettagli e identità correlate</string>
     <string name="identity_browser_linked_mask">Osservazione collegata: %1$s</string>
     <string name="identity_browser_link_unavailable">Osservazione collegata non disponibile</string>
+    <string name="identity_browser_session_history">Storico della sessione</string>
     <string-array name="identity_browser_fields">
         <item>Nickname</item>
         <item>Ident</item>

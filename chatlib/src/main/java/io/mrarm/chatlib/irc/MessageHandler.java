@@ -92,9 +92,13 @@ public class MessageHandler {
             identities.note(prefix.getNick(), null, null, params.get(1));
             identities.noteRealname(prefix.getNick(), params.get(2));
         }
+        // Capture the segment before a live PRIVMSG is delivered to AutoMod.
+        // Other handlers retain their existing processing order.
+        boolean messageObserved="PRIVMSG".equals(command)&&params.size()>=2;
+        if(messageObserved)observeIdentity(prefix, command, params, tags);
         handler.handle(connection, prefix, command, params, tags);
         identities.noteNumeric(command, params);
-        observeIdentity(prefix, command, params, tags);
+        if(!messageObserved)observeIdentity(prefix, command, params, tags);
         if ("JOIN".equals(command) && !params.isEmpty()) {
             String nick = prefix == null ? connection.getUserNick() : prefix.getNick();
             for (String channel : params.get(0).split(","))
