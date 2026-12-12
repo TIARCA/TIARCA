@@ -147,6 +147,42 @@ public class SQLitePrivateHistoryTest {
         assertEquals(1,file.getMessages("nick",-1,0,10,false,null,one).getMessages().size());
     }
 
+    @Test public void publicHistoryInventoryAndExpiryPreserveOtherHistoriesAndMessageIds() throws Exception {
+        storage.setPrivateHistoryRouter((nick,message)->()->nick==null||nick.startsWith("#")
+                ||nick.startsWith("~")?null:new PrivateHistoryScope(nick));
+        long now=System.currentTimeMillis(),old=now-40L*86400000;
+        storage.addMessage("#old",new MessageInfo(null,new Date(old),"old",MessageInfo.MessageType.NORMAL),null,null).get();
+        storage.addMessage("#OLD",new MessageInfo(null,new Date(now),"event",MessageInfo.MessageType.PRIVATE_PRESENCE_OFFLINE),null,null).get();
+        storage.addMessage("#protected",new MessageInfo(null,new Date(old),"keep",MessageInfo.MessageType.NORMAL),null,null).get();
+        storage.addMessage("~custom",new MessageInfo(null,new Date(now),"recent",MessageInfo.MessageType.NORMAL),null,null).get();
+        storage.addMessage("peer",new MessageInfo(null,new Date(now),"private",MessageInfo.MessageType.NORMAL),null,null).get();
+        storage.addMessage(null,new MessageInfo(null,new Date(now),"console",MessageInfo.MessageType.NORMAL),null,null).get();
+        java.util.Map<String,PrivateHistoryEntry> rows=storage.listChannelHistories().get();
+        assertEquals(4,rows.size());
+        assertEquals(old,rows.get("#old").lastMessage);
+        assertEquals(1,rows.get("#old").messages);
+        assertEquals(Integer.valueOf(1),storage.deleteChannelHistories(java.util.Collections.emptySet(),
+                now-30L*86400000,()->java.util.Collections.singleton("#protected")).get());
+        assertTrue(storage.getMessages("#old",10,null,null,null,null).get().getMessages().isEmpty());
+        assertEquals(3,storage.listChannelHistories().get().size());
+        assertEquals(1,storage.listPrivateHistories().get().size());
+        assertEquals("keep",storage.getMessages("#protected",10,null,null,null,null).get().getMessages().get(0).getMessage());
+        assertEquals("recent",storage.getMessages("~custom",10,null,null,null,null).get().getMessages().get(0).getMessage());
+        assertEquals(Integer.valueOf(1),storage.deleteChannelHistories(java.util.Collections.singleton("#protected"),
+                0,()->java.util.Collections.singleton("#protected")).get());
+        storage.addMessage("#old",new MessageInfo(null,new Date(now),"new",MessageInfo.MessageType.NORMAL),null,null).get();
+        assertEquals("new",storage.getMessages("#old",10,null,null,null,null).get().getMessages().get(0).getMessage());
+        assertEquals("private",storage.getMessages("peer",10,null,null,null,null).get().getMessages().get(0).getMessage());
+    }
+
+    @Test public void publicDeletionDoesNotReuseLiveRowIdentifiers() {
+        long first=file.addMessage("#room",new MessageInfo(null,new Date(),"old",MessageInfo.MessageType.NORMAL));
+        file.deleteChannelHistories(java.util.Collections.singleton("#room"));
+        long next=file.addMessage("#room",new MessageInfo(null,new Date(),"new",MessageInfo.MessageType.NORMAL));
+        assertTrue(next>first);
+        assertEquals(java.util.Collections.singletonList("new"),messages("#room"));
+    }
+
     @Test public void manualAndInactiveDeletionNeverTouchOtherOwnersOrChannels() throws Exception {
         storage.setPrivateHistoryRouter((nick,message)->()->nick.startsWith("#")?null:new PrivateHistoryScope(nick));
         long now=System.currentTimeMillis();

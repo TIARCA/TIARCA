@@ -1,6 +1,6 @@
 package io.mrarm.chatlib.android.storage;
 
-/** Aggregate of actual stored private rows, not a second identity record. */
+/** Aggregate of actual stored history rows, not a second identity record. Shared by public and private history administration. */
 public final class PrivateHistoryEntry {
     public final String owner, nick;
     public final long lastMessage, messages, bytes;

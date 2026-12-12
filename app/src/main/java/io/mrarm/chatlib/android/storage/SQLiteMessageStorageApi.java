@@ -393,6 +393,46 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         return result;
     }
 
+    private Map<String,PrivateHistoryEntry> channelInventory() {
+        Map<String,PrivateHistoryEntry> result=new HashMap<>();
+        for(long id:existingDailyFiles()) {
+            SQLiteMessageStorageFile file=openFileFor(id,true);
+            try {
+                for(PrivateHistoryEntry entry:file.channelHistoryEntries())
+                    result.merge(entry.owner,entry,PrivateHistoryEntry::combine);
+            } finally {file.removeReference();}
+        }
+        return result;
+    }
+
+    public Future<Map<String,PrivateHistoryEntry>> listChannelHistories() {
+        return executor.queue(this::channelInventory,null,null);
+    }
+
+    /** All selection and expiry decisions run in the same queue as writes.
+     * Presence events are included in size but never reset inactivity. */
+    public Future<Integer> deleteChannelHistories(java.util.Set<String> selected,long inactiveBefore,
+            java.util.function.Supplier<java.util.Set<String>> protections) {
+        java.util.Set<String> requested=new java.util.HashSet<>(selected);
+        return executor.queue(()->{
+            Map<String,PrivateHistoryEntry> current=channelInventory();
+            java.util.Set<String> remove=new java.util.HashSet<>(),keep=protections.get();
+            for(PrivateHistoryEntry row:current.values()) {
+                if(inactiveBefore>0) {
+                    if(row.lastMessage<inactiveBefore&&!keep.contains(row.owner))remove.add(row.owner);
+                } else if(requested.contains(row.owner))remove.add(row.owner);
+            }
+            if(remove.isEmpty())return 0;
+            for(long id:existingDailyFiles()) {
+                SQLiteMessageStorageFile file=openFileFor(id,true);
+                try {file.deleteChannelHistories(remove);}
+                finally {file.removeReference();}
+            }
+            notifyHistoriesDeleted();
+            return remove.size();
+        },null,null);
+    }
+
     public Future<Map<String,PrivateHistoryEntry>> listPrivateHistories() {
         return executor.queue(this::privateInventory,null,null);
     }
@@ -430,13 +470,17 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             finally {file.removeReference();}
         }
         privateInventory();
+        notifyHistoriesDeleted();
+        return owners.size();
+    }
+
+    private void notifyHistoriesDeleted() {
         java.util.Set<MessageListener> notify=new java.util.HashSet<>();
         synchronized(listeners) {
             notify.addAll(globalListeners);
             for(List<MessageListener> list:listeners.values())notify.addAll(list);
         }
         for(MessageListener listener:notify)listener.onPrivateHistoriesDeleted();
-        return owners.size();
     }
 
     public Future<Integer> deletePrivateHistories(java.util.Set<String> selected,long inactiveBefore,

@@ -829,7 +829,7 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
     @Override
     public void onPrivateHistoriesDeleted() {
         mMainHandler.post(()->{
-            if(isAdded()&&getView()!=null&&isPrivateConversation())reloadMessages(null);
+            if(isAdded()&&getView()!=null&&mChannelName!=null)reloadMessages(null);
         });
     }
 

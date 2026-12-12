@@ -477,6 +477,77 @@ public class SQLiteMessageStorageFile {
         return rows;
     }
 
+    // SQLite table identifiers compare ASCII case-insensitively. Do not fold
+    // Unicode or RFC1459 punctuation here: the actual table is authoritative.
+    public static String channelHistoryKey(String channel) {
+        if(channel==null)return "null";
+        StringBuilder key=new StringBuilder(channel.length());
+        for(int i=0;i<channel.length();i++) {
+            char ch=channel.charAt(i);
+            key.append(ch>='A'&&ch<='Z'?(char)(ch+('a'-'A')):ch);
+        }
+        return key.toString();
+    }
+
+    private List<String> channelTables() {
+        List<String> result=new ArrayList<>();
+        String prefix=MessagesContract.MessageEntry.TABLE_NAME_PREFIX;
+        try(Cursor c=database.rawQuery("SELECT name FROM sqlite_master WHERE type='table'",null)) {
+            while(c.moveToNext()) {
+                String name=c.getString(0);
+                if(name.regionMatches(true,0,prefix,0,prefix.length()))result.add(name);
+            }
+        }
+        return result;
+    }
+
+    /** The v3 reset removed every legacy nickname table; subsequent writes
+     * route PVTs to the separate owner table. The other tables are the public
+     * and server-console histories, including nonstandard IRC channel types. */
+    public synchronized List<PrivateHistoryEntry> channelHistoryEntries() {
+        List<PrivateHistoryEntry> result=new ArrayList<>();
+        if(!requestRead())throw new IllegalStateException("Unreadable chat history");
+        resetLegacyMessageTables();
+        int prefix=MessagesContract.MessageEntry.TABLE_NAME_PREFIX.length();
+        for(String table:channelTables()) {
+            String name=table.substring(prefix),key=channelHistoryKey(name);
+            try(Cursor c=database.rawQuery("SELECT count(*),coalesce(max(CASE WHEN type IN (0,1,2) THEN date END),0),"
+                    +"sum(CASE WHEN type IN (0,1,2) THEN 1 ELSE 0 END),"
+                    +"sum(coalesce(length(CAST(text AS BLOB)),0)+coalesce(length(CAST(sender_data AS BLOB)),0)"
+                    +"+coalesce(length(sender_uuid),0)+coalesce(length(CAST(extra AS BLOB)),0)+24)"
+                    +" FROM "+android.database.DatabaseUtils.sqlEscapeString(table)+" WHERE type<>-1",null)) {
+                if(c.moveToFirst()&&c.getLong(0)>0)
+                    result.add(new PrivateHistoryEntry(key,name,c.getLong(1),c.getLong(2),c.getLong(3)));
+            }
+        }
+        return result;
+    }
+
+    /** Preserve high-water row IDs in the current file, just as PVT deletion
+     * does. Never delete or rename a table from the private owner namespace. */
+    public synchronized void deleteChannelHistories(java.util.Set<String> channels) {
+        if(channels.isEmpty()||!requestRead())return;
+        resetLegacyMessageTables();
+        List<String> tables=new ArrayList<>();
+        int prefix=MessagesContract.MessageEntry.TABLE_NAME_PREFIX.length();
+        for(String table:channelTables())
+            if(channels.contains(channelHistoryKey(table.substring(prefix))))tables.add(table);
+        if(tables.isEmpty())return;
+        requireWrite();
+        try(Cursor secure=database.rawQuery("PRAGMA secure_delete=ON",null)) {secure.moveToFirst();}
+        database.beginTransaction();
+        try {
+            for(String name:tables) {
+                String table=android.database.DatabaseUtils.sqlEscapeString(name);
+                database.execSQL("UPDATE "+table+" SET sender_data=NULL,sender_uuid=NULL,date=0,text=NULL,type=-1,extra=NULL"
+                        +" WHERE _id=(SELECT max(_id) FROM "+table+")");
+                database.execSQL("DELETE FROM "+table+" WHERE _id<>(SELECT max(_id) FROM "+table+")");
+            }
+            database.setTransactionSuccessful();
+        } finally {database.endTransaction();}
+        compactFreedPages();
+    }
+
     /** Physical deletion, never a nickname-table operation. Keep row IDs monotonic by
      * retaining a deleted high-water row without its contents if required. */
     public synchronized void deletePrivateOwners(java.util.Set<String> owners) {
