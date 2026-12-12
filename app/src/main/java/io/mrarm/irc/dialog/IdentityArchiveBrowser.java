@@ -1,6 +1,15 @@
 package io.mrarm.irc.dialog;
 
-import android.app.Activity;
+import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.os.Bundle;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.MenuItem;
 import android.content.Context;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -11,7 +20,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
 import android.view.View;
-import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.ArrayAdapter;
@@ -19,10 +27,16 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
-import android.widget.Spinner;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageButton;
 import android.widget.TextView;
 import androidx.appcompat.app.AlertDialog;
-import io.mrarm.irc.MainActivity;
+import androidx.activity.OnBackPressedCallback;
+import androidx.core.graphics.ColorUtils;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
+import io.mrarm.irc.ThemedActivity;
+import io.mrarm.irc.util.AppFontManager;
 import io.mrarm.irc.R;
 import io.mrarm.irc.identity.IdentityArchive;
 import io.mrarm.irc.identity.IdentityArchiveSettings;
@@ -39,32 +53,38 @@ import java.util.function.Function;
  * Read-only local discovery, apart from explicitly confirmed reversible evidence edits.
  * Never sends an IRC command, opens a PVT or changes moderation history.
  */
-public final class IdentityArchiveBrowser {
+public final class IdentityArchiveBrowser extends ThemedActivity {
     private static final int PAGE=50, DETAIL_LIMIT=128;
     private static final long DAY_MS=86_400_000L;
-    private final Context context;
-    private final String network;
-    private final AlertDialog dialog;
-    private final LinearLayout searchControls;
-    private final EditText query;
-    private final Spinner field;
-    private final Button search,back;
-    private final TextView status;
-    private final ListView list;
+    private static final String EXTRA_NETWORK="archive_network", EXTRA_NICK="archive_nick";
+    private Context context;
+    private String network;
+    private LinearLayout searchControls;
+    private EditText query;
+    private ImageButton search;
+    private TextView status;
+    private ListView list;
+    private Runnable detailsBack;
+    private final List<Button> filters=new ArrayList<>();
+    private int selectedField;
+    private int background,primary,secondary,surface,outline,highlight;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final List<Row> rows=new ArrayList<>();
-    private final ArrayAdapter<Row> adapter;
+    private ArrayAdapter<Row> adapter;
     private int sequence,offset;
     private String lastQuery="";
     private IdentityArchive.SearchField lastField=IdentityArchive.SearchField.NICK;
 
     private static final class Row {
-        final String text,mask,account,details;
+        final String text,nick,ident,host,account,details;
         final Runnable action;
-        Row(String text,Runnable action) {this(text,null,null,null,action);}
-        Row(String text,String mask,String account,String details,Runnable action) {
-            this.text=text;this.mask=mask;this.account=account;this.details=details;this.action=action;
+        boolean expanded;
+        Row(String text,Runnable action) {this(text,null,null,null,null,null,action);}
+        Row(String text,String nick,String ident,String host,String account,String details,Runnable action) {
+            this.text=text;this.nick=nick;this.ident=ident;this.host=host;
+            this.account=account;this.details=details;this.action=action;
         }
+        boolean identity() {return nick!=null||account!=null;}
     }
     private static final class NodeData {
         final IdentityArchive.Snapshot snapshot;
@@ -85,7 +105,10 @@ public final class IdentityArchiveBrowser {
 
     public static void show(Context context,String network,String initialNick) {
         if(context==null)return;
-        new IdentityArchiveBrowser(context,network,initialNick).open();
+        Intent intent=new Intent(context,IdentityArchiveBrowser.class)
+                .putExtra(EXTRA_NETWORK,network).putExtra(EXTRA_NICK,initialNick);
+        if(!(context instanceof android.app.Activity))intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(intent);
     }
 
     /** Shared explicit reset: command and Storage settings use the same operation. */
@@ -107,102 +130,185 @@ public final class IdentityArchiveBrowser {
                 })).show();
     }
 
-    private IdentityArchiveBrowser(Context context,String network,String initialNick) {
-        this.context=context;
-        this.network=network==null||network.isEmpty()?null:network;
-        AlertDialog.Builder builder=new AlertDialog.Builder(context);
-        Context themed=builder.getContext();
-        LinearLayout root=new LinearLayout(themed);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16),dp(8),dp(16),dp(8));
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        context=this;
+        String scope=getIntent().getStringExtra(EXTRA_NETWORK);
+        network=scope==null||scope.isEmpty()?null:scope;
+        setTitle(R.string.identity_browser_title);
+        if(getSupportActionBar()!=null)getSupportActionBar().setDisplayHomeAsUpEnabled(true);
 
-        searchControls=new LinearLayout(themed);
+        TextView probe=new TextView(this);
+        primary=themeColor(android.R.attr.textColorPrimary,probe.getCurrentTextColor());
+        background=themeColor(android.R.attr.colorBackground,Color.BLACK);
+        // Derive every surface from the current theme, including custom presets.
+        secondary=ColorUtils.blendARGB(background,primary,.76f);
+        surface=ColorUtils.blendARGB(background,primary,.065f);
+        outline=ColorUtils.blendARGB(background,primary,.22f);
+        int accent=themeColor(androidx.appcompat.R.attr.colorAccent,primary);
+        highlight=ColorUtils.blendARGB(surface,accent,.19f);
+
+        LinearLayout root=new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(12),dp(8),dp(12),0);
+        root.setBackgroundColor(background);
+        root.setFocusableInTouchMode(true);
+
+        searchControls=new LinearLayout(this);
         searchControls.setOrientation(LinearLayout.VERTICAL);
-        field=new Spinner(themed);
-        ArrayAdapter<CharSequence> choices=ArrayAdapter.createFromResource(themed,R.array.identity_browser_fields,
-                android.R.layout.simple_spinner_item);
-        choices.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        field.setAdapter(choices);
-        searchControls.addView(field);
-        query=new EditText(themed);
+        HorizontalScrollView filterScroll=new HorizontalScrollView(this);
+        filterScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout filterRow=new LinearLayout(this);
+        filterRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[] labels=getResources().getStringArray(R.array.identity_browser_fields);
+        for(int i=0;i<labels.length;i++) {
+            final int choice=i;
+            Button chip=new Button(this);
+            chip.setText(labels[i]);chip.setAllCaps(false);chip.setTextSize(14);
+            chip.setMinHeight(dp(44));chip.setMinimumHeight(dp(44));
+            chip.setMinWidth(0);chip.setMinimumWidth(0);
+            chip.setPadding(dp(15),0,dp(15),0);
+            LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,dp(44));
+            cp.setMarginEnd(dp(6));filterRow.addView(chip,cp);filters.add(chip);
+            chip.setOnClickListener(v->{
+                if(selectedField==choice)return;
+                selectField(choice);
+                if(query.length()>0)submit();
+            });
+        }
+        filterScroll.addView(filterRow);
+        searchControls.addView(filterScroll);
+        selectField(0);
+
+        LinearLayout input=new LinearLayout(this);
+        input.setGravity(Gravity.CENTER_VERTICAL);
+        input.setBackground(rounded(surface,outline,12));
+        LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+        ip.topMargin=dp(10);ip.bottomMargin=dp(6);
+        searchControls.addView(input,ip);
+        search=iconButton(R.drawable.ic_search_white,tr(R.string.identity_browser_search));
+        search.setOnClickListener(v->submit());
+        input.addView(search,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        query=new EditText(this);
         query.setHint(R.string.identity_browser_query);
         query.setSingleLine(true);
+        query.setTextSize(16);
+        query.setBackground(null);
+        query.setPadding(0,dp(8),0,dp(8));
+        query.setTextColor(primary);query.setHintTextColor(secondary);
         query.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         query.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        if(initialNick!=null)query.setText(initialNick);
-        searchControls.addView(query);
-        search=new Button(themed);
-        search.setText(R.string.identity_browser_search);
-        searchControls.addView(search);
+        query.setContentDescription(tr(R.string.identity_browser_query));
+        input.addView(query,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
+        ImageButton clear=iconButton(R.drawable.ic_close,tr(R.string.identity_browser_clear_search));
+        clear.setOnClickListener(v->{
+            query.setText("");lastQuery="";offset=0;++sequence;
+            render(searchIntro(),Collections.emptyList());query.requestFocus();
+        });
+        input.addView(clear,new LinearLayout.LayoutParams(dp(48),dp(48)));
         root.addView(searchControls);
-
-        back=new Button(themed);
-        back.setText(R.string.identity_browser_back);
-        back.setVisibility(View.GONE);
-        root.addView(back);
-
-        status=new TextView(themed);
-        status.setTextSize(13);
+        status=new TextView(this);
+        status.setTextColor(secondary);
+        status.setTextSize(14);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        status.setPadding(0,dp(6),0,dp(6));
+        status.setPadding(dp(2),dp(8),dp(2),dp(8));
         root.addView(status);
-        list=new ListView(themed);
-        list.setDividerHeight(dp(1));
-        list.setItemsCanFocus(false);
-        adapter=new ArrayAdapter<Row>(themed,android.R.layout.simple_list_item_1,new ArrayList<Row>()) {
+
+        list=new ListView(this);
+        list.setDivider(new ColorDrawable(Color.TRANSPARENT));list.setDividerHeight(dp(8));
+        list.setClipToPadding(false);list.setItemsCanFocus(true);
+        list.setPadding(0,0,0,dp(8));
+        adapter=new ArrayAdapter<Row>(this,android.R.layout.simple_list_item_1,new ArrayList<Row>()) {
             @Override public View getView(int position,View convertView,ViewGroup parent) {
                 Row row=getItem(position);
-                LinearLayout result=new LinearLayout(getContext());
-                result.setOrientation(LinearLayout.VERTICAL);
-                result.setPadding(dp(8),dp(12),dp(8),dp(12));
-                if(row==null)return result;
-                TextView heading=rowText(result,row.text,16,true,row.action);
-                if(row.mask!=null) {
-                    TextView mask=rowText(result,row.mask,14,false,row.action);
-                    if(!row.mask.equals(tr(R.string.identity_browser_mask_unavailable)))
-                        copyOnHold(mask,row.mask);
-                }
-                if(row.account!=null&&row.mask!=null) {
-                    TextView account=rowText(result,tr(R.string.identity_browser_account_value,accountLabel(row.account)),
-                            14,false,row.action);
-                    if(authenticated(row.account))copyOnHold(account,row.account);
-                }
-                if(row.details!=null&&!row.details.isEmpty()) {
-                    TextView detail=rowText(result,row.details,13,false,row.action);
-                    detail.setTextColor(status.getCurrentTextColor());
-                }
-                // Permanent account rows expose the actual value as the heading.
-                if(row.mask==null&&authenticated(row.account))copyOnHold(heading,row.account);
-                return result;
+                return row==null?new View(getContext()):resultCard(row);
             }
         };
         list.setAdapter(adapter);
-        int height=Math.max(dp(120),Math.min(dp(380),
-                themed.getResources().getDisplayMetrics().heightPixels*2/5));
-        root.addView(list,new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,height));
-        list.setOnItemClickListener((parent,view,position,id)->{
-            if(position<rows.size()&&rows.get(position).action!=null)rows.get(position).action.run();
-        });
-
-        dialog=builder.setTitle(R.string.identity_browser_title).setView(root)
-                .setNegativeButton(R.string.identity_browser_close,null).create();
-        search.setOnClickListener(v->submit());
+        root.addView(list,new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,0,1));
         query.setOnEditorActionListener((v,action,event)->{
-            if(action==EditorInfo.IME_ACTION_SEARCH) {if(search.isEnabled())submit();return true;}
+            if(action==EditorInfo.IME_ACTION_SEARCH) {submit();return true;}
             return false;
         });
+        setContentView(root);
+        // Keep the result list clear of navigation bars; ThemedActivity handles
+        // the action-bar overlap separately. Do not add a second top inset.
+        ViewCompat.setOnApplyWindowInsetsListener(list,(v,insets)->{
+            int bottom=insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom;
+            v.setPadding(0,0,0,dp(8)+bottom);
+            return insets;
+        });
+        getOnBackPressedDispatcher().addCallback(this,new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() {navigateBack();}
+        });
+        root.requestFocus();
+        showSearchControls();
+        render(searchIntro(),Collections.emptyList());
+        if(state!=null) {
+            selectField(Math.max(0,Math.min(filters.size()-1,state.getInt("field"))));
+            query.setText(state.getString("query",""));
+            lastQuery=state.getString("lastQuery","");
+            lastField=IdentityArchive.SearchField.values()[Math.max(0,Math.min(filters.size()-1,
+                    state.getInt("lastField")))];
+            if(!lastQuery.isEmpty())searchPage(state.getInt("offset"));
+        } else {
+            String initial=getIntent().getStringExtra(EXTRA_NICK);
+            if(initial!=null&&!initial.isEmpty()) {query.setText(initial);submit();}
+        }
     }
 
-    private void open() {
-        dialog.show();
-        if(dialog.getWindow()!=null)
-            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
-                    |WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        if(context instanceof MainActivity)((MainActivity)context).setFragmentDialog(dialog);
-        showSearchControls();
-        status.setText(searchIntro());
-        status.setVisibility(status.length()==0?View.GONE:View.VISIBLE);
-        if(query.length()>0)submit();
+    @Override protected void onSaveInstanceState(Bundle out) {
+        out.putString("query",query.getText().toString());
+        out.putInt("field",selectedField);out.putString("lastQuery",lastQuery);
+        out.putInt("lastField",lastField.ordinal());out.putInt("offset",offset);
+        super.onSaveInstanceState(out);
+    }
+
+    @Override public boolean onOptionsItemSelected(MenuItem item) {
+        if(item.getItemId()==android.R.id.home) {navigateBack();return true;}
+        return super.onOptionsItemSelected(item);
+    }
+    private void navigateBack() {
+        if(detailsBack!=null)detailsBack.run();else finish();
+    }
+
+    private int themeColor(int attr,int fallback) {
+        android.content.res.TypedArray array=obtainStyledAttributes(new int[]{attr});
+        try {return array.getColor(0,fallback);} finally {array.recycle();}
+    }
+    private GradientDrawable rounded(int fill,int border,int radius) {
+        GradientDrawable shape=new GradientDrawable();
+        shape.setColor(fill);shape.setCornerRadius(dp(radius));shape.setStroke(dp(1),border);
+        return shape;
+    }
+    private void selectable(View view) {
+        TypedValue value=new TypedValue();
+        if(getTheme().resolveAttribute(android.R.attr.selectableItemBackground,value,true)
+                && value.resourceId!=0)view.setBackgroundResource(value.resourceId);
+    }
+    private ImageButton iconButton(int drawable,String description) {
+        ImageButton icon=new ImageButton(this);
+        icon.setImageResource(drawable);icon.setColorFilter(primary);
+        icon.setContentDescription(description);
+        icon.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
+        icon.setPadding(dp(12),dp(12),dp(12),dp(12));
+        selectable(icon);
+        return icon;
+    }
+    private void selectField(int selected) {
+        selectedField=selected;
+        for(int i=0;i<filters.size();i++) {
+            Button chip=filters.get(i);
+            boolean active=i==selected;
+            chip.setSelected(active);
+            chip.setTextColor(primary);
+            chip.setTypeface(null,active?Typeface.BOLD:Typeface.NORMAL);
+            chip.setBackground(new RippleDrawable(ColorStateList.valueOf(outline),
+                    rounded(active?highlight:surface,active?secondary:outline,24),null));
+        }
     }
 
     private int dp(int value) {
@@ -241,40 +347,140 @@ public final class IdentityArchiveBrowser {
         return network==null?scope(value)+"\n":"";
     }
     private Row maskRow(IdentityArchive.Mask m,String scope,String extra,Runnable action) {
-        String mask=m.ident==null||m.ident.isEmpty()||m.host==null||m.host.isEmpty()
-                ?tr(R.string.identity_browser_mask_unavailable):m.nick+"!"+m.ident+"@"+m.host;
-        return new Row(shown(m.nick),mask,m.account==null?"":m.account,
+        return new Row(shown(m.nick),m.nick,m.ident,m.host,m.account==null?"":m.account,
                 networkDetails(scope)+dates(m.firstSeen,m.lastSeen)
                         +(extra==null||extra.isEmpty()?"":"\n"+extra),action);
     }
     private Row accountRow(IdentityArchive.AccountAnchor a,Runnable action) {
-        return new Row(a.account,null,a.account,networkDetails(a.network)
+        return new Row(a.account,null,null,null,a.account,networkDetails(a.network)
                 +dates(a.firstSeen,a.lastSeen),action);
     }
-    private TextView rowText(LinearLayout parent,String text,int size,boolean bold,Runnable action) {
-        TextView view=new TextView(parent.getContext());
-        view.setText(text);
-        view.setTextSize(size);
-        android.content.res.TypedArray colors=parent.getContext().obtainStyledAttributes(
-                new int[]{android.R.attr.textColorPrimary});
-        android.content.res.ColorStateList primary=colors.getColorStateList(0);
-        colors.recycle();
-        if(primary!=null)view.setTextColor(primary);
-        if(bold)view.setTypeface(null,Typeface.BOLD);
-        view.setPadding(0,dp(2),0,dp(2));
-        parent.addView(view,new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,LinearLayout.LayoutParams.WRAP_CONTENT));
-        if(action!=null)view.setOnClickListener(v->action.run());
-        return view;
+    static boolean hasValue(String value) {return value!=null&&!value.isEmpty();}
+    static String fullMask(String nick,String ident,String host) {
+        return hasValue(nick)&&hasValue(ident)&&hasValue(host)?nick+"!"+ident+"@"+host:null;
     }
-    private void copyOnHold(TextView view,String value) {
-        view.setOnLongClickListener(v->{
-            ClipboardManager clipboard=(ClipboardManager)context.getSystemService(Context.CLIPBOARD_SERVICE);
-            if(clipboard==null)return false;
-            clipboard.setPrimaryClip(ClipData.newPlainText(tr(R.string.identity_browser_title),value));
-            Toast.makeText(context,R.string.identity_browser_copied,Toast.LENGTH_SHORT).show();
-            return true;
-        });
+    private TextView text(String value,int size,int color,boolean bold) {
+        TextView v=new TextView(this);
+        v.setText(value);v.setTextSize(size);v.setTextColor(color);
+        if(bold)v.setTypeface(null,Typeface.BOLD);
+        return v;
+    }
+    private void line(LinearLayout parent) {
+        View divider=new View(this);divider.setBackgroundColor(outline);
+        parent.addView(divider,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(1)));
+    }
+    private View resultCard(Row row) {
+        LinearLayout card=new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(12),dp(6),dp(8),dp(8));
+        card.setBackground(rounded(surface,outline,14));
+        if(!row.identity()) {
+            TextView label=text(row.text,15,primary,false);
+            label.setPadding(dp(2),dp(10),dp(6),dp(10));
+            card.addView(label);
+            if(row.action!=null) {
+                selectable(label);label.setOnClickListener(v->row.action.run());
+            }
+            AppFontManager.applyToHierarchy(card);
+            return card;
+        }
+
+        LinearLayout heading=new LinearLayout(this);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title=text(row.text,17,primary,true);
+        title.setPadding(0,dp(8),0,dp(8));
+        heading.addView(title,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
+        ImageButton expand=iconButton(R.drawable.ic_expand,
+                tr(row.expanded?R.string.identity_browser_collapse_card:R.string.identity_browser_expand_card));
+        heading.addView(expand,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        card.addView(heading);
+        if(hasValue(row.nick))copyOnHold(title,row.nick);
+        else if(authenticated(row.account))copyOnHold(title,row.account);
+
+        LinearLayout fields=new LinearLayout(this);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        if(row.nick!=null) {
+            line(fields);
+            copyField(fields,R.string.identity_browser_field_nick,shown(row.nick),row.nick,false);
+            line(fields);
+            copyField(fields,R.string.identity_browser_field_ident,shown(row.ident),row.ident,false);
+            line(fields);
+            copyField(fields,R.string.identity_browser_field_host,shown(row.host),row.host,false);
+        }
+        line(fields);
+        copyField(fields,R.string.identity_browser_field_account,accountLabel(row.account),
+                authenticated(row.account)?row.account:null,false);
+        if(row.nick!=null) {
+            String mask=fullMask(row.nick,row.ident,row.host);
+            line(fields);
+            copyField(fields,R.string.identity_browser_field_mask,
+                    mask==null?tr(R.string.identity_browser_mask_unavailable):mask,mask,true);
+        }
+        if(row.action!=null) {
+            Button related=new Button(this);
+            related.setAllCaps(false);
+            related.setText(row.nick!=null?R.string.identity_browser_details_action:
+                    R.string.identity_browser_find_account_observations);
+            related.setOnClickListener(v->row.action.run());
+            fields.addView(related);
+        }
+        card.addView(fields);
+        if(row.details!=null&&!row.details.isEmpty()) {
+            line(card);
+            TextView dates=text(row.details,12,secondary,false);
+            dates.setPadding(0,dp(8),dp(4),dp(2));card.addView(dates);
+        }
+        Runnable refresh=()->{
+            fields.setVisibility(row.expanded?View.VISIBLE:View.GONE);
+            expand.setRotation(row.expanded?180f:0f);
+            expand.setContentDescription(tr(row.expanded?R.string.identity_browser_collapse_card:
+                    R.string.identity_browser_expand_card));
+        };
+        View.OnClickListener toggle=v->{row.expanded=!row.expanded;refresh.run();};
+        heading.setOnClickListener(toggle);title.setOnClickListener(toggle);expand.setOnClickListener(toggle);
+        refresh.run();
+        AppFontManager.applyToHierarchy(card);
+        return card;
+    }
+    private void copyField(LinearLayout parent,int labelId,String display,String raw,boolean mask) {
+        LinearLayout row=new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        if(mask)row.setBackground(rounded(highlight,outline,8));
+        TextView label=text(tr(labelId),13,secondary,true);
+        label.setPadding(dp(3),dp(5),dp(5),dp(5));
+        // Vertical label + value uses the available width even in narrow
+        // split-screen or enlarged font layouts; the copy target stays 48dp.
+        LinearLayout words=new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.addView(label);
+        TextView value=text(display,15,primary,false);
+        value.setPadding(dp(3),0,dp(5),dp(6));
+        value.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
+        words.addView(value,new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.addView(words,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
+        ImageButton button=iconButton(R.drawable.ic_content_copy,tr(R.string.identity_browser_copy_field,tr(labelId)));
+        row.addView(button,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        boolean valid=hasValue(raw);
+        button.setEnabled(valid);
+        button.setAlpha(valid?1f:.3f);
+        if(valid) {
+            button.setOnClickListener(v->copyValue(raw));
+            copyOnHold(label,raw);copyOnHold(value,raw);copyOnHold(words,raw);
+        }
+        parent.addView(row,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+    private boolean copyValue(String value) {
+        if(!hasValue(value))return false;
+        ClipboardManager clipboard=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+        if(clipboard==null)return false;
+        clipboard.setPrimaryClip(ClipData.newPlainText(tr(R.string.identity_browser_title),value));
+        Toast.makeText(this,R.string.identity_browser_copied,Toast.LENGTH_SHORT).show();
+        return true;
+    }
+    private void copyOnHold(View view,String value) {
+        if(hasValue(value))view.setOnLongClickListener(v->copyValue(value));
     }
     private String kind(String kind) {
         switch(kind) {
@@ -301,17 +507,19 @@ public final class IdentityArchiveBrowser {
     }
     private void showSearchControls() {
         searchControls.setVisibility(View.VISIBLE);
-        back.setVisibility(View.GONE);
+        detailsBack=null;
     }
     private void showDetails(Runnable onBack) {
         searchControls.setVisibility(View.GONE);
-        back.setVisibility(View.VISIBLE);
-        back.setOnClickListener(v->onBack.run());
+        detailsBack=onBack;
     }
     private void render(String text,List<Row> result) {
         status.setText(text);
         status.setVisibility(text.isEmpty()?View.GONE:View.VISIBLE);
         rows.clear();rows.addAll(result);
+        // Open the first identity card. Remaining results can be expanded
+        // independently, without changing their actual observation IDs.
+        for(Row row:rows)if(row.identity()) {row.expanded=true;break;}
         adapter.setNotifyOnChange(false);
         adapter.clear();
         adapter.addAll(rows);
@@ -320,8 +528,7 @@ public final class IdentityArchiveBrowser {
         search.setEnabled(true);
     }
     private boolean alive() {
-        return dialog.isShowing() && (!(context instanceof Activity)
-                ||(!((Activity)context).isFinishing()&&!((Activity)context).isDestroyed()));
+        return !isFinishing()&&!isDestroyed();
     }
     private <T> void load(long expected,Function<IdentityArchive,T> task,Consumer<T> success) {
         int request=++sequence;
@@ -356,7 +563,7 @@ public final class IdentityArchiveBrowser {
     }
     private void submit() {
         String q=query.getText().toString().trim();
-        IdentityArchive.SearchField f=IdentityArchive.SearchField.values()[field.getSelectedItemPosition()];
+        IdentityArchive.SearchField f=IdentityArchive.SearchField.values()[selectedField];
         if(q.isEmpty()||q.length()>(f==IdentityArchive.SearchField.HOST?192:64)
                 ||q.matches(".*[\\s\\p{Cntrl}].*")) {
             query.setError(tr(R.string.identity_browser_invalid_query));return;
@@ -385,11 +592,11 @@ public final class IdentityArchiveBrowser {
         int from=offset;
         load(g,a->a.searchLocal(network,f,q,System.currentTimeMillis(),from,PAGE),result->{
             List<Row> data=new ArrayList<>();
+            for(IdentityArchive.SearchHit hit:result.observations)
+                data.add(maskRow(hit.mask,hit.network,null,
+                        ()->showNode(hit.id,g,this::returnToSearch)));
             for(IdentityArchive.AccountAnchor account:result.accounts)
                 data.add(accountRow(account,()->showAccount(account.id,g)));
-            for(IdentityArchive.SearchHit hit:result.observations)
-                data.add(maskRow(hit.mask,hit.network,tr(R.string.identity_browser_related),
-                        ()->showNode(hit.id,g,this::returnToSearch)));
             if(from>0)data.add(new Row(tr(R.string.identity_browser_previous),()->searchPage(from-PAGE)));
             if(result.more)data.add(new Row(tr(R.string.identity_browser_next),()->searchPage(from+PAGE)));
             int count=result.observations.size()+result.accounts.size();
@@ -408,7 +615,7 @@ public final class IdentityArchiveBrowser {
             List<Row> data=new ArrayList<>();
             data.add(accountRow(account,null));
             data.add(new Row(tr(R.string.identity_browser_find_account_observations),()->{
-                field.setSelection(IdentityArchive.SearchField.ACCOUNT.ordinal());
+                selectField(IdentityArchive.SearchField.ACCOUNT.ordinal());
                 query.setText(account.account);submit();
             }));
             render("",data);

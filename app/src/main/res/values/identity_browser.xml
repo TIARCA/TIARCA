@@ -63,6 +63,16 @@
     <string name="identity_browser_page_short">Page %1$d</string>
     <string name="identity_browser_reset_usage">Use /archivio reset to clear the local identity archive.</string>
     <string name="identity_browser_reset_confirm">Delete the entire local identity archive, including permanent accounts, correlations and private-chat identity bindings? Chat messages, Lua settings and journals remain. AutoMod history tied to the deleted native observations will no longer be usable. Collection resumes if enabled. This cannot be undone.</string>
+    <string name="identity_browser_clear_search">Clear search</string>
+    <string name="identity_browser_field_nick">Nickname</string>
+    <string name="identity_browser_field_ident">Ident</string>
+    <string name="identity_browser_field_host">Host</string>
+    <string name="identity_browser_field_account">Account</string>
+    <string name="identity_browser_field_mask">Full mask</string>
+    <string name="identity_browser_copy_field">Copy %1$s</string>
+    <string name="identity_browser_expand_card">Expand result</string>
+    <string name="identity_browser_collapse_card">Collapse result</string>
+    <string name="identity_browser_details_action">Details and related identities</string>
     <string-array name="identity_browser_fields">
         <item>Nickname</item>
         <item>Ident</item>

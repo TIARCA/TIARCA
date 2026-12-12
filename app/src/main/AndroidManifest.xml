@@ -176,6 +176,11 @@
             android:theme="@style/AppTheme.NoActionBar"
             android:windowSoftInputMode="adjustResize|stateHidden" />
         <activity
+            android:name=".dialog.IdentityArchiveBrowser"
+            android:exported="false"
+            android:label="@string/identity_browser_title"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
+        <activity
             android:name=".StorageSettingsActivity"
             android:exported="true"
             android:label="@string/pref_header_storage" />

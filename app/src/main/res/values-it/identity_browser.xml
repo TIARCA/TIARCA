@@ -63,6 +63,16 @@
     <string name="identity_browser_page_short">Pagina %1$d</string>
     <string name="identity_browser_reset_usage">Usa /archivio reset per eliminare l’archivio identità locale.</string>
     <string name="identity_browser_reset_confirm">Eliminare tutto l’archivio identità locale, inclusi account permanenti, correlazioni e collegamenti delle identità ai PVT? Messaggi, impostazioni Lua e journal rimangono. Lo storico AutoMod legato alle osservazioni native eliminate non sarà più utilizzabile. La raccolta riprende se attiva. L’operazione è irreversibile.</string>
+    <string name="identity_browser_clear_search">Cancella ricerca</string>
+    <string name="identity_browser_field_nick">Nickname</string>
+    <string name="identity_browser_field_ident">Ident</string>
+    <string name="identity_browser_field_host">Host</string>
+    <string name="identity_browser_field_account">Account</string>
+    <string name="identity_browser_field_mask">Mask completa</string>
+    <string name="identity_browser_copy_field">Copia %1$s</string>
+    <string name="identity_browser_expand_card">Espandi risultato</string>
+    <string name="identity_browser_collapse_card">Comprimi risultato</string>
+    <string name="identity_browser_details_action">Dettagli e identità correlate</string>
     <string-array name="identity_browser_fields">
         <item>Nickname</item>
         <item>Ident</item>

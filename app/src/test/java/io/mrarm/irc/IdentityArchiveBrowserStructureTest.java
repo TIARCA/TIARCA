@@ -27,6 +27,18 @@ public class IdentityArchiveBrowserStructureTest {
         assertTrue(browser.contains("setMembershipBlocked"));
         assertTrue(browser.contains("setOnLongClickListener"));
         assertTrue(browser.contains("setPrimaryClip"));
+        assertTrue(browser.contains("extends ThemedActivity"));
+        assertTrue(browser.contains("HorizontalScrollView"));
+        assertTrue(browser.contains("row.expanded=!row.expanded"));
+        assertTrue(browser.contains("R.drawable.ic_content_copy"));
+        for(String field:new String[]{"nick","ident","host","account","mask"})
+            assertTrue(browser.contains("R.string.identity_browser_field_"+field));
+        assertTrue(browser.contains("copyOnHold(value,raw)"));
+        assertTrue(browser.contains("button.setOnClickListener(v->copyValue(raw))"));
+        assertTrue(browser.contains("fullMask(row.nick,row.ident,row.host)"));
+        assertFalse(browser.contains("SOFT_INPUT_ADJUST_RESIZE"));
+        String manifest=read("src/main/AndroidManifest.xml");
+        assertTrue(manifest.contains("android:name=\".dialog.IdentityArchiveBrowser\"\n            android:exported=\"false\""));
         assertFalse(browser.contains("R.string.identity_browser_intro"));
         assertTrue(storage.contains("IdentityArchiveBrowser.confirmReset"));
         String sender=read("src/main/java/io/mrarm/irc/chat/ChatFragmentSendMessageHelper.java");
