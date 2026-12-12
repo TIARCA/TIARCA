@@ -115,6 +115,16 @@ public class SimosnapAvatarBehaviorTest {
     }
 
     @Test
+    public void oldMessageCannotBorrowAvatarFromReusedNick() {
+        io.mrarm.chatlib.irc.IrcIdentityCache cache=new io.mrarm.chatlib.irc.IrcIdentityCache();
+        cache.note("Nick","new","host","newAccount");
+        io.mrarm.chatlib.dto.MessageSenderInfo old=new io.mrarm.chatlib.dto.MessageSenderInfo("Nick","old","host",null,null);
+        assertNull(SimosnapAvatarManager.observedMessageAccount(cache,old));
+        io.mrarm.chatlib.dto.MessageSenderInfo current=new io.mrarm.chatlib.dto.MessageSenderInfo("Nick","new","host",null,null);
+        assertEquals("newAccount",SimosnapAvatarManager.observedMessageAccount(cache,current));
+    }
+
+    @Test
     public void largeAvatarFallsBackToThumbnailForSameAccount() {
         String[] urls = SimosnapAvatarLoader.getCandidateUrls("ExampleAccount", true);
 

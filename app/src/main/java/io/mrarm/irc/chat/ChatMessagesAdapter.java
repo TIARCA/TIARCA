@@ -765,7 +765,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
             mAvatar.setImageDrawable(fallback);
             mAvatar.setVisibility(View.VISIBLE);
             if (!formats.getMessageCustomAvatars()) return;
-            String account = SimosnapAvatarManager.getAccount(mFragment.getConnectionInfo(), nick);
+            String account = SimosnapAvatarManager.getMessageAccount(mFragment.getConnectionInfo(), message.getSender());
             SimosnapAvatarLoader.load(mAvatar, mFragment.getConnectionInfo(), account, false, loaded -> {
                 if (!loaded) {
                     mAvatar.setImageDrawable(fallback);

@@ -253,7 +253,6 @@ public class ServerConnectionInfo {
                     if(transition!=null)storage.queuePrivateTransition(transition);
                 }
                 followIdentityPrivateNickChange(oldNick,newNick);
-                rememberPrivateConversationNickChange(oldNick, newNick);
                 mMonitoredUsers.onNickChanged(monitoredConnectionData, oldNick, newNick);
             }, null, null);
             monitoredConnectionData.getCommandHandlerList().registerHandler(mMonitoredUsers);
@@ -809,12 +808,6 @@ public class ServerConnectionInfo {
         return !data.getSupportList().getSupportedChannelTypes().contains(name.charAt(0));
     }
 
-    private void rememberPrivateConversationNickChange(String oldNick, String newNick) {
-        WhoXAccountHandler handler = getWhoXAccountHandler();
-        if (handler != null)
-            handler.renameNick(oldNick, newNick);
-    }
-
     private void reconcilePrivateConversationsAfterReconnect(IRCConnection connection,
             List<String> previousChannels,List<String> joinedChannels) {
         WhoXAccountHandler handler=getWhoXAccountHandler();
@@ -908,7 +901,7 @@ public class ServerConnectionInfo {
                             else observed.put(nick,account);
                         }
                     });
-                    connection.sendCommandRaw("WHO "+channel+" %tna,"+token,null,error->{failed.set(true);done.run();});
+                    connection.sendCommandRaw(WhoXAccountHandler.query(channel,token),null,error->{failed.set(true);done.run();});
                 }
             } catch(RuntimeException e) {Log.w("ServerConnectionInfo","Private target reconciliation unavailable");}
         });
