@@ -90,8 +90,11 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
         final IdentityArchive.Snapshot snapshot;
         final IdentityArchive.MembershipPage memberships;
         final List<IdentityArchive.Mask> masks;
-        NodeData(IdentityArchive.Snapshot snapshot,IdentityArchive.MembershipPage memberships,List<IdentityArchive.Mask> masks) {
+        final java.util.Map<Long,IdentityArchive.Mask> linkedMasks;
+        NodeData(IdentityArchive.Snapshot snapshot,IdentityArchive.MembershipPage memberships,
+                 List<IdentityArchive.Mask> masks,java.util.Map<Long,IdentityArchive.Mask> linkedMasks) {
             this.snapshot=snapshot;this.memberships=memberships;this.masks=masks;
+            this.linkedMasks=linkedMasks;
         }
     }
     private static final class RelatedData {
@@ -499,9 +502,17 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
             default:return kind;
         }
     }
-    private String membershipText(IdentityArchive.Membership m) {
-        String detail=m.other==0?IdentityArchive.describeKey(m.kind,m.key)
-                :tr(R.string.identity_browser_node_title,m.other);
+    private String membershipText(IdentityArchive.Membership m,IdentityArchive.Mask linked) {
+        String detail;
+        if(m.other==0) detail=IdentityArchive.describeKey(m.kind,m.key);
+        else if(linked==null) detail=tr(R.string.identity_browser_link_unavailable);
+        else {
+            String mask=fullMask(linked.nick,linked.ident,linked.host);
+            detail=tr(R.string.identity_browser_linked_mask,mask==null?shown(linked.nick):mask)
+                    +"\n"+tr(R.string.identity_browser_account_value,accountLabel(linked.account));
+        }
+        // Links are undirected. Never label the other observation as the
+        // previous account or infer a login/logout direction from its ID.
         return (m.blocked?tr(R.string.identity_browser_blocked):tr(R.string.identity_browser_active))
                 +" · "+kind(m.kind)+"\n"+detail+"\n"+tr(R.string.identity_browser_last,date(m.lastSeen));
     }
@@ -631,7 +642,21 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
             List<IdentityArchive.Mask> masks=new ArrayList<>();
             for(IdentityArchive.Mask m:s.masks)if(m.lastSeen>=cutoff)masks.add(m);
             if(masks.isEmpty())return null;
-            return new NodeData(s,a.inspectMemberships(id,now,DETAIL_LIMIT),masks);
+            IdentityArchive.MembershipPage memberships=a.inspectMemberships(id,now,DETAIL_LIMIT);
+            java.util.Map<Long,IdentityArchive.Mask> linked=new java.util.HashMap<>();
+            // Bounded by the existing membership page, entirely on the I/O
+            // worker. The UI never exposes database IDs as identity values.
+            for(IdentityArchive.Membership m:memberships.rows) {
+                if(m.other==0||linked.containsKey(m.other))continue;
+                IdentityArchive.Snapshot other=a.readIdentity(m.other);
+                IdentityArchive.Mask newest=null;
+                if(other!=null&&s.network.equals(other.network)) {
+                    for(IdentityArchive.Mask mask:other.masks)
+                        if(mask.lastSeen>=cutoff&&(newest==null||mask.lastSeen>newest.lastSeen))newest=mask;
+                }
+                linked.put(m.other,newest);
+            }
+            return new NodeData(s,memberships,masks,linked);
         },result->{
             if(result==null) {render(tr(R.string.identity_browser_changed),Collections.emptyList());return;}
             List<Row> data=new ArrayList<>();
@@ -641,8 +666,10 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
             if(result.memberships.rows.isEmpty())
                 data.add(new Row(tr(R.string.identity_browser_no_evidence),null));
             else data.add(new Row(tr(R.string.identity_browser_evidence_help),null));
-            for(IdentityArchive.Membership m:result.memberships.rows)
-                data.add(new Row(membershipText(m),()->confirmEdit(m,g,onBack)));
+            for(IdentityArchive.Membership m:result.memberships.rows) {
+                String description=membershipText(m,result.linkedMasks.get(m.other));
+                data.add(new Row(description,()->confirmEdit(m,g,onBack,description)));
+            }
             if(!result.memberships.complete)data.add(new Row(tr(R.string.identity_browser_limited),null));
             render("",data);
         });
@@ -697,10 +724,10 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
             render(summary,data);
         });
     }
-    private void confirmEdit(IdentityArchive.Membership m,long g,Runnable onBack) {
+    private void confirmEdit(IdentityArchive.Membership m,long g,Runnable onBack,String description) {
         new AlertDialog.Builder(context)
                 .setTitle(m.blocked?R.string.identity_browser_restore:R.string.identity_browser_exclude)
-                .setMessage(membershipText(m)+"\n\n"+tr(m.blocked?R.string.identity_browser_restore_confirm:
+                .setMessage(description+"\n\n"+tr(m.blocked?R.string.identity_browser_restore_confirm:
                         R.string.identity_browser_exclude_confirm))
                 .setNegativeButton(android.R.string.cancel,null)
                 .setPositiveButton(android.R.string.ok,(d,w)->{

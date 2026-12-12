@@ -25,6 +25,15 @@ public class IdentityArchiveBrowserStructureTest {
         assertTrue(browser.contains("AppExecutors.IO.execute"));
         assertTrue(browser.contains("expected!=IdentityArchive.generation()"));
         assertTrue(browser.contains("setMembershipBlocked"));
+        assertTrue(browser.contains("a.readIdentity(m.other)"));
+        assertTrue(browser.contains("membershipText(m,result.linkedMasks.get(m.other))"));
+        assertFalse(browser.contains("identity_browser_node_title,m.other"));
+        assertFalse(menu.contains("confirmPrivateHistoryAccount"));
+        assertFalse(menu.contains("private_identity_bind_"));
+        String connection=read("src/main/java/io/mrarm/irc/ServerConnectionInfo.java");
+        assertFalse(connection.contains("confirmPrivateHistoryAccount"));
+        assertFalse(connection.contains("private_identity_bind_"));
+        assertTrue(connection.contains("queuePrivateBinding("));
         assertTrue(browser.contains("setOnLongClickListener"));
         assertTrue(browser.contains("setPrimaryClip"));
         assertTrue(browser.contains("extends ThemedActivity"));

@@ -242,9 +242,7 @@ mask/session may verify the exact sender mask and account. Batch playback and
 old server-time are excluded; untagged replay is not distinguishable in all
 cases. The unused-history check is queued before the incoming message is
 stored. Existing unbound nick-based histories are not automatically assigned
-to a current account: the nickname menu offers an explicit "Link private
-history to account" action with fresh WHOIS and a confirmation warning.
-A conflicting authenticated account blocks automatic moves rather than silently
+to a current account. A conflicting authenticated account blocks automatic moves rather than silently
 replacing the stored account. Conflict resolution UI is not provided yet.
 
 On reconnect, the existing SimosNap WHOX path uses request-local observations
@@ -399,3 +397,5 @@ retroactively guessed or merged; the user can explicitly clear the archive.
 The browser is now named Identity archive / Archivio identità. Structured rows display nickname, full mask, account and dates; long-press copies exact mask/account. No fabricated mask for older incomplete observations. The network label is shown only in cross-network searches. The local `/archivio reset` command and Storage settings share an explicit confirmation, clear the entire derived archive and keep chat messages, Lua settings and journals. Native AutoMod history tied to the old archive namespace is no longer applicable; collection resumes if enabled. No automatic reset.
 
 The identity browser is now a non-exported full-screen themed Activity. Horizontal field filters, expandable result cards, exact-value copy buttons and long press for nickname/ident/host/authenticated account/full mask replace the dialog. Missing fields are not copyable as invented values. Search scope, paging, evidence controls and archive reset are unchanged. The first result is expanded by default; other cards expand independently. The current query and page survive Activity recreation, returning to search rather than restoring a stale detail node. Theme colors are derived from TIARCA's active theme. No schema or recognition changes.
+
+Evidence cards now display the available mask and account of linked observations instead of database IDs. ACCOUNT denotes a server event, not necessarily a change between two authenticated accounts; stored links are undirected, so the UI does not claim a direction. The automatic private-history binding remains restricted to verified live evidence and unused histories. The old message store has no reliable marker distinguishing pre-engine histories from newer unbound messages, so no blanket deletion is performed. No schema change.

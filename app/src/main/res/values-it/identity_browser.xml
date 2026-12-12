@@ -51,7 +51,7 @@
     <string name="identity_kind_ident_provider">Ident + provider</string>
     <string name="identity_kind_ident_ip1">Ident + suffisso cloak IP1</string>
     <string name="identity_kind_ident_ip2">Ident + suffisso cloak IP2</string>
-    <string name="identity_kind_account_change">Cambio account osservato</string>
+    <string name="identity_kind_account_change">Evento ACCOUNT osservato</string>
     <string name="identity_kind_chghost">Cambio host osservato</string>
     <string name="identity_browser_whois_hint">Apri archivio identità locale</string>
     <string name="identity_browser_nicks">Nickname osservati (%1$d): %2$s</string>
@@ -73,6 +73,8 @@
     <string name="identity_browser_expand_card">Espandi risultato</string>
     <string name="identity_browser_collapse_card">Comprimi risultato</string>
     <string name="identity_browser_details_action">Dettagli e identità correlate</string>
+    <string name="identity_browser_linked_mask">Osservazione collegata: %1$s</string>
+    <string name="identity_browser_link_unavailable">Osservazione collegata non disponibile</string>
     <string-array name="identity_browser_fields">
         <item>Nickname</item>
         <item>Ident</item>

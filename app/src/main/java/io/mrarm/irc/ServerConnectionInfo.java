@@ -1023,63 +1023,6 @@ public class ServerConnectionInfo {
         });
     }
 
-    /** Explicitly link a pre-existing, unbound PVT to a verified current account.
-     * The user must acknowledge that older nick-based history is not proof of
-     * identity. Never override an already conflicted binding. */
-    public void confirmPrivateHistoryAccount(android.content.Context ui,String nick) {
-        ChatApi api=getApiInstance();
-        if(!(api instanceof ServerConnectionApi)||!hasOpenConversation(nick)
-                ||!IdentityArchiveSettings.isEnabled(mManager.getContext()))return;
-        IRCCaseMapping mapping=((ServerConnectionApi)api).getServerConnectionData().getSupportList().getCaseMapping();
-        String network=getIdentityArchiveNetwork();
-        long epoch=mPrivateTransportEpoch,g=IdentityArchive.generation();
-        Runnable failure=()->mPrivatePresenceHandler.post(()->privateBindingToast(ui,false));
-        api.sendWhois(nick,info->{
-            if(info==null||!archiveSessionCurrent(api,network,mapping,epoch,g)
-                    ||!mapping.equals(nick,info.getNick())||info.getUser()==null||info.getHost()==null
-                    ||!PrivateAccountReconnectPolicy.authenticated(info.getLoggedInAsAccount())) {failure.run();return;}
-            String account=info.getLoggedInAsAccount(),ident=info.getUser(),host=info.getHost();
-            mPrivatePresenceHandler.post(()->{
-                if(!privateBindingUiAlive(ui)||!archiveSessionCurrent(api,network,mapping,epoch,g)
-                        ||!hasOpenConversation(nick))return;
-                new androidx.appcompat.app.AlertDialog.Builder(ui)
-                        .setTitle(R.string.private_identity_bind_title)
-                        .setMessage(ui.getString(R.string.private_identity_bind_confirm,nick,account))
-                        .setNegativeButton(android.R.string.cancel,null)
-                        .setPositiveButton(android.R.string.ok,(d,w)->{
-                            if(!archiveSessionCurrent(api,network,mapping,epoch,g)) {failure.run();return;}
-                            api.sendWhois(nick,confirmed->{
-                                if(confirmed==null||!archiveSessionCurrent(api,network,mapping,epoch,g)
-                                        ||!hasOpenConversation(nick)||!mapping.equals(nick,confirmed.getNick())
-                                        ||!ident.equals(confirmed.getUser())||!host.equalsIgnoreCase(confirmed.getHost())
-                                        ||!mapping.equals(account,confirmed.getLoggedInAsAccount())) {failure.run();return;}
-                                PRIVATE_IDENTITY_WORKER.execute(()->{
-                                    boolean ok=false;
-                                    try {
-                                        if(archiveSessionCurrent(api,network,mapping,epoch,g))
-                                            ok=IdentityArchive.get(mManager.getContext()).rememberPrivateAccount(
-                                                    getUUID().toString(),new IdentityRecognition.Sample(network,mapping,
-                                                            nick,ident,host,account,System.currentTimeMillis()),g,true);
-                                    } catch(RuntimeException e) {Log.w("ServerConnectionInfo","Unable to link private history");}
-                                    final boolean success=ok;
-                                    mPrivatePresenceHandler.post(()->privateBindingToast(ui,success));
-                                });
-                            },error->failure.run());
-                        }).show();
-            });
-        },error->failure.run());
-    }
-
-    private static boolean privateBindingUiAlive(android.content.Context ui) {
-        return !(ui instanceof android.app.Activity)
-                ||(!((android.app.Activity)ui).isFinishing()&&!((android.app.Activity)ui).isDestroyed());
-    }
-
-    private static void privateBindingToast(android.content.Context ui,boolean success) {
-        if(privateBindingUiAlive(ui))android.widget.Toast.makeText(ui,success?
-                R.string.private_identity_bind_done:R.string.private_identity_bind_failed,android.widget.Toast.LENGTH_LONG).show();
-    }
-
     /** A real incoming PVT from a reused old nickname is a new query, not an
      * alias of the previous occupant's renamed tab. */
     public boolean clearPrivateAliasForIncoming(String nick) {
