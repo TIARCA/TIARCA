@@ -69,6 +69,18 @@ public class PrivateHistoryRouterTest {
         assertFalse(b.visibleOwners.contains(a.owner));
     }
 
+    @Test public void directPrivateRecognitionWorksWithoutPassiveCollection() {
+        IdentityArchiveSettings.setEnabled(context,false);
+        long g=IdentityArchive.generation();
+        IdentityRecognition.Sample first=sample("one",RFC,"First","acct",now);
+        assertFalse(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(first)),g));
+        io.mrarm.chatlib.android.storage.PrivateHistoryScope a=PrivateHistoryRouter.resolve(archive,first,g);
+        assertNotNull(a);
+        io.mrarm.chatlib.android.storage.PrivateHistoryScope b=PrivateHistoryRouter.resolve(archive,
+                sample("one",RFC,"Second","acct",now+1000),g);
+        assertEquals(a.owner,b.owner);
+    }
+
     @Test public void replayCannotCreateLiveIdentityOwnership() {
         IdentityRecognition.Sample replay=sample("one",RFC,"OldReplay","acct",now);
         assertNull(PrivateHistoryRouter.resolve(archive,replay,IdentityArchive.generation(),false));

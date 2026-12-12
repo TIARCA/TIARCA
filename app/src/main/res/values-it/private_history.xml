@@ -28,4 +28,5 @@
     <string name="private_history_empty">Nessuno storico PVT salvato</string>
     <string name="private_history_done">Storici PVT aggiornati</string>
     <string name="private_history_failed">Impossibile completare l’operazione sugli storici PVT. Alcune modifiche potrebbero essere già state applicate.</string>
+    <string name="private_history_policy_title">Come funziona la conservazione</string>
 </resources>

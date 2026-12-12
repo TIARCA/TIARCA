@@ -48,9 +48,11 @@ public final class PrivateHistoryDialogs {
         new AlertDialog.Builder(ctx).setTitle(R.string.private_history_title)
                 .setItems(new String[]{ctx.getString(R.string.private_history_manage),
                         ctx.getString(R.string.private_history_period,period(ctx,days)),
-                        ctx.getString(R.string.private_history_clean_now)},(d,which)->{
+                        ctx.getString(R.string.private_history_clean_now),ctx.getString(R.string.private_history_policy_title)},(d,which)->{
                     if(which==0)showList(ctx);
                     else if(which==1)choosePeriod(ctx);
+                    else if(which==3)new AlertDialog.Builder(ctx).setMessage(R.string.private_history_policy_note)
+                            .setPositiveButton(android.R.string.ok,null).show();
                     else if(days==0)new AlertDialog.Builder(ctx).setMessage(R.string.private_history_cleanup_disabled)
                             .setPositiveButton(android.R.string.ok,null).show();
                     else new AlertDialog.Builder(ctx).setMessage(ctx.getString(R.string.private_history_cleanup_confirm,days))
@@ -59,7 +61,7 @@ public final class PrivateHistoryDialogs {
                                     changed(ctx);
                                     Toast.makeText(ctx,R.string.private_history_done,Toast.LENGTH_SHORT).show();
                                 })).show();
-                }).setMessage(R.string.private_history_policy_note).setNegativeButton(R.string.action_cancel,null).show();
+                }).setNegativeButton(R.string.action_cancel,null).show();
     }
     private static void choosePeriod(Context ctx) {
         String[] labels=new String[PERIODS.length];int selected=0;

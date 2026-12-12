@@ -28,4 +28,5 @@
     <string name="private_history_empty">No stored private history</string>
     <string name="private_history_done">Private histories updated</string>
     <string name="private_history_failed">Unable to complete private history operation. Some changes may already have been applied.</string>
+    <string name="private_history_policy_title">How retention works</string>
 </resources>
