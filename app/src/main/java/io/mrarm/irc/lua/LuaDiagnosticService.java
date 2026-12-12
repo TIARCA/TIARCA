@@ -323,8 +323,9 @@ public final class LuaDiagnosticService extends Service {
                                         };
                                     } else {
                                         String[] sender = request.getStringArray(EXTRA_SENDER);
-                                        if (sender != null && (sender.length == 4 || sender.length == 5)) {
-                                            int[] caps = {95, 255, 31, 95, 257};
+                                        if (sender != null && (sender.length == 4 || sender.length == 5 ||
+                                                (sender.length == 6 && "message".equals(event)))) {
+                                            int[] caps = {95, 255, 31, 95, 257, 1600};
                                             observedIdentity = new byte[sender.length][];
                                             for (int i = 0; i < sender.length; i++) {
                                                 if (!LuaIdentityQuery.valid(sender[i], caps[i])) {

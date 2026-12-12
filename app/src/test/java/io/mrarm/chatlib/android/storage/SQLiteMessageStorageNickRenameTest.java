@@ -151,4 +151,48 @@ public class SQLiteMessageStorageNickRenameTest {
         file.removeMessage("Mario", id);
         assertTrue(!file.updateOutgoingMessage("Mario", id, echo, local));
     }
+    @Test public void guardedFileRenameNeverMergesSeparateTables() {
+        add("OldNick","old");
+        add("NewNick","new");
+        try {
+            file.renameChannelWithoutMerge("OldNick","NewNick");
+            org.junit.Assert.fail("Destination must not be overwritten");
+        } catch(IllegalStateException expected) {}
+        assertEquals(java.util.Collections.singletonList("old"),messages("OldNick"));
+        assertEquals(java.util.Collections.singletonList("new"),messages("NewNick"));
+    }
+
+    @Test public void serializedUnusedDestinationRenameKeepsRowIds() throws Exception {
+        MessageInfo m=new MessageInfo(null,new Date(),"old",MessageInfo.MessageType.NORMAL);
+        assertTrue(storage.isPrivateHistoryUnused("OldNick",null,null).get(5,java.util.concurrent.TimeUnit.SECONDS));
+        storage.addMessage("OldNick",m,null,null).get(5,java.util.concurrent.TimeUnit.SECONDS);
+        assertTrue(!storage.isPrivateHistoryUnused("OldNick",null,null).get(5,java.util.concurrent.TimeUnit.SECONDS));
+        io.mrarm.chatlib.dto.MessageList before=storage.getMessages("OldNick",10,null,null,null,null)
+                .get(5,java.util.concurrent.TimeUnit.SECONDS);
+        assertTrue(storage.renameChannelIfUnused("OldNick","NewNick",()->true,null,null)
+                .get(5,java.util.concurrent.TimeUnit.SECONDS));
+        io.mrarm.chatlib.dto.MessageList after=storage.getMessages("NewNick",10,null,null,null,null)
+                .get(5,java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals("old",after.getMessages().get(0).getMessage());
+        assertEquals(before.getMessageIds().get(0).toString(),after.getMessageIds().get(0).toString());
+        assertTrue(storage.isPrivateHistoryUnused("OldNick",null,null).get(5,java.util.concurrent.TimeUnit.SECONDS));
+    }
+
+    @Test public void serializedMoveRefusesExistingDestinationAndRollsBackOnStaleGuard() throws Exception {
+        storage.addMessage("OldNick",new MessageInfo(null,new Date(),"old",MessageInfo.MessageType.NORMAL),
+                null,null).get(5,java.util.concurrent.TimeUnit.SECONDS);
+        storage.addMessage("Taken",new MessageInfo(null,new Date(),"other",MessageInfo.MessageType.NORMAL),
+                null,null).get(5,java.util.concurrent.TimeUnit.SECONDS);
+        assertTrue(!storage.renameChannelIfUnused("OldNick","Taken",()->true,null,null)
+                .get(5,java.util.concurrent.TimeUnit.SECONDS));
+        java.util.concurrent.atomic.AtomicInteger checks=new java.util.concurrent.atomic.AtomicInteger();
+        assertTrue(!storage.renameChannelIfUnused("OldNick","NewNick",()->checks.incrementAndGet()<4,null,null)
+                .get(5,java.util.concurrent.TimeUnit.SECONDS));
+        assertEquals("old",storage.getMessages("OldNick",10,null,null,null,null)
+                .get(5,java.util.concurrent.TimeUnit.SECONDS).getMessages().get(0).getMessage());
+        assertEquals("other",storage.getMessages("Taken",10,null,null,null,null)
+                .get(5,java.util.concurrent.TimeUnit.SECONDS).getMessages().get(0).getMessage());
+        assertTrue(storage.isPrivateHistoryUnused("NewNick",null,null).get(5,java.util.concurrent.TimeUnit.SECONDS));
+    }
+
 }

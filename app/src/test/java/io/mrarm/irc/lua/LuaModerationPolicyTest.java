@@ -194,7 +194,7 @@ public class LuaModerationPolicyTest {
     }
 
     @Test public void revisedHostAcceptsAllSafeObservedHostFormats() {
-        assertEquals("SimosNap-u0sqs9net.vodafone.it", LuaModerationPolicy.revisedHost(
+        assertEquals("*net.vodafone.it", LuaModerationPolicy.revisedHost(
                 "SimosNap-u0sqs9net.vodafone.it"));
         assertEquals("*45.67.89", LuaModerationPolicy.revisedHost("123.45.67.89"));
         assertNull(LuaModerationPolicy.revisedHost("123.456.789.012"));
@@ -203,10 +203,18 @@ public class LuaModerationPolicyTest {
         assertEquals("example.com", LuaModerationPolicy.revisedHost("example.com"));
         assertEquals("SimosNap-unknowncloak.example.com", LuaModerationPolicy.revisedHost(
                 "SimosNap-unknowncloak.example.com"));
-        assertEquals("SimosNap-nf6d8gsubs.proxad.net", LuaModerationPolicy.revisedHost(
+        assertEquals("*subs.proxad.net", LuaModerationPolicy.revisedHost(
                 "SimosNap-nf6d8gsubs.proxad.net"));
-        assertEquals("SimosNap-abcd.1234.5678.IP", LuaModerationPolicy.revisedHost(
+        assertEquals("*subs.proxad.net", LuaModerationPolicy.revisedHost(
+                "SimosNap-4blrs9subs.proxad.net"));
+        assertEquals("*.1234.5678.IP", LuaModerationPolicy.revisedHost(
                 "SimosNap-abcd.1234.5678.IP"));
+        assertEquals("*.m325.2ae2.043e.2a0e.IP", LuaModerationPolicy.revisedHost(
+                "SimosNap-kajq4n.m325.2ae2.043e.2a0e.IP"));
+        assertEquals("SimosNap-abcdef.other.example", LuaModerationPolicy.revisedHost(
+                "SimosNap-abcdef.other.example"));
+        assertEquals("SimosNap-abcdsubs.proxad.net", LuaModerationPolicy.revisedHost(
+                "SimosNap-abcdsubs.proxad.net"));
         assertEquals("2001:db8::1", LuaModerationPolicy.revisedHost("2001:db8::1"));
         assertEquals("custom-vhost", LuaModerationPolicy.revisedHost("custom-vhost"));
         assertNull(LuaModerationPolicy.revisedHost("bad:extban"));
@@ -236,9 +244,10 @@ public class LuaModerationPolicyTest {
 
         assertEquals(Arrays.asList("N:*!*@2001:db8::1", "m:U:*!*@2001:db8::1"),
                 LuaModerationPolicy.timedEjectHostMasks(insp, "2001:db8::1"));
-        assertEquals(Arrays.asList("N:*!*@SimosNap-nf6d8gsubs.proxad.net",
-                "m:U:*!*@SimosNap-nf6d8gsubs.proxad.net"),
-                LuaModerationPolicy.timedEjectHostMasks(insp, "SimosNap-nf6d8gsubs.proxad.net"));
+        assertEquals(Arrays.asList("N:*!*@*subs.proxad.net",
+                "m:U:*!*@*subs.proxad.net"),
+                LuaModerationPolicy.timedEjectHostMasks(insp,
+                        LuaModerationPolicy.revisedHost("SimosNap-nf6d8gsubs.proxad.net")));
 
         // Do not fall back to global +N or an ordinary permanent host ban.
         assertNull(LuaModerationPolicy.timedEjectHostMasks(
@@ -276,6 +285,13 @@ public class LuaModerationPolicyTest {
                 "N:a:*!*@*net.vodafone.it+[?/U]?SimosNap?Webchat?User",
                 "m:U:a:*!*@*net.vodafone.it+[?/U]?SimosNap?Webchat?User"), masks);
         assertTrue(LuaModerationPolicy.validRealMaskCommands("#room", masks));
+        List<String> proxad = LuaModerationPolicy.timedEjectRealMasks(insp,
+                LuaModerationPolicy.revisedHost("SimosNap-4blrs9subs.proxad.net"),
+                "[*/U] SimosNap Webchat User");
+        assertEquals(Arrays.asList(
+                "N:a:*!*@*subs.proxad.net+[?/U]?SimosNap?Webchat?User",
+                "m:U:a:*!*@*subs.proxad.net+[?/U]?SimosNap?Webchat?User"), proxad);
+        assertTrue(LuaModerationPolicy.validRealMaskCommands("#room", proxad));
         assertNull(LuaModerationPolicy.timedEjectRealMasks(insp, "*net.vodafone.it", null));
         assertNull(LuaModerationPolicy.timedEjectRealMasks(insp, "*net.vodafone.it", "   "));
         assertNull(LuaModerationPolicy.timedEjectRealMasks(insp, "*net.vodafone.it", "***"));

@@ -370,16 +370,18 @@ tiarca.on("command",function(e)
    tiarca.journal.export(math.tointeger(hours))
   end
  elseif op=="clear" or op=="exportreset" then
-  if arg~="confirm" then show("Rotate and export, preserving archive: /lua harvester clear confirm");return end
+  if arg~="confirm" then show("Usage: /lua harvester exportreset confirm (save and confirm deletion on supported APKs), or clear confirm (keep archive)");return end
   pending[e.server]=nil
   tiarca.journal.rotate()
   -- New segment always contains its own definitions, even if rotate fails.
   reset()
   stats[e.server]=nil
-  show("Rotation requested; previous archive: /lua harvester archive")
+  if op=="exportreset" then
+   show("Rotation requested; save and verify the exported file, then confirm deletion on supported APKs. Retry: /lua harvester archive confirm")
+  else show("Rotation requested; previous archive: /lua harvester archive") end
  elseif op=="archive" then
   tiarca.journal.export_archive()
  else
-  show("/lua harvester add|drop #channel; on|off; status|stats; channels [page]; snapshot [#channel]; export [hours]; clear confirm; archive; help")
+  show("/lua harvester add|drop #channel; on|off; status|stats; channels [page]; snapshot [#channel]; export [hours]; exportreset confirm; clear confirm; archive [confirm]; help")
  end
 end)

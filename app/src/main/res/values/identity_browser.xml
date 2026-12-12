@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="identity_browser_title">Identity archive</string>
+    <string name="identity_browser_query">Exact value to find</string>
+    <string name="identity_browser_search">Search</string>
+    <string name="identity_browser_back">Back</string>
+    <string name="identity_browser_unknown">Unknown</string>
+    <string name="identity_browser_all_networks">All networks</string>
+    <string name="identity_browser_intro">Local archive · %1$s · %2$d days of technical history. Matches are observations, not proof of identity.</string>
+    <string name="identity_browser_disabled">Collection is off. Existing data remains searchable.</string>
+    <string name="identity_browser_account_value">Account: %1$s</string>
+    <string name="identity_browser_dates">First: %1$s · Last: %2$s</string>
+    <string name="identity_browser_anchor_title">Account %1$s · permanent ID %2$d</string>
+    <string name="identity_browser_exact_case">Exact spelling (legacy)</string>
+    <string name="identity_browser_node_title">Observation #%1$d</string>
+    <string name="identity_browser_blocked">Excluded</string>
+    <string name="identity_browser_active">Active</string>
+    <string name="identity_browser_last">Last observation: %1$s</string>
+    <string name="identity_browser_loading">Reading local archive…</string>
+    <string name="identity_browser_changed">The archive or evidence has changed or expired. Search again.</string>
+    <string name="identity_browser_error">Could not read the local archive.</string>
+    <string name="identity_browser_invalid_query">Enter a valid exact value, without spaces.</string>
+    <string name="identity_browser_previous">Previous page</string>
+    <string name="identity_browser_next">Next page</string>
+    <string name="identity_browser_page">Page %1$d · %2$d observations · %3$d permanent accounts</string>
+    <string name="identity_browser_no_results">No matching observations or accounts in the selected scope.</string>
+    <string name="identity_browser_more_results">More results available on the next page.</string>
+    <string name="identity_browser_find_account_observations">Search this account name</string>
+    <string name="identity_browser_anchor_notice">Permanent account record. It does not identify a person or restore expired masks.</string>
+    <string name="identity_browser_related">Show related observations</string>
+    <string name="identity_browser_masks_limited">Only the most recent masks are shown.</string>
+    <string name="identity_browser_no_evidence">No active or excluded recognition evidence for this observation.</string>
+    <string name="identity_browser_evidence_help">Recognition evidence — tap an item to exclude or restore it.</string>
+    <string name="identity_browser_limited">Incomplete result: safety limit reached. Other observations or evidence may exist.</string>
+    <string name="identity_browser_node_notice">Historical observations, not verified current users. Related observations may be indirect.</string>
+    <string name="identity_browser_selected">Selected</string>
+    <string name="identity_browser_path">Evidence along the path: %1$s</string>
+    <string name="identity_browser_expand">Expand search to 512 observations</string>
+    <string name="identity_browser_related_count">Related observations shown: %1$d</string>
+    <string name="identity_browser_restore">Restore evidence</string>
+    <string name="identity_browser_exclude">Exclude evidence</string>
+    <string name="identity_browser_restore_confirm">Restore this exact membership or transition? Other exclusions remain unchanged.</string>
+    <string name="identity_browser_exclude_confirm">Exclude this observation’s membership in the selected key, or the selected transition? Other paths may still connect observations. You can restore the evidence while it remains in the archive.</string>
+    <string name="identity_kind_account">Authenticated account</string>
+    <string name="identity_kind_nick_change">Observed nickname change</string>
+    <string name="identity_kind_nick_ident">Nick + ident</string>
+    <string name="identity_kind_nick_provider">Nick + provider</string>
+    <string name="identity_kind_nick_ip1">Nick + cloak suffix IP1</string>
+    <string name="identity_kind_nick_ip2">Nick + cloak suffix IP2</string>
+    <string name="identity_kind_host_ident">Host + ident</string>
+    <string name="identity_kind_ident_provider">Ident + provider</string>
+    <string name="identity_kind_ident_ip1">Ident + cloak suffix IP1</string>
+    <string name="identity_kind_ident_ip2">Ident + cloak suffix IP2</string>
+    <string name="identity_kind_account_change">Observed ACCOUNT event</string>
+    <string name="identity_kind_chghost">Observed host change</string>
+    <string name="identity_browser_whois_hint">Open local identity archive</string>
+    <string name="identity_browser_nicks">Observed nicknames (%1$d): %2$s</string>
+    <string name="identity_browser_close">Close</string>
+    <string name="identity_browser_logged_out">Not authenticated</string>
+    <string name="identity_browser_mask_unavailable">Mask unavailable (old observation)</string>
+    <string name="identity_browser_copied">Copied</string>
+    <string name="identity_browser_results">Results: %1$d</string>
+    <string name="identity_browser_page_short">Page %1$d</string>
+    <string name="identity_browser_reset_usage">Use /archivio reset to clear the local identity archive.</string>
+    <string name="identity_browser_reset_confirm">Delete the entire local identity archive, including permanent accounts, correlations and private-chat identity bindings? Chat messages, Lua settings and journals remain. AutoMod history tied to the deleted native observations will no longer be usable. Collection resumes if enabled. This cannot be undone.</string>
+    <string name="identity_browser_clear_search">Clear search</string>
+    <string name="identity_browser_field_nick">Nickname</string>
+    <string name="identity_browser_field_ident">Ident</string>
+    <string name="identity_browser_field_host">Host</string>
+    <string name="identity_browser_field_account">Last observed account</string>
+    <string name="identity_browser_field_mask">Full mask</string>
+    <string name="identity_browser_copy_field">Copy %1$s</string>
+    <string name="identity_browser_expand_card">Expand result</string>
+    <string name="identity_browser_collapse_card">Collapse result</string>
+    <string name="identity_browser_details_action">Details and related identities</string>
+    <string name="identity_browser_linked_mask">Linked observation: %1$s</string>
+    <string name="identity_browser_link_unavailable">Linked observation unavailable</string>
+    <string name="identity_browser_session_history">Session history</string>
+    <string-array name="identity_browser_fields">
+        <item>Nickname</item>
+        <item>Ident</item>
+        <item>Host</item>
+        <item>Account</item>
+    </string-array>
+</resources>

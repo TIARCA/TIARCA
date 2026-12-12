@@ -171,6 +171,11 @@ final class LuaScriptJournal {
     }
 
     synchronized File rotate(String script, String server, String scriptName, String networkName) throws IOException {
+        return copyForSharing(rotateArchive(script, server), script, server, scriptName, networkName);
+    }
+
+    /** Rotate on the dispatcher I/O queue, before the next append. No large cache copy. */
+    synchronized File rotateArchive(String script, String server) throws IOException {
         File current = file(script, server);
         if (!current.isFile() || current.length() == 0)
             throw new IOException("No journal records to rotate");
@@ -182,7 +187,7 @@ final class LuaScriptJournal {
         // Same filesystem and directory tree: rename before sharing.  No truncate
         // and no deletion; if copying to cache fails, the archive remains intact.
         Files.move(current.toPath(), archive.toPath(), StandardCopyOption.ATOMIC_MOVE);
-        return copyForSharing(archive, script, server, scriptName, networkName);
+        return archive;
     }
 
     /** Reopen the latest durable archive after an interrupted/aborted share. */
@@ -191,14 +196,85 @@ final class LuaScriptJournal {
     }
 
     synchronized File snapshotLastArchive(String script, String server, String scriptName, String networkName) throws IOException {
+        return copyForSharing(latestArchive(script, server), script, server, scriptName, networkName);
+    }
+
+    synchronized File latestArchive(String script, String server) throws IOException {
         File directory = new File(file(script, server).getParentFile(), "archives");
         File[] candidates = directory.listFiles((dir, name) ->
                 name.startsWith(server + "-") && name.endsWith(".jsonl"));
         if (candidates == null || candidates.length == 0)
             throw new IOException("No previous journal archive");
         java.util.Arrays.sort(candidates, java.util.Comparator.comparing(File::getName));
-        File last = candidates[candidates.length - 1];
-        return copyForSharing(last, script, server, scriptName, networkName);
+        return requireArchive(script, server, candidates[candidates.length - 1].getName());
+    }
+
+    /** Resolve only a specific rotated journal within the original script/network scope. */
+    File requireArchive(String script, String server, String name) throws IOException {
+        File directory = new File(file(script, server).getParentFile(), "archives");
+        if (name == null || !name.matches(java.util.regex.Pattern.quote(server)
+                + "-[0-9]+-[0-9a-fA-F-]{36}\\.jsonl"))
+            throw new IOException("Invalid archive name");
+        File archive = new File(directory, name);
+        if (!archive.getCanonicalFile().equals(archive.getAbsoluteFile()) ||
+                !archive.isFile() || archive.length() == 0)
+            throw new IOException("Archive unavailable");
+        return archive;
+    }
+
+    static String archiveExportName(String scriptName, String networkName, File archive) {
+        return safeLabel(scriptName, "tiarca-journal") + "-" +
+                safeLabel(networkName, "network") + "-" +
+                new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date(archive.lastModified()))
+                + "-archive.jsonl";
+    }
+
+    /** Stream and verify the actual saved destination, not a chooser result.
+     * The archive is immutable; neither operation ever opens the active journal. */
+    static String copyVerified(File archive, java.io.OutputStream destination,
+                               java.util.concurrent.Callable<java.io.InputStream> reopen) throws IOException {
+        if (destination == null) throw new IOException("Cannot open destination");
+        String expected;
+        try (java.io.OutputStream out = destination;
+             java.io.InputStream in = new java.io.FileInputStream(archive)) {
+            expected = digest(in, out);
+            out.flush();
+        }
+        try (java.io.InputStream saved = reopen.call()) {
+            if (saved == null || !expected.equals(digest(saved, null)))
+                throw new IOException("Saved file does not match archive");
+        } catch (IOException error) { throw error; }
+        catch (Exception error) { throw new IOException("Cannot verify saved file", error); }
+        return expected;
+    }
+
+    private static String digest(java.io.InputStream in, java.io.OutputStream out) throws IOException {
+        final java.security.MessageDigest md;
+        try { md = java.security.MessageDigest.getInstance("SHA-256"); }
+        catch (java.security.NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
+        byte[] buffer = new byte[64 * 1024];
+        int n;
+        while ((n = in.read(buffer)) != -1) {
+            md.update(buffer, 0, n);
+            if (out != null) out.write(buffer, 0, n);
+        }
+        StringBuilder hex = new StringBuilder(64);
+        for (byte b : md.digest()) hex.append(String.format(Locale.ROOT, "%02x", b & 255));
+        return hex.toString();
+    }
+
+    /** Only the native confirmation UI calls this after verified export.
+     * Re-check the exact source digest; do not delete newer rotations. */
+    void deleteConfirmedArchive(String script, String server, String name, String verifiedDigest)
+            throws IOException {
+        File archive = requireArchive(script, server, name);
+        if (verifiedDigest == null || !verifiedDigest.matches("[0-9a-f]{64}"))
+            throw new IOException("Export not verified");
+        try (java.io.InputStream in = new java.io.FileInputStream(archive)) {
+            if (!verifiedDigest.equals(digest(in, null)))
+                throw new IOException("Archive changed since export");
+        }
+        Files.delete(archive.toPath());
     }
 
     private File copyForSharing(File source, String script, String server,

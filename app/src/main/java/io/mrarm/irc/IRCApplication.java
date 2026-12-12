@@ -32,6 +32,19 @@ public class IRCApplication extends Application implements Application.ActivityL
         if (android.os.Process.isIsolated())
             return;
         SettingsHelper.getInstance(this);
+        // Do not initialize a new archive or capture its singleton on a background
+        // thread when there is no history to maintain.
+        if (io.mrarm.irc.identity.IdentityArchive.exists(this)) {
+            io.mrarm.irc.identity.IdentityArchive archive =
+                    io.mrarm.irc.identity.IdentityArchive.get(this);
+            io.mrarm.irc.util.AppExecutors.IO.execute(() -> {
+                try {
+                    archive.maintain(System.currentTimeMillis(), false);
+                } catch (RuntimeException e) {
+                    android.util.Log.w("IdentityArchive", "Archive maintenance failed");
+                }
+            });
+        }
         DiagnosticLog.initialize(this);
         installDiagnosticCrashHandler();
         DiagnosticLog.i(this, "APP", () -> "Application process started");

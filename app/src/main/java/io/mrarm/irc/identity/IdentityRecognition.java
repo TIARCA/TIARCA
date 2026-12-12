@@ -1,0 +1,186 @@
+package io.mrarm.irc.identity;
+
+import io.mrarm.chatlib.irc.IRCCaseMapping;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/** Pure candidate-key generation. Keys are observations, not proof of personal identity. */
+public final class IdentityRecognition {
+    public static final String SIMOSNAP = "network:simosnap";
+    private static final Set<String> GENERIC_IDENT = new HashSet<>(Arrays.asList(
+            "guest","webirc","android","user","ident","unknown","anonymous","irccloud","mibbit"));
+    private static final Set<String> GENERIC_HOST = new HashSet<>(Arrays.asList(
+            "localhost","services.simosnap.com","bot.simosnap.com","*","0","unknown",
+            "0.0.0.0","127.0.0.1","::1"));
+    public enum Kind {
+        ACCOUNT, NICK_CHANGE, NICK_IDENT, NICK_PROVIDER, NICK_IP1, NICK_IP2,
+        HOST_IDENT, IDENT_PROVIDER, IDENT_IP1, IDENT_IP2, ACCOUNT_CHANGE, CHGHOST
+    }
+    public static final class Key {
+        public final Kind kind;
+        public final String value;
+        Key(Kind kind, String value) { this.kind = kind; this.value = value; }
+    }
+
+    /** The endpoint, not a user-editable network display label, scopes observations.
+     * Only the known official SimosNap aliases are shared across endpoints/ports.
+     * Other networks are kept separate by actual endpoint and port pending explicit mapping.
+     */
+    public static String network(String address, int port) {
+        String h = clean(address, 192).toLowerCase(Locale.ROOT);
+        if (h.isEmpty() || port < 1 || port > 65535) return "";
+        if ("irc.simosnap.com".equals(h) || "irc.simosnap.org".equals(h)) return SIMOSNAP;
+        return "endpoint:" + h.length() + ":" + h + ":" + port;
+    }
+
+    public static final class Sample {
+        public final String network, nick, ident, host, account;
+        public final IRCCaseMapping mapping;
+        public final long at;
+        private final String rawTuple;
+        final String sessionScope;
+        private final List<Key> generatedKeys;
+        public Sample(String network, IRCCaseMapping mapping, String nick, String ident,
+                      String host, String account, long at) {
+            this(network,mapping,nick,ident,host,account,at,"");
+        }
+        /** Trusted, transport-local segment token; never derived from historical nickname matching. */
+        public Sample(String network, IRCCaseMapping mapping, String nick, String ident,
+                      String host, String account, long at, String scope) {
+            this.network = clean(network,256);
+            this.mapping = mapping == null ? IRCCaseMapping.RFC1459 : mapping;
+            this.nick = clean(nick,64);
+            this.ident = clean(ident,64);
+            this.host = clean(host,192);
+            this.account = "0".equals(account) ? "*" : clean(account,64);
+            this.at = at;
+            generatedKeys=generateKeys(this);
+            sessionScope=clean(scope,128);
+            rawTuple=pack(this.network,this.mapping.name(),this.nick,this.ident,this.host,this.account);
+        }
+        public boolean valid() {
+            return !network.isEmpty() && !nick.isEmpty() && at > 0 &&
+                    !ident.isEmpty() && !host.isEmpty();
+        }
+        /** Account-only evidence is metadata, never a technical observation node. */
+        public boolean accountObservation() {
+            return !network.isEmpty() && !nick.isEmpty() && at > 0 && authenticated(account);
+        }
+        // Only a deduplication key for raw observations, never a recognition rule.
+        String tuple() { return rawTuple; }
+    }
+
+    public static final class Event {
+        public final Sample before, after;
+        public final Kind transition;
+        public Event(Sample sample) { this(sample,null,null); }
+        public Event(Sample before, Sample after, Kind transition) {
+            this.before = before; this.after = after; this.transition = transition;
+            if (after != null && (before == null || !before.network.equals(after.network)
+                    || before.at != after.at || before.ident.isEmpty() || before.host.isEmpty()
+                    || after.ident.isEmpty() || after.host.isEmpty()
+                    || !(transition == Kind.NICK_CHANGE || transition == Kind.ACCOUNT_CHANGE
+                    || transition == Kind.CHGHOST)))
+                throw new IllegalArgumentException("Invalid explicit transition");
+        }
+    }
+
+    private IdentityRecognition() {}
+    static String clean(String s, int max) {
+        if (s == null || s.length() > max) return "";
+        for (int i=0;i<s.length();i++) {
+            char c=s.charAt(i);
+            if (Character.isWhitespace(c) || Character.isISOControl(c)
+                    || c==',' || c==';') return "";
+        }
+        return s;
+    }
+    static boolean authenticated(String a) { return !a.isEmpty() && !"*".equals(a) && !"0".equals(a); }
+    static String fold(String s, IRCCaseMapping mapping) {
+        StringBuilder b = new StringBuilder(s.length());
+        for (int i=0;i<s.length();i++) {
+            char c=s.charAt(i);
+            if(c>='A'&&c<='Z') c=(char)(c+32);
+            if(mapping!=IRCCaseMapping.ASCII) {
+                if(c=='[') c='{'; else if(c==']') c='}'; else if(c=='\\') c='|';
+                else if(c=='^'&&mapping==IRCCaseMapping.RFC1459) c='~';
+            }
+            b.append(c);
+        }
+        return b.toString();
+    }
+    private static boolean goodNick(String n) {
+        return !n.isEmpty() && !n.matches("(guest|utente|user|ospite)[0-9_-]*");
+    }
+    private static boolean distinct(String i) {
+        return i.length() >= 5 && !GENERIC_IDENT.contains(i);
+    }
+    // Length prefix makes combinations collision-free even with punctuation.
+    static String pack(String... values) {
+        StringBuilder b=new StringBuilder();
+        for(String v:values) b.append(v.length()).append(':').append(v);
+        return b.toString();
+    }
+    /** Inverse of pack; lengths are Java UTF-16 code units, not UTF-8 bytes. */
+    static String[] unpack(String packed, int count) {
+        String[] parts=new String[count];
+        int offset=0;
+        for(int i=0;i<count;i++) {
+            int colon=packed.indexOf(':',offset);
+            if(colon<=offset)throw new IllegalArgumentException("Invalid packed identity value");
+            int length=Integer.parseInt(packed.substring(offset,colon));
+            if(length<0||length>packed.length()-colon-1)
+                throw new IllegalArgumentException("Invalid packed identity length");
+            offset=colon+1+length;
+            parts[i]=packed.substring(colon+1,offset);
+        }
+        if(offset!=packed.length())throw new IllegalArgumentException("Trailing packed identity value");
+        return parts;
+    }
+
+    private static void add(List<Key> keys, Kind kind, String... values) {
+        keys.add(new Key(kind,pack(values)));
+    }
+
+    public static List<Key> keys(Sample s) { return s.generatedKeys; }
+
+    private static List<Key> generateKeys(Sample s) {
+        if (!s.valid()) return Collections.emptyList();
+        List<Key> result=new ArrayList<>(9);
+        String n=fold(s.nick,s.mapping), a=fold(s.account,s.mapping);
+        String i=s.ident.toLowerCase(Locale.ROOT), h=s.host.toLowerCase(Locale.ROOT);
+        boolean nick=goodNick(n), ident=distinct(i), host=!h.isEmpty()&&!GENERIC_HOST.contains(h);
+        // Keep separate namespace for different server CASEMAPPING settings.
+        String m=s.mapping.name();
+        if(authenticated(a)) add(result,Kind.ACCOUNT,m,a);
+        if(nick&&ident) add(result,Kind.NICK_IDENT,m,n,i);
+        if(host&&ident) add(result,Kind.HOST_IDENT,h,i);
+        if(host&&SIMOSNAP.equals(s.network)&&h.startsWith("simosnap-")) {
+            String[] labels=h.split("\\.",-1);
+            boolean valid=labels[0].matches("simosnap-[a-z0-9]+");
+            for(int j=1;j<labels.length;j++) valid &= labels[j].matches("[a-z0-9-]+");
+            if(valid && labels.length>=4 && labels[labels.length-1].equals("ip")) {
+                // Equality of last one/two cloak labels only. No IP decoding, no CIDR claims.
+                int end=labels.length-1;
+                String one=pack(Integer.toString(labels.length),labels[end-1]);
+                String two=pack(Integer.toString(labels.length),labels[end-2],labels[end-1]);
+                if(nick) { add(result,Kind.NICK_IP1,m,n,one); add(result,Kind.NICK_IP2,m,n,two); }
+                if(ident) { add(result,Kind.IDENT_IP1,i,one); add(result,Kind.IDENT_IP2,i,two); }
+            } else if(valid && labels.length>=3 && !h.endsWith(".ip")) {
+                int end=labels.length;
+                int count=h.endsWith(".co.uk")||h.endsWith(".com.au")?3:2;
+                if(end>count) {
+                    String provider=String.join(".",Arrays.copyOfRange(labels,end-count,end));
+                    if(nick) add(result,Kind.NICK_PROVIDER,m,n,provider);
+                    if(ident) add(result,Kind.IDENT_PROVIDER,i,provider);
+                }
+            }
+        }
+        return Collections.unmodifiableList(result);
+    }
+}

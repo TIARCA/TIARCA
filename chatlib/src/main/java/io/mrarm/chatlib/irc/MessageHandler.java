@@ -72,6 +72,7 @@ public class MessageHandler {
             // Do not register a competing 354 handler: Simosnap already has one.
             if ("352".equals(command) || "354".equals(command) || "315".equals(command)) {
                 connection.getIdentityCache().noteNumeric(command, params);
+                observeIdentity(prefix, command, params, tags);
                 return;
             }
             throw missing;
@@ -91,8 +92,13 @@ public class MessageHandler {
             identities.note(prefix.getNick(), null, null, params.get(1));
             identities.noteRealname(prefix.getNick(), params.get(2));
         }
+        // Capture the segment before a live PRIVMSG is delivered to AutoMod.
+        // Other handlers retain their existing processing order.
+        boolean messageObserved="PRIVMSG".equals(command)&&params.size()>=2;
+        if(messageObserved)observeIdentity(prefix, command, params, tags);
         handler.handle(connection, prefix, command, params, tags);
         identities.noteNumeric(command, params);
+        if(!messageObserved)observeIdentity(prefix, command, params, tags);
         if ("JOIN".equals(command) && !params.isEmpty()) {
             String nick = prefix == null ? connection.getUserNick() : prefix.getNick();
             for (String channel : params.get(0).split(","))
@@ -108,6 +114,76 @@ public class MessageHandler {
             identities.rename(prefix.getNick(), params.get(0));
         if ("QUIT".equals(command) && prefix != null)
             identities.forget(prefix.getNick());
+    }
+
+    /**
+     * Only raw server-observed fields enter the persistent observer. WHOIS is
+     * collected by WhoisCommandHandler at 318, not as separate 311/330 tuples.
+     * Never infer an account or mask from historical nickname cache. Historical replay is ignored.
+     */
+    private void observeIdentity(MessagePrefix prefix, String command, List<String> params,
+                                 Map<String, String> tags) {
+        PassiveIdentityObserver observer=connection.getPassiveIdentityObserver();
+        if(observer==null || prefix==null || tags.containsKey("batch")) return;
+        try {
+            if(!observer.enabled()) return;
+            long now=System.currentTimeMillis();
+            if(tags.containsKey("time")) {
+                String time=tags.get("time");
+                if(time==null || Math.abs(now-java.time.Instant.parse(time).toEpochMilli())>300_000L)
+                    return;
+            }
+            IRCCaseMapping mapping=connection.getSupportList().getCaseMapping();
+            if(prefix.getUser()==null && prefix.getHost()==null) {
+                if("352".equals(command)&&params.size()>=6)
+                    observer.observe(mapping,params.get(5),params.get(2),params.get(3),null,
+                            null,null,null,null,null,now);
+                else if("354".equals(command)&&connection.getIdentityCache().acceptsWhox(params))
+                    observer.observe(mapping,params.get(4),params.get(2),params.get(3),params.get(6),
+                            null,null,null,null,null,now);
+                return;
+            }
+            String n=prefix.getNick(),i=prefix.getUser(),h=prefix.getHost(),a=null;
+            if(i==null||h==null) return;
+            switch(command) {
+                case "JOIN":
+                    if(params.size()>=3) a=params.get(1);
+                    break;
+                case "PRIVMSG": case "NOTICE": case "TAGMSG":
+                    a=tags.get("account");
+                    break;
+                case "NICK":
+                    if(params.isEmpty())return;
+                    observer.observe(mapping,n,i,h,null,params.get(0),i,h,null,"NICK_CHANGE",now);
+                    return;
+                case "ACCOUNT":
+                    if(params.isEmpty())return;
+                    observer.observe(mapping,n,i,h,null,n,i,h,params.get(0),"ACCOUNT_CHANGE",now);
+                    return;
+                case "CHGHOST":
+                    if(params.size()<2)return;
+                    observer.observe(mapping,n,i,h,null,n,params.get(0),params.get(1),null,"CHGHOST",now);
+                    return;
+                case "PART": case "QUIT": case "KICK": case "MODE": case "TOPIC": case "AWAY":
+                    break;
+                default: return;
+            }
+            // Joining another shared channel is not a new IRC session.
+            // Likewise, leaving just one of several shared channels keeps it.
+            IrcIdentityCache cache=connection.getIdentityCache();
+            String lifecycle=null;
+            if("QUIT".equals(command))lifecycle=command;
+            else if("JOIN".equals(command)&&cache.sharedChannelCount(n)==0)lifecycle=command;
+            else if("PART".equals(command)) {
+                int remaining=cache.sharedChannelCount(n);
+                if(!params.isEmpty())for(String channel:params.get(0).split(","))
+                    if(cache.hasSharedMember(channel,n))remaining--;
+                if(remaining<=0)lifecycle=command;
+            }
+            observer.observe(mapping,n,i,h,a,null,null,null,null,lifecycle,now);
+        } catch(RuntimeException ignored) {
+            // Invalid timestamp/observer input cannot interrupt the IRC reader.
+        }
     }
 
     private List<String> parseParams(String paramsRaw) {

@@ -135,7 +135,7 @@ A script error disables that script; normal IRC continues.
 Only these three maintained examples are shipped in the repository:
 - [AutoMod V4](lua-examples/automod_v4.lua), unified repetition and announcement moderation (see [V4 guide](lua-examples/AUTOMOD_V4.md), [Italiano](lua/it/AUTOMOD_B.md) / [English](lua/en/AUTOMOD_B.md)).
 - [Mask Finder](lua-examples/mask_finder.lua), IRC identity search.
-- [Moderation Collector](lua-examples/moderation_collector.lua), optional incremental JSONL logging.
+- [Harvester](lua-examples/harvester.lua), explicitly scoped normalized JSONL logging. The old Moderation Collector has been retired.
 
 Older proof-of-concept and phase D probe files were retired; the engine API
 remains documented so equivalent test scripts can be written when needed.

@@ -1,6 +1,6 @@
 # Developing Lua scripts for TIARCA
 
-[Bilingual index](../README.md) · [API](API_REFERENCE.md) · [Events](EVENTS.md) · [Permissions](PERMISSIONS.md) · [Examples](EXAMPLES.md) · [Moderation Collector](MODERATION_COLLECTOR.md) · [AutoMod B](AUTOMOD_B.md)
+[Bilingual index](../README.md) · [API](API_REFERENCE.md) · [Events](EVENTS.md) · [Permissions](PERMISSIONS.md) · [Examples](EXAMPLES.md) · [AutoMod B](AUTOMOD_B.md)
 
 
 > **Availability:** experimental feature; guide includes unmerged PR #303 redesign; **not included in the published v0.9.10 stable APK**.

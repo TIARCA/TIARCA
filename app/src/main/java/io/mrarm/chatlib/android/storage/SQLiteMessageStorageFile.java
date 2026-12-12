@@ -370,6 +370,28 @@ public class SQLiteMessageStorageFile {
                 new String[]{String.valueOf(firstId), String.valueOf(lastId)});
     }
 
+    /** Fail closed on an unreadable history file. An existing destination
+     * table, even an empty one, is treated as a separate history. */
+    public synchronized boolean hasChannelHistoryTable(String channel) {
+        if(!requestRead())throw new IllegalStateException("Unreadable chat history");
+        return tableExists(MessagesContract.MessageEntry.TABLE_NAME_PREFIX+channel);
+    }
+
+    /** Move only an unused nickname's table; never rebuild, merge or remap rows. */
+    public synchronized boolean renameChannelWithoutMerge(String oldChannel,String newChannel) {
+        if(oldChannel==null||newChannel==null||oldChannel.equalsIgnoreCase(newChannel))
+            throw new IllegalArgumentException("Invalid private history rename");
+        if(hasChannelHistoryTable(newChannel))throw new IllegalStateException("Destination history exists");
+        if(!hasChannelHistoryTable(oldChannel))return false;
+        requireWrite();
+        String oldTable=MessagesContract.MessageEntry.getEscapedTableName(oldChannel);
+        String newTable=MessagesContract.MessageEntry.getEscapedTableName(newChannel);
+        closeCreateStatement(oldTable);
+        closeCreateStatement(newTable);
+        database.execSQL("ALTER TABLE "+oldTable+" RENAME TO "+newTable);
+        return true;
+    }
+
     /** Moves a query table, merging it safely if the destination already exists. */
     public synchronized void renameChannel(String oldChannel, String newChannel) {
         if (oldChannel == null || newChannel == null || oldChannel.equalsIgnoreCase(newChannel))

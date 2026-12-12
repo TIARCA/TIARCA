@@ -337,6 +337,17 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
         String text = mSendText.getText().toString().trim();
         if (mReplySending)
             return;
+        // Reserved local command: never transmit it to IRC, including while replying.
+        if (text.regionMatches(true,0,"/archivio",0,9) &&
+                (text.length()==9||Character.isWhitespace(text.charAt(9)))) {
+            if (!"reset".equalsIgnoreCase(text.substring(9).trim())) {
+                onClientCommandError(mContext.getString(R.string.identity_browser_reset_usage));
+                return;
+            }
+            io.mrarm.irc.dialog.IdentityArchiveBrowser.confirmReset(mContext,null);
+            onMessageSent();
+            return;
+        }
         if (mReplyTarget != null) {
             sendCurrentReply(text);
             return;

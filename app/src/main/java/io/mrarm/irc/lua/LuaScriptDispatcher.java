@@ -38,6 +38,7 @@ import io.mrarm.chatlib.irc.IrcIdentityCache;
 import io.mrarm.chatlib.irc.IRCConnection;
 import io.mrarm.chatlib.irc.ServerConnectionData;
 import io.mrarm.irc.R;
+import io.mrarm.irc.identity.IdentityArchiveSettings;
 import io.mrarm.irc.util.ChannelOperatorUtils;
 import io.mrarm.irc.dialog.OperatorCommandComposer;
 import io.mrarm.chatlib.dto.MessageSenderInfo;
@@ -80,6 +81,8 @@ public final class LuaScriptDispatcher {
     private final java.util.concurrent.atomic.AtomicLong observationSequence = new java.util.concurrent.atomic.AtomicLong();
     private final LuaDispatchSlots dispatchSlots = new LuaDispatchSlots(MAX_PENDING_EVENTS);
     private final LuaEngineMetrics metrics = new LuaEngineMetrics();
+    // Coordinator worker only; diagnostic sampling never delays the IRC parser.
+    private final LuaArchiveIdentity archiveIdentity = new LuaArchiveIdentity();
     // Coordinator worker only; the sandbox caches the last full committed revision.
     private final Map<String, Long> sentStorageVersions = new HashMap<>();
     private final AtomicInteger queuedEvents = new AtomicInteger();
@@ -171,6 +174,8 @@ public final class LuaScriptDispatcher {
         long storageVersion = -1;
         String sourceId = "";
         long receivedNanos, sentNanos;
+        String[] archiveCapture;
+        String archiveWire;
         LuaAutoModReport.Notice autoModNotice;
         boolean ambiguousAutoModNotice;
 
@@ -654,6 +659,25 @@ public final class LuaScriptDispatcher {
                 }
             }
         }
+        // Capture the actual endpoint/mapping with the immutable live message.
+        // Never reconstruct scope from a later connection or historical replay.
+        if ("message".equals(event) && "normal".equals(messageType) &&
+                sender.hasLiveIdentityObservation() && observed != null && observed.length == 5) {
+            try {
+                if (connection.getApiInstance() instanceof ServerConnectionApi) {
+                    ServerConnectionData live = ((ServerConnectionApi) connection.getApiInstance())
+                            .getServerConnectionData();
+                    io.mrarm.chatlib.irc.PassiveIdentityObserver observer=live.getPassiveIdentityObserver();
+                    String scope=observer instanceof io.mrarm.irc.identity.IdentityCollector?
+                            ((io.mrarm.irc.identity.IdentityCollector)observer).liveScope(
+                                    live.getSupportList().getCaseMapping(),sender.getNick(),
+                                    observed[0],observed[1],observed[3]):null;
+                    observed = LuaArchiveIdentity.capture(context, observed,
+                            connection.getIdentityArchiveNetwork(),
+                            live.getSupportList().getCaseMapping(),scope);
+                }
+            } catch (RuntimeException unavailable) { /* Legacy sender remains valid. */ }
+        }
         enqueueWithData(event, server, channel, sender.getNick(), value, messageType,
                 timestamp, null, null, null, observed, null);
     }
@@ -1105,8 +1129,11 @@ public final class LuaScriptDispatcher {
                     data.putString(LuaDiagnosticService.EXTRA_NICK, nick);
                     data.putString(LuaDiagnosticService.EXTRA_TEXT, deliveredText);
                     if (sender != null && script.allowUserInfo &&
-                            subscriptions.mayUseIdentityV2(script.id, server))
-                        data.putStringArray(LuaDiagnosticService.EXTRA_SENDER, sender);
+                            subscriptions.mayUseIdentityV2(script.id, server)) {
+                        String[] delivery = sender.length == LuaArchiveIdentity.CAPTURE_FIELDS ?
+                                Arrays.copyOf(sender, 5) : sender;
+                        data.putStringArray(LuaDiagnosticService.EXTRA_SENDER, delivery);
+                    }
                     data.putString(LuaDiagnosticService.EXTRA_MESSAGE_TYPE, messageType);
                     if ("history".equals(event)) {
                         data.putString(LuaDiagnosticService.EXTRA_HISTORY_IDENT,
@@ -1136,6 +1163,10 @@ public final class LuaScriptDispatcher {
                             "message".equals(event) || "identity".equals(event) ? deliveredText : "",
                             time, query);
                     identity.sourceId = sourceId;
+                    if (!legacy && script.allowUserInfo && LuaModerationPolicy.v4Script(script) &&
+                            "message".equals(event) && "normal".equals(messageType) &&
+                            sender != null && sender.length == LuaArchiveIdentity.CAPTURE_FIELDS)
+                        identity.archiveCapture = sender;
                     identity.slot = slot;
                     identity.epoch = currentEpoch;
                     identity.receivedNanos = receivedNanos;
@@ -1206,6 +1237,20 @@ public final class LuaScriptDispatcher {
                 sentStorageVersions.remove(script.id);
                 finishSlot(request.slot);
                 return;
+            }
+            // Resolve at dispatch, after previous callbacks and storage commits,
+            // not at enqueue. Missing native evidence never falls back to the old graph.
+            String[] preparedSender = data.getStringArray(LuaDiagnosticService.EXTRA_SENDER);
+            if (preparedSender != null && preparedSender.length == 5 && script.allowUserInfo &&
+                    LuaModerationPolicy.v4Script(script) && "message".equals(request.event) &&
+                    "normal".equals(data.getString(LuaDiagnosticService.EXTRA_MESSAGE_TYPE)) &&
+                    subscriptions.usesIdentityV2(script.id, request.server) &&
+                    IdentityArchiveSettings.isEnabled(context)) {
+                request.archiveWire = archiveIdentity.resolve(context, request.archiveCapture,
+                        request.nick, request.eventTimestamp);
+                String[] delivery = Arrays.copyOf(preparedSender, 6);
+                delivery[5] = request.archiveWire;
+                data.putStringArray(LuaDiagnosticService.EXTRA_SENDER, delivery);
             }
             request.sentNanos = System.nanoTime();
             metrics.queue(request.sentNanos - request.receivedNanos);
@@ -1376,6 +1421,11 @@ public final class LuaScriptDispatcher {
             finishSlot(request.slot);
             return;
         }
+        if (request.archiveWire != null && !LuaArchiveIdentity.currentNative(context, request.archiveWire)) {
+            metrics.inc(LuaEngineMetrics.Count.EFFECTS_SKIPPED);
+            finishSlot(request.slot);
+            return;
+        }
         boolean mutates = false;
         for (int i = 0; i < actions.size(); i += 3)
             if ("store".equals(actions.get(i)) || "erase".equals(actions.get(i))) mutates = true;
@@ -1388,7 +1438,8 @@ public final class LuaScriptDispatcher {
                 return;
             }
             io.post(() -> {
-                if (!currentEvent(request)) {
+                if (!currentEvent(request) || (request.archiveWire != null &&
+                        !LuaArchiveIdentity.currentNative(context, request.archiveWire))) {
                     metrics.inc(LuaEngineMetrics.Count.EFFECTS_SKIPPED);
                     finishSlot(request.slot); return;
                 }
@@ -1419,6 +1470,10 @@ public final class LuaScriptDispatcher {
         try {
             LuaScriptStore.Script script = store.find(request.scriptId);
             if (!currentEvent(request) || script == null || !script.isEnabledOn(request.server)) {
+                metrics.inc(LuaEngineMetrics.Count.EFFECTS_SKIPPED);
+                return;
+            }
+            if (request.archiveWire != null && !LuaArchiveIdentity.currentNative(context, request.archiveWire)) {
                 metrics.inc(LuaEngineMetrics.Count.EFFECTS_SKIPPED);
                 return;
             }
@@ -1535,8 +1590,33 @@ public final class LuaScriptDispatcher {
                 // moderation or collection logic runs in the Android host.
                 if (!script.allowStorage || !"command".equals(request.event) ||
                         !target.isEmpty() || !"1".equals(value)) continue;
+                // The old script already emits rotate/archive actions for these
+                // commands. Only an explicit local Harvester command can opt into
+                // the native verified save-and-confirm UI; no Lua deletion API.
+                final boolean verifiedSave = "harvester.lua".equals(script.name) &&
+                        (("rotate".equals(kind) && "harvester exportreset confirm".equals(
+                                request.commandText.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " "))) ||
+                         ("archive".equals(kind) && "harvester archive confirm".equals(
+                                request.commandText.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " "))));
                 io.post(() -> {
                     try {
+                        if (verifiedSave) {
+                            java.io.File archive = "rotate".equals(kind)
+                                    ? journal.rotateArchive(script.id, request.server)
+                                    : journal.latestArchive(script.id, request.server);
+                            String filename = LuaScriptJournal.archiveExportName(script.name,
+                                    journalNetworkName(request.server), archive);
+                            main.post(() -> {
+                                try {
+                                    LuaJournalExportActivity.open(context, script.id, request.server,
+                                            archive.getName(), filename);
+                                } catch (RuntimeException error) {
+                                    console.log(request.server, script.name,
+                                            "Lua journal save unavailable; archive retained");
+                                }
+                            });
+                            return;
+                        }
                         java.io.File snapshot = "rotate".equals(kind)
                                 ? journal.rotate(script.id, request.server, script.name, journalNetworkName(request.server))
                                 : journal.snapshotLastArchive(script.id, request.server, script.name, journalNetworkName(request.server));

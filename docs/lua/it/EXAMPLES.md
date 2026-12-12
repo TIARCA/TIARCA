@@ -11,7 +11,6 @@ Gli esempi sono file UTF-8 da importare manualmente: **non** sono plugin install
 | [kill.lua](../../lua-examples/kill.lua) | Variante manuale RealMask, host + realname; stessi TBAN da 6h e ban nick/account; Espelli resta fallback manuale separato | Membri e identità, moderazione; OP |
 | [mask_finder.lua](../../lua-examples/mask_finder.lua) | Cerca nickname, ident e host | Membri e identità |
 | [harvester.lua](../../lua-examples/harvester.lua) | [Harvester V1 in bozza](../../lua-examples/HARVESTER.md): raccolta passiva normalizzata | Identità e persistenza; nessun invio o moderazione |
-| [moderation_collector.lua](../../lua-examples/moderation_collector.lua) | Registra eventi di moderazione in JSONL | Identità e persistenza |
 
 ### Esempio minimale copiabile
 

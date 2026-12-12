@@ -439,6 +439,7 @@ local genHost=dict("localhost services.simosnap.com bot.simosnap.com * 0 unknown
 local MAX_G,MAX_K,MAX_N,LINK_N=1024,24,8,6
 local graph,nets={},{}
 local graphN=0
+local native={mode={},revision={},ok=0,missing=0,restarts=0,migrated=0}
 -- Separate sparse samples avoid expanding every identity array from 8 to 16 slots.
 local slowN,slowSamples,slowSkipped=0,{},{}
 local slowPaused,slowGap=false,0
@@ -501,6 +502,30 @@ end
 slowForget(g);b2Talk[g]=nil
 graph[g]=nil;graphN=graphN-1
 g[GK]=nil;g[GA]=nil;g[GW]=nil;g[7]=nil;g[8]=nil;g[9]=nil
+end
+-- Quiet identities carry no detector samples. Under heap pressure, release
+-- their transient legacy/session index entries before allocating new state.
+-- Native recognition and persisted infractions remain in their own stores.
+local function trimQuiet()
+if not api.heap_bytes or graphN<512 then return end
+local used=api.heap_bytes()
+if used<1450*1024 then return end
+local target=used>=1700*1024 and 512 or 720
+if graphN<=target then return end
+local quiet={}
+for g in pairs(graph)do
+if not g[GW]and not g[7]and not g[8]and not g[9]and
+not slowSamples[g]and not slowSkipped[g]and not b2Talk[g]then quiet[#quiet+1]=g end
+end
+table.sort(quiet,function(a,b)
+if a[GL]~=b[GL]then return a[GL]<b[GL]end
+if a[GN].server~=b[GN].server then return a[GN].server<b[GN].server end
+return a[GI]<b[GI]
+end)
+for _,g in ipairs(quiet)do
+if graphN<=target then break end
+forget(g)
+end
 end
 local function addName(g,n,at)
 local k=valid(n)
@@ -687,6 +712,71 @@ end
 forget(b)
 a[GL]=math.max(a[GL],b[GL])
 return a
+end
+-- Native recognition never writes or follows the old Lua identity index.
+-- A watchdog group is volatile detector state, not a persistent identity.
+function native.clear(server)
+for g in pairs(graph)do if g[GN].server==server then forget(g)end end
+nets[server]=nil
+end
+function native.observe(e,now)
+local raw=e.sender and e.sender.archive_identity
+if not e.sender then return native.mode[e.server]or false,nil end
+if not raw or raw:sub(1,7)~="native|"then
+if native.mode[e.server]then native.clear(e.server);native.mode[e.server]=nil;native.revision[e.server]=nil end
+return false
+end
+local gen,rev,instance,node,flags,ids=raw:match("^native|(%d+)|(%d+)|([%w%-]*)|(%d+)|(%d+)|([%d,]*)$")
+local revision=(gen or "")..":"..(rev or "")
+if not native.mode[e.server]or native.revision[e.server]~=revision then
+native.clear(e.server);native.mode[e.server]=true;native.revision[e.server]=revision
+end
+if not gen or #instance~=36 or node=="0"or ids==""then native.missing=native.missing+1;return true,nil end
+local net=network(e.server)
+local prefix="n:"..instance..":"
+local keys,set,old={},{},{}
+for id in ids:gmatch("%d+")do
+local key=prefix..id
+if set[key]or #keys>=64 then native.missing=native.missing+1;return true,nil end
+keys[#keys+1]=key;set[key]=true
+local g=net.index[key]
+if g then old[g]=true end
+end
+local primary=prefix..node
+if not set[primary]then native.missing=native.missing+1;return true,nil end
+local keep,conflict
+for g in pairs(old)do
+local complete=now>=g[GL]and now-g[GL]<=TTL
+for i=1,#g[GK],2 do if not set[g[GK][i]]then complete=false;break end end
+if not complete or keep then conflict=true end
+keep=g
+end
+-- Growth of one component preserves detector samples; any split or joining
+-- multiple sampled groups drops the contaminated volatile state, not history.
+if conflict then
+for g in pairs(old)do forget(g)end
+keep=nil;native.restarts=native.restarts+1
+end
+local g=keep
+if not g then
+if graphN>=MAX_G then
+local eldest,quiet
+for p in pairs(graph)do
+if not eldest or p[GL]<eldest[GL]then eldest=p end
+if not p[GW]and(not quiet or p[GL]<quiet[GL])then quiet=p end
+end
+if eldest then forget(quiet or eldest)end
+end
+g={primary,net,now,{},{},false}
+graph[g]=true;graphN=graphN+1
+end
+g[GI]=primary;g[GL]=now;g[GK]={}
+for _,key in ipairs(keys)do
+local a=g[GK];a[#a+1]=key;a[#a+1]=now;net.index[key]=g
+end
+addName(g,e.nick,now)
+native.ok=native.ok+1
+return true,g,tonumber(flags)
 end
 local roots
 local function observe(e,now,win,event)
@@ -921,6 +1011,100 @@ if not hist then return nil end
 end
 return pick,level,hist,links,keys
 end
+-- Legacy history rows are preserved until their original expiry. Adopt only
+-- an exact currently observed primary, never a host-only or transitive alias.
+function native.legacy(e,now,c,flags)
+local u=e.sender
+local account,host,ident=valid(u.account),valid(u.host),valid(u.ident)
+local direct={}
+if flags%2==1 and account:match("^[%w._%-]+$")and account~="0"then direct["a:"..account]=true end
+if flags>=2 and distinct(ident)and not genHost[host]and host:match("^[%w._%-]+$")and ident:match("^[%w._~%-]+$")then
+direct["h:"..host.."/i:"..ident]=true end
+local chosen={}
+local prefix=e.server.."/"
+for key in pairs(direct)do
+local full=prefix..key
+local rows=readShard(shard(full),{[full]=true})
+if not rows then return nil end
+if fresh(rows[full],now,c)then
+local safe=true
+for n=0,LINK_N-1 do
+local raw=linkRaw(chosen,n)
+if not raw then return nil end
+local ok=linkRows(raw,function(root,at,epoch,names,keys)
+if root:sub(1,#prefix)==prefix and epoch==c.epoch and now>=at and now-at<TTL then
+local contains=false
+for k in keys:gmatch("[^\t]+")do if k==key then contains=true end end
+if contains and root~=full then safe=false end
+if root==full then
+for k in keys:gmatch("[^\t]+")do
+if k:match("^[ah]:")and not direct[k]then safe=false end
+end
+end
+end
+end)
+if not ok then return nil end
+end
+if safe then chosen[full]=rows[full]end
+end
+end
+-- Remove scratch shard strings; only approved rows survive.
+for n=0,LINK_N-1 do chosen[n]=nil end
+return chosen
+end
+function native.history(e,g,now,c,flags)
+local prefix=e.server.."/"
+local candidates,shards={},{}
+for i=1,#g[GK],2 do
+local k=prefix..g[GK][i];candidates[k]=true;shards[shard(k)]=true
+end
+local pick=prefix..g[GI]
+local bestLevel,bestAt=0,0
+local function consider(row)
+if fresh(row,now,c)and(row.level>bestLevel or(row.level==bestLevel and row.at>bestAt))then
+bestLevel,bestAt=row.level,row.at
+end
+end
+for n in pairs(shards)do
+local rows=readShard(n,candidates)
+if not rows then return nil end
+for _,row in pairs(rows)do consider(row)end
+end
+local legacy=native.legacy(e,now,c,flags or 0)
+if not legacy then return nil end
+for _,row in pairs(legacy)do consider(row)end
+return pick,bestLevel,bestAt,legacy
+end
+function native.save(pick,legacy,now,c,level)
+local changed={}
+local function part(n)
+if not changed[n]then changed[n]=readShard(n)end
+return changed[n]
+end
+local dest=part(shard(pick))
+if not dest then return false end
+dest[pick]={level=level,at=now,epoch=c.epoch}
+local migrated=0
+for key in pairs(legacy)do
+local rows=part(shard(key));if not rows then return false end
+rows[key]=nil;migrated=migrated+1
+end
+local writes={}
+for n,rows in pairs(changed)do
+local lines={}
+for key,r in pairs(rows)do lines[#lines+1]=key.."\t"..r.level.."\t"..r.at.."\t"..r.epoch end
+table.sort(lines);local raw=table.concat(lines,"\n")
+if #raw>8192 then return false end
+writes[n]=raw
+end
+-- Uncaught native callback errors discard all queued actions. The Java
+-- coordinator commits all shard actions together before sending sanctions.
+for n,raw in pairs(writes)do
+if raw==""then api.storage.delete(shardKey(n))else api.storage.set(shardKey(n),raw)end
+end
+native.migrated=native.migrated+migrated
+return true
+end
 local function saveLinks(pick,links,keys,g,now,c)
 local groups={}
 local function add(root,at,epoch,names,key)
@@ -1047,20 +1231,9 @@ rows[#rows+1]={server,ch,tonumber(start),tonumber(cut),cnt,events}
 end
 return rows
 end
-local function statEnc(rows)
-local out={}
-for i,r in ipairs(rows)do
-out[i]=table.concat({r[1],r[2],r[3],r[4],table.concat(r[5],","),r[6]},"\t")
-end
-return table.concat(out,"\n")
-end
 local function statWrite(q)
 local key=statKey(q[1],q[2])
 local rows=statRows(api.storage.get(key))
-local function trim(v)
-local t=tonumber(v[6]:sub(1,10),16)
-v[4]=math.max(v[4],t);v[6]=v[6]:sub(12)
-end
 local count=0
 for _,q in ipairs(statQ)do
 if statKey(q[1],q[2])~=key then break end
@@ -1076,33 +1249,62 @@ end
 r[3]=math.min(r[3],q[3])
 r[5][q[4]]=r[5][q[4]]+1
 r[6]=r[6]..string.format("%010x%d",q[3],q[4])
-while #r[6]>0 and tonumber(r[6]:sub(1,10),16)<q[3]-30*86400 do trim(r)end
+local pos=1
+while pos<=#r[6]do
+local t=tonumber(r[6]:sub(pos,pos+9),16)
+if t>=q[3]-30*86400 then break end
+r[4]=math.max(r[4],t);pos=pos+11
 end
-local raw=statEnc(rows)
-while #raw>4096 do
-local eld
-for _,v in ipairs(rows)do
-if #v[6]>0 and(not eld or v[6]:sub(1,10)<eld[6]:sub(1,10))then eld=v end
+if pos>1 then r[6]=r[6]:sub(pos)end
+end
+-- Size accounting uses the exact wire length. Drop event prefixes by offset,
+-- not by repeatedly allocating and re-encoding a 4 KiB shard near the heap cap.
+local size=#rows-1
+for _,r in ipairs(rows)do
+r[7]=table.concat(r[5],",");r[8]=1
+size=size+#r[1]+#r[2]+#tostring(r[3])+#tostring(r[4])+#r[7]+#r[6]+5
+end
+while size>4096 do
+local eld,stamp
+for _,r in ipairs(rows)do
+if r[8]<=#r[6]then
+local s=r[6]:sub(r[8],r[8]+9)
+if not stamp or s<stamp then eld,stamp=r,s end
+end
 end
 if not eld then error("statistiche piene")end
-trim(eld);raw=statEnc(rows)
+local digits=#tostring(eld[4])
+eld[4]=math.max(eld[4],tonumber(stamp,16));eld[8]=eld[8]+11
+size=size-11+#tostring(eld[4])-digits
 end
+local out={}
+for i,r in ipairs(rows)do
+out[i]=table.concat({r[1],r[2],r[3],r[4],r[7],r[6]:sub(r[8])},"\t")
+end
+local raw=table.concat(out,"\n")
+if #raw~=size then error("statistiche: dimensione incoerente")end
 api.storage.set(key,raw)
 return count
 end
 local function flushStats()
-if #statQ==0 then return end
+if #statQ==0 then return false end
 local ok,n=pcall(statWrite,statQ[1])
 if ok then for i=1,n do table.remove(statQ,1)end end
+return ok
 end
 local function statRec(e,now,label,level)
 local k=label=="monitor" and 7 or label=="avviso" and 1 or
 label=="tmute" and level or label=="tbankick" and(level==4 and 5 or 6)
 if not k then return end
+-- Retry a full queue instead of turning one temporary allocation failure
+-- into permanent loss until a timer. At most one successful write per callback.
+local flushed=false
+if #statQ>=32 then
+flushed=flushStats()
 if #statQ>=32 then statLost=statLost+1;return end
+end
 statQ[#statQ+1]={e.server,e.channel:lower(),now,k}
--- Stats follow sanctions to avoid cancelling actions.
-flushStats()
+if not flushed then flushStats()end
 end
 -- Rome midnight (EU DST) or UTC.
 local function statOff(t)
@@ -1166,11 +1368,22 @@ period,ch or "tutti i canali",(period=="oggi" or period=="ieri")and(utc and " (U
 sums[1],sums[2],sums[3],sums[4],sums[5],sums[6],sums[2]+sums[3]+sums[4]+sums[5]+sums[6],sums[7])..note)
 end
 local function detected(e,id,engine,rule,pct,now,c,score,lim,count,refs)
-local pick,level,hist,links,keys=histFor(id,now,c)
+local pick,level,hist,links,keys,bestAt,legacy
+local isNative=native.mode[e.server]
+if isNative then
+local flags=tonumber((e.sender.archive_identity or ""):match("^native|%d+|%d+|[%w%-]+|%d+|(%d+)|"))
+pick,level,bestAt,legacy=native.history(e,id,now,c,flags)
+else
+pick,level,hist,links,keys=histFor(id,now,c)
+if hist and pick and hist[pick]then bestAt=hist[pick].at end
+end
 if not pick then api.log("V4: archivio identita/storico non leggibile; moderazione sospesa");return end
 local nextLev=math.min(5,level+1)
-local apply=c.mode=="live" and(level<5 or now-hist[pick].at>=10)
+local apply=c.mode=="live" and(level<5 or now-(bestAt or now)>=10)
 if apply then
+if isNative then
+if not native.save(pick,legacy,now,c,nextLev)then api.log("V4: storico nativo non scrivibile; moderazione sospesa");return end
+else
 local writes,why=saveLinks(pick,links,keys,id,now,c)
 if not writes then api.log("V4: "..why);return end
 hist[pick]={level=nextLev,at=now,epoch=c.epoch}
@@ -1178,6 +1391,7 @@ local ok,err=savePart(shard(pick),hist)
 if not ok then
 api.log("V4: archivio non scrivibile; moderazione sospesa: "..tostring(err));return end
 for n,raw in pairs(writes)do api.storage.set(linkStore(n),raw)end
+end
 end
 local label=c.mode=="live" and(apply and action(e,nextLev)or "escalation")or "monitor"
 local line=string.format("AutoModV4 %s/%s %s %.1f%% infrazione %d (%s) motore %s",
@@ -1188,6 +1402,7 @@ api.log(line..aliases(id,e,now,512-#line))
 api.log(string.format("WatchdogV4 %s %s/%s %s %s score=%d",
 engine,e.server:sub(1,8),e.channel,e.nick,rule,score))
 if apply then sanction(e,nextLev,engine)end
+hist,links,keys,legacy=nil,nil,nil,nil
 statRec(e,now,label,nextLev)
 end
 local function fastReport(e,id,engine,rule,pct,h,now,c,g,lim)
@@ -1506,9 +1721,11 @@ local c=config(e.server)
 if not c.on or not c.channels[e.channel:lower()]or(not c.a and not c.b and not c.c and not c.b2)then return end
 local now=tonumber(e.timestamp)or 0
 if now<=0 then return end
+trimQuiet()
 local ready=slowReady(now)
 local win=c.minutes*60
-local obs=observe(e,now,win,"message")
+local enabled,obs=native.observe(e,now)
+if not enabled then obs=observe(e,now,win,"message")end
 local raw=e.text or ""
 local text=normB(raw)
 local toks=words(text)
@@ -1540,7 +1757,7 @@ local c=config(e.server)
 if not c.on or not next(c.channels)or(e.channel and e.channel~="" and
 not c.channels[e.channel:lower()])then return end
 local now=tonumber(e.timestamp)or 0
-if now>0 then slowReady(now);observe(e,now,c.minutes*60,event)end
+if now>0 and not native.mode[e.server]then trimQuiet();slowReady(now);observe(e,now,c.minutes*60,event)end
 end)
 end
 for _,name in ipairs({"quit","part"})do
@@ -1617,7 +1834,7 @@ end
 local function help(topic)
 if topic=="" or topic=="generale" then
 show("/lua mod stato | on | off | modo monitor|live | canali add|drop #canale | canali list | close | reset")
-show("Guide: watchdog, whitelist, azioni, stats")
+show("Guide: watchdog, whitelist, azioni, stats; /lua mod identita (confronto nativo)")
 show("/lua mod stats [oggi|ieri|1d|7d|30d|all] [#canale] [utc]")
 elseif topic=="watchdog" or topic=="parametri" then
 show("motore ripetizioni|annunci|b1 on|off; motore b2|c live|monitor|off; parametro somiglianza|finestra|credito|minparole|raffica|occorrenze N")
@@ -1636,6 +1853,8 @@ if not op then if raw:match("^%s*mod%s*$")then help("")end;return end
 if op=="help" then help(rest);return end
 if op=="close" and rest=="" then api.close_pms();return end
 if op=="stats" then flushStats();statShow(e,rest);return end
+if op=="identita" and rest=="" then
+show(string.format("Identity native: %s; complete %d; missing/incomplete %d; volatile resets %d; legacy rows adopted %d",native.mode[e.server]and "ON"or "OFF",native.ok,native.missing,native.restarts,native.migrated));return end
 failed=false
 if not load()then show("Archivio indisponibile; moderazione sospesa");return end
 local c=config(e.server)
@@ -1756,6 +1975,7 @@ c.epoch=c.epoch+1
 if saveCfg()then
 for g in pairs(graph)do if g[GN].server==e.server then forget(g)end end
 nets[e.server]=nil
+native.ok=0;native.missing=0;native.restarts=0;native.migrated=0
 show("Cronologia ed escalation azzerate")
 else c.epoch=old.epoch;show("Reset non riuscito")end
 else show("Comando ignoto: /lua mod help")end

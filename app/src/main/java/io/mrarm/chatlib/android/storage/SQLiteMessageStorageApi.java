@@ -329,6 +329,73 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         }, callback, errorCallback);
     }
 
+    /** Queue before the first incoming message is stored. Read only, and
+     * inspect recent daily files first; any existing table is a prior history. */
+    public Future<Boolean> isPrivateHistoryUnused(String channel,ResponseCallback<Boolean> callback,
+                                                   ResponseErrorCallback errorCallback) {
+        return executor.queue(()->{
+            List<Long> ids;
+            synchronized(files) {ids=new ArrayList<>(availableFilesDesc);}
+            for(long id:ids) {
+                SQLiteMessageStorageFile file=openFileFor(id,true);
+                try {if(file.hasChannelHistoryTable(channel))return false;}
+                finally {file.removeReference();}
+            }
+            return true;
+        },callback,errorCallback);
+    }
+
+    /**
+     * Reconnection must not merge two private histories. Preflight every daily
+     * file on the same serialized storage executor as message writes. Roll
+     * back completed table moves on ordinary failure or a stale guard; each
+     * table rename retains original row IDs. Separate SQLite files cannot
+     * provide a single crash-atomic transaction.
+     */
+    public Future<Boolean> renameChannelIfUnused(String oldChannel,String newChannel,
+            java.util.function.BooleanSupplier stillValid,ResponseCallback<Boolean> callback,
+            ResponseErrorCallback errorCallback) {
+        return executor.queue(()->{
+            if(oldChannel==null||newChannel==null||oldChannel.equalsIgnoreCase(newChannel)
+                    ||!stillValid.getAsBoolean())return false;
+            List<Long> fileIds;
+            synchronized(files) {fileIds=new ArrayList<>(availableFilesAsc);}
+            for(long id:fileIds) {
+                if(!stillValid.getAsBoolean())return false;
+                SQLiteMessageStorageFile file=openFileFor(id,true);
+                try {if(file.hasChannelHistoryTable(newChannel))return false;}
+                finally {file.removeReference();}
+            }
+            List<Long> moved=new ArrayList<>();
+            boolean success=false;
+            try {
+                for(long id:fileIds) {
+                    if(!stillValid.getAsBoolean())return false;
+                    SQLiteMessageStorageFile file=openFileFor(id,true);
+                    try {
+                        if(file.renameChannelWithoutMerge(oldChannel,newChannel))moved.add(id);
+                    } finally {file.removeReference();}
+                }
+                if(!stillValid.getAsBoolean())return false;
+                success=true;
+                return true;
+            } finally {
+                if(!success) {
+                    RuntimeException rollbackFailure=null;
+                    for(int i=moved.size()-1;i>=0;i--) {
+                        SQLiteMessageStorageFile file=openFileFor(moved.get(i),true);
+                        try {file.renameChannelWithoutMerge(newChannel,oldChannel);}
+                        catch(RuntimeException e) {
+                            if(rollbackFailure==null)rollbackFailure=e;
+                            else rollbackFailure.addSuppressed(e);
+                        } finally {file.removeReference();}
+                    }
+                    if(rollbackFailure!=null)throw rollbackFailure;
+                }
+            }
+        },callback,errorCallback);
+    }
+
     @Override
     public Future<Void> subscribeChannelMessages(String channel, MessageListener messageListener, ResponseCallback<Void> callback, ResponseErrorCallback errorCallback) {
         synchronized (listeners) {

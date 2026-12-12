@@ -1,6 +1,6 @@
 # Sviluppare script Lua per TIARCA
 
-[Indice bilingue](../README.md) · [API](API_REFERENCE.md) · [Eventi](EVENTS.md) · [Permessi](PERMISSIONS.md) · [Esempi](EXAMPLES.md) · [Collector moderazione](MODERATION_COLLECTOR.md) · [AutoMod B](AUTOMOD_B.md)
+[Indice bilingue](../README.md) · [API](API_REFERENCE.md) · [Eventi](EVENTS.md) · [Permessi](PERMISSIONS.md) · [Esempi](EXAMPLES.md) · [AutoMod B](AUTOMOD_B.md)
 
 
 > **Disponibilità:** funzione sperimentale; guida del redesign non ancora integrato della PR #303, **non presente nell'APK stabile v0.9.10**.

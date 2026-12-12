@@ -45,6 +45,7 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
     public static final int TYPE_SERVER_LOGS_SUMMARY = 0;
     public static final int TYPE_SERVER_LOGS = 1;
     public static final int TYPE_CONFIGURATION_SUMMARY = 2;
+    private static final int TYPE_IDENTITY_ARCHIVE = 3;
 
     private List<ServerLogsEntry> mServerLogEntries = new ArrayList<>();
     private SpaceCalculateTask mAsyncTask = null;
@@ -91,6 +92,10 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
             View view = LayoutInflater.from(parent.getContext())
                     .inflate(R.layout.settings_storage_chat_logs_entry, parent, false);
             return new ServerLogsHolder(view);
+        } else if (viewType == TYPE_IDENTITY_ARCHIVE) {
+            View view = LayoutInflater.from(parent.getContext())
+                    .inflate(R.layout.settings_storage_chat_logs_entry, parent, false);
+            return new IdentityArchiveHolder(view);
         } else if (viewType == TYPE_CONFIGURATION_SUMMARY) {
             View view = LayoutInflater.from(parent.getContext())
                     .inflate(R.layout.settings_storage_configuration_summary, parent, false);
@@ -106,6 +111,8 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
             ((ServerLogsSummaryHolder) holder).bind();
         } else if (type == TYPE_SERVER_LOGS) {
             ((ServerLogsHolder) holder).bind(mServerLogEntries.get(position - 1), position - 1);
+        } else if (type == TYPE_IDENTITY_ARCHIVE) {
+            ((IdentityArchiveHolder) holder).bind();
         } else if (type == TYPE_CONFIGURATION_SUMMARY) {
             ((ConfigurationSummaryHolder) holder).bind();
         }
@@ -113,7 +120,7 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
 
     @Override
     public int getItemCount() {
-        return 1 + mServerLogEntries.size() + 1;
+        return 1 + mServerLogEntries.size() + 2;
     }
 
     @Override
@@ -123,6 +130,8 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
         if (position >= 1 && position < 1 + mServerLogEntries.size())
             return TYPE_SERVER_LOGS;
         if (position == 1 + mServerLogEntries.size())
+            return TYPE_IDENTITY_ARCHIVE;
+        if (position == 2 + mServerLogEntries.size())
             return TYPE_CONFIGURATION_SUMMARY;
         return -1;
     }
@@ -276,6 +285,79 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
             mText.setTag(entry.uuid);
         }
 
+    }
+
+    private class IdentityArchiveHolder extends RecyclerView.ViewHolder {
+        private final TextView text;
+        IdentityArchiveHolder(View view) {
+            super(view);
+            text = view.findViewById(R.id.text);
+            view.setOnClickListener(v -> showArchiveOptions(v.getContext()));
+        }
+
+        void bind() {
+            text.setText(R.string.identity_archive_title);
+        }
+
+        private void showArchiveOptions(Context ctx) {
+            boolean enabled = io.mrarm.irc.identity.IdentityArchiveSettings.isEnabled(ctx);
+            int days = io.mrarm.irc.identity.IdentityArchiveSettings.retentionDays(ctx);
+            String[] options = {
+                    ctx.getString(enabled ? R.string.identity_archive_disable : R.string.identity_archive_enable),
+                    ctx.getString(R.string.identity_archive_retention, days),
+                    ctx.getString(R.string.identity_archive_clear),
+                    ctx.getString(R.string.identity_browser_title)
+            };
+            new AlertDialog.Builder(ctx)
+                    .setTitle(R.string.identity_archive_title)
+                    .setItems(options, (dialog, which) -> {
+                        if (which == 0) {
+                            io.mrarm.irc.identity.IdentityArchiveSettings.setEnabled(ctx, !enabled);
+                            showArchiveOptions(ctx);
+                        } else if (which == 1) {
+                            int[] periods = {7, 14, 30};
+                            String[] labels = new String[periods.length];
+                            int selected = 2;
+                            for (int i = 0; i < periods.length; i++) {
+                                labels[i] = ctx.getString(R.string.identity_archive_days, periods[i]);
+                                if (periods[i] == days) selected = i;
+                            }
+                            new AlertDialog.Builder(ctx).setTitle(R.string.identity_archive_retention_title)
+                                    .setSingleChoiceItems(labels, selected, (choice, index) -> {
+                                        io.mrarm.irc.identity.IdentityArchiveSettings.setRetentionDays(ctx, periods[index]);
+                                        choice.dismiss();
+                                        runArchiveTask(ctx, false);
+                                    })
+                                    .setNegativeButton(R.string.action_cancel, null).show();
+                        } else if (which == 3) {
+                            io.mrarm.irc.dialog.IdentityArchiveBrowser.show(ctx,null,null);
+                        } else {
+                            io.mrarm.irc.dialog.IdentityArchiveBrowser.confirmReset(ctx,()->refreshServerLogs(ctx));
+                        }
+                    })
+                    .setNegativeButton(R.string.action_cancel, null)
+                    .show();
+        }
+
+        private void runArchiveTask(Context ctx, boolean clear) {
+            AppExecutors.IO.execute(() -> {
+                boolean success = true;
+                try {
+                    io.mrarm.irc.identity.IdentityArchive archive =
+                            io.mrarm.irc.identity.IdentityArchive.get(ctx);
+                    if (clear) success = archive.clear();
+                    else archive.maintain(System.currentTimeMillis(), true);
+                } catch (RuntimeException e) {
+                    success = false;
+                }
+                final boolean ok = success;
+                new Handler(Looper.getMainLooper()).post(() -> {
+                    android.widget.Toast.makeText(ctx, ok ? R.string.identity_archive_done :
+                            R.string.identity_archive_failed, android.widget.Toast.LENGTH_SHORT).show();
+                    refreshServerLogs(ctx);
+                });
+            });
+        }
     }
 
     public class ConfigurationSummaryHolder extends RecyclerView.ViewHolder {
@@ -450,6 +532,7 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
                 NotificationRuleManager.getUserRules(ctx).clear();
                 CommandAliasManager.getInstance(ctx).getUserAliases().clear();
                 SettingsHelper.getInstance(ctx).clear();
+                io.mrarm.irc.identity.IdentityArchive.get(ctx).clear();
                 NotificationCountStorage.getInstance(ctx).close();
 
                 File files = ctx.getFilesDir();
