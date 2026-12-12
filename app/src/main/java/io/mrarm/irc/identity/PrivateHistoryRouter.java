@@ -64,11 +64,18 @@ public final class PrivateHistoryRouter {
         if(epoch==transport&&generation==IdentityArchive.generation())
             lastVerified.put(key,new Remembered(result,generation,revision));
     }
-    public synchronized void forget(String nick) {
-        if (nick!=null) unresolved.remove(IdentityRecognition.fold(nick,data.getSupportList().getCaseMapping()));
+    private static String unresolvedPrefix(String nick,IRCCaseMapping mapping) {
+        return IdentityRecognition.pack(mapping.name(),IdentityRecognition.fold(nick,mapping));
     }
-    private synchronized String fallback(String nick,IRCCaseMapping mapping) {
-        return unresolved.computeIfAbsent(IdentityRecognition.fold(nick,mapping),n->"session/"+UUID.randomUUID());
+    public synchronized void forget(String nick) {
+        if(nick==null)return;
+        String prefix=unresolvedPrefix(nick,data.getSupportList().getCaseMapping());
+        unresolved.keySet().removeIf(key->key.startsWith(prefix));
+    }
+    private synchronized String fallback(String nick,IRCCaseMapping mapping,String ident,String host,String account) {
+        String key=unresolvedPrefix(nick,mapping)+IdentityRecognition.pack(
+                ident==null?"":ident,host==null?"":host,account==null?"":account);
+        return unresolved.computeIfAbsent(key,n->"session/"+UUID.randomUUID());
     }
 
     public Supplier<PrivateHistoryScope> capture(String nick,MessageInfo message) {
@@ -76,7 +83,6 @@ public final class PrivateHistoryRouter {
                 ||data.getSupportList().getSupportedChannelTypes().contains(nick.charAt(0))
                 ||!IdentityArchiveSettings.isEnabled(context))return null;
         IRCCaseMapping mapping=data.getSupportList().getCaseMapping();
-        String fallback=fallback(nick,mapping);
         IrcIdentityCache.Identity peer=data.getIdentityCache().get(nick);
         String ident=peer==null?null:peer.ident,host=peer==null?null:peer.host;
         String account=peer!=null&&peer.accountKnown?(peer.account==null?"*":peer.account):null;
@@ -86,11 +92,20 @@ public final class PrivateHistoryRouter {
             ident=sender.getUser();host=sender.getHost();
             if(sender.getObservedAccount()!=null)account=sender.getObservedAccount();
         }
-        // Old server-time replays must not acquire the current occupant's history.
-        if(message!=null&&Math.abs(System.currentTimeMillis()-message.getDate().getTime())>300_000L)
-            return ()->new PrivateHistoryScope("replay/"+UUID.randomUUID());
+        // A replay can use an existing exact observation, but cannot create
+        // live ownership or inherit a current target's identity for an old outgoing row.
+        boolean replay=message!=null&&Math.abs(System.currentTimeMillis()-message.getDate().getTime())>300_000L;
+        if(replay) {
+            if(sender==null||!mapping.equals(nick,sender.getNick())
+                    ||sender.getUser()==null||sender.getHost()==null) {
+                ident=null;host=null;account=null;
+            } else {
+                ident=sender.getUser();host=sender.getHost();account=sender.getObservedAccount();
+            }
+        }
+        String fallback=fallback(nick,mapping,ident,host,account);
         PassiveIdentityObserver observer=data.getPassiveIdentityObserver();
-        String scope=observer instanceof IdentityCollector&&ident!=null&&host!=null?
+        String scope=!replay&&observer instanceof IdentityCollector&&ident!=null&&host!=null?
                 ((IdentityCollector)observer).liveScope(mapping,nick,ident,host,account):null;
         IdentityRecognition.Sample sample=new IdentityRecognition.Sample(network.get(),mapping,nick,ident,host,
                 account,System.currentTimeMillis(),scope);
@@ -103,9 +118,9 @@ public final class PrivateHistoryRouter {
         return ()->{
             try {
                 if(sample.valid()&&IdentityArchiveSettings.isEnabled(context)&&generation==IdentityArchive.generation()) {
-                    PrivateHistoryScope result=resolve(IdentityArchive.get(context),sample,generation);
+                    PrivateHistoryScope result=resolve(IdentityArchive.get(context),sample,generation,!replay);
                     if(result!=null) {
-                        remember(key,result,generation,revision,epoch);
+                        if(!replay)remember(key,result,generation,revision,epoch);
                         return result;
                     }
                 }
@@ -123,10 +138,15 @@ public final class PrivateHistoryRouter {
      * Weak network/provider keys alone cannot authorize disclosure of PVTs.
      * A truncated graph is not used to link other owners. */
     static PrivateHistoryScope resolve(IdentityArchive archive,IdentityRecognition.Sample sample,long generation) {
+        return resolve(archive,sample,generation,true);
+    }
+    static PrivateHistoryScope resolve(IdentityArchive archive,IdentityRecognition.Sample sample,long generation,
+                                       boolean recordIfMissing) {
         synchronized(archive) {
             if(generation!=IdentityArchive.generation()||!sample.valid())return null;
             long node=archive.findObservationNode(sample);
             if(node==0) {
+                if(!recordIfMissing)return null;
                 if(!archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(sample)),generation))return null;
                 node=archive.findObservationNode(sample);
                 if(node==0)return null;

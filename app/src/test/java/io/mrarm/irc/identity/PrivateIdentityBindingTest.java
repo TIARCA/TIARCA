@@ -130,4 +130,13 @@ public class PrivateIdentityBindingTest {
         b=PrivateHistoryRouter.resolve(archive,next,IdentityArchive.generation());
         assertFalse(b.visibleOwners.contains(a.owner));
     }
+
+    @Test public void replayCannotCreateLiveIdentityOwnership() {
+        IdentityRecognition.Sample replay=sample("one",RFC,"OldReplay","acct",now);
+        assertNull(PrivateHistoryRouter.resolve(archive,replay,IdentityArchive.generation(),false));
+        assertEquals(0,archive.findObservationNode(replay));
+        io.mrarm.chatlib.android.storage.PrivateHistoryScope known=PrivateHistoryRouter.resolve(archive,replay,IdentityArchive.generation());
+        assertNotNull(known);
+        assertEquals(known.owner,PrivateHistoryRouter.resolve(archive,replay,IdentityArchive.generation(),false).owner);
+    }
 }
