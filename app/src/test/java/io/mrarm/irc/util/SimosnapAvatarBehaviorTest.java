@@ -98,6 +98,23 @@ public class SimosnapAvatarBehaviorTest {
     }
 
     @Test
+    public void avatarReadsOnlyCurrentCentralIdentity() {
+        io.mrarm.chatlib.irc.IrcIdentityCache cache=new io.mrarm.chatlib.irc.IrcIdentityCache();
+        cache.note("Marylean","ident","host","Marylean");
+        assertEquals("Marylean",SimosnapAvatarManager.observedAccount(cache,"MARYLEAN"));
+        cache.rename("Marylean","Marylean_away");
+        assertNull(SimosnapAvatarManager.observedAccount(cache,"Marylean"));
+        assertEquals("Marylean",SimosnapAvatarManager.observedAccount(cache,"Marylean_away"));
+        cache.note("Marylean","other","different.host","*");
+        assertNull(SimosnapAvatarManager.observedAccount(cache,"Marylean"));
+        cache.note("Marylean_away",null,null,"0");
+        assertNull(SimosnapAvatarManager.observedAccount(cache,"Marylean_away"));
+        cache.clear();
+        assertNull(SimosnapAvatarManager.observedAccount(cache,"Marylean_away"));
+        assertNull(SimosnapAvatarManager.chooseAccount("old","*"));
+    }
+
+    @Test
     public void largeAvatarFallsBackToThumbnailForSameAccount() {
         String[] urls = SimosnapAvatarLoader.getCandidateUrls("ExampleAccount", true);
 

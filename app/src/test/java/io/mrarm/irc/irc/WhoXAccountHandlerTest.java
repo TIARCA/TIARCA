@@ -59,6 +59,7 @@ public class WhoXAccountHandlerTest {
         assertTrue(observed.isEmpty());
         handler.handle(data,server,"354",row,java.util.Collections.emptyMap());
         assertEquals("acct",observed.get("NewNick"));
+        assertEquals("acct",data.getIdentityCache().get("NewNick").account);
         handler.handle(data,server,"315",java.util.Arrays.asList("me","#test","done"),java.util.Collections.emptyMap());
         assertEquals(1,completed.get());
         handler.handle(data,server,"354",java.util.Arrays.asList("me",token,"Other","acct"),java.util.Collections.emptyMap());

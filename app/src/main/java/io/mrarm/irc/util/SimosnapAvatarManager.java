@@ -9,6 +9,8 @@ import java.util.Map;
 
 import io.mrarm.chatlib.irc.CommandHandlerList;
 import io.mrarm.chatlib.irc.IRCConnection;
+import io.mrarm.chatlib.irc.IrcIdentityCache;
+import io.mrarm.chatlib.irc.ServerConnectionApi;
 import io.mrarm.irc.ServerConnectionInfo;
 import io.mrarm.irc.irc.WhoXAccountHandler;
 
@@ -40,21 +42,15 @@ public final class SimosnapAvatarManager {
     }
 
     public static String getAccount(ServerConnectionInfo connection, String nick) {
-        // WHOX accounts also serve private-chat identity tracking on other networks.
-        // They must never be interpreted as Simosnap avatar identities there.
-        if (!isSupported(connection))
+        if (!isSupported(connection) || !(connection.getApiInstance() instanceof ServerConnectionApi))
             return null;
-        WhoXAccountHandler handler = getHandler(connection, false);
-        return handler == null ? null : handler.getAccount(nick);
+        return observedAccount(((ServerConnectionApi) connection.getApiInstance())
+                .getServerConnectionData().getIdentityCache(), nick);
     }
 
-    public static void rememberAccount(ServerConnectionInfo connection, String nick,
-                                       String account) {
-        if (!isSupported(connection) || account == null)
-            return;
-        WhoXAccountHandler handler = getHandler(connection, true);
-        if (handler != null)
-            handler.remember(nick, account);
+    static String observedAccount(IrcIdentityCache cache,String nick) {
+        IrcIdentityCache.Identity identity=cache.get(nick);
+        return identity!=null&&identity.accountKnown?identity.account:null;
     }
 
     /**
@@ -66,15 +62,13 @@ public final class SimosnapAvatarManager {
                                         String whoisAccount) {
         if (!isSupported(connection))
             return null;
-        String account = chooseAccount(getAccount(connection, nick), whoisAccount);
-        if (whoisAccount != null && !whoisAccount.trim().isEmpty())
-            rememberAccount(connection, nick, whoisAccount);
-        return account;
+        // WHOIS numerics are already ingested into the live identity cache by chatlib.
+        return chooseAccount(getAccount(connection, nick), whoisAccount);
     }
 
     static String chooseAccount(String knownAccount, String whoisAccount) {
         if (whoisAccount != null && !whoisAccount.trim().isEmpty())
-            return whoisAccount;
+            return "*".equals(whoisAccount)||"0".equals(whoisAccount)?null:whoisAccount;
         return knownAccount;
     }
 

@@ -116,6 +116,7 @@ public final class WhoXAccountHandler implements CommandDisconnectHandler {
                 request=requests.get(token);
                 if(request==null)return;
             }
+            connection.getIdentityCache().note(params.get(2),null,null,params.get(3));
             remember(params.get(2), params.get(3));
             if(request.observer!=null)request.observer.accept(params.get(2),params.get(3));
             io.mrarm.chatlib.irc.PassiveIdentityObserver observer = connection.getPassiveIdentityObserver();
