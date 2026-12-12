@@ -382,3 +382,16 @@ synthetic native components; they are not end-to-end IRC/device verification.
 The phase-6b stress follow-up removes the superseded Lua shadow comparison and reduces transient statistics allocations (exact wire-size accounting, prefix offsets and one final serialization). A full pending statistics queue retries instead of dropping all subsequent entries until a timer. No heap/CPU limit or stress assertion is relaxed.
 
 When VM heap pressure reaches 1450 KiB, AutoMod can evict older volatile quiet groups down to a target of 720 (512 above 1700 KiB). Groups with any watchdog, conversation, slow-engine or cooldown state are protected from this pressure sweep. The existing hard group and heap limits remain unchanged. This may discard legacy presence-only continuity, but not active detector samples or persisted escalation; native recognition stays in SQLite.
+
+
+## Complete technical observations — WHOIS follow-up
+
+WHOIS is now recorded by the existing handler once at 318, combining its fresh
+311 mask and optional 330 account within the same reply, never a cached mask
+looked up by nickname. A new 311 replaces an unfinished reply; replay-tagged or
+stale replies are excluded. WHO/WHOX and user prefixes retain their observed
+fields. Native technical samples require nickname, ident and host; an isolated
+authenticated account observation can update only permanent account metadata,
+without creating a graph node or weak key. The eight recognition criteria and
+explicit transition semantics are unchanged. Existing fragmented nodes are not
+retroactively guessed or merged; the user can explicitly clear the archive.

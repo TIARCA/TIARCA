@@ -142,6 +142,20 @@ public class IdentityArchiveBrowserTest {
         assertEquals(3,archive.related(ai,now,128).ids.size());
     }
 
+    @Test public void incompleteAccountEvidenceDoesNotCreateTechnicalNode() {
+        IdentityRecognition.Sample incomplete=s("one","Alice",null,null,"acct",now);
+        write(incomplete);
+        assertEquals(0,archive.findObservationNode(incomplete));
+        assertTrue(search("one",IdentityArchive.SearchField.NICK,"Alice",now,0,50).observations.isEmpty());
+        IdentityArchive.SearchPage page=search("one",IdentityArchive.SearchField.ACCOUNT,"acct",now,0,50);
+        assertTrue(page.observations.isEmpty());
+        assertEquals(1,page.accounts.size());
+        IdentityRecognition.Sample full=s("one","Alice","abcdef","host","acct",now+1);
+        write(full);
+        assertEquals(1,search("one",IdentityArchive.SearchField.NICK,"Alice",now+1,0,50).observations.size());
+        assertEquals(page.accounts.get(0).id,archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"acct").id);
+    }
+
     @Test public void noArchiveIsNotCreatedBySearch() {
         archive.clear();
         assertFalse(IdentityArchive.exists(context));

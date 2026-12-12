@@ -113,9 +113,9 @@ public class MessageHandler {
     }
 
     /**
-     * Only raw server-observed fields enter the persistent observer. Never infer an
-     * account from a nickname in a cache; a 330 or account-only WHOX is its own
-     * observation until other valid evidence connects it. Historical replay is ignored.
+     * Only raw server-observed fields enter the persistent observer. WHOIS is
+     * collected by WhoisCommandHandler at 318, not as separate 311/330 tuples.
+     * Never infer an account or mask from historical nickname cache. Historical replay is ignored.
      */
     private void observeIdentity(MessagePrefix prefix, String command, List<String> params,
                                  Map<String, String> tags) {
@@ -133,12 +133,6 @@ public class MessageHandler {
             if(prefix.getUser()==null && prefix.getHost()==null) {
                 if("352".equals(command)&&params.size()>=6)
                     observer.observe(mapping,params.get(5),params.get(2),params.get(3),null,
-                            null,null,null,null,null,now);
-                else if("311".equals(command)&&params.size()>=4)
-                    observer.observe(mapping,params.get(1),params.get(2),params.get(3),null,
-                            null,null,null,null,null,now);
-                else if("330".equals(command)&&params.size()>=3)
-                    observer.observe(mapping,params.get(1),null,null,params.get(2),
                             null,null,null,null,null,now);
                 else if("354".equals(command)&&connection.getIdentityCache().acceptsWhox(params))
                     observer.observe(mapping,params.get(4),params.get(2),params.get(3),params.get(6),

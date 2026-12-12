@@ -68,9 +68,9 @@ public final class IdentityCollector implements PassiveIdentityObserver {
         // a transport/observed-nick lifetime, not a 30-day shared tuple.
         if("JOIN".equals(transition)) scopes.remove(nickKey(nick));
         IdentityRecognition.Sample before=new IdentityRecognition.Sample(network,mapping,nick,ident,host,account,receivedAt,scope(nick));
-        if(!before.valid())return;
+        if(!before.valid()&&!before.accountObservation())return;
         IdentityRecognition.Event event;
-        if(newNick!=null && transition!=null) {
+        if(newNick!=null && transition!=null && before.valid()) {
             if("NICK_CHANGE".equals(transition)) {
                 scopes.remove(nickKey(nick));
                 scopes.remove(nickKey(newNick));

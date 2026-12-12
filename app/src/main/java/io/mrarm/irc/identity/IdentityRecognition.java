@@ -67,7 +67,11 @@ public final class IdentityRecognition {
         }
         public boolean valid() {
             return !network.isEmpty() && !nick.isEmpty() && at > 0 &&
-                    ((!ident.isEmpty() && !host.isEmpty()) || authenticated(account));
+                    !ident.isEmpty() && !host.isEmpty();
+        }
+        /** Account-only evidence is metadata, never a technical observation node. */
+        public boolean accountObservation() {
+            return !network.isEmpty() && !nick.isEmpty() && at > 0 && authenticated(account);
         }
         // Only a deduplication key for raw observations, never a recognition rule.
         String tuple() { return rawTuple; }

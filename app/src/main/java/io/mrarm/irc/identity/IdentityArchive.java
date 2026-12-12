@@ -224,7 +224,14 @@ public final class IdentityArchive {
         db.beginTransaction();
         try {
             for (IdentityRecognition.Event event : events) {
-                if (event.before == null || !event.before.valid()) continue;
+                if (event.before == null) continue;
+                if (!event.before.valid()) {
+                    IdentityRecognition.Sample s = event.before;
+                    if (s.accountObservation())
+                        rememberAccount(db,s.network,mappingCode(s.mapping),
+                                atom(db,atoms,IdentityRecognition.fold(s.account,s.mapping)),s.at,s.at);
+                    continue;
+                }
                 long from = recordSample(db, atoms, event.before);
                 changed.add(from);
                 if (event.after != null && event.after.valid()) {

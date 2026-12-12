@@ -30,6 +30,29 @@ public class PassiveIdentityObserverTest {
         handler.handleLine("@time=2020-01-01T00:00:00.000Z :Alice!abcdef@cloak.host PRIVMSG #room :old");
         assertEquals(4,rows.size());
     }
+    @Test public void whoisProducesOneCompleteObservationAndNeverStoresFragments() throws Exception {
+        ServerConnectionData data=new ServerConnectionData();
+        data.setUserInfoApi(new io.mrarm.chatlib.user.SimpleUserInfoApi());
+        data.setMessageStorageApi(new io.mrarm.chatlib.message.SimpleMessageStorageApi());
+        List<List<String>> rows=new ArrayList<>();
+        data.setPassiveIdentityObserver((mapping,nick,ident,host,account,newNick,newIdent,newHost,newAccount,event,at)->
+                rows.add(Arrays.asList(nick,ident,host,account)));
+        MessageHandler handler=new MessageHandler(data);
+        handler.handleLine(":irc.example 311 me Alice abcdef cloak.host * :Alice");
+        handler.handleLine(":irc.example 330 me Alice account1 :is logged in as");
+        assertTrue(rows.isEmpty());
+        handler.handleLine(":irc.example 318 me Alice :End of WHOIS");
+        assertEquals(Arrays.asList(Arrays.asList("Alice","abcdef","cloak.host","account1")),rows);
+        handler.handleLine(":irc.example 311 me Alice otherid other.host * :Alice");
+        handler.handleLine(":irc.example 330 me Alice oldaccount :is logged in as");
+        handler.handleLine(":irc.example 311 me Alice newid new.host * :Alice");
+        handler.handleLine(":irc.example 318 me Alice :End of WHOIS");
+        assertEquals(Arrays.asList("Alice","newid","new.host",null),rows.get(1));
+        handler.handleLine("@batch=history :irc.example 311 me Bob abcdef cloak.host * :Bob");
+        handler.handleLine(":irc.example 330 me Bob account2 :is logged in as");
+        handler.handleLine(":irc.example 318 me Bob :End of WHOIS");
+        assertEquals(2,rows.size());
+    }
     @Test public void onlyExpectedWhoxTokenIsObserved() throws Exception {
         ServerConnectionData data=new ServerConnectionData();
         List<String> nicks=new ArrayList<>();

@@ -58,6 +58,14 @@ public class IdentityRecognitionTest {
         assertFalse(kinds(new IdentityRecognition.Sample("other",IRCCaseMapping.ASCII,
                 "Alice","abcdef","SimosNap-a.b.c.IP",null,1000)).contains(NICK_IP1));
     }
+    @Test public void accountWithoutCompleteMaskIsMetadataOnly() {
+        IdentityRecognition.Sample a=sample("Alice",null,null,"acct");
+        assertFalse(a.valid());
+        assertTrue(a.accountObservation());
+        assertTrue(kinds(a).isEmpty());
+        assertFalse(sample("Alice","abcdef",null,"acct").valid());
+        assertTrue(sample("Alice","abcdef","host",null).valid());
+    }
     @Test public void unkeyedObservationsDoNotShareUnscopedAnchor() {
         assertNotEquals(sample("Guest1","guest","localhost",null).tuple(),
                 sample("Guest1","guest","localhost",null).tuple());
