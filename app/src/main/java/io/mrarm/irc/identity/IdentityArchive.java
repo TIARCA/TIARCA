@@ -279,8 +279,7 @@ public final class IdentityArchive {
                     + " VALUES(?,?,?,?,?,?,?,?)",
                     new Object[]{id,tuple[0],tuple[1],tuple[2],tuple[3],tuple[4],tuple[5],s.at});
         } else {
-            // Canonical tuple is only an index to the latest observation.
-            // Older raw tuples remain in masks, with independent expiry.
+            // Canonical tuple tracks the latest actual observation.
             db.execSQL("UPDATE observed_nodes SET mapping=?,nick=?,ident=?,host=?,account=?,scope=?,last_seen=?"
                     + " WHERE identity_id=? AND last_seen<=?",
                     new Object[]{tuple[0],tuple[1],tuple[2],tuple[3],tuple[4],tuple[5],s.at,id,s.at});
@@ -297,6 +296,15 @@ public final class IdentityArchive {
                     new Object[]{s.at,account,s.sessionScope});
         }
         writeObservation(db,atoms,new Observation(id,s.nick,s.ident,s.host,s.account,s.at));
+        if(!s.sessionScope.isEmpty()) {
+            db.execSQL("INSERT OR IGNORE INTO identity_aliases(identity_id,nick,first_seen,last_seen)"
+                    + " VALUES(?,?,?,?)",new Object[]{id,tuple[1],s.at,s.at});
+            db.execSQL("UPDATE identity_aliases SET first_seen=min(first_seen,?),last_seen=max(last_seen,?)"
+                    + " WHERE identity_id=? AND nick=?",new Object[]{s.at,s.at,id,tuple[1]});
+            // Only the canonical technical mask is retained. The observed_nodes
+            // timestamp protects it against an older queued observation.
+            compactSessionMasks(db,id);
+        }
         // All keys of an exact tuple are generated and observed together.
         // Date sharing is local to this node, never to its correlated component.
         List<IdentityRecognition.Key> keys=IdentityRecognition.keys(s);
@@ -551,9 +559,17 @@ public final class IdentityArchive {
             condition=column+" = ? COLLATE NOCASE";
             args.add(query);
         }
+        if(field==SearchField.NICK || field==SearchField.ACCOUNT) {
+            String table=field==SearchField.NICK?"identity_aliases":"accounts";
+            String key=field==SearchField.NICK?"nick":"account";
+            args.add(str(cutoff));
+            String aliasCondition=foldedSearch("v.value","o.mapping",false,args,query);
+            condition="("+condition+" OR EXISTS(SELECT 1 FROM "+table+" x JOIN atoms v ON v.id=x."+key
+                    +" WHERE x.identity_id=m.identity_id AND x.last_seen>=? AND "+aliasCondition+"))";
+        }
         args.add(str(limit+1));args.add(str(offset));
-        // One result per technical segment; the selected mask is the latest
-        // matching historical observation (SQLite's single max aggregate).
+        // One result per technical segment; aliases lead to its latest actual
+        // mask, not a fabricated combination of a past nick and current account.
         try(Cursor c=db.rawQuery("SELECT n.value,i.value,h.value,a.value,m.first_seen,max(m.last_seen),m.identity_id,t.network"
                 + " FROM masks m JOIN identities t ON t.id=m.identity_id"
                 + " JOIN atoms n ON n.id=m.nick JOIN atoms i ON i.id=m.ident"
@@ -929,8 +945,16 @@ public final class IdentityArchive {
         }
     }
 
+    /** Keep one actual latest mask per scoped technical segment, never synthesize
+     * historical nick/account combinations. Alias and account dates stay separate. */
+    private static void compactSessionMasks(SQLiteDatabase db,long id) {
+        db.execSQL("DELETE FROM masks WHERE identity_id=? AND EXISTS(SELECT 1 FROM observed_nodes o"
+                + " WHERE o.identity_id=masks.identity_id AND (o.nick<>masks.nick OR o.ident<>masks.ident"
+                + " OR o.host<>masks.host OR o.account<>masks.account))",new Object[]{id});
+    }
+
     /** A scope belongs to one collector transport and one continuous segment.
-     * Raw masks are independently dated; a lookup cannot refresh old evidence. */
+     * A lookup cannot refresh old evidence. */
     private static long sessionNode(SQLiteDatabase db,IdentityRecognition.Sample s,long cutoff,boolean requireMask) {
         if(s.sessionScope.isEmpty())return 0;
         long id;
@@ -943,6 +967,7 @@ public final class IdentityArchive {
                 return 0;
             }
             String account=row.getString(4);
+            if(requireMask && IdentityRecognition.authenticated(s.account) && account.isEmpty())return 0;
             if(row.getInt(1)!=mappingCode(s.mapping)||!s.ident.equals(row.getString(2))
                     ||!s.host.equalsIgnoreCase(row.getString(3))||!s.network.equals(row.getString(6))
                     ||(IdentityRecognition.authenticated(s.account)&&!account.isEmpty()
@@ -953,10 +978,12 @@ public final class IdentityArchive {
             id=row.getLong(0);
         }
         if(requireMask) {
-            try(Cursor row=db.rawQuery("SELECT 1 FROM masks m JOIN atoms n ON n.id=m.nick"
-                    + " JOIN atoms i ON i.id=m.ident JOIN atoms h ON h.id=m.host JOIN atoms a ON a.id=m.account"
-                    + " WHERE m.identity_id=? AND n.value=? AND i.value=? AND h.value=? AND a.value=?"
-                    + " AND m.last_seen>=? LIMIT 1",new String[]{str(id),s.nick,s.ident,s.host,s.account,str(cutoff)})) {
+            // The token already proves continuity and the authenticated account
+            // (if supplied). Require a real, still retained nickname observation;
+            // do not reconstruct an old full mask from independent fields.
+            try(Cursor row=db.rawQuery("SELECT 1 FROM identity_aliases x JOIN atoms n ON n.id=x.nick"
+                    + " WHERE x.identity_id=? AND n.value=? AND x.last_seen>=? LIMIT 1",
+                    new String[]{str(id),s.nick,str(cutoff)})) {
                 if(!row.moveToFirst())return 0;
             }
         }
@@ -1102,6 +1129,7 @@ public final class IdentityArchive {
             // observation nodes. All graph memberships (including ACCOUNT) expire.
             db.delete("recognition_keys","last_seen < ?",new String[]{str(cutoff)});
             db.delete("identity_sessions","last_seen < ?",new String[]{str(cutoff)});
+            db.delete("identity_aliases","last_seen < ?",new String[]{str(cutoff)});
             db.delete("identity_session_events","at < ?",new String[]{str(cutoff)});
             db.delete("accounts","last_seen < ?",new String[]{str(cutoff)});
             db.execSQL("DELETE FROM recognition_dates WHERE last_seen<? AND identity_id NOT IN"
@@ -1118,7 +1146,7 @@ public final class IdentityArchive {
                     + " UNION SELECT host FROM observed_nodes UNION SELECT account FROM observed_nodes"
                     + " UNION SELECT scope FROM observed_nodes UNION SELECT p1 FROM recognition_keys"
                     + " UNION SELECT p2 FROM recognition_keys UNION SELECT p3 FROM recognition_keys"
-                    + " UNION SELECT account FROM account_anchors)");
+                    + " UNION SELECT nick FROM identity_aliases UNION SELECT account FROM account_anchors)");
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
@@ -1155,7 +1183,7 @@ public final class IdentityArchive {
     }
 
     private static final class Store extends SQLiteOpenHelper {
-        Store(Context context, String path) { super(context,path,null,8); }
+        Store(Context context, String path) { super(context,path,null,9); }
         @Override public void onConfigure(SQLiteDatabase db) {
             db.setForeignKeyConstraintsEnabled(true);
         }
@@ -1179,6 +1207,13 @@ public final class IdentityArchive {
             createPrivateBindings(db);
             createMetadata(db);
             createSessionStorage(db);
+            createAliasStorage(db);
+        }
+        private void createAliasStorage(SQLiteDatabase db) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS identity_aliases(identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,"
+                    + "nick INTEGER NOT NULL REFERENCES atoms(id),first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,"
+                    + "PRIMARY KEY(identity_id,nick)) WITHOUT ROWID");
+            db.execSQL("CREATE INDEX IF NOT EXISTS identity_alias_expiry ON identity_aliases(last_seen)");
         }
         private void createSessionStorage(SQLiteDatabase db) {
             // Existing IDs and blocked memberships are preserved; never merge
@@ -1361,7 +1396,7 @@ public final class IdentityArchive {
         }
 
         @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-            if(newVersion!=8||oldVersion<1||oldVersion>7)
+            if(newVersion!=9||oldVersion<1||oldVersion>8)
                 throw new IllegalStateException("Unsupported identity archive migration");
             if(oldVersion==1) createRecognitionTables(db);
             else if(oldVersion==2||oldVersion==3) migrateCompact(db);
@@ -1374,6 +1409,16 @@ public final class IdentityArchive {
             if(oldVersion<6) createPrivateBindings(db);
             createMetadata(db);
             createSessionStorage(db);
+            createAliasStorage(db);
+            // Compact v8 nodes only when transport-local continuity was recorded.
+            // Do not merge unrelated IDs or discard dated nickname/account keys.
+            db.execSQL("INSERT OR IGNORE INTO identity_aliases(identity_id,nick,first_seen,last_seen)"
+                    + " SELECT m.identity_id,m.nick,min(m.first_seen),max(m.last_seen) FROM masks m"
+                    + " WHERE EXISTS(SELECT 1 FROM identity_sessions s WHERE s.identity_id=m.identity_id)"
+                    + " GROUP BY m.identity_id,m.nick");
+            db.execSQL("DELETE FROM masks WHERE EXISTS(SELECT 1 FROM identity_sessions s WHERE s.identity_id=masks.identity_id)"
+                    + " AND EXISTS(SELECT 1 FROM observed_nodes o WHERE o.identity_id=masks.identity_id"
+                    + " AND (o.nick<>masks.nick OR o.ident<>masks.ident OR o.host<>masks.host OR o.account<>masks.account))");
         }
     }
 }

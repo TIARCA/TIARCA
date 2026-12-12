@@ -157,6 +157,7 @@ public class IdentityRecognitionArchiveTest {
         java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
         try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
                 file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+            db.execSQL("DROP TABLE identity_aliases");
             db.execSQL("DROP TABLE private_query_accounts");
             db.execSQL("DROP TABLE account_anchors");
             db.execSQL("DROP TABLE observed_nodes");
@@ -225,7 +226,7 @@ public class IdentityRecognitionArchiveTest {
             java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
             try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
                     file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY)) {
-                assertEquals(8,db.getVersion());
+                assertEquals(9,db.getVersion());
                 try(android.database.Cursor cur=db.rawQuery("PRAGMA index_info(recognition_lookup)",null)) {
                     assertEquals(4,cur.getCount());
                 }
@@ -284,6 +285,9 @@ public class IdentityRecognitionArchiveTest {
                 IdentityRecognition.Kind.NICK_CHANGE)),IdentityArchive.generation()));
         assertEquals(id,archive.findObservationNode(renamed));
         assertEquals(2,archive.readSessionEvents(id,now,32).size());
+        assertEquals(1,archive.readMasks(id,0,50).size());
+        assertEquals("Bob",archive.readMasks(id,0,50).get(0).nick);
+        assertEquals(id,archive.searchLocal("one",IdentityArchive.SearchField.NICK,"Alice",now,0,50).observations.get(0).id);
         assertEquals(1,archive.related(id,now,32).ids.size());
         assertEquals(1,archive.searchLocal("one",IdentityArchive.SearchField.HOST,"host",now,0,50).observations.size());
         // Refresh Bob alone; Alice's old nick key expires independently.
@@ -296,6 +300,38 @@ public class IdentityRecognitionArchiveTest {
         assertTrue(archive.inspectMemberships(id,future,32).rows.stream().noneMatch(m->
                 "NICK_IDENT".equals(m.kind)&&IdentityArchive.describeKey(m.kind,m.key).contains("alice")));
         assertEquals(1,archive.searchLocal("one",IdentityArchive.SearchField.NICK,"Bob",future,0,50).observations.size());
+    }
+
+    @Test public void fourNickAccountVariantsKeepOneTechnicalMask() {
+        IdentityRecognition.Sample a=new IdentityRecognition.Sample("one",IRCCaseMapping.RFC1459,
+                "Resilienza_out","uid711950","host","acct",now-60_000,"live:case");
+        IdentityRecognition.Sample b=new IdentityRecognition.Sample("one",IRCCaseMapping.RFC1459,
+                "Resilienza_out","uid711950","host",null,now-30_000,"live:case");
+        IdentityRecognition.Sample c=new IdentityRecognition.Sample("one",IRCCaseMapping.RFC1459,
+                "Resilienza","uid711950","host",null,now-30_000,"live:case");
+        IdentityRecognition.Sample e=new IdentityRecognition.Sample("one",IRCCaseMapping.RFC1459,
+                "Resilienza","uid711950","host","acct",now,"live:case");
+        write(a);
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(b,c,
+                IdentityRecognition.Kind.NICK_CHANGE)),IdentityArchive.generation()));
+        IdentityRecognition.Sample before=new IdentityRecognition.Sample("one",IRCCaseMapping.RFC1459,
+                "Resilienza","uid711950","host",null,now,"live:case");
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(before,e,
+                IdentityRecognition.Kind.ACCOUNT_CHANGE)),IdentityArchive.generation()));
+        long id=archive.findObservationNode(e);
+        assertTrue(id>0);
+        assertEquals(id,archive.findObservationNode(a));
+        assertEquals(id,archive.findObservationNode(c));
+        assertEquals(1,archive.readMasks(id,0,50).size());
+        assertEquals("Resilienza",archive.readMasks(id,0,50).get(0).nick);
+        assertEquals("acct",archive.readMasks(id,0,50).get(0).account);
+        assertEquals(2,archive.readSessionEvents(id,now,32).size());
+        assertEquals(id,archive.searchLocal("one",IdentityArchive.SearchField.NICK,"Resilienza_out",now,0,50).observations.get(0).id);
+        assertEquals(1,archive.searchLocal("one",IdentityArchive.SearchField.HOST,"host",now,0,50).observations.size());
+        // A late sample cannot replace the newer mask or produce another one.
+        write(b);
+        assertEquals(1,archive.readMasks(id,0,50).size());
+        assertEquals("Resilienza",archive.readMasks(id,0,50).get(0).nick);
     }
 
     @Test public void accountlessNewSessionDoesNotReusePreviousAuthenticatedSegment() {
