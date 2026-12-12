@@ -168,8 +168,18 @@ public class MessageHandler {
                     break;
                 default: return;
             }
-            String lifecycle = "JOIN".equals(command)||"QUIT".equals(command)||"PART".equals(command)
-                    ? command : null;
+            // Joining another shared channel is not a new IRC session.
+            // Likewise, leaving just one of several shared channels keeps it.
+            IrcIdentityCache cache=connection.getIdentityCache();
+            String lifecycle=null;
+            if("QUIT".equals(command))lifecycle=command;
+            else if("JOIN".equals(command)&&cache.sharedChannelCount(n)==0)lifecycle=command;
+            else if("PART".equals(command)) {
+                int remaining=cache.sharedChannelCount(n);
+                if(!params.isEmpty())for(String channel:params.get(0).split(","))
+                    if(cache.hasSharedMember(channel,n))remaining--;
+                if(remaining<=0)lifecycle=command;
+            }
             observer.observe(mapping,n,i,h,a,null,null,null,null,lifecycle,now);
         } catch(RuntimeException ignored) {
             // Invalid timestamp/observer input cannot interrupt the IRC reader.

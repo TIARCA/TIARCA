@@ -226,7 +226,7 @@ public class IdentityRecognitionArchiveTest {
             java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
             try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
                     file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY)) {
-                assertEquals(9,db.getVersion());
+                assertEquals(10,db.getVersion());
                 try(android.database.Cursor cur=db.rawQuery("PRAGMA index_info(recognition_lookup)",null)) {
                     assertEquals(4,cur.getCount());
                 }
@@ -332,6 +332,74 @@ public class IdentityRecognitionArchiveTest {
         write(b);
         assertEquals(1,archive.readMasks(id,0,50).size());
         assertEquals("Resilienza",archive.readMasks(id,0,50).get(0).nick);
+    }
+
+    @Test public void sameDistinctiveAnonymousMaskAcrossFourSessionsIsOneObservation() {
+        IdentityRecognition.Sample first=new IdentityRecognition.Sample("one",IRCCaseMapping.RFC1459,
+                "Ugt","tw4nyzWpL","SimosNap-4n2nduretail.telecomitalia.it",null,now-540_000,"session:1");
+        write(first);
+        long id=archive.findObservationNode(first);
+        assertTrue(id>0);
+        for(int i=2;i<=4;i++) {
+            IdentityRecognition.Sample next=new IdentityRecognition.Sample("one",IRCCaseMapping.RFC1459,
+                    first.nick,first.ident,first.host,i==3?"*":null,now-180_000*(4-i),"session:"+i);
+            write(next);
+            assertEquals(id,archive.findObservationNode(next));
+        }
+        assertEquals(1,archive.searchLocal("one",IdentityArchive.SearchField.NICK,"Ugt",now,0,50).observations.size());
+        assertEquals(1,archive.related(id,now,32).ids.size());
+        assertEquals(1,archive.readMasks(id,0,50).size());
+        assertEquals(now-540_000,archive.readIdentity(id).firstSeen);
+        assertEquals(now,archive.readIdentity(id).lastSeen);
+        IdentityRecognition.Sample otherNetwork=new IdentityRecognition.Sample("two",IRCCaseMapping.RFC1459,
+                first.nick,first.ident,first.host,null,now,"session:other");
+        write(otherNetwork);
+        assertNotEquals(id,archive.findObservationNode(otherNetwork));
+    }
+
+    @Test public void distinctAuthenticatedAccountsDoNotShareAnonymousReconnect() {
+        IdentityRecognition.Sample a=new IdentityRecognition.Sample("one",IRCCaseMapping.RFC1459,
+                "Alice","abcdef","host","acct",now-1000,"session:a");
+        IdentityRecognition.Sample logout=new IdentityRecognition.Sample("one",IRCCaseMapping.RFC1459,
+                "Alice","abcdef","host","*",now,"session:a");
+        IdentityRecognition.Sample b=new IdentityRecognition.Sample("one",IRCCaseMapping.RFC1459,
+                "Alice","abcdef","host",null,now,"session:b");
+        write(a,logout,b);
+        assertNotEquals(archive.findObservationNode(a),archive.findObservationNode(b));
+        IdentityRecognition.Sample c=new IdentityRecognition.Sample("one",IRCCaseMapping.RFC1459,
+                "Alice","abcdef","host","other",now,"session:c");
+        write(c);
+        assertNotEquals(archive.findObservationNode(a),archive.findObservationNode(c));
+    }
+
+    @Test public void upgradeCompactsIdenticalAnonymousNodesWithoutRedirects() {
+        IdentityRecognition.Sample sample=new IdentityRecognition.Sample("one",IRCCaseMapping.RFC1459,
+                "Ugt","tw4nyzWpL","host",null,now,"session:a");
+        write(sample);
+        long id=archive.findObservationNode(sample);
+        archive.close();
+        java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
+        long old= id+1;
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+            db.execSQL("INSERT INTO identities(id,network,first_seen,last_seen) VALUES(?,?,?,?)",
+                    new Object[]{old,"one",now-60000,now-60000});
+            db.execSQL("INSERT INTO observed_nodes SELECT ?,mapping,nick,ident,host,account,scope,? FROM observed_nodes WHERE identity_id=?",
+                    new Object[]{old,now-60000,id});
+            db.execSQL("INSERT INTO masks SELECT ?,nick,ident,host,account,?,? FROM masks WHERE identity_id=?",
+                    new Object[]{old,now-60000,now-60000,id});
+            db.execSQL("INSERT INTO identity_aliases SELECT ?,nick,?,? FROM identity_aliases WHERE identity_id=?",
+                    new Object[]{old,now-60000,now-60000,id});
+            db.execSQL("INSERT INTO recognition_keys(identity_id,kind,p1,p2,p3,blocked,first_seen,last_seen)"
+                    + " SELECT ?,kind,p1,p2,p3,0,?,? FROM recognition_keys WHERE identity_id=?",
+                    new Object[]{old,now-60000,now-60000,id});
+            db.setVersion(9);
+        }
+        assertEquals(1,archive.searchLocal("one",IdentityArchive.SearchField.NICK,"Ugt",now,0,50).observations.size());
+        assertEquals(now-60000,archive.readIdentity(id).firstSeen);
+        assertEquals(now-60000,archive.readMasks(id,0,50).get(0).firstSeen);
+        assertNull(archive.readIdentity(old));
+        assertEquals(1,archive.related(id,now,32).ids.size());
     }
 
     @Test public void accountlessNewSessionDoesNotReusePreviousAuthenticatedSegment() {

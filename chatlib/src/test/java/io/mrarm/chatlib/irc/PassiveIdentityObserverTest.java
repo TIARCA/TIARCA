@@ -30,6 +30,22 @@ public class PassiveIdentityObserverTest {
         handler.handleLine("@time=2020-01-01T00:00:00.000Z :Alice!abcdef@cloak.host PRIVMSG #room :old");
         assertEquals(4,rows.size());
     }
+    @Test public void joiningAndLeavingAdditionalSharedChannelsDoesNotSplitSession() throws Exception {
+        ServerConnectionData data=new ServerConnectionData();
+        data.setUserInfoApi(new io.mrarm.chatlib.user.SimpleUserInfoApi());
+        data.setMessageStorageApi(new io.mrarm.chatlib.message.SimpleMessageStorageApi());
+        data.onChannelJoined("#one");
+        data.onChannelJoined("#two");
+        List<String> events=new ArrayList<>();
+        data.setPassiveIdentityObserver((mapping,nick,ident,host,account,newNick,newIdent,newHost,newAccount,event,at)->events.add(event));
+        MessageHandler handler=new MessageHandler(data);
+        handler.handleLine(":Ugt!tw4nyzWpL@host JOIN #one");
+        handler.handleLine(":Ugt!tw4nyzWpL@host JOIN #two");
+        handler.handleLine(":Ugt!tw4nyzWpL@host PART #one :bye");
+        handler.handleLine(":Ugt!tw4nyzWpL@host PART #two :bye");
+        assertEquals(Arrays.asList("JOIN",null,null,"PART"),events);
+    }
+
     @Test public void whoisProducesOneCompleteObservationAndNeverStoresFragments() throws Exception {
         ServerConnectionData data=new ServerConnectionData();
         data.setUserInfoApi(new io.mrarm.chatlib.user.SimpleUserInfoApi());

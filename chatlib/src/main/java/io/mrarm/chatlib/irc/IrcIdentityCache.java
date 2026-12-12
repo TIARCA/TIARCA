@@ -237,6 +237,12 @@ public final class IrcIdentityCache {
         membershipOverflow = true;
     }
 
+    /** Number of locally observed shared channels for this nickname. */
+    public synchronized int sharedChannelCount(String nick) {
+        String id = key(nick);
+        return id == null ? 0 : memberships.getOrDefault(id, 0);
+    }
+
     /** Local membership evidence only; a negative result can be incomplete. */
     public synchronized boolean hasSharedMember(String channel, String nick) {
         String ch = channelKey(channel), id = key(nick);
