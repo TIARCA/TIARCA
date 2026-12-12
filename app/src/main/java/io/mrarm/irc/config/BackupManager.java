@@ -305,8 +305,16 @@ public class BackupManager {
 
     @SuppressLint("ApplySharedPref")
     private static void importPreferencesFromJson(Context context, Reader reader) {
-        SharedPreferences.Editor prefs = DefaultPreferences.get(context).edit();
         SettingsHelper.getInstance(context).clear();
+        SharedPreferences current = DefaultPreferences.get(context);
+        SharedPreferences.Editor prefs = current.edit();
+        // These references are local to the history/identity store and must not
+        // survive a restore, even if they are absent from the incoming backup.
+        for (String key : current.getAll().keySet()) {
+            if (key.startsWith(io.mrarm.irc.identity.PrivateHistoryManager.PROTECTED_PREFIX)
+                    || key.startsWith(io.mrarm.irc.identity.PrivateHistoryManager.CHANNEL_PROTECTED_PREFIX))
+                prefs.remove(key);
+        }
         JsonObject obj = SettingsHelper.getGson().fromJson(reader, JsonObject.class);
         for (Map.Entry<String, JsonElement> entry : obj.entrySet()) {
             if(entry.getKey().startsWith(io.mrarm.irc.identity.PrivateHistoryManager.PROTECTED_PREFIX)
