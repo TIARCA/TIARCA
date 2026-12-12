@@ -76,7 +76,13 @@ public class LuaDiagnosticIntegrationTest {
                 StandardCharsets.UTF_8);
         assertTrue(composer.contains("LuaScriptDispatcher.get(mContext).onCommand("));
         assertTrue(composer.contains("text.regionMatches(true, 0, \"/lua\""));
-        assertTrue(composer.contains("return;\n        }\n        if (mFragment.getCurrentChannel() == null)"));
+        // Local Lua handling must terminate before service/normal IRC sends.
+        // The composer now captures a validated destination once.
+        assertTrue(composer.contains("final String selectedChannel = mCurrentChannel;"));
+        assertTrue(composer.contains("mFragment.canSendTo(selectedChannel)"));
+        assertTrue(composer.contains("mFragment.getConnectionInfo(), selectedChannel, command)"));
+        assertTrue(composer.contains("return;\n        }\n        if (selectedChannel == null)"));
+        assertTrue(composer.contains("selectedChannel, draft, this);"));
         assertTrue(coordinator.contains("public boolean onCommand("));
         assertTrue(coordinator.contains("return enqueue(\"command\""));
         assertTrue(service.contains("\"command\".equals(event)"));
