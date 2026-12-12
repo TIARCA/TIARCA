@@ -40,6 +40,7 @@ import io.mrarm.chatlib.irc.ServerConnectionData;
 import io.mrarm.irc.R;
 import io.mrarm.irc.identity.IdentityArchiveSettings;
 import io.mrarm.irc.util.ChannelOperatorUtils;
+import io.mrarm.irc.util.StyledAttributesHelper;
 import io.mrarm.irc.dialog.OperatorCommandComposer;
 import io.mrarm.chatlib.dto.MessageSenderInfo;
 import io.mrarm.chatlib.dto.NickWithPrefix;
@@ -1941,7 +1942,7 @@ public final class LuaScriptDispatcher {
         button.setMinimumWidth(0);
         button.setPadding(0, button.getPaddingTop(), 0, button.getPaddingBottom());
         button.setSingleLine(false);
-        button.setTextColor(io.mrarm.irc.util.StyledAttributesHelper.getColor(
+        button.setTextColor(StyledAttributesHelper.getColor(
                 context, R.attr.colorAccent, button.getCurrentTextColor()));
         return button;
     }
