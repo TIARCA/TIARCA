@@ -452,6 +452,7 @@ public class SQLiteMessageStorageFile {
     public synchronized void deletePrivateOwners(java.util.Set<String> owners) {
         if(owners.isEmpty()||!requestRead()||!tableExists("tiarca_private_history_v2"))return;
         requireWrite();
+        database.execSQL("PRAGMA secure_delete=ON");
         database.beginTransaction();
         try {
             for(String owner:owners) {
@@ -464,7 +465,11 @@ public class SQLiteMessageStorageFile {
             }
             database.setTransactionSuccessful();
         } finally {database.endTransaction();}
-        // Freed pages are reused by SQLite; compact only when no writes can interleave.
+        // Compact on the serialized storage worker, not on the IRC/UI thread.
+        try(Cursor c=database.rawQuery("PRAGMA freelist_count",null)) {
+            if(!c.moveToFirst()||c.getLong(0)==0)return;
+        }
+        database.execSQL("VACUUM");
     }
 
     private boolean tableExists(String name) {

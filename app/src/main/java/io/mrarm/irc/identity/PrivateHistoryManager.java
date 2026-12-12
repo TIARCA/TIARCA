@@ -1,0 +1,245 @@
+package io.mrarm.irc.identity;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.util.Log;
+import io.mrarm.chatlib.android.storage.PrivateHistoryEntry;
+import io.mrarm.chatlib.android.storage.PrivateHistoryScope;
+import io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi;
+import io.mrarm.irc.ServerConnectionInfo;
+import io.mrarm.irc.ServerConnectionManager;
+import io.mrarm.irc.config.ServerConfigData;
+import io.mrarm.irc.config.ServerConfigManager;
+import io.mrarm.irc.util.DefaultPreferences;
+import java.io.File;
+import java.util.*;
+
+/** Worker-only history administration. All changes to a live history use its own
+ * storage executor. The archive is the only source of identity relationships. */
+public final class PrivateHistoryManager {
+    public static final String RETENTION="private_history_retention_days";
+    public static final String PROTECTED_PREFIX="private_history_protected_";
+    private PrivateHistoryManager() {}
+
+    public static int retentionDays(Context ctx) {
+        try {
+            int days=DefaultPreferences.get(ctx).getInt(RETENTION,0);
+            return validDays(days)?days:0;
+        } catch(ClassCastException e) {return 0;}
+    }
+    private static boolean validDays(int days) {
+        return days==0||days==30||days==60||days==90||days==180||days==365;
+    }
+    public static void setRetentionDays(Context ctx,int days) {
+        if(!validDays(days))throw new IllegalArgumentException("Invalid private retention");
+        DefaultPreferences.get(ctx).edit().putInt(RETENTION,days).apply();
+    }
+    public static synchronized Set<String> protectedOwners(Context ctx,UUID server) {
+        try {
+            return new HashSet<>(DefaultPreferences.get(ctx).getStringSet(PROTECTED_PREFIX+server,Collections.emptySet()));
+        } catch(ClassCastException e) {return new HashSet<>();}
+    }
+    public static synchronized void setProtected(Context ctx,UUID server,Collection<String> owners,boolean protect) {
+        Set<String> current=protectedOwners(ctx,server);
+        boolean changed=protect?current.addAll(owners):current.removeAll(owners);
+        if(changed)saveProtections(ctx,server,current);
+    }
+    private static void saveProtections(Context ctx,UUID server,Set<String> owners) {
+        SharedPreferences.Editor editor=DefaultPreferences.get(ctx).edit();
+        if(owners.isEmpty())editor.remove(PROTECTED_PREFIX+server);
+        else editor.putStringSet(PROTECTED_PREFIX+server,owners);
+        editor.apply();
+    }
+    public static synchronized void propagateProtection(Context ctx,UUID server,PrivateHistoryScope scope) {
+        Set<String> current=protectedOwners(ctx,server);
+        if(!Collections.disjoint(current,scope.visibleOwners)&&current.add(scope.owner))
+            saveProtections(ctx,server,current);
+    }
+    public static synchronized void reconcileProtections(Context ctx,UUID server,Set<String> owners) {
+        Set<String> current=protectedOwners(ctx,server);
+        if(current.retainAll(owners))saveProtections(ctx,server,current);
+    }
+
+    private interface StorageTask<T> { T run(SQLiteMessageStorageApi storage) throws Exception; }
+    private static <T> T withStorage(Context ctx,UUID server,StorageTask<T> task) throws Exception {
+        ServerConnectionManager manager=ServerConnectionManager.getInstance(null);
+        ServerConnectionInfo connection=manager==null?null:manager.getConnection(server);
+        if(connection!=null&&connection.getApiInstance()!=null
+                &&connection.getApiInstance().getMessageStorageApi() instanceof SQLiteMessageStorageApi)
+            return task.run((SQLiteMessageStorageApi)connection.getApiInstance().getMessageStorageApi());
+        File dir=ServerConfigManager.getInstance(ctx).getServerChatLogDir(server);
+        if(!dir.isDirectory())return null;
+        SQLiteMessageStorageApi storage=new SQLiteMessageStorageApi(dir);
+        storage.setPrivateHistoryListeners(null,owners->reconcile(ctx,server,owners));
+        try {return task.run(storage);} finally {storage.close();}
+    }
+    public static void reconcile(Context ctx,UUID server,Set<String> owners) {
+        IdentityArchive.get(ctx).reconcilePrivateOwners(server.toString(),owners);
+        reconcileProtections(ctx,server,owners);
+    }
+
+    /** Mutual authorization for node groups; an account anchor is an exact owner.
+     * Ambiguous/unrelated histories remain separate and are never deleted together. */
+    public static List<Set<String>> groups(Context ctx,Map<String,PrivateHistoryEntry> entries) {
+        return groups(IdentityArchive.get(ctx),entries,System.currentTimeMillis());
+    }
+    static List<Set<String>> groups(IdentityArchive archive,Map<String,PrivateHistoryEntry> entries,long now) {
+        Map<String,String> parent=new LinkedHashMap<>();
+        Map<String,PrivateHistoryScope> scopes=new HashMap<>();
+        for(String owner:entries.keySet())parent.put(owner,owner);
+        synchronized(archive) {
+            for(String owner:entries.keySet())scopes.put(owner,PrivateHistoryRouter.storedScope(archive,owner,now));
+            for(String owner:entries.keySet()) {
+                PrivateHistoryScope scope=scopes.get(owner);
+                for(String related:scope.visibleOwners) {
+                    if(owner.equals(related)||!parent.containsKey(related))continue;
+                    PrivateHistoryScope other=scopes.get(related);
+                    boolean anchor=scope.owner.equals(related)&&related.contains("/account/");
+                    if(anchor||other.visibleOwners.contains(owner)) {
+                        String left=root(parent,owner),right=root(parent,related);
+                        if(!left.equals(right))parent.put(left,right);
+                    }
+                }
+            }
+        }
+        Map<String,Set<String>> result=new LinkedHashMap<>();
+        for(String owner:parent.keySet())
+            result.computeIfAbsent(root(parent,owner),k->new LinkedHashSet<>()).add(owner);
+        return new ArrayList<>(result.values());
+    }
+    private static String root(Map<String,String> parent,String owner) {
+        while(!owner.equals(parent.get(owner)))owner=parent.get(owner);
+        return owner;
+    }
+
+    public static final class Row {
+        public final UUID server;
+        public final String serverName,nick,account;
+        public final Set<String> owners,aliases;
+        public final long lastMessage,count,bytes;
+        public final boolean protectedHistory;
+        Row(UUID server,String serverName,Set<String> owners,Map<String,PrivateHistoryEntry> entries,
+            IdentityArchive archive,Set<String> protectedOwners) {
+            this.server=server;this.serverName=serverName;this.owners=Collections.unmodifiableSet(new TreeSet<>(owners));
+            long last=0,messages=0,size=0;String name="",acct="";
+            Set<String> names=new LinkedHashSet<>();
+            String instance=archive.archiveInstance();
+            for(String owner:owners) {
+                PrivateHistoryEntry entry=entries.get(owner);
+                names.addAll(entry.aliases);
+                if(entry.lastMessage>=last&&!entry.nick.isEmpty())name=entry.nick;
+                last=Math.max(last,entry.lastMessage);messages+=entry.messages;size+=entry.bytes;
+                if(instance==null||!owner.startsWith(instance+"/"))continue;
+                try {
+                    if(owner.startsWith(instance+"/account/")) {
+                        IdentityArchive.AccountAnchor anchor=archive.readAccountAnchor(
+                                Long.parseLong(owner.substring((instance+"/account/").length())));
+                        if(anchor!=null)acct=anchor.account;
+                    } else if(owner.startsWith(instance+"/node/")) {
+                        IdentityArchive.Snapshot snap=archive.readIdentity(Long.parseLong(owner.substring((instance+"/node/").length())));
+                        if(snap!=null)for(IdentityArchive.Mask mask:snap.masks) {
+                            names.add(mask.nick);
+                            if(name.isEmpty())name=mask.nick;
+                            if(acct.isEmpty()&&IdentityRecognition.authenticated(mask.account))acct=mask.account;
+                        }
+                    }
+                } catch(NumberFormatException ignored) {}
+            }
+            if(name.isEmpty())name=acct;
+            nick=name;account=acct;aliases=Collections.unmodifiableSet(names);
+            lastMessage=last;count=messages;bytes=size;
+            protectedHistory=!Collections.disjoint(owners,protectedOwners);
+        }
+        public String key() {return server+"/"+String.join("|",owners);}
+        public boolean matches(String query) {
+            String q=query.toLowerCase(Locale.ROOT);
+            if(nick.toLowerCase(Locale.ROOT).contains(q)||account.toLowerCase(Locale.ROOT).contains(q)
+                    ||serverName.toLowerCase(Locale.ROOT).contains(q))return true;
+            for(String alias:aliases)if(alias.toLowerCase(Locale.ROOT).contains(q))return true;
+            return false;
+        }
+    }
+
+    private static Map<UUID,String> servers(Context ctx) {
+        ServerConfigManager manager=ServerConfigManager.getInstance(ctx);
+        Map<UUID,String> result=new LinkedHashMap<>();
+        for(ServerConfigData server:manager.getServers())result.put(server.uuid,server.name);
+        File[] dirs=manager.getChatLogDir().listFiles();
+        if(dirs!=null)for(File dir:dirs)if(dir.isDirectory())try {
+            UUID id=UUID.fromString(dir.getName());result.putIfAbsent(id,id.toString());
+        } catch(IllegalArgumentException ignored) {}
+        return result;
+    }
+    public static List<Row> list(Context ctx) throws Exception {
+        List<Row> result=new ArrayList<>();
+        IdentityArchive archive=IdentityArchive.get(ctx);
+        for(Map.Entry<UUID,String> server:servers(ctx).entrySet()) {
+            UUID id=server.getKey();
+            Map<String,PrivateHistoryEntry> entries=withStorage(ctx,id,storage->storage.listPrivateHistories().get());
+            if(entries==null) {reconcile(ctx,id,Collections.emptySet());continue;}
+            for(Set<String> owners:groups(ctx,entries))
+                result.add(new Row(id,server.getValue(),owners,entries,archive,protectedOwners(ctx,id)));
+        }
+        return result;
+    }
+    public static Row current(Context ctx,ServerConnectionInfo connection,String nick) throws Exception {
+        if(connection==null||connection.getApiInstance()==null
+                ||!(connection.getApiInstance().getMessageStorageApi() instanceof SQLiteMessageStorageApi))return null;
+        SQLiteMessageStorageApi storage=(SQLiteMessageStorageApi)connection.getApiInstance().getMessageStorageApi();
+        PrivateHistoryScope scope=storage.getPrivateHistoryScope(nick).get();
+        if(scope==null)return null;
+        Map<String,PrivateHistoryEntry> entries=storage.listPrivateHistories().get();
+        Set<String> owners=new LinkedHashSet<>(scope.visibleOwners);owners.retainAll(entries.keySet());
+        // A direct deletion never reaches outside the currently authorized view.
+        if(owners.isEmpty())return null;
+        UUID server=connection.getUUID();
+        String serverName=servers(ctx).getOrDefault(server,server.toString());
+        return new Row(server,serverName,owners,entries,IdentityArchive.get(ctx),protectedOwners(ctx,server));
+    }
+    public static int delete(Context ctx,Collection<Row> rows) throws Exception {
+        Map<UUID,Set<String>> selected=new LinkedHashMap<>();
+        for(Row row:rows)selected.computeIfAbsent(row.server,k->new HashSet<>()).addAll(row.owners);
+        int deleted=0;
+        for(Map.Entry<UUID,Set<String>> server:selected.entrySet()) {
+            Integer count=withStorage(ctx,server.getKey(),s->s.deletePrivateHistories(server.getValue(),0,Collections.emptySet()).get());
+            if(count!=null)deleted+=count;
+        }
+        return deleted;
+    }
+    public static int maintain(Context ctx,UUID server) throws Exception {
+        int days=retentionDays(ctx);
+        Integer deleted=withStorage(ctx,server,storage->{
+            if(days==0){storage.listPrivateHistories().get();return 0;}
+            return storage.deleteInactivePrivateHistories(System.currentTimeMillis()-days*86400000L,
+                    ()->protectedOwners(ctx,server),entries->groups(ctx,entries)).get();
+        });
+        if(deleted==null)reconcile(ctx,server,Collections.emptySet());
+        return deleted==null?0:deleted;
+    }
+    public static int cleanAll(Context ctx) throws Exception {
+        int count=0;
+        for(UUID server:servers(ctx).keySet())count+=maintain(ctx,server);
+        return count;
+    }
+
+    /** A daily log also contains channel messages. Never unlink the whole file
+     * when any protected private owner is in it. An unreadable file fails closed. */
+    public static boolean canDeleteDailyFile(Context ctx,UUID server,File file) {
+        Set<String> protectedOwners=protectedOwners(ctx,server);
+        if(protectedOwners.isEmpty()||!file.isFile())return true;
+        try(SQLiteDatabase db=SQLiteDatabase.openDatabase(file.getPath(),null,SQLiteDatabase.OPEN_READONLY)) {
+            try(Cursor c=db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='tiarca_private_history_v2'",null)) {
+                if(!c.moveToFirst())return true;
+            }
+            try(Cursor c=db.rawQuery("SELECT DISTINCT private_owner FROM tiarca_private_history_v2 WHERE type<>-1",null)) {
+                while(c.moveToNext())if(protectedOwners.contains(c.getString(0)))return false;
+            }
+            return true;
+        } catch(RuntimeException e) {
+            Log.w("PrivateHistory","Cannot check protected history; keeping daily file");
+            return false;
+        }
+    }
+}

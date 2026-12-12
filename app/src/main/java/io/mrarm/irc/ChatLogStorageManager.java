@@ -55,8 +55,11 @@ public class ChatLogStorageManager implements ServerConfigManager.ConnectionsLis
     private long mGlobalLimit;
     private long mDefaultServerLimit;
     private Executor mExecutor;
+    private final Context mContext;
+    private final Map<UUID,Long> mPrivateMaintenance=new HashMap<>();
 
     public ChatLogStorageManager(Context context) {
+        mContext=context.getApplicationContext();
         mConnectionManager = ServerConnectionManager.getInstance(context);
         mServerConfigManager = ServerConfigManager.getInstance(context);
 
@@ -95,6 +98,7 @@ public class ChatLogStorageManager implements ServerConfigManager.ConnectionsLis
     }
 
     private void performUpdate(UUID serverUUID) {
+        maintainPrivateHistories(serverUUID);
         Calendar calendar = Calendar.getInstance();
         int currentYear = calendar.get(Calendar.YEAR);
         int currentMonth = calendar.get(Calendar.MONTH);
@@ -111,11 +115,41 @@ public class ChatLogStorageManager implements ServerConfigManager.ConnectionsLis
             performGlobalDeletion(mGlobalTotalSize - mGlobalLimit);
     }
 
+    private void maintainPrivateHistories(UUID only) {
+        long now=System.currentTimeMillis();
+        for(ServerManager manager:mServerManagers.values()) {
+            UUID server=manager.mServerConfig.uuid;
+            if(only!=null&&!only.equals(server))continue;
+            Long last=mPrivateMaintenance.get(server);
+            if(last!=null&&now>=last&&now-last<86400000L)continue;
+            try {
+                io.mrarm.irc.identity.PrivateHistoryManager.maintain(mContext,server);
+                mPrivateMaintenance.put(server,now);
+                manager.reload();
+            } catch(Exception e) {
+                android.util.Log.w("ChatLogStorage","Private history maintenance failed",e);
+            }
+        }
+    }
+
+    public void refreshAfterPrivateHistoryChange() {
+        mExecutor.execute(()->{
+            for(ServerManager manager:mServerManagers.values())manager.reload();
+        });
+    }
+
+    private boolean mayDelete(DeletionCandidate candidate) {
+        return io.mrarm.irc.identity.PrivateHistoryManager.canDeleteDailyFile(mContext,
+                candidate.server.mServerConfig.uuid,
+                new File(candidate.server.mLogsDir,sFileNameFormat.format(candidate.dateMs)));
+    }
+
     private void performGlobalDeletion(long size) {
         while (true) {
             boolean deletedAnyFile = false;
             for (Iterator<DeletionCandidate> iterator = mGlobalDeletionCandidates.iterator(); iterator.hasNext(); ) {
                 DeletionCandidate candidate = iterator.next();
+                if(!mayDelete(candidate)){iterator.remove();continue;}
                 mGlobalTotalSize -= candidate.size;
                 File file = new File(candidate.server.mLogsDir, sFileNameFormat.format(candidate.dateMs));
                 size -= getFileSize(file);
@@ -155,6 +189,7 @@ public class ChatLogStorageManager implements ServerConfigManager.ConnectionsLis
     }
 
     private void addGlobalDeletionCandidate(DeletionCandidate candidate) {
+        if(!mayDelete(candidate))return;
         if (mGlobalDeletionCandidates.size() < GLOBAL_DELETION_CANDIDATES) {
             mGlobalDeletionCandidates.add(candidate);
         } else if (mGlobalDeletionCandidates.lower(candidate) != null) {
@@ -191,6 +226,7 @@ public class ChatLogStorageManager implements ServerConfigManager.ConnectionsLis
         mExecutor.execute(() -> {
             mServerManagers.get(data.uuid).remove();
             mServerManagers.remove(data.uuid);
+            mPrivateMaintenance.remove(data.uuid);
         });
     }
 
@@ -298,6 +334,7 @@ public class ChatLogStorageManager implements ServerConfigManager.ConnectionsLis
                 boolean deletedAnyFile = false;
                 for (Iterator<DeletionCandidate> iterator = mDeletionCandidates.iterator(); iterator.hasNext(); ) {
                     DeletionCandidate candidate = iterator.next();
+                    if(!mayDelete(candidate)){iterator.remove();continue;}
                     mGlobalTotalSize -= candidate.size;
                     File file = new File(candidate.server.mLogsDir, sFileNameFormat.format(candidate.dateMs));
                     size -= getFileSize(file);
@@ -317,6 +354,7 @@ public class ChatLogStorageManager implements ServerConfigManager.ConnectionsLis
         }
 
         private void addDeletionCandidate(DeletionCandidate candidate) {
+            if(!mayDelete(candidate))return;
             if (mDeletionCandidates.size() < CONNECTION_DELETION_CANDIDATES) {
                 mDeletionCandidates.add(candidate);
             } else if (mDeletionCandidates.lower(candidate) != null) {

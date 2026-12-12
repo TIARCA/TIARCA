@@ -30,6 +30,7 @@ import java.io.StringWriter;
 import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -295,7 +296,9 @@ public class BackupManager {
 
     private static InputStream exportPreferencesToJson(Context context) {
         SharedPreferences prefs = DefaultPreferences.get(context);
-        String str = SettingsHelper.getGson().toJson(prefs.getAll());
+        Map<String,Object> values=new HashMap<>(prefs.getAll());
+        values.keySet().removeIf(k->k.startsWith(io.mrarm.irc.identity.PrivateHistoryManager.PROTECTED_PREFIX));
+        String str = SettingsHelper.getGson().toJson(values);
         return new ByteArrayInputStream(str.getBytes());
     }
 
@@ -305,6 +308,7 @@ public class BackupManager {
         SettingsHelper.getInstance(context).clear();
         JsonObject obj = SettingsHelper.getGson().fromJson(reader, JsonObject.class);
         for (Map.Entry<String, JsonElement> entry : obj.entrySet()) {
+            if(entry.getKey().startsWith(io.mrarm.irc.identity.PrivateHistoryManager.PROTECTED_PREFIX))continue;
             JsonElement el = entry.getValue();
             if (el.isJsonArray()) {
                 Set<String> items = new HashSet<>();

@@ -197,9 +197,12 @@ public class ServerConnectionInfo {
             mPrivateHistoryRouter=router;
             storage.setPrivateHistoryRouter((nick,message)->isKnownServiceNick(nick)?null:router.capture(nick,message));
             storage.setPrivateHistoryListeners(scope->{
-                try {IdentityArchive.get(mManager.getContext()).pinPrivateOwner(getUUID().toString(),scope.owner);}
+                try {
+                    IdentityArchive.get(mManager.getContext()).pinPrivateOwner(getUUID().toString(),scope.owner);
+                    io.mrarm.irc.identity.PrivateHistoryManager.propagateProtection(mManager.getContext(),getUUID(),scope);
+                }
                 catch(RuntimeException e) {Log.w("ServerConnectionInfo","Unable to retain private identity",e);}
-            },owners->IdentityArchive.get(mManager.getContext()).reconcilePrivateOwners(getUUID().toString(),owners));
+            },owners->io.mrarm.irc.identity.PrivateHistoryManager.reconcile(mManager.getContext(),getUUID(),owners));
             connection.getServerConnectionData().setMessageStorageApi(storage);
             mSQLiteMiscStorage = new SQLiteMiscStorage(configManager.getServerMiscDataFile(getUUID()));
             connection.getServerConnectionData().setChannelDataStorage(new SQLiteChannelDataStorage(mSQLiteMiscStorage));
