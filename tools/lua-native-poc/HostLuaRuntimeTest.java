@@ -1292,6 +1292,18 @@ public final class HostLuaRuntimeTest {
         nativeMessage("Alias","cerco ragazza",t+17,"",instance,"11","11",0,2);
         check(nativeMessage("Alias","cerco ragazza",t+18,"",instance,"11","11",0,2)
                 .contains("infrazione 1"), "Reset epoch rejects native history");
+        // A large/incomplete component may only reuse the actual sender's
+        // samples and escalation, never another node's stored history.
+        String foreignKey="test-server/n:"+instance+":701";
+        automodStorage.merge(v4ShardKey(v4Shard(foreignKey)),foreignKey+"\t4\t"+(t+18)+"\t2",
+                (a,b)->a+"\n"+b);
+        check(!nativeMessage("Direct","cerco ragazza",t+19,"",instance,"700","700,701",4,2)
+                .contains("infrazione"),"Direct-only wire rejects alias lists");
+        check(!nativeMessage("Direct","cerco ragazza",t+20,"",instance,"700","700",4,2)
+                .contains("infrazione"),"First direct-only observation");
+        String direct=nativeMessage("Direct","cerco ragazza",t+21,"",instance,"700","700",4,2);
+        check(direct.contains("infrazione 1") && direct.contains("motore B"),
+                "Direct-only moderation remains active without unrelated escalation: "+direct);
         NativeLuaRuntime.unload(OTHER);
         automodStorage.clear();
         automodActive=false;

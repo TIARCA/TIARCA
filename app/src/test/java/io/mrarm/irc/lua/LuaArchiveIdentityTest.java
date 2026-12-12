@@ -50,6 +50,20 @@ public class LuaArchiveIdentityTest {
         assertNull(LuaArchiveIdentity.componentIds(9,Collections.singletonList(2L)));
         assertNull(LuaArchiveIdentity.componentIds(9,Collections.nCopies(65,9L)));
     }
+    @Test public void oversizedComponentStillExportsOnlyVerifiedSender() {
+        java.util.List<IdentityRecognition.Event> events = new java.util.ArrayList<>();
+        for (int i=0;i<65;i++) events.add(new IdentityRecognition.Event(
+                observation(NET,"Nick"+i,"guest","host"+i,"sharedAccount")));
+        assertTrue(archive.recordRecognitionBatch(events,IdentityArchive.generation()));
+        long node=archive.findObservationNode(observation(NET,"Nick0","guest","host0","sharedAccount"));
+        assertTrue(node>0);
+        assertFalse(archive.related(node,now,64).complete);
+        String[] fields=new LuaArchiveIdentity().resolve(context,
+                capture("guest","host0","sharedAccount"),"Nick0",now/1000).split("\\|",-1);
+        assertEquals(Long.toString(node),fields[4]);
+        assertEquals("4",fields[5]);
+        assertEquals(fields[4],fields[6]);
+    }
     @Test public void actualGraphUsesScopedEvidenceNotHostAlone() {
         IdentityRecognition.Sample a = observation(NET, "Alice", "abcde", "same.example", "acct");
         IdentityRecognition.Sample b = observation(NET, "Alice2", "abcde", "same.example", "");

@@ -12,7 +12,9 @@ import io.mrarm.irc.identity.IdentityRecognition;
 /** Single native moderation bridge. Passive collection is optional; live moderation is not a second recognition engine. */
 final class LuaArchiveIdentity {
     static final int CAPTURE_FIELDS = 9;
+    // Bounded IPC representation, not a condition for moderating an observed sender.
     private static final int LIMIT = 64;
+    private static final int DIRECT_ONLY = 4;
 
     static String[] capture(Context context, String[] sender, String network,
                             IRCCaseMapping mapping) {
@@ -30,7 +32,7 @@ final class LuaArchiveIdentity {
         return result;
     }
 
-    /** Coordinator worker only. No partial component or account anchor can authorize a history transfer. */
+    /** Coordinator worker only. A partial component may authorize only the actual observed node. */
     String resolve(Context context, String[] captured, String nick, long eventSeconds) {
         long generation = IdentityArchive.generation();
         long revision = IdentityArchive.moderationRevision();
@@ -55,14 +57,19 @@ final class LuaArchiveIdentity {
                 long node=archive.ensureModerationObservation(observation,generation);
                 if(node==0)return missing;
                 IdentityArchive.Candidates component = archive.related(node, now, LIMIT);
-                if (!component.complete || !component.ids.contains(node)) return missing;
+                if (!component.ids.contains(node)) return missing;
                 String instance = archive.archiveInstance();
                 if (instance == null) return missing;
-                String ids=componentIds(node,component.ids);
-                if(ids==null||generation!=IdentityArchive.generation()||
+                // Never export a partial set as a complete component: unrelated
+                // or suppressed history must not be inherited. The actual live
+                // node remains usable even when the component cannot fit IPC.
+                String ids = component.complete ? componentIds(node, component.ids) : null;
+                int flags = ids == null ? DIRECT_ONLY : 0;
+                if (ids == null) ids = Long.toString(node);
+                if(generation!=IdentityArchive.generation()||
                         revision!=IdentityArchive.moderationRevision()) return missing;
                 return "native|" + generation + "|" + revision + "|" + instance + "|" +
-                        node + "|0|" + ids;
+                        node + "|" + flags + "|" + ids;
             }
         } catch (RuntimeException unavailable) {
             return missing;

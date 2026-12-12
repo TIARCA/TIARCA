@@ -443,7 +443,7 @@ end
 local MAX_G,MAX_N=1024,8
 local graph,nets={},{}
 local graphN=0
-local native={revision={},ok=0,missing=0,restarts=0}
+local native={revision={},ok=0,direct=0,missing=0,restarts=0}
 -- Separate sparse samples avoid expanding every identity array from 8 to 16 slots.
 local slowN,slowSamples,slowSkipped=0,{},{}
 local slowPaused,slowGap=false,0
@@ -608,13 +608,16 @@ end
 function native.observe(e,now)
 local raw=e.sender and e.sender.archive_identity
 if not raw then native.missing=native.missing+1;return nil end
-local gen,rev,instance,node,ids=raw:match("^native|(%d+)|(%d+)|([%w%-]*)|(%d+)|%d+|([%d,]*)$")
+local gen,rev,instance,node,flags,ids=raw:match("^native|(%d+)|(%d+)|([%w%-]*)|(%d+)|(%d+)|([%d,]*)$")
 if not gen then native.missing=native.missing+1;return nil end
 local revision=gen..":"..rev
 if native.revision[e.server]~=revision then
 native.clear(e.server);native.revision[e.server]=revision
 end
 if #instance~=36 or node=="0"or ids==""then native.missing=native.missing+1;return nil end
+local direct=flags=="4"
+-- A degraded bridge result must never authorize related aliases.
+if direct and ids~=node then native.missing=native.missing+1;return nil end
 local net=network(e.server)
 local prefix="n:"..instance..":"
 local keys,set,old={},{},{}
@@ -656,7 +659,7 @@ end
 g[GI]=primary;g[GL]=now;g[GK]=keys
 for _,key in ipairs(keys)do net.index[key]=g end
 addName(g,e.nick,now)
-native.ok=native.ok+1
+if direct then native.direct=native.direct+1 else native.ok=native.ok+1 end
 return g
 end
 local function identify(e,g)
@@ -1366,7 +1369,7 @@ if op=="help" then help(rest);return end
 if op=="close" and rest=="" then api.close_pms();return end
 if op=="stats" then flushStats();statShow(e,rest);return end
 if op=="identita" and rest=="" then
-show(string.format("Identity native: %s; complete %d; missing/incomplete %d; volatile resets %d",native.revision[e.server]and "ON"or "ATTESA",native.ok,native.missing,native.restarts));return end
+show(string.format("Identity native: %s; complete %d; direct-only %d; missing %d; volatile resets %d",native.revision[e.server]and "ON"or "ATTESA",native.ok,native.direct,native.missing,native.restarts));return end
 failed=false
 if not load()then show("Archivio indisponibile; moderazione sospesa");return end
 local c=config(e.server)
@@ -1487,7 +1490,7 @@ c.epoch=c.epoch+1
 if saveCfg()then
 for g in pairs(graph)do if g[GN].server==e.server then forget(g)end end
 nets[e.server]=nil
-native.ok=0;native.missing=0;native.restarts=0
+native.ok=0;native.direct=0;native.missing=0;native.restarts=0
 show("Cronologia ed escalation azzerate")
 else c.epoch=old.epoch;show("Reset non riuscito")end
 else show("Comando ignoto: /lua mod help")end
