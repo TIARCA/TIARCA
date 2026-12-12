@@ -475,7 +475,7 @@ local target=used>=1700*1024 and 512 or 720
 if graphN<=target then return end
 local quiet={}
 for g in pairs(graph)do
-if not g[GW]then quiet[#quiet+1]=g end
+quiet[#quiet+1]=g
 end
 table.sort(quiet,function(a,b)
 if a[GL]~=b[GL]then return a[GL]<b[GL]end
@@ -506,23 +506,9 @@ a[i],a[i+1]=n,at
 return i
 end
 local K,T,N,S,P,F=1,2,3,4,5,6
-local sess,sessId={},{}
-local function ref(s)
-if not s or s=="" then return false end
-local p,n=s:match("^([%w%-]+):(%d+)$")
-if p then
-local i=sessId[p]
-if not i and #sess<32 then i=#sess+1;sess[i]=p;sessId[p]=i end
-if i then return string.char(i)..n end
-end
-return "\0"..s
-end
-local function unref(s)
-if not s then return "-" end
-local i=s:byte(1)
-if i==0 then return s:sub(2)end
-return sess[i]..":"..s:sub(2)
-end
+-- Persistent references are the original source IDs, not volatile session indexes.
+local function ref(s)return s and s~="" and s or false end
+local function unref(s)return s or "-" end
 local fmt="<I8I8I8s2s2s2"
 local function pack(g,ad)
 return string.pack(fmt,g[T],g[N],ad and g[F]or(g[F]and 1 or 0),g[K],g[S]or "",g[P]or "")
@@ -553,7 +539,8 @@ for i,forms in ipairs({
 local j=0
 for v in forms:gmatch("[^|]+")do j=j+1;cForms[v]={i,j}end
 end
--- Watchdog groups are volatile detector samples keyed only by native node IDs.
+-- This small volatile index is now used only for diagnostic alias labels.
+-- Detector state is projected from SQLite for the current channel and identity.
 function native.clear(server)
 for g in pairs(graph)do if g[GN].server==server then forget(g)end end
 nets[server]=nil
@@ -595,8 +582,8 @@ for _,key in ipairs(g[GK])do if not set[key]then complete=false;break end end
 if not complete or keep then conflict=true end
 keep=g
 end
--- Growth of one component preserves detector samples; any split or joining
--- multiple sampled groups drops the contaminated volatile state, not history.
+-- Diagnostic aliases follow component growth; split/join conflicts reset
+-- this presentation cache. The watchdog itself is checked by the host.
 if conflict then
 for g in pairs(old)do forget(g)end
 keep=nil;native.restarts=native.restarts+1
@@ -607,7 +594,7 @@ if graphN>=MAX_G then
 local eldest,quiet
 for p in pairs(graph)do
 if not eldest or p[GL]<eldest[GL]then eldest=p end
-if not p[GW]and(not quiet or p[GL]<quiet[GL])then quiet=p end
+if not quiet or p[GL]<quiet[GL]then quiet=p end
 end
 if eldest then forget(quiet or eldest)end
 end
@@ -631,14 +618,45 @@ if account~="" and account~="*" and account~="0" and
 if not g then return nil,"NO_HOST" end
 return g
 end
-local function getWatch(g,channel,now,win)
-if not g[GW]then g[GW]={}end
-local key=channel:lower()
-local h=g[GW][key]
-if not h or now<h[HL]or now-h[HL]>win then
-h={0,now,false,false};g[GW][key]=h
+local function hex(s)return(s:gsub(".",function(c)return string.format("%02x",c:byte())end))end
+local function unhex(s)
+if #s%2~=0 or s:find("[^0-9a-f]")then error("V4: riferimento watchdog non valido")end
+return(s:gsub("..",function(v)return string.char(tonumber(v,16))end))
 end
-return h
+local function watchList(prefix,count)
+local rows={}
+for i=1,count do
+local raw=api.storage.get("v4.watch."..prefix..i)
+if not raw then break end
+rows[#rows+1]=unhex(raw)
+end
+return plist(rows)
+end
+local function getWatch(g,channel,now,win)
+local meta=api.storage.get("v4.watch.meta")
+if meta then
+local score,at,talk,extra=meta:match("^(-?%d+),(%d+),(%d+),([01])$")
+at=tonumber(at)
+if not at then error("V4: stato watchdog non valido")end
+if now>=at and now-at<=win then
+return {tonumber(score),at,watchList("a",MAX_A),watchList("b",MAX_B),tonumber(talk)>0 and tonumber(talk)or nil,extra=="1"}
+end
+end
+return {0,now,false,false}
+end
+local function saveWatch(h)
+local function update(key,value)
+local old=api.storage.get(key)
+if old~=value then
+if value then api.storage.set(key,value)
+elseif old then api.storage.delete(key)end
+end
+end
+for _,entry in ipairs({{"a",MAX_A,h[HR]},{"b",MAX_B,h[HA]}})do
+local rows=unlist(entry[3])
+for i=1,entry[2]do update("v4.watch."..entry[1]..i,rows[i]and hex(rows[i])or nil)end
+end
+update("v4.watch.meta",table.concat({h[HS],h[HL],h[5]or 0,h[6]and 1 or 0},","))
 end
 local function fresh(row,now,c)
 return row and row.epoch==c.epoch and now>=row.at and now-row.at<TTL
@@ -1070,6 +1088,7 @@ end
 local h=getWatch(id,e.channel,now,win)
 h[HL]=now
 if kind=="normal" then h[5]=now end
+local function evaluate()
 local src=ref(e.source_id)
 local hit=false
 if kind=="ad" and c.b then
@@ -1155,6 +1174,10 @@ h[HS]=math.max(creditFloor(h,c),h[HS]-1)
 end
 return hit
 end
+local hit=evaluate()
+saveWatch(h)
+return hit
+end
 api.on("message",function(e)
 if e.message_type~="normal" or not e.channel or
 not e.channel:match("^[#&+!]")or not e.nick or not load()then return end
@@ -1205,12 +1228,6 @@ local now=tonumber(e.timestamp)or 0
 for g in pairs(graph)do
 if now>=g[GL]and now-g[GL]>=TTL then forget(g)
 else
-if g[GW]then
-for ch,h in pairs(g[GW])do
-if now-h[HL]>life(g[GN].server)then g[GW][ch]=nil end
-end
-if not next(g[GW])then g[GW]=nil end
-end
 end
 end
 for key,at in pairs(unres)do

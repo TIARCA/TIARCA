@@ -445,9 +445,8 @@ public final class HostLuaRuntimeTest {
                 .contains("infrazione 1 (avviso)"),"Monitor did not advance escalation");
         NativeLuaRuntime.unload(OTHER);
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"Native VM reload");
-        nativeMessage("Fifth","F per privato?",t+210,"delta",V4_INSTANCE,"104","100,101,102,103,104",0,0);
-        check(nativeMessage("Fifth","F per pvt?",t+211,"delta",V4_INSTANCE,"104","100,101,102,103,104",0,0)
-                .contains("infrazione 2 (tmute)"),"Native escalation survives reload");
+        check(nativeMessage("Fifth","F per privato?",t+210,"delta",V4_INSTANCE,"104","100,101,102,103,104",0,0)
+                .contains("infrazione 2 (tmute)"),"Native watchdog and escalation survive reload");
         nativeMessage("Fifth","F per privato?",t+220,"epsilon",V4_INSTANCE,"105","105",0,0);
         check(nativeMessage("Fifth","F per pvt?",t+221,"epsilon",V4_INSTANCE,"105","105",0,0)
                 .contains("infrazione 1 (avviso)"),"Unrelated node reusing nickname stays separate");
@@ -945,11 +944,9 @@ public final class HostLuaRuntimeTest {
 
         NativeLuaRuntime.unload(OTHER);
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "V4 reloads");
-        check("OK".equals(v4Event("message", "Target", "cerco ragazza", t+30, "", "targetaccount")[0]),
-                "Detection resumes after VM reload");
-        detection = v4Event("message", "Target", "cerco ragazza", t+31, "", "targetaccount");
+        detection = v4Event("message", "Target", "cerco ragazza", t+30, "", "targetaccount");
         check("OK".equals(detection[0]) && java.util.Arrays.toString(detection).contains("infrazione 4"),
-                "Escalation persists across restart");
+                "Watchdog and escalation persist across restart");
         NativeLuaRuntime.unload(OTHER);
 
         // A malformed shard must not be silently overwritten or trigger a sanction.
@@ -970,7 +967,7 @@ public final class HostLuaRuntimeTest {
         String[] independent = v4Event("message", "Healthy", "cerco ragazza", t+43, "", healthy);
         check("OK".equals(independent[0]) && java.util.Arrays.toString(independent).contains("infrazione 1"),
                 "Healthy shard continues after malformed archive");
-        automodStorage.put(targetShard, target + "\t4\t" + (t+31) + "\t1");
+        automodStorage.put(targetShard, target + "\t4\t" + (t+30) + "\t1");
         String[] recovered = v4Event("message", "Target", "cerco ragazza", t+44, "", "targetaccount");
         check("OK".equals(recovered[0]) && java.util.Arrays.toString(recovered).contains("infrazione 5"),
                 "Restored shard resumes with original history without restarting");
@@ -1369,6 +1366,32 @@ public final class HostLuaRuntimeTest {
         NativeLuaRuntime.unload(OTHER);automodStorage.clear();HostAutoModSamples.clear();automodActive=false;
     }
 
+    private static void checkV4WatchdogPersistence() throws Exception {
+        byte[] source=Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
+        automodStorage.clear();HostAutoModSamples.clear();automodActive=true;
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"Persistent watchdog loads");
+        long t=1794600000L;
+        v4Event("command","me","mod canali add #room",t,null,"");
+        v4Event("command","me","mod motore b2 off",t,null,"");
+        v4Event("command","me","mod motore c off",t,null,"");
+        for(int i=0;i<1050;i++)
+            check(!java.util.Arrays.toString(v4Event("message","User"+i,"cerco ragazza",t+1,"","watch"+i))
+                    .contains("motore B"),"First B1 message");
+        NativeLuaRuntime.unload(OTHER);
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"Watchdog reloads");
+        for(int i=0;i<1050;i++)
+            check(java.util.Arrays.toString(v4Event("message","User"+i,"cerco ragazza",t+2,"","watch"+i))
+                    .contains("motore B"),"B1 state survives former 1024-group cap: "+i);
+        String msg="forza sveglia che mi fate venire sonno";
+        v4Event("message","Repeat",msg,t+100,"","repeat-watch");
+        v4Event("message","Repeat",msg,t+101,"","repeat-watch");
+        NativeLuaRuntime.unload(OTHER);
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"A watchdog reload");
+        check(java.util.Arrays.toString(v4Event("message","Repeat",msg,t+102,"","repeat-watch"))
+                .contains("motore A"),"A retains repetition count after reload");
+        NativeLuaRuntime.unload(OTHER);automodStorage.clear();HostAutoModSamples.clear();automodActive=false;
+    }
+
     public static void main(String[] args) throws Exception {
         checkActionBudget();
         checkHarvester();
@@ -1377,6 +1400,7 @@ public final class HostLuaRuntimeTest {
         checkV4NativeIdentity();
         checkV4NativeSlowEngines();
         checkV4SqliteSampleProtocol();
+        checkV4WatchdogPersistence();
         checkV4RefinementsAndGraph();
         checkV4ReformulatedAdsAndCredit();
         checkV4EngineC();

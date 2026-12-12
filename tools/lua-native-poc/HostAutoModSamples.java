@@ -6,14 +6,22 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Host JNI fixture: the same streaming reducer as Android, with an in-memory
+/** Host JNI fixture: the same reducers as Android, with an in-memory
  * row store instead of SQLite. The real database protocol is tested separately. */
 final class HostAutoModSamples {
     private static final Map<String,List<LuaAutoModSamples.Row>> rows=new HashMap<>();
-    static void clear(){rows.clear();}
+    private static final Map<String,Map<Long,LuaAutoModWatch.State>> watches=new HashMap<>();
+    private static long next;
+    static void clear(){rows.clear();watches.clear();next=0;}
     private static byte[] b(String s){return NativeLuaRuntime.utf8(s);}
     private static String s(byte[] v){return NativeLuaRuntime.decode(v);}
 
+    private static byte[][] append(byte[][] storage,Map<String,String> values) {
+        byte[][] out=Arrays.copyOf(storage,storage.length+2*values.size());
+        int i=storage.length;
+        for(Map.Entry<String,String> e:values.entrySet()){out[i++]=b(e.getKey());out[i++]=b(e.getValue());}
+        return out;
+    }
     static byte[][] dispatchWithIdentity(String script,String event,byte[] server,byte[] channel,
             byte[] nick,byte[] text,byte[] type,long time,byte[][] channels,int[] counts,
             boolean channelsTruncated,byte[][] users,boolean usersTruncated,boolean canRead,
@@ -28,44 +36,82 @@ final class HostAutoModSamples {
             boolean channelsTruncated,byte[][] users,boolean usersTruncated,boolean canRead,
             byte[][] storage,boolean canStore,byte[][] sender,long revision,byte[] source,
             byte[][] realnames,byte[][] state) {
-        byte[][] first=NativeLuaRuntime.dispatchWithMetadata(script,event,server,channel,nick,text,type,time,
-                channels,counts,channelsTruncated,users,usersTruncated,canRead,storage,canStore,sender,
-                revision,source,realnames,state);
-        if(first==null||first.length!=4||!"OK".equals(s(first[0]))||!"store".equals(s(first[1]))||
-                !LuaAutoModSamples.REQUEST.equals(s(first[2])))return first;
         try {
-            String[] wire=s(sender[5]).split("\\|",-1);
-            if(wire.length!=7||wire[3].isEmpty()||"0".equals(wire[4]))
-                throw new AssertionError("Missing native sender for sample request");
+            String[] wire=sender!=null&&sender.length>5?s(sender[5]).split("\\|",-1):new String[0];
+            List<Long> nodes=new ArrayList<>();
+            long node=0;
+            if(wire.length==7&&"native".equals(wire[0])&&wire[3].length()==36&&!"0".equals(wire[4])&&
+                    (!"4".equals(wire[5])||wire[4].equals(wire[6]))&&"message".equals(event)&&
+                    "normal".equals(s(type))&&canStore&&canRead) {
+                try {
+                    node=Long.parseLong(wire[4]);
+                    for(String id:wire[6].split(","))nodes.add(Long.parseLong(id));
+                    if(!nodes.contains(node)||nodes.size()!=new java.util.HashSet<>(nodes).size())node=0;
+                }catch(NumberFormatException invalid){node=0;}
+            }
             String epoch="1";
             for(int i=0;i<storage.length;i+=2)if("v4.cfg".equals(s(storage[i])))
                 for(String line:s(storage[i+1]).split("\n")) {
                     String[] f=line.split("\\t",-1);
                     if(f.length>=10&&f[0].equals(s(server)))epoch=f[9];
                 }
-            String prefix=script+"/"+s(server)+"/"+wire[3]+"/"+epoch+"/";
-            LuaAutoModSamples.Summary summary=new LuaAutoModSamples.Summary(
-                    LuaAutoModSamples.Description.parse(s(first[3]),time),time,s(channel).toLowerCase(java.util.Locale.ROOT));
-            for(String id:wire[6].split(",")) {
-                List<LuaAutoModSamples.Row> history=rows.get(prefix+id);
-                if(history!=null)for(LuaAutoModSamples.Row row:history)summary.accept(row);
+            String prefix=node>0?script+"/"+s(server)+"/"+wire[3]+"/"+epoch+"/":"";
+            String ch=s(channel).toLowerCase(java.util.Locale.ROOT);
+            LuaAutoModWatch.Projection watch=null;
+            Map<Long,LuaAutoModWatch.State> scoped=null;
+            Map<String,String> watchState=null;
+            byte[][] projected=storage;
+            if(node>0) {
+                watch=new LuaAutoModWatch.Projection(ch,wire[1]+":"+wire[2],nodes);
+                scoped=watches.get(prefix+ch);
+                if(scoped!=null)for(Long member:nodes) {
+                    LuaAutoModWatch.State previous=scoped.get(member);
+                    if(previous!=null)watch.accept(previous,time);
+                }
+                watchState=watch.values();
+                projected=append(storage,watchState);
             }
-            byte[][] next=Arrays.copyOf(storage,storage.length+2);
-            next[storage.length]=b(LuaAutoModSamples.RESULT);next[storage.length+1]=b(summary.finish());
-            byte[][] second=NativeLuaRuntime.dispatchWithMetadata(script,event,server,channel,nick,text,type,time,
-                    channels,counts,channelsTruncated,users,usersTruncated,canRead,next,canStore,sender,
-                    0,source,realnames,state);
-            if(second==null||!"OK".equals(s(second[0])))return second;
-            List<byte[]> out=new ArrayList<>();out.add(second[0]);
+            byte[][] reply=NativeLuaRuntime.dispatchWithMetadata(script,event,server,channel,nick,text,type,time,
+                    channels,counts,channelsTruncated,users,usersTruncated,canRead,projected,canStore,sender,
+                    watch!=null?0:revision,source,realnames,state);
+            if(reply==null||!"OK".equals(s(reply[0])))return reply;
+            LuaAutoModSamples.Summary summary=null;
+            if(reply.length==4&&"store".equals(s(reply[1]))&&LuaAutoModSamples.REQUEST.equals(s(reply[2]))) {
+                if(node<=0)throw new AssertionError("Missing native sender for sample request");
+                summary=new LuaAutoModSamples.Summary(
+                        LuaAutoModSamples.Description.parse(s(reply[3]),time),time,ch);
+                for(Long id:nodes) {
+                    List<LuaAutoModSamples.Row> history=rows.get(prefix+id);
+                    if(history!=null)for(LuaAutoModSamples.Row row:history)summary.accept(row);
+                }
+                Map<String,String> extra=new HashMap<>();extra.put(LuaAutoModSamples.RESULT,summary.finish());
+                reply=NativeLuaRuntime.dispatchWithMetadata(script,event,server,channel,nick,text,type,time,
+                        channels,counts,channelsTruncated,users,usersTruncated,canRead,append(projected,extra),
+                        canStore,sender,0,source,realnames,state);
+                if(reply==null||!"OK".equals(s(reply[0])))return reply;
+            }
+            List<byte[]> out=new ArrayList<>();out.add(reply[0]);
             LuaAutoModSamples.Row row=null;
-            for(int i=1;i<second.length;i+=3) {
-                if("store".equals(s(second[i]))&&LuaAutoModSamples.DONE.equals(s(second[i+1]))) {
-                    if(row!=null)throw new AssertionError("Duplicate sample completion");
-                    row=summary.record(s(second[i+2]));
-                } else {out.add(second[i]);out.add(second[i+1]);out.add(second[i+2]);}
+            boolean changed=false;
+            for(int i=1;i<reply.length;i+=3) {
+                String kind=s(reply[i]),key=s(reply[i+1]),value=s(reply[i+2]);
+                if("store".equals(kind)&&LuaAutoModSamples.DONE.equals(key)) {
+                    if(summary==null||row!=null)throw new AssertionError("Invalid sample completion");
+                    row=summary.record(value);
+                } else if(("store".equals(kind)||"erase".equals(kind))&&LuaAutoModWatch.key(key)) {
+                    if(watchState==null)throw new AssertionError("Missing watchdog scope");
+                    if("store".equals(kind))watchState.put(key,value);else watchState.remove(key);
+                    changed=true;
+                } else {out.add(reply[i]);out.add(reply[i+1]);out.add(reply[i+2]);}
             }
-            if(row==null)throw new AssertionError("Missing sample completion");
-            if(row.useful())rows.computeIfAbsent(prefix+wire[4],ignored->new ArrayList<>()).add(row);
+            if(summary!=null&&row==null)throw new AssertionError("Missing sample completion");
+            if(changed) {
+                LuaAutoModWatch.validate(watchState,time,true);
+                Map<Long,LuaAutoModWatch.State> target=watches.computeIfAbsent(prefix+ch,ignored->new HashMap<>());
+                for(Long member:nodes)target.remove(member);
+                target.put(node,new LuaAutoModWatch.State(++next,time,watch.revision,watch.members,watchState));
+            }
+            if(row!=null&&row.useful())rows.computeIfAbsent(prefix+node,ignored->new ArrayList<>()).add(row);
             return out.toArray(new byte[0][]);
         } catch(java.io.IOException ex){throw new AssertionError(ex);}
     }

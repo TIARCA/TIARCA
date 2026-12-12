@@ -605,9 +605,14 @@ public final class LuaScriptStore {
 
     synchronized LuaScriptStorage.Snapshot storageRevision(String id,String server,String archiveWire,
                                                             long eventSeconds,boolean timer) throws IOException {
+        return storageRevision(id,server,archiveWire,eventSeconds,timer,null);
+    }
+
+    synchronized LuaScriptStorage.Snapshot storageRevision(String id,String server,String archiveWire,
+                                                            long eventSeconds,boolean timer,String channel) throws IOException {
         Script script=requireStorage(id,server);
         return LuaModerationPolicy.v4Script(script)
-                ? autoModStorage.snapshot(id,server,archiveWire,eventSeconds,timer)
+                ? autoModStorage.snapshot(id,server,archiveWire,eventSeconds,timer,channel)
                 : storage.snapshot(id);
     }
 

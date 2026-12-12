@@ -33,7 +33,7 @@ final class LuaAutoModSamples {
                 Description d=new Description(bit(f[0]),Long.parseLong(f[1]),Long.parseLong(f[2]),
                         Integer.parseInt(f[3]),bit(f[4]),Integer.parseInt(f[5]),Integer.parseInt(f[6]),
                         bit(f[7]),Long.parseLong(f[8]),Long.parseLong(f[9]),bit(f[10]),bit(f[11]));
-                int[] forms={0,5,3,3,4};
+                int[] forms={0,5,3,4,4};
                 if(d.flags<0||d.flags>3||d.family<0||d.family>4||d.form<0||
                         (d.family==0?d.form!=0:d.form<1||d.form>forms[d.family])||
                         d.cSince<0||d.cSince>now||d.bSince<0||d.bSince>now||

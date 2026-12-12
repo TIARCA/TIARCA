@@ -174,6 +174,39 @@ public class LuaAutoModStorageTest {
         assertEquals(0,stats[11]);assertEquals(1,stats[14]);
     }
 
+    private LuaScriptStorage.Snapshot watch(long node,String ids,long at,String channel,int revision) throws IOException {
+        return db.snapshot(SCRIPT,SERVER,"native|1|"+revision+"|"+INSTANCE+"|"+node+"|0|"+ids,at,false,channel);
+    }
+    private void saveWatch(LuaScriptStorage.Snapshot s,long at,int score) throws IOException {
+        assertTrue(db.commit(SCRIPT,s.version,Arrays.asList("store",LuaAutoModWatch.META,score+","+at+",0,0")));
+    }
+
+    @Test public void watchdogStateHasNoGlobalGroupCeilingAndSurvivesReopen() throws Exception {
+        for(int i=1;i<=1050;i++)saveWatch(watch(i,Integer.toString(i),NOW,"#room",0),NOW,i);
+        db.close();db=new LuaAutoModStorage(context,directory,legacy);
+        for(int i=1;i<=1050;i++)
+            assertEquals(i+","+NOW+",0,0",value(watch(i,Integer.toString(i),NOW+1,"#room",0),LuaAutoModWatch.META));
+        assertNull(value(watch(1,"1",NOW+1,"#else",0),LuaAutoModWatch.META));
+        assertNull(value(watch(1,"1",NOW+7201,"#room",0),LuaAutoModWatch.META));
+        assertFalse(db.portable(SCRIPT).containsKey(LuaAutoModWatch.META));
+    }
+
+    @Test public void watchdogStateFollowsGrowthButRejectsSplitMergeAndReset() throws Exception {
+        saveWatch(watch(1,"1",NOW,"#room",0),NOW,1);
+        LuaScriptStorage.Snapshot growth=watch(2,"1,2",NOW+1,"#room",0);
+        assertEquals("1,"+NOW+",0,0",value(growth,LuaAutoModWatch.META));
+        saveWatch(growth,NOW+1,2);
+        assertNull(value(watch(2,"2",NOW+2,"#room",0),LuaAutoModWatch.META));
+        assertNull(value(watch(2,"1,2",NOW+2,"#room",1),LuaAutoModWatch.META));
+        saveWatch(watch(1,"1",NOW+3,"#room",1),NOW+3,1);
+        saveWatch(watch(3,"3",NOW+3,"#room",1),NOW+3,3);
+        assertNull(value(watch(1,"1,3",NOW+4,"#room",1),LuaAutoModWatch.META));
+        LuaScriptStorage.Snapshot reset=db.snapshot(SCRIPT,SERVER,null,NOW+4,false);
+        assertTrue(db.commit(SCRIPT,reset.version,Arrays.asList("store","v4.cfg",
+                SERVER+"\t1\tlive\t1\t1\t75\t15\t2\t3\t2\t#room")));
+        assertNull(value(watch(1,"1",NOW+5,"#room",1),LuaAutoModWatch.META));
+    }
+
     @Test public void strongestHistoryBeyondFirstSqlBatchRemainsReachable() throws Exception {
         save(1,1,NOW,1);
         save(270,4,NOW+1,1);
