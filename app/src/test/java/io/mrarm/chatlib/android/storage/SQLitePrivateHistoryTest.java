@@ -116,4 +116,24 @@ public class SQLitePrivateHistoryTest {
         file.removeMessageRange("nick2",first,first,new PrivateHistoryScope("node/2"));
         assertEquals(1,file.getMessages("nick",-1,0,10,false,null,one).getMessages().size());
     }
+
+    @Test public void manualAndInactiveDeletionNeverTouchOtherOwnersOrChannels() throws Exception {
+        storage.setPrivateHistoryRouter((nick,message)->()->nick.startsWith("#")?null:new PrivateHistoryScope(nick));
+        long now=System.currentTimeMillis();
+        storage.addMessage("old",new MessageInfo(null,new Date(now-40L*86400000),"old",MessageInfo.MessageType.NORMAL),null,null).get();
+        storage.addMessage("old",new MessageInfo(null,new Date(now),"quit",MessageInfo.MessageType.PRIVATE_PRESENCE_OFFLINE),null,null).get();
+        storage.addMessage("protected",new MessageInfo(null,new Date(now-40L*86400000),"kept",MessageInfo.MessageType.NORMAL),null,null).get();
+        storage.addMessage("recent",new MessageInfo(null,new Date(now),"recent",MessageInfo.MessageType.NORMAL),null,null).get();
+        storage.addMessage("#channel",new MessageInfo(null,new Date(now),"channel",MessageInfo.MessageType.NORMAL),null,null).get();
+        assertEquals(3,storage.listPrivateHistories().get().size());
+        assertEquals(1,storage.listPrivateHistories().get().get("old").messages);
+        assertEquals(Integer.valueOf(1),storage.deletePrivateHistories(java.util.Collections.emptySet(),
+                now-30L*86400000,java.util.Collections.singleton("protected")).get());
+        assertTrue(storage.getMessages("old",10,null,null,null,null).get().getMessages().isEmpty());
+        assertEquals(2,storage.listPrivateHistories().get().size());
+        assertEquals(Integer.valueOf(1),storage.deletePrivateHistories(java.util.Collections.singleton("protected"),
+                0,java.util.Collections.singleton("protected")).get());
+        assertEquals("recent",storage.getMessages("recent",10,null,null,null,null).get().getMessages().get(0).getMessage());
+        assertEquals("channel",storage.getMessages("#channel",10,null,null,null,null).get().getMessages().get(0).getMessage());
+    }
 }

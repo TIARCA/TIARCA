@@ -355,6 +355,17 @@ public class SQLiteMessageStorageFile {
             if(scope!=null)statement.bindString(7,scope.owner);
             long ret = statement.executeInsert();
             statement.clearBindings();
+            if(scope!=null) {
+                database.execSQL("CREATE TABLE IF NOT EXISTS tiarca_private_peers(owner TEXT PRIMARY KEY,nick TEXT NOT NULL,at INTEGER NOT NULL)");
+                if(message.getType()==MessageInfo.MessageType.NORMAL||message.getType()==MessageInfo.MessageType.NOTICE
+                        ||message.getType()==MessageInfo.MessageType.ME) {
+                    long at=message.getDate().getTime();
+                    database.execSQL("INSERT OR IGNORE INTO tiarca_private_peers(owner,nick,at) VALUES(?,?,?)",
+                            new Object[]{scope.owner,channel,at});
+                    database.execSQL("UPDATE tiarca_private_peers SET nick=?,at=? WHERE owner=? AND at<=?",
+                            new Object[]{channel,at,scope.owner,at});
+                }
+            }
             return ret;
         }
     }
@@ -413,6 +424,47 @@ public class SQLiteMessageStorageFile {
                 MessagesContract.MessageEntry._ID + ">=? AND " +
                 MessagesContract.MessageEntry._ID + "<=?" + ownerFilter(scope),
                 new String[]{String.valueOf(firstId), String.valueOf(lastId)});
+    }
+
+    /** Count real messages separately from presence events. Byte count is a logical estimate. */
+    public synchronized List<PrivateHistoryEntry> privateHistoryEntries() {
+        List<PrivateHistoryEntry> rows=new ArrayList<>();
+        if(!requestRead())throw new IllegalStateException("Unreadable chat history");
+        if(!tableExists("tiarca_private_history_v2"))return rows;
+        boolean peers=tableExists("tiarca_private_peers");
+        String nick=peers?"coalesce(p.nick,'')":"''";
+        try(Cursor c=database.rawQuery("SELECT h.private_owner,"+nick+","
+                +"coalesce(max(CASE WHEN h.type IN (0,1,2) THEN h.date END),max(h.date)),"
+                +"sum(CASE WHEN h.type IN (0,1,2) THEN 1 ELSE 0 END),"
+                +"sum(coalesce(length(CAST(h.text AS BLOB)),0)+coalesce(length(CAST(h.sender_data AS BLOB)),0)"
+                +"+coalesce(length(h.sender_uuid),0)+coalesce(length(CAST(h.extra AS BLOB)),0)+length(h.private_owner)+24)"
+                +" FROM tiarca_private_history_v2 h "
+                +(peers?"LEFT JOIN tiarca_private_peers p ON p.owner=h.private_owner ":"")
+                +"WHERE h.type<>-1 GROUP BY h.private_owner",null)) {
+            while(c.moveToNext())rows.add(new PrivateHistoryEntry(c.getString(0),c.getString(1),
+                    c.getLong(2),c.getLong(3),c.getLong(4)));
+        }
+        return rows;
+    }
+
+    /** Physical deletion, never a nickname-table operation. Keep row IDs monotonic by
+     * retaining a deleted high-water row without its contents if required. */
+    public synchronized void deletePrivateOwners(java.util.Set<String> owners) {
+        if(owners.isEmpty()||!requestRead()||!tableExists("tiarca_private_history_v2"))return;
+        requireWrite();
+        database.beginTransaction();
+        try {
+            for(String owner:owners) {
+                database.execSQL("UPDATE tiarca_private_history_v2 SET sender_data=NULL,sender_uuid=NULL,date=0,"
+                        +"text=NULL,type=-1,extra=NULL,private_owner='' WHERE private_owner=? "
+                        +"AND _id=(SELECT max(_id) FROM tiarca_private_history_v2)",new Object[]{owner});
+                database.delete("tiarca_private_history_v2","private_owner=?",new String[]{owner});
+                if(tableExists("tiarca_private_peers"))
+                    database.delete("tiarca_private_peers","owner=?",new String[]{owner});
+            }
+            database.setTransactionSuccessful();
+        } finally {database.endTransaction();}
+        // Freed pages are reused by SQLite; compact only when no writes can interleave.
     }
 
     private boolean tableExists(String name) {

@@ -46,6 +46,13 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     private SQLiteMessageStorageFile currentFile;
     private volatile java.util.function.BiFunction<String,MessageInfo,java.util.function.Supplier<PrivateHistoryScope>> privateRouter;
 
+    private volatile java.util.function.Consumer<String> privateWriteListener;
+    private volatile java.util.function.Consumer<java.util.Set<String>> privateInventoryListener;
+    public void setPrivateHistoryListeners(java.util.function.Consumer<String> beforeWrite,
+            java.util.function.Consumer<java.util.Set<String>> inventory) {
+        privateWriteListener=beforeWrite;privateInventoryListener=inventory;
+    }
+
     public void setPrivateHistoryRouter(java.util.function.BiFunction<String,MessageInfo,
             java.util.function.Supplier<PrivateHistoryScope>> router) { privateRouter=router; }
 
@@ -132,6 +139,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         java.util.function.Supplier<PrivateHistoryScope> history=captureHistory(channel,messageInfo);
         return executor.queue(() -> {
             PrivateHistoryScope scope=history.get();
+            if(scope!=null&&privateWriteListener!=null)privateWriteListener.accept(scope.owner);
             Date d = new Date();
             SQLiteMessageStorageFile file = openFileFor(d, false);
             long msgId;
@@ -341,6 +349,75 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             }
             return null;
         }, callback, errorCallback);
+    }
+
+    private List<Long> existingDailyFiles() {
+        synchronized(files) {
+            // The global space limiter may have removed old files outside this executor.
+            availableFilesAsc.removeIf(id->!getFilePathFor(id).isFile());
+            availableFilesDesc.retainAll(availableFilesAsc);
+            return new ArrayList<>(availableFilesAsc);
+        }
+    }
+
+    private Map<String,PrivateHistoryEntry> privateInventory() {
+        Map<String,PrivateHistoryEntry> result=new HashMap<>();
+        for(long id:existingDailyFiles()) {
+            SQLiteMessageStorageFile file=openFileFor(id,true);
+            try {
+                for(PrivateHistoryEntry entry:file.privateHistoryEntries())
+                    result.merge(entry.owner,entry,PrivateHistoryEntry::combine);
+            } finally {file.removeReference();}
+        }
+        if(privateInventoryListener!=null)privateInventoryListener.accept(result.keySet());
+        return result;
+    }
+
+    public Future<Map<String,PrivateHistoryEntry>> listPrivateHistories() {
+        return executor.queue(this::privateInventory,null,null);
+    }
+
+    /** Re-check inactivity in the same queue as incoming and outgoing writes. */
+    public Future<Integer> deletePrivateHistories(java.util.Set<String> selected,long inactiveBefore,
+            java.util.Set<String> protectedOwners) {
+        java.util.Set<String> requested=new java.util.HashSet<>(selected);
+        java.util.Set<String> protectedCopy=new java.util.HashSet<>(protectedOwners);
+        return executor.queue(()->{
+            Map<String,PrivateHistoryEntry> current=privateInventory();
+            java.util.Set<String> remove=new java.util.HashSet<>();
+            for(PrivateHistoryEntry entry:current.values()) {
+                if(inactiveBefore>0) {
+                    if(entry.lastMessage<inactiveBefore&&!protectedCopy.contains(entry.owner))remove.add(entry.owner);
+                } else if(requested.contains(entry.owner))remove.add(entry.owner);
+            }
+            if(remove.isEmpty())return 0;
+            for(long id:existingDailyFiles()) {
+                SQLiteMessageStorageFile file=openFileFor(id,true);
+                try {file.deletePrivateOwners(remove);}
+                finally {file.removeReference();}
+            }
+            privateInventory();
+            return remove.size();
+        },null,null);
+    }
+
+    public Future<Integer> deletePrivateHistory(String channel) {
+        java.util.function.Supplier<PrivateHistoryScope> capture=captureHistory(channel,null);
+        return executor.queue(()->{
+            PrivateHistoryScope scope=capture.get();
+            if(scope==null)return 0;
+            java.util.Set<String> remove=new java.util.HashSet<>(scope.visibleOwners);
+            int count=0;
+            Map<String,PrivateHistoryEntry> current=privateInventory();
+            for(String owner:remove)if(current.containsKey(owner))count++;
+            for(long id:existingDailyFiles()) {
+                SQLiteMessageStorageFile file=openFileFor(id,true);
+                try {file.deletePrivateOwners(remove);}
+                finally {file.removeReference();}
+            }
+            privateInventory();
+            return count;
+        },null,null);
     }
 
     @Override
