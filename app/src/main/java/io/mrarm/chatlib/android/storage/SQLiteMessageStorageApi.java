@@ -136,6 +136,9 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         }
     }
 
+    /** Only for a temporary offline inventory/storage session, not a reconnect. */
+    public void dispose() { close(); executor.shutdown(); }
+
     @Override
     public Future<Void> addMessage(String channel, MessageInfo messageInfo, ResponseCallback<Void> callback, ResponseErrorCallback errorCallback) {
         java.util.function.Supplier<PrivateHistoryScope> history=captureHistory(channel,messageInfo);

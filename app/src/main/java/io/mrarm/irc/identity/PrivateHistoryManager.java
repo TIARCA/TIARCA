@@ -73,7 +73,7 @@ public final class PrivateHistoryManager {
         if(!dir.isDirectory())return null;
         SQLiteMessageStorageApi storage=new SQLiteMessageStorageApi(dir);
         storage.setPrivateHistoryListeners(null,owners->reconcile(ctx,server,owners));
-        try {return task.run(storage);} finally {storage.close();}
+        try {return task.run(storage);} finally {storage.dispose();}
     }
     public static void reconcile(Context ctx,UUID server,Set<String> owners) {
         IdentityArchive.get(ctx).reconcilePrivateOwners(server.toString(),owners);

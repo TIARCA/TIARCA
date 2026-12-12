@@ -12,6 +12,8 @@ public class SimpleRequestExecutor {
 
     private ExecutorService executor = Executors.newSingleThreadExecutor();
 
+    public void shutdown() { executor.shutdown(); }
+
     public void queue(final Runnable task) {
         executor.submit(task);
     }
