@@ -155,8 +155,11 @@ public class ChannelData {
     }
 
     public void addMember(Member member) {
-        connection.getUserInfoApi().setUserChannelPresence(member.getUserUUID(), name, true, null, null);
         synchronized (membersLock) {
+            // Duplicate JOIN or a JOIN already included in NAMES must not
+            // append a second row or erase the existing member's modes.
+            if (membersMap.containsKey(member.getUserUUID())) return;
+            connection.getUserInfoApi().setUserChannelPresence(member.getUserUUID(), name, true, null, null);
             members.add(member);
             membersMap.put(member.getUserUUID(), member);
             callMemberListChanged();
@@ -164,10 +167,11 @@ public class ChannelData {
     }
 
     public void removeMember(Member member) {
-        connection.getUserInfoApi().setUserChannelPresence(member.getUserUUID(), name, false, null, null);
         synchronized (membersLock) {
-            members.remove(member);
-            membersMap.remove(member.getUserUUID());
+            Member current = membersMap.remove(member.getUserUUID());
+            if (current == null) return;
+            connection.getUserInfoApi().setUserChannelPresence(member.getUserUUID(), name, false, null, null);
+            members.remove(current);
             callMemberListChanged();
         }
     }
@@ -180,17 +184,22 @@ public class ChannelData {
 
     public void setMembers(List<Member> members) {
         synchronized (membersLock) {
-            for (Member member : this.members) {
-                if (!members.contains(member))
-                    connection.getUserInfoApi().setUserChannelPresence(member.getUserUUID(), name, false, null, null);
+            // NAMES is an authoritative snapshot; keep only the latest row
+            // for each UUID, while preserving the original roster order.
+            Map<UUID, Member> unique = new LinkedHashMap<>();
+            for (Member member : members)
+                unique.put(member.getUserUUID(), member);
+            for (UUID id : membersMap.keySet()) {
+                if (!unique.containsKey(id))
+                    connection.getUserInfoApi().setUserChannelPresence(id, name, false, null, null);
+            }
+            for (UUID id : unique.keySet()) {
+                if (!membersMap.containsKey(id))
+                    connection.getUserInfoApi().setUserChannelPresence(id, name, true, null, null);
             }
             membersMap.clear();
-            for (Member member : members) {
-                if (!this.members.contains(member))
-                    connection.getUserInfoApi().setUserChannelPresence(member.getUserUUID(), name, true, null, null);
-                membersMap.put(member.getUserUUID(), member);
-            }
-            this.members = members;
+            membersMap.putAll(unique);
+            this.members = new ArrayList<>(unique.values());
         }
         callMemberListChanged();
     }
