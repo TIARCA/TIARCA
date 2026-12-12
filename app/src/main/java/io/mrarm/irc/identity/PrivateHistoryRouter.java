@@ -20,7 +20,6 @@ import java.util.function.Supplier;
 /** Captures the live peer on the caller thread; resolves only on the storage worker.
  * A nick by itself never grants access to a previous owner's private messages. */
 public final class PrivateHistoryRouter {
-    private static final int LIMIT = 64;
     private final Context context;
     private final ServerConnectionData data;
     private final Supplier<String> network;
@@ -213,52 +212,13 @@ public final class PrivateHistoryRouter {
             String instance=archive.archiveInstance();
             if(instance==null)return null;
             String nodeOwner=instance+"/node/"+node;
-            String currentAccount=IdentityRecognition.authenticated(sample.account)?
-                    IdentityRecognition.fold(sample.account,sample.mapping):"";
-            String owner=nodeOwner;
-            IdentityArchive.MembershipPage membership=archive.inspectMemberships(node,sample.at,LIMIT);
-            if(!currentAccount.isEmpty()&&membership.complete) {
-                for(IdentityArchive.Membership m:membership.rows) {
-                    if(m.blocked||m.other!=0||!"ACCOUNT".equals(m.kind))continue;
-                    for(IdentityRecognition.Key key:IdentityRecognition.keys(sample)) {
-                        if(key.kind!=IdentityRecognition.Kind.ACCOUNT||!key.value.equals(m.key))continue;
-                        IdentityArchive.AccountAnchor anchor=archive.findAccountAnchor(sample.network,sample.mapping,sample.account);
-                        if(anchor!=null)owner=instance+"/account/"+anchor.id;
-                    }
-                }
-            }
-            Set<String> read=new LinkedHashSet<>();
-            read.add(nodeOwner);
-            IdentityArchive.Candidates graph=archive.related(node,sample.at,LIMIT);
-            if(graph.complete) {
-                Set<Long> reached=new LinkedHashSet<>();reached.add(node);
-                boolean changed=true;
-                while(changed) {
-                    changed=false;
-                    for(IdentityArchive.Evidence edge:graph.evidence) {
-                        if(!strong(edge.kind))continue;
-                        long next=reached.contains(edge.from)?edge.to:reached.contains(edge.to)?edge.from:0;
-                        if(next<=0||reached.contains(next))continue;
-                        IdentityArchive.Snapshot snap=archive.readIdentity(next);
-                        if(snap==null||!snap.complete||!sample.network.equals(snap.network))continue;
-                        boolean compatible=true;
-                        for(IdentityArchive.Mask mask:snap.masks) {
-                            if(IdentityRecognition.authenticated(mask.account)
-                                    &&!IdentityRecognition.fold(mask.account,sample.mapping).equals(currentAccount)) {
-                                compatible=false;break;
-                            }
-                        }
-                        if(compatible)changed|=reached.add(next);
-                    }
-                }
-                for(long id:reached)read.add(instance+"/node/"+id);
-            }
-            if(generation!=IdentityArchive.generation())return null;
+            IdentityArchive.AccountAnchor anchor=archive.privateAccountAnchor(node,sample);
+        String owner=anchor==null?nodeOwner:instance+"/account/"+anchor.id;
+        Set<String> read=new LinkedHashSet<>();
+        for(long id:archive.privateRelatedNodes(node,sample))
+            read.add(instance+"/node/"+id);
+        if(generation!=IdentityArchive.generation())return null;
             return new PrivateHistoryScope(owner,read);
     }
 
-    private static boolean strong(String kind) {
-        return "ACCOUNT".equals(kind)||"NICK_CHANGE".equals(kind)
-                ||"CHGHOST".equals(kind)||"HOST_IDENT".equals(kind);
-    }
 }

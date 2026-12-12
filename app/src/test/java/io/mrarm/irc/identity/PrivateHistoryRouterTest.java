@@ -86,6 +86,26 @@ public class PrivateHistoryRouterTest {
         assertFalse(b.visibleOwners.contains(a.owner));
     }
 
+    @Test public void largeStrongComponentDoesNotHideVerifiedPrivateHistory() {
+        long g=IdentityArchive.generation();
+        java.util.List<IdentityRecognition.Event> events=new java.util.ArrayList<>();
+        for(int i=0;i<80;i++)
+            events.add(new IdentityRecognition.Event(sample("one",RFC,"Nick"+i,"*",now+i)));
+        IdentityRecognition.Sample foreign=sample("one",RFC,"Other","differentAccount",now+100);
+        events.add(new IdentityRecognition.Event(foreign));
+        assertTrue(archive.recordRecognitionBatch(events,g));
+        IdentityRecognition.Sample first=sample("one",RFC,"Nick0","*",now+200);
+        long foreignId=archive.findObservationNode(foreign);
+        io.mrarm.chatlib.android.storage.PrivateHistoryScope scope=PrivateHistoryRouter.resolve(archive,first,g);
+        assertNotNull(scope);
+        assertEquals(80,scope.visibleOwners.size());
+        assertFalse(scope.visibleOwners.contains(archive.archiveInstance()+"/node/"+foreignId));
+        long firstId=archive.findObservationNode(first);
+        for(IdentityRecognition.Key k:IdentityRecognition.keys(first))
+            if(k.kind==IdentityRecognition.Kind.HOST_IDENT)archive.suppressKey(firstId,k.kind.name(),k.value,true);
+        assertEquals(1,PrivateHistoryRouter.resolve(archive,first,g).visibleOwners.size());
+    }
+
     @Test public void directPrivateRecognitionWorksWithoutPassiveCollection() {
         IdentityArchiveSettings.setEnabled(context,false);
         long g=IdentityArchive.generation();

@@ -439,6 +439,85 @@ public final class IdentityArchive {
         return new Candidates(seen,edges,complete);
     }
 
+    /** Exact active account membership for PVT ownership, independent of UI pagination. */
+    synchronized AccountAnchor privateAccountAnchor(long node, IdentityRecognition.Sample sample) {
+        if (!file.exists() || !IdentityRecognition.authenticated(sample.account)) return null;
+        SQLiteDatabase db = store.getReadableDatabase();
+        long cutoff = sample.at - IdentityArchiveSettings.retentionDays(context) * DAY_MS;
+        for (IdentityRecognition.Key key : IdentityRecognition.keys(sample)) {
+            if (key.kind != IdentityRecognition.Kind.ACCOUNT) continue;
+            long[] k = keyRefs(db, null, key.kind, key.value);
+            if (k[1] == 0 || k[2] == 0 || k[3] == 0) continue;
+            try (Cursor c = db.rawQuery("SELECT 1 FROM recognition_keys k"
+                    + " JOIN identities t ON t.id=k.identity_id"
+                    + " WHERE k.identity_id=? AND t.network=? AND k.kind=?"
+                    + " AND k.p1=? AND k.p2=? AND k.p3=? AND k.blocked=0 AND " + activeKey("k"),
+                    new String[]{str(node), sample.network, str(k[0]), str(k[1]), str(k[2]), str(k[3]), str(cutoff)})) {
+                if (c.moveToFirst()) return lookupAccountAnchor(db, sample.network, sample.mapping, sample.account);
+            }
+        }
+        return null;
+    }
+
+    /** PVT projection visits only strong, non-blocked evidence and compatible
+     * account observations. UI candidate limits and weak provider clusters
+     * must never make an otherwise verified PVT disappear. Each shared key
+     * is expanded once; no materialized pairwise graph is needed. */
+    synchronized java.util.Set<Long> privateRelatedNodes(long node, IdentityRecognition.Sample sample) {
+        java.util.Set<Long> seen = new java.util.LinkedHashSet<>();
+        if (!file.exists()) return seen;
+        SQLiteDatabase db = store.getReadableDatabase();
+        String cutoff = str(sample.at - IdentityArchiveSettings.retentionDays(context) * DAY_MS);
+        String account = IdentityRecognition.authenticated(sample.account)
+                ? IdentityRecognition.fold(sample.account, sample.mapping) : "";
+        java.util.ArrayDeque<Long> queue = new java.util.ArrayDeque<>();
+        java.util.Set<String> expanded = new java.util.HashSet<>();
+        seen.add(node);
+        queue.add(node);
+        while (!queue.isEmpty()) {
+            String from = str(queue.removeFirst());
+            try (Cursor keys = db.rawQuery("SELECT k.kind,k.p1,k.p2,k.p3 FROM recognition_keys k"
+                    + " WHERE k.identity_id=? AND k.kind IN (1,7) AND k.blocked=0 AND " + activeKey("k"),
+                    new String[]{from, cutoff})) {
+                while (keys.moveToNext()) {
+                    String kind=keys.getString(0), p1=keys.getString(1), p2=keys.getString(2), p3=keys.getString(3);
+                    if (!expanded.add(kind+":"+p1+":"+p2+":"+p3)) continue;
+                    try (Cursor candidates = db.rawQuery("SELECT k.identity_id,a.value FROM recognition_keys k"
+                            + " JOIN identities t ON t.id=k.identity_id"
+                            + " JOIN observed_nodes o ON o.identity_id=k.identity_id"
+                            + " JOIN atoms a ON a.id=o.account"
+                            + " WHERE k.kind=? AND k.p1=? AND k.p2=? AND k.p3=? AND k.blocked=0"
+                            + " AND t.network=? AND " + activeKey("k"),
+                            new String[]{kind,p1,p2,p3,sample.network,cutoff})) {
+                        while (candidates.moveToNext())
+                            enqueuePrivateCandidate(candidates, sample, account, seen, queue);
+                    }
+                }
+            }
+            try (Cursor links = db.rawQuery("SELECT o.identity_id,a.value FROM identity_links"
+                    + " JOIN observed_nodes o ON o.identity_id=CASE WHEN identity_links.left_id=?"
+                    + " THEN identity_links.right_id ELSE identity_links.left_id END"
+                    + " JOIN identities t ON t.id=o.identity_id JOIN atoms a ON a.id=o.account"
+                    + " WHERE (identity_links.left_id=? OR identity_links.right_id=?)"
+                    + " AND identity_links.kind IN ('NICK_CHANGE','CHGHOST') AND identity_links.blocked=0"
+                    + " AND (identity_links.last_seen>=? OR "+retainedLink()+") AND t.network=?",
+                    new String[]{from,from,from,cutoff,sample.network})) {
+                while (links.moveToNext())
+                    enqueuePrivateCandidate(links, sample, account, seen, queue);
+            }
+        }
+        return seen;
+    }
+
+    private static void enqueuePrivateCandidate(Cursor row, IdentityRecognition.Sample sample, String account,
+            java.util.Set<Long> seen, java.util.ArrayDeque<Long> queue) {
+        long id = row.getLong(0);
+        String observed = row.getString(1);
+        if (IdentityRecognition.authenticated(observed)
+                && !IdentityRecognition.fold(observed, sample.mapping).equals(account)) return;
+        if (seen.add(id)) queue.add(id);
+    }
+
     public enum SearchField { NICK, IDENT, HOST, ACCOUNT }
 
     public static final class SearchHit {
