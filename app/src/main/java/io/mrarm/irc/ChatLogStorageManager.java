@@ -1,402 +1,178 @@
 package io.mrarm.irc;
 
 import android.content.Context;
-import android.content.SharedPreferences;
-import android.os.Build;
-import android.os.StatFs;
-import androidx.annotation.NonNull;
-
-import java.io.File;
-import java.text.ParseException;
-import java.text.SimpleDateFormat;
-import java.util.Calendar;
-import java.util.Date;
-import java.util.HashMap;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.TreeSet;
-import java.util.UUID;
-import java.util.concurrent.Executor;
-
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
 import io.mrarm.irc.config.AppSettings;
 import io.mrarm.irc.config.ServerConfigData;
 import io.mrarm.irc.config.ServerConfigManager;
 import io.mrarm.irc.config.SettingChangeCallback;
 import io.mrarm.irc.config.SettingsHelper;
+import io.mrarm.irc.identity.IdentityArchive;
+import io.mrarm.irc.identity.PrivateHistoryManager;
 import io.mrarm.irc.util.PoolSerialExecutor;
+import java.io.File;
+import java.util.*;
+import java.util.concurrent.Executor;
 
-public class ChatLogStorageManager implements ServerConfigManager.ConnectionsListener {
-
-    private static final int MIN_GLOBAL_MESSAGES_UPDATE = 1024;
-    private static final int MIN_SERVER_MESSAGES_UPDATE = 128;
-
-    private static final int GLOBAL_DELETION_CANDIDATES = 1024;
-    private static final int CONNECTION_DELETION_CANDIDATES = 32;
-
-    private static final SimpleDateFormat sFileNameFormat = new SimpleDateFormat("'messages-'yyyy-MM-dd'.db'", Locale.getDefault());
-
-    private static ChatLogStorageManager sInstance;
-
-    public static ChatLogStorageManager getInstance(Context context) {
-        if (sInstance == null)
-            sInstance = new ChatLogStorageManager(context);
-        return sInstance;
+/** One worker administers both types of history. Quotas are soft physical
+ * limits: remove the least recently active unprotected histories, not mixed
+ * daily databases. All row changes run on the owning storage executor. */
+public final class ChatLogStorageManager implements ServerConfigManager.ConnectionsListener {
+    private static final int MIN_GLOBAL_MESSAGES_UPDATE=1024,MIN_SERVER_MESSAGES_UPDATE=128;
+    private static final long DAY=86400000L,HOUR=3600000L;
+    private static ChatLogStorageManager instance;
+    public static synchronized ChatLogStorageManager getInstance(Context context) {
+        if(instance==null)instance=new ChatLogStorageManager(context);
+        return instance;
     }
-
-    private ServerConnectionManager mConnectionManager;
-    private ServerConfigManager mServerConfigManager;
-    private long mBlockSize = 0L;
-    private Map<UUID, ServerManager> mServerManagers = new HashMap<>();
-    private int mGlobalMessageCounter = 0;
-    private TreeSet<DeletionCandidate> mGlobalDeletionCandidates = new TreeSet<>();
-    private long mGlobalTotalSize = 0L;
-    private long mGlobalLimit;
-    private long mDefaultServerLimit;
-    private Executor mExecutor;
-    private final Context mContext;
-    private final Map<UUID,Long> mPrivateMaintenance=new HashMap<>();
+    private final Context context;
+    private final ServerConnectionManager connections;
+    private final ServerConfigManager config;
+    private final Executor worker=new PoolSerialExecutor();
+    private final Map<UUID,Long> lastMaintenance=new HashMap<>();
+    private final Handler timer=new Handler(Looper.getMainLooper());
+    private volatile long globalLimit,defaultServerLimit;
+    private int messageCounter;
 
     public ChatLogStorageManager(Context context) {
-        mContext=context.getApplicationContext();
-        mConnectionManager = ServerConnectionManager.getInstance(context);
-        mServerConfigManager = ServerConfigManager.getInstance(context);
-
+        this.context=context.getApplicationContext();
+        connections=ServerConnectionManager.getInstance(context);
+        config=ServerConfigManager.getInstance(context);
         SettingsHelper.registerCallbacks(this);
-        onSettingChanged();
-
-        mExecutor = new PoolSerialExecutor();
-
-        mServerConfigManager.addListener(this);
-        List<ServerConfigData> servers = mServerConfigManager.getServers();
-        mExecutor.execute(() -> {
-            for (ServerConfigData data : servers)
-                mServerManagers.put(data.uuid, new ServerManager(data));
-            performUpdate(null);
-        });
-    }
-
-    @SettingChangeCallback(keys = {
-            AppSettings.PREF_STORAGE_LIMIT_GLOBAL,
-            AppSettings.PREF_STORAGE_LIMIT_SERVER
-    })
-    private void onSettingChanged() {
-        mGlobalLimit = AppSettings.getStorageLimitGlobal();
-        mDefaultServerLimit = AppSettings.getStorageLimitServer();
-    }
-
-    public void requestUpdate(UUID serverUUID) {
-        mExecutor.execute(() -> performUpdate(serverUUID));
-    }
-
-    public void requestUpdate(UUID serverUUID, Runnable callback) {
-        mExecutor.execute(() -> {
-            performUpdate(serverUUID);
-            callback.run();
-        });
-    }
-
-    private void performUpdate(UUID serverUUID) {
-        maintainPrivateHistories(serverUUID);
-        Calendar calendar = Calendar.getInstance();
-        int currentYear = calendar.get(Calendar.YEAR);
-        int currentMonth = calendar.get(Calendar.MONTH);
-        int currentDay = calendar.get(Calendar.DAY_OF_MONTH);
-        if (serverUUID == null) {
-            for (ServerManager manager : mServerManagers.values())
-                manager.update(currentYear, currentMonth, currentDay);
-        } else {
-            ServerManager manager = mServerManagers.get(serverUUID);
-            if (manager != null)
-                manager.update(currentYear, currentMonth, currentDay);
-        }
-        if (mGlobalLimit != -1L && mGlobalTotalSize > mGlobalLimit)
-            performGlobalDeletion(mGlobalTotalSize - mGlobalLimit);
-    }
-
-    private void maintainPrivateHistories(UUID only) {
-        try {
-            io.mrarm.irc.identity.PrivateHistoryManager.initializeAccountPins(mContext);
-        } catch(Exception e) {
-            android.util.Log.w("ChatLogStorage","Account retention inventory incomplete; preserving existing accounts",e);
-        }
-        long now=System.currentTimeMillis();
-        for(ServerManager manager:mServerManagers.values()) {
-            UUID server=manager.mServerConfig.uuid;
-            if(only!=null&&!only.equals(server))continue;
-            Long last=mPrivateMaintenance.get(server);
-            if(last!=null&&now>=last&&now-last<86400000L)continue;
-            try {
-                io.mrarm.irc.identity.PrivateHistoryManager.maintain(mContext,server);
-                mPrivateMaintenance.put(server,now);
-                manager.reload();
-            } catch(Exception e) {
-                android.util.Log.w("ChatLogStorage","Private history maintenance failed",e);
+        readLimits();
+        config.addListener(this);
+        requestUpdate(null);
+        timer.postDelayed(new Runnable() {
+            @Override public void run() {
+                requestUpdate(null);
+                timer.postDelayed(this,HOUR);
             }
-        }
+        },HOUR);
     }
 
+    @SettingChangeCallback(keys={AppSettings.PREF_STORAGE_LIMIT_GLOBAL,AppSettings.PREF_STORAGE_LIMIT_SERVER})
+    private void readLimits() {
+        globalLimit=AppSettings.getStorageLimitGlobal();
+        defaultServerLimit=AppSettings.getStorageLimitServer();
+    }
+
+    public void requestUpdate(UUID server) {requestUpdate(server,()->{});}
+    public void requestUpdate(UUID server,Runnable callback) {
+        worker.execute(()->{
+            try {performUpdate(server);}
+            catch(Exception e) {Log.w("ChatLogStorage","History maintenance deferred",e);}
+            finally {callback.run();}
+        });
+    }
+
+    /** Settings or manual deletion should not wait for the next daily pass. */
     public void refreshAfterPrivateHistoryChange() {
-        mExecutor.execute(()->{
-            for(ServerManager manager:mServerManagers.values())manager.reload();
+        worker.execute(()->{
+            lastMaintenance.clear();
+            try {performUpdate(null);}
+            catch(Exception e) {Log.w("ChatLogStorage","History refresh deferred",e);}
         });
     }
 
-    private boolean mayDelete(DeletionCandidate candidate) {
-        return io.mrarm.irc.identity.PrivateHistoryManager.canDeleteDailyFile(mContext,
-                candidate.server.mServerConfig.uuid,
-                new File(candidate.server.mLogsDir,sFileNameFormat.format(candidate.dateMs)));
+    private void performUpdate(UUID only) throws Exception {
+        try {PrivateHistoryManager.initializeAccountPins(context);}
+        catch(Exception e) {Log.w("ChatLogStorage","Account inventory incomplete",e);}
+        Map<UUID,String> servers=PrivateHistoryManager.servers(context);
+        long now=System.currentTimeMillis();
+        for(UUID server:servers.keySet()) {
+            if(only!=null&&!only.equals(server))continue;
+            Long last=lastMaintenance.get(server);
+            if(last==null||now<last||now-last>=DAY)try {
+                PrivateHistoryManager.maintainAllHistories(context,server);
+                lastMaintenance.put(server,now);
+            } catch(Exception e) {Log.w("ChatLogStorage","History retention deferred for "+server,e);}
+        }
+        lastMaintenance.keySet().retainAll(servers.keySet());
+        // Also runs when the app is active but no new identities arrive.
+        IdentityArchive.get(context).maintain(now,false);
+        Map<UUID,Long> limits=new HashMap<>();
+        for(ServerConfigData server:config.getServers())
+            limits.put(server.uuid,server.storageLimit==0L?defaultServerLimit:server.storageLimit);
+        for(Map.Entry<UUID,String> server:servers.entrySet()) {
+            if(only!=null&&!only.equals(server.getKey()))continue;
+            long limit=limits.getOrDefault(server.getKey(),defaultServerLimit);
+            if(limit>=0&&bytes(server.getKey())>limit)
+                enforceQuota(Collections.singletonMap(server.getKey(),server.getValue()),limit);
+        }
+        if(globalLimit>=0&&bytes(servers.keySet())>globalLimit)enforceQuota(servers,globalLimit);
     }
 
-    private void performGlobalDeletion(long size) {
-        while (true) {
-            boolean deletedAnyFile = false;
-            for (Iterator<DeletionCandidate> iterator = mGlobalDeletionCandidates.iterator(); iterator.hasNext(); ) {
-                DeletionCandidate candidate = iterator.next();
-                if(!mayDelete(candidate)){iterator.remove();continue;}
-                mGlobalTotalSize -= candidate.size;
-                File file = new File(candidate.server.mLogsDir, sFileNameFormat.format(candidate.dateMs));
-                size -= getFileSize(file);
-                SettingsHelper.deleteSQLiteDatabase(file);
-                deletedAnyFile = true;
-                iterator.remove();
-                if (size <= 0L) {
-                    if (mGlobalDeletionCandidates.size() == 0) {
-                        // If there are no deletion candidates left, refresh the list so they are
-                        // available during the next performGlobalDeletion call.
-                        for (ServerManager manager : mServerManagers.values())
-                            manager.reload();
-                    }
-                    return;
-                }
-            }
-            if (!deletedAnyFile)
-                return;
-            // Refresh deletion candidates
-            for (ServerManager manager : mServerManagers.values())
-                manager.reload();
-        }
-    }
-
-    public void onMessage(ServerConnectionInfo connection) {
-        if (++mGlobalMessageCounter >= MIN_GLOBAL_MESSAGES_UPDATE) {
-            requestUpdate(null);
-            for (ServerConnectionInfo info : mConnectionManager.getConnections())
-                info.mChatLogStorageUpdateCounter = 0;
-            mGlobalMessageCounter = 0;
-            return;
-        }
-        if (++connection.mChatLogStorageUpdateCounter >= MIN_SERVER_MESSAGES_UPDATE) {
-            requestUpdate(connection.getUUID());
-            connection.mChatLogStorageUpdateCounter = 0;
-        }
-    }
-
-    private void addGlobalDeletionCandidate(DeletionCandidate candidate) {
-        if(!mayDelete(candidate))return;
-        if (mGlobalDeletionCandidates.size() < GLOBAL_DELETION_CANDIDATES) {
-            mGlobalDeletionCandidates.add(candidate);
-        } else if (mGlobalDeletionCandidates.lower(candidate) != null) {
-            mGlobalDeletionCandidates.add(candidate);
-            mGlobalDeletionCandidates.remove(mGlobalDeletionCandidates.last());
-        }
-    }
-
-    private long getBlockSize() {
-        if (mBlockSize == 0L) {
-            File chatLogDir = mServerConfigManager.getChatLogDir();
-            if (!chatLogDir.exists())
-                return 0L;
-            StatFs statFs = new StatFs(chatLogDir.getAbsolutePath());
-            mBlockSize = statFs.getBlockSizeLong();
-        }
-        return mBlockSize;
-    }
-
-    private long getFileSize(File file) {
-        long blockSize = getBlockSize();
-        return (file.length() + blockSize - 1) / blockSize * blockSize;
-    }
-
-    @Override
-    public void onConnectionAdded(ServerConfigData data) {
-        mExecutor.execute(() -> {
-            mServerManagers.put(data.uuid, new ServerManager(data));
-        });
-    }
-
-    @Override
-    public void onConnectionRemoved(ServerConfigData data) {
-        mExecutor.execute(() -> {
-            mServerManagers.get(data.uuid).remove();
-            mServerManagers.remove(data.uuid);
-            mPrivateMaintenance.remove(data.uuid);
-            // Deleting a configuration with its logs releases the associated
-            // identity pins. Retaining logs intentionally retains the pins.
-            File dir=mServerConfigManager.getServerChatLogDir(data.uuid);
-            if(!dir.exists()&&mContext.getExternalFilesDir(null)!=null)
-                io.mrarm.irc.identity.PrivateHistoryManager.reconcile(mContext,data.uuid,java.util.Collections.emptySet());
-        });
-    }
-
-    @Override
-    public void onConnectionUpdated(ServerConfigData data) {
-        requestUpdate(data.uuid);
-    }
-
-    public class ServerManager {
-
-        private ServerConfigData mServerConfig;
-        private File mLogsDir;
-        private long mTotalSize = 0L;
-        private Calendar mCurrentLogTime;
-        private File mCurrentLogFile;
-        private long mCurrentLogSize = 0L;
-        private TreeSet<DeletionCandidate> mDeletionCandidates = new TreeSet<>();
-
-        public ServerManager(ServerConfigData config) {
-            mServerConfig = config;
-            mCurrentLogTime = Calendar.getInstance();
-            mLogsDir = mServerConfigManager.getServerChatLogDir(config.uuid);
-            reload();
-        }
-
-        private void reload() {
-            remove();
-            File[] files = mLogsDir.listFiles();
-            if (files == null)
-                return;
-            mTotalSize = getBlockSize();
-            int currentYear = mCurrentLogTime.get(Calendar.YEAR);
-            int currentMonth = mCurrentLogTime.get(Calendar.MONTH);
-            int currentDay = mCurrentLogTime.get(Calendar.DAY_OF_MONTH);
-            Calendar calendar = Calendar.getInstance();
-            for (File file : files) {
-                long fileSize = getFileSize(file);
-                mTotalSize += fileSize;
-                Date date;
-                try {
-                    date = sFileNameFormat.parse(file.getName());
-                } catch (ParseException ignored) {
-                    continue;
-                }
-                calendar.setTime(date);
-                if (calendar.get(Calendar.YEAR) == currentYear &&
-                        calendar.get(Calendar.MONTH) == currentMonth &&
-                        calendar.get(Calendar.DAY_OF_MONTH) == currentDay) {
-                    mCurrentLogFile = file;
-                    mCurrentLogSize = fileSize;
-                    continue;
-                }
-                DeletionCandidate candidate = new DeletionCandidate(this, fileSize, date.getTime());
-                addDeletionCandidate(candidate);
-                addGlobalDeletionCandidate(candidate);
-            }
-            mGlobalTotalSize += mTotalSize;
-        }
-
-        public void remove() {
-            mGlobalTotalSize -= mTotalSize;
-            mDeletionCandidates.clear();
-            for (Iterator<DeletionCandidate> iterator = mGlobalDeletionCandidates.iterator(); iterator.hasNext(); ) {
-                DeletionCandidate candidate = iterator.next();
-                if (candidate.server == this)
-                    iterator.remove();
-            }
-            mTotalSize = 0L;
-            mCurrentLogFile = null;
-            mCurrentLogSize = 0L;
-        }
-
-        public void update(int currentYear, int currentMonth, int currentDay) {
-            mTotalSize -= mCurrentLogSize;
-            mGlobalTotalSize -= mCurrentLogSize;
-            mCurrentLogSize = mCurrentLogFile == null ? 0L : getFileSize(mCurrentLogFile);
-            mTotalSize += mCurrentLogSize;
-            mGlobalTotalSize += mCurrentLogSize;
-
-            long blockSize = getBlockSize();
-            while (currentYear > mCurrentLogTime.get(Calendar.YEAR) || (currentYear == mCurrentLogTime.get(Calendar.YEAR) &&
-                    (currentMonth > mCurrentLogTime.get(Calendar.MONTH) || (currentMonth == mCurrentLogTime.get(Calendar.MONTH) &&
-                            currentDay > mCurrentLogTime.get(Calendar.DAY_OF_MONTH))))) {
-                if (mCurrentLogFile != null && mCurrentLogFile.exists()) {
-                    DeletionCandidate candidate = new DeletionCandidate(this, mCurrentLogSize,
-                            mCurrentLogTime.getTimeInMillis());
-                    addDeletionCandidate(candidate);
-                    addGlobalDeletionCandidate(candidate);
-                }
-
-                mCurrentLogTime.add(Calendar.DAY_OF_MONTH, 1);
-                mCurrentLogFile = new File(mLogsDir, sFileNameFormat.format(mCurrentLogTime.getTime()));
-                mCurrentLogSize = (mCurrentLogFile.length() + blockSize - 1) / blockSize * blockSize;
-                mTotalSize += mCurrentLogSize;
-                mGlobalTotalSize += mCurrentLogSize;
-            }
-
-            long limit = mServerConfig.storageLimit != 0L ? mServerConfig.storageLimit : mDefaultServerLimit;
-            if (limit != -1L && mTotalSize >= limit)
-                performDeletion(mTotalSize - limit);
-        }
-
-        private void performDeletion(long size) {
-            while (true) {
-                boolean deletedAnyFile = false;
-                for (Iterator<DeletionCandidate> iterator = mDeletionCandidates.iterator(); iterator.hasNext(); ) {
-                    DeletionCandidate candidate = iterator.next();
-                    if(!mayDelete(candidate)){iterator.remove();continue;}
-                    mGlobalTotalSize -= candidate.size;
-                    File file = new File(candidate.server.mLogsDir, sFileNameFormat.format(candidate.dateMs));
-                    size -= getFileSize(file);
-                    SettingsHelper.deleteSQLiteDatabase(file);
-                    deletedAnyFile = true;
-                    iterator.remove();
-                    if (size <= 0L) {
-                        if (mGlobalDeletionCandidates.size() == 0)
-                            reload();
-                        return;
-                    }
-                }
-                if (!deletedAnyFile)
-                    return;
-                reload();
-            }
-        }
-
-        private void addDeletionCandidate(DeletionCandidate candidate) {
-            if(!mayDelete(candidate))return;
-            if (mDeletionCandidates.size() < CONNECTION_DELETION_CANDIDATES) {
-                mDeletionCandidates.add(candidate);
-            } else if (mDeletionCandidates.lower(candidate) != null) {
-                mDeletionCandidates.add(candidate);
-                mDeletionCandidates.remove(mDeletionCandidates.last());
-            }
-        }
-
-    }
-
-
-    private static class DeletionCandidate implements Comparable<DeletionCandidate> {
-
-        private ServerManager server;
-        private long size;
-        private long dateMs;
-
-        public DeletionCandidate(ServerManager server, long size, long dateMs) {
-            this.server = server;
-            this.size = size;
-            this.dateMs = dateMs;
-        }
-
-        @Override
-        public int compareTo(@NonNull DeletionCandidate o) {
-            if (dateMs != o.dateMs)
-                return Long.compare(o.dateMs, dateMs);
-            if (size != o.size)
-                return Long.compare(size, o.size);
+    private long bytes(UUID server) {
+        File dir=config.getServerChatLogDir(server);
+        File[] files=dir.listFiles();
+        if(files==null) {
+            if(dir.exists())throw new IllegalStateException("Unreadable chat log directory");
             return 0;
         }
-
+        long size=0;
+        for(File f:files)if(f.isFile()&&f.getName().startsWith("messages-")
+                &&(f.getName().endsWith(".db")||f.getName().endsWith(".db-wal")
+                ||f.getName().endsWith(".db-shm")||f.getName().endsWith(".db-journal")))
+            size+=f.length();
+        return size;
+    }
+    private long bytes(Collection<UUID> servers) {
+        long size=0;for(UUID server:servers)size+=bytes(server);return size;
     }
 
+    private void enforceQuota(Map<UUID,String> servers,long limit) throws Exception {
+        // Snapshot candidates once. Revalidate each batch in the storage
+        // executor; never chase histories created during this quota pass.
+        List<PrivateHistoryManager.Row> candidates=new ArrayList<>();
+        for(Map.Entry<UUID,String> server:servers.entrySet())
+            candidates.addAll(PrivateHistoryManager.quotaRows(context,server.getKey(),server.getValue()));
+        candidates.removeIf(row->row.protectedHistory);
+        candidates.sort(Comparator.comparingLong((PrivateHistoryManager.Row row)->row.lastMessage)
+                .thenComparing(PrivateHistoryManager.Row::key));
+        int position=0;
+        while(position<candidates.size()) {
+            long excess=bytes(servers.keySet())-limit;
+            if(excess<=0)return;
+            Map<UUID,List<PrivateHistoryManager.Row>> batch=new LinkedHashMap<>();
+            long estimated=0;
+            do {
+                PrivateHistoryManager.Row row=candidates.get(position++);
+                batch.computeIfAbsent(row.server,k->new ArrayList<>()).add(row);
+                estimated+=Math.max(1,row.bytes);
+            } while(position<candidates.size()&&estimated<excess);
+            for(Map.Entry<UUID,List<PrivateHistoryManager.Row>> entry:batch.entrySet()) {
+                if(bytes(servers.keySet())<=limit)return;
+                PrivateHistoryManager.deleteQuotaRows(context,entry.getKey(),entry.getValue());
+            }
+        }
+        long remaining=bytes(servers.keySet())-limit;
+        if(remaining>0)Log.i("ChatLogStorage","Soft quota exceeded by "+remaining+" bytes; protected or live data/SQLite overhead retained");
+    }
+
+    public synchronized void onMessage(ServerConnectionInfo connection) {
+        if(++messageCounter>=MIN_GLOBAL_MESSAGES_UPDATE) {
+            requestUpdate(null);
+            for(ServerConnectionInfo info:connections.getConnections())info.mChatLogStorageUpdateCounter=0;
+            messageCounter=0;
+        } else if(++connection.mChatLogStorageUpdateCounter>=MIN_SERVER_MESSAGES_UPDATE) {
+            requestUpdate(connection.getUUID());
+            connection.mChatLogStorageUpdateCounter=0;
+        }
+    }
+
+    @Override public void onConnectionAdded(ServerConfigData data) {requestUpdate(data.uuid);}
+    @Override public void onConnectionUpdated(ServerConfigData data) {requestUpdate(data.uuid);}
+    @Override public void onConnectionRemoved(ServerConfigData data) {
+        worker.execute(()->{
+            lastMaintenance.remove(data.uuid);
+            try {
+                // A retained directory remains subject to ordinary retention;
+                // a missing directory releases all of its pins/protections.
+                PrivateHistoryManager.maintainAllHistories(context,data.uuid);
+                performUpdate(null);
+            } catch(Exception e) {Log.w("ChatLogStorage","Removed server history reconciliation deferred",e);}
+        });
+    }
 }

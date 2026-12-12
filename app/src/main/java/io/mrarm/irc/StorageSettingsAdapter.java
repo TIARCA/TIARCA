@@ -269,7 +269,11 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
                 }
             }
             menu.addItem(R.string.pref_storage_clear_server_chat_logs, R.drawable.ic_delete, (MenuBottomSheetDialog.Item it) -> {
-                new RemoveDataTask(itemView.getContext(), false, (UUID) mText.getTag()).execute();
+                UUID server=(UUID)mText.getTag();
+                new AlertDialog.Builder(itemView.getContext()).setTitle(R.string.pref_storage_clear_server_chat_logs)
+                        .setMessage(R.string.history_clear_server_confirm)
+                        .setPositiveButton(R.string.action_delete,(d,w)->new RemoveDataTask(itemView.getContext(),false,server).execute())
+                        .setNegativeButton(R.string.action_cancel,null).show();
                 return true;
             });
             menu.show();
@@ -532,17 +536,27 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
 
         public void execute() {
             AppExecutors.IO.execute(() -> {
-                removeData();
+                boolean success=true;
+                try {removeData();}
+                catch(Exception e) {android.util.Log.w("ChatLogStorage","Unable to clear data",e);success=false;}
+                final boolean ok=success;
                 new Handler(Looper.getMainLooper()).post(() -> {
                     if (mAlertDialog.isShowing())
                         mAlertDialog.dismiss();
                     refreshServerLogs(mContext);
+                    if(!ok)android.widget.Toast.makeText(mContext,R.string.history_failed,android.widget.Toast.LENGTH_LONG).show();
                 });
             });
         }
 
-        private void removeData() {
+        private void removeData() throws Exception {
             Context ctx = mContext;
+            if(!mDeleteConfig) {
+                if(mDeleteServerLogs==null)io.mrarm.irc.identity.PrivateHistoryManager.clearAllHistories(ctx);
+                else io.mrarm.irc.identity.PrivateHistoryManager.clearServerHistories(ctx,mDeleteServerLogs);
+                ChatLogStorageManager.getInstance(ctx).refreshAfterPrivateHistoryChange();
+                return;
+            }
             if (mDeleteConfig) {
                 ServerConnectionManager mgr = ServerConnectionManager.getInstance(null);
                 if (mgr != null)

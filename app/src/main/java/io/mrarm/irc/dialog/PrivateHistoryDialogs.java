@@ -74,6 +74,9 @@ public final class PrivateHistoryDialogs {
         new AlertDialog.Builder(ctx).setTitle(channel?R.string.channel_history_period_title:R.string.private_history_period_title)
                 .setSingleChoiceItems(labels,selected,(d,which)->{
                     PrivateHistoryManager.setRetentionDays(ctx,channel,PERIODS[which]);
+                    // Increasing deletion aggressiveness is explicitly confirmed
+                    // by the selected setting, then applied by the maintenance worker.
+                    changed(ctx);
                     d.dismiss();showSettings(ctx,channel);
                 }).setNegativeButton(R.string.action_cancel,null).show();
     }

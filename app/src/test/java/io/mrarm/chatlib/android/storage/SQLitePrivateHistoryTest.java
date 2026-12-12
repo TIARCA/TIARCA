@@ -183,6 +183,28 @@ public class SQLitePrivateHistoryTest {
         assertEquals(java.util.Collections.singletonList("new"),messages("#room"));
     }
 
+    @Test public void quotaRevalidatesProtectedAndNewlyActiveHistoriesInMixedDatabase() throws Exception {
+        storage.setPrivateHistoryRouter((nick,message)->()->nick.startsWith("#")?null:new PrivateHistoryScope(nick));
+        long old=System.currentTimeMillis()-10000,now=System.currentTimeMillis();
+        for(String target:new String[]{"#old","#protected","#new","oldPeer","protectedPeer"})
+            storage.addMessage(target,new MessageInfo(null,new Date(old),"old",MessageInfo.MessageType.NORMAL),null,null).get();
+        storage.addMessage("#new",new MessageInfo(null,new Date(now),"new",MessageInfo.MessageType.NORMAL),null,null).get();
+        java.util.Map<String,Long> channels=new java.util.HashMap<>(),peers=new java.util.HashMap<>();
+        for(String ch:new String[]{"#old","#protected","#new"})channels.put(ch,old);
+        peers.put("oldPeer",old);peers.put("protectedPeer",old);
+        assertEquals(Integer.valueOf(2),storage.deleteQuotaHistories(channels,peers,
+                ()->java.util.Collections.singleton("#protected"),()->java.util.Collections.singleton("protectedPeer"),
+                entries->entries.keySet().stream().map(java.util.Collections::singleton).collect(Collectors.toList())).get());
+        assertEquals(2,storage.listChannelHistories().get().size());
+        assertEquals(1,storage.listPrivateHistories().get().size());
+        assertTrue(storage.listChannelHistories().get().containsKey("#protected"));
+        assertTrue(storage.listChannelHistories().get().containsKey("#new"));
+        assertTrue(storage.listPrivateHistories().get().containsKey("protectedPeer"));
+        storage.clearHistories().get();
+        assertTrue(storage.listChannelHistories().get().isEmpty());
+        assertTrue(storage.listPrivateHistories().get().isEmpty());
+    }
+
     @Test public void manualAndInactiveDeletionNeverTouchOtherOwnersOrChannels() throws Exception {
         storage.setPrivateHistoryRouter((nick,message)->()->nick.startsWith("#")?null:new PrivateHistoryScope(nick));
         long now=System.currentTimeMillis();

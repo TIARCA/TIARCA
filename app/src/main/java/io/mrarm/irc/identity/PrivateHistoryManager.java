@@ -391,8 +391,15 @@ public final class PrivateHistoryManager {
         withStorage(ctx,server,storage->storage.pruneEmptyDailyFiles().get());
     }
     public static void clearServerHistories(Context ctx,UUID server) throws Exception {
-        withStorage(ctx,server,storage->{storage.clearHistories().get();storage.pruneEmptyDailyFiles().get();return 0;});
-        reconcile(ctx,server,Collections.emptySet());reconcileChannels(ctx,server,Collections.emptySet());
+        Integer result=withStorage(ctx,server,storage->{
+            storage.clearHistories().get();storage.pruneEmptyDailyFiles().get();
+            storage.listPrivateHistories().get();
+            reconcileChannels(ctx,server,storage.listChannelHistories().get().keySet());
+            return 0;
+        });
+        if(result==null) {
+            reconcile(ctx,server,Collections.emptySet());reconcileChannels(ctx,server,Collections.emptySet());
+        }
     }
     public static void clearAllHistories(Context ctx) throws Exception {
         for(UUID server:servers(ctx).keySet())clearServerHistories(ctx,server);
