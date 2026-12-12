@@ -204,11 +204,18 @@ final class LuaModerationPolicy {
 
     static String revisedHost(String host) {
         if (!validEjectHost(host)) return null;
-        // An opaque cloak does not expose a reliable boundary between the
-        // hash and provider. Use the complete observed host, not a guessed
-        // suffix that could include unrelated users.
-        if (host.regionMatches(true, 0, "SimosNap-", 0, 9) ||
-                host.indexOf(':') >= 0) return host;
+        // Recognize the observed SimosNap cloak layouts. Manual Kill/Espelli
+        // deliberately target the retained provider or IP-cloak suffix.
+        // Unknown layouts keep the complete host instead of guessing.
+        if (host.regionMatches(true, 0, "SimosNap-", 0, 9)) {
+            String lower = host.toLowerCase(Locale.ROOT);
+            if (lower.matches("simosnap-[a-z0-9]{6}(?:net|subs)(?:\\.[a-z0-9-]+){2,}"))
+                return "*" + host.substring("SimosNap-".length() + 6);
+            if (lower.matches("simosnap-[a-z0-9]+(?:\\.[a-z0-9]{1,8}){2,4}\\.ip"))
+                return "*" + host.substring(host.indexOf('.'));
+            return host;
+        }
+        if (host.indexOf(':') >= 0) return host;
         if (host.matches("[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+"))
             return "*" + host.substring(host.indexOf('.') + 1);
         int firstDot = host.indexOf('.');
