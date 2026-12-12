@@ -137,6 +137,54 @@ public class IdentityRecognitionArchiveTest {
         assertEquals(64,result.ids.size());
     }
 
+    @Test public void historicalAvatarRequiresUniqueExactTimedAccountEvidence() {
+        long earlier=now-2000;
+        write(s("one","Nick","abcdef","host","MyAccount",earlier),
+                s("one","Nick","abcdef","host","MyAccount",now));
+        assertEquals("MyAccount",archive.historicalAvatarAccount(
+                s("one","Nick","abcdef","host",null,now-1000)));
+        assertNull(archive.historicalAvatarAccount(s("one","Nick","abcdef","other",null,now-1000)));
+        assertNull(archive.historicalAvatarAccount(s("one","Nick","abcdef","host",null,earlier-1)));
+        write(s("one","Nick","abcdef","host","OtherAccount",earlier),
+                s("one","Nick","abcdef","host","OtherAccount",now));
+        assertNull(archive.historicalAvatarAccount(s("one","Nick","abcdef","host",null,now-1000)));
+    }
+
+    @Test public void fullGraphExceedsFormer512NodeCeiling() {
+        IdentityRecognition.Sample[] first=new IdentityRecognition.Sample[512];
+        for(int i=0;i<first.length;i++)first[i]=s("one","Nick"+i,"guest","host"+i,"sharedAccount",now);
+        write(first);
+        IdentityRecognition.Sample[] more=new IdentityRecognition.Sample[8];
+        for(int i=0;i<more.length;i++)more[i]=s("one","More"+i,"guest","extra"+i,"sharedAccount",now);
+        write(more);
+        long root=archive.findObservationNode(first[0]);
+        IdentityArchive.Candidates full=archive.relatedComplete(root,now);
+        assertTrue(full.complete);
+        assertEquals(520,full.ids.size());
+        assertEquals(519,full.evidence.size());
+    }
+
+    @Test public void pinnedAliasRetentionDoesNotDiscardTheFirstOfManyRenames() {
+        long at=now;
+        IdentityRecognition.Sample first=s("one","Nick0","abcdef","host","acct",at);
+        write(first);
+        long node=archive.findObservationNode(first);
+        archive.pinPrivateOwner("server",archive.archiveInstance()+"/node/"+node);
+        String scope="session:1";
+        for(int i=0;i<40;i++) {
+            IdentityRecognition.Sample before=new IdentityRecognition.Sample("one",IRCCaseMapping.RFC1459,
+                    "Nick"+i,"abcdef","host","acct",at+i,scope);
+            IdentityRecognition.Sample after=new IdentityRecognition.Sample("one",IRCCaseMapping.RFC1459,
+                    "Nick"+(i+1),"abcdef","host","acct",at+i,scope);
+            assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(before,after,
+                    IdentityRecognition.Kind.NICK_CHANGE)),IdentityArchive.generation()));
+        }
+        long future=now+31L*86400000L;
+        archive.maintain(future,true);
+        assertEquals(node,archive.findObservationNode(s("one","Nick0","abcdef","host","acct",future)));
+        assertEquals(node,archive.findObservationNode(s("one","Nick40","abcdef","host","acct",future)));
+    }
+
     @Test public void upgradeDiscardsCandidateTechnicalNodesButKeepsAccounts() {
         IdentityRecognition.Sample a=s("one","Alice","abcdef","host","acct",now);
         write(a);long old=archive.findObservationNode(a);

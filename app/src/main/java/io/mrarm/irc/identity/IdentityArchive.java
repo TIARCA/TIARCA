@@ -359,6 +359,15 @@ public final class IdentityArchive {
      */
     public synchronized Candidates related(long id,long now,int limit) {
         checkLimit(limit);
+        return relatedInternal(id,now,limit,Math.min(4096,limit*16));
+    }
+
+    /** Complete graph for consumers that need every result; UI paginates presentation. */
+    public synchronized Candidates relatedComplete(long id,long now) {
+        return relatedInternal(id,now,-1,-1);
+    }
+
+    private Candidates relatedInternal(long id,long now,int limit,int edgeLimit) {
         java.util.Set<Long> seen=new java.util.LinkedHashSet<>();
         List<Evidence> edges=new ArrayList<>();
         if(!file.exists()) return new Candidates(seen,edges,true);
@@ -373,7 +382,6 @@ public final class IdentityArchive {
         // A shared key is a hyperedge, not a clique of independently observed
         // pairwise edges. Expand each active key once and return a representative
         // star of evidence. Traversal still considers every active membership.
-        int edgeLimit=Math.min(4096,limit*16);
         java.util.Set<String> expandedKeys=new java.util.HashSet<>();
         java.util.Set<String> expandedLinks=new java.util.HashSet<>();
         String network;
@@ -406,10 +414,10 @@ public final class IdentityArchive {
                             + " AND t.network=? AND k.blocked=0"
                             + " AND "+activeKey("k")
                             + " ORDER BY k.identity_id LIMIT ?",
-                            new String[]{code,p1,p2,p3,f,network,c,Integer.toString(edgeLimit+1)})) {
+                            new String[]{code,p1,p2,p3,f,network,c,Integer.toString(edgeLimit<0?-1:edgeLimit+1)})) {
                         while(members.moveToNext()) {
                             long to=members.getLong(0);
-                            if(edges.size()>=edgeLimit || (seen.size()>=limit&&!seen.contains(to))) {
+                            if((edgeLimit>=0&&edges.size()>=edgeLimit) || (limit>=0&&seen.size()>=limit&&!seen.contains(to))) {
                                 complete=false;break;
                             }
                             edges.add(new Evidence(from,to,kind,value,Math.min(lastSeen,members.getLong(1))));
@@ -428,7 +436,7 @@ public final class IdentityArchive {
                     String kind=links.getString(2);
                     if(!expandedLinks.add(left+":"+right+":"+kind))continue;
                     long to=left==from?right:left;
-                    if(edges.size()>=edgeLimit || (seen.size()>=limit&&!seen.contains(to))) {
+                    if((edgeLimit>=0&&edges.size()>=edgeLimit) || (limit>=0&&seen.size()>=limit&&!seen.contains(to))) {
                         complete=false;break;
                     }
                     edges.add(new Evidence(from,to,kind,"",links.getLong(3)));
@@ -653,16 +661,24 @@ public final class IdentityArchive {
     /** Includes suppressed evidence, so a manual separation can be reversed.
      * A bound applies to the combined key and transition list. */
     public synchronized MembershipPage inspectMemberships(long id,long now,int limit) {
+        return inspectMemberships(id,now,0,limit);
+    }
+
+    public synchronized MembershipPage inspectMemberships(long id,long now,int offset,int limit) {
         checkLimit(limit);
+        if(offset<0)throw new IllegalArgumentException("Invalid offset");
         List<Membership> rows=new ArrayList<>();
         if(!file.exists())return new MembershipPage(rows,true);
         SQLiteDatabase db=store.getReadableDatabase();
         String cutoff=str(now-IdentityArchiveSettings.retentionDays(context)*DAY_MS);
+        long keyCount;
+        try(Cursor c=db.rawQuery("SELECT count(*) FROM recognition_keys k WHERE k.identity_id=? AND "+activeKey("k"),
+                new String[]{str(id),cutoff})) { c.moveToFirst();keyCount=c.getLong(0); }
         try(Cursor c=db.rawQuery("SELECT k.kind,a.value,b.value,d.value,k.last_seen,k.blocked"
                 +" FROM recognition_keys k JOIN atoms a ON a.id=k.p1 JOIN atoms b ON b.id=k.p2"
                 +" JOIN atoms d ON d.id=k.p3"
-                +" WHERE k.identity_id=? AND "+activeKey("k")+" ORDER BY k.kind,k.p1,k.p2,k.p3 LIMIT ?",
-                new String[]{str(id),cutoff,str(limit+1)})) {
+                +" WHERE k.identity_id=? AND "+activeKey("k")+" ORDER BY k.kind,k.p1,k.p2,k.p3 LIMIT ? OFFSET ?",
+                new String[]{str(id),cutoff,str(limit+1),str(offset)})) {
             while(c.moveToNext()) {
                 IdentityRecognition.Kind kind=kindFromCode(c.getInt(0));
                 String packed=keyArity(kind)==2?IdentityRecognition.pack(c.getString(1),c.getString(2))
@@ -673,8 +689,8 @@ public final class IdentityArchive {
         if(rows.size()<=limit) {
             try(Cursor c=db.rawQuery("SELECT left_id,right_id,kind,last_seen,blocked FROM identity_links"
                     +" WHERE (left_id=? OR right_id=?) AND (last_seen>=? OR "+retainedLink()+")"
-                    +" ORDER BY last_seen DESC,left_id,right_id,kind LIMIT ?",
-                    new String[]{str(id),str(id),cutoff,str(limit+1-rows.size())})) {
+                    +" ORDER BY last_seen DESC,left_id,right_id,kind LIMIT ? OFFSET ?",
+                    new String[]{str(id),str(id),cutoff,str(limit+1-rows.size()),str(Math.max(0,offset-keyCount))})) {
                 while(c.moveToNext())rows.add(new Membership(id,c.getLong(0)==id?c.getLong(1):c.getLong(0),
                         c.getLong(3),c.getString(2),"",c.getInt(4)!=0));
             }
@@ -995,6 +1011,36 @@ public final class IdentityArchive {
         }
     }
 
+    /** Account evidence for an old message: exact mask, observed time interval,
+     * unique owner and unsuppressed account key. Never a nickname-only guess. */
+    public synchronized String historicalAvatarAccount(IdentityRecognition.Sample sample) {
+        if(!sample.valid()||!file.exists()||sample.at<System.currentTimeMillis()
+                -IdentityArchiveSettings.retentionDays(context)*DAY_MS)return null;
+        SQLiteDatabase db=store.getReadableDatabase();
+        String at=str(sample.at);
+        try(Cursor c=db.rawQuery("SELECT a.identity_id,raw.value,folded.value,EXISTS("
+                +"SELECT 1 FROM recognition_keys k JOIN atoms mapping ON mapping.id=k.p1"
+                +" WHERE k.identity_id=a.identity_id AND k.kind=1 AND k.p2=a.account_key"
+                +" AND mapping.value=? AND k.blocked=0 AND k.first_seen<=? AND k.last_seen>=?)"
+                +" FROM identity_aliases a JOIN observed_nodes o ON o.identity_id=a.identity_id"
+                +" JOIN atoms raw ON raw.id=o.account JOIN atoms folded ON folded.id=a.account_key"
+                +" WHERE a.mask_key=? AND a.first_seen<=? AND a.last_seen>=?",
+                new String[]{sample.mapping.name(),at,at,maskKey(sample),at,at})) {
+            if(!c.moveToFirst())return null;
+            long id=c.getLong(0);String account=c.getString(1),folded=c.getString(2);
+            boolean valid=c.getInt(3)==1&&IdentityRecognition.authenticated(account)
+                    &&IdentityRecognition.fold(account,sample.mapping).equals(folded);
+            if(!valid||c.moveToNext())return null;
+            try(Cursor event=db.rawQuery("SELECT account FROM identity_session_events"
+                    +" WHERE identity_id=? AND kind='ACCOUNT_CHANGE' AND at<=? ORDER BY at DESC LIMIT 1",
+                    new String[]{str(id),at})) {
+                if(event.moveToFirst()&&!IdentityRecognition.fold(event.getString(0),sample.mapping).equals(folded))
+                    return null;
+            }
+            return account;
+        }
+    }
+
     private static String maskKey(IdentityRecognition.Sample s) {
         return IdentityRecognition.pack(s.network,s.mapping.name(),
                 IdentityRecognition.fold(s.nick,s.mapping),s.ident,s.host.toLowerCase(java.util.Locale.ROOT));
@@ -1107,14 +1153,19 @@ public final class IdentityArchive {
     }
 
     public synchronized List<SessionEvent> readSessionEvents(long id,long now,int limit) {
+        return readSessionEvents(id,now,0,limit);
+    }
+
+    public synchronized List<SessionEvent> readSessionEvents(long id,long now,int offset,int limit) {
         checkLimit(limit);
+        if(offset<0)throw new IllegalArgumentException("Invalid offset");
         List<SessionEvent> result=new ArrayList<>();
         if(!file.exists())return result;
         long cutoff=now-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
         try(Cursor c=store.getReadableDatabase().rawQuery(
                 "SELECT at,kind,before_nick,after_nick,account FROM identity_session_events"
-                + " WHERE identity_id=? AND at>=? ORDER BY at DESC,kind,before_nick,after_nick,account LIMIT ?",
-                new String[]{str(id),str(cutoff),str(limit)})) {
+                + " WHERE identity_id=? AND at>=? ORDER BY at DESC,kind,before_nick,after_nick,account LIMIT ? OFFSET ?",
+                new String[]{str(id),str(cutoff),str(limit),str(offset)})) {
             while(c.moveToNext())result.add(new SessionEvent(c));
         }
         return Collections.unmodifiableList(result);
@@ -1161,14 +1212,8 @@ public final class IdentityArchive {
             db.delete("recognition_keys","last_seen < ? AND (kind NOT IN (1,7) OR NOT "
                     +pinned("recognition_keys.identity_id")+")",new String[]{str(cutoff)});
             db.delete("identity_aliases","last_seen < ? AND NOT "+pinned("identity_aliases.identity_id"),new String[]{str(cutoff)});
-            // Bound historical evidence per pinned node; current observations remain intact.
-            db.execSQL("DELETE FROM identity_aliases WHERE last_seen<? AND "+pinned("identity_aliases.identity_id")
-                    +" AND mask_key NOT IN(SELECT a.mask_key FROM identity_aliases a WHERE a.identity_id=identity_aliases.identity_id"
-                    +" ORDER BY a.last_seen DESC,a.mask_key LIMIT 32)",new Object[]{cutoff});
-            db.execSQL("DELETE FROM recognition_keys WHERE last_seen<? AND kind IN (1,7) AND "+pinned("recognition_keys.identity_id")
-                    +" AND (p1,p2,p3) NOT IN(SELECT k.p1,k.p2,k.p3 FROM recognition_keys k"
-                    +" WHERE k.identity_id=recognition_keys.identity_id AND k.kind=recognition_keys.kind"
-                    +" ORDER BY k.last_seen DESC,k.p1,k.p2,k.p3 LIMIT 16)",new Object[]{cutoff});
+            // Strong evidence and exact aliases of PVT-pinned nodes are retained
+            // until the final stored history reference is removed, not by arbitrary counts.
             db.delete("identity_session_events","at < ?",new String[]{str(cutoff)});
             db.delete("identity_links","last_seen < ? AND NOT "+retainedLink(),new String[]{str(cutoff)});
             db.execSQL("DELETE FROM identities WHERE last_seen < ?"

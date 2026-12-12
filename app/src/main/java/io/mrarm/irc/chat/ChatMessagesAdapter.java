@@ -475,6 +475,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
 
         private TextView mText;
         private CircularImageView mAvatar;
+        private Object mAvatarBinding;
         private View mReplyQuote;
         private TextView mReplyText;
         private MessageItem mBoundItem;
@@ -745,6 +746,8 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
         }
 
         private void bindAvatar(MessageInfo message) {
+            Object binding=new Object();
+            mAvatarBinding=binding;
             MessageBuilder formats = MessageBuilder.getInstance(mText.getContext());
             String nick = message.getSender() == null ? null : message.getSender().getNick();
             boolean userMessage = message.getType() == MessageInfo.MessageType.NORMAL ||
@@ -765,13 +768,20 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
             mAvatar.setImageDrawable(fallback);
             mAvatar.setVisibility(View.VISIBLE);
             if (!formats.getMessageCustomAvatars()) return;
-            String account = SimosnapAvatarManager.getMessageAccount(mFragment.getConnectionInfo(), message.getSender());
-            SimosnapAvatarLoader.load(mAvatar, mFragment.getConnectionInfo(), account, false, loaded -> {
-                if (!loaded) {
-                    mAvatar.setImageDrawable(fallback);
-                    mAvatar.setVisibility(View.VISIBLE);
-                }
-            });
+            ServerConnectionInfo connection=mFragment.getConnectionInfo();
+            java.util.function.Consumer<String> showAccount=account->{
+                if(binding!=mAvatarBinding||account==null
+                        ||!formats.getMessageAvatars()||!formats.getMessageCustomAvatars())return;
+                SimosnapAvatarLoader.load(mAvatar,connection,account,false,loaded->{
+                    if(!loaded&&binding==mAvatarBinding) {
+                        mAvatar.setImageDrawable(fallback);
+                        mAvatar.setVisibility(View.VISIBLE);
+                    }
+                });
+            };
+            String account=SimosnapAvatarManager.getMessageAccount(connection,message.getSender());
+            if(account!=null)showAccount.accept(account);
+            else SimosnapAvatarManager.resolveHistoricalAccount(connection,message,showAccount);
         }
 
         void refreshAwayIndicator() {

@@ -19,6 +19,12 @@ public final class SimosnapAvatarManager {
 
     private static final long REFRESH_INTERVAL_MS = 60_000L;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final java.util.concurrent.ExecutorService HISTORY_WORKER =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread thread=new Thread(r,"HistoricalAvatarIdentity");
+                thread.setDaemon(true);
+                return thread;
+            });
     private static final int MAX_REQUEST_HISTORY = 512;
     private static final Map<String, Long> LAST_REQUEST =
             new LinkedHashMap<String, Long>(64, .75f, true) {
@@ -55,6 +61,35 @@ public final class SimosnapAvatarManager {
         if(!(connection.getApiInstance() instanceof ServerConnectionApi))return null;
         return observedMessageAccount(((ServerConnectionApi)connection.getApiInstance())
                 .getServerConnectionData().getIdentityCache(),sender);
+    }
+
+    /** Legacy rows without an account may consult the central historical archive
+     * on a worker; explicit logout is final, and no new observations are created. */
+    public static void resolveHistoricalAccount(ServerConnectionInfo connection,
+            io.mrarm.chatlib.dto.MessageInfo message,java.util.function.Consumer<String> callback) {
+        io.mrarm.chatlib.dto.MessageSenderInfo sender=message.getSender();
+        if(sender==null||sender.getObservedAccount()!=null||sender.getUser()==null||sender.getHost()==null
+                ||!isSupported(connection)||!(connection.getApiInstance() instanceof ServerConnectionApi))return;
+        android.content.Context context=connection.getConnectionManager().getContext();
+        io.mrarm.chatlib.irc.IRCCaseMapping mapping=((ServerConnectionApi)connection.getApiInstance())
+                .getServerConnectionData().getSupportList().getCaseMapping();
+        io.mrarm.irc.identity.IdentityRecognition.Sample sample=new io.mrarm.irc.identity.IdentityRecognition.Sample(
+                connection.getIdentityArchiveNetwork(),mapping,sender.getNick(),sender.getUser(),sender.getHost(),
+                null,message.getDate().getTime());
+        long generation=io.mrarm.irc.identity.IdentityArchive.generation();
+        long revision=io.mrarm.irc.identity.IdentityArchive.moderationRevision();
+        HISTORY_WORKER.execute(()->{
+            String result=null;
+            try {
+                result=io.mrarm.irc.identity.IdentityArchive.get(context).historicalAvatarAccount(sample);
+            } catch(RuntimeException ignored) { /* Initial avatar remains visible. */ }
+            String account=result;
+            MAIN.post(()->{
+                if(account!=null&&generation==io.mrarm.irc.identity.IdentityArchive.generation()
+                        &&revision==io.mrarm.irc.identity.IdentityArchive.moderationRevision())
+                    callback.accept(account);
+            });
+        });
     }
 
     static String observedMessageAccount(IrcIdentityCache cache,io.mrarm.chatlib.dto.MessageSenderInfo sender) {

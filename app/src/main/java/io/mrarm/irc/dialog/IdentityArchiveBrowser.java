@@ -102,8 +102,9 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
     private static final class RelatedData {
         final IdentityArchive.Candidates candidates;
         final List<IdentityArchive.Snapshot> nodes;
-        RelatedData(IdentityArchive.Candidates candidates,List<IdentityArchive.Snapshot> nodes) {
-            this.candidates=candidates;this.nodes=nodes;
+        final int total;
+        RelatedData(IdentityArchive.Candidates candidates,List<IdentityArchive.Snapshot> nodes,int total) {
+            this.candidates=candidates;this.nodes=nodes;this.total=total;
         }
     }
     private static final class StaleArchive extends RuntimeException {}
@@ -635,6 +636,10 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
         });
     }
     private void showNode(long id,long g,Runnable onBack) {
+        showNode(id,g,onBack,0);
+    }
+
+    private void showNode(long id,long g,Runnable onBack,int offset) {
         showDetails(onBack);
         load(g,a->{
             long now=System.currentTimeMillis();
@@ -644,7 +649,7 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
             List<IdentityArchive.Mask> masks=new ArrayList<>();
             for(IdentityArchive.Mask m:s.masks)if(m.lastSeen>=cutoff)masks.add(m);
             if(masks.isEmpty())return null;
-            IdentityArchive.MembershipPage memberships=a.inspectMemberships(id,now,DETAIL_LIMIT);
+            IdentityArchive.MembershipPage memberships=a.inspectMemberships(id,now,offset,DETAIL_LIMIT);
             java.util.Map<Long,IdentityArchive.Mask> linked=new java.util.HashMap<>();
             // Bounded by the existing membership page, entirely on the I/O
             // worker. The UI never exposes database IDs as identity values.
@@ -658,16 +663,16 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
                 }
                 linked.put(m.other,newest);
             }
-            return new NodeData(s,memberships,masks,linked,a.readSessionEvents(id,now,DETAIL_LIMIT));
+            return new NodeData(s,memberships,masks,linked,a.readSessionEvents(id,now,offset,DETAIL_LIMIT+1));
         },result->{
             if(result==null) {render(tr(R.string.identity_browser_changed),Collections.emptyList());return;}
             List<Row> data=new ArrayList<>();
-            data.add(new Row(tr(R.string.identity_browser_related),()->showRelated(id,g,DETAIL_LIMIT)));
+            data.add(new Row(tr(R.string.identity_browser_related),()->showRelated(id,g,0)));
             for(IdentityArchive.Mask m:result.masks)data.add(maskRow(m,result.snapshot.network,null,null));
             if(!result.snapshot.complete)data.add(new Row(tr(R.string.identity_browser_masks_limited),null));
             if(!result.events.isEmpty()) {
                 data.add(new Row(tr(R.string.identity_browser_session_history),null));
-                for(IdentityArchive.SessionEvent event:result.events) {
+                for(IdentityArchive.SessionEvent event:result.events.subList(0,Math.min(DETAIL_LIMIT,result.events.size()))) {
                     String detail="NICK_CHANGE".equals(event.kind)?
                             event.beforeNick+" → "+event.afterNick:
                             tr(R.string.identity_browser_account_value,accountLabel(event.account));
@@ -681,22 +686,28 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
                 String description=membershipText(m,result.linkedMasks.get(m.other));
                 data.add(new Row(description,()->confirmEdit(m,g,onBack,description)));
             }
-            if(!result.memberships.complete)data.add(new Row(tr(R.string.identity_browser_limited),null));
-            render("",data);
+            if(offset>0)data.add(new Row(tr(R.string.identity_browser_previous),()->showNode(id,g,onBack,offset-DETAIL_LIMIT)));
+            if(!result.memberships.complete||result.events.size()>DETAIL_LIMIT)
+                data.add(new Row(tr(R.string.identity_browser_next),()->showNode(id,g,onBack,offset+DETAIL_LIMIT)));
+            render(offset>0?tr(R.string.identity_browser_page_short,offset/DETAIL_LIMIT+1):"",data);
         });
     }
-    private void showRelated(long id,long g,int limit) {
+    private void showRelated(long id,long g,int offset) {
         showDetails(()->showNode(id,g,this::returnToSearch));
         load(g,a->{
             long now=System.currentTimeMillis();
-            IdentityArchive.Candidates candidates=a.related(id,now,limit);
+            IdentityArchive.Candidates candidates=a.relatedComplete(id,now);
             List<IdentityArchive.Snapshot> nodes=new ArrayList<>();
             long cutoff=now-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
+            int total=0;
             for(long node:candidates.ids) {
                 IdentityArchive.Snapshot s=a.readIdentity(node);
-                if(s!=null&&!s.masks.isEmpty()&&s.masks.get(0).lastSeen>=cutoff)nodes.add(s);
+                if(s!=null&&!s.masks.isEmpty()&&s.masks.get(0).lastSeen>=cutoff) {
+                    if(total>=offset&&nodes.size()<PAGE)nodes.add(s);
+                    total++;
+                }
             }
-            return new RelatedData(candidates,nodes);
+            return new RelatedData(candidates,nodes,total);
         },result->{
             List<Row> data=new ArrayList<>();
             java.util.Set<String> nicks=new java.util.LinkedHashSet<>();
@@ -726,12 +737,12 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
                             + (reasons.size()>3?" …":""));
                 }
                 data.add(maskRow(s.masks.get(0),s.network,label.toString(),
-                        ()->showNode(s.id,g,()->showRelated(id,g,limit))));
+                        ()->showNode(s.id,g,()->showRelated(id,g,offset))));
             }
-            if(!result.candidates.complete&&limit<512)
-                data.add(new Row(tr(R.string.identity_browser_expand),()->showRelated(id,g,512)));
-            String summary=tr(R.string.identity_browser_related_count,result.nodes.size());
-            if(!result.candidates.complete)summary+="\n"+tr(R.string.identity_browser_limited);
+            if(offset>0)data.add(new Row(tr(R.string.identity_browser_previous),()->showRelated(id,g,offset-PAGE)));
+            if(offset+PAGE<result.total)data.add(new Row(tr(R.string.identity_browser_next),()->showRelated(id,g,offset+PAGE)));
+            String summary=tr(R.string.identity_browser_related_count,result.total);
+            if(offset>0||offset+PAGE<result.total)summary+=" · "+tr(R.string.identity_browser_page_short,offset/PAGE+1);
             render(summary,data);
         });
     }
