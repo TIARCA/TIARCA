@@ -281,7 +281,7 @@ public final class IdentityArchive {
     private long recordSample(SQLiteDatabase db,Map<String,Long> atoms,IdentityRecognition.Sample s,long hint) {
         long cutoff=s.at-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
         String maskKey=maskKey(s),accountKey=accountKey(s);
-        db.delete("identity_aliases","mask_key=? AND last_seen<?",new String[]{maskKey,str(cutoff)});
+        db.delete("identity_aliases","mask_key=? AND last_seen<? AND NOT "+pinned("identity_aliases.identity_id"),new String[]{maskKey,str(cutoff)});
         long id=resolveNode(db,s,cutoff,hint,false);
         if(id==AMBIGUOUS)return 0;
         long n=atom(db,atoms,s.nick),i=atom(db,atoms,s.ident),h=atom(db,atoms,s.host);
@@ -421,7 +421,7 @@ public final class IdentityArchive {
             try(Cursor c=db.rawQuery("SELECT k.identity_id,k.last_seen FROM recognition_keys k"
                     + " JOIN identities t ON t.id=k.identity_id"
                     + " WHERE t.network=? AND k.kind=? AND k.p1=? AND k.p2=? AND k.p3=? AND k.blocked=0"
-                    + " AND k.last_seen>=? ORDER BY k.identity_id LIMIT ?",
+                    + " AND "+activeKey("k")+" ORDER BY k.identity_id LIMIT ?",
                     new String[]{sample.network,str(refs[0]),str(refs[1]),str(refs[2]),str(refs[3]),
                             str(cutoff),str(limit+1)})) {
                 int n=0;
@@ -472,7 +472,7 @@ public final class IdentityArchive {
                     + " FROM recognition_keys k JOIN atoms a ON a.id=k.p1"
                     + " JOIN atoms b ON b.id=k.p2 JOIN atoms d ON d.id=k.p3"
                     + " WHERE k.identity_id=? AND k.blocked=0"
-                    + " AND k.last_seen>=? ORDER BY k.kind,k.p1,k.p2,k.p3",
+                    + " AND "+activeKey("k")+" ORDER BY k.kind,k.p1,k.p2,k.p3",
                     new String[]{f,c})) {
                 while(complete && keys.moveToNext()) {
                     String code=keys.getString(0),p1=keys.getString(1),p2=keys.getString(2),p3=keys.getString(3);
@@ -487,7 +487,7 @@ public final class IdentityArchive {
                             + " JOIN identities t ON t.id=k.identity_id"
                                     + " WHERE k.kind=? AND k.p1=? AND k.p2=? AND k.p3=? AND k.identity_id<>?"
                             + " AND t.network=? AND k.blocked=0"
-                            + " AND k.last_seen>=?"
+                            + " AND "+activeKey("k")
                             + " ORDER BY k.identity_id LIMIT ?",
                             new String[]{code,p1,p2,p3,f,network,c,Integer.toString(edgeLimit+1)})) {
                         while(members.moveToNext()) {
@@ -668,7 +668,7 @@ public final class IdentityArchive {
         try(Cursor c=db.rawQuery("SELECT k.kind,a.value,b.value,d.value,k.last_seen,k.blocked"
                 +" FROM recognition_keys k JOIN atoms a ON a.id=k.p1 JOIN atoms b ON b.id=k.p2"
                 +" JOIN atoms d ON d.id=k.p3"
-                +" WHERE k.identity_id=? AND k.last_seen>=? ORDER BY k.kind,k.p1,k.p2,k.p3 LIMIT ?",
+                +" WHERE k.identity_id=? AND "+activeKey("k")+" ORDER BY k.kind,k.p1,k.p2,k.p3 LIMIT ?",
                 new String[]{str(id),cutoff,str(limit+1)})) {
             while(c.moveToNext()) {
                 IdentityRecognition.Kind kind=kindFromCode(c.getInt(0));
@@ -711,7 +711,7 @@ public final class IdentityArchive {
         }
         long[] k=keyRefs(db,null,IdentityRecognition.Kind.valueOf(m.kind),m.key);
         boolean changed = db.update("recognition_keys",update,"identity_id=? AND kind=? AND p1=? AND p2=? AND p3=? AND blocked=?"
-                        +" AND last_seen>=?",
+                        +" AND (last_seen>=? OR (kind IN (1,7) AND "+pinned("recognition_keys.identity_id")+"))",
                 new String[]{str(m.node),str(k[0]),str(k[1]),str(k[2]),str(k[3]),previous,cutoff})==1;
         if(changed) invalidateModerationEvidence();
         return changed;
@@ -825,6 +825,46 @@ public final class IdentityArchive {
         return lookupAccountAnchor(store.getReadableDatabase(),network,mapping,account);
     }
 
+    // A pin is a storage reference to a real private owner, not recognition evidence.
+    // Only the central engine's existing nodes and strong keys are retained.
+    private static String pinned(String id) {
+        return "EXISTS(SELECT 1 FROM private_history_pins p WHERE p.identity_id="+id+")";
+    }
+    private static String activeKey(String alias) {
+        return "("+alias+".last_seen>=? OR ("+alias+".kind IN (1,7) AND "+pinned(alias+".identity_id")+"))";
+    }
+    private long privateNode(String owner) {
+        String instance=archiveInstance();
+        if(instance==null||owner==null||!owner.startsWith(instance+"/node/"))return 0;
+        try {return Long.parseLong(owner.substring((instance+"/node/").length()));}
+        catch(NumberFormatException e) {return 0;}
+    }
+    public synchronized void pinPrivateOwner(String server,String owner) {
+        long id=privateNode(owner);
+        if(id<=0)return;
+        // Generic/ambiguous masks without a strong criterion do not become permanent.
+        store.getWritableDatabase().execSQL("INSERT OR IGNORE INTO private_history_pins(server,identity_id)"
+                +" SELECT ?,identity_id FROM recognition_keys WHERE identity_id=? AND kind IN (1,7) LIMIT 1",
+                new Object[]{server,id});
+    }
+    public synchronized void reconcilePrivateOwners(String server,java.util.Set<String> owners) {
+        if(!file.exists())return;
+        SQLiteDatabase db=store.getWritableDatabase();
+        java.util.Set<Long> keep=new java.util.HashSet<>();
+        for(String owner:owners) {long id=privateNode(owner);if(id>0)keep.add(id);}
+        List<Long> remove=new ArrayList<>();
+        try(Cursor c=db.rawQuery("SELECT identity_id FROM private_history_pins WHERE server=?",new String[]{server})) {
+            while(c.moveToNext())if(!keep.contains(c.getLong(0)))remove.add(c.getLong(0));
+        }
+        db.beginTransaction();
+        try {
+            for(long id:remove)db.delete("private_history_pins","server=? AND identity_id=?",new String[]{server,str(id)});
+            for(String owner:owners)pinPrivateOwner(server,owner);
+            db.setTransactionSuccessful();
+        } finally {db.endTransaction();}
+        if(!remove.isEmpty()) {invalidateModerationEvidence();lastPrune=0;}
+    }
+
     public synchronized AccountAnchor readAccountAnchor(long id) {
         if(id<=0||!file.exists())return null;
         try(Cursor c=store.getReadableDatabase().rawQuery("SELECT x.id,x.network,x.mapping,a.value,x.first_seen,x.last_seen"
@@ -876,7 +916,7 @@ public final class IdentityArchive {
         int owners=0;
         try(Cursor rows=db.rawQuery("SELECT a.identity_id,k.value FROM identity_aliases a"
                 + " JOIN atoms k ON k.id=a.account_key JOIN observed_nodes o ON o.identity_id=a.identity_id"
-                + " WHERE a.mask_key=? AND a.last_seen>=? AND o.last_seen>=?",
+                + " WHERE a.mask_key=? AND (a.last_seen>=? OR "+pinned("a.identity_id")+") AND (o.last_seen>=? OR "+pinned("o.identity_id")+")",
                 new String[]{mask,str(cutoff),str(cutoff)})) {
             while(rows.moveToNext()) {
                 long id=rows.getLong(0);String known=rows.getString(1);
@@ -909,7 +949,7 @@ public final class IdentityArchive {
         try(Cursor row=db.rawQuery("SELECT x.network,o.mapping,i.value,h.value,a.value FROM observed_nodes o"
                 + " JOIN identities x ON x.id=o.identity_id JOIN atoms i ON i.id=o.ident"
                 + " JOIN atoms h ON h.id=o.host JOIN atoms a ON a.id=o.account_key"
-                + " WHERE o.identity_id=? AND o.last_seen>=?",new String[]{str(id),str(cutoff)})) {
+                + " WHERE o.identity_id=? AND (o.last_seen>=? OR "+pinned("o.identity_id")+")",new String[]{str(id),str(cutoff)})) {
             if(!row.moveToFirst()||!s.network.equals(row.getString(0))||row.getInt(1)!=mappingCode(s.mapping)
                     ||!s.ident.equals(row.getString(2))||!s.host.equalsIgnoreCase(row.getString(3)))return null;
             String incoming=accountKey(s),known=row.getString(4);
@@ -1036,12 +1076,20 @@ public final class IdentityArchive {
         SQLiteDatabase db = store.getWritableDatabase();
         db.beginTransaction();
         try {
-            db.delete("masks","last_seen < ?",new String[]{Long.toString(cutoff)});
-            db.delete("observed_nodes","last_seen < ?",new String[]{Long.toString(cutoff)});
-            // Permanent account metadata lives in account_anchors, not old
-            // observation nodes. All graph memberships (including ACCOUNT) expire.
-            db.delete("recognition_keys","last_seen < ?",new String[]{str(cutoff)});
-            db.delete("identity_aliases","last_seen < ?",new String[]{str(cutoff)});
+            db.delete("masks","last_seen < ? AND NOT "+pinned("masks.identity_id"),new String[]{str(cutoff)});
+            db.delete("observed_nodes","last_seen < ? AND NOT "+pinned("observed_nodes.identity_id"),new String[]{str(cutoff)});
+            // Old weak evidence and all session events still expire normally.
+            db.delete("recognition_keys","last_seen < ? AND (kind NOT IN (1,7) OR NOT "
+                    +pinned("recognition_keys.identity_id")+")",new String[]{str(cutoff)});
+            db.delete("identity_aliases","last_seen < ? AND NOT "+pinned("identity_aliases.identity_id"),new String[]{str(cutoff)});
+            // Bound historical evidence per pinned node; current observations remain intact.
+            db.execSQL("DELETE FROM identity_aliases WHERE last_seen<? AND "+pinned("identity_aliases.identity_id")
+                    +" AND mask_key NOT IN(SELECT a.mask_key FROM identity_aliases a WHERE a.identity_id=identity_aliases.identity_id"
+                    +" ORDER BY a.last_seen DESC,a.mask_key LIMIT 32)",new Object[]{cutoff});
+            db.execSQL("DELETE FROM recognition_keys WHERE last_seen<? AND kind IN (1,7) AND "+pinned("recognition_keys.identity_id")
+                    +" AND (p1,p2,p3) NOT IN(SELECT k.p1,k.p2,k.p3 FROM recognition_keys k"
+                    +" WHERE k.identity_id=recognition_keys.identity_id AND k.kind=recognition_keys.kind"
+                    +" ORDER BY k.last_seen DESC,k.p1,k.p2,k.p3 LIMIT 16)",new Object[]{cutoff});
             db.delete("identity_session_events","at < ?",new String[]{str(cutoff)});
             db.delete("accounts","last_seen < ?",new String[]{str(cutoff)});
             db.delete("identity_links","last_seen < ?",new String[]{Long.toString(cutoff)});
@@ -1095,7 +1143,7 @@ public final class IdentityArchive {
     }
 
     private static final class Store extends SQLiteOpenHelper {
-        Store(Context context, String path) { super(context,path,null,12); }
+        Store(Context context, String path) { super(context,path,null,13); }
         @Override public void onConfigure(SQLiteDatabase db) {
             db.setForeignKeyConstraintsEnabled(true);
         }
@@ -1104,6 +1152,11 @@ public final class IdentityArchive {
             createAccountAnchors(db);
             createMetadata(db);
             createTechnicalTables(db);
+            createPrivatePins(db);
+        }
+        private void createPrivatePins(SQLiteDatabase db) {
+            db.execSQL("CREATE TABLE private_history_pins(server TEXT NOT NULL,identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,PRIMARY KEY(server,identity_id)) WITHOUT ROWID");
+            db.execSQL("CREATE INDEX private_history_pins_identity ON private_history_pins(identity_id)");
         }
         private void createTechnicalTables(SQLiteDatabase db) {
             db.execSQL("CREATE TABLE identities(id INTEGER PRIMARY KEY AUTOINCREMENT,network TEXT NOT NULL,"
@@ -1159,12 +1212,13 @@ public final class IdentityArchive {
         }
 
         @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {
-            if(newVersion!=12||oldVersion<1||oldVersion>11)
+            if(newVersion!=13||oldVersion<1||oldVersion>12)
                 throw new IllegalStateException("Unsupported identity archive schema");
             // Remove obsolete PVT bindings. Keep the current graph and owner namespace.
             db.execSQL("DROP TABLE IF EXISTS private_query_accounts");
-            if(oldVersion==11)return;
+            if(oldVersion>=11){createPrivatePins(db);return;}
             // Older Candidate schemas used incompatible technical observations.
+            db.execSQL("DROP TABLE IF EXISTS private_history_pins");
             for(String table:new String[]{"identity_sessions","identity_session_events","identity_aliases",
                     "identity_links","recognition_keys","recognition_dates","observed_nodes","masks","accounts","identities"})
                 db.execSQL("DROP TABLE IF EXISTS "+table);
@@ -1177,6 +1231,7 @@ public final class IdentityArchive {
                 db.execSQL("DELETE FROM atoms WHERE id NOT IN(SELECT account FROM account_anchors)");
                 createMetadata(db);
                 createTechnicalTables(db);
+                createPrivatePins(db);
             }
         }
     }
