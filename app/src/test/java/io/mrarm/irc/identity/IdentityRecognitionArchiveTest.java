@@ -85,7 +85,7 @@ public class IdentityRecognitionArchiveTest {
         assertEquals(1,archive.readMasks(id,0,50).size());
         assertTrue(archive.findCandidates(a,32).ids.isEmpty());
     }
-    @Test public void technicalExpiryDoesNotRefreshUnobservedKeysOrExpireAccounts() {
+    @Test public void technicalExpiryDoesNotRefreshUnobservedKeysAndExpiresUnpinnedAccounts() {
         long old=now-20L*86400000L, future=now+11L*86400000L;
         IdentityRecognition.Sample a=s("one","Alice","abcdef","host1","account1",old);
         IdentityRecognition.Sample b=s("one","Bob","abcdef","host1","account2",now);
@@ -100,7 +100,7 @@ public class IdentityRecognitionArchiveTest {
         archive.maintain(future,true);
         assertEquals(1,archive.related(archive.findObservationNode(b),future,32).ids.size());
         assertNull(archive.readIdentity(oldNode));
-        assertEquals(candidates.accountAnchor.id,archive.findCandidates(query,32).accountAnchor.id);
+        assertNull(archive.findCandidates(query,32).accountAnchor);
     }
     @Test public void staleQueueGenerationCannotRecreateClearedArchive() {
         IdentityRecognition.Sample a=s("one","Alice","abcdef","host1","",now);
@@ -341,8 +341,7 @@ public class IdentityRecognitionArchiveTest {
         IdentityRecognition.Sample query=s("one","Alice","abcdef","host1","account1",future);
         IdentityArchive.Candidates candidates=archive.findCandidates(query,512);
         assertFalse(candidates.ids.contains(ai));
-        assertNotNull(candidates.accountAnchor);
-        assertEquals(earlier,candidates.accountAnchor.lastSeen);
+        assertNull(candidates.accountAnchor);
     }
 
     @Test public void compactKeysRetainExactPackingIncludingSupplementaryCharacters() {
@@ -405,9 +404,9 @@ public class IdentityRecognitionArchiveTest {
         IdentityRecognition.Sample later=s("one","Later","another","newhost","acct",end+31*day);
         IdentityArchive.Candidates expired=archive.findCandidates(later,512);
         assertTrue(expired.ids.isEmpty());
-        assertEquals(anchor.id,expired.accountAnchor.id);
+        assertNull(expired.accountAnchor);
         write(later);
-        assertEquals(anchor.id,archive.findCandidates(later,512).accountAnchor.id);
+        assertNotEquals(anchor.id,archive.findCandidates(later,512).accountAnchor.id);
         assertTrue(archive.clear());
         assertNull(archive.readAccountAnchor(anchor.id));
     }
@@ -439,6 +438,61 @@ public class IdentityRecognitionArchiveTest {
 
 
 
+
+    @Test public void onlyAccountsWithActualPrivateOwnersSurviveExpiry() {
+        long day=86400000L;
+        IdentityRecognition.Sample a=s("one","Alice","abcdef","host","acct",now);
+        IdentityRecognition.Sample b=s("one","Bob","abcdef2","otherhost","unused",now);
+        IdentityRecognition.Sample c=s("one","Carol","abcdef3","thirdhost","nodeacct",now);
+        write(a,b,c);
+        long account=archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"acct").id;
+        long unused=archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"unused").id;
+        long nodeAccount=archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"nodeacct").id;
+        String ns=archive.archiveInstance(),owner=ns+"/account/"+account;
+        archive.pinPrivateOwner("server1",owner);
+        archive.pinPrivateOwner("server2",owner);
+        archive.pinPrivateOwner("server1",ns+"/node/"+archive.findObservationNode(c));
+        archive.maintain(now+30*day,true);
+        assertNotNull(archive.readAccountAnchor(unused));
+        archive.maintain(now+31*day,true);
+        assertNull(archive.readAccountAnchor(unused));
+        assertEquals(account,archive.readAccountAnchor(account).id);
+        assertNotNull(archive.readAccountAnchor(nodeAccount));
+        archive.close();
+        archive.reconcilePrivateOwners("server1",Collections.emptySet());
+        archive.maintain(now+31*day,true);
+        assertNotNull(archive.readAccountAnchor(account));
+        assertNull(archive.readAccountAnchor(nodeAccount));
+        archive.reconcilePrivateOwners("server2",Collections.emptySet());
+        archive.maintain(now+31*day,true);
+        assertNull(archive.readAccountAnchor(account));
+    }
+
+    @Test public void existingAccountIdsCannotExpireBeforeInventoryCompletes() {
+        IdentityRecognition.Sample a=s("one","Alice","abcdef","host","acct",now);
+        IdentityRecognition.Sample b=s("one","Bob","abcdef2","other","unused",now);
+        write(a,b);
+        long account=archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"acct").id;
+        long unused=archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"unused").id;
+        String ns=archive.archiveInstance();
+        archive.close();
+        java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+            db.execSQL("DROP TABLE private_account_pins");
+            db.setVersion(15);
+        }
+        assertTrue(archive.needsAccountPinInventory());
+        archive.maintain(now+31L*86400000L,true);
+        assertNotNull(archive.readAccountAnchor(account));
+        assertNotNull(archive.readAccountAnchor(unused));
+        archive.reconcilePrivateOwners("server",Collections.singleton(ns+"/account/"+account));
+        archive.finishAccountPinInventory(ns);
+        assertFalse(archive.needsAccountPinInventory());
+        archive.maintain(now+31L*86400000L,true);
+        assertNotNull(archive.readAccountAnchor(account));
+        assertNull(archive.readAccountAnchor(unused));
+    }
 
     @Test public void upgradeRemovesDuplicateTablesWithoutChangingOwnerNamespace() {
         IdentityRecognition.Sample a=s("one","Alice","abcdef","host","acct",now);

@@ -116,6 +116,11 @@ public class ChatLogStorageManager implements ServerConfigManager.ConnectionsLis
     }
 
     private void maintainPrivateHistories(UUID only) {
+        try {
+            io.mrarm.irc.identity.PrivateHistoryManager.initializeAccountPins(mContext);
+        } catch(Exception e) {
+            android.util.Log.w("ChatLogStorage","Account retention inventory incomplete; preserving existing accounts",e);
+        }
         long now=System.currentTimeMillis();
         for(ServerManager manager:mServerManagers.values()) {
             UUID server=manager.mServerConfig.uuid;
@@ -227,6 +232,11 @@ public class ChatLogStorageManager implements ServerConfigManager.ConnectionsLis
             mServerManagers.get(data.uuid).remove();
             mServerManagers.remove(data.uuid);
             mPrivateMaintenance.remove(data.uuid);
+            // Deleting a configuration with its logs releases the associated
+            // identity pins. Retaining logs intentionally retains the pins.
+            File dir=mServerConfigManager.getServerChatLogDir(data.uuid);
+            if(!dir.exists()&&mContext.getExternalFilesDir(null)!=null)
+                io.mrarm.irc.identity.PrivateHistoryManager.reconcile(mContext,data.uuid,java.util.Collections.emptySet());
         });
     }
 

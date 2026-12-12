@@ -172,6 +172,31 @@ public final class PrivateHistoryManager {
         } catch(IllegalArgumentException ignored) {}
         return result;
     }
+    /** Run only on a maintenance worker, never while holding the archive lock.
+     * Bootstrap existing account IDs from real daily inventories, including
+     * closed/deleted configurations with retained logs. Failed scans retry. */
+    public static void initializeAccountPins(Context ctx) throws Exception {
+        IdentityArchive archive=IdentityArchive.get(ctx);
+        if(!archive.needsAccountPinInventory())return;
+        String namespace=archive.archiveInstance();
+        File root=ServerConfigManager.getInstance(ctx).getChatLogDir();
+        // An unavailable external volume is not proof that histories are absent.
+        if(ctx.getExternalFilesDir(null)==null||root.listFiles()==null)
+            throw new java.io.IOException("Chat log directory unavailable");
+        File fallback=new File(ctx.getFilesDir(),"chat-logs");
+        if(!root.equals(fallback)&&fallback.exists()) {
+            File[] remaining=fallback.listFiles();
+            if(remaining==null||remaining.length>0)
+                throw new java.io.IOException("Chat log migration incomplete");
+        }
+        for(UUID server:servers(ctx).keySet()) {
+            Map<String,PrivateHistoryEntry> entries=withStorage(ctx,server,s->s.listPrivateHistories().get());
+            if(entries==null)reconcile(ctx,server,Collections.emptySet());
+        }
+        archive.finishAccountPinInventory(namespace);
+        archive.maintain(System.currentTimeMillis(),true);
+    }
+
     public static List<Row> list(Context ctx) throws Exception {
         List<Row> result=new ArrayList<>();
         IdentityArchive archive=IdentityArchive.get(ctx);

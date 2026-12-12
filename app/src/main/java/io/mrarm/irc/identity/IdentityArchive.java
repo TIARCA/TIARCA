@@ -279,8 +279,8 @@ public final class IdentityArchive {
     }
 
     /**
-     * Permanent record of a server-observed account, not a person's identity
-     * or a graph node. This ID has its own namespace and survives mask expiry.
+     * Server-observed account, not a person's identity or a graph node.
+     * Its independent ID survives mask expiry only while observed or retained by PVT storage.
      */
     public static final class AccountAnchor {
         public final long id, firstSeen, lastSeen;
@@ -746,14 +746,20 @@ public final class IdentityArchive {
     private static String activeKey(String alias) {
         return "("+alias+".last_seen>=? OR ("+alias+".kind IN (1,7) AND "+pinned(alias+".identity_id")+"))";
     }
-    private long privateNode(String owner) {
+    private long privateOwnerId(String owner,String kind) {
         String instance=archiveInstance();
-        if(instance==null||owner==null||!owner.startsWith(instance+"/node/"))return 0;
-        try {return Long.parseLong(owner.substring((instance+"/node/").length()));}
+        if(instance==null||owner==null||!owner.startsWith(instance+"/"+kind+"/"))return 0;
+        try {return Long.parseLong(owner.substring((instance+"/"+kind+"/").length()));}
         catch(NumberFormatException e) {return 0;}
     }
     public synchronized void pinPrivateOwner(String server,String owner) {
-        long id=privateNode(owner);
+        long account=privateOwnerId(owner,"account");
+        if(account>0) {
+            store.getWritableDatabase().execSQL("INSERT OR IGNORE INTO private_account_pins(server,account_id)"
+                    +" SELECT ?,id FROM account_anchors WHERE id=?",new Object[]{server,account});
+            return;
+        }
+        long id=privateOwnerId(owner,"node");
         if(id<=0)return;
         // Generic/ambiguous masks without a strong criterion do not become permanent.
         store.getWritableDatabase().execSQL("INSERT OR IGNORE INTO private_history_pins(server,identity_id)"
@@ -763,19 +769,45 @@ public final class IdentityArchive {
     public synchronized void reconcilePrivateOwners(String server,java.util.Set<String> owners) {
         if(!file.exists())return;
         SQLiteDatabase db=store.getWritableDatabase();
-        java.util.Set<Long> keep=new java.util.HashSet<>();
-        for(String owner:owners) {long id=privateNode(owner);if(id>0)keep.add(id);}
-        List<Long> remove=new ArrayList<>();
+        java.util.Set<Long> keep=new java.util.HashSet<>(),keepAccounts=new java.util.HashSet<>();
+        for(String owner:owners) {
+            long id=privateOwnerId(owner,"node");if(id>0)keep.add(id);
+            long account=privateOwnerId(owner,"account");if(account>0)keepAccounts.add(account);
+        }
+        List<Long> remove=new ArrayList<>(),removeAccounts=new ArrayList<>();
         try(Cursor c=db.rawQuery("SELECT identity_id FROM private_history_pins WHERE server=?",new String[]{server})) {
             while(c.moveToNext())if(!keep.contains(c.getLong(0)))remove.add(c.getLong(0));
+        }
+        try(Cursor c=db.rawQuery("SELECT account_id FROM private_account_pins WHERE server=?",new String[]{server})) {
+            while(c.moveToNext())if(!keepAccounts.contains(c.getLong(0)))removeAccounts.add(c.getLong(0));
         }
         db.beginTransaction();
         try {
             for(long id:remove)db.delete("private_history_pins","server=? AND identity_id=?",new String[]{server,str(id)});
+            for(long id:removeAccounts)db.delete("private_account_pins","server=? AND account_id=?",new String[]{server,str(id)});
             for(String owner:owners)pinPrivateOwner(server,owner);
             db.setTransactionSuccessful();
         } finally {db.endTransaction();}
-        if(!remove.isEmpty()) {invalidateModerationEvidence();lastPrune=0;}
+        if(!remove.isEmpty())invalidateModerationEvidence();
+        if(!remove.isEmpty()||!removeAccounts.isEmpty())lastPrune=0;
+    }
+
+    /** Existing Candidates must inventory actual stored owners before any old
+     * account IDs can expire. New archives already have authoritative pins. */
+    public synchronized boolean needsAccountPinInventory() {
+        return file.exists() && !accountPinInventoryReady(store.getReadableDatabase());
+    }
+
+    private static boolean accountPinInventoryReady(SQLiteDatabase db) {
+        try(Cursor c=db.rawQuery("SELECT account_pins_ready FROM identity_metadata WHERE id=1",null)) {
+            return c.moveToFirst() && c.getInt(0)==1;
+        }
+    }
+
+    public synchronized void finishAccountPinInventory(String expectedInstance) {
+        if(expectedInstance==null||!expectedInstance.equals(archiveInstance()))return;
+        store.getWritableDatabase().execSQL("UPDATE identity_metadata SET account_pins_ready=1 WHERE id=1");
+        lastPrune=0;
     }
 
     synchronized IdentityRecognition.Sample storedPrivateSample(long id,long now) {
@@ -1006,6 +1038,18 @@ public final class IdentityArchive {
                     + " AND id NOT IN (SELECT identity_id FROM observed_nodes)"
                     + " AND id NOT IN (SELECT left_id FROM identity_links UNION SELECT right_id FROM identity_links)",
                     new Object[]{cutoff});
+            if(accountPinInventoryReady(db)) {
+                // A direct account-owned history pins its ID. A node-owned
+                // history can also retain its verified account evidence.
+                db.execSQL("DELETE FROM account_anchors WHERE last_seen<?"
+                        +" AND id NOT IN(SELECT account_id FROM private_account_pins)"
+                        +" AND NOT EXISTS(SELECT 1 FROM private_history_pins p"
+                        +" JOIN observed_nodes o ON o.identity_id=p.identity_id"
+                        +" JOIN identities t ON t.id=o.identity_id"
+                        +" JOIN recognition_keys k ON k.identity_id=o.identity_id AND k.kind=1 AND k.blocked=0"
+                        +" WHERE t.network=account_anchors.network AND o.mapping=account_anchors.mapping"
+                        +" AND k.p2=account_anchors.account)",new Object[]{cutoff});
+            }
             db.execSQL("DELETE FROM atoms WHERE id NOT IN (SELECT nick FROM observed_nodes UNION SELECT ident FROM observed_nodes"
                     + " UNION SELECT host FROM observed_nodes UNION SELECT account FROM observed_nodes"
                     + " UNION SELECT account_key FROM observed_nodes UNION SELECT p1 FROM recognition_keys"
@@ -1049,7 +1093,7 @@ public final class IdentityArchive {
     }
 
     private static final class Store extends SQLiteOpenHelper {
-        Store(Context context, String path) { super(context,path,null,15); }
+        Store(Context context, String path) { super(context,path,null,16); }
         @Override public void onConfigure(SQLiteDatabase db) {
             db.setForeignKeyConstraintsEnabled(true);
         }
@@ -1059,6 +1103,12 @@ public final class IdentityArchive {
             createMetadata(db);
             createTechnicalTables(db);
             createPrivatePins(db);
+            createAccountPins(db);
+        }
+        private void createAccountPins(SQLiteDatabase db) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS private_account_pins(server TEXT NOT NULL,account_id INTEGER NOT NULL REFERENCES account_anchors(id) ON DELETE CASCADE,PRIMARY KEY(server,account_id)) WITHOUT ROWID");
+            db.execSQL("CREATE INDEX IF NOT EXISTS private_account_pins_account ON private_account_pins(account_id)");
+            db.execSQL("CREATE INDEX IF NOT EXISTS account_anchor_expiry ON account_anchors(last_seen)");
         }
         private void createPrivatePins(SQLiteDatabase db) {
             db.execSQL("CREATE TABLE private_history_pins(server TEXT NOT NULL,identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,PRIMARY KEY(server,identity_id)) WITHOUT ROWID");
@@ -1096,7 +1146,7 @@ public final class IdentityArchive {
             db.execSQL("CREATE INDEX identity_session_events_expiry ON identity_session_events(at)");
         }
         private void createMetadata(SQLiteDatabase db) {
-            db.execSQL("CREATE TABLE IF NOT EXISTS identity_metadata(id INTEGER PRIMARY KEY CHECK(id=1),instance TEXT NOT NULL)");
+            db.execSQL("CREATE TABLE IF NOT EXISTS identity_metadata(id INTEGER PRIMARY KEY CHECK(id=1),instance TEXT NOT NULL,account_pins_ready INTEGER NOT NULL DEFAULT 1)");
             db.execSQL("INSERT OR IGNORE INTO identity_metadata(id,instance) VALUES(1,?)",
                     new Object[]{java.util.UUID.randomUUID().toString()});
         }
@@ -1108,7 +1158,7 @@ public final class IdentityArchive {
         }
 
         @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {
-            if(newVersion!=15||oldVersion<1||oldVersion>14)
+            if(newVersion!=16||oldVersion<1||oldVersion>15)
                 throw new IllegalStateException("Unsupported identity archive schema");
             // A single destructive cleanup of unused Candidate structures. The
             // live graph, account IDs, namespace and PVT references are preserved.
@@ -1121,6 +1171,13 @@ public final class IdentityArchive {
                 // Only the removed phase-one API used mapping=0. Such rows
                 // never authorized current account-owned private histories.
                 db.delete("account_anchors","mapping=0",null);
+                createAccountPins(db);
+                boolean hasReady=false;
+                try(Cursor c=db.rawQuery("PRAGMA table_info(identity_metadata)",null)) {
+                    while(c.moveToNext())if("account_pins_ready".equals(c.getString(1)))hasReady=true;
+                }
+                if(!hasReady)db.execSQL("ALTER TABLE identity_metadata ADD COLUMN account_pins_ready INTEGER NOT NULL DEFAULT 0");
+                db.execSQL("UPDATE identity_metadata SET account_pins_ready=0 WHERE id=1");
                 return;
             }
             // Older Candidate schemas used incompatible technical observations.
@@ -1139,6 +1196,8 @@ public final class IdentityArchive {
                 createMetadata(db);
                 createTechnicalTables(db);
                 createPrivatePins(db);
+                createAccountPins(db);
+                db.execSQL("UPDATE identity_metadata SET account_pins_ready=0 WHERE id=1");
             }
         }
     }
