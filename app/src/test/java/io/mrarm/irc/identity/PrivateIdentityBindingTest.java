@@ -98,22 +98,5 @@ public class PrivateIdentityBindingTest {
         assertFalse(archive.rememberPrivateAccount("server1",sample("one",RFC,"Nick","acct",now),g,true));
         assertNull(archive.findPrivateBinding("server1","one",RFC,"Nick"));
     }
-    @Test public void migrateV5WithoutGuessingPrivateBindingsFromAccountArchive() {
-        IdentityRecognition.Sample observed=sample("one",RFC,"Nick","acct",now);
-        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(observed)),
-                IdentityArchive.generation()));
-        long node=archive.findObservationNode(observed);
-        long anchor=archive.findAccountAnchor("one",RFC,"acct").id;
-        archive.close();
-        File file=new File(context.getNoBackupFilesDir(),"irc-identities.db");
-        try(SQLiteDatabase db=SQLiteDatabase.openDatabase(file.getPath(),null,SQLiteDatabase.OPEN_READWRITE)) {
-            db.execSQL("DROP TABLE private_query_accounts");
-            db.setVersion(5);
-        }
-        assertNull(archive.findPrivateBinding("server1","one",RFC,"Nick"));
-        assertEquals(node,archive.findObservationNode(observed));
-        assertEquals(anchor,archive.findAccountAnchor("one",RFC,"acct").id);
-        assertTrue(remember("server1","Nick","acct",true));
-        assertEquals(anchor,archive.findPrivateBinding("server1","one",RFC,"Nick").accountId);
-    }
+
 }

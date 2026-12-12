@@ -107,25 +107,18 @@ public class LuaArchiveIdentityTest {
         String recreated = bridge.resolve(context, capture("abcde", "same.example", "acct"), "Alice", now / 1000);
         assertNotEquals(initial[3], recreated.split("\\|")[3]);
     }
-    @Test public void v6UpgradeAddsNamespaceWithoutChangingObservationIds() {
-        IdentityRecognition.Sample a = observation(NET,"Alice","abcde","same.example","acct");
-        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(a)),
-                IdentityArchive.generation()));
-        long id=archive.findObservationNode(a);
-        archive.close();
-        java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
-        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
-                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
-            db.execSQL("DROP TABLE identity_metadata");
-            db.setVersion(6);
-        }
-        assertEquals(id,archive.findObservationNode(a));
-        String namespace=archive.archiveInstance();
-        assertNotNull(namespace);
-        assertEquals(36,namespace.length());
-        archive.close();
-        assertEquals(namespace,archive.archiveInstance());
+
+    @Test public void nativeBridgeUsesOneAnchorAcrossDifferentConnectionScopes() {
+        LuaArchiveIdentity bridge=new LuaArchiveIdentity();
+        String[] unknown=LuaArchiveIdentity.capture(context,new String[]{"abcdef","host","","",""},NET,MAPPING,"transport:1");
+        String[] known=LuaArchiveIdentity.capture(context,new String[]{"abcdef","host","","acct",""},NET,MAPPING,"transport:2");
+        String first=bridge.resolve(context,unknown,"Alice",now/1000);
+        String second=bridge.resolve(context,known,"Alice",now/1000);
+        assertNotEquals("0",first.split("\\|",-1)[4]);
+        assertEquals(first.split("\\|",-1)[4],second.split("\\|",-1)[4]);
+        assertEquals("3",second.split("\\|",-1)[5]);
     }
+
     @Test public void nativeBridgeUsesOneAnchorForLiveSegmentAliases() {
         LuaArchiveIdentity bridge=new LuaArchiveIdentity();
         String[] first=LuaArchiveIdentity.capture(context,new String[]{"abcdef","host","","",""},NET,MAPPING,"transport:1");

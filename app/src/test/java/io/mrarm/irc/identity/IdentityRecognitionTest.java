@@ -66,8 +66,8 @@ public class IdentityRecognitionTest {
         assertFalse(sample("Alice","abcdef",null,"acct").valid());
         assertTrue(sample("Alice","abcdef","host",null).valid());
     }
-    @Test public void unkeyedObservationsDoNotShareUnscopedAnchor() {
-        assertNotEquals(sample("Guest1","guest","localhost",null).tuple(),
+    @Test public void exactRawMaskIsStableEvenWithoutRecognitionKeys() {
+        assertEquals(sample("Guest1","guest","localhost",null).tuple(),
                 sample("Guest1","guest","localhost",null).tuple());
     }
 }

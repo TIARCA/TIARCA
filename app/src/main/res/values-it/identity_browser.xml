@@ -67,7 +67,7 @@
     <string name="identity_browser_field_nick">Nickname</string>
     <string name="identity_browser_field_ident">Ident</string>
     <string name="identity_browser_field_host">Host</string>
-    <string name="identity_browser_field_account">Account</string>
+    <string name="identity_browser_field_account">Ultimo account osservato</string>
     <string name="identity_browser_field_mask">Mask completa</string>
     <string name="identity_browser_copy_field">Copia %1$s</string>
     <string name="identity_browser_expand_card">Espandi risultato</string>

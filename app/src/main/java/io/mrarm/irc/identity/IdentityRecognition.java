@@ -43,7 +43,6 @@ public final class IdentityRecognition {
         public final IRCCaseMapping mapping;
         public final long at;
         private final String rawTuple;
-        final String isolatedScope;
         final String sessionScope;
         private final List<Key> generatedKeys;
         public Sample(String network, IRCCaseMapping mapping, String nick, String ident,
@@ -62,13 +61,7 @@ public final class IdentityRecognition {
             this.at = at;
             generatedKeys=generateKeys(this);
             sessionScope=clean(scope,128);
-            // Anonymous observations of a live session must not silently reuse
-            // an authenticated segment through an old anonymous alias.
-            String isolated=generatedKeys.isEmpty()?
-                    (sessionScope.isEmpty()?java.util.UUID.randomUUID().toString():sessionScope):
-                    (!authenticated(this.account)?sessionScope:"");
-            isolatedScope=isolated;
-            rawTuple=pack(this.network,this.mapping.name(),this.nick,this.ident,this.host,this.account,isolated);
+            rawTuple=pack(this.network,this.mapping.name(),this.nick,this.ident,this.host,this.account);
         }
         public boolean valid() {
             return !network.isEmpty() && !nick.isEmpty() && at > 0 &&

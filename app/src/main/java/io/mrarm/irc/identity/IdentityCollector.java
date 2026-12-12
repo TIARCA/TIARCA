@@ -101,8 +101,8 @@ public final class IdentityCollector implements PassiveIdentityObserver {
         }
         String key=nickKey(mapping,nick);
         Session session=scopes.get(key);
-        // JOIN/PART boundaries are conservative when shared-channel lifetime
-        // is not known. No account is inferred from historical masks.
+        // A live scope helps observed NICK continuity, but never changes
+        // the persistent technical-mask key. No account is inferred as live.
         if(session==null||"JOIN".equals(transition)||!session.matches(mapping,raw.ident,raw.host)
                 ||conflict(session,raw.account)) {
             session=fresh(mapping,raw.ident,raw.host);scopes.put(key,session);

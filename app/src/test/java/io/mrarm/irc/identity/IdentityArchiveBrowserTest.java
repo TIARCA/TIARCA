@@ -121,13 +121,13 @@ public class IdentityArchiveBrowserTest {
         assertEquals(2,archive.related(archive.findObservationNode(a),now,128).ids.size());
     }
 
-    @Test public void explicitTransitionIsIndependentlyEditableAndBounded() {
+    @Test public void explicitHostTransitionsAreIndependentlyEditableAndBounded() {
         IdentityRecognition.Sample a=s("one","Guest1","guest","localhost",null,now);
-        IdentityRecognition.Sample b=s("one","Guest2","guest","localhost",null,now);
-        IdentityRecognition.Sample c=s("one","Guest3","guest","localhost",null,now);
+        IdentityRecognition.Sample b=s("one","Guest1","guest","0.0.0.0",null,now);
+        IdentityRecognition.Sample c=s("one","Guest1","guest","127.0.0.1",null,now);
         assertTrue(archive.recordRecognitionBatch(Arrays.asList(
-                new IdentityRecognition.Event(a,b,IdentityRecognition.Kind.NICK_CHANGE),
-                new IdentityRecognition.Event(a,c,IdentityRecognition.Kind.NICK_CHANGE)),IdentityArchive.generation()));
+                new IdentityRecognition.Event(a,b,IdentityRecognition.Kind.CHGHOST),
+                new IdentityRecognition.Event(a,c,IdentityRecognition.Kind.CHGHOST)),IdentityArchive.generation()));
         long ai=archive.findObservationNode(a),bi=archive.findObservationNode(b);
         IdentityArchive.MembershipPage page=archive.inspectMemberships(ai,now,1);
         assertFalse(page.complete);assertEquals(1,page.rows.size());
