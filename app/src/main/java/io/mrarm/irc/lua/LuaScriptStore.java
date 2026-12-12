@@ -147,6 +147,7 @@ public final class LuaScriptStore {
     private final File approvalMarker;
     private final AtomicFile index;
     private final LuaScriptStorage storage;
+    private final LuaAutoModStorage autoModStorage;
     private final ArrayList<Script> scripts = new ArrayList<>();
     private final Map<String, String> ephemeralLogs = new HashMap<>();
     private final Map<String, Output> ephemeralOutputs = new HashMap<>();
@@ -170,6 +171,7 @@ public final class LuaScriptStore {
             throw new IllegalStateException("Cannot create private Lua script directory");
         index = new AtomicFile(new File(directory, "index.json"));
         storage = new LuaScriptStorage(directory);
+        autoModStorage = new LuaAutoModStorage(context,directory,storage);
         approvalMarker = new File(context.getNoBackupFilesDir(), "lua_approvals_v1");
         load();
         for (Script script : scripts)
@@ -584,21 +586,37 @@ public final class LuaScriptStore {
 
     /** Committed state is cached in the main process, shared across network VMs. */
     synchronized ArrayList<String> storageSnapshot(String id) throws IOException {
-        return storage.snapshot(id).pairs();
+        return LuaModerationPolicy.v4Script(find(id))
+                ? storage.newSnapshot(autoModStorage.portable(id)).pairs()
+                : storage.snapshot(id).pairs();
+    }
+
+    private Script requireStorage(String id,String server) throws IOException {
+        Script script=find(id);
+        if(script==null||!script.isEnabledOn(server)||!script.allowStorage)
+            throw new IOException("Lua storage permission revoked");
+        return script;
     }
 
     synchronized LuaScriptStorage.Snapshot storageRevision(String id, String server)
             throws IOException {
-        Script script = find(id);
-        if (script == null || !script.isEnabledOn(server) || !script.allowStorage)
-            throw new IOException("Lua storage permission revoked");
-        return storage.snapshot(id);
+        return storageRevision(id,server,null,System.currentTimeMillis()/1000,false);
+    }
+
+    synchronized LuaScriptStorage.Snapshot storageRevision(String id,String server,String archiveWire,
+                                                            long eventSeconds,boolean timer) throws IOException {
+        Script script=requireStorage(id,server);
+        return LuaModerationPolicy.v4Script(script)
+                ? autoModStorage.snapshot(id,server,archiveWire,eventSeconds,timer)
+                : storage.snapshot(id);
     }
 
     synchronized boolean commitStorage(String id, String server, long revision, List<String> actions)
             throws IOException {
-        storageRevision(id, server);
-        return storage.applyBatch(id, revision, actions).version != revision;
+        Script script=requireStorage(id,server);
+        return LuaModerationPolicy.v4Script(script)
+                ? autoModStorage.commit(id,revision,actions)
+                : storage.applyBatch(id,revision,actions).version != revision;
     }
 
     synchronized void applyStorage(String id, String server, String operation,
@@ -606,7 +624,10 @@ public final class LuaScriptStore {
         Script script = find(id);
         if (script == null || !script.isEnabledOn(server) ||
                 !script.allowStorage) return;
-        storage.apply(id, operation, key, value);
+        if(LuaModerationPolicy.v4Script(script)) {
+            long revision=autoModStorage.snapshot(id,server,null,System.currentTimeMillis()/1000,false).version;
+            autoModStorage.commit(id,revision,java.util.Arrays.asList(operation,key,value));
+        } else storage.apply(id, operation, key, value);
     }
 
     public synchronized void recordOutput(String id, String title, String body,
@@ -650,6 +671,7 @@ public final class LuaScriptStore {
         ephemeralLogs.remove(id);
         ephemeralOutputs.remove(id);
         storage.delete(id);
+        autoModStorage.remove(id);
     }
 
     public synchronized void clearAll() throws IOException {
@@ -667,6 +689,7 @@ public final class LuaScriptStore {
         ephemeralOutputs.clear();
         for (Script script : previous) storage.delete(script.id);
         storage.invalidateAll();
+        autoModStorage.clearAll();
         File[] files = directory.listFiles();
         if (files != null)
             for (File f : files)
@@ -684,7 +707,9 @@ public final class LuaScriptStore {
                 manifest.put(data);
                 params.setFileNameInZip("lua_scripts/" + s.id + ".lua");
                 zip.addStream(new ByteArrayInputStream(sourceBytes(s)), params);
-                storage.export(zip, params, s.id);
+                if(LuaModerationPolicy.v4Script(s))
+                    storage.exportValues(zip,params,s.id,autoModStorage.portable(s.id));
+                else storage.export(zip, params, s.id);
             }
             params.setFileNameInZip(BACKUP_INDEX);
             zip.addStream(new ByteArrayInputStream(

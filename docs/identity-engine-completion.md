@@ -92,6 +92,7 @@ validation; the complete AutoMod migration below is still open.
   graph; verify current sender without inheriting unverified infractions.
 - [ ] Move observation/sample and infraction storage to Java/SQLite with
   Lua rules retained; one native identity graph; preserve rule behavior.
+  Infraction persistence: Java SQLite row storage with atomic settings/statistics commits, event-scoped highest-level projection, 24-hour expiry and one-time native row import. Observations/samples and complete large-component recognition still pending.
 - [ ] Review 1024 groups, 128 B2/C sampled identities, 16 observations,
   1400/1200 KiB heap suspension, Lua 32-event input queue and 20 x 8192
   byte infraction shards; no silent loss of actionable events or blocked

@@ -1223,16 +1223,6 @@ public final class LuaScriptDispatcher {
             data.remove(LuaDiagnosticService.EXTRA_HISTORY_HOST);
         }
         try {
-            if (script.allowStorage) {
-                LuaScriptStorage.Snapshot revision = store.storageRevision(script.id, request.server);
-                request.storageVersion = revision.version;
-                data.putLong(LuaDiagnosticService.EXTRA_STORAGE_VERSION, revision.version);
-                if (!Long.valueOf(revision.version).equals(sentStorageVersions.get(script.id)))
-                    data.putStringArrayList(LuaDiagnosticService.EXTRA_STORAGE_PAIRS, revision.pairs());
-            } else {
-                sentStorageVersions.remove(script.id);
-                data.putStringArrayList(LuaDiagnosticService.EXTRA_STORAGE_PAIRS, new ArrayList<>());
-            }
             if (!currentEvent(request)) {
                 metrics.inc(LuaEngineMetrics.Count.DISPATCH_REJECTED);
                 sentStorageVersions.remove(script.id);
@@ -1251,6 +1241,17 @@ public final class LuaScriptDispatcher {
                 String[] delivery = Arrays.copyOf(preparedSender, 6);
                 delivery[5] = request.archiveWire;
                 data.putStringArray(LuaDiagnosticService.EXTRA_SENDER, delivery);
+            }
+            if (script.allowStorage) {
+                LuaScriptStorage.Snapshot revision = store.storageRevision(script.id, request.server,
+                        request.archiveWire, request.eventTimestamp, "timer".equals(request.event));
+                request.storageVersion = revision.version;
+                data.putLong(LuaDiagnosticService.EXTRA_STORAGE_VERSION, revision.version);
+                if (!Long.valueOf(revision.version).equals(sentStorageVersions.get(script.id)))
+                    data.putStringArrayList(LuaDiagnosticService.EXTRA_STORAGE_PAIRS, revision.pairs());
+            } else {
+                sentStorageVersions.remove(script.id);
+                data.putStringArrayList(LuaDiagnosticService.EXTRA_STORAGE_PAIRS, new ArrayList<>());
             }
             request.sentNanos = System.nanoTime();
             metrics.queue(request.sentNanos - request.receivedNanos);

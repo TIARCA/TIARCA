@@ -120,7 +120,7 @@ final class LuaScriptStorage {
         }
     }
 
-    private static void checkTotal(Map<String, String> values) throws IOException {
+    static void checkTotal(Map<String, String> values) throws IOException {
         if (values.size() > MAX_KEYS) throw new IOException("Too many Lua storage keys");
         int total = 0;
         for (Map.Entry<String, String> entry : values.entrySet()) {
@@ -161,6 +161,17 @@ final class LuaScriptStorage {
         Snapshot loaded = new Snapshot(++nextVersion, values);
         cached.put(scriptId, loaded);
         return loaded;
+    }
+
+    synchronized Snapshot newSnapshot(Map<String,String> values) {
+        return new Snapshot(++nextVersion,values);
+    }
+
+    synchronized void exportValues(ZipFile zip, ZipParameters params, String id,
+                                   Map<String,String> values) throws IOException {
+        if(values.isEmpty())return;
+        params.setFileNameInZip(PREFIX + id + ".state.json");
+        zip.addStream(new ByteArrayInputStream(encode(values)),params);
     }
 
     synchronized LinkedHashMap<String, String> read(String scriptId) throws IOException {
