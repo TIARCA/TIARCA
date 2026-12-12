@@ -98,6 +98,24 @@ public class PrivateHistoryRouterTest {
         assertEquals(a.owner,b.owner);
     }
 
+    @Test public void livePrivateMessagesRefreshExistingObservationWithoutPassiveCollection() {
+        IdentityArchiveSettings.setEnabled(context,false);
+        long g=IdentityArchive.generation();
+        IdentityRecognition.Sample first=sample("one",RFC,"First","acct",now);
+        assertNotNull(PrivateHistoryRouter.resolve(archive,first,g));
+        long node=archive.findObservationNode(first);
+        assertEquals(now,archive.readIdentity(node).lastSeen);
+        IdentityRecognition.Sample later=sample("one",RFC,"First","acct",now+1000);
+        assertNotNull(PrivateHistoryRouter.resolve(archive,later,g,false));
+        assertEquals(now,archive.readIdentity(node).lastSeen);
+        assertNotNull(PrivateHistoryRouter.resolve(archive,later,g,true,false));
+        assertEquals(now,archive.readIdentity(node).lastSeen);
+        assertNotNull(PrivateHistoryRouter.resolve(archive,later,g));
+        assertEquals(node,archive.findObservationNode(later));
+        assertEquals(now+1000,archive.readIdentity(node).lastSeen);
+        assertEquals(now+1000,archive.findAccountAnchor("one",RFC,"acct").lastSeen);
+    }
+
     @Test public void replayCannotCreateLiveIdentityOwnership() {
         IdentityRecognition.Sample replay=sample("one",RFC,"OldReplay","acct",now);
         assertNull(PrivateHistoryRouter.resolve(archive,replay,IdentityArchive.generation(),false));

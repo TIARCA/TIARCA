@@ -819,8 +819,7 @@ public class ServerConnectionInfo {
     private void reconcilePrivateConversationsAfterReconnect(IRCConnection connection,
             List<String> previousChannels,List<String> joinedChannels) {
         WhoXAccountHandler handler=getWhoXAccountHandler();
-        if(handler!=null&&previousChannels!=null&&joinedChannels!=null
-                &&IdentityArchiveSettings.isEnabled(mManager.getContext()))
+        if(handler!=null&&previousChannels!=null&&joinedChannels!=null)
             reconcileIdentityPrivateTargets(connection,handler,previousChannels,joinedChannels);
     }
 
@@ -840,7 +839,7 @@ public class ServerConnectionInfo {
      * account anchor. The same Identity Engine still decides storage ownership. */
     private boolean privateRouteCurrent(IRCConnection connection,String network,IRCCaseMapping mapping,long epoch,long generation) {
         return epoch==mPrivateTransportEpoch&&generation==IdentityArchive.generation()&&isConnected()
-                &&connection==getApiInstance()&&IdentityArchiveSettings.isEnabled(mManager.getContext())
+                &&connection==getApiInstance()
                 &&network.equals(getIdentityArchiveNetwork())
                 &&mapping==connection.getServerConnectionData().getSupportList().getCaseMapping();
     }
@@ -905,8 +904,7 @@ public class ServerConnectionInfo {
                             for(String n:observed.keySet())if(mapping.equals(n,nick)) {existing=n;break;}
                             if(existing!=null) {
                                 if(!mapping.equals(observed.get(existing),account))failed.set(true);
-                            } else if(observed.size()>=512)failed.set(true);
-                            else observed.put(nick,account);
+                            } else observed.put(nick,account);
                         }
                     });
                     connection.sendCommandRaw(WhoXAccountHandler.query(channel,token),null,error->{failed.set(true);done.run();});
@@ -929,7 +927,7 @@ public class ServerConnectionInfo {
                         ||info.getUser()==null||info.getHost()==null)return;
                 ServerConnectionData data=connection.getServerConnectionData();
                 data.getIdentityCache().note(newNick,info.getUser(),info.getHost(),info.getLoggedInAsAccount());
-                java.util.function.Supplier<PrivateHistoryScope> captured=mPrivateHistoryRouter.capture(newNick,null);
+                java.util.function.Supplier<PrivateHistoryScope> captured=mPrivateHistoryRouter.captureVerifiedPeer(newNick);
                 if(captured==null)return;
                 PRIVATE_ROUTE_WORKER.execute(()->{
                     PrivateHistoryScope resolved=captured.get();
