@@ -2,9 +2,6 @@ package io.mrarm.irc.identity;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
-import android.util.Log;
 import io.mrarm.chatlib.android.storage.PrivateHistoryEntry;
 import io.mrarm.chatlib.android.storage.PrivateHistoryScope;
 import io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi;
@@ -106,7 +103,12 @@ public final class PrivateHistoryManager {
                 &&connection.getApiInstance().getMessageStorageApi() instanceof SQLiteMessageStorageApi)
             return task.run((SQLiteMessageStorageApi)connection.getApiInstance().getMessageStorageApi());
         File dir=ServerConfigManager.getInstance(ctx).getServerChatLogDir(server);
-        if(!dir.isDirectory())return null;
+        if(!dir.isDirectory()) {
+            File root=ServerConfigManager.getInstance(ctx).getChatLogDir();
+            if(ctx.getExternalFilesDir(null)==null||root.listFiles()==null)
+                throw new java.io.IOException("Chat log directory unavailable");
+            return null;
+        }
         SQLiteMessageStorageApi storage=new SQLiteMessageStorageApi(dir);
         storage.setPrivateHistoryListeners(null,owners->reconcile(ctx,server,owners));
         try {return task.run(storage);} finally {storage.dispose();}
@@ -212,6 +214,9 @@ public final class PrivateHistoryManager {
         File[] dirs=manager.getChatLogDir().listFiles();
         if(dirs!=null)for(File dir:dirs)if(dir.isDirectory())try {
             UUID id=UUID.fromString(dir.getName());result.putIfAbsent(id,id.toString());
+        } catch(IllegalArgumentException ignored) {}
+        for(String server:IdentityArchive.get(ctx).privateOwnerServers())try {
+            UUID id=UUID.fromString(server);result.putIfAbsent(id,id.toString());
         } catch(IllegalArgumentException ignored) {}
         for(String key:DefaultPreferences.get(ctx).getAll().keySet()) {
             String prefix=key.startsWith(PROTECTED_PREFIX)?PROTECTED_PREFIX:
@@ -345,22 +350,52 @@ public final class PrivateHistoryManager {
         return count;
     }
 
-    /** A daily log also contains channel messages. Never unlink the whole file
-     * when any protected private owner is in it. An unreadable file fails closed. */
-    public static boolean canDeleteDailyFile(Context ctx,UUID server,File file) {
-        Set<String> protectedOwners=protectedOwners(ctx,server);
-        if(protectedOwners.isEmpty()||!file.isFile())return true;
-        try(SQLiteDatabase db=SQLiteDatabase.openDatabase(file.getPath(),null,SQLiteDatabase.OPEN_READONLY)) {
-            try(Cursor c=db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='tiarca_private_history_v2'",null)) {
-                if(!c.moveToFirst())return true;
-            }
-            try(Cursor c=db.rawQuery("SELECT DISTINCT private_owner FROM tiarca_private_history_v2 WHERE type<>-1",null)) {
-                while(c.moveToNext())if(protectedOwners.contains(c.getString(0)))return false;
-            }
-            return true;
-        } catch(RuntimeException e) {
-            Log.w("PrivateHistory","Cannot check protected history; keeping daily file");
-            return false;
+    /** Worker-only unified inventory for quota administration. */
+    public static List<Row> quotaRows(Context ctx,UUID server,String serverName) throws Exception {
+        IdentityArchive archive=IdentityArchive.get(ctx);
+        List<Row> rows=withStorage(ctx,server,storage->{
+            List<Row> result=new ArrayList<>();
+            Map<String,PrivateHistoryEntry> entries=storage.listPrivateHistories().get();
+            Set<String> protections=protectedOwners(ctx,server);
+            for(Set<String> group:groups(ctx,entries))
+                result.add(new Row(server,serverName,group,entries,archive,protections));
+            Map<String,PrivateHistoryEntry> channels=storage.listChannelHistories().get();
+            reconcileChannels(ctx,server,channels.keySet());
+            Set<String> keep=protectedChannels(ctx,server);
+            for(PrivateHistoryEntry entry:channels.values())result.add(new Row(server,serverName,entry,keep));
+            return result;
+        });
+        if(rows==null) {
+            reconcile(ctx,server,Collections.emptySet());reconcileChannels(ctx,server,Collections.emptySet());
+            return Collections.emptyList();
         }
+        return rows;
     }
+    public static int deleteQuotaRows(Context ctx,UUID server,List<Row> rows) throws Exception {
+        Map<String,Long> channels=new HashMap<>(),owners=new HashMap<>();
+        for(Row row:rows) {
+            if(!row.server.equals(server)||row.protectedHistory)continue;
+            Map<String,Long> target=row.channelHistory?channels:owners;
+            for(String owner:row.owners)target.put(owner,row.lastMessage);
+        }
+        Integer result=withStorage(ctx,server,storage->{
+            int count=storage.deleteQuotaHistories(channels,owners,()->protectedChannels(ctx,server),
+                    ()->protectedOwners(ctx,server),entries->groups(ctx,entries)).get();
+            reconcileChannels(ctx,server,storage.listChannelHistories().get().keySet());
+            return count;
+        });
+        return result==null?0:result;
+    }
+    public static void maintainAllHistories(Context ctx,UUID server) throws Exception {
+        maintain(ctx,server);maintainChannels(ctx,server);
+        withStorage(ctx,server,storage->storage.pruneEmptyDailyFiles().get());
+    }
+    public static void clearServerHistories(Context ctx,UUID server) throws Exception {
+        withStorage(ctx,server,storage->{storage.clearHistories().get();storage.pruneEmptyDailyFiles().get();return 0;});
+        reconcile(ctx,server,Collections.emptySet());reconcileChannels(ctx,server,Collections.emptySet());
+    }
+    public static void clearAllHistories(Context ctx) throws Exception {
+        for(UUID server:servers(ctx).keySet())clearServerHistories(ctx,server);
+    }
+
 }

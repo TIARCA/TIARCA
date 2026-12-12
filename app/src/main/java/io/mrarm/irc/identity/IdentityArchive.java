@@ -792,6 +792,15 @@ public final class IdentityArchive {
         if(!remove.isEmpty()||!removeAccounts.isEmpty())lastPrune=0;
     }
 
+    public synchronized java.util.Set<String> privateOwnerServers() {
+        java.util.Set<String> servers=new java.util.HashSet<>();
+        if(!file.exists())return servers;
+        try(Cursor c=store.getReadableDatabase().rawQuery("SELECT server FROM private_history_pins UNION SELECT server FROM private_account_pins",null)) {
+            while(c.moveToNext())servers.add(c.getString(0));
+        }
+        return servers;
+    }
+
     /** Existing Candidates must inventory actual stored owners before any old
      * account IDs can expire. New archives already have authoritative pins. */
     public synchronized boolean needsAccountPinInventory() {

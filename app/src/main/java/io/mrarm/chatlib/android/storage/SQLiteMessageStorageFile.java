@@ -569,6 +569,27 @@ public class SQLiteMessageStorageFile {
         compactFreedPages();
     }
 
+    /** A dated DB containing only deleted high-water markers is empty.
+     * Unknown tables fail closed rather than being unlinked. */
+    public synchronized boolean isEmptyHistoryFile() {
+        if(!requestRead())throw new IllegalStateException("Unreadable chat history");
+        resetLegacyMessageTables();
+        List<String> tables=channelTables();
+        if(tableExists("tiarca_private_history_v2"))tables.add("tiarca_private_history_v2");
+        for(String table:tables) {
+            try(Cursor c=database.rawQuery("SELECT 1 FROM "+android.database.DatabaseUtils.sqlEscapeString(table)
+                    +" WHERE type<>-1 LIMIT 1",null)) {if(c.moveToFirst())return false;}
+        }
+        try(Cursor c=database.rawQuery("SELECT name FROM sqlite_master WHERE type='table'",null)) {
+            while(c.moveToNext()) {
+                String name=c.getString(0);
+                if(!tables.contains(name)&&!"tiarca_private_peers".equals(name)
+                        &&!"android_metadata".equals(name)&&!"sqlite_sequence".equals(name))return false;
+            }
+        }
+        return true;
+    }
+
     private void compactFreedPages() {
         // Compact on the serialized storage worker, not on the IRC/UI thread.
         try(Cursor c=database.rawQuery("PRAGMA freelist_count",null)) {
