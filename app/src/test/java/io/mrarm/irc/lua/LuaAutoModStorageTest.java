@@ -115,7 +115,10 @@ public class LuaAutoModStorageTest {
                 samples.add(sample);
                 events.add(new io.mrarm.irc.identity.IdentityRecognition.Event(sample));
             }
-            assertTrue(archive.recordRecognitionBatch(events,io.mrarm.irc.identity.IdentityArchive.generation()));
+            // AutoMod must resolve live evidence even when passive collection is disabled.
+            long generation=io.mrarm.irc.identity.IdentityArchive.generation();
+            for(io.mrarm.irc.identity.IdentityRecognition.Event event:events)
+                assertTrue(archive.recordLiveRecognition(event,generation));
             long first=archive.findObservationNode(samples.get(0));
             long last=archive.findObservationNode(samples.get(69));
             assertTrue(first>0&&last>0&&first!=last);
