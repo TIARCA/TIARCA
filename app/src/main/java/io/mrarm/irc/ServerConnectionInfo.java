@@ -305,13 +305,11 @@ public class ServerConnectionInfo {
                 mManager.getContext().getString(R.string.connection_event_attempt,
                         connectionEndpoint()), null);
         connection.connect(mConnectionRequest, (Void v) -> {
-            // MOTD completion follows ISUPPORT: the server's advertised CHANTYPES
-            // are available. Purge old nickname tables on the storage executor.
+            // Reset old channel/nickname tables once; identity-owned private rows survive.
             if(fConnection.getMessageStorageApi() instanceof SQLiteMessageStorageApi) {
-                String types=fConnection.getServerConnectionData().getSupportList().getSupportedChannelTypes().toString();
-                ((SQLiteMessageStorageApi)fConnection.getMessageStorageApi()).purgeLegacyPrivateHistories(types,
-                        count->{if(count>0)Log.i("ServerConnectionInfo","Removed legacy PVT tables: "+count);},
-                        error->Log.w("ServerConnectionInfo","Legacy private history cleanup incomplete",error));
+                ((SQLiteMessageStorageApi)fConnection.getMessageStorageApi()).resetLegacyHistories(
+                        count->{if(count>0)Log.i("ServerConnectionInfo","Removed legacy message tables: "+count);},
+                        error->Log.w("ServerConnectionInfo","Legacy history cleanup incomplete",error));
             }
             synchronized (this) {
                 mConnecting = false;

@@ -365,14 +365,14 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         }
     }
 
-    /** Serialized one-time database upgrade after the server's channel types are known. */
-    public Future<Integer> purgeLegacyPrivateHistories(String channelTypes,
+    /** Serialized one-time database upgrade. Also works on disconnected servers. */
+    public Future<Integer> resetLegacyHistories(
             ResponseCallback<Integer> callback,ResponseErrorCallback errorCallback) {
         return executor.queue(()->{
             int removed=0;
             for(long id:existingDailyFiles()) {
                 SQLiteMessageStorageFile file=openFileFor(id,true);
-                try {removed+=file.purgeLegacyPrivateTables(channelTypes);}
+                try {removed+=file.resetLegacyMessageTables();}
                 finally {file.removeReference();file.close(true);}
             }
             return removed;
@@ -384,6 +384,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         for(long id:existingDailyFiles()) {
             SQLiteMessageStorageFile file=openFileFor(id,true);
             try {
+                file.resetLegacyMessageTables();
                 for(PrivateHistoryEntry entry:file.privateHistoryEntries())
                     result.merge(entry.owner,entry,PrivateHistoryEntry::combine);
             } finally {file.removeReference();}

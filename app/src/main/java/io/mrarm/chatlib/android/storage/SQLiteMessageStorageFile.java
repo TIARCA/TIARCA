@@ -21,7 +21,7 @@ import io.mrarm.chatlib.dto.MessageInfo;
 public class SQLiteMessageStorageFile {
 
     private static final int AUTO_REMOVE_DELAY = 60 * 1000; // a minute
-    private static final int CURRENT_DATABASE_VERSION = 2;
+    private static final int CURRENT_DATABASE_VERSION = 3;
 
     private final SQLiteMessageStorageApi owner;
     private final long key;
@@ -308,6 +308,9 @@ public class SQLiteMessageStorageFile {
     public long addMessage(String channel, MessageInfo message, PrivateHistoryScope scope) {
         synchronized (this) {
             requireWrite();
+            // The very first write to an older file must not survive into the
+            // namespace being reset. New writes always follow the upgrade.
+            resetLegacyMessageTables();
             String tableName = historyTable(channel,scope);
             SQLiteStatement statement = createMessageStatements.get(tableName);
             if (statement == null) {
@@ -426,19 +429,16 @@ public class SQLiteMessageStorageFile {
                 new String[]{String.valueOf(firstId), String.valueOf(lastId)});
     }
 
-    /** Upgrade only after server ISUPPORT is known. The old schema used the same
-     * prefix for channel and private logs; never drop a potential channel table. */
-    public synchronized int purgeLegacyPrivateTables(String channelTypes) {
-        if(channelTypes==null||!requestRead()||database.getVersion()>=CURRENT_DATABASE_VERSION)return 0;
+    /** One-time reset of all legacy nickname/channel message tables.
+     * The new identity-owned PVT table has a different namespace. */
+    public synchronized int resetLegacyMessageTables() {
+        if(!requestRead()||database.getVersion()>=CURRENT_DATABASE_VERSION)return 0;
         List<String> obsolete=new ArrayList<>();
         String prefix=MessagesContract.MessageEntry.TABLE_NAME_PREFIX;
-        String keepPrefixes="#&+!"+channelTypes;
         try(Cursor c=database.rawQuery("SELECT name FROM sqlite_master WHERE type='table'",null)) {
             while(c.moveToNext()) {
                 String name=c.getString(0);
-                if(!name.startsWith(prefix))continue;
-                String target=name.substring(prefix.length());
-                if(isLegacyPrivateTarget(target,keepPrefixes))obsolete.add(name);
+                if(name.regionMatches(true,0,prefix,0,prefix.length()))obsolete.add(name);
             }
         }
         requireWrite();
@@ -454,17 +454,6 @@ public class SQLiteMessageStorageFile {
         } finally {database.endTransaction();}
         if(!obsolete.isEmpty())compactFreedPages();
         return obsolete.size();
-    }
-
-    /** IRC nickname alphabet, including server extensions allowing leading digits
-     * and Unicode letters. Unclassifiable names are deliberately left untouched. */
-    static boolean isLegacyPrivateTarget(String target,String keepPrefixes) {
-        if(target==null||target.isEmpty()||keepPrefixes.indexOf(target.charAt(0))>=0)return false;
-        for(int i=0;i<target.length();i++) {
-            char ch=target.charAt(i);
-            if(!Character.isLetterOrDigit(ch)&&"[]\\`_^{}|-".indexOf(ch)<0)return false;
-        }
-        return true;
     }
 
     /** Count real messages separately from presence events. Byte count is a logical estimate. */
