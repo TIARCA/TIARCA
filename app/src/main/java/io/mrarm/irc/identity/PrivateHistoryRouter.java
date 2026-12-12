@@ -42,8 +42,22 @@ public final class PrivateHistoryRouter {
     private final Map<String,Remembered> lastVerified=new LinkedHashMap<String,Remembered>(64,.75f,true) {
         @Override protected boolean removeEldestEntry(Map.Entry<String,Remembered> e) {return size()>512;}
     };
+    private final Map<String,Remembered> priorVerified=new LinkedHashMap<String,Remembered>(64,.75f,true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String,Remembered> e) {return size()>512;}
+    };
     private long transport;
-    public synchronized void reset() { unresolved.clear();lastVerified.clear();transport++; }
+    public synchronized void reset() {
+        // Keep only stable owners as UI routing hints across automatic reconnect.
+        // Never use them to assign messages to a nickname on the new transport.
+        priorVerified.putAll(lastVerified);
+        unresolved.clear();lastVerified.clear();transport++;
+    }
+    public synchronized String priorAccountOwner(String nick,IRCCaseMapping mapping) {
+        Remembered old=priorVerified.get(IdentityRecognition.fold(nick,mapping));
+        if(old==null||old.generation!=IdentityArchive.generation()
+                ||old.revision!=IdentityArchive.moderationRevision()||!old.scope.owner.contains("/account/"))return null;
+        return old.scope.owner;
+    }
     private synchronized Remembered remembered(String key) {return lastVerified.get(key);}
     private synchronized long transport() {return transport;}
     private synchronized void remember(String key,PrivateHistoryScope result,long generation,long revision,long epoch) {

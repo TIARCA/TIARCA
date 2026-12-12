@@ -46,6 +46,10 @@ import io.mrarm.irc.util.UserAutoRunCommandHelper;
 import io.mrarm.irc.irc.ChannelModeSnapshotHandler;
 import io.mrarm.irc.irc.PrivateConversationReconnectReconciler;
 import io.mrarm.irc.identity.IdentityArchiveSettings;
+import io.mrarm.irc.identity.IdentityArchive;
+import io.mrarm.irc.identity.PrivateHistoryRouter;
+import io.mrarm.chatlib.android.storage.PrivateHistoryScope;
+import io.mrarm.irc.irc.PrivateAccountReconnectPolicy;
 import io.mrarm.chatlib.irc.IRCCaseMapping;
 import io.mrarm.chatlib.irc.NumericReplyException;
 import io.mrarm.chatlib.irc.handlers.WhoisCommandHandler;
@@ -91,7 +95,13 @@ public class ServerConnectionInfo {
     /** Private nicks already WHOISed on this transport connection. */
     private final Set<String> mPrivateIdentityLookups = new LinkedHashSet<>();
     private volatile long mPrivateTransportEpoch;
-    private io.mrarm.irc.identity.PrivateHistoryRouter mPrivateHistoryRouter;
+    private PrivateHistoryRouter mPrivateHistoryRouter;
+    private static final java.util.concurrent.ExecutorService PRIVATE_ROUTE_WORKER =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread thread=new Thread(r,"PrivateRoute");
+                thread.setDaemon(true);
+                return thread;
+            });
     private final MonitoredUsersManager mMonitoredUsers;
     private final MonitoredUsersNotificationManager mMonitoredUsersNotifications;
     private final android.os.Handler mPrivatePresenceHandler =
@@ -849,7 +859,10 @@ public class ServerConnectionInfo {
         if (handler == null || previousChannels == null || joinedChannels == null)
             return;
 
-        if(IdentityArchiveSettings.isEnabled(mManager.getContext()))return;
+        if(IdentityArchiveSettings.isEnabled(mManager.getContext())) {
+            reconcileIdentityPrivateTargets(connection,handler,previousChannels,joinedChannels);
+            return;
+        }
 
         Map<String, String> knownAccounts = handler.snapshotKnownAccounts();
         List<String> privateQueries = new ArrayList<>();
@@ -928,6 +941,116 @@ public class ServerConnectionInfo {
             if(mQueryNickAliases.remove(key)==null)return false;
             return true;
         }
+    }
+
+    /** Reconcile the live target of an open PVT, not its stored history.
+     * A fresh WHOX/WHOIS confirms which nickname currently owns an existing
+     * account anchor. The same Identity Engine still decides storage ownership. */
+    private boolean privateRouteCurrent(IRCConnection connection,String network,IRCCaseMapping mapping,long epoch,long generation) {
+        return epoch==mPrivateTransportEpoch&&generation==IdentityArchive.generation()&&isConnected()
+                &&connection==getApiInstance()&&IdentityArchiveSettings.isEnabled(mManager.getContext())
+                &&network.equals(getIdentityArchiveNetwork())
+                &&mapping==connection.getServerConnectionData().getSupportList().getCaseMapping();
+    }
+
+    private void reconcileIdentityPrivateTargets(IRCConnection connection,WhoXAccountHandler handler,
+            List<String> previous,List<String> joined) {
+        PrivateHistoryRouter router=mPrivateHistoryRouter;
+        if(router==null)return;
+        String network=getIdentityArchiveNetwork();
+        IRCCaseMapping mapping=connection.getServerConnectionData().getSupportList().getCaseMapping();
+        long epoch=mPrivateTransportEpoch,g=IdentityArchive.generation();
+        List<String> queries=new ArrayList<>(),scan=new ArrayList<>();
+        Map<String,String> owners=new LinkedHashMap<>();
+        for(String nick:previous)if(isPrivateConversationName(nick)) {
+            String owner=router.priorAccountOwner(nick,mapping);
+            if(owner!=null) {queries.add(nick);owners.put(nick,owner);}
+        }
+        for(String channel:joined)if(channel!=null&&!channel.isEmpty()&&!isPrivateConversationName(channel)
+                &&!scan.contains(channel))scan.add(channel);
+        if(queries.isEmpty()||scan.isEmpty()||network.isEmpty())return;
+        PRIVATE_ROUTE_WORKER.execute(()->{
+            try {
+                if(!privateRouteCurrent(connection,network,mapping,epoch,g))return;
+                IdentityArchive archive=IdentityArchive.get(mManager.getContext());
+                String prefix=archive.archiveInstance()+"/account/";
+                Map<String,String> accounts=new LinkedHashMap<>();
+                for(String nick:queries) {
+                    String owner=owners.get(nick);
+                    if(!owner.startsWith(prefix))continue;
+                    IdentityArchive.AccountAnchor anchor=archive.readAccountAnchor(Long.parseLong(owner.substring(prefix.length())));
+                    if(anchor!=null&&network.equals(anchor.network)&&anchor.mapping==mapping)
+                        accounts.put(nick,anchor.account);
+                }
+                if(accounts.isEmpty())return;
+                Map<String,String> observed=new LinkedHashMap<>();
+                AtomicInteger pending=new AtomicInteger(scan.size());
+                java.util.concurrent.atomic.AtomicBoolean failed=new java.util.concurrent.atomic.AtomicBoolean();
+                for(String channel:scan) {
+                    if(!privateRouteCurrent(connection,network,mapping,epoch,g))return;
+                    java.util.concurrent.atomic.AtomicBoolean finished=new java.util.concurrent.atomic.AtomicBoolean();
+                    Runnable done=()->{
+                        if(!finished.compareAndSet(false,true))return;
+                        if(pending.decrementAndGet()==0&&!failed.get()
+                                &&privateRouteCurrent(connection,network,mapping,epoch,g)) {
+                            Map<String,String> snapshot;
+                            synchronized(observed) {snapshot=new LinkedHashMap<>(observed);}
+                            Map<String,String> renames=PrivateAccountReconnectPolicy.findRenames(
+                                    queries,accounts,snapshot,mapping);
+                            for(Map.Entry<String,String> rename:renames.entrySet())
+                                verifyIdentityPrivateTarget(connection,network,mapping,epoch,g,
+                                        rename.getKey(),rename.getValue(),owners.get(rename.getKey()),accounts.get(rename.getKey()));
+                        }
+                    };
+                    String token=handler.begin(channel,done,(nick,account)->{
+                        boolean relevant=false;
+                        for(String query:queries)if(mapping.equals(query,nick)) {relevant=true;break;}
+                        if(!relevant&&PrivateAccountReconnectPolicy.authenticated(account))
+                            for(String expected:accounts.values())if(mapping.equals(expected,account)) {relevant=true;break;}
+                        if(!relevant)return;
+                        synchronized(observed) {
+                            String existing=null;
+                            for(String n:observed.keySet())if(mapping.equals(n,nick)) {existing=n;break;}
+                            if(existing!=null) {
+                                if(!mapping.equals(observed.get(existing),account))failed.set(true);
+                            } else if(observed.size()>=512)failed.set(true);
+                            else observed.put(nick,account);
+                        }
+                    });
+                    connection.sendCommandRaw("WHO "+channel+" %tna,"+token,null,error->{failed.set(true);done.run();});
+                }
+            } catch(RuntimeException e) {Log.w("ServerConnectionInfo","Private target reconciliation unavailable");}
+        });
+    }
+
+    private void verifyIdentityPrivateTarget(IRCConnection connection,String network,IRCCaseMapping mapping,
+            long epoch,long generation,String oldNick,String newNick,String owner,String account) {
+        if(owner==null||account==null||!privateRouteCurrent(connection,network,mapping,epoch,generation)
+                ||!hasOpenConversation(oldNick)||hasOpenConversation(newNick))return;
+        connection.sendWhois(oldNick,info->{},error->{
+            if(!(error instanceof NumericReplyException)
+                    ||((NumericReplyException)error).getErrorCommandId()!=WhoisCommandHandler.ERR_NOSUCHNICK
+                    ||!privateRouteCurrent(connection,network,mapping,epoch,generation))return;
+            connection.sendWhois(newNick,info->{
+                if(info==null||!privateRouteCurrent(connection,network,mapping,epoch,generation)
+                        ||!mapping.equals(newNick,info.getNick())||!mapping.equals(account,info.getLoggedInAsAccount())
+                        ||info.getUser()==null||info.getHost()==null)return;
+                ServerConnectionData data=connection.getServerConnectionData();
+                data.getIdentityCache().note(newNick,info.getUser(),info.getHost(),info.getLoggedInAsAccount());
+                java.util.function.Supplier<PrivateHistoryScope> captured=mPrivateHistoryRouter.capture(newNick,null);
+                if(captured==null)return;
+                PRIVATE_ROUTE_WORKER.execute(()->{
+                    PrivateHistoryScope resolved=captured.get();
+                    io.mrarm.chatlib.irc.IrcIdentityCache.Identity live=data.getIdentityCache().get(newNick);
+                    if(resolved!=null&&owner.equals(resolved.owner)&&privateRouteCurrent(connection,network,mapping,epoch,generation)
+                            &&hasOpenConversation(oldNick)&&!hasOpenConversation(newNick)
+                            &&data.getIdentityCache().get(oldNick)==null&&live!=null&&live.accountKnown
+                            &&mapping.equals(account,live.account)&&info.getUser().equals(live.ident)
+                            &&info.getHost().equalsIgnoreCase(live.host))
+                        followIdentityPrivateNickChange(oldNick,newNick);
+                });
+            },failure->{});
+        });
     }
 
     /** A server NICK only changes the live destination. The identity-scoped
