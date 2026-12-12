@@ -99,4 +99,35 @@ public class PrivateIdentityBindingTest {
         assertNull(archive.findPrivateBinding("server1","one",RFC,"Nick"));
     }
 
+
+    @Test public void privateHistoryUsesAccountAnchorAcrossNicknameChangesAndExpiry() {
+        io.mrarm.chatlib.android.storage.PrivateHistoryScope first=PrivateHistoryRouter.resolve(archive,
+                sample("one",RFC,"Marylean","Marylean",now),IdentityArchive.generation());
+        assertNotNull(first);
+        assertTrue(first.owner.contains("/account/"));
+        io.mrarm.chatlib.android.storage.PrivateHistoryScope second=PrivateHistoryRouter.resolve(archive,
+                sample("one",RFC,"Marylean_away","Marylean",now+1000),IdentityArchive.generation());
+        assertEquals(first.owner,second.owner);
+        io.mrarm.chatlib.android.storage.PrivateHistoryScope reused=PrivateHistoryRouter.resolve(archive,
+                sample("one",RFC,"Marylean","someoneElse",now+2000),IdentityArchive.generation());
+        assertFalse(reused.visibleOwners.contains(first.owner));
+        archive.maintain(now+60L*86400000L,true);
+        io.mrarm.chatlib.android.storage.PrivateHistoryScope later=PrivateHistoryRouter.resolve(archive,
+                sample("one",RFC,"Marylean_again","Marylean",now+60L*86400000L+1000),IdentityArchive.generation());
+        assertEquals(first.owner,later.owner);
+    }
+
+    @Test public void privateHistoryProjectsStrongRelatedNodesAndHonorsBlockedEvidence() {
+        IdentityRecognition.Sample first=sample("one",RFC,"First","*",now);
+        IdentityRecognition.Sample next=sample("one",RFC,"Second","*",now+1000);
+        io.mrarm.chatlib.android.storage.PrivateHistoryScope a=PrivateHistoryRouter.resolve(archive,first,IdentityArchive.generation());
+        io.mrarm.chatlib.android.storage.PrivateHistoryScope b=PrivateHistoryRouter.resolve(archive,next,IdentityArchive.generation());
+        assertNotEquals(a.owner,b.owner);
+        assertTrue(b.visibleOwners.contains(a.owner));
+        long node=archive.findObservationNode(next);
+        for(IdentityRecognition.Key k:IdentityRecognition.keys(next))
+            if(k.kind==IdentityRecognition.Kind.HOST_IDENT)archive.suppressKey(node,k.kind.name(),k.value,true);
+        b=PrivateHistoryRouter.resolve(archive,next,IdentityArchive.generation());
+        assertFalse(b.visibleOwners.contains(a.owner));
+    }
 }

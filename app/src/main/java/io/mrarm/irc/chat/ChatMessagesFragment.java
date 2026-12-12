@@ -80,6 +80,7 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
 
     private ServerConnectionInfo mConnection;
     private String mChannelName;
+    private String mPrivateHistoryViewToken;
     private String mChannelTopic;
     private MessageSenderInfo mChannelTopicSetBy;
     private Date mChannelTopicSetOn;
@@ -524,7 +525,10 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
             updateMessageList(() -> {
                 if (generation != mMessageWindowGeneration)
                     return;
-                mAdapter.setMessages(messages.getMessages(), messages.getMessageIds());
+                java.util.List<MessageId> ids=messages.getMessageIds();
+                mPrivateHistoryViewToken=ids.isEmpty()?null:
+                        io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi.privateHistoryViewToken(ids.get(ids.size()-1));
+                mAdapter.setMessages(messages.getMessages(), ids);
                 if (mRecyclerView != null) {
                     int nearIndex = nearMessage == null ? -1 : mAdapter.findMessageWithId(nearMessage);
                     if (nearIndex >= 0) {
@@ -695,7 +699,8 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
             mMessagesChangedWhilePaused = false;
             reloadMessages(null);
         }
-        if (mMessagesChangedWhilePaused && mChannelName != null) {
+        else if (mChannelName != null && (mMessagesChangedWhilePaused ||
+                (isPrivateConversation() && io.mrarm.irc.identity.IdentityArchiveSettings.isEnabled(requireContext())))) {
             mMessagesChangedWhilePaused = false;
             reloadMessages(null);
         }
@@ -833,6 +838,14 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
         updateMessageList(() -> {
             if (!mIsResumed || mRecyclerView == null) {
                 mMessagesChangedWhilePaused = true;
+                return;
+            }
+            if (isPrivateConversation() && io.mrarm.irc.identity.IdentityArchiveSettings.isEnabled(requireContext())
+                    && !java.util.Objects.equals(mPrivateHistoryViewToken,
+                    io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi.privateHistoryViewToken(messageId))) {
+                // A new live occupant or newly resolved identity may change the
+                // authorized row set. Replace the window, never append to an old owner's view.
+                reloadMessages(null);
                 return;
             }
             if (mLoadNewerIdentifier != null)

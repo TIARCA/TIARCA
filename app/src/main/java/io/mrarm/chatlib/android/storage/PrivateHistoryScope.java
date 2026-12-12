@@ -1,0 +1,27 @@
+package io.mrarm.chatlib.android.storage;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+
+/** Physical owner for a new PVT row and the currently authorized read view.
+ * Related observations are projected, never merged or copied. */
+public final class PrivateHistoryScope {
+    public final String owner;
+    public final List<String> visibleOwners;
+    public final String viewToken;
+    public PrivateHistoryScope(String owner, Collection<String> related) {
+        if (owner == null || owner.isEmpty()) throw new IllegalArgumentException("Missing private history owner");
+        this.owner = owner;
+        LinkedHashSet<String> keys = new LinkedHashSet<>();
+        keys.add(owner);
+        if (related != null) keys.addAll(related);
+        ArrayList<String> sorted=new ArrayList<>(keys);
+        Collections.sort(sorted);
+        visibleOwners = Collections.unmodifiableList(sorted);
+        viewToken=String.join("|",sorted);
+    }
+    public PrivateHistoryScope(String owner) { this(owner, Collections.emptyList()); }
+}

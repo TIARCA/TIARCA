@@ -139,6 +139,25 @@ public class SQLiteMessageStorageFile {
         //
     }
 
+    // One daily PVT table gives related histories a common row-ID space.
+    // Channel tables and their existing identifiers remain unchanged.
+    private static final String PRIVATE_TABLE = "'tiarca_private_history_v2'";
+    private static final String OWNER_COLUMN = "private_owner";
+    private static String historyTable(String channel, PrivateHistoryScope scope) {
+        return scope == null ? MessagesContract.MessageEntry.getEscapedTableName(channel) : PRIVATE_TABLE;
+    }
+    private static String ownerFilter(PrivateHistoryScope scope) {
+        if(scope==null)return "";
+        StringBuilder sql=new StringBuilder(" AND "+OWNER_COLUMN+" IN (");
+        boolean first=true;
+        for(String owner:scope.visibleOwners) {
+            if(!first)sql.append(',');
+            sql.append(android.database.DatabaseUtils.sqlEscapeString(owner));
+            first=false;
+        }
+        return sql.append(')').toString();
+    }
+
     private boolean appendWhereOrAnd(StringBuilder query, boolean hasAppendedWhere) {
         if (hasAppendedWhere)
             query.append(" AND ");
@@ -177,12 +196,17 @@ public class SQLiteMessageStorageFile {
 
     SQLiteMessageStorageApi.ReplyOriginal findReplyOriginal(String channel, int before,
             String ircId, boolean statusMessage) {
+        return findReplyOriginal(channel,before,ircId,statusMessage,null);
+    }
+
+    SQLiteMessageStorageApi.ReplyOriginal findReplyOriginal(String channel, int before,
+            String ircId, boolean statusMessage, PrivateHistoryScope scope) {
         synchronized (this) {
             if (!requestRead())
                 return null;
             String query = "SELECT _id,sender_data,sender_uuid,date,text,type,extra FROM "
-                    + MessagesContract.MessageEntry.getEscapedTableName(channel)
-                    + " WHERE type IN (0,1,2) AND instr(extra,?) > 0"
+                    + historyTable(channel,scope)
+                    + " WHERE type IN (0,1,2) AND instr(extra,?) > 0" + ownerFilter(scope)
                     + (before >= 0 ? " AND _id < ?" : "") + " ORDER BY _id DESC";
             String needle = MessageStorageHelper.replyLookupNeedle(ircId);
             String[] args = before >= 0
@@ -198,7 +222,7 @@ public class SQLiteMessageStorageFile {
                     if (ircId.equals(message.getIrcMessageId()) && message.isStatusMessage() == statusMessage
                             && message.getSender() != null && message.getMessage() != null)
                         return new SQLiteMessageStorageApi.ReplyOriginal(
-                                new SQLiteMessageStorageApi.MyMessageId(key, cursor.getInt(0)), message);
+                                new SQLiteMessageStorageApi.MyMessageId(key, cursor.getInt(0),scope), message);
                 }
             } catch (SQLiteException ignored) {
                 // Older history may have no table for this conversation.
@@ -210,11 +234,17 @@ public class SQLiteMessageStorageFile {
     public MessageQueryResult getMessages(String channel, int id, int offset, int limit,
                                           boolean newer,
                                           MessageFilterOptions filterOptions) {
+        return getMessages(channel,id,offset,limit,newer,filterOptions,null);
+    }
+
+    public MessageQueryResult getMessages(String channel, int id, int offset, int limit,
+                                          boolean newer, MessageFilterOptions filterOptions,
+                                          PrivateHistoryScope scope) {
         synchronized (this) {
             if (!requestRead())
                 return null;
 
-            String tableName = MessagesContract.MessageEntry.getEscapedTableName(channel);
+            String tableName = historyTable(channel,scope);
             StringBuilder query = new StringBuilder();
             query.append("SELECT " +
                     MessagesContract.MessageEntry._ID + "," +
@@ -228,6 +258,7 @@ public class SQLiteMessageStorageFile {
             query.append(tableName);
             query.append(" WHERE " + MessagesContract.MessageEntry.COLUMN_NAME_TYPE + "!=" +
                     MessageStorageHelper.TYPE_DELETED);
+            query.append(ownerFilter(scope));
             if (id != -1) {
                 query.append(" AND " + MessagesContract.MessageEntry._ID);
                 query.append(newer ? '>' : '<');
@@ -260,7 +291,7 @@ public class SQLiteMessageStorageFile {
                             cursor.getInt(5),
                             cursor.getString(6)
                     ));
-                    retIds.add(new SQLiteMessageStorageApi.MyMessageId(key, cursor.getInt(0)));
+                    retIds.add(new SQLiteMessageStorageApi.MyMessageId(key, cursor.getInt(0),scope));
                 }
                 int after = cursor.moveToLast() ? cursor.getInt(0) : -1;
                 return new MessageQueryResult(ret, retIds, after);
@@ -271,9 +302,13 @@ public class SQLiteMessageStorageFile {
     }
 
     public long addMessage(String channel, MessageInfo message) {
+        return addMessage(channel,message,null);
+    }
+
+    public long addMessage(String channel, MessageInfo message, PrivateHistoryScope scope) {
         synchronized (this) {
             requireWrite();
-            String tableName = MessagesContract.MessageEntry.getEscapedTableName(channel);
+            String tableName = historyTable(channel,scope);
             SQLiteStatement statement = createMessageStatements.get(tableName);
             if (statement == null) {
                 database.execSQL(
@@ -285,7 +320,9 @@ public class SQLiteMessageStorageFile {
                                 MessagesContract.MessageEntry.COLUMN_NAME_TEXT + " TEXT," +
                                 MessagesContract.MessageEntry.COLUMN_NAME_TYPE + " INTEGER," +
                                 MessagesContract.MessageEntry.COLUMN_NAME_EXTRA_DATA + " TEXT" +
-                                ")");
+                                (scope==null?"":","+OWNER_COLUMN+" TEXT NOT NULL") + ")");
+                if(scope!=null)database.execSQL("CREATE INDEX IF NOT EXISTS tiarca_private_history_owner ON "
+                        +PRIVATE_TABLE+" ("+OWNER_COLUMN+",_id)");
                 statement = database.compileStatement(
                         "INSERT INTO " + tableName + " (" +
                                 MessagesContract.MessageEntry.COLUMN_NAME_SENDER_DATA + "," +
@@ -294,7 +331,8 @@ public class SQLiteMessageStorageFile {
                                 MessagesContract.MessageEntry.COLUMN_NAME_TEXT + "," +
                                 MessagesContract.MessageEntry.COLUMN_NAME_TYPE + "," +
                                 MessagesContract.MessageEntry.COLUMN_NAME_EXTRA_DATA +
-                                ") VALUES (?1,?2,?3,?4,?5,?6)");
+                                (scope==null?"":","+OWNER_COLUMN) +
+                                ") VALUES (?1,?2,?3,?4,?5,?6"+(scope==null?"":",?7")+")");
                 createMessageStatements.put(tableName, statement);
             }
             if (message.getSender() != null) {
@@ -314,6 +352,7 @@ public class SQLiteMessageStorageFile {
                 statement.bindString(4, message.getMessage());
             statement.bindLong(5, message.getType().asInt());
             statement.bindString(6, MessageStorageHelper.serializeExtraData(message));
+            if(scope!=null)statement.bindString(7,scope.owner);
             long ret = statement.executeInsert();
             statement.clearBindings();
             return ret;
@@ -322,11 +361,16 @@ public class SQLiteMessageStorageFile {
 
     /** Update only the original, still-existing outgoing row (including its unique local id). */
     public synchronized boolean updateOutgoingMessage(String channel, long id, MessageInfo previous, MessageInfo replacement) {
+        return updateOutgoingMessage(channel,id,previous,replacement,null);
+    }
+
+    public synchronized boolean updateOutgoingMessage(String channel, long id, MessageInfo previous,
+            MessageInfo replacement, PrivateHistoryScope scope) {
         requireWrite();
-        if (!tableExists(MessagesContract.MessageEntry.TABLE_NAME_PREFIX + channel)) return false;
-        String table = MessagesContract.MessageEntry.getEscapedTableName(channel);
+        if (!tableExists(scope==null?MessagesContract.MessageEntry.TABLE_NAME_PREFIX + channel:"tiarca_private_history_v2")) return false;
+        String table = historyTable(channel,scope);
         try (SQLiteStatement statement = database.compileStatement("UPDATE " + table +
-                " SET sender_data=?,sender_uuid=?,date=?,text=?,type=?,extra=? WHERE _id=? AND type!=-1 AND extra=?")) {
+                " SET sender_data=?,sender_uuid=?,date=?,text=?,type=?,extra=? WHERE _id=? AND type!=-1 AND extra=?"+ownerFilter(scope))) {
             if (replacement.getSender() != null) {
                 statement.bindString(1, MessageStorageHelper.serializeSenderInfo(replacement.getSender()));
                 if (replacement.getSender().getUserUUID() != null)
@@ -355,18 +399,19 @@ public class SQLiteMessageStorageFile {
     }
 
     public synchronized void removeMessageRange(String channel, long firstId, long lastId) {
-        if (firstId == lastId) {
-            removeMessage(channel, firstId);
-            return;
-        }
+        removeMessageRange(channel,firstId,lastId,null);
+    }
+
+    public synchronized void removeMessageRange(String channel, long firstId, long lastId,
+                                                PrivateHistoryScope scope) {
         requireWrite();
-        String tableName = MessagesContract.MessageEntry.getEscapedTableName(channel);
+        String tableName = historyTable(channel,scope);
         database.execSQL("UPDATE " + tableName + " SET " +
                 MessagesContract.MessageEntry.COLUMN_NAME_TYPE + "=" +
                     MessageStorageHelper.TYPE_DELETED +
                 " WHERE " +
                 MessagesContract.MessageEntry._ID + ">=? AND " +
-                MessagesContract.MessageEntry._ID + "<=?",
+                MessagesContract.MessageEntry._ID + "<=?" + ownerFilter(scope),
                 new String[]{String.valueOf(firstId), String.valueOf(lastId)});
     }
 

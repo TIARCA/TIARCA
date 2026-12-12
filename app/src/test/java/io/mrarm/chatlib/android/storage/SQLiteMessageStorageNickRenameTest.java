@@ -195,4 +195,35 @@ public class SQLiteMessageStorageNickRenameTest {
         assertTrue(storage.isPrivateHistoryUnused("NewNick",null,null).get(5,java.util.concurrent.TimeUnit.SECONDS));
     }
 
+
+    @Test public void privateRowsAreOwnedByIdentityNotNickname() throws Exception {
+        java.util.Map<String,PrivateHistoryScope> scopes=new java.util.HashMap<>();
+        scopes.put("Marylean",new PrivateHistoryScope("account/1"));
+        scopes.put("Marylean_away",new PrivateHistoryScope("account/1"));
+        storage.setPrivateHistoryRouter((nick,message)->()->scopes.get(nick));
+        storage.addMessage("Marylean",new MessageInfo(null,new Date(),"old",MessageInfo.MessageType.NORMAL),null,null).get();
+        storage.addMessage("Marylean_away",new MessageInfo(null,new Date(),"new",MessageInfo.MessageType.NORMAL),null,null).get();
+        io.mrarm.chatlib.dto.MessageList all=storage.getMessages("Marylean_away",10,null,null,null,null).get();
+        assertEquals(2,all.getMessages().size());
+        assertEquals("old",all.getMessages().get(0).getMessage());
+        scopes.put("Marylean",new PrivateHistoryScope("account/2"));
+        assertTrue(storage.getMessages("Marylean",10,null,null,null,null).get().getMessages().isEmpty());
+        storage.addMessage("Marylean",new MessageInfo(null,new Date(),"other",MessageInfo.MessageType.NORMAL),null,null).get();
+        assertEquals(2,storage.getMessages("Marylean_away",10,null,null,null,null).get().getMessages().size());
+        assertEquals("other",storage.getMessages("Marylean",10,null,null,null,null).get().getMessages().get(0).getMessage());
+        storage.addMessage("#channel",new MessageInfo(null,new Date(),"channel",MessageInfo.MessageType.NORMAL),null,null).get();
+        assertEquals("channel",storage.getMessages("#channel",10,null,null,null,null).get().getMessages().get(0).getMessage());
+    }
+
+    @Test public void relatedPrivateOwnersAreProjectedWithoutCopyingRows() {
+        PrivateHistoryScope one=new PrivateHistoryScope("node/1");
+        PrivateHistoryScope two=new PrivateHistoryScope("node/2",java.util.Collections.singletonList("node/1"));
+        MessageInfo m=new MessageInfo(null,new Date(),"one",MessageInfo.MessageType.NORMAL);
+        long first=file.addMessage("nick",m,one);
+        file.addMessage("nick2",new MessageInfo(null,new Date(),"two",MessageInfo.MessageType.NORMAL),two);
+        assertEquals(2,file.getMessages("nick2",-1,0,10,false,null,two).getMessages().size());
+        assertEquals(1,file.getMessages("nick",-1,0,10,false,null,one).getMessages().size());
+        file.removeMessageRange("nick2",first,first,new PrivateHistoryScope("node/2"));
+        assertEquals(1,file.getMessages("nick",-1,0,10,false,null,one).getMessages().size());
+    }
 }

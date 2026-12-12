@@ -44,6 +44,16 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     private final SortedSet<Long> availableFilesDesc = new TreeSet<>(Collections.reverseOrder());
     private final File directory;
     private SQLiteMessageStorageFile currentFile;
+    private volatile java.util.function.BiFunction<String,MessageInfo,java.util.function.Supplier<PrivateHistoryScope>> privateRouter;
+
+    public void setPrivateHistoryRouter(java.util.function.BiFunction<String,MessageInfo,
+            java.util.function.Supplier<PrivateHistoryScope>> router) { privateRouter=router; }
+
+    private java.util.function.Supplier<PrivateHistoryScope> captureHistory(String channel,MessageInfo message) {
+        java.util.function.BiFunction<String,MessageInfo,java.util.function.Supplier<PrivateHistoryScope>> router=privateRouter;
+        java.util.function.Supplier<PrivateHistoryScope> captured=router==null?null:router.apply(channel,message);
+        return captured==null?()->null:captured;
+    }
 
     public SQLiteMessageStorageApi(File directory) {
         this.directory = directory;
@@ -119,13 +129,16 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     @Override
     public Future<Void> addMessage(String channel, MessageInfo messageInfo, ResponseCallback<Void> callback, ResponseErrorCallback errorCallback) {
+        java.util.function.Supplier<PrivateHistoryScope> history=captureHistory(channel,messageInfo);
         return executor.queue(() -> {
+            PrivateHistoryScope scope=history.get();
             Date d = new Date();
             SQLiteMessageStorageFile file = openFileFor(d, false);
-            long msgId = file.addMessage(channel, messageInfo);
-            MessageId mgsIdObj = new MyMessageId(getDateIdentifier(d), (int) msgId);
+            long msgId;
+            try { msgId = file.addMessage(channel, messageInfo,scope); }
+            finally { file.removeReference(); }
+            MessageId mgsIdObj = new MyMessageId(getDateIdentifier(d), (int) msgId,scope);
             if (messageInfo.getOutgoingId() != null) messageInfo.setStorageId(mgsIdObj);
-            file.removeReference();
             synchronized (listeners) {
                 for (MessageListener listener : globalListeners)
                     listener.onMessage(channel, messageInfo, mgsIdObj);
@@ -140,12 +153,20 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     @Override
     public Future<Boolean> updateOutgoingMessage(String channel, MessageInfo previous, MessageInfo replacement) {
+        java.util.function.Supplier<PrivateHistoryScope> history=captureHistory(channel,null);
         return executor.queue(() -> {
+            PrivateHistoryScope scope=history.get();
             if (!(previous.getStorageId() instanceof MyMessageId)) return false;
             MyMessageId id = (MyMessageId) previous.getStorageId();
+            // The outgoing row has already been assigned. Confirm it in its original
+            // physical store even if the peer changed nick or the view has since split.
+            if(id.privateHistory) {
+                if(id.scope==null)return false;
+                scope=id.scope;
+            } else if(scope!=null)return false;
             SQLiteMessageStorageFile file = openFileFor(id.fileDateId, false);
             boolean updated;
-            try { updated = file.updateOutgoingMessage(channel, id.id, previous, replacement); }
+            try { updated = file.updateOutgoingMessage(channel, id.id, previous, replacement,scope); }
             finally { file.removeReference(); }
             if (!updated) return false;
             replacement.setStorageId(id);
@@ -160,7 +181,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         }, null, null);
     }
 
-    private MessageList getMessagesImpl(String channel, int count, MessageFilterOptions options, MessageListAfterIdentifier after) {
+    private MessageList getMessagesImpl(String channel, int count, MessageFilterOptions options, MessageListAfterIdentifier after, PrivateHistoryScope scope) {
         MyMessageListOlderIdentifier a = (MyMessageListOlderIdentifier) after;
         boolean isNewer = a instanceof MyMessageListNewerIdentifier;
         MyMessageListOlderIdentifier otherId = null;
@@ -172,7 +193,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         }
         long fileDateId = (a == null ? getDateIdentifier(new Date()) : a.fileDateId);
         SQLiteMessageStorageFile file = openFileFor(fileDateId, true);
-        MessageQueryResult result = file.getMessages(channel, (a == null ? -1 : a.afterId), (a == null ? 0 : a.offset), count, isNewer, options);
+        MessageQueryResult result = file.getMessages(channel, (a == null ? -1 : a.afterId), (a == null ? 0 : a.offset), count, isNewer, options,scope);
         file.removeReference();
         List<MessageInfo> ret = new ArrayList<>();
         List<MessageId> retIds = new ArrayList<>();
@@ -190,7 +211,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
         for (long i : (isNewer ? availableFilesAsc.tailSet(fileDateId + 1) : availableFilesDesc.tailSet(fileDateId - 1))) {
             file = openFileFor(i, true);
-            result = file.getMessages(channel, -1, 0, count - ret.size(), isNewer, options);
+            result = file.getMessages(channel, -1, 0, count - ret.size(), isNewer, options,scope);
             file.removeReference();
             if (result != null) {
                 if (isNewer) {
@@ -218,17 +239,22 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     @Override
     public Future<MessageList> getMessages(String channel, int count, MessageFilterOptions options, MessageListAfterIdentifier after, ResponseCallback<MessageList> callback, ResponseErrorCallback errorCallback) {
-        return executor.queue(() -> getMessagesImpl(channel, count, options, after), callback, errorCallback);
+        java.util.function.Supplier<PrivateHistoryScope> history=captureHistory(channel,null);
+        return executor.queue(() -> getMessagesImpl(channel, count, options, after,history.get()), callback, errorCallback);
     }
 
     @Override
     public Future<MessageList> getMessagesNear(String s, MessageId messageId, MessageFilterOptions filter, ResponseCallback<MessageList> callback, ResponseErrorCallback errorCallback) {
+        java.util.function.Supplier<PrivateHistoryScope> history=captureHistory(s,null);
         return executor.queue(() -> {
+            PrivateHistoryScope scope=history.get();
             if (!(messageId instanceof MyMessageId))
                 throw new RuntimeException("Invalid message id type");
             MyMessageId m = (MyMessageId) messageId;
-            MessageList older = getMessagesImpl(s, 50, filter, new MyMessageListOlderIdentifier(m.fileDateId, m.id, 0));
-            MessageList newer = getMessagesImpl(s, 50, filter, new MyMessageListNewerIdentifier(m.fileDateId, m.id - 1 /* include the current message */, 0));
+            if(m.privateHistory!=(scope!=null))
+                return getMessagesImpl(s,100,filter,null,scope);
+            MessageList older = getMessagesImpl(s, 50, filter, new MyMessageListOlderIdentifier(m.fileDateId, m.id, 0),scope);
+            MessageList newer = getMessagesImpl(s, 50, filter, new MyMessageListNewerIdentifier(m.fileDateId, m.id - 1 /* include the current message */, 0),scope);
             List<MessageInfo> ret = older.getMessages(); // we can mutate it just fine, as we control the object
             List<MessageId> retIds = older.getMessageIds();
             ret.addAll(newer.getMessages());
@@ -252,10 +278,13 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     public Future<ReplyOriginal> findReplyOriginal(String channel, MessageId before, String ircId,
             boolean statusMessage, ResponseCallback<ReplyOriginal> callback,
             ResponseErrorCallback errorCallback) {
+        java.util.function.Supplier<PrivateHistoryScope> history=captureHistory(channel,null);
         return executor.queue(() -> {
+            PrivateHistoryScope scope=history.get();
             if (!(before instanceof MyMessageId) || ircId == null || ircId.isEmpty())
                 return null;
             MyMessageId anchor = (MyMessageId) before;
+            if(anchor.privateHistory!=(scope!=null))return null;
             List<Long> dates;
             synchronized (files) {
                 dates = new ArrayList<>(availableFilesDesc.tailSet(anchor.fileDateId));
@@ -267,7 +296,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                 SQLiteMessageStorageFile file = openFileFor(date, true);
                 try {
                     ReplyOriginal original = file.findReplyOriginal(channel,
-                            date == anchor.fileDateId ? anchor.id : -1, ircId, statusMessage);
+                            date == anchor.fileDateId ? anchor.id : -1, ircId, statusMessage,scope);
                     if (original != null)
                         return original;
                 } finally {
@@ -280,7 +309,9 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     @Override
     public Future<Void> deleteMessages(String channel, List<MessageId> list, ResponseCallback<Void> callback, ResponseErrorCallback errorCallback) {
+        java.util.function.Supplier<PrivateHistoryScope> history=captureHistory(channel,null);
         return executor.queue(() -> {
+            PrivateHistoryScope scope=history.get();
             long previousFileId = -1;
             long previousFirstRowId = -1;
             long previousLastRowId = -1;
@@ -288,6 +319,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                 if (!(messageId instanceof MyMessageId))
                     throw new RuntimeException("Invalid message id type");
                 MyMessageId mmid = (MyMessageId) messageId;
+                if(mmid.privateHistory!=(scope!=null))continue;
                 if (mmid.fileDateId == previousFileId && previousFirstRowId == mmid.id + 1) {
                     previousFirstRowId = mmid.id;
                 } else if (mmid.fileDateId == previousFileId && previousLastRowId == mmid.id - 1) {
@@ -295,7 +327,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                 } else {
                     if (previousFileId != -1) {
                         SQLiteMessageStorageFile file = openFileFor(previousFileId, true);
-                        file.removeMessageRange(channel, previousFirstRowId, previousLastRowId);
+                        file.removeMessageRange(channel, previousFirstRowId, previousLastRowId,scope);
                         file.removeReference();
                     }
                     previousFileId = mmid.fileDateId;
@@ -304,7 +336,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             }
             if (previousFileId != -1) {
                 SQLiteMessageStorageFile file = openFileFor(previousFileId, true);
-                file.removeMessageRange(channel, previousFirstRowId, previousLastRowId);
+                file.removeMessageRange(channel, previousFirstRowId, previousLastRowId,scope);
                 file.removeReference();
             }
             return null;
@@ -426,25 +458,41 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         return getMessageIdParserInstance();
     }
 
+    /** Transient view identity for the chat adapter; persisted IDs only carry
+     * the storage namespace so a legacy row cannot address a new PVT row. */
+    public static String privateHistoryViewToken(MessageId id) {
+        if(!(id instanceof MyMessageId))return null;
+        PrivateHistoryScope scope=((MyMessageId)id).scope;
+        return scope==null?null:scope.viewToken;
+    }
+
     static class MyMessageId implements MessageId {
 
         long fileDateId;
         int id;
+        final boolean privateHistory;
+        final PrivateHistoryScope scope;
 
         MyMessageId(long fileDateId, int id) {
-            this.fileDateId = fileDateId;
-            this.id = id;
+            this(fileDateId,id,false,null);
+        }
+        MyMessageId(long fileDateId,int id,PrivateHistoryScope scope) {
+            this(fileDateId,id,scope!=null,scope);
+        }
+        private MyMessageId(long fileDateId,int id,boolean privateHistory,PrivateHistoryScope scope) {
+            this.fileDateId=fileDateId;this.id=id;this.privateHistory=privateHistory;this.scope=scope;
         }
 
         @Override
         public String toString() {
-            return fileDateId + ":" + id;
+            return (privateHistory?"p:":"") + fileDateId + ":" + id;
         }
 
         @Override
         public boolean equals(Object obj) {
             if (obj instanceof MyMessageId)
-                return fileDateId == ((MyMessageId) obj).fileDateId && id == ((MyMessageId) obj).id;
+                return fileDateId == ((MyMessageId) obj).fileDateId && id == ((MyMessageId) obj).id
+                        && privateHistory==((MyMessageId)obj).privateHistory;
             return false;
         }
     }
@@ -453,10 +501,12 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
         @Override
         public MessageId parse(String str) {
-            int i = str.indexOf(':');
-            long fileDateId = Long.parseLong(str.substring(0, i));
+            boolean privateHistory=str.startsWith("p:");
+            int start=privateHistory?2:0;
+            int i = str.indexOf(':',start);
+            long fileDateId = Long.parseLong(str.substring(start, i));
             long id = Long.parseLong(str.substring(i + 1));
-            return new MyMessageId(fileDateId, (int) id);
+            return new MyMessageId(fileDateId, (int) id,privateHistory,null);
         }
 
     }
