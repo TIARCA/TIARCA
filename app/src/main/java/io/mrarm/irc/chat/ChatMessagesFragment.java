@@ -700,7 +700,7 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
             reloadMessages(null);
         }
         else if (mChannelName != null && (mMessagesChangedWhilePaused ||
-                (isPrivateConversation() && io.mrarm.irc.identity.IdentityArchiveSettings.isEnabled(requireContext())))) {
+                (isPrivateConversation()))) {
             mMessagesChangedWhilePaused = false;
             reloadMessages(null);
         }
@@ -827,6 +827,13 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
     }
 
     @Override
+    public void onPrivateHistoriesDeleted() {
+        mMainHandler.post(()->{
+            if(isAdded()&&getView()!=null&&isPrivateConversation())reloadMessages(null);
+        });
+    }
+
+    @Override
     public void onMessage(String channel, MessageInfo messageInfo, MessageId messageId) {
         trackVisibleMember(messageInfo);
         // The storage service still records the message while this screen is in the background.
@@ -840,7 +847,7 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
                 mMessagesChangedWhilePaused = true;
                 return;
             }
-            if (isPrivateConversation() && io.mrarm.irc.identity.IdentityArchiveSettings.isEnabled(requireContext())
+            if (isPrivateConversation()
                     && !java.util.Objects.equals(mPrivateHistoryViewToken,
                     io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi.privateHistoryViewToken(messageId))) {
                 // A new live occupant or newly resolved identity may change the

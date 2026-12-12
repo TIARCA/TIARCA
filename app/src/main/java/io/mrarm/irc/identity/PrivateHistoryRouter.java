@@ -150,6 +150,30 @@ public final class PrivateHistoryRouter {
                 node=archive.findObservationNode(sample);
                 if(node==0)return null;
             }
+            return scopeForNode(archive,node,sample,generation);
+        }
+    }
+
+    /** Reuse the exact same projection for closed histories. No WHOIS, no new observation. */
+    public static PrivateHistoryScope storedScope(IdentityArchive archive,String owner,long now) {
+        synchronized(archive) {
+            String instance=archive.archiveInstance();
+            if(instance==null||owner==null||!owner.startsWith(instance+"/node/"))
+                return new PrivateHistoryScope(owner);
+            try {
+                long node=Long.parseLong(owner.substring((instance+"/node/").length()));
+                IdentityRecognition.Sample sample=archive.storedPrivateSample(node,now);
+                if(sample!=null) {
+                    PrivateHistoryScope scope=scopeForNode(archive,node,sample,IdentityArchive.generation());
+                    if(scope!=null)return scope;
+                }
+            } catch(NumberFormatException ignored) {}
+            return new PrivateHistoryScope(owner);
+        }
+    }
+
+    private static PrivateHistoryScope scopeForNode(IdentityArchive archive,long node,
+            IdentityRecognition.Sample sample,long generation) {
             String instance=archive.archiveInstance();
             if(instance==null)return null;
             String nodeOwner=instance+"/node/"+node;
@@ -195,7 +219,6 @@ public final class PrivateHistoryRouter {
             }
             if(generation!=IdentityArchive.generation())return null;
             return new PrivateHistoryScope(owner,read);
-        }
     }
 
     private static boolean strong(String kind) {

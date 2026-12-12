@@ -503,7 +503,7 @@ public final class IdentityArchive {
             }
             if(!complete)break;
             try(Cursor links=db.rawQuery("SELECT left_id,right_id,kind,last_seen FROM identity_links"
-                    + " WHERE (left_id=? OR right_id=?) AND blocked=0 AND last_seen>=?"
+                    + " WHERE (left_id=? OR right_id=?) AND blocked=0 AND (last_seen>=? OR "+retainedLink()+")"
                     + " ORDER BY left_id,right_id,kind",
                     new String[]{f,f,c})) {
                 while(links.moveToNext()) {
@@ -679,7 +679,7 @@ public final class IdentityArchive {
         }
         if(rows.size()<=limit) {
             try(Cursor c=db.rawQuery("SELECT left_id,right_id,kind,last_seen,blocked FROM identity_links"
-                    +" WHERE (left_id=? OR right_id=?) AND last_seen>=?"
+                    +" WHERE (left_id=? OR right_id=?) AND (last_seen>=? OR "+retainedLink()+")"
                     +" ORDER BY last_seen DESC,left_id,right_id,kind LIMIT ?",
                     new String[]{str(id),str(id),cutoff,str(limit+1-rows.size())})) {
                 while(c.moveToNext())rows.add(new Membership(id,c.getLong(0)==id?c.getLong(1):c.getLong(0),
@@ -704,7 +704,7 @@ public final class IdentityArchive {
         update.put("blocked",blocked?1:0);
         String previous=m.blocked?"1":"0";
         if(m.other!=0) {
-            boolean changed = db.update("identity_links",update,"left_id=? AND right_id=? AND kind=? AND blocked=? AND last_seen>=?",
+            boolean changed = db.update("identity_links",update,"left_id=? AND right_id=? AND kind=? AND blocked=? AND (last_seen>=? OR "+retainedLink()+")",
                     new String[]{str(Math.min(m.node,m.other)),str(Math.max(m.node,m.other)),m.kind,previous,cutoff})==1;
             if(changed) invalidateModerationEvidence();
             return changed;
@@ -863,6 +863,23 @@ public final class IdentityArchive {
             db.setTransactionSuccessful();
         } finally {db.endTransaction();}
         if(!remove.isEmpty()) {invalidateModerationEvidence();lastPrune=0;}
+    }
+
+    synchronized IdentityRecognition.Sample storedPrivateSample(long id,long now) {
+        if(id<=0||!file.exists())return null;
+        try(Cursor c=store.getReadableDatabase().rawQuery("SELECT t.network,o.mapping,n.value,i.value,h.value,a.value"
+                +" FROM observed_nodes o JOIN identities t ON t.id=o.identity_id"
+                +" JOIN atoms n ON n.id=o.nick JOIN atoms i ON i.id=o.ident JOIN atoms h ON h.id=o.host"
+                +" JOIN atoms a ON a.id=o.account WHERE o.identity_id=?",new String[]{str(id)})) {
+            if(!c.moveToFirst())return null;
+            return new IdentityRecognition.Sample(c.getString(0),mappingFromCode(c.getInt(1)),c.getString(2),
+                    c.getString(3),c.getString(4),c.getString(5),now);
+        }
+    }
+
+    private static String retainedLink() {
+        return "(kind IN ('NICK_CHANGE','CHGHOST') AND "+pinned("identity_links.left_id")
+                +" AND "+pinned("identity_links.right_id")+")";
     }
 
     public synchronized AccountAnchor readAccountAnchor(long id) {
@@ -1092,7 +1109,7 @@ public final class IdentityArchive {
                     +" ORDER BY k.last_seen DESC,k.p1,k.p2,k.p3 LIMIT 16)",new Object[]{cutoff});
             db.delete("identity_session_events","at < ?",new String[]{str(cutoff)});
             db.delete("accounts","last_seen < ?",new String[]{str(cutoff)});
-            db.delete("identity_links","last_seen < ?",new String[]{Long.toString(cutoff)});
+            db.delete("identity_links","last_seen < ? AND NOT "+retainedLink(),new String[]{str(cutoff)});
             db.execSQL("DELETE FROM identities WHERE last_seen < ?"
                     + " AND id NOT IN (SELECT identity_id FROM masks)"
                     + " AND id NOT IN (SELECT identity_id FROM accounts)"

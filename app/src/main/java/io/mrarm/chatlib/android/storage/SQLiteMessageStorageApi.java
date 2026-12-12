@@ -46,9 +46,9 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     private SQLiteMessageStorageFile currentFile;
     private volatile java.util.function.BiFunction<String,MessageInfo,java.util.function.Supplier<PrivateHistoryScope>> privateRouter;
 
-    private volatile java.util.function.Consumer<String> privateWriteListener;
+    private volatile java.util.function.Consumer<PrivateHistoryScope> privateWriteListener;
     private volatile java.util.function.Consumer<java.util.Set<String>> privateInventoryListener;
-    public void setPrivateHistoryListeners(java.util.function.Consumer<String> beforeWrite,
+    public void setPrivateHistoryListeners(java.util.function.Consumer<PrivateHistoryScope> beforeWrite,
             java.util.function.Consumer<java.util.Set<String>> inventory) {
         privateWriteListener=beforeWrite;privateInventoryListener=inventory;
     }
@@ -139,7 +139,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         java.util.function.Supplier<PrivateHistoryScope> history=captureHistory(channel,messageInfo);
         return executor.queue(() -> {
             PrivateHistoryScope scope=history.get();
-            if(scope!=null&&privateWriteListener!=null)privateWriteListener.accept(scope.owner);
+            if(scope!=null&&privateWriteListener!=null)privateWriteListener.accept(scope);
             Date d = new Date();
             SQLiteMessageStorageFile file = openFileFor(d, false);
             long msgId;
@@ -378,6 +378,47 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     }
 
     /** Re-check inactivity in the same queue as incoming and outgoing writes. */
+    public Future<PrivateHistoryScope> getPrivateHistoryScope(String channel) {
+        java.util.function.Supplier<PrivateHistoryScope> captured=captureHistory(channel,null);
+        return executor.queue(captured::get,null,null);
+    }
+
+    public Future<Integer> deleteInactivePrivateHistories(long cutoff,
+            java.util.function.Supplier<java.util.Set<String>> protections,
+            java.util.function.Function<Map<String,PrivateHistoryEntry>,List<java.util.Set<String>>> groups) {
+        return executor.queue(()->{
+            Map<String,PrivateHistoryEntry> current=privateInventory();
+            java.util.Set<String> protectedOwners=protections.get(),remove=new java.util.HashSet<>();
+            for(java.util.Set<String> group:groups.apply(current)) {
+                long latest=0;boolean keep=false;
+                for(String owner:group) {
+                    PrivateHistoryEntry row=current.get(owner);
+                    if(row==null||protectedOwners.contains(owner)){keep=true;break;}
+                    latest=Math.max(latest,row.lastMessage);
+                }
+                if(!keep&&latest<cutoff)remove.addAll(group);
+            }
+            return deletePrivateOwnersNow(remove);
+        },null,null);
+    }
+
+    private int deletePrivateOwnersNow(java.util.Set<String> owners) {
+        if(owners.isEmpty())return 0;
+        for(long id:existingDailyFiles()) {
+            SQLiteMessageStorageFile file=openFileFor(id,true);
+            try {file.deletePrivateOwners(owners);}
+            finally {file.removeReference();}
+        }
+        privateInventory();
+        java.util.Set<MessageListener> notify=new java.util.HashSet<>();
+        synchronized(listeners) {
+            notify.addAll(globalListeners);
+            for(List<MessageListener> list:listeners.values())notify.addAll(list);
+        }
+        for(MessageListener listener:notify)listener.onPrivateHistoriesDeleted();
+        return owners.size();
+    }
+
     public Future<Integer> deletePrivateHistories(java.util.Set<String> selected,long inactiveBefore,
             java.util.Set<String> protectedOwners) {
         java.util.Set<String> requested=new java.util.HashSet<>(selected);
@@ -390,14 +431,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                     if(entry.lastMessage<inactiveBefore&&!protectedCopy.contains(entry.owner))remove.add(entry.owner);
                 } else if(requested.contains(entry.owner))remove.add(entry.owner);
             }
-            if(remove.isEmpty())return 0;
-            for(long id:existingDailyFiles()) {
-                SQLiteMessageStorageFile file=openFileFor(id,true);
-                try {file.deletePrivateOwners(remove);}
-                finally {file.removeReference();}
-            }
-            privateInventory();
-            return remove.size();
+            return deletePrivateOwnersNow(remove);
         },null,null);
     }
 
@@ -407,16 +441,8 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             PrivateHistoryScope scope=capture.get();
             if(scope==null)return 0;
             java.util.Set<String> remove=new java.util.HashSet<>(scope.visibleOwners);
-            int count=0;
-            Map<String,PrivateHistoryEntry> current=privateInventory();
-            for(String owner:remove)if(current.containsKey(owner))count++;
-            for(long id:existingDailyFiles()) {
-                SQLiteMessageStorageFile file=openFileFor(id,true);
-                try {file.deletePrivateOwners(remove);}
-                finally {file.removeReference();}
-            }
-            privateInventory();
-            return count;
+            remove.retainAll(privateInventory().keySet());
+            return deletePrivateOwnersNow(remove);
         },null,null);
     }
 
