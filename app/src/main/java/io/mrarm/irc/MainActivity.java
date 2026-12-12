@@ -1,5 +1,7 @@
 package io.mrarm.irc;
 
+import io.mrarm.irc.lua.LuaEjectConfirmation;
+
 import android.Manifest;
 import android.app.Dialog;
 import android.content.Context;
@@ -460,6 +462,7 @@ public class MainActivity extends ThemedActivity implements IRCApplication.ExitC
 
     @Override
     protected void onPause() {
+        LuaEjectConfirmation.dismiss(this);
         NotificationManager.getInstance().setInAppAlertListener(null);
         super.onPause();
         WarningHelper.setActivity(null);

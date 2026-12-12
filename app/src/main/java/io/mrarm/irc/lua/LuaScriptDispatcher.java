@@ -39,6 +39,7 @@ import io.mrarm.chatlib.irc.IRCConnection;
 import io.mrarm.chatlib.irc.ServerConnectionData;
 import io.mrarm.irc.R;
 import io.mrarm.irc.util.ChannelOperatorUtils;
+import io.mrarm.irc.util.WarningHelper;
 import io.mrarm.irc.util.StyledAttributesHelper;
 import io.mrarm.irc.dialog.OperatorCommandComposer;
 import io.mrarm.chatlib.dto.MessageSenderInfo;
@@ -2083,23 +2084,125 @@ public final class LuaScriptDispatcher {
         if (account != null && !account.equalsIgnoreCase(nick))
             masks.add(account + "!*@*");
 
-        // Validate the complete plan before any IRC command is emitted.
+        // Prepare the entire manual plan, but send nothing until the native
+        // foreground dialog explicitly approves the selected, edited commands.
+        List<String> commands = new ArrayList<>();
         for (String mask : timedHostMasks)
-            api.sendCommand("TBAN", false,
-                    new String[]{channel, hostDuration, mask}, null, null);
-        boolean hadVoice = LuaModerationPolicy.targetHasVoice(member);
-        if (hadVoice) api.sendCommand("MODE", false,
-                new String[]{channel, "-v", nick}, null, null);
-        api.sendCommand("KICK", true, new String[]{channel, nick, reason}, null, null);
+            commands.add("TBAN " + channel + " " + hostDuration + " " + mask);
+        if (LuaModerationPolicy.targetHasVoice(member))
+            commands.add("MODE " + channel + " -v " + nick);
+        commands.add("KICK " + channel + " " + nick + " :" + reason);
         for (String mask : masks)
-            api.sendCommand("MODE", false,
-                    new String[]{channel, "+b", mask}, null, null);
-        String result = "[Lua: " + script.name + "] " + channel + " - " +
-                nick + ": TBAN " + hostDuration + " " +
-                String.join(" / ", timedHostMasks) +
-                (hadVoice ? ", -v" : "") + ", KICK (" + reason +
-                "), ban " + String.join(" / ", masks) + " - comandi inviati";
-        main.post(() -> emitConsole(connection, result));
+            commands.add("MODE " + channel + " +b " + mask);
+        IrcIdentityCache cache = api.getServerConnectionData().getIdentityCache();
+        Object membership = cache.membershipToken(channel, nick);
+        if (membership == null) {
+            ejectFailure(connection, script.id, realMask, "target continuity unavailable");
+            return;
+        }
+        long registration = api.getServerConnectionData().getRegistrationTimeMillis();
+        String extban = api.getServerConnectionData().getSupportList().getExtban();
+        String accountExtban = api.getServerConnectionData().getSupportList().getAccountExtban();
+        main.post(() -> {
+            android.app.Activity activity = WarningHelper.getActivity();
+            if (!LuaEjectConfirmation.show(activity, realMask, connection.getName(), channel,
+                    nick, identity, commands, approved -> io.post(() -> scheduleConfirmedEject(
+                            connection, api, script, request, channel, nick, realMask,
+                            identity, membership, registration, extban, accountExtban, approved)),
+                    () -> emitConsole(connection, (realMask ? "Kill: " : "Espelli: ") +
+                            context.getString(R.string.lua_eject_cancelled)))) {
+                ejectFailure(connection, script.id, realMask,
+                        "confirmation unavailable or another confirmation is open");
+            }
+        });
+    }
+
+    private boolean ejectContextCurrent(ServerConnectionInfo connection, IRCConnection api,
+                                        LuaScriptStore.Script original, Pending request, String channel,
+                                        long registration, String extban, String accountExtban) {
+        LuaScriptStore.Script current = store.find(original.id);
+        return request.epoch == identityEpoch.get() && !console.isPaused(request.server) &&
+                console.generation(request.server) == request.generation &&
+                current != null && java.util.Objects.equals(original.sha256, current.sha256) &&
+                LuaModerationPolicy.scopedEject(current, request.server, request.channel, request.event, channel) &&
+                connection.isConnected() && connection.getApiInstance() == api &&
+                api.getServerConnectionData().getRegistrationTimeMillis() == registration &&
+                java.util.Objects.equals(extban, api.getServerConnectionData().getSupportList().getExtban()) &&
+                java.util.Objects.equals(accountExtban, api.getServerConnectionData().getSupportList().getAccountExtban());
+    }
+
+    /** Re-enter pacing only after approval; waiting for the user holds no pacing slot. */
+    private void scheduleConfirmedEject(ServerConnectionInfo connection, IRCConnection api,
+                                        LuaScriptStore.Script script, Pending request, String channel,
+                                        String nick, boolean realMask, IrcIdentityCache.Identity identity,
+                                        Object membership, long registration, String extban,
+                                        String accountExtban, List<String> approved) {
+        LuaModerationPacer.Slot confirmed = moderationPacer.reserve(
+                request.server, script.id, SystemClock.elapsedRealtime());
+        if (confirmed == null) {
+            ejectFailure(connection, script.id, realMask, "moderation queue full");
+            return;
+        }
+        boolean scheduled = io.postDelayed(() -> {
+            try {
+                if (!moderationPacer.isCurrent(confirmed) ||
+                        moderationPacer.isExpired(confirmed, SystemClock.elapsedRealtime()) ||
+                        !ejectContextCurrent(connection, api, script, request, channel,
+                                registration, extban, accountExtban)) {
+                    ejectFailure(connection, script.id, realMask, "confirmation no longer current");
+                    return;
+                }
+                NickWithPrefix live = ChannelOperatorUtils.findMember(connection, channel, nick);
+                IrcIdentityCache cache = api.getServerConnectionData().getIdentityCache();
+                if (!LuaModerationPolicy.liveTargetAllowed(connection.isConnected(),
+                        ChannelOperatorUtils.hasOperatorPrivileges(connection, channel, false),
+                        live != null, LuaModerationPolicy.isSelf(
+                                api.getServerConnectionData().getSupportList().getCaseMapping(),
+                                nick, connection.getUserNick()), nick) ||
+                        !LuaModerationPolicy.ejectableTarget(live) ||
+                        membership != cache.membershipToken(channel, nick) ||
+                        !LuaEjectPlan.sameIdentity(identity, cache.get(nick))) {
+                    ejectFailure(connection, script.id, realMask,
+                            "target or privileges changed; reopen confirmation");
+                    return;
+                }
+                List<String> checked = LuaEjectPlan.validate(approved, channel, nick);
+                if (checked == null) {
+                    ejectFailure(connection, script.id, realMask, "invalid edited commands");
+                    return;
+                }
+                int sent = 0;
+                try {
+                    for (String command : checked) {
+                        // Membership is checked once before the batch: our own KICK
+                        // removes it. Connection/permission checks still apply to every line.
+                        if (!ejectContextCurrent(connection, api, script, request, channel,
+                                registration, extban, accountExtban) ||
+                                !ChannelOperatorUtils.hasOperatorPrivileges(connection, channel, false))
+                            throw new IllegalStateException("connection or privileges changed");
+                        api.sendCommandRaw(command, null, null).get();
+                        sent++;
+                    }
+                } catch (Exception failure) {
+                    if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+                    store.recordLog(script.id, "Manual moderation interrupted after " + sent +
+                            "/" + checked.size() + " commands: " + failure.getClass().getSimpleName());
+                }
+                final int completed = sent;
+                String result = "[Lua: " + script.name + "] " + channel + " - " + nick +
+                        ": " + context.getString(R.string.lua_eject_sent, completed, checked.size()) +
+                        "\n" + String.join("\n", checked.subList(0, completed));
+                main.post(() -> emitConsole(connection, result));
+            } catch (RuntimeException failure) {
+                ejectFailure(connection, script.id, realMask, "confirmation unavailable");
+            } finally {
+                moderationPacer.complete(confirmed);
+            }
+        }, confirmed.delayMs);
+        if (!scheduled) {
+            moderationPacer.complete(confirmed);
+            ejectFailure(connection, script.id, realMask, "moderation worker unavailable");
+        }
     }
 
     private void killFailure(ServerConnectionInfo connection, String scriptId, String detail) {

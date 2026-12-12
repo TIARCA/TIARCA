@@ -106,6 +106,7 @@ validation; the complete AutoMod migration below is still open.
 - [ ] Verify remaining SimosNap cloak case ending 37.IP, all supported
   host shapes and ban scope; avoid unnecessary broad bans.
 - [ ] Test command routing and observed target evidence.
+- [ ] Native confirmation for manual Kill/Espelli: edit and select generated commands, reset, cancel, recheck operator consent and target continuity before sending. No AutoMod confirmation.
 
 The short SimosNap cloak with one suffix label before .IP now follows
 the same reduction as longer cloaks: e.g. *.37.IP, *.100.37.IP or

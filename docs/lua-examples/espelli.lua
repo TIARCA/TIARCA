@@ -42,6 +42,6 @@ tiarca.on("command", function(event)
     return
   end
   -- Un'unica azione: il client verifica OP, membro, host e account
-  -- prima di inviare, nell'ordine, tutti i comandi IRC.
+  -- e mostra un'anteprima modificabile prima di inviare i comandi IRC selezionati.
   tiarca.eject(channel, nick, "utente non gradito")
 end)
