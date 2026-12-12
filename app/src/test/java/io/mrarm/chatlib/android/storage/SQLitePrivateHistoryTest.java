@@ -183,25 +183,50 @@ public class SQLitePrivateHistoryTest {
         assertEquals(java.util.Collections.singletonList("new"),messages("#room"));
     }
 
-    @Test public void quotaRevalidatesProtectedAndNewlyActiveHistoriesInMixedDatabase() throws Exception {
+    @Test public void quotasTrimOldSlicesAndPreserveTodaysMessagesAndProtectedHistories() throws Exception {
         storage.setPrivateHistoryRouter((nick,message)->()->nick.startsWith("#")?null:new PrivateHistoryScope(nick));
-        long old=System.currentTimeMillis()-10000,now=System.currentTimeMillis();
-        for(String target:new String[]{"#old","#protected","#new","oldPeer","protectedPeer"})
+        long old=System.currentTimeMillis()-86400000L,now=System.currentTimeMillis();
+        for(String target:new String[]{"#old","#protected","#active","oldPeer","protectedPeer"})
             storage.addMessage(target,new MessageInfo(null,new Date(old),"old",MessageInfo.MessageType.NORMAL),null,null).get();
-        storage.addMessage("#new",new MessageInfo(null,new Date(now),"new",MessageInfo.MessageType.NORMAL),null,null).get();
-        java.util.Map<String,Long> channels=new java.util.HashMap<>(),peers=new java.util.HashMap<>();
-        for(String ch:new String[]{"#old","#protected","#new"})channels.put(ch,old);
-        peers.put("oldPeer",old);peers.put("protectedPeer",old);
-        assertEquals(Integer.valueOf(2),storage.deleteQuotaHistories(channels,peers,
-                ()->java.util.Collections.singleton("#protected"),()->java.util.Collections.singleton("protectedPeer"),
-                entries->entries.keySet().stream().map(java.util.Collections::singleton).collect(Collectors.toList())).get());
+        storage.close();
+        java.text.SimpleDateFormat format=new java.text.SimpleDateFormat("'messages-'yyyy-MM-dd'.db'",java.util.Locale.getDefault());
+        File today=new File(directory,format.format(new Date(now)));
+        java.util.Calendar yesterday=java.util.Calendar.getInstance();yesterday.add(java.util.Calendar.DAY_OF_MONTH,-1);
+        assertTrue(today.renameTo(new File(directory,format.format(yesterday.getTime()))));
+        storage.open();
+        storage.addMessage("#active",new MessageInfo(null,new Date(now),"new",MessageInfo.MessageType.NORMAL),null,null).get();
+        storage.addMessage("oldPeer",new MessageInfo(null,new Date(now),"new private",MessageInfo.MessageType.NORMAL),null,null).get();
+        java.util.function.Function<java.util.Map<String,PrivateHistoryEntry>,java.util.List<java.util.Set<String>>> groups=
+                entries->entries.keySet().stream().map(java.util.Collections::singleton).collect(Collectors.toList());
+        java.util.List<SQLiteMessageStorageApi.QuotaSegment> segments=storage.listQuotaSegments(
+                java.util.Collections::emptySet,java.util.Collections::emptySet,groups).get();
+        assertEquals(5,segments.size());
+        assertEquals(Integer.valueOf(3),storage.deleteQuotaSegments(segments,
+                ()->java.util.Collections.singleton("#protected"),()->java.util.Collections.singleton("protectedPeer"),groups).get());
         assertEquals(2,storage.listChannelHistories().get().size());
-        assertEquals(1,storage.listPrivateHistories().get().size());
-        assertTrue(storage.listChannelHistories().get().containsKey("#protected"));
-        assertTrue(storage.listChannelHistories().get().containsKey("#new"));
-        assertTrue(storage.listPrivateHistories().get().containsKey("protectedPeer"));
+        assertEquals(2,storage.listPrivateHistories().get().size());
+        assertEquals(java.util.Collections.singletonList("new"),storage.getMessages("#active",10,null,null,null,null).get()
+                .getMessages().stream().map(MessageInfo::getMessage).collect(Collectors.toList()));
+        assertEquals(java.util.Collections.singletonList("new private"),storage.getMessages("oldPeer",10,null,null,null,null).get()
+                .getMessages().stream().map(MessageInfo::getMessage).collect(Collectors.toList()));
+        assertTrue(storage.listQuotaSegments(()->java.util.Collections.singleton("#protected"),
+                ()->java.util.Collections.singleton("protectedPeer"),groups).get().isEmpty());
         storage.clearHistories().get();
         assertTrue(storage.listChannelHistories().get().isEmpty());
+        assertTrue(storage.listPrivateHistories().get().isEmpty());
+        assertTrue(!new File(directory,format.format(yesterday.getTime())).exists());
+        assertTrue(today.exists());
+    }
+
+    @Test public void deletingLastPrivateMessageReleasesItsInventoryReference() throws Exception {
+        storage.setPrivateHistoryRouter((nick,message)->()->new PrivateHistoryScope("owner"));
+        java.util.Set<String> retained=new java.util.HashSet<>();
+        storage.setPrivateHistoryListeners(scope->retained.add(scope.owner),owners->{retained.clear();retained.addAll(owners);});
+        storage.addMessage("peer",new MessageInfo(null,new Date(),"message",MessageInfo.MessageType.NORMAL),null,null).get();
+        assertTrue(retained.contains("owner"));
+        io.mrarm.chatlib.dto.MessageList messages=storage.getMessages("peer",10,null,null,null,null).get();
+        storage.deleteMessages("peer",messages.getMessageIds(),null,null).get();
+        assertTrue(retained.isEmpty());
         assertTrue(storage.listPrivateHistories().get().isEmpty());
     }
 

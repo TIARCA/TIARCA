@@ -111,6 +111,7 @@ public final class PrivateHistoryManager {
         }
         SQLiteMessageStorageApi storage=new SQLiteMessageStorageApi(dir);
         storage.setPrivateHistoryListeners(null,owners->reconcile(ctx,server,owners));
+        storage.setChannelInventoryListener(channels->reconcileChannels(ctx,server,channels));
         try {return task.run(storage);} finally {storage.dispose();}
     }
     public static void reconcile(Context ctx,UUID server,Set<String> owners) {
@@ -258,8 +259,7 @@ public final class PrivateHistoryManager {
         for(Map.Entry<UUID,String> server:servers(ctx).entrySet()) {
             UUID id=server.getKey();
             Map<String,PrivateHistoryEntry> entries=withStorage(ctx,id,storage->storage.listChannelHistories().get());
-            if(entries==null)entries=Collections.emptyMap();
-            reconcileChannels(ctx,id,entries.keySet());
+            if(entries==null) {entries=Collections.emptyMap();reconcileChannels(ctx,id,Collections.emptySet());}
             Set<String> protectedSet=protectedChannels(ctx,id);
             for(PrivateHistoryEntry entry:entries.values())
                 result.add(new Row(id,server.getValue(),entry,protectedSet));
@@ -310,9 +310,7 @@ public final class PrivateHistoryManager {
         for(Map.Entry<UUID,Set<String>> server:channels.entrySet()) {
             UUID id=server.getKey();
             Integer count=withStorage(ctx,id,storage->{
-                int removed=storage.deleteChannelHistories(server.getValue(),0,Collections::emptySet).get();
-                reconcileChannels(ctx,id,storage.listChannelHistories().get().keySet());
-                return removed;
+                return storage.deleteChannelHistories(server.getValue(),0,Collections::emptySet).get();
             });
             if(count!=null)deleted+=count;
         }
@@ -337,7 +335,7 @@ public final class PrivateHistoryManager {
         Integer deleted=withStorage(ctx,server,storage->{
             int count=days==0?0:storage.deleteChannelHistories(Collections.emptySet(),
                     System.currentTimeMillis()-days*86400000L,()->protectedChannels(ctx,server)).get();
-            reconcileChannels(ctx,server,storage.listChannelHistories().get().keySet());
+            storage.listChannelHistories().get();
             return count;
         });
         if(deleted==null)reconcileChannels(ctx,server,Collections.emptySet());
@@ -350,40 +348,19 @@ public final class PrivateHistoryManager {
         return count;
     }
 
-    /** Worker-only unified inventory for quota administration. */
-    public static List<Row> quotaRows(Context ctx,UUID server,String serverName) throws Exception {
-        IdentityArchive archive=IdentityArchive.get(ctx);
-        List<Row> rows=withStorage(ctx,server,storage->{
-            List<Row> result=new ArrayList<>();
-            Map<String,PrivateHistoryEntry> entries=storage.listPrivateHistories().get();
-            Set<String> protections=protectedOwners(ctx,server);
-            for(Set<String> group:groups(ctx,entries))
-                result.add(new Row(server,serverName,group,entries,archive,protections));
-            Map<String,PrivateHistoryEntry> channels=storage.listChannelHistories().get();
-            reconcileChannels(ctx,server,channels.keySet());
-            Set<String> keep=protectedChannels(ctx,server);
-            for(PrivateHistoryEntry entry:channels.values())result.add(new Row(server,serverName,entry,keep));
-            return result;
-        });
-        if(rows==null) {
+    public static List<SQLiteMessageStorageApi.QuotaSegment> quotaSegments(Context ctx,UUID server) throws Exception {
+        List<SQLiteMessageStorageApi.QuotaSegment> segments=withStorage(ctx,server,
+                storage->storage.listQuotaSegments(()->protectedChannels(ctx,server),
+                        ()->protectedOwners(ctx,server),entries->groups(ctx,entries)).get());
+        if(segments==null) {
             reconcile(ctx,server,Collections.emptySet());reconcileChannels(ctx,server,Collections.emptySet());
             return Collections.emptyList();
         }
-        return rows;
+        return segments;
     }
-    public static int deleteQuotaRows(Context ctx,UUID server,List<Row> rows) throws Exception {
-        Map<String,Long> channels=new HashMap<>(),owners=new HashMap<>();
-        for(Row row:rows) {
-            if(!row.server.equals(server)||row.protectedHistory)continue;
-            Map<String,Long> target=row.channelHistory?channels:owners;
-            for(String owner:row.owners)target.put(owner,row.lastMessage);
-        }
-        Integer result=withStorage(ctx,server,storage->{
-            int count=storage.deleteQuotaHistories(channels,owners,()->protectedChannels(ctx,server),
-                    ()->protectedOwners(ctx,server),entries->groups(ctx,entries)).get();
-            reconcileChannels(ctx,server,storage.listChannelHistories().get().keySet());
-            return count;
-        });
+    public static int deleteQuotaSegments(Context ctx,UUID server,List<SQLiteMessageStorageApi.QuotaSegment> segments) throws Exception {
+        Integer result=withStorage(ctx,server,storage->storage.deleteQuotaSegments(segments,
+                ()->protectedChannels(ctx,server),()->protectedOwners(ctx,server),entries->groups(ctx,entries)).get());
         return result==null?0:result;
     }
     public static void maintainAllHistories(Context ctx,UUID server) throws Exception {
@@ -394,7 +371,7 @@ public final class PrivateHistoryManager {
         Integer result=withStorage(ctx,server,storage->{
             storage.clearHistories().get();storage.pruneEmptyDailyFiles().get();
             storage.listPrivateHistories().get();
-            reconcileChannels(ctx,server,storage.listChannelHistories().get().keySet());
+            storage.listChannelHistories().get();
             return 0;
         });
         if(result==null) {

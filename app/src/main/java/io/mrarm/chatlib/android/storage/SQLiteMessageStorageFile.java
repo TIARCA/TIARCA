@@ -402,31 +402,32 @@ public class SQLiteMessageStorageFile {
         }
     }
 
-    public synchronized void removeMessage(String channel, long id) {
-        requireWrite();
-        String tableName = MessagesContract.MessageEntry.getEscapedTableName(channel);
-        database.execSQL("UPDATE " + tableName + " SET " +
-                MessagesContract.MessageEntry.COLUMN_NAME_TYPE + "=" +
-                    MessageStorageHelper.TYPE_DELETED +
-                " WHERE " +
-                MessagesContract.MessageEntry._ID + "=?", new String[]{String.valueOf(id)});
+    public synchronized void removeMessage(String channel,long id) {
+        removeMessageRange(channel,id,id,null);
     }
 
-    public synchronized void removeMessageRange(String channel, long firstId, long lastId) {
+    public synchronized void removeMessageRange(String channel,long firstId,long lastId) {
         removeMessageRange(channel,firstId,lastId,null);
     }
 
-    public synchronized void removeMessageRange(String channel, long firstId, long lastId,
-                                                PrivateHistoryScope scope) {
+    public synchronized void removeMessageRange(String channel,long firstId,long lastId,PrivateHistoryScope scope) {
         requireWrite();
-        String tableName = historyTable(channel,scope);
-        database.execSQL("UPDATE " + tableName + " SET " +
-                MessagesContract.MessageEntry.COLUMN_NAME_TYPE + "=" +
-                    MessageStorageHelper.TYPE_DELETED +
-                " WHERE " +
-                MessagesContract.MessageEntry._ID + ">=? AND " +
-                MessagesContract.MessageEntry._ID + "<=?" + ownerFilter(scope),
-                new String[]{String.valueOf(firstId), String.valueOf(lastId)});
+        String name=scope==null?MessagesContract.MessageEntry.TABLE_NAME_PREFIX+channel:"tiarca_private_history_v2";
+        if(!tableExists(name))return;
+        String table=historyTable(channel,scope);
+        try(Cursor secure=database.rawQuery("PRAGMA secure_delete=ON",null)) {secure.moveToFirst();}
+        database.beginTransaction();
+        try {
+            database.execSQL("UPDATE "+table+" SET sender_data=NULL,sender_uuid=NULL,date=0,text=NULL,type=-1,extra=NULL"
+                    +(scope==null?"":",private_owner=''")
+                    +" WHERE _id>=? AND _id<=? AND type<>-1"+ownerFilter(scope),
+                    new Object[]{firstId,lastId});
+            database.execSQL("DELETE FROM "+table+" WHERE type=-1 AND _id<>(SELECT max(_id) FROM "+table+")");
+            if(scope!=null&&tableExists("tiarca_private_peers"))
+                database.execSQL("DELETE FROM tiarca_private_peers WHERE NOT EXISTS(SELECT 1 FROM tiarca_private_history_v2 h"
+                        +" WHERE h.private_owner=tiarca_private_peers.owner AND h.type IN(0,1,2))");
+            database.setTransactionSuccessful();
+        } finally {database.endTransaction();}
     }
 
     /** One-time reset of all legacy nickname/channel message tables.

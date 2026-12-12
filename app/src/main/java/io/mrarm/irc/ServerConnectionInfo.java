@@ -203,6 +203,8 @@ public class ServerConnectionInfo {
                 }
                 catch(RuntimeException e) {Log.w("ServerConnectionInfo","Unable to retain private identity",e);}
             },owners->io.mrarm.irc.identity.PrivateHistoryManager.reconcile(mManager.getContext(),getUUID(),owners));
+            storage.setChannelInventoryListener(channels->
+                    io.mrarm.irc.identity.PrivateHistoryManager.reconcileChannels(mManager.getContext(),getUUID(),channels));
             connection.getServerConnectionData().setMessageStorageApi(storage);
             mSQLiteMiscStorage = new SQLiteMiscStorage(configManager.getServerMiscDataFile(getUUID()));
             connection.getServerConnectionData().setChannelDataStorage(new SQLiteChannelDataStorage(mSQLiteMiscStorage));

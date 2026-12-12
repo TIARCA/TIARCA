@@ -4,6 +4,7 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi.QuotaSegment;
 import io.mrarm.irc.config.AppSettings;
 import io.mrarm.irc.config.ServerConfigData;
 import io.mrarm.irc.config.ServerConfigManager;
@@ -17,8 +18,8 @@ import java.util.*;
 import java.util.concurrent.Executor;
 
 /** One worker administers both types of history. Quotas are soft physical
- * limits: remove the least recently active unprotected histories, not mixed
- * daily databases. All row changes run on the owning storage executor. */
+ * limits: trim old unprotected daily slices, not mixed databases or today's
+ * ongoing conversations. All row changes run on the owning storage executor. */
 public final class ChatLogStorageManager implements ServerConfigManager.ConnectionsListener {
     private static final int MIN_GLOBAL_MESSAGES_UPDATE=1024,MIN_SERVER_MESSAGES_UPDATE=128;
     private static final long DAY=86400000L,HOUR=3600000L;
@@ -35,6 +36,8 @@ public final class ChatLogStorageManager implements ServerConfigManager.Connecti
     private final Handler timer=new Handler(Looper.getMainLooper());
     private volatile long globalLimit,defaultServerLimit;
     private int messageCounter;
+    private final Set<UUID> pendingUpdates=new HashSet<>();
+    private boolean globalPending;
 
     public ChatLogStorageManager(Context context) {
         this.context=context.getApplicationContext();
@@ -58,7 +61,17 @@ public final class ChatLogStorageManager implements ServerConfigManager.Connecti
         defaultServerLimit=AppSettings.getStorageLimitServer();
     }
 
-    public void requestUpdate(UUID server) {requestUpdate(server,()->{});}
+    public synchronized void requestUpdate(UUID server) {
+        if(globalPending)return;
+        if(server==null)globalPending=true;
+        else if(!pendingUpdates.add(server))return;
+        requestUpdate(server,()->{
+            synchronized(this) {
+                if(server==null)globalPending=false;
+                else pendingUpdates.remove(server);
+            }
+        });
+    }
     public void requestUpdate(UUID server,Runnable callback) {
         worker.execute(()->{
             try {performUpdate(server);}
@@ -77,6 +90,7 @@ public final class ChatLogStorageManager implements ServerConfigManager.Connecti
     }
 
     private void performUpdate(UUID only) throws Exception {
+        readLimits();
         try {PrivateHistoryManager.initializeAccountPins(context);}
         catch(Exception e) {Log.w("ChatLogStorage","Account inventory incomplete",e);}
         Map<UUID,String> servers=PrivateHistoryManager.servers(context);
@@ -122,33 +136,38 @@ public final class ChatLogStorageManager implements ServerConfigManager.Connecti
         long size=0;for(UUID server:servers)size+=bytes(server);return size;
     }
 
+    private static final class Candidate {
+        final UUID server;
+        final QuotaSegment segment;
+        Candidate(UUID server,QuotaSegment segment){this.server=server;this.segment=segment;}
+    }
+
     private void enforceQuota(Map<UUID,String> servers,long limit) throws Exception {
-        // Snapshot candidates once. Revalidate each batch in the storage
-        // executor; never chase histories created during this quota pass.
-        List<PrivateHistoryManager.Row> candidates=new ArrayList<>();
-        for(Map.Entry<UUID,String> server:servers.entrySet())
-            candidates.addAll(PrivateHistoryManager.quotaRows(context,server.getKey(),server.getValue()));
-        candidates.removeIf(row->row.protectedHistory);
-        candidates.sort(Comparator.comparingLong((PrivateHistoryManager.Row row)->row.lastMessage)
-                .thenComparing(PrivateHistoryManager.Row::key));
+        List<Candidate> candidates=new ArrayList<>();
+        for(UUID server:servers.keySet())
+            for(QuotaSegment segment:PrivateHistoryManager.quotaSegments(context,server))
+                candidates.add(new Candidate(server,segment));
+        candidates.sort(Comparator.comparingLong((Candidate c)->c.segment.day)
+                .thenComparingLong(c->c.segment.lastMessage)
+                .thenComparing(c->c.server.toString()).thenComparing(c->c.segment.owner));
         int position=0;
         while(position<candidates.size()) {
             long excess=bytes(servers.keySet())-limit;
             if(excess<=0)return;
-            Map<UUID,List<PrivateHistoryManager.Row>> batch=new LinkedHashMap<>();
+            Map<UUID,List<QuotaSegment>> batch=new LinkedHashMap<>();
             long estimated=0;
             do {
-                PrivateHistoryManager.Row row=candidates.get(position++);
-                batch.computeIfAbsent(row.server,k->new ArrayList<>()).add(row);
-                estimated+=Math.max(1,row.bytes);
+                Candidate candidate=candidates.get(position++);
+                batch.computeIfAbsent(candidate.server,k->new ArrayList<>()).add(candidate.segment);
+                estimated+=Math.max(1,candidate.segment.bytes);
             } while(position<candidates.size()&&estimated<excess);
-            for(Map.Entry<UUID,List<PrivateHistoryManager.Row>> entry:batch.entrySet()) {
+            for(Map.Entry<UUID,List<QuotaSegment>> entry:batch.entrySet()) {
                 if(bytes(servers.keySet())<=limit)return;
-                PrivateHistoryManager.deleteQuotaRows(context,entry.getKey(),entry.getValue());
+                PrivateHistoryManager.deleteQuotaSegments(context,entry.getKey(),entry.getValue());
             }
         }
         long remaining=bytes(servers.keySet())-limit;
-        if(remaining>0)Log.i("ChatLogStorage","Soft quota exceeded by "+remaining+" bytes; protected or live data/SQLite overhead retained");
+        if(remaining>0)Log.i("ChatLogStorage","Soft quota exceeded by "+remaining+" bytes; protected/current-day data or SQLite overhead retained");
     }
 
     public synchronized void onMessage(ServerConnectionInfo connection) {

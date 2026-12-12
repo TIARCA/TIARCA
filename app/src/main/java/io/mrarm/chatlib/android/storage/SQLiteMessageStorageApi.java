@@ -48,6 +48,10 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     private volatile java.util.function.Consumer<PrivateHistoryScope> privateWriteListener;
     private volatile java.util.function.Consumer<java.util.Set<String>> privateInventoryListener;
+    private volatile java.util.function.Consumer<java.util.Set<String>> channelInventoryListener;
+    public void setChannelInventoryListener(java.util.function.Consumer<java.util.Set<String>> listener) {
+        channelInventoryListener=listener;
+    }
     public void setPrivateHistoryListeners(java.util.function.Consumer<PrivateHistoryScope> beforeWrite,
             java.util.function.Consumer<java.util.Set<String>> inventory) {
         privateWriteListener=beforeWrite;privateInventoryListener=inventory;
@@ -352,8 +356,8 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                 } else {
                     if (previousFileId != -1&&getFilePathFor(previousFileId).isFile()) {
                         SQLiteMessageStorageFile file = openFileFor(previousFileId, true);
-                        file.removeMessageRange(channel, previousFirstRowId, previousLastRowId,scope);
-                        file.removeReference();
+                        try {file.removeMessageRange(channel, previousFirstRowId, previousLastRowId,scope);}
+                        finally {file.removeReference();}
                     }
                     previousFileId = mmid.fileDateId;
                     previousFirstRowId = previousLastRowId = mmid.id;
@@ -361,9 +365,12 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             }
             if (previousFileId != -1&&getFilePathFor(previousFileId).isFile()) {
                 SQLiteMessageStorageFile file = openFileFor(previousFileId, true);
-                file.removeMessageRange(channel, previousFirstRowId, previousLastRowId,scope);
-                file.removeReference();
+                try {file.removeMessageRange(channel, previousFirstRowId, previousLastRowId,scope);}
+                finally {file.removeReference();}
             }
+            pruneEmptyDailyFilesNow();
+            if(scope==null)channelInventory();else privateInventory();
+            notifyHistoriesDeleted();
             return null;
         }, callback, errorCallback);
     }
@@ -418,6 +425,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                     result.merge(entry.owner,entry,PrivateHistoryEntry::combine);
             } finally {file.removeReference();}
         }
+        if(channelInventoryListener!=null)channelInventoryListener.accept(result.keySet());
         return result;
     }
 
@@ -486,39 +494,96 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         }
         pruneEmptyDailyFilesNow();
         privateInventory();
+        channelInventory();
         notifyHistoriesDeleted();
         return channels.size()+owners.size();
     }
 
-    /** Recheck a quota selection against live activity and protections on the
-     * same executor as writes. If a PVT group changed, skip it rather than
-     * delete part of an identity's newly active/protected history. */
-    public Future<Integer> deleteQuotaHistories(Map<String,Long> selectedChannels,Map<String,Long> selectedPrivate,
+    /** Quotas trim old daily slices, never an entire active conversation. */
+    public static final class QuotaSegment {
+        public final long day,lastMessage,bytes,messages;
+        public final String owner;
+        public final boolean channel;
+        QuotaSegment(long day,PrivateHistoryEntry entry,boolean channel) {
+            this.day=day;this.owner=entry.owner;this.channel=channel;
+            lastMessage=entry.lastMessage;bytes=entry.bytes;messages=entry.messages;
+        }
+    }
+
+    private java.util.Set<String> protectedPrivateGroups(
+            Map<String,PrivateHistoryEntry> owners,java.util.Set<String> protections,
+            java.util.function.Function<Map<String,PrivateHistoryEntry>,List<java.util.Set<String>>> groups) {
+        java.util.Set<String> keep=new java.util.HashSet<>(protections);
+        for(java.util.Set<String> group:groups.apply(owners))
+            if(!Collections.disjoint(group,protections))keep.addAll(group);
+        return keep;
+    }
+
+    public Future<List<QuotaSegment>> listQuotaSegments(
             java.util.function.Supplier<java.util.Set<String>> channelProtections,
             java.util.function.Supplier<java.util.Set<String>> privateProtections,
             java.util.function.Function<Map<String,PrivateHistoryEntry>,List<java.util.Set<String>>> groups) {
-        Map<String,Long> channelCopy=new HashMap<>(selectedChannels),privateCopy=new HashMap<>(selectedPrivate);
         return executor.queue(()->{
-            Map<String,PrivateHistoryEntry> channels=channelInventory(),owners=privateInventory();
-            java.util.Set<String> removeChannels=new java.util.HashSet<>(),removePrivate=new java.util.HashSet<>();
-            java.util.Set<String> protectedChannels=channelProtections.get(),protectedPrivate=privateProtections.get();
-            for(PrivateHistoryEntry entry:channels.values()) {
-                Long expected=channelCopy.get(entry.owner);
-                if(expected!=null&&entry.lastMessage<=expected&&!protectedChannels.contains(entry.owner))
-                    removeChannels.add(entry.owner);
+            java.util.Set<String> channels=channelProtections.get();
+            java.util.Set<String> owners=protectedPrivateGroups(privateInventory(),privateProtections.get(),groups);
+            long today=getDateIdentifier(new Date());
+            List<QuotaSegment> result=new ArrayList<>();
+            for(long day:existingDailyFiles()) {
+                if(day>=today)continue;
+                SQLiteMessageStorageFile file=openFileFor(day,true);
+                try {
+                    for(PrivateHistoryEntry entry:file.channelHistoryEntries())
+                        if(!channels.contains(entry.owner))result.add(new QuotaSegment(day,entry,true));
+                    for(PrivateHistoryEntry entry:file.privateHistoryEntries())
+                        if(!owners.contains(entry.owner))result.add(new QuotaSegment(day,entry,false));
+                } finally {file.removeReference();}
             }
-            for(java.util.Set<String> group:groups.apply(owners)) {
-                boolean remove=true;
-                for(String owner:group) {
-                    Long expected=privateCopy.get(owner);
-                    PrivateHistoryEntry entry=owners.get(owner);
-                    if(expected==null||entry==null||entry.lastMessage>expected||protectedPrivate.contains(owner)) {
-                        remove=false;break;
+            return result;
+        },null,null);
+    }
+
+    /** Recheck exact slices and protection on the storage queue. */
+    public Future<Integer> deleteQuotaSegments(List<QuotaSegment> selected,
+            java.util.function.Supplier<java.util.Set<String>> channelProtections,
+            java.util.function.Supplier<java.util.Set<String>> privateProtections,
+            java.util.function.Function<Map<String,PrivateHistoryEntry>,List<java.util.Set<String>>> groups) {
+        List<QuotaSegment> requested=new ArrayList<>(selected);
+        return executor.queue(()->{
+            java.util.Set<String> protectedChannels=channelProtections.get();
+            java.util.Set<String> protectedPrivate=protectedPrivateGroups(privateInventory(),privateProtections.get(),groups);
+            long today=getDateIdentifier(new Date());
+            Map<Long,List<QuotaSegment>> days=new java.util.TreeMap<>();
+            for(QuotaSegment segment:requested)
+                if(segment.day<today&&getFilePathFor(segment.day).isFile())
+                    days.computeIfAbsent(segment.day,k->new ArrayList<>()).add(segment);
+            int count=0;
+            for(Map.Entry<Long,List<QuotaSegment>> day:days.entrySet()) {
+                SQLiteMessageStorageFile file=openFileFor(day.getKey(),true);
+                try {
+                    Map<String,PrivateHistoryEntry> channels=new HashMap<>(),owners=new HashMap<>();
+                    for(PrivateHistoryEntry entry:file.channelHistoryEntries())channels.put(entry.owner,entry);
+                    for(PrivateHistoryEntry entry:file.privateHistoryEntries())owners.put(entry.owner,entry);
+                    java.util.Set<String> removeChannels=new java.util.HashSet<>(),removePrivate=new java.util.HashSet<>();
+                    for(QuotaSegment segment:day.getValue()) {
+                        PrivateHistoryEntry entry=(segment.channel?channels:owners).get(segment.owner);
+                        if(entry==null||entry.lastMessage!=segment.lastMessage||entry.messages!=segment.messages
+                                ||entry.bytes!=segment.bytes)continue;
+                        if(segment.channel) {
+                            if(!protectedChannels.contains(segment.owner))removeChannels.add(segment.owner);
+                        } else if(!protectedPrivate.contains(segment.owner))removePrivate.add(segment.owner);
                     }
-                }
-                if(remove)removePrivate.addAll(group);
+                    file.deleteChannelHistories(removeChannels);
+                    file.deletePrivateOwners(removePrivate);
+                    count+=removeChannels.size()+removePrivate.size();
+                } finally {file.removeReference();}
             }
-            return deleteHistoriesNow(removeChannels,removePrivate);
+            if(count>0) {
+                pruneEmptyDailyFilesNow();
+                privateInventory();
+                channelInventory();
+                notifyHistoriesDeleted();
+            }
+            return count;
         },null,null);
     }
 
