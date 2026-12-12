@@ -64,6 +64,29 @@ public class BackupManagerTest {
     }
 
     @Test
+    public void historyRetentionPreferencesRoundTripWithoutLocalProtectionReferences() throws Exception {
+        android.content.SharedPreferences prefs=DefaultPreferences.get(context);
+        String privateDays=io.mrarm.irc.identity.PrivateHistoryManager.RETENTION;
+        String channelDays=io.mrarm.irc.identity.PrivateHistoryManager.CHANNEL_RETENTION;
+        String privateProtection=io.mrarm.irc.identity.PrivateHistoryManager.PROTECTED_PREFIX+java.util.UUID.randomUUID();
+        String channelProtection=io.mrarm.irc.identity.PrivateHistoryManager.CHANNEL_PROTECTED_PREFIX+java.util.UUID.randomUUID();
+        prefs.edit().remove(privateDays).remove(channelDays).commit();
+        assertEquals(0,io.mrarm.irc.identity.PrivateHistoryManager.retentionDays(context,false));
+        assertEquals(30,io.mrarm.irc.identity.PrivateHistoryManager.retentionDays(context,true));
+        prefs.edit().putInt(privateDays,60).putInt(channelDays,90)
+                .putStringSet(privateProtection,java.util.Collections.singleton("owner"))
+                .putStringSet(channelProtection,java.util.Collections.singleton("#channel")).commit();
+        File backup=new File(temporaryFolder.getRoot(),"history-retention.zip");
+        BackupManager.createBackup(context,backup,null);
+        prefs.edit().putInt(privateDays,0).putInt(channelDays,0).commit();
+        BackupManager.restoreBackup(context,backup,null);
+        assertEquals(60,io.mrarm.irc.identity.PrivateHistoryManager.retentionDays(context,false));
+        assertEquals(90,io.mrarm.irc.identity.PrivateHistoryManager.retentionDays(context,true));
+        assertFalse(prefs.contains(privateProtection));assertFalse(prefs.contains(channelProtection));
+        prefs.edit().remove(privateDays).remove(channelDays).commit();
+    }
+
+    @Test
     public void identityArchivePreferencesRoundTripButDerivedDataIsCleared() throws Exception {
         io.mrarm.irc.identity.IdentityArchiveSettings.setEnabled(context, true);
         io.mrarm.irc.identity.IdentityArchiveSettings.setRetentionDays(context, 14);

@@ -25,8 +25,10 @@ advance version. Check live code and CI at every phase boundary.
   removed server configurations with retained logs; preserve unrelated
   histories, protected rows and pending message IDs.
 - [ ] Replace automatic whole-daily-file quota deletion with selective
-  oldest unprotected history deletion; retain configured limits, explain
-  soft limits when protected data/SQLite overhead prevent reaching them.
+  oldest unprotected daily portions of histories; retain configured limits
+  and today's rows, explain soft limits when protected data/current-day
+  data/SQLite overhead prevent reaching them. Entire conversation removal
+  is reserved for explicit manual deletion or the agreed inactivity policy.
 - [ ] Release identity pins and local protection references after all
   deletion paths (manual, timed, quota, server removal, clear logs);
   remove empty daily files safely without reusing live message IDs.
@@ -34,6 +36,20 @@ advance version. Check live code and CI at every phase boundary.
   retained data, not a backup that does not contain histories.
 - [ ] Regression tests for mixed daily databases, multi-day activity,
   protection, quota, offline histories, and UI refresh; CI and reproducibility.
+
+### Phase 1 implementation status (2026-12-12)
+
+Implemented on this branch: public history list/settings and shared UI
+with private histories; 30-day public default (independent of private
+retention); server console listed separately; selected and inactive
+history removal; old unprotected daily slices for both quotas; today's
+rows retained under quotas; older empty daily files deleted; account
+and protection reconciliation after deletion; maintenance for orphan
+server directories; local protection excluded from backups. Earlier
+CI #1442 passed before the quota-slice refinement. Regression tests
+have been added; final CI, physical handset verification, and
+concurrent connection/offline maintenance validation are still required.
+Do not mark the phase finished solely on compilation.
 
 ## 2. Identity Engine integration
 - [ ] Recover initially unresolved private messages only when subsequent
@@ -47,6 +63,8 @@ advance version. Check live code and CI at every phase boundary.
 - [ ] Replace PVT 64-node and engine 512-node/4096-edge functional
   truncation with incremental authoritative queries. Preserve ambiguity
   and suppressed evidence; paginate presentation, not recognition.
+- [ ] Review the existing seven-daily-file reply-original lookup limit;
+  use actual retained history rather than a fixed horizon.
 - [ ] Review retained 32 aliases/16 keys per criterion; avoid loss of
   needed strong PVT evidence; review 4096-event collector queue/drop path.
 - [ ] Test cross-nick, restart, account changes, suppression, expired data,

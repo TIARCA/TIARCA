@@ -830,7 +830,7 @@ public class MainActivity extends ThemedActivity implements IRCApplication.ExitC
                     SharingSettings.hasAnySendOption(this));
             menu.findItem(R.id.action_direct_ignore).setVisible(inDirectChat);
             menu.findItem(R.id.action_close_private_conversation).setVisible(inDirectChat);
-            boolean privateHistory=inDirectChat&&!fragment.getConnectionInfo().isKnownServiceNick(fragment.getCurrentChannel());
+            boolean privateHistory=inDirectChat;
             boolean channelHistory=fragment.getCurrentChannel()!=null&&!inDirectChat;
             menu.findItem(R.id.action_private_history_delete).setVisible(privateHistory||channelHistory)
                     .setTitle(channelHistory?R.string.channel_history_delete:R.string.private_history_delete);

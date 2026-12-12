@@ -73,11 +73,18 @@ public final class PrivateHistoryDialogs {
         }
         new AlertDialog.Builder(ctx).setTitle(channel?R.string.channel_history_period_title:R.string.private_history_period_title)
                 .setSingleChoiceItems(labels,selected,(d,which)->{
-                    PrivateHistoryManager.setRetentionDays(ctx,channel,PERIODS[which]);
-                    // Increasing deletion aggressiveness is explicitly confirmed
-                    // by the selected setting, then applied by the maintenance worker.
-                    changed(ctx);
-                    d.dismiss();showSettings(ctx,channel);
+                    int days=PERIODS[which],previous=PrivateHistoryManager.retentionDays(ctx,channel);
+                    d.dismiss();
+                    Runnable apply=()->{
+                        PrivateHistoryManager.setRetentionDays(ctx,channel,days);
+                        changed(ctx);showSettings(ctx,channel);
+                    };
+                    if(days>0&&(previous==0||days<previous))
+                        new AlertDialog.Builder(ctx).setMessage(ctx.getString(channel?R.string.channel_history_cleanup_confirm:
+                                R.string.private_history_cleanup_confirm,days))
+                                .setNegativeButton(R.string.action_cancel,(x,y)->showSettings(ctx,channel))
+                                .setPositiveButton(R.string.action_delete,(x,y)->apply.run()).show();
+                    else apply.run();
                 }).setNegativeButton(R.string.action_cancel,null).show();
     }
     public static void showList(Context ctx) {showList(ctx,false);}

@@ -8,7 +8,7 @@
     <string name="private_history_clean_now">Delete inactive histories now</string>
     <string name="private_history_cleanup_disabled">Select a retention period first.</string>
     <string name="private_history_cleanup_confirm">Permanently delete unprotected private conversations with no messages in the last %1$d days?</string>
-    <string name="private_history_policy_note">Inactivity is measured from the last sent or received message. Protected histories are excluded from automatic deletion. Storage limits delete the oldest unprotected histories first. Protected histories and SQLite overhead may exceed a limit.</string>
+    <string name="private_history_policy_note">Inactivity is measured from the last sent or received message. Protected histories are excluded from automatic deletion. Storage limits trim the oldest unprotected daily portions of histories. Today's messages, protected histories and SQLite overhead may exceed a limit.</string>
     <string name="private_history_unknown">Unidentified conversation</string>
     <string name="private_history_protected">Protected</string>
     <string name="private_history_row">%1$s · %2$d messages · approx. %3$s</string>
@@ -34,7 +34,7 @@
     <string name="channel_history_clean_now">Delete inactive channel histories now</string>
     <string name="channel_history_period_title">Delete inactive channel histories after</string>
     <string name="channel_history_cleanup_confirm">Permanently delete unprotected channel histories with no messages in the last %1$d days?</string>
-    <string name="channel_history_policy_note">Inactivity is measured from the last sent or received message, not joins or parts. Protected histories are excluded from automatic deletion. The server console is listed separately. Storage limits delete the oldest unprotected histories first. Protected histories and SQLite overhead may exceed a limit.</string>
+    <string name="channel_history_policy_note">Inactivity is measured from the last sent or received message, not joins or parts. Protected histories are excluded from automatic deletion. The server console is listed separately. Storage limits trim the oldest unprotected daily portions of histories. Today's messages, protected histories and SQLite overhead may exceed a limit.</string>
     <string name="channel_history_console">Server console</string>
     <string name="channel_history_search">Search channel or server</string>
     <string name="channel_history_sort_name">Channel name</string>

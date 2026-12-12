@@ -830,8 +830,10 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
     public void onPrivateHistoriesDeleted() {
         mMainHandler.post(()->{
             if(!isAdded()||getView()==null)return;
-            if(mChannelName!=null&&mAdapter!=null)reloadMessages(null);
-            else if(mChannelName==null&&mStatusAdapter!=null)mStatusChangedWhilePaused=true;
+            if(mChannelName!=null&&mAdapter!=null) {
+                if(mIsResumed)reloadMessages(null);
+                else mMessagesChangedWhilePaused=true;
+            } else if(mChannelName==null&&mStatusAdapter!=null)mStatusChangedWhilePaused=true;
         });
     }
 
