@@ -50,7 +50,8 @@ public final class HostLuaStressTest {
             nick = b((changed ? "Alias" : "User") + i);
             sender = new byte[][]{b("ident" + i),
                     b("simosnap-" + (changed ? "new-" : "") + i + ".vodafone.it"),
-                    b(i % 5 == 0 ? "+" : ""), b((changed ? "new-account" : "account") + i)};
+                    b(i % 5 == 0 ? "+" : ""), b((changed ? "new-account" : "account") + i),
+                    b(""),b("native|1|0|01234567-89ab-cdef-0123-456789abcdef|"+(i+1)+"|0|"+(i+1))};
         }
     }
     private static final class Arrival {
@@ -240,7 +241,7 @@ public final class HostLuaStressTest {
             run("nick",members[i].nick,s(changed.nick),T+55,members[i].sender,stored,2);
         }
         measure("500-nick-changes");
-        // Reconnect with a new account and full host; ident/domain bridges the change.
+        // Reconnect with a new account and host; the synthetic central engine returns the same node.
         int a=0;
         for(int round=0;round<2;round++)
             for(int k=0;k<texts.length;k++)

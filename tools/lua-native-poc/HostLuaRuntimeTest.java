@@ -172,6 +172,17 @@ public final class HostLuaRuntimeTest {
         NativeLuaRuntime.clear();
     }
 
+    private static final String V4_INSTANCE="01234567-89ab-cdef-0123-456789abcdef";
+    // Detector fixtures receive explicit synthetic central-engine node IDs.
+    // They do not implement a second production identity resolver.
+    private static String v4Node(String nick,String account,String ident,String host) {
+        String key=account==null||account.isEmpty()||"*".equals(account)?
+                nick+"|"+ident+"|"+host:account;
+        return Long.toString(Integer.toUnsignedLong(key.hashCode())+1);
+    }
+    private static String v4Key(String server,String node) {
+        return server+"/n:"+V4_INSTANCE+":"+node;
+    }
     private static String[] v4Event(String event, String nick, String text, long time,
                                     String prefix, String account, String... mentions) {
         String host = "*".equals(account) ? "host.example" :
@@ -187,8 +198,10 @@ public final class HostLuaRuntimeTest {
             roster[5*i] = bytes(mentions[i]);
             for (int j = 1; j < 5; j++) roster[5*i+j] = bytes("");
         }
+        String node=v4Node(nick,account,ident,host);
         byte[][] sender = prefix == null ? new byte[0][] :
-                new byte[][]{bytes(ident), bytes(host), bytes(prefix), bytes(account)};
+                new byte[][]{bytes(ident), bytes(host), bytes(prefix), bytes(account),bytes(""),
+                        bytes("native|1|0|"+V4_INSTANCE+"|"+node+"|0|"+node)};
         return collect(NativeLuaRuntime.dispatchWithIdentity(OTHER, event,
                 bytes("test-server"), bytes("#room"), bytes(nick), bytes(text), bytes("normal"), time,
                 new byte[0][], new int[0], false, roster, false, true,
@@ -417,57 +430,24 @@ public final class HostLuaRuntimeTest {
         v4Event("message", "Repeat", "io sto guardando la televisione", t+125, "", "repeat");
         check(java.util.Arrays.toString(v4Event("message", "Repeat", repeated,
                 t+130, "", "repeat")).contains("RAPID_SIMILAR"), "Nonconsecutive exact burst");
-        // A--B same account, B--C same host, C--D same meaningful ident/domain.
-        v4EventIdentity("message", "First", "F per privato?", t+200, "", "alpha",
-                "ident-one", "simosnap-aaa.vodafone.it");
-        v4EventIdentity("message", "Second", "ciao", t+201, "", "alpha",
-                "ident-two", "simosnap-bbb.vodafone.it");
-        v4EventIdentity("message", "Third", "ciao", t+202, "", "beta",
-                "ident-three", "simosnap-bbb.vodafone.it");
-        String graph = java.util.Arrays.toString(v4EventIdentity("message", "Fourth",
-                "F per pvt?", t+203, "", "gamma", "ident-three", "simosnap-ccc.vodafone.it"));
-        check(graph.contains("RAPID_CONTACT") && graph.contains("aliases ") &&
-                graph.contains("First") && graph.contains("Third"), "Transitive cross-account graph: " + graph);
-        v4Event("command", "me", "mod modo live", t+204, null, "");
-        String warning = java.util.Arrays.toString(v4EventIdentity("message", "Fourth",
-                "F per privato?", t+205, "", "gamma", "ident-three", "simosnap-ccc.vodafone.it"));
-        check(warning.contains("infrazione 1 (avviso)"), "Monitor did not advance escalation");
+        // Explicit central-engine component growth, restart and unrelated nick reuse.
+        nativeMessage("First","F per privato?",t+200,"alpha",V4_INSTANCE,"100","100",0,0);
+        nativeMessage("Second","ciao",t+201,"alpha",V4_INSTANCE,"101","100,101",0,0);
+        nativeMessage("Third","ciao",t+202,"beta",V4_INSTANCE,"102","100,101,102",0,0);
+        String graph=nativeMessage("Fourth","F per pvt?",t+203,"gamma",V4_INSTANCE,"103","100,101,102,103",0,0);
+        check(graph.contains("RAPID_CONTACT")&&graph.contains("First")&&graph.contains("Third"),
+                "Authoritative component growth preserves detector samples: "+graph);
+        v4Event("command","me","mod modo live",t+204,null,"");
+        check(nativeMessage("Fourth","F per privato?",t+205,"gamma",V4_INSTANCE,"103","100,101,102,103",0,0)
+                .contains("infrazione 1 (avviso)"),"Monitor did not advance escalation");
         NativeLuaRuntime.unload(OTHER);
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Graph VM reload");
-        v4EventIdentity("message", "Fifth", "F per privato?", t+210, "", "delta",
-                "ident-three", "simosnap-ddd.vodafone.it");
-        String mute = java.util.Arrays.toString(v4EventIdentity("message", "Fifth",
-                "F per pvt?", t+211, "", "delta", "ident-three", "simosnap-ddd.vodafone.it"));
-        check(mute.contains("infrazione 2 (tmute)") && mute.contains("Fourth"),
-                "Escalation and observed aliases survive restart: " + mute);
-        v4EventIdentity("message", "Fifth", "F per privato?", t+220, "", "epsilon",
-                "other-ident", "simosnap-eee.telecomitalia.it");
-        String independent = java.util.Arrays.toString(v4EventIdentity("message", "Fifth",
-                "F per pvt?", t+221, "", "epsilon", "other-ident", "simosnap-eee.telecomitalia.it"));
-        check(independent.contains("infrazione 1 (avviso)"),
-                "Same nickname with different domain does not inherit sanctions: " + independent);
-        NativeLuaRuntime.unload(OTHER);
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Nick/ident graph VM reload");
-        v4EventIdentity("message", "Fifth", "F per privato?", t+230, "", "",
-                "other-ident", "simosnap-4h6.a2s.150.93.ip");
-        String crossHost = java.util.Arrays.toString(v4EventIdentity("message", "Fifth",
-                "F per pvt?", t+231, "", "", "other-ident", "simosnap-4h6.a2s.150.93.ip"));
-        check(crossHost.contains("infrazione 2 (tmute)"),
-                "Same meaningful nick/ident retains escalation across hosts and restart: " + crossHost);
-        v4EventIdentity("message", "Guest5677", "F per privato?", t+240, "", "",
-                "guest-session-ident", "simosnap-aaa.bbb.151.94.ip");
-        String guest = java.util.Arrays.toString(v4EventIdentity("message", "Guest5677",
-                "F per pvt?", t+241, "", "", "guest-session-ident", "simosnap-aaa.bbb.151.94.ip"));
-        check(guest.contains("infrazione 1 (avviso)"), "Generic nickname is moderated: " + guest);
-        String guestNext = java.util.Arrays.toString(v4EventIdentity("message", "Guest5677",
-                "F per privato?", t+242, "", "", "guest-session-ident", "simosnap-aaa.bbb.151.94.ip"));
-        check(guestNext.contains("infrazione 2 (tmute)"), "Generic nickname escalates: " + guestNext);
-        v4EventIdentity("message", "Guest5677", "F per privato?", t+250, "", "",
-                "guest-session-ident", "simosnap-ccc.ddd.152.95.ip");
-        String guestNewHost = java.util.Arrays.toString(v4EventIdentity("message", "Guest5677",
-                "F per pvt?", t+251, "", "", "guest-session-ident", "simosnap-ccc.ddd.152.95.ip"));
-        check(guestNewHost.contains("infrazione 1 (avviso)"),
-                "Generic nickname/ident does not link different masked IPs: " + guestNewHost);
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"Native VM reload");
+        nativeMessage("Fifth","F per privato?",t+210,"delta",V4_INSTANCE,"104","100,101,102,103,104",0,0);
+        check(nativeMessage("Fifth","F per pvt?",t+211,"delta",V4_INSTANCE,"104","100,101,102,103,104",0,0)
+                .contains("infrazione 2 (tmute)"),"Native escalation survives reload");
+        nativeMessage("Fifth","F per privato?",t+220,"epsilon",V4_INSTANCE,"105","105",0,0);
+        check(nativeMessage("Fifth","F per pvt?",t+221,"epsilon",V4_INSTANCE,"105","105",0,0)
+                .contains("infrazione 1 (avviso)"),"Unrelated node reusing nickname stays separate");
         NativeLuaRuntime.unload(OTHER);
         automodStorage.clear();
         automodActive = false;
@@ -802,11 +782,10 @@ public final class HostLuaRuntimeTest {
                 "Explicit micro request cannot bypass the ordinary minimum");
         check(java.util.Arrays.toString(v4Event("message", "Mixed", "Compagnia?", t+690, "", "mixed")).contains("threshold 3"),
                 "Three equivalent micro requests trigger");
-        v4EventIdentity("message", "FirstAlias", "Ragazzi?", t+640, "", "", "distinct-first", "simosnap-abc.def.150.93.ip");
-        v4EventIdentity("message", "SecondAlias", "Ragazzi liceali?", t+675, "", "", "distinct-second", "simosnap-abc.def.150.93.ip");
-        check(java.util.Arrays.toString(v4EventIdentity("message", "ThirdAlias", "Giovani?", t+710, "", "", "distinct-third",
-                "simosnap-abc.def.150.93.ip")).contains("threshold 3"),
-                "Exact host shares new ad groups across different nicknames and idents");
+        nativeMessage("FirstAlias","Ragazzi?",t+640,"",V4_INSTANCE,"201","201",0,0);
+        nativeMessage("SecondAlias","Ragazzi liceali?",t+675,"",V4_INSTANCE,"202","201,202",0,0);
+        check(nativeMessage("ThirdAlias","Giovani?",t+710,"",V4_INSTANCE,"203","201,202,203",0,0).contains("threshold 3"),
+                "Verified central component shares ad groups across aliases");
         for (int j=0; j<3; j++) {
             check(!java.util.Arrays.toString(v4Event("message", "Island", "Sardegna", t+730+j*65, "", "island")).contains("motore B"),
                     "Bare locality needs four occurrences");
@@ -837,20 +816,19 @@ public final class HostLuaRuntimeTest {
                 "Invalid occurrence setting rejected");
         v4Event("command", "me", "mod parametro occorrenze 3", t+1273, null, "");
         v4Event("command", "me", "mod modo live", t+1250, null, "");
-        String host = "simosnap-xyz.uvw.151.94.ip";
-        v4EventIdentity("message", "OldAlias", "F per pvt?", t+1260, "", "", "distinct-old", host);
-        check(java.util.Arrays.toString(v4EventIdentity("message", "OldAlias", "F per pvt?", t+1261, "", "", "distinct-old", host)).contains("infrazione 1 (avviso)"),
-                "First exact-host infraction");
+        nativeMessage("OldAlias","F per pvt?",t+1260,"",V4_INSTANCE,"301","301",0,0);
+        check(nativeMessage("OldAlias","F per pvt?",t+1261,"",V4_INSTANCE,"301","301",0,0).contains("infrazione 1 (avviso)"),
+                "First native infraction");
         NativeLuaRuntime.unload(OTHER);
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Exact-host graph reload");
-        long later = t+1261+86300;
-        v4EventIdentity("message", "NewAlias", "F per pvt?", later, "", "", "distinct-new", host);
-        check(java.util.Arrays.toString(v4EventIdentity("message", "NewAlias", "F per pvt?", later+1, "", "", "distinct-new", host)).contains("infrazione 2 (tmute)"),
-                "Exact host restores escalation within 24 hours across VM reload");
-        later += 86402;
-        v4EventIdentity("message", "ExpiredAlias", "F per pvt?", later, "", "", "distinct-expired", host);
-        check(java.util.Arrays.toString(v4EventIdentity("message", "ExpiredAlias", "F per pvt?", later+1, "", "", "distinct-expired", host)).contains("infrazione 1 (avviso)"),
-                "Exact-host escalation expires after 24 hours");
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"Native history reload");
+        long later=t+1261+86300;
+        nativeMessage("NewAlias","F per pvt?",later,"",V4_INSTANCE,"302","301,302",0,0);
+        check(nativeMessage("NewAlias","F per pvt?",later+1,"",V4_INSTANCE,"302","301,302",0,0).contains("infrazione 2 (tmute)"),
+                "Verified native component retains escalation within 24 hours");
+        later+=86402;
+        nativeMessage("ExpiredAlias","F per pvt?",later,"",V4_INSTANCE,"303","301,302,303",0,0);
+        check(nativeMessage("ExpiredAlias","F per pvt?",later+1,"",V4_INSTANCE,"303","301,302,303",0,0).contains("infrazione 1 (avviso)"),
+                "Native escalation expires after 24 hours");
         NativeLuaRuntime.unload(OTHER);
         automodStorage.clear();
         automodActive = false;
@@ -866,81 +844,27 @@ public final class HostLuaRuntimeTest {
         return String.format(java.util.Locale.ROOT, "v4.s%02d", n);
     }
 
-    private static void checkV4BalancedLinks() throws Exception {
-        byte[] source = Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
-        automodStorage.clear();
-        automodActive = true;
-        long t = 1794401000L;
-        // Fill the former fixed-hash bucket almost to capacity with distinct
-        // full signatures. Preserve each one, including signatures on other networks.
-        java.util.Set<String> keys = new java.util.HashSet<>();
-        java.util.Set<String> expired = new java.util.HashSet<>();
-        for (int i=0; i<6; i++) {
-            String server = i==5 ? "other-server" : "test-server";
-            StringBuilder old = new StringBuilder();
-            for (int j=0; j<20000; j++) {
-                String key = server+"/h:simosnap-archive-"+i+"-"+j+".vodafone.it";
-                if (v4Shard(key)%6!=i) continue;
-                String root = "a:archive-"+i+"-"+(j%7);
-                boolean stale = i==0 && j%3==0;
-                String row = key+"\t"+root+"\t"+(stale?t-86401:t-100)+"\t1\t";
-                if (bytes(old.toString()).length+bytes(row).length+1>8000) break;
-                if (old.length()>0) old.append('\n');
-                old.append(row);
-                (stale?expired:keys).add(key.substring(key.indexOf('/')+1));
-            }
-            automodStorage.put("v4.g"+i,old.toString());
-        }
-        check(keys.size()>400,"Large legacy alias fixture");
-        // Target is deliberately placed in legacy storage and its existing
-        // level in the unchanged v4.sNN format, before the first live decision.
-        String target="test-server/a:target-balanced";
-        int shard=v4Shard(target)%6;
-        String old=automodStorage.get("v4.g"+shard);
-        String rootRow=target+"\ta:target-balanced\t"+(t-10)+"\t1\tOldAlias:"+(t-10);
-        check(bytes(old+"\n"+rootRow).length<=8192,"Legacy target fits");
-        automodStorage.put("v4.g"+shard,old+"\n"+rootRow);
-        automodStorage.put(v4ShardKey(v4Shard(target)),target+"\t2\t"+(t-10)+"\t1");
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"Balanced archive VM loads");
+    private static void checkV4ObsoleteStorageCleanup() throws Exception {
+        byte[] source=Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
+        long t=1794400000L;
+        automodStorage.clear(); automodActive=true;
+        for(int i=0;i<6;i++)automodStorage.put("v4.g"+i,"obsolete link block");
+        String old="test-server/a:obsolete";
+        String current=v4Key("test-server","400");
+        automodStorage.put(v4ShardKey(v4Shard(old)),old+"\t5\t"+(t-10)+"\t1");
+        automodStorage.merge(v4ShardKey(v4Shard(current)),current+"\t2\t"+(t-10)+"\t1",(x,y)->x+"\n"+y);
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"Native-only V4 loads");
         v4Event("command","me","mod canali add #room",t,null,"");
         v4Event("command","me","mod modo live",t,null,"");
-        String[] first=v4EventIdentity("message","Balanced","cerco ragazza",t+1,"",
-                "target-balanced","ident-balanced","simosnap-balanced.vodafone.it");
-        check("OK".equals(first[0]),"First message with near-full legacy links");
-        String[] decision=v4EventIdentity("message","Balanced","cerco ragazza",t+2,"",
-                "target-balanced","ident-balanced","simosnap-balanced.vodafone.it");
-        String report=java.util.Arrays.toString(decision);
-        check("OK".equals(decision[0])&&report.contains("infrazione 3")&&report.contains("OldAlias"),
-                "Near-full legacy links migrate, preserving level and alias: "+report);
-        java.util.Set<String> actual=new java.util.HashSet<>();
-        int min=8192,max=0;
-        for(int i=0;i<6;i++) {
-            String raw=automodStorage.get("v4.g"+i);
-            check(raw.startsWith("!3"),"All alias blocks use balanced format");
-            int size=bytes(raw).length;
-            min=Math.min(min,size);max=Math.max(max,size);
-            check(size<=8192,"Balanced page fits quota");
-            for(String row:raw.split("\n")) {
-                if(row.equals("!3"))continue;
-                String[] fields=row.split("\t",-1);
-                for(int k=4;k<fields.length-1;k++)
-                    check(actual.add(fields[k]),"No duplicate alias key in fixture");
-            }
-        }
-        check(actual.containsAll(keys),"Every fresh legacy signature retained");
-        for(String key:expired)check(!actual.contains(key),"Expired alias removed");
-        check(max-min<1500,"Balanced pages have similar sizes");
-        NativeLuaRuntime.unload(OTHER);
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"Balanced archive reload");
-        v4EventIdentity("message","NewAlias","cerco ragazza",t+3,"",
-                "new-balanced","ident-balanced","simosnap-new-balanced.vodafone.it");
-        String[] next=v4EventIdentity("message","NewAlias","cerco ragazza",t+4,"",
-                "new-balanced","ident-balanced","simosnap-new-balanced.vodafone.it");
-        check("OK".equals(next[0])&&java.util.Arrays.toString(next).contains("infrazione 4"),
-                "Escalation survives restart and ident/domain bridge: "+java.util.Arrays.toString(next));
-        NativeLuaRuntime.unload(OTHER);
-        automodStorage.clear();
-        automodActive=false;
+        nativeMessage("Obsolete","cerco ragazza",t+1,"obsolete",V4_INSTANCE,"401","401",3,0);
+        check(nativeMessage("Obsolete","cerco ragazza",t+2,"obsolete",V4_INSTANCE,"401","401",3,0)
+                .contains("infrazione 1"),"Old signatures never authorize a native escalation");
+        for(int i=0;i<20;i++)check("OK".equals(v4Event("timer","","",t+3+i,null,"")[0]),"Cleanup tick");
+        check(automodStorage.keySet().stream().noneMatch(k->k.startsWith("v4.g")),"All obsolete link blocks removed");
+        check(automodStorage.values().stream().noneMatch(v->v.contains(old+"\t")),"Old escalation removed");
+        check(automodStorage.get(v4ShardKey(v4Shard(current))).contains(current+"\t2\t"),
+                "Current native escalation preserved");
+        NativeLuaRuntime.unload(OTHER);automodStorage.clear();automodActive=false;
     }
 
     private static void checkV4LargeHistory() throws Exception {
@@ -949,14 +873,14 @@ public final class HostLuaRuntimeTest {
         automodStorage.clear();
         automodActive = true;
         long t = 1794400000L;
-        // Legacy-format archive: populate all twenty shards, below the 128 KiB
+        // Native archive: populate all twenty shards, below the 128 KiB
         // total storage quota, but far above the original full-scan CPU budget.
         int[] counts = new int[20];
         java.util.Set<String> expired = new java.util.HashSet<>();
         java.util.Map<String, String> retained = new java.util.HashMap<>();
         for (int i = 0, added = 0; added < 1200; i++) {
             String server = i % 3 == 0 ? "other-server" : "test-server";
-            String id = server + "/a:archive" + "x".repeat(32) + i;
+            String id = v4Key(server,Long.toString(100000+i));
             int shard = v4Shard(id);
             if (counts[shard] >= 60) continue;
             counts[shard]++;
@@ -968,7 +892,7 @@ public final class HostLuaRuntimeTest {
             if (remove) expired.add(id);
             else retained.put(id, row);
         }
-        String target = "test-server/a:targetaccount";
+        String target = v4Key("test-server",v4Node("Target","targetaccount","ident","host-targetaccount.example"));
         String targetShard = v4ShardKey(v4Shard(target));
         automodStorage.merge(targetShard, target + "\t2\t" + (t - 10) + "\t1",
                 (a, b) -> a + "\n" + b);
@@ -1038,8 +962,7 @@ public final class HostLuaRuntimeTest {
                 "Corrupt history fails closed without overwriting it");
         // A bad shard cannot stop other users or permanently latch the VM off.
         String healthy = "healthy";
-        while (v4Shard("test-server/a:" + healthy) == v4Shard(target) ||
-                v4Shard("test-server/h:host-" + healthy + ".example") == v4Shard(target)) healthy += "x";
+        while (v4Shard(v4Key("test-server",v4Node("Healthy",healthy,"ident","host-"+healthy+".example"))) == v4Shard(target)) healthy += "x";
         v4Event("message", "Healthy", "cerco ragazza", t+42, "", healthy);
         String[] independent = v4Event("message", "Healthy", "cerco ragazza", t+43, "", healthy);
         check("OK".equals(independent[0]) && java.util.Arrays.toString(independent).contains("infrazione 1"),
@@ -1332,14 +1255,12 @@ public final class HostLuaRuntimeTest {
         check(!nativeMessage("Alice","cerco ragazza",t+1,"legacyacct",instance,"10","10",3,0)
                 .contains("infrazione"), "First native observation");
         String migrated = nativeMessage("Alias","cerco ragazza",t+2,"legacyacct",instance,"11","10,11",3,0);
-        check(migrated.contains("infrazione 3") && migrated.contains("motore B"), "Native growth keeps samples and adopts exact history: "+migrated);
+        check(migrated.contains("infrazione 1") && migrated.contains("motore B"), "Native growth keeps samples but never adopts old history: "+migrated);
         String nativeKey = "test-server/n:" + instance + ":11";
-        check(automodStorage.get(v4ShardKey(v4Shard(nativeKey))).contains(nativeKey+"\t3\t"+(t+2)+"\t1"),
+        check(automodStorage.get(v4ShardKey(v4Shard(nativeKey))).contains(nativeKey+"\t1\t"+(t+2)+"\t1"),
                 "Sanction is anchored to actual sender");
-        check(!automodStorage.getOrDefault(v4ShardKey(v4Shard(legacy)), "").contains(legacy+"\t"),
-                "Adopted row removed atomically with next actual sanction");
-        check(automodStorage.get(v4ShardKey(v4Shard(oldHost))).contains(oldHost+"\t4\t"),
-                "Host-only legacy history preserved but not adopted");
+        // Obsolete rows may be removed immediately on a touched shard or by timer.
+        // Neither old account nor old host rows can influence the native level.
         check(automodStorage.keySet().stream().noneMatch(k -> k.startsWith("v4.g")),
                 "Native mode does not write duplicate identity links");
         // New revision after a manual split drops contaminated detector state.
@@ -1351,7 +1272,7 @@ public final class HostLuaRuntimeTest {
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Native history reloads");
         nativeMessage("Alias","cerco ragazza",t+5,"legacyacct",instance,"11","11",0,1);
         String persisted = nativeMessage("Alias","cerco ragazza",t+6,"legacyacct",instance,"11","11",0,1);
-        check(persisted.contains("infrazione 4"), "Native row survives VM restart: "+persisted);
+        check(persisted.contains("infrazione 2"), "Native row survives VM restart: "+persisted);
         for (int i=0;i<3;i++)
             check(!nativeMessage("Unknown","cerco ragazza",t+7+i,"legacyacct","","0","",0,1)
                     .contains("infrazione"), "Missing native evidence never falls back to legacy");
@@ -1412,7 +1333,7 @@ public final class HostLuaRuntimeTest {
         checkV4SlowEnginesLive();
         checkV4B2Graduated();
         checkV4MicroAnnouncements();
-        checkV4BalancedLinks();
+        checkV4ObsoleteStorageCleanup();
         checkV4LargeHistory();
         checkV4Stats();
         checkV4LevelFiveRepeat();

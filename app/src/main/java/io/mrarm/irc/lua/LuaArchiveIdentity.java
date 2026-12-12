@@ -63,23 +63,11 @@ final class LuaArchiveIdentity {
                 if (!component.complete || !component.ids.contains(node)) return missing;
                 String instance = archive.archiveInstance();
                 if (instance == null) return missing;
-                // Legacy root migration is permitted only for an active, unblocked
-                // exact account or host+ident membership of this observation.
-                IdentityArchive.MembershipPage page = archive.inspectMemberships(node, now, LIMIT);
-                int flags = 0;
-                if (page.complete) for (IdentityArchive.Membership m : page.rows) {
-                    if (m.blocked || m.other != 0) continue;
-                    for (IdentityRecognition.Key key : IdentityRecognition.keys(observation)) {
-                        if(!key.kind.name().equals(m.kind)||!key.value.equals(m.key))continue;
-                        if ("ACCOUNT".equals(m.kind)) flags |= 1;
-                        if ("HOST_IDENT".equals(m.kind)) flags |= 2;
-                    }
-                }
                 String encoded = encode(generation, node, 0, component.ids);
                 if (!encoded.startsWith("ok|") || generation != IdentityArchive.generation() ||
                         revision != IdentityArchive.moderationRevision()) return missing;
                 return "native|" + generation + "|" + revision + "|" + instance + "|" +
-                        node + "|" + flags + "|" + encoded.substring(encoded.lastIndexOf('|') + 1);
+                        node + "|0|" + encoded.substring(encoded.lastIndexOf('|') + 1);
             }
         } catch (RuntimeException unavailable) {
             return missing;

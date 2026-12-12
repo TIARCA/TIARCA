@@ -82,7 +82,7 @@ public class LuaArchiveIdentityTest {
         assertEquals(7, initial.length);
         assertEquals("native", initial[0]);
         assertEquals(36, initial[3].length());
-        assertEquals("3", initial[5]);
+        assertEquals("0", initial[5]);
         assertEquals(initial[4], initial[6]);
         assertTrue(LuaArchiveIdentity.currentNative(context, first));
         long node = Long.parseLong(initial[4]);
@@ -97,7 +97,7 @@ public class LuaArchiveIdentityTest {
         assertFalse(LuaArchiveIdentity.currentNative(context, joined));
         String split = bridge.resolve(context, captured, "Alice", now / 1000);
         assertEquals(initial[4], split.split("\\|")[6]);
-        assertEquals("1", split.split("\\|")[5]);
+        assertEquals("0", split.split("\\|")[5]);
         archive.close();
         assertEquals(initial[3], archive.archiveInstance());
         assertTrue(archive.clear());
@@ -115,7 +115,7 @@ public class LuaArchiveIdentityTest {
         String second=bridge.resolve(context,known,"Alice",now/1000);
         assertNotEquals("0",first.split("\\|",-1)[4]);
         assertEquals(first.split("\\|",-1)[4],second.split("\\|",-1)[4]);
-        assertEquals("3",second.split("\\|",-1)[5]);
+        assertEquals("0",second.split("\\|",-1)[5]);
     }
 
     @Test public void nativeBridgeUsesOneAnchorForLiveSegmentAliases() {
