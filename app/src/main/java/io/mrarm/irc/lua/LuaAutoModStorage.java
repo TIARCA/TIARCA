@@ -29,10 +29,14 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     private final Map<String, Projection> pending = new HashMap<>();
 
     LuaAutoModStorage(Context context, File directory, LuaScriptStorage legacy) {
-        super(context, new File(directory,"automod.sqlite").getAbsolutePath(), null, 1);
+        super(context, new File(directory,"automod.sqlite").getAbsolutePath(), null, 2);
         this.file = new File(directory,"automod.sqlite");
         this.context = context.getApplicationContext();
         this.legacy = legacy;
+    }
+
+    @Override public void onConfigure(SQLiteDatabase db) {
+        db.setForeignKeyConstraintsEnabled(true);
     }
 
     @Override public void onCreate(SQLiteDatabase db) {
@@ -42,10 +46,26 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                 +"level INTEGER NOT NULL CHECK(level BETWEEN 1 AND 5),at INTEGER NOT NULL,epoch INTEGER NOT NULL,"
                 +"PRIMARY KEY(script,server,instance,node)) WITHOUT ROWID");
         db.execSQL("CREATE INDEX infraction_expiry ON infractions(at)");
+        createSamples(db);
+    }
+
+    private static void createSamples(SQLiteDatabase db) {
+        // Keep the three UUIDs and the node/epoch only once per owner, not
+        // in every observation and index entry.
+        db.execSQL("CREATE TABLE sample_owners(id INTEGER PRIMARY KEY,script TEXT NOT NULL,server TEXT NOT NULL,"
+                +"instance TEXT NOT NULL,node INTEGER NOT NULL,epoch INTEGER NOT NULL,"
+                +"UNIQUE(script,server,instance,node,epoch))");
+        db.execSQL("CREATE TABLE samples(id INTEGER PRIMARY KEY,owner INTEGER NOT NULL REFERENCES sample_owners(id) ON DELETE CASCADE,"
+                +"at INTEGER NOT NULL,channel TEXT NOT NULL,slow INTEGER NOT NULL,exact_hash INTEGER NOT NULL,ad_hash INTEGER NOT NULL,"
+                +"flags INTEGER NOT NULL,family INTEGER NOT NULL,form INTEGER NOT NULL,c_talk INTEGER NOT NULL,"
+                +"b_report INTEGER NOT NULL,c_report INTEGER NOT NULL)");
+        db.execSQL("CREATE INDEX samples_scope ON samples(owner,at)");
+        db.execSQL("CREATE INDEX samples_expiry ON samples(at)");
     }
 
     @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {
-        throw new IllegalStateException("Unsupported AutoMod database schema");
+        if(oldVersion==1&&newVersion==2)createSamples(db);
+        else throw new IllegalStateException("Unsupported AutoMod database schema");
     }
 
     private static boolean shardKey(String key) {
@@ -92,10 +112,12 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         final String server,instance;
         final long node,at,epoch;
         final Map<String,String> rows;
+        final List<Long> nodes;
+        final LuaAutoModSamples.Summary sample;
         Projection(LuaScriptStorage.Snapshot snapshot,String server,String instance,long node,long at,long epoch,
-                   Map<String,String> rows) {
+                   Map<String,String> rows,List<Long> nodes,LuaAutoModSamples.Summary sample) {
             this.snapshot=snapshot;this.server=server;this.instance=instance;this.node=node;
-            this.at=at;this.epoch=epoch;this.rows=rows;
+            this.at=at;this.epoch=epoch;this.rows=rows;this.nodes=nodes;this.sample=sample;
         }
     }
 
@@ -139,7 +161,8 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                             if(!row.shard().equals(e.getKey()))throw new IOException("Invalid infraction shard");
                             writeRow(db,script,row);
                         }
-                    } else if(!obsolete(e.getKey())) writeSetting(db,script,e.getKey(),e.getValue());
+                    } else if(!obsolete(e.getKey())&&!LuaAutoModSamples.reserved(e.getKey()))
+                        writeSetting(db,script,e.getKey(),e.getValue());
                 }
                 db.execSQL("INSERT INTO migrated(script) VALUES(?)",new Object[]{script});
                 db.setTransactionSuccessful();
@@ -205,16 +228,24 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     synchronized LuaScriptStorage.Snapshot snapshot(String script,String server,String wire,long at,boolean timer) throws IOException {
         try {
             SQLiteDatabase db=migrated(script);
-            if(timer)db.delete("infractions","at<=?",new String[]{Long.toString(at-TTL)});
+            if(timer) {
+                db.delete("infractions","at<=?",new String[]{Long.toString(at-TTL)});
+                db.beginTransaction();
+                try {
+                    db.delete("samples","at<?",new String[]{Long.toString(at-LuaAutoModSamples.TTL)});
+                    db.execSQL("DELETE FROM sample_owners WHERE NOT EXISTS (SELECT 1 FROM samples WHERE samples.owner=sample_owners.id)");
+                    db.setTransactionSuccessful();
+                } finally {db.endTransaction();}
+            }
             Map<String,String> values=settings(db,script);
             long currentEpoch=epoch(values,server),node=0;
             String instance="";
             Map<String,String> projected=new HashMap<>();
+            List<Long> nodes=new ArrayList<>();
             if(wire!=null) {
                 String[] f=wire.split("\\|",-1);
                 if(f.length==7&&"native".equals(f[0])&&LuaScriptStorage.validId(f[3])&&!"0".equals(f[4])) {
                     instance=f[3];node=Long.parseLong(f[4]);
-                    List<Long> nodes=new ArrayList<>();
                     for(String id:f[6].split(","))nodes.add(Long.parseLong(id));
                     boolean direct="4".equals(f[5]);
                     if(direct) {
@@ -235,9 +266,75 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
             }
             LuaScriptStorage.checkTotal(values);
             LuaScriptStorage.Snapshot result=legacy.newSnapshot(values);
-            pending.put(script,new Projection(result,server,instance,node,at,currentEpoch,projected));
+            pending.put(script,new Projection(result,server,instance,node,at,currentEpoch,projected,nodes,null));
             return result;
         }catch(RuntimeException failure){throw new IOException("Cannot read AutoMod database",failure);}
+    }
+
+    /** First callback classifies the message; stream its verified component's
+     * historical rows and send only fixed-size sufficient statistics back. */
+    synchronized LuaScriptStorage.Snapshot prepareSamples(String script,long revision,String channel,
+                                                            String description) throws IOException {
+        Projection p=pending.get(script);
+        if(p==null||p.snapshot.version!=revision||p.sample!=null||p.node<=0||
+                !p.nodes.contains(p.node)||channel==null||channel.isEmpty())
+            throw new IOException("Stale or unverified AutoMod sample request");
+        try {
+            LuaAutoModSamples.Description d=LuaAutoModSamples.Description.parse(description,p.at);
+            LuaAutoModSamples.Summary summary=new LuaAutoModSamples.Summary(d,p.at,channel.toLowerCase(Locale.ROOT));
+            SQLiteDatabase db=migrated(script);
+            List<String> batch=new ArrayList<>(250);
+            for(Long node:p.nodes) {
+                batch.add(Long.toString(node));
+                if(batch.size()==250) {
+                    readSamples(db,script,p,batch,summary);batch.clear();
+                }
+            }
+            if(!batch.isEmpty())readSamples(db,script,p,batch,summary);
+            Map<String,String> values=new LinkedHashMap<>();
+            List<String> pairs=p.snapshot.pairs();
+            for(int i=0;i<pairs.size();i+=2)values.put(pairs.get(i),pairs.get(i+1));
+            values.put(LuaAutoModSamples.RESULT,summary.finish());
+            LuaScriptStorage.checkTotal(values);
+            LuaScriptStorage.Snapshot result=legacy.newSnapshot(values);
+            pending.put(script,new Projection(result,p.server,p.instance,p.node,p.at,p.epoch,
+                    p.rows,p.nodes,summary));
+            return result;
+        }catch(RuntimeException failure){throw new IOException("Cannot prepare AutoMod samples",failure);}
+    }
+
+    private static void readSamples(SQLiteDatabase db,String script,Projection p,
+                                    List<String> nodes,LuaAutoModSamples.Summary summary) {
+        List<String> args=new ArrayList<>(6+nodes.size());
+        java.util.Collections.addAll(args,script,p.server,p.instance,Long.toString(p.epoch),
+                Long.toString(p.at-LuaAutoModSamples.TTL),Long.toString(p.at));
+        args.addAll(nodes);
+        String marks=String.join(",",java.util.Collections.nCopies(nodes.size(),"?"));
+        try(Cursor c=db.rawQuery("SELECT s.at,s.channel,s.slow,s.exact_hash,s.ad_hash,s.flags,s.family,s.form,s.c_talk,s.b_report,s.c_report "
+                +"FROM sample_owners o JOIN samples s ON s.owner=o.id WHERE o.script=? AND o.server=? AND o.instance=? AND o.epoch=? AND s.at>=? AND s.at<=? AND o.node IN ("+marks+")",
+                args.toArray(new String[0]))) {
+            while(c.moveToNext())summary.accept(new LuaAutoModSamples.Row(c.getLong(0),c.getString(1),
+                    c.getInt(2)!=0,c.getLong(3),c.getLong(4),c.getInt(5),c.getInt(6),c.getInt(7),
+                    c.getInt(8)!=0,c.getInt(9)!=0,c.getInt(10)!=0));
+        }
+    }
+
+    private static void writeSample(SQLiteDatabase db,String script,Projection p,LuaAutoModSamples.Row row) {
+        if(!row.useful())return;
+        db.execSQL("INSERT OR IGNORE INTO sample_owners(script,server,instance,node,epoch) VALUES(?,?,?,?,?)",
+                new Object[]{script,p.server,p.instance,p.node,p.epoch});
+        long owner;
+        try(Cursor c=db.rawQuery("SELECT id FROM sample_owners WHERE script=? AND server=? AND instance=? AND node=? AND epoch=?",
+                new String[]{script,p.server,p.instance,Long.toString(p.node),Long.toString(p.epoch)})) {
+            if(!c.moveToFirst())throw new IllegalStateException("Missing AutoMod sample owner");
+            owner=c.getLong(0);
+        }
+        ContentValues v=new ContentValues();
+        v.put("owner",owner);v.put("at",row.at);v.put("channel",row.channel);
+        v.put("slow",row.slow?1:0);v.put("exact_hash",row.exact);v.put("ad_hash",row.ad);
+        v.put("flags",row.flags);v.put("family",row.family);v.put("form",row.form);
+        v.put("c_talk",row.cTalk?1:0);v.put("b_report",row.bReport?1:0);v.put("c_report",row.cReport?1:0);
+        db.insertOrThrow("samples",null,v);
     }
 
     synchronized boolean commit(String script,long revision,List<String> actions) throws IOException {
@@ -251,13 +348,18 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
             try {
                 Map<String,String> values=settings(db,script);
                 boolean changed=false;
+                LuaAutoModSamples.Row completedSample=null;
                 for(int i=0;i<actions.size();i+=3) {
                     String op=actions.get(i),key=actions.get(i+1),value=actions.get(i+2);
                     if(!"store".equals(op)&&!"erase".equals(op))continue;
                     if(!LuaScriptStorage.validKey(key))throw new IOException("Invalid AutoMod storage key");
                     if("store".equals(op)&&!LuaScriptStorage.validValue(value))throw new IOException("Invalid AutoMod storage value");
                     if("erase".equals(op)&&!"1".equals(value))throw new IOException("Invalid AutoMod erase value");
-                    if(shardKey(key)) {
+                    if(LuaAutoModSamples.reserved(key)) {
+                        if(!"store".equals(op)||!LuaAutoModSamples.DONE.equals(key)||p.sample==null||completedSample!=null)
+                            throw new IOException("Invalid AutoMod sample action");
+                        completedSample=p.sample.record(value);
+                    } else if(shardKey(key)) {
                         // Only the current verified sender can acquire a new infraction.
                         // A projected historical row is read-only unless it is that sender.
                         if("erase".equals(op)) {
@@ -285,6 +387,12 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                     }
                     LuaScriptStorage.checkTotal(values);
                 }
+                if(p.sample!=null) {
+                    if(completedSample==null)throw new IOException("Missing AutoMod sample completion");
+                    if(completedSample.useful()) {
+                        writeSample(db,script,p,completedSample);changed=true;
+                    }
+                }
                 db.setTransactionSuccessful();
                 return changed;
             }finally{db.endTransaction();}
@@ -303,7 +411,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         SQLiteDatabase db=getWritableDatabase();
         db.beginTransaction();
         try {
-            for(String table:new String[]{"infractions","settings","migrated"})
+            for(String table:new String[]{"sample_owners","infractions","settings","migrated"})
                 db.delete(table,"script=?",new String[]{script});
             db.setTransactionSuccessful();
         }finally{db.endTransaction();}
@@ -315,7 +423,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         SQLiteDatabase db=getWritableDatabase();
         db.beginTransaction();
         try {
-            for(String table:new String[]{"infractions","settings","migrated"})db.delete(table,null,null);
+            for(String table:new String[]{"sample_owners","infractions","settings","migrated"})db.delete(table,null,null);
             db.setTransactionSuccessful();
         }finally{db.endTransaction();}
     }

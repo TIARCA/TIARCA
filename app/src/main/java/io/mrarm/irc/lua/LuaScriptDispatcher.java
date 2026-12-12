@@ -177,6 +177,8 @@ public final class LuaScriptDispatcher {
         long receivedNanos, sentNanos;
         String[] archiveCapture;
         String archiveWire;
+        Bundle sampleReplay;
+        boolean samplePrepared;
         LuaAutoModReport.Notice autoModNotice;
         boolean ambiguousAutoModNotice;
 
@@ -1253,6 +1255,11 @@ public final class LuaScriptDispatcher {
                 sentStorageVersions.remove(script.id);
                 data.putStringArrayList(LuaDiagnosticService.EXTRA_STORAGE_PAIRS, new ArrayList<>());
             }
+            // Only a verified AutoMod message can request a second, read-only
+            // sample projection. Retain the exact delivered event, not a new IRC read.
+            if(script.allowStorage&&script.allowUserInfo&&LuaModerationPolicy.v4Script(script)&&
+                    request.archiveWire!=null&&"message".equals(request.event))
+                request.sampleReplay=new Bundle(data);
             request.sentNanos = System.nanoTime();
             metrics.queue(request.sentNanos - request.receivedNanos);
             // Messenger may recycle the Message after send; inspect Bundle first.
@@ -1427,9 +1434,34 @@ public final class LuaScriptDispatcher {
             finishSlot(request.slot);
             return;
         }
+        // A classification callback has exactly one effect and no sanctions.
+        // Hold the original serialized slot until the second callback commits.
+        if(LuaModerationPolicy.v4Script(script)&&actions.size()==3&&
+                "store".equals(actions.get(0))&&LuaAutoModSamples.REQUEST.equals(actions.get(1))) {
+            if(request.sampleReplay==null||request.samplePrepared||!script.allowStorage||
+                    !script.allowUserInfo||request.storageVersion<0) {
+                store.fail(id,"Invalid AutoMod sample request");
+                reload();finishSlot(request.slot);return;
+            }
+            request.samplePrepared=true;
+            io.post(() -> replayAutoModSamples(request,actions.get(2)));
+            return;
+        }
+        // A prepared event must complete its sample transaction even if there
+        // is no sanction. Reject an incomplete reply before delivering effects.
         boolean mutates = false;
-        for (int i = 0; i < actions.size(); i += 3)
-            if ("store".equals(actions.get(i)) || "erase".equals(actions.get(i))) mutates = true;
+        boolean sampleDone=false;
+        for (int i = 0; i < actions.size(); i += 3) {
+            if ("store".equals(actions.get(i)) || "erase".equals(actions.get(i))) {
+                mutates = true;
+                if("store".equals(actions.get(i))&&LuaAutoModSamples.DONE.equals(actions.get(i+1)))
+                    sampleDone=true;
+            }
+        }
+        if(request.samplePrepared&&!sampleDone) {
+            store.fail(id,"Incomplete AutoMod sample callback");
+            reload();finishSlot(request.slot);return;
+        }
         if (mutates) {
             if (!script.allowStorage || request.storageVersion < 0) {
                 metrics.inc(LuaEngineMetrics.Count.STORAGE_FAILURE);
@@ -1464,6 +1496,50 @@ public final class LuaScriptDispatcher {
             });
         } else {
             deliverCommittedActions(request, actions);
+        }
+    }
+
+    /** Coordinator-only continuation; no new event or second slot is enqueued. */
+    private void replayAutoModSamples(Pending request,String description) {
+        String id=request.scriptId;
+        LuaScriptStore.Script script=store.find(id);
+        if(!currentEvent(request)||remote==null||script==null||
+                !script.isEnabledOn(request.server)||!script.allowUserInfo||!script.allowStorage||
+                !LuaModerationPolicy.v4Script(script)||!LuaArchiveIdentity.currentNative(context,request.archiveWire)) {
+            metrics.inc(LuaEngineMetrics.Count.EFFECTS_SKIPPED);
+            finishSlot(request.slot);return;
+        }
+        try {
+            LuaScriptStorage.Snapshot revision=store.prepareAutoModSamples(id,request.server,
+                    request.storageVersion,request.channel,description);
+            if(!currentEvent(request)||!LuaArchiveIdentity.currentNative(context,request.archiveWire)) {
+                metrics.inc(LuaEngineMetrics.Count.EFFECTS_SKIPPED);
+                finishSlot(request.slot);return;
+            }
+            Bundle data=request.sampleReplay;
+            request.sampleReplay=null;
+            request.storageVersion=revision.version;
+            data.putLong(LuaDiagnosticService.EXTRA_STORAGE_VERSION,revision.version);
+            data.putStringArrayList(LuaDiagnosticService.EXTRA_STORAGE_PAIRS,revision.pairs());
+            Message message=Message.obtain(null,LuaDiagnosticService.REQUEST_EVENT);
+            message.setData(data);
+            request.sentNanos=System.nanoTime();
+            if(sendMessage(message,request)) {
+                metrics.inc(LuaEngineMetrics.Count.IPC_SENT);
+                metrics.inc(LuaEngineMetrics.Count.STORAGE_SNAPSHOT);
+                sentStorageVersions.put(id,revision.version);
+            } else {
+                metrics.inc(LuaEngineMetrics.Count.IPC_FAILED);
+                sentStorageVersions.remove(id);finishSlot(request.slot);
+            }
+        } catch(IOException failure) {
+            metrics.inc(LuaEngineMetrics.Count.STORAGE_FAILURE);
+            sentStorageVersions.remove(id);
+            if(currentEvent(request)) {
+                store.fail(id,"AutoMod samples unavailable: "+failure.getMessage());
+                main.post(this::reload);
+            }
+            finishSlot(request.slot);
         }
     }
 

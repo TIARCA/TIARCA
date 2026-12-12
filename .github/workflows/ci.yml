@@ -49,6 +49,8 @@ jobs:
           cmake --build build/lua-native-host/cmake --parallel 2
           javac -d build/lua-native-host/classes \
             app/src/main/java/io/mrarm/irc/lua/NativeLuaRuntime.java \
+            app/src/main/java/io/mrarm/irc/lua/LuaAutoModSamples.java \
+            tools/lua-native-poc/HostAutoModSamples.java \
             tools/lua-native-poc/HostLuaRuntimeTest.java \
             tools/lua-native-poc/HostLuaStressTest.java
           java -Djava.library.path=build/lua-native-host/cmake \

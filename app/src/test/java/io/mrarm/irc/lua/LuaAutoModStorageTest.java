@@ -85,6 +85,95 @@ public class LuaAutoModStorageTest {
         assertEquals(row(last,1,NOW,1),value(snap(last,Long.toString(last),NOW+3),target));
     }
 
+    private LuaScriptStorage.Snapshot sample(long node,String ids,long at,String channel,String description)
+            throws IOException {
+        LuaScriptStorage.Snapshot initial=snap(node,ids,at);
+        return db.prepareSamples(SCRIPT,initial.version,channel,description);
+    }
+    private long[] statistics(LuaScriptStorage.Snapshot snapshot) {
+        String raw=value(snapshot,LuaAutoModSamples.RESULT);
+        assertNotNull(raw);
+        return Arrays.stream(raw.split(",")).mapToLong(Long::parseLong).toArray();
+    }
+    private void sampleCommit(LuaScriptStorage.Snapshot snapshot,String result) throws IOException {
+        db.commit(SCRIPT,snapshot.version,Arrays.asList("store",LuaAutoModSamples.DONE,result));
+    }
+    // Same exact/ad hash; B2/C enabled; no conversation, no family form.
+    private static final String AD="1,123,456,0,1,0,0,0,0,0,1,1";
+    private static final String TALK="1,789,0,3,0,0,0,1,0,0,1,1";
+
+    @Test public void slowSamplesAreDurableBeyondBothFormerCapacityLimits() throws Exception {
+        for(int i=1;i<=180;i++) {
+            LuaScriptStorage.Snapshot projected=sample(i,Integer.toString(i),NOW,"#room",AD);
+            assertEquals(1,statistics(projected)[0]);
+            sampleCommit(projected,"0,0");
+        }
+        for(int i=0;i<20;i++)sampleCommit(sample(180,"180",NOW+1+i,"#room",TALK),"0,0");
+        db.close();db=new LuaAutoModStorage(context,directory,legacy);
+        for(int i=1;i<=180;i++) {
+            long[] stats=statistics(sample(i,Integer.toString(i),NOW+301,"#room",AD));
+            assertEquals("All identities retain their first sample",2,stats[0]);
+            assertEquals(i==180?22:2,stats[1]);
+            assertEquals(i==180?1:0,stats[3]);
+        }
+        assertEquals(1,statistics(sample(180,"180",NOW+301,"#another",AD))[1]);
+        // Same instant and fingerprint are deduplicated.
+        LuaScriptStorage.Snapshot projected=sample(1,"1",NOW,"#room",AD);
+        assertEquals(1,statistics(projected)[12]);
+        sampleCommit(projected,"0,0");
+        assertEquals(2,statistics(sample(1,"1",NOW+300,"#room",AD))[0]);
+    }
+
+    @Test public void sampleTransactionRollbackEpochAndExpiry() throws Exception {
+        LuaScriptStorage.Snapshot prepared=sample(1,"1",NOW,"#room",AD);
+        try {
+            db.commit(SCRIPT,prepared.version,Arrays.asList("store",LuaAutoModSamples.DONE,"0,0",
+                    "store",shard(2),row(2,4,NOW,1)));
+            fail("Foreign infraction accepted");
+        } catch(IOException expected) { }
+        assertEquals(1,statistics(sample(1,"1",NOW+1,"#room",AD))[0]);
+        prepared=sample(1,"1",NOW+2,"#room",AD);
+        try {
+            db.commit(SCRIPT,prepared.version,Arrays.asList("store","v4.allow","changed"));
+            fail("Missing completion accepted");
+        } catch(IOException expected) { }
+        assertFalse(db.portable(SCRIPT).containsKey("v4.allow"));
+        sampleCommit(sample(1,"1",NOW+3,"#room",AD),"0,0");
+        sampleCommit(sample(1,"1",NOW+303,"#room",AD),"0,0");
+        prepared=sample(1,"1",NOW+603,"#room",AD);
+        assertEquals(3,statistics(prepared)[0]);
+        sampleCommit(prepared,"1,0");
+        assertEquals(NOW+603,statistics(sample(1,"1",NOW+604,"#room",AD))[5]);
+        assertFalse(db.portable(SCRIPT).containsKey(LuaAutoModSamples.RESULT));
+        assertFalse(db.portable(SCRIPT).containsKey(LuaAutoModSamples.DONE));
+        String cfg=SERVER+"\t1\tlive\t1\t1\t75\t15\t2\t3\t2\t#room";
+        LuaScriptStorage.Snapshot reset=db.snapshot(SCRIPT,SERVER,null,NOW+605,false);
+        assertTrue(db.commit(SCRIPT,reset.version,Arrays.asList("store","v4.cfg",cfg)));
+        assertEquals(1,statistics(sample(1,"1",NOW+606,"#room",AD))[0]);
+        sampleCommit(sample(1,"1",NOW+607,"#room",AD),"0,0");
+        db.snapshot(SCRIPT,SERVER,null,NOW+607+86401,true);
+        try(android.database.Cursor cursor=db.getReadableDatabase().rawQuery("SELECT count(*) FROM sample_owners",null)) {
+            assertTrue(cursor.moveToFirst());assertEquals(0,cursor.getInt(0));
+        }
+    }
+
+    @Test public void familyStatisticsIncludeAllWindowsAndConversationVeto() throws Exception {
+        String young="1,111,0,0,0,1,1,0,0,0,1,1";
+        String alternate="1,222,0,0,0,1,2,0,0,0,1,1";
+        sampleCommit(sample(1,"1",NOW,"#room",young),"0,0");
+        sampleCommit(sample(2,"1,2",NOW+100,"#else",alternate),"0,0");
+        // Distinct variants, three occurrences, 100% concentration across channels.
+        long[] stats=statistics(sample(1,"1,2",NOW+200,"#room",young));
+        assertEquals(3,stats[14]);assertEquals(3,stats[15]);assertEquals(2,stats[17]);
+        sampleCommit(sample(1,"1,2",NOW+200,"#room",young),"0,0");
+        sampleCommit(sample(2,"1,2",NOW+250,"#else",TALK),"0,0");
+        stats=statistics(sample(1,"1,2",NOW+300,"#room",alternate));
+        assertEquals(NOW+250,stats[11]);
+        // Unrelated node cannot contribute conversation or family observations.
+        stats=statistics(sample(3,"3",NOW+300,"#room",alternate));
+        assertEquals(0,stats[11]);assertEquals(1,stats[14]);
+    }
+
     @Test public void strongestHistoryBeyondFirstSqlBatchRemainsReachable() throws Exception {
         save(1,1,NOW,1);
         save(270,4,NOW+1,1);

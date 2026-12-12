@@ -611,6 +611,14 @@ public final class LuaScriptStore {
                 : storage.snapshot(id);
     }
 
+    synchronized LuaScriptStorage.Snapshot prepareAutoModSamples(String id,String server,long revision,
+                                                                 String channel,String description) throws IOException {
+        Script script=requireStorage(id,server);
+        if(!LuaModerationPolicy.v4Script(script)||!script.allowUserInfo)
+            throw new IOException("AutoMod sample permission revoked");
+        return autoModStorage.prepareSamples(id,revision,channel,description);
+    }
+
     synchronized boolean commitStorage(String id, String server, long revision, List<String> actions)
             throws IOException {
         Script script=requireStorage(id,server);

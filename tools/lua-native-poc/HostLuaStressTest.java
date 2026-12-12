@@ -61,7 +61,7 @@ public final class HostLuaStressTest {
     }
     private static byte[][] run(String kind, byte[] nick, String text, long time,
                                byte[][] sender, byte[][] storage, long revision) {
-        byte[][] result = NativeLuaRuntime.dispatchWithMetadata(ID, kind, b(SERVER),
+        byte[][] result = HostAutoModSamples.dispatchWithMetadata(ID, kind, b(SERVER),
                 b("#room"), nick, b(text), b("normal"), time, EMPTY, COUNTS,
                 false, EMPTY, false, true, snapshot==null?storage:snapshot, true, sender,
                 snapshot==null?revision:committedRevision,
@@ -99,7 +99,7 @@ public final class HostLuaStressTest {
         check(found,"Missing stats result");
     }
     private static byte[][] configure() {
-        snapshot=null; persistent.clear(); committedRevision=1;
+        snapshot=null; persistent.clear(); HostAutoModSamples.clear(); committedRevision=1;
         byte[][] reply = run("command", b("me"), "mod canali add #room", T, EMPTY, EMPTY, 1);
         Map<String, String> state = new LinkedHashMap<>();
         for (int i=1;i<reply.length;i+=3)

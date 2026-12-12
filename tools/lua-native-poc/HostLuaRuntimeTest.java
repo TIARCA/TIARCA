@@ -133,7 +133,7 @@ public final class HostLuaRuntimeTest {
                 bytes("Target"), bytes(""), bytes("ident"),
                 bytes("host.example"), bytes("account")
         };
-        return collect(NativeLuaRuntime.dispatchWithIdentity(ID, "history",
+        return collect(HostAutoModSamples.dispatchWithIdentity(ID, "history",
                 bytes("test-server"), bytes("#room"), bytes("Target"),
                 bytes("Messaggio precedente"), bytes("1"), 1794404999L,
                 new byte[0][], new int[0], false, roster, false, true,
@@ -202,7 +202,7 @@ public final class HostLuaRuntimeTest {
         byte[][] sender = prefix == null ? new byte[0][] :
                 new byte[][]{bytes(ident), bytes(host), bytes(prefix), bytes(account),bytes(""),
                         bytes("native|1|0|"+V4_INSTANCE+"|"+node+"|0|"+node)};
-        byte[][] reply=NativeLuaRuntime.dispatchWithIdentity(OTHER, event,
+        byte[][] reply=HostAutoModSamples.dispatchWithIdentity(OTHER, event,
                 bytes("test-server"), bytes("#room"), bytes(nick), bytes(text), bytes("normal"), time,
                 new byte[0][], new int[0], false, roster, false, true,
                 automodSnapshot(), true, sender);
@@ -216,7 +216,7 @@ public final class HostLuaRuntimeTest {
         check(source.length <= 131072, "V4 source quota");
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "V4 loads");
         check((NativeLuaRuntime.eventMask(OTHER) & (1 << 20)) != 0, "V4 opts in");
-        automodStorage.clear();
+        automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = true;
         long t = 1794400000L;
         check("OK".equals(v4Event("command", "me", "mod canali add #room", t, null, "")[0]),
@@ -386,7 +386,7 @@ public final class HostLuaRuntimeTest {
                     "A greeting prefix does not exempt an explicit announcement: " + disguised[i]);
         }
         NativeLuaRuntime.unload(OTHER);
-        automodStorage.clear();
+        automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = false;
     }
 
@@ -402,7 +402,7 @@ public final class HostLuaRuntimeTest {
         NativeLuaRuntime.unload(OTHER);
         check(!"OK".equals(decode(NativeLuaRuntime.load(OTHER, bytes("--" + "x".repeat(131071))))),
                 "Native runtime rejects 128 KiB plus one byte");
-        automodStorage.clear();
+        automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = true;
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Refined V4 loads");
         long t = 1794401000L;
@@ -452,14 +452,14 @@ public final class HostLuaRuntimeTest {
         check(nativeMessage("Fifth","F per pvt?",t+221,"epsilon",V4_INSTANCE,"105","105",0,0)
                 .contains("infrazione 1 (avviso)"),"Unrelated node reusing nickname stays separate");
         NativeLuaRuntime.unload(OTHER);
-        automodStorage.clear();
+        automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = false;
     }
 
     private static void checkV4ReformulatedAdsAndCredit() throws Exception {
         byte[] source = Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
         check(source.length <= 131072, "Reformulated ads fit source quota");
-        automodStorage.clear();
+        automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = true;
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Reformulated V4 loads");
         long t = 1794415000L;
@@ -525,14 +525,14 @@ public final class HostLuaRuntimeTest {
             check(hit==(i==2), "Watchdog bonus expires after inactivity");
         }
         NativeLuaRuntime.unload(OTHER);
-        automodStorage.clear();
+        automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = false;
     }
 
     private static void checkV4EngineC() throws Exception {
         byte[] source = Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
         check(source.length <= 131072, "Engine C fits source quota");
-        automodStorage.clear();
+        automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = true;
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Engine C loads");
         long t = 1794418000L;
@@ -581,13 +581,13 @@ public final class HostLuaRuntimeTest {
         check(!java.util.Arrays.toString(v4Event("message", "OffC", "Giovani?",
                 t+2040, "", "off-c")).contains("motore C"), "C disabled");
         NativeLuaRuntime.unload(OTHER);
-        automodStorage.clear();
+        automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = false;
     }
 
     private static void checkV4SlowEngines() throws Exception {
         byte[] source = Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
-        automodStorage.clear();
+        automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = true;
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Slow engines load");
         long t = 1794500000L;
@@ -623,13 +623,13 @@ public final class HostLuaRuntimeTest {
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "B2 config reloads");
         check(java.util.Arrays.toString(v4Event("command", "me", "mod stato", t+9501, null, "")).contains("Motore B2: OFF"), "B2 off persists");
         NativeLuaRuntime.unload(OTHER);
-        automodStorage.clear();
+        automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = false;
     }
 
     private static void checkV4SlowEnginesLive() throws Exception {
         byte[] source = Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
-        automodStorage.clear();
+        automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = true;
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Slow live engines load");
         long t = 1794500000L;
@@ -670,7 +670,7 @@ public final class HostLuaRuntimeTest {
         check(fast.contains("infrazione 1 (avviso) motore B rule") && !fast.contains("motore B2"),
                 "B1 keeps priority when B1 and B2 overlap");
         NativeLuaRuntime.unload(OTHER);
-        automodStorage.clear();
+        automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = false;
     }
 
@@ -683,7 +683,7 @@ public final class HostLuaRuntimeTest {
     private static void checkV4B2Graduated() throws Exception {
         byte[] source = Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
         check(source.length <= 131072, "B2 graduated fits source quota");
-        automodStorage.clear();
+        automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = true;
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Graduated B2 loads");
         long t = 1794600000L;
@@ -746,14 +746,14 @@ public final class HostLuaRuntimeTest {
             if (i==2) check(r.contains("threshold 3 count 3"), "Reload does not assume conversation");
         }
         NativeLuaRuntime.unload(OTHER);
-        automodStorage.clear();
+        automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = false;
     }
 
     private static void checkV4MicroAnnouncements() throws Exception {
         byte[] source = Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
         check(source.length <= 131072, "Microannouncements fit source quota");
-        automodStorage.clear();
+        automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = true;
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Microannouncements load");
         long t = 1794410000L;
@@ -833,7 +833,7 @@ public final class HostLuaRuntimeTest {
         check(nativeMessage("ExpiredAlias","F per pvt?",later+1,"",V4_INSTANCE,"303","301,302,303",0,0).contains("infrazione 1 (avviso)"),
                 "Native escalation expires after 24 hours");
         NativeLuaRuntime.unload(OTHER);
-        automodStorage.clear();
+        automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = false;
     }
 
@@ -850,7 +850,7 @@ public final class HostLuaRuntimeTest {
     private static void checkV4ObsoleteStorageCleanup() throws Exception {
         byte[] source=Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
         long t=1794400000L;
-        automodStorage.clear(); automodActive=true;
+        automodStorage.clear(); HostAutoModSamples.clear(); automodActive=true;
         for(int i=0;i<6;i++)automodStorage.put("v4.g"+i,"obsolete link block");
         String old="test-server/a:obsolete";
         String current=v4Key("test-server","400");
@@ -867,13 +867,13 @@ public final class HostLuaRuntimeTest {
         check(automodStorage.values().stream().noneMatch(v->v.contains(old+"\t")),"Old escalation removed");
         check(automodStorage.get(v4ShardKey(v4Shard(current))).contains(current+"\t2\t"),
                 "Current native escalation preserved");
-        NativeLuaRuntime.unload(OTHER);automodStorage.clear();automodActive=false;
+        NativeLuaRuntime.unload(OTHER);automodStorage.clear(); HostAutoModSamples.clear();automodActive=false;
     }
 
     private static void checkV4LargeHistory() throws Exception {
         byte[] source = Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
         check(source.length <= 131072, "V4 source quota");
-        automodStorage.clear();
+        automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = true;
         long t = 1794400000L;
         // Native archive: populate all twenty shards, below the 128 KiB
@@ -987,7 +987,7 @@ public final class HostLuaRuntimeTest {
         check("OK".equals(resumed[0]) && java.util.Arrays.toString(resumed).contains("infrazione 2"),
                 "Configuration recovery restores live mode, channels and escalation");
         NativeLuaRuntime.unload(OTHER);
-        automodStorage.clear();
+        automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = false;
     }
 
@@ -1001,7 +1001,7 @@ public final class HostLuaRuntimeTest {
 
     private static String[] harvesterEvent(String event, String nick, String text, String kind,
             long time, byte[][] sender, byte[][] roster, byte[][] realnames, byte[][] state, String source) {
-        return collect(NativeLuaRuntime.dispatchWithMetadata(OTHER, event, bytes("test-server"),
+        return collect(HostAutoModSamples.dispatchWithMetadata(OTHER, event, bytes("test-server"),
                 bytes("#room"), bytes(nick), bytes(text), bytes(kind), time,
                 new byte[0][], new int[0], false, roster, false, true,
                 automodSnapshot(), true, sender, 0, bytes(source), realnames, state));
@@ -1010,7 +1010,7 @@ public final class HostLuaRuntimeTest {
     private static void checkHarvester() throws Exception {
         byte[] script = Files.readAllBytes(Path.of("docs/lua-examples/harvester.lua"));
         check(script.length <= 131072, "Harvester source quota");
-        automodStorage.clear();
+        automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = true;
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, script))), "Harvester loads");
         long t = 1794400000L;
@@ -1039,7 +1039,7 @@ public final class HostLuaRuntimeTest {
         String third = harvesterLine(v4Event("message", "Other", "hi", t+3, "", "*"));
         check(third.contains("\"defs\"") && !third.contains("host.example") &&
                 !third.contains("\"ident\",\"ident\""), "Field dictionaries shared by distinct identities");
-        String[] privateEvent = collect(NativeLuaRuntime.dispatchWithIdentity(OTHER, "message",
+        String[] privateEvent = collect(HostAutoModSamples.dispatchWithIdentity(OTHER, "message",
                 bytes("test-server"), bytes("privateNick"), bytes("Mario"), bytes("private text"),
                 bytes("normal"), t+4, new byte[0][], new int[0], false, new byte[0][], false, true,
                 automodSnapshot(), true, new byte[][]{bytes("ident"),bytes("host.example"),bytes(""),bytes("*")}));
@@ -1103,14 +1103,14 @@ public final class HostLuaRuntimeTest {
         check(v4Event("message", "Mario", "after stop", t+7, "", "*").length == 1,
                 "No journal when off");
         NativeLuaRuntime.unload(OTHER);
-        automodStorage.clear();
+        automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = false;
     }
 
 
     private static void checkV4LevelFiveRepeat() throws Exception {
         byte[] source = Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
-        automodStorage.clear();
+        automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = true;
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Level-five V4 loads");
         long t = 1794410000L;
@@ -1160,13 +1160,13 @@ public final class HostLuaRuntimeTest {
         check(java.util.Arrays.toString(expired).contains("infrazione 1 (avviso)") &&
                 !java.util.Arrays.asList(expired).contains("tban"), "Level five expires naturally");
         NativeLuaRuntime.unload(OTHER);
-        automodStorage.clear();
+        automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = false;
     }
 
     private static void checkV4Stats() throws Exception {
         byte[] source = Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
-        automodStorage.clear();
+        automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = true;
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Stats V4 loads");
         long t = java.time.Instant.parse("2026-11-28T10:00:00Z").getEpochSecond();
@@ -1199,7 +1199,7 @@ public final class HostLuaRuntimeTest {
         String reset = java.util.Arrays.toString(v4Event("command", "me", "mod stats all", midnight, null, ""));
         check(reset.contains("Avvisi: 1") && reset.contains("Monitor: 1"), reset);
         NativeLuaRuntime.unload(OTHER);
-        automodStorage.clear();
+        automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = false;
     }
 
@@ -1230,7 +1230,7 @@ public final class HostLuaRuntimeTest {
     private static String nativeMessage(String nick, String message, long t, String account,
             String instance, String node, String component, int flags, int revision) {
         String wire = "native|1|" + revision + "|" + instance + "|" + node + "|" + flags + "|" + component;
-        String[] r = collect(NativeLuaRuntime.dispatchWithIdentity(OTHER, "message",
+        String[] r = collect(HostAutoModSamples.dispatchWithIdentity(OTHER, "message",
                 bytes("test-server"), bytes("#room"), bytes(nick), bytes(message), bytes("normal"), t,
                 new byte[0][], new int[0], false, new byte[0][], false, true, automodSnapshot(), true,
                 new byte[][]{bytes("ident"), bytes("native.example"), bytes(""), bytes(account),
@@ -1244,7 +1244,7 @@ public final class HostLuaRuntimeTest {
         String instance = "01234567-89ab-cdef-0123-456789abcdef";
         String recreated = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
         long t = 1794500000L;
-        automodStorage.clear();
+        automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = true;
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Native identity V4 loads");
         v4Event("command", "me", "mod canali add #room", t, null, "");
@@ -1305,7 +1305,7 @@ public final class HostLuaRuntimeTest {
         check(direct.contains("infrazione 1") && direct.contains("motore B"),
                 "Direct-only moderation remains active without unrelated escalation: "+direct);
         NativeLuaRuntime.unload(OTHER);
-        automodStorage.clear();
+        automodStorage.clear(); HostAutoModSamples.clear();
         automodActive=false;
     }
 
@@ -1313,7 +1313,7 @@ public final class HostLuaRuntimeTest {
         byte[] source = Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
         String instance = "01234567-89ab-cdef-0123-456789abcdef";
         long t = 1794500000L;
-        automodStorage.clear(); automodActive=true;
+        automodStorage.clear(); HostAutoModSamples.clear(); automodActive=true;
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Native slow engines load");
         v4Event("command", "me", "mod canali add #room", t, null, "");
         v4Event("command", "me", "mod modo live", t, null, "");
@@ -1331,7 +1331,42 @@ public final class HostLuaRuntimeTest {
         v4Event("command", "me", "mod motore b2 off", t+2420, null, "");
         String c = nativeMessage("Slow","Bologna?",t+3010,"slow",instance,"20","20,21",0,0);
         check(c.contains("infrazione 3 (tmute) motore C"), "Native C continues shared escalation: "+c);
-        NativeLuaRuntime.unload(OTHER); automodStorage.clear(); automodActive=false;
+        NativeLuaRuntime.unload(OTHER); automodStorage.clear(); HostAutoModSamples.clear(); automodActive=false;
+    }
+
+    /** More than the former 128 sampled identities and 16 messages per
+     * identity; the Lua VM must neither evict nor suspend B2/C history. */
+    private static void checkV4SqliteSampleProtocol() throws Exception {
+        byte[] source=Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
+        automodStorage.clear();HostAutoModSamples.clear();automodActive=true;
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"Sample protocol loads");
+        long t=1794600000L;
+        v4Event("command","me","mod canali add #room",t,null,"");
+        v4Event("command","me","mod motore a off",t,null,"");
+        v4Event("command","me","mod motore b1 off",t,null,"");
+        v4Event("command","me","mod motore c off",t,null,"");
+        for(int i=0;i<180;i++)
+            check(!b2Message("Sample"+i,"Donna in privato?",t+1,"sample"+i).contains("motore B2"),
+                    "First sample must not report");
+        for(int i=0;i<180;i++)
+            b2Message("Sample"+i,"Donna in privato?",t+301,"sample"+i);
+        // Durable host rows survive reload of the Lua VM.
+        NativeLuaRuntime.unload(OTHER);
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"Sample protocol reloads");
+        for(int i=0;i<180;i++)
+            check(b2Message("Sample"+i,"Donna in privato?",t+601,"sample"+i).contains("motore B2"),
+                    "Sample must survive beyond former 128-identity cap: "+i);
+        long u=t+4000;
+        for(int i=0;i<17;i++)
+            b2Message("Busy","Oggi ho cucinato un risotto "+i,u+i,"busy");
+        for(int i=0;i<5;i++)
+            check(!b2Message("Busy","Donna in privato?",u+100+i*300,"busy").contains("motore B2"),
+                    "Older conversation remains in denominator beyond 16 samples");
+        // A subsequent reset must isolate the next sample epoch.
+        v4Event("command","me","mod reset",u+1700,null,"");
+        check(!b2Message("Sample179","Donna in privato?",u+1701,"sample179").contains("motore B2"),
+                "Sample reset isolates the old epoch");
+        NativeLuaRuntime.unload(OTHER);automodStorage.clear();HostAutoModSamples.clear();automodActive=false;
     }
 
     public static void main(String[] args) throws Exception {
@@ -1341,6 +1376,7 @@ public final class HostLuaRuntimeTest {
         checkV4Identity();
         checkV4NativeIdentity();
         checkV4NativeSlowEngines();
+        checkV4SqliteSampleProtocol();
         checkV4RefinementsAndGraph();
         checkV4ReformulatedAdsAndCredit();
         checkV4EngineC();
@@ -1391,7 +1427,7 @@ public final class HostLuaRuntimeTest {
                     "Identity v2 script loads");
             check(NativeLuaRuntime.eventMask(OTHER) == ((1 << 20) | (1 << 0) | (1 << 3) | (1 << 13)),
                     "Identity opt-in must be in real runtime metadata");
-            String[] direct = collect(NativeLuaRuntime.dispatchWithIdentity(OTHER, "message",
+            String[] direct = collect(HostAutoModSamples.dispatchWithIdentity(OTHER, "message",
                     bytes("test-server"), bytes("#room"), bytes("Alice"), bytes("hello"),
                     bytes("normal"), 0L, new byte[0][], new int[0], false,
                     new byte[0][], false, true, new byte[0][], false,
@@ -1399,7 +1435,7 @@ public final class HostLuaRuntimeTest {
             check(direct.length == 4 && "Alice:+:*:true".equals(direct[3]),
                     "Sender available without roster");
             // The sixth sender field is an optional read-only v2 message observation.
-            String[] withArchive = collect(NativeLuaRuntime.dispatchWithIdentity(OTHER, "message",
+            String[] withArchive = collect(HostAutoModSamples.dispatchWithIdentity(OTHER, "message",
                     bytes("test-server"), bytes("#room"), bytes("Alice"), bytes("hello"),
                     bytes("normal"), 0L, new byte[0][], new int[0], false,
                     new byte[0][], false, true, new byte[0][], false,
@@ -2258,7 +2294,7 @@ public final class HostLuaRuntimeTest {
                 "Next repeated message after stats reset must retain escalation level");
 
         // Keep generic history API regression coverage independent of the retired Collector.
-        automodStorage.clear();
+        automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = true;
         String historyFixture = "tiarca.on('kick',function(e) tiarca.last_message(e.channel,e.message_type,'1') end)\n"
                 + "tiarca.on('history',function(e) tiarca.journal.append('{\"ident\":\"'..(e.ident or '').."
@@ -2277,7 +2313,7 @@ public final class HostLuaRuntimeTest {
 
         // AutoMod B: two recognized announcements within 20m, then one more
         // recognized announcement immediately advances the shared escalation.
-        automodStorage.clear();
+        automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = true;
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER,
                         Files.readAllBytes(Path.of("tools/lua-native-poc/fixtures/automod_annunci.lua"))))),

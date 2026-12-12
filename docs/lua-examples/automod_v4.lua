@@ -359,7 +359,7 @@ table.sort(channels)
 local row=table.concat({server,c.on and 1 or 0,c.mode,
 c.a and 1 or 0,c.b and 1 or 0,c.similarity,c.minutes,
 c.credit,c.minwords,c.epoch,table.concat(channels,",")},"\t")
-rows[#rows+1]=row.."\t"..c.rapid.."\t"..c.occ.."\t"..(c.cLive and 2 or c.c and 1 or 0).."\t"..(c.b2Live and 2 or c.b2 and 1 or 0)
+rows[#rows+1]=row.."\t"..c.rapid.."\t"..c.occ.."\t"..(c.cLive and 2 or c.c and 1 or 0).."\t"..(c.b2Live and 2 or c.b2 and 1 or 0).."\t"..(c.cSince or 0).."\t"..(c.b2Since or 0)
 end
 table.sort(rows)
 local raw=table.concat(rows,"\n")
@@ -382,7 +382,7 @@ local ok,cfg=pcall(api.storage.get,"v4.cfg")
 if not ok then failed=true;return false end
 for _,line in ipairs(eachline(cfg))do
 local f={}for v in(line.."\t"):gmatch("(.-)\t")do f[#f+1]=v end
-if(#f<11 or #f>15)or(f[3]~="monitor" and f[3]~="live")then
+if(#f<11 or #f>17)or(f[3]~="monitor" and f[3]~="live")then
 failed=true;return false end
 local c=config(f[1])
 c.on=f[2]=="1";c.mode=f[3];c.a=f[4]=="1";c.b=f[5]=="1"
@@ -401,6 +401,8 @@ if f[15]~="0" and f[15]~="1" and f[15]~="2" then failed=true;return false end
 c.b2=f[15]~="0"
 c.b2Live=f[15]=="2"
 end
+c.cSince=tonumber(f[16])or 0
+c.b2Since=tonumber(f[17])or 0
 for field,limits in pairs(ranges)do
 local n=c[field]
 if not n or n<limits[1]or n>limits[2]then failed=true;return false end
@@ -444,31 +446,7 @@ local MAX_G,MAX_N=1024,8
 local graph,nets={},{}
 local graphN=0
 local native={revision={},ok=0,direct=0,missing=0,restarts=0}
--- Separate sparse samples avoid expanding every identity array from 8 to 16 slots.
-local slowN,slowSamples,slowSkipped=0,{},{}
-local slowPaused,slowGap=false,0
--- Independent B2 conversation timestamp, bounded by the identity graph.
-local b2Talk={}
-local function slowForget(g)
-if slowSamples[g]then slowSamples[g]=nil;slowN=slowN-1 end
-slowSkipped[g]=nil
-end
-local function slowReady(now)
--- Older APKs lack the read-only heap counter. Do not risk their watchdog.
-if not api.heap_bytes then slowPaused=true;slowGap=now;return false end
-local used=api.heap_bytes()
-if used>=1400*1024 then
-if not slowPaused then
-slowSamples,slowSkipped,slowN={},{},0
-slowPaused=true
-end
-end
-if slowPaused then
-if used<=1200*1024 then slowPaused=false
-else slowGap=math.max(slowGap,now);return false end
-end
-return true
-end
+-- B2/C samples and cooldowns live exclusively in the host SQLite archive.
 local GI,GN,GL,GK,GA,GW=1,2,3,4,5,6
 local HS,HL,HR,HA=1,2,3,4
 local function network(server)
@@ -484,9 +462,8 @@ local function forget(g)
 if not graph[g]then return end
 local n=g[GN]
 for _,k in ipairs(g[GK])do if n.index[k]==g then n.index[k]=nil end end
-slowForget(g);b2Talk[g]=nil
 graph[g]=nil;graphN=graphN-1
-g[GK]=nil;g[GA]=nil;g[GW]=nil;g[7]=nil;g[8]=nil;g[9]=nil
+g[GK]=nil;g[GA]=nil;g[GW]=nil
 end
 -- Quiet groups carry no detector samples. Release their transient index
 -- entries under heap pressure; authoritative recognition stays in SQLite.
@@ -498,8 +475,7 @@ local target=used>=1700*1024 and 512 or 720
 if graphN<=target then return end
 local quiet={}
 for g in pairs(graph)do
-if not g[GW]and not g[7]and not g[8]and not g[9]and
-not slowSamples[g]and not slowSkipped[g]and not b2Talk[g]then quiet[#quiet+1]=g end
+if not g[GW]then quiet[#quiet+1]=g end
 end
 table.sort(quiet,function(a,b)
 if a[GL]~=b[GL]then return a[GL]<b[GL]end
@@ -566,8 +542,7 @@ local function plist(a)
 for i,v in ipairs(a)do a[i]=string.pack("<s2",v)end
 return table.concat(a)
 end
--- C stores at most sixteen compact timestamp/family/form observations per identity.
--- Conversation and report cooldown are separate from A/B watchdogs.
+-- C forms are classified here; all historical counts are provided by the host.
 local cForms,cNames={},{"YOUNG","MEN","WOMEN","PRIVATE"}
 for i,forms in ipairs({
 "ragazzi|ragazzi liceali|ragazzi giovani|giovani|liceali",
@@ -578,58 +553,41 @@ for i,forms in ipairs({
 local j=0
 for v in forms:gmatch("[^|]+")do j=j+1;cForms[v]={i,j}end
 end
-local C_FMT,C_LEN,C_MAX="<I8BB",10,16
-local function cRows(raw,now,out)
-for at=1,#(raw or ""),C_LEN do
-local t,f,v=string.unpack(C_FMT,raw,at)
-if t<=now and now-t<=TTL then out[#out+1]={t,f,v}end
-end
-end
-local function cPack(rows)
-table.sort(rows,function(a,b)
-if a[1]~=b[1]then return a[1]<b[1]end
-if a[2]~=b[2]then return a[2]<b[2]end
-return a[3]<b[3]end)
-local out,last={},nil
-for _,r in ipairs(rows)do
-local p=string.pack(C_FMT,r[1],r[2],r[3])
-if p~=last then
-out[#out+1]=p;last=p
-if #out>C_MAX then table.remove(out,1)end
-end
-end
-return #out>0 and table.concat(out)or nil
-end
 -- Watchdog groups are volatile detector samples keyed only by native node IDs.
 function native.clear(server)
 for g in pairs(graph)do if g[GN].server==server then forget(g)end end
 nets[server]=nil
 end
-function native.observe(e,now)
+function native.parse(e)
 local raw=e.sender and e.sender.archive_identity
-if not raw then native.missing=native.missing+1;return nil end
+if not raw then return nil end
 local gen,rev,instance,node,flags,ids=raw:match("^native|(%d+)|(%d+)|([%w%-]*)|(%d+)|(%d+)|([%d,]*)$")
-if not gen then native.missing=native.missing+1;return nil end
-local revision=gen..":"..rev
+if not gen or #instance~=36 or node=="0"or ids==""then return nil end
+local direct=flags=="4"
+if direct and ids~=node then return nil end
+local prefix="n:"..instance..":"
+local keys,set={},{}
+for id in ids:gmatch("%d+")do
+local key=prefix..id
+if set[key]or #keys>=64 then return nil end
+keys[#keys+1]=key;set[key]=true
+end
+local primary=prefix..node
+if not set[primary]then return nil end
+return gen..":"..rev,primary,keys,set,direct
+end
+function native.observe(e,now)
+local revision,primary,keys,set,direct=native.parse(e)
+if not revision then native.missing=native.missing+1;return nil end
 if native.revision[e.server]~=revision then
 native.clear(e.server);native.revision[e.server]=revision
 end
-if #instance~=36 or node=="0"or ids==""then native.missing=native.missing+1;return nil end
-local direct=flags=="4"
--- A degraded bridge result must never authorize related aliases.
-if direct and ids~=node then native.missing=native.missing+1;return nil end
 local net=network(e.server)
-local prefix="n:"..instance..":"
-local keys,set,old={},{},{}
-for id in ids:gmatch("%d+")do
-local key=prefix..id
-if set[key]or #keys>=64 then native.missing=native.missing+1;return nil end
-keys[#keys+1]=key;set[key]=true
+local old={}
+for _,key in ipairs(keys)do
 local g=net.index[key]
 if g then old[g]=true end
 end
-local primary=prefix..node
-if not set[primary]then native.missing=native.missing+1;return nil end
 local keep,conflict
 for g in pairs(old)do
 local complete=now>=g[GL]and now-g[GL]<=TTL
@@ -956,50 +914,7 @@ local line=string.format("AutoModV4 %s/%s %s %.1f%% infrazione 0 (monitor) motor
 e.server:sub(1,8),e.channel,e.nick,100*hits/total,engine,rule,hits,lim,hits)
 api.log(line..aliases(id,e,now,512-#line))
 end
-local function cObserve(e,id,now,raw,text,toks,kind,pending)
-if kind=="ignore"then return end
-local addressed=e.mentions and next(e.mentions)
-local form=not addressed and cForms[text]
-if form and #toks==1 and not raw:find("?",1,true)then form=nil end
-if not form then
--- A plausible ordinary message is a conservative veto, not proof of humanity.
--- Other microads, short messages and greetings do not count as conversation.
-if kind=="normal" and #toks>=3 and not microKey(e,text,raw)then id[8]=now end
-return
-end
-local rows={}
-cRows(id[7],now,rows)
-for _,r in ipairs(rows)do
-if r[2]==form[1]and r[3]==form[2]and now-r[1]<=2 then return end
-end
-rows[#rows+1]={now,form[1],form[2]}
-id[7]=cPack(rows)
-if id[9]and id[9]>0 and now-id[9]<300 then return end
-local windows={{300,"FAST"},{3600,"HOUR"},{21600,"SIX"},{TTL,"DAY"}}
-for _,w in ipairs(windows)do
-if not id[8]or id[8]==0 or now-id[8]>w[1]then
-local hits,total,first,variants=0,0,now,{}
-for _,r in ipairs(rows)do
-if now-r[1]<=w[1]then
-total=total+1
-if r[2]==form[1]then
-hits=hits+1;first=math.min(first,r[1]);variants[r[3]]=true
-end
-end
-end
-local diversity=0 for _ in pairs(variants)do diversity=diversity+1 end
-local threshold=diversity>=2 and 3 or 5
--- Exact-only repetition is a slow-spam hypothesis; require a span >15 min.
-if hits>=threshold and hits*100>=80*total and
-(diversity>=2 or now-first>900)then
-id[9]=now
-slowReport(e,id,now,"C","C_"..cNames[form[1]].."_"..w[2],hits,total,threshold,pending)
-return
-end
-end
-end
-end
--- B2/C keep separate, bounded observations from the A/B1 watchdog.
+-- B2/C keep their rule classification separate from the A/B1 watchdog.
 local slowGeo={teramana="teramo",teramano="teramo",teramani="teramo",teramane="teramo"}
 local slowGeoWords=dict("chi e di da dal dalla dalle del della dei degli delle in a zona qualcuna qualcuno qualche qualke nessuna nessuno f m donna donne uomo uomini ragazza ragazze ragazzo ragazzi provincia prov")
 local slowSocial=dict("rieccomi eccomi tornato tornata ritornato ritornata caduto caduta rientrato rientrata oi ohi hey ehi we wee weee miao bau")
@@ -1051,80 +966,69 @@ local h=0xcbf29ce484222325
 for i=1,#s do h=(h ~ s:byte(i))*0x100000001b3 end
 return h
 end
-local SLOW_FMT,SLOW_LEN,SLOW_MAX="<I8i8i8B",25,16
-local function slowObserve(e,id,now,raw,s,toks,kind,rule,c,b2Pending,cPending)
-if slowIgnored(raw,s)then return end
-local key=slowAd(e,s,raw,toks,kind,rule)
-local exact=fingerprint(s)
-local bkey=b2Ad(e,s,key)
-local ad=bkey and fingerprint(bkey)or 0
-local ordinary=not key and kind=="normal"and #toks>=3
-local b2Ordinary=not bkey and kind=="normal"and #toks>=3
-local previousOrdinary=id[8]or 0
-local previousB2=b2Talk[id]or 0
-if ordinary then id[8]=now end
-if b2Ordinary then b2Talk[id]=now end
-local ch=e.channel:lower()
-local st=slowSamples[id]
-if st and st[1]~=ch then slowForget(id);st=nil;slowSkipped[id]=now end
-if not st then
-if not key and not(c.c and ordinary)and not(c.b2 and bkey)then slowSkipped[id]=now;return end
-if slowN>=128 then slowSkipped[id]=now;return end
-st={ch,"",now,math.max(slowSkipped[id]or 0,previousOrdinary),0,
- math.max(slowSkipped[id]or 0,previousB2)}
-slowSamples[id]=st;slowSkipped[id]=nil;slowN=slowN+1
+local function bit(v)return v and 1 or 0 end
+-- First pass: classify only. No detector state, logs or sanctions are mutated.
+local function slowDescribe(e,now,raw,s,toks,kind,rule,c)
+local slow=not slowIgnored(raw,s)
+local key=slow and slowAd(e,s,raw,toks,kind,rule)
+local bkey=slow and b2Ad(e,s,key)
+local ordinary=slow and not key and kind=="normal"and #toks>=3
+local bOrdinary=slow and not bkey and kind=="normal"and #toks>=3
+local form=c.c and not(e.mentions and next(e.mentions))and cForms[s]
+if form and #toks==1 and not raw:find("?",1,true)then form=nil end
+local familyTalk=c.c and not form and kind=="normal"and #toks>=3 and not microKey(e,s,raw)
+local talk=ordinary or familyTalk
+if not slow and not form and not talk then return nil end
+local description=table.concat({bit(slow),slow and fingerprint(s)or 0,
+bkey and fingerprint(bkey)or 0,bit(ordinary)+2*bit(bOrdinary),bit(key),
+form and form[1]or 0,form and form[2]or 0,bit(talk),
+math.max(0,math.min(now,c.cSince or 0)),math.max(0,math.min(now,c.b2Since or 0)),
+bit(c.c),bit(c.b2)},",")
+return {wire=description,slow=slow,key=key,bkey=bkey,ordinary=ordinary,form=form}
 end
-local rawRows=st[2]
-local rows={}
-local lastT,lastX,lastA
-for i=1,#rawRows,SLOW_LEN do
-local at,x,k,fl=string.unpack(SLOW_FMT,rawRows,i)
-if at<=now and now-at<=21600 then rows[#rows+1]={at,x,k,fl};lastT,lastX,lastA=at,x,k end
-end
-if lastT==now and lastX==exact and lastA==ad then return end
--- Keep the existing 25-byte record. Bit 0 is C conversation; bit 1 is B2.
-rows[#rows+1]={now,exact,ad,(ordinary and 1 or 0)+(b2Ordinary and 2 or 0)}
-if #rows>SLOW_MAX then
- st[4]=math.max(st[4],rows[1][1]);st[6]=math.max(st[6],rows[1][1]);table.remove(rows,1)
-end
-local packed={}
-for _,r in ipairs(rows)do packed[#packed+1]=string.pack(SLOW_FMT,r[1],r[2],r[3],r[4])end
-st[2],st[3]=table.concat(packed),now
-local missing=math.max(st[4],slowGap,slowSkipped[id]or 0)
-local bfrom=math.max(now-3600,c.b2Since or 0)
-local bmissing=math.max(st[6],slowGap,slowSkipped[id]or 0)
--- Abstain for known gaps in the active sample, but do not assume unseen conversation.
-if c.b2 and bkey and bmissing<bfrom and (st[5]==0 or now-st[5]>=300)then
-local hits,total,first,n=0,0,now,0
-local distinct={}
-local older=previousB2>=now-21600 and previousB2<now-3600
-for _,r in ipairs(rows)do
- if r[1]>=bfrom then
-  total=total+1
-  if r[3]==ad then hits=hits+1;first=math.min(first,r[1])end
-  if (r[4]&2)~=0 and not distinct[r[2]]then distinct[r[2]]=true;n=n+1 end
- elseif r[1]<now-3600 and (r[4]&2)~=0 then older=true end
-end
-local lim=(n==0 and 3 or n==1 and 4 or n<5 and 5 or 6)+(older and 1 or 0)
+
+-- Second pass: use the fixed-size sufficient statistics of all retained
+-- samples. Thresholds, cooldowns and B2-before-C precedence stay in Lua.
+local function slowDecide(e,id,now,c,d,raw,pending)
+local v={}
+for item in raw:gmatch("[^,]+")do v[#v+1]=tonumber(item)end
+if #v~=30 then error("V4: statistiche campioni non valide")end
+local bReport,cReport=false,false
+if d.slow and v[13]==0 and c.b2 and d.bkey and (v[6]==0 or now-v[6]>=300)then
+local hits,total,first,n=v[1],v[2],v[3],v[4]
+local lim=(n==0 and 3 or n==1 and 4 or n<5 and 5 or 6)+v[5]
 if hits>=lim and hits*4>=total*3 and now-first>=300 then
-st[5]=now;slowReport(e,id,now,"B2","B2_HOUR",hits,total,lim,b2Pending)
+bReport=true
+slowReport(e,id,now,"B2","B2_HOUR",hits,total,lim,c.b2Live and pending)
 end
 end
-local cfrom=math.max(now-21600,c.cSince or 0)
-if c.c and (key or ordinary)and missing<cfrom and (not id[9]or id[9]==0 or now-id[9]>=300)then
-local hits,total,first,other=0,0,now,false
-for _,r in ipairs(rows)do
-if r[1]>=cfrom then
-total=total+1
-if r[2]==exact then hits=hits+1;first=math.min(first,r[1])
-elseif (r[4]&1)~=0 then other=true end
+if d.slow and v[13]==0 and c.c and (d.key or d.ordinary)and
+(v[11]==0 or now-v[11]>=300)then
+local hits,total,first=v[7],v[8],v[9]
+if v[10]==0 and hits>=4 and hits*5>=total*4 and now-first>=900 then
+cReport=true
+slowReport(e,id,now,"C","C_EXACT_SIX",hits,total,4,c.cLive and pending)
 end
 end
-if key and (id[8]or 0)>=cfrom then other=true end
-if not other and hits>=4 and hits*5>=total*4 and now-first>=900 then
-id[9]=now;slowReport(e,id,now,"C","C_EXACT_SIX",hits,total,4,cPending)
+if c.c and d.form and v[14]==0 and not cReport and
+(v[11]==0 or now-v[11]>=300)then
+local windows={{300,"FAST"},{3600,"HOUR"},{21600,"SIX"},{TTL,"DAY"}}
+for i,w in ipairs(windows)do
+if v[12]==0 or now-v[12]>w[1]then
+local j=15+(i-1)*4
+local hits,total,first,diversity=v[j],v[j+1],v[j+2],v[j+3]
+local threshold=diversity>=2 and 3 or 5
+if hits>=threshold and hits*100>=80*total and
+(diversity>=2 or now-first>900)then
+cReport=true
+slowReport(e,id,now,"C","C_"..cNames[d.form[1]].."_"..w[2],
+hits,total,threshold,c.cLive and pending)
+break
 end
 end
+end
+end
+api.storage.set("v4.sample.done",bit(bReport)..","..bit(cReport))
 end
 local function creditFloor(h,c)
 if h[6]and c.credit>0 then return -math.min(3,c.credit+1)end
@@ -1258,27 +1162,31 @@ local c=config(e.server)
 if not c.on or not c.channels[e.channel:lower()]or(not c.a and not c.b and not c.c and not c.b2)then return end
 local now=tonumber(e.timestamp)or 0
 if now<=0 then return end
-trimQuiet()
-local ready=slowReady(now)
 local win=c.minutes*60
-local obs=native.observe(e,now)
 local raw=e.text or ""
 local text=normB(raw)
 local toks=words(text)
 local kind,rule=classify(raw,text,toks)
 kind,rule=context(e,raw,kind,rule)
+local sample
+local result=api.storage.get("v4.sample.result")
+if kind~="ignore"and(c.c or c.b2)and native.parse(e)and identify(e,true)then
+sample=slowDescribe(e,now,raw,text,toks,kind,rule,c)
+if sample and not result then
+api.storage.set("v4.sample.request",sample.wire)
+return
+end
+end
+trimQuiet()
+local obs=native.observe(e,now)
 if kind=="ignore"then return end
 local pending,ci
-if c.c or c.b2 then
+if sample then
 ci=identify(e,obs)
-if ci then
-if c.mode=="live" and(c.b2Live or c.cLive)then pending={}end
-if ready and slowReady(now)then
-slowObserve(e,ci,now,raw,text,toks,kind,rule,c,c.b2Live and pending,c.cLive and pending)
-end
-if c.c then cObserve(e,ci,now,raw,text,toks,kind,c.cLive and pending)end
-end
-end
+if not ci or not result then error("V4: campioni nativi non disponibili")end
+if c.mode=="live"and(c.b2Live or c.cLive)then pending={}end
+slowDecide(e,ci,now,c,sample,result,pending)
+elseif result then error("V4: campione senza mittente verificato")end
 local hit=fastObserve(e,obs,now,win,raw,text,toks,kind,rule,c)
 if not hit and pending and pending[1]then
 local d=pending[1]
@@ -1294,17 +1202,9 @@ flushStats()
 failed=false
 if not load()then api.log("V4: config non leggibile");return end
 local now=tonumber(e.timestamp)or 0
-slowReady(now)
 for g in pairs(graph)do
 if now>=g[GL]and now-g[GL]>=TTL then forget(g)
 else
-local st=slowSamples[g]
-if st and now-st[3]>21600 then slowForget(g)end
-if slowSkipped[g]and now-slowSkipped[g]>21600 then slowSkipped[g]=nil end
-if g[7]then local rows={};cRows(g[7],now,rows);g[7]=cPack(rows)end
-if g[8]and now-g[8]>TTL then g[8]=nil end
-if b2Talk[g]and now-b2Talk[g]>21600 then b2Talk[g]=nil end
-if g[9]and now-g[9]>TTL then g[9]=nil end
 if g[GW]then
 for ch,h in pairs(g[GW])do
 if now-h[HL]>life(g[GN].server)then g[GW][ch]=nil end
@@ -1378,8 +1278,8 @@ local n=0 for _ in pairs(c.channels)do n=n+1 end
 show(string.format("%s; modo %s; ripetizioni %s; annunci %s; canali %d; somiglianza %d%%; finestra %dm; credito -%d; minparole %d; raffica %ds; occorrenze %d",
 c.on and "ON" or "OFF",c.mode,c.a and "ON" or "OFF",
 c.b and "ON" or "OFF",n,c.similarity,c.minutes,c.credit,c.minwords,c.rapid,c.occ))
-show("Motore B2: "..slowMode(c,"b2")..(slowPaused and "; campionamento sospeso (heap/API)"or ""))
-show("Motore C: "..slowMode(c,"c").."; campioni lunghi "..slowN.."/128")
+show("Motore B2: "..slowMode(c,"b2").."; campioni SQLite")
+show("Motore C: "..slowMode(c,"c").."; campioni SQLite")
 return
 end
 local old={}
@@ -1404,14 +1304,10 @@ show("Uso: /lua mod motore "..group.." live|monitor|off");return end
 local live=group.."Live"
 c[group]=value~="off"
 c[live]=value=="live"
-if not saveCfg()then cfgs[e.server]=old;show("Modifica annullata: salvataggio fallito");return end
 if c[group]~=old[group] or c[live]~=(old[live]or false)then
 c[group.."Since"]=tonumber(e.timestamp)or 0
-if group=="c"then
-for g in pairs(graph)do
-if g[GN].server==e.server then g[7],g[8],g[9]=nil,nil,nil end end
 end
-end
+if not saveCfg()then cfgs[e.server]=old;show("Modifica annullata: salvataggio fallito");return end
 show("Motore "..group:upper()..": "..slowMode(c,group))
 return
 end
