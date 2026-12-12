@@ -16,7 +16,7 @@ import static org.junit.Assert.*;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=33)
-public class PrivateIdentityBindingTest {
+public class PrivateHistoryRouterTest {
     private Context context;
     private IdentityArchive archive;
     private long now;
@@ -36,70 +36,8 @@ public class PrivateIdentityBindingTest {
                 .remove(IdentityArchiveSettings.ENABLED).remove(IdentityArchiveSettings.RETENTION).commit();
     }
     private IdentityRecognition.Sample sample(String network,IRCCaseMapping mapping,String nick,String account,long at) {
-        return new IdentityRecognition.Sample(network,mapping,nick,"ident","host",account,at);
+        return new IdentityRecognition.Sample(network,mapping,nick,"distinctIdent","host",account,at);
     }
-    private boolean remember(String server,String nick,String account,boolean allowCreate) {
-        return archive.rememberPrivateAccount(server,sample("one",RFC,nick,account,now),
-                IdentityArchive.generation(),allowCreate);
-    }
-    @Test public void noAutomaticOwnershipOfExistingUnboundHistory() {
-        assertFalse(remember("server1","OldNick","acct",false));
-        assertNull(archive.findPrivateBinding("server1","one",RFC,"OldNick"));
-        assertTrue(remember("server1","OldNick","acct",true));
-        assertTrue(remember("server1","oldnick","ACCT",false));
-        assertNotNull(archive.findPrivateBinding("server1","one",RFC,"OLDNICK"));
-    }
-    @Test public void bindingSurvivesProcessAndTechnicalExpiryButIsScoped() {
-        assertTrue(remember("server1","Nick[","A[cct",true));
-        IdentityArchive.PrivateBinding b=archive.findPrivateBinding("server1","one",RFC,"nick{");
-        assertNotNull(b);
-        assertEquals("a{cct",b.account);
-        assertEquals(archive.findAccountAnchor("one",RFC,"A[cct").id,b.accountId);
-        archive.maintain(now+60L*86400000L,true);
-        archive.close();
-        assertEquals(b.accountId,archive.findPrivateBinding("server1","one",RFC,"Nick[").accountId);
-        assertNull(archive.findPrivateBinding("server2","one",RFC,"Nick["));
-        assertNull(archive.findPrivateBinding("server1","two",RFC,"Nick["));
-        assertNull(archive.findPrivateBinding("server1","one",IRCCaseMapping.ASCII,"Nick["));
-        assertTrue(archive.clear());
-        assertNull(archive.findPrivateBinding("server1","one",RFC,"Nick["));
-    }
-    @Test public void conflictsAreStickyAndNeverReplaceAccount() {
-        assertTrue(remember("server1","OldNick","acct",true));
-        long id=archive.findPrivateBinding("server1","one",RFC,"OldNick").accountId;
-        assertFalse(remember("server1","OldNick","different",false));
-        IdentityArchive.PrivateBinding b=archive.findPrivateBinding("server1","one",RFC,"OldNick");
-        assertTrue(b.conflicted);assertEquals(id,b.accountId);
-        assertFalse(remember("server1","OldNick","acct",true));
-        assertFalse(archive.canMovePrivateBinding("server1","one",RFC,"OldNick","NewNick",id,IdentityArchive.generation()));
-        assertFalse(archive.movePrivateBinding("server1","one",RFC,"OldNick","NewNick",id,IdentityArchive.generation()));
-    }
-    @Test public void verifiedMovePreservesAnchorAndNeverOverwritesDestination() {
-        assertTrue(remember("server1","OldNick","acct",true));
-        assertTrue(remember("server1","Taken","acct",true));
-        long id=archive.findPrivateBinding("server1","one",RFC,"OldNick").accountId;
-        long g=IdentityArchive.generation();
-        assertFalse(archive.canMovePrivateBinding("server1","one",RFC,"OldNick","Taken",id,g));
-        assertFalse(archive.movePrivateBinding("server1","one",RFC,"OldNick","Taken",id,g));
-        assertFalse(archive.movePrivateBinding("server1","one",RFC,"OldNick","NewNick",id+1,g));
-        assertTrue(archive.movePrivateBinding("server1","one",RFC,"OldNick","NewNick",id,g));
-        assertNull(archive.findPrivateBinding("server1","one",RFC,"OldNick"));
-        assertEquals(id,archive.findPrivateBinding("server1","one",RFC,"NewNick").accountId);
-        assertTrue(remember("server1","OldNick","other",true));
-        assertNotEquals(id,archive.findPrivateBinding("server1","one",RFC,"OldNick").accountId);
-    }
-    @Test public void generationAndAuthenticatedMaskRequired() {
-        long g=IdentityArchive.generation();
-        assertFalse(remember("server1","Nick","*",true));
-        assertFalse(remember("server1","Nick","0",true));
-        assertFalse(archive.rememberPrivateAccount("server1",
-                new IdentityRecognition.Sample("one",RFC,"Nick",null,null,"acct",now),g,true));
-        archive.clear();
-        assertFalse(archive.rememberPrivateAccount("server1",sample("one",RFC,"Nick","acct",now),g,true));
-        assertNull(archive.findPrivateBinding("server1","one",RFC,"Nick"));
-    }
-
-
     @Test public void privateHistoryUsesAccountAnchorAcrossNicknameChangesAndExpiry() {
         io.mrarm.chatlib.android.storage.PrivateHistoryScope first=PrivateHistoryRouter.resolve(archive,
                 sample("one",RFC,"Marylean","Marylean",now),IdentityArchive.generation());

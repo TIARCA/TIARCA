@@ -44,7 +44,6 @@ import io.mrarm.irc.util.IgnoreListMessageFilter;
 import io.mrarm.irc.util.StubMessageStorageApi;
 import io.mrarm.irc.util.UserAutoRunCommandHelper;
 import io.mrarm.irc.irc.ChannelModeSnapshotHandler;
-import io.mrarm.irc.irc.PrivateConversationReconnectReconciler;
 import io.mrarm.irc.identity.IdentityArchiveSettings;
 import io.mrarm.irc.identity.IdentityArchive;
 import io.mrarm.irc.identity.PrivateHistoryRouter;
@@ -93,7 +92,6 @@ public class ServerConnectionInfo {
     /** Old query nick -> current nick, for stale channel-list callbacks after NICK. */
     private final Map<String, String> mQueryNickAliases = new LinkedHashMap<>();
     /** Private nicks already WHOISed on this transport connection. */
-    private final Set<String> mPrivateIdentityLookups = new LinkedHashSet<>();
     private volatile long mPrivateTransportEpoch;
     private PrivateHistoryRouter mPrivateHistoryRouter;
     private static final java.util.concurrent.ExecutorService PRIVATE_ROUTE_WORKER =
@@ -242,9 +240,7 @@ public class ServerConnectionInfo {
                     nick -> NotificationManager.getInstance().processCallerIdRequest(this, nick));
             connection.getUserInfoApi().subscribeNickChanges((info, oldNick, newNick) -> {
                 renameServiceNick(oldNick, newNick);
-                if(IdentityArchiveSettings.isEnabled(mManager.getContext()))
-                    followIdentityPrivateNickChange(oldNick,newNick);
-                else renamePrivateConversation(oldNick, newNick);
+                followIdentityPrivateNickChange(oldNick,newNick);
                 rememberPrivateConversationNickChange(oldNick, newNick);
                 mMonitoredUsers.onNickChanged(monitoredConnectionData, oldNick, newNick);
             }, null, null);
@@ -323,12 +319,10 @@ public class ServerConnectionInfo {
                 joinChannels.addAll(rejoinChannels);
             if (joinChannels.size() > 0) {
                 fConnection.joinChannels(joinChannels, ignored -> {
-                    capturePrivateConversationIdentities(rejoinChannels);
                     reconcilePrivateConversationsAfterReconnect(
                             fConnection, rejoinChannels, joinChannels);
                 }, null);
             } else {
-                capturePrivateConversationIdentities(rejoinChannels);
                 reconcilePrivateConversationsAfterReconnect(
                         fConnection, rejoinChannels, joinChannels);
             }
@@ -438,7 +432,6 @@ public class ServerConnectionInfo {
         });
         mMonitoredUsers.onDisconnected();
         synchronized (this) {
-            mPrivateIdentityLookups.clear();
             mPrivateTransportEpoch++;
             // A failed socket can report both the connect error callback and the disconnect
             // listener. Process that failure once, otherwise two callbacks would skip an
@@ -810,132 +803,18 @@ public class ServerConnectionInfo {
             handler.renameNick(oldNick, newNick);
     }
 
-    /**
-     * Captures a stable IRC account for private queries while their current nickname is known.
-     * This is intentionally best-effort and never blocks opening the conversation.
-     */
-    private void capturePrivateConversationIdentities(List<String> channels) {
-        if (!isConnected() || channels == null)
-            return;
-        for (String channel : channels)
-            capturePrivateConversationIdentity(channel);
-    }
-
-    private void capturePrivateConversationIdentity(String nick) {
-        if (!isConnected() || !isPrivateConversationName(nick))
-            return;
-        // In archive mode, opening a tab or reconnecting an old nickname is
-        // not evidence that the present user owns its historical conversation.
-        if(IdentityArchiveSettings.isEnabled(mManager.getContext()))return;
-        WhoXAccountHandler handler = getWhoXAccountHandler();
-        if (handler == null || handler.getAccount(nick) != null)
-            return;
-
-        String key = nick.toLowerCase(Locale.ROOT);
-        synchronized (this) {
-            if (!mPrivateIdentityLookups.add(key))
-                return;
-        }
-        ChatApi api = getApiInstance();
-        if (api == null)
-            return;
-        api.sendWhois(nick, info -> {
-            if (info != null)
-                handler.remember(info.getNick(), info.getLoggedInAsAccount());
-        }, error -> {
-            // A user without an account, or a nick that disappeared meanwhile, is simply left
-            // unresolved. The lookup may be retried on a later transport connection.
-        });
-    }
-
-    /**
-     * Reconciles PVT tabs after reconnect without guessing from nickname spelling. Historical
-     * nick -> account identity is matched against fresh WHOX data from the channels we rejoin.
-     */
     private void reconcilePrivateConversationsAfterReconnect(IRCConnection connection,
-                                                              List<String> previousChannels,
-                                                              List<String> joinedChannels) {
-        WhoXAccountHandler handler = getWhoXAccountHandler();
-        if (handler == null || previousChannels == null || joinedChannels == null)
-            return;
-
-        if(IdentityArchiveSettings.isEnabled(mManager.getContext())) {
+            List<String> previousChannels,List<String> joinedChannels) {
+        WhoXAccountHandler handler=getWhoXAccountHandler();
+        if(handler!=null&&previousChannels!=null&&joinedChannels!=null
+                &&IdentityArchiveSettings.isEnabled(mManager.getContext()))
             reconcileIdentityPrivateTargets(connection,handler,previousChannels,joinedChannels);
-            return;
-        }
-
-        Map<String, String> knownAccounts = handler.snapshotKnownAccounts();
-        List<String> privateQueries = new ArrayList<>();
-        for (String item : previousChannels) {
-            if (isPrivateConversationName(item) && getAccountIgnoreCase(knownAccounts, item) != null)
-                privateQueries.add(item);
-        }
-        if (privateQueries.isEmpty())
-            return;
-
-        List<String> scanChannels = new ArrayList<>();
-        for (String item : joinedChannels) {
-            if (item == null || item.isEmpty() || isPrivateConversationName(item))
-                continue;
-            boolean duplicate = false;
-            for (String existing : scanChannels) {
-                if (existing.equalsIgnoreCase(item)) {
-                    duplicate = true;
-                    break;
-                }
-            }
-            if (!duplicate)
-                scanChannels.add(item);
-        }
-        if (scanChannels.isEmpty())
-            return;
-
-        AtomicInteger pending = new AtomicInteger(scanChannels.size());
-        Runnable scanFinished = () -> {
-            if (pending.decrementAndGet() == 0)
-                applyPrivateConversationReconnectMatches(
-                        handler, privateQueries, knownAccounts);
-        };
-        for (String channel : scanChannels) {
-            String token = handler.begin(channel, scanFinished);
-            connection.sendCommandRaw("WHO " + channel + " %tna," + token, null,
-                    error -> scanFinished.run());
-        }
-    }
-
-    private void applyPrivateConversationReconnectMatches(WhoXAccountHandler handler,
-                                                           List<String> privateQueries,
-                                                           Map<String, String> knownAccounts) {
-        Map<String, String> renames = PrivateConversationReconnectReconciler.findRenames(
-                privateQueries, knownAccounts, handler.snapshotCurrentAccounts());
-        for (Map.Entry<String, String> rename : renames.entrySet()) {
-            String oldNick = rename.getKey();
-            String newNick = rename.getValue();
-            if (!hasOpenConversation(oldNick))
-                continue;
-
-            // WHOX/account matching identifies the likely current nick. Confirm that the old nick
-            // itself is no longer online before changing the visible query.
-            ChatApi api = getApiInstance();
-            if (api == null)
-                continue;
-            api.sendWhois(oldNick, info -> {
-                if (info != null)
-                    handler.remember(info.getNick(), info.getLoggedInAsAccount());
-            }, error -> {
-                if (error instanceof NumericReplyException
-                        &&((NumericReplyException)error).getErrorCommandId()==WhoisCommandHandler.ERR_NOSUCHNICK
-                        &&isConnected() && hasOpenConversation(oldNick)
-                        &&!IdentityArchiveSettings.isEnabled(mManager.getContext()))
-                    renamePrivateConversation(oldNick, newNick);
-            });
-        }
     }
 
     /** A real incoming PVT from a reused old nickname is a new query, not an
      * alias of the previous occupant's renamed tab. */
     public boolean clearPrivateAliasForIncoming(String nick) {
-        if(!IdentityArchiveSettings.isEnabled(mManager.getContext())||nick==null)return false;
+        if(nick==null)return false;
         synchronized(this) {
             String key=nick.toLowerCase(Locale.ROOT);
             if(mQueryNickAliases.remove(key)==null)return false;
@@ -1065,56 +944,6 @@ public class ServerConnectionInfo {
         finishPrivateConversationRename(oldNick,newNick);
     }
 
-    private static String getAccountIgnoreCase(Map<String, String> accounts, String nick) {
-        if (accounts == null || nick == null)
-            return null;
-        for (Map.Entry<String, String> entry : accounts.entrySet()) {
-            if (entry.getKey() != null && entry.getKey().equalsIgnoreCase(nick))
-                return entry.getValue();
-        }
-        return null;
-    }
-
-    /** Follows a user's NICK change instead of opening a second private-query tab. */
-    private void renamePrivateConversation(String oldNick, String newNick) {
-        if (oldNick == null || newNick == null || oldNick.equalsIgnoreCase(newNick))
-            return;
-
-        synchronized (this) {
-            if (!PrivateConversationAliases.hasVisibleConversationForCurrentNick(
-                    mChannels, mQueryNickAliases, oldNick))
-                return;
-            PrivateConversationAliases.recordNickChange(mQueryNickAliases, oldNick, newNick);
-        }
-
-        MessageStorageApi storage = getApiInstance().getMessageStorageApi();
-        if (storage instanceof SQLiteMessageStorageApi) {
-            /*
-             * Keep the visible query on the old nickname until its persistent history has moved.
-             * ChatPagerAdapter creates a new ChatMessagesFragment when the visible nickname
-             * changes. Publishing that change first lets the new fragment load an empty history
-             * and it will not automatically reload when the asynchronous DB migration finishes.
-             *
-             * SQLiteMessageStorageApi is single-threaded, so rapid A -> B -> C nickname changes
-             * are migrated and finalized in the same order.
-             */
-            ((SQLiteMessageStorageApi) storage).renameChannel(oldNick, newNick,
-                    ignored -> finishPrivateConversationRename(oldNick, newNick),
-                    error -> {
-                        Log.w("ServerConnectionInfo", "Unable to rename query history", error);
-                        // Do not switch to an empty query if its persistent history
-                        // did not move. Keep the old tab visible for a later retry.
-                        synchronized (ServerConnectionInfo.this) {
-                            String oldKey = oldNick.toLowerCase(Locale.ROOT);
-                            if (newNick.equalsIgnoreCase(mQueryNickAliases.get(oldKey)))
-                                mQueryNickAliases.remove(oldKey);
-                        }
-                    });
-        } else {
-            finishPrivateConversationRename(oldNick, newNick);
-        }
-    }
-
     private void finishPrivateConversationRename(String oldNick, String newNick) {
         List<String> renamed;
         synchronized (this) {
@@ -1139,8 +968,7 @@ public class ServerConnectionInfo {
         }
         mChatUIData.renameChannel(oldNick, newNick);
         mNotificationData.discardRenamedChannel(oldNick);
-        // The SQLite rename/merge is complete. Queued alerts must now open the new
-        // PVT rather than an obsolete nickname, without using remapped row IDs.
+        // Update only the visible target; stored private rows retain their IDs.
         NotificationManager.getInstance().onPrivateConversationRenamed(this, oldNick, newNick);
         setChannels(renamed);
     }
@@ -1190,7 +1018,6 @@ public class ServerConnectionInfo {
             return;
         ChatApi api=mApi;
         Runnable open=()->api.joinChannels(Collections.singletonList(target), ignored -> {
-            capturePrivateConversationIdentity(target);
             if (onRegistered != null)
                 onRegistered.run();
         }, null);
@@ -1224,7 +1051,6 @@ public class ServerConnectionInfo {
         }
         channels.add(channel);
         setChannels(channels);
-        capturePrivateConversationIdentity(channel);
     }
 
     /** Removes a locally opened query, such as a service conversation. */
@@ -1293,7 +1119,6 @@ public class ServerConnectionInfo {
         synchronized (this) {
             mChannels = normalized;
         }
-        capturePrivateConversationIdentities(normalized);
         if (getApiInstance() instanceof ServerConnectionApi) {
             ServerConnectionData data =
                     ((ServerConnectionApi) getApiInstance()).getServerConnectionData();

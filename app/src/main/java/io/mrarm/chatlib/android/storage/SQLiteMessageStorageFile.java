@@ -415,84 +415,6 @@ public class SQLiteMessageStorageFile {
                 new String[]{String.valueOf(firstId), String.valueOf(lastId)});
     }
 
-    /** Fail closed on an unreadable history file. An existing destination
-     * table, even an empty one, is treated as a separate history. */
-    public synchronized boolean hasChannelHistoryTable(String channel) {
-        if(!requestRead())throw new IllegalStateException("Unreadable chat history");
-        return tableExists(MessagesContract.MessageEntry.TABLE_NAME_PREFIX+channel);
-    }
-
-    /** Move only an unused nickname's table; never rebuild, merge or remap rows. */
-    public synchronized boolean renameChannelWithoutMerge(String oldChannel,String newChannel) {
-        if(oldChannel==null||newChannel==null||oldChannel.equalsIgnoreCase(newChannel))
-            throw new IllegalArgumentException("Invalid private history rename");
-        if(hasChannelHistoryTable(newChannel))throw new IllegalStateException("Destination history exists");
-        if(!hasChannelHistoryTable(oldChannel))return false;
-        requireWrite();
-        String oldTable=MessagesContract.MessageEntry.getEscapedTableName(oldChannel);
-        String newTable=MessagesContract.MessageEntry.getEscapedTableName(newChannel);
-        closeCreateStatement(oldTable);
-        closeCreateStatement(newTable);
-        database.execSQL("ALTER TABLE "+oldTable+" RENAME TO "+newTable);
-        return true;
-    }
-
-    /** Moves a query table, merging it safely if the destination already exists. */
-    public synchronized void renameChannel(String oldChannel, String newChannel) {
-        if (oldChannel == null || newChannel == null || oldChannel.equalsIgnoreCase(newChannel))
-            return;
-        requireWrite();
-        String oldTable = MessagesContract.MessageEntry.getEscapedTableName(oldChannel);
-        String newTable = MessagesContract.MessageEntry.getEscapedTableName(newChannel);
-        if (!tableExists(MessagesContract.MessageEntry.TABLE_NAME_PREFIX + oldChannel))
-            return;
-        closeCreateStatement(oldTable);
-        closeCreateStatement(newTable);
-        if (!tableExists(MessagesContract.MessageEntry.TABLE_NAME_PREFIX + newChannel)) {
-            database.execSQL("ALTER TABLE " + oldTable + " RENAME TO " + newTable);
-            return;
-        }
-        String columns = MessagesContract.MessageEntry.COLUMN_NAME_SENDER_DATA + "," +
-                MessagesContract.MessageEntry.COLUMN_NAME_SENDER_UUID + "," +
-                MessagesContract.MessageEntry.COLUMN_NAME_DATE + "," +
-                MessagesContract.MessageEntry.COLUMN_NAME_TEXT + "," +
-                MessagesContract.MessageEntry.COLUMN_NAME_TYPE + "," +
-                MessagesContract.MessageEntry.COLUMN_NAME_EXTRA_DATA;
-        // Incoming messages can already have created the new-nick table before the
-        // asynchronous NICK history migration runs. Appending the old table to it
-        // makes older messages receive the highest row IDs, hiding newer messages
-        // from the latest-message page (which is paginated by row ID).
-        //
-        // Rebuild both tables in timestamp order, atomically. New row IDs are
-        // intentional: the merged conversation must have a single ordered ID space.
-        String mergedTable = MessagesContract.MessageEntry.getEscapedTableName(
-                "__tiarca_nick_merge_" + java.util.UUID.randomUUID().toString().replace("-", ""));
-        String rowId = MessagesContract.MessageEntry._ID;
-        String timestamp = MessagesContract.MessageEntry.COLUMN_NAME_DATE;
-        database.beginTransaction();
-        try {
-            database.execSQL("CREATE TABLE " + mergedTable + " (" +
-                    rowId + " INTEGER PRIMARY KEY," +
-                    MessagesContract.MessageEntry.COLUMN_NAME_SENDER_DATA + " TEXT," +
-                    MessagesContract.MessageEntry.COLUMN_NAME_SENDER_UUID + " BLOB," +
-                    timestamp + " INTEGER," +
-                    MessagesContract.MessageEntry.COLUMN_NAME_TEXT + " TEXT," +
-                    MessagesContract.MessageEntry.COLUMN_NAME_TYPE + " INTEGER," +
-                    MessagesContract.MessageEntry.COLUMN_NAME_EXTRA_DATA + " TEXT)");
-            database.execSQL("INSERT INTO " + mergedTable + " (" + columns + ") SELECT " +
-                    columns + " FROM (SELECT " + columns + ", 0 AS source_order, " +
-                    rowId + " AS source_id FROM " + oldTable + " UNION ALL SELECT " +
-                    columns + ", 1 AS source_order, " + rowId + " AS source_id FROM " +
-                    newTable + ") ORDER BY " + timestamp + ", source_order, source_id");
-            database.execSQL("DROP TABLE " + oldTable);
-            database.execSQL("DROP TABLE " + newTable);
-            database.execSQL("ALTER TABLE " + mergedTable + " RENAME TO " + newTable);
-            database.setTransactionSuccessful();
-        } finally {
-            database.endTransaction();
-        }
-    }
-
     private boolean tableExists(String name) {
         // SQLite identifiers are case-insensitive, but sqlite_master.name is not.
         // NICK spelling may differ from the original query table capitalization.
@@ -500,19 +422,6 @@ public class SQLiteMessageStorageFile {
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name=? COLLATE NOCASE LIMIT 1",
                 new String[] { name })) {
             return cursor.moveToFirst();
-        }
-    }
-
-    private void closeCreateStatement(String escapedTableName) {
-        // Prepared INSERT statements must also be invalidated when the old table
-        // was created under different nickname capitalization.
-        for (java.util.Iterator<Map.Entry<String, SQLiteStatement>> iterator =
-                createMessageStatements.entrySet().iterator(); iterator.hasNext(); ) {
-            Map.Entry<String, SQLiteStatement> entry = iterator.next();
-            if (entry.getKey().equalsIgnoreCase(escapedTableName)) {
-                entry.getValue().close();
-                iterator.remove();
-            }
         }
     }
 

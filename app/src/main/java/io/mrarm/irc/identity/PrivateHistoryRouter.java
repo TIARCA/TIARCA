@@ -80,8 +80,7 @@ public final class PrivateHistoryRouter {
 
     public Supplier<PrivateHistoryScope> capture(String nick,MessageInfo message) {
         if(nick==null||nick.isEmpty()||data.getSupportList().getStatusMessageChannel(nick)!=null
-                ||data.getSupportList().getSupportedChannelTypes().contains(nick.charAt(0))
-                ||!IdentityArchiveSettings.isEnabled(context))return null;
+                ||data.getSupportList().getSupportedChannelTypes().contains(nick.charAt(0)))return null;
         IRCCaseMapping mapping=data.getSupportList().getCaseMapping();
         IrcIdentityCache.Identity peer=data.getIdentityCache().get(nick);
         String ident=peer==null?null:peer.ident,host=peer==null?null:peer.host;
@@ -114,7 +113,7 @@ public final class PrivateHistoryRouter {
         String key=IdentityRecognition.fold(nick,mapping);
         // Keep the last confirmed conversation visible when its peer quits.
         // This is read-only UI continuity; it never assigns new messages.
-        Remembered previous=message==null&&!sample.valid()?remembered(key):null;
+        Remembered previous=message==null&&!sample.valid()&&IdentityArchiveSettings.isEnabled(context)?remembered(key):null;
         return ()->{
             try {
                 if(sample.valid()&&IdentityArchiveSettings.isEnabled(context)&&generation==IdentityArchive.generation()) {

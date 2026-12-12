@@ -137,11 +137,10 @@ public class IdentityRecognitionArchiveTest {
         assertEquals(64,result.ids.size());
     }
 
-    @Test public void upgradeDiscardsCandidateTechnicalNodesButKeepsAccountsAndBindings() {
+    @Test public void upgradeDiscardsCandidateTechnicalNodesButKeepsAccounts() {
         IdentityRecognition.Sample a=s("one","Alice","abcdef","host","acct",now);
         write(a);long old=archive.findObservationNode(a);
         long anchor=archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"acct").id;
-        assertTrue(archive.rememberPrivateAccount("server",a,IdentityArchive.generation(),true));
         String namespace=archive.archiveInstance();
         archive.close();
         java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
@@ -151,7 +150,6 @@ public class IdentityRecognitionArchiveTest {
         }
         assertNull(archive.readIdentity(old));
         assertEquals(anchor,archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"acct").id);
-        assertEquals(anchor,archive.findPrivateBinding("server","one",IRCCaseMapping.RFC1459,"Alice").accountId);
         assertNotEquals(namespace,archive.archiveInstance());
         write(a);assertTrue(archive.findObservationNode(a)>0);
     }

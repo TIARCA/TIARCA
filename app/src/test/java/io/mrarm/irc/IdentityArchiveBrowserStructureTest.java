@@ -33,7 +33,9 @@ public class IdentityArchiveBrowserStructureTest {
         String connection=read("src/main/java/io/mrarm/irc/ServerConnectionInfo.java");
         assertFalse(connection.contains("confirmPrivateHistoryAccount"));
         assertFalse(connection.contains("private_identity_bind_"));
-        assertTrue(connection.contains("queuePrivateBinding("));
+        assertTrue(connection.contains("setPrivateHistoryRouter("));
+        assertFalse(connection.contains("queuePrivateBinding("));
+        assertFalse(connection.contains("renamePrivateConversation("));
         assertTrue(browser.contains("setOnLongClickListener"));
         assertTrue(browser.contains("setPrimaryClip"));
         assertTrue(browser.contains("extends ThemedActivity"));
