@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="identity_browser_title">Sgamanick</string>
+    <string name="identity_browser_title">Archivio identità</string>
     <string name="identity_browser_query">Valore esatto da cercare</string>
-    <string name="identity_browser_search">Cerca nell’archivio</string>
+    <string name="identity_browser_search">Cerca</string>
     <string name="identity_browser_back">Indietro</string>
     <string name="identity_browser_unknown">Sconosciuto</string>
     <string name="identity_browser_all_networks">Tutte le reti</string>
@@ -55,6 +55,14 @@
     <string name="identity_kind_chghost">Cambio host osservato</string>
     <string name="identity_browser_whois_hint">Apri archivio identità locale</string>
     <string name="identity_browser_nicks">Nickname osservati (%1$d): %2$s</string>
+    <string name="identity_browser_close">Chiudi</string>
+    <string name="identity_browser_logged_out">Non autenticato</string>
+    <string name="identity_browser_mask_unavailable">Mask non disponibile (vecchia osservazione)</string>
+    <string name="identity_browser_copied">Copiato</string>
+    <string name="identity_browser_results">Risultati: %1$d</string>
+    <string name="identity_browser_page_short">Pagina %1$d</string>
+    <string name="identity_browser_reset_usage">Usa /archivio reset per eliminare l’archivio identità locale.</string>
+    <string name="identity_browser_reset_confirm">Eliminare tutto l’archivio identità locale, inclusi account permanenti, correlazioni e collegamenti delle identità ai PVT? Messaggi, impostazioni Lua e journal rimangono. Lo storico AutoMod legato alle osservazioni native eliminate non sarà più utilizzabile. La raccolta riprende se attiva. L’operazione è irreversibile.</string>
     <string-array name="identity_browser_fields">
         <item>Nickname</item>
         <item>Ident</item>

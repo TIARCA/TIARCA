@@ -332,10 +332,7 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
                         } else if (which == 3) {
                             io.mrarm.irc.dialog.IdentityArchiveBrowser.show(ctx,null,null);
                         } else {
-                            new AlertDialog.Builder(ctx).setTitle(R.string.identity_archive_clear)
-                                    .setMessage(R.string.identity_archive_clear_confirm)
-                                    .setPositiveButton(R.string.action_delete, (d, w) -> runArchiveTask(ctx, true))
-                                    .setNegativeButton(R.string.action_cancel, null).show();
+                            io.mrarm.irc.dialog.IdentityArchiveBrowser.confirmReset(ctx,()->refreshServerLogs(ctx));
                         }
                     })
                     .setNegativeButton(R.string.action_cancel, null)

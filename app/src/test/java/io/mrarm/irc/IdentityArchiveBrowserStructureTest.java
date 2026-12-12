@@ -25,6 +25,14 @@ public class IdentityArchiveBrowserStructureTest {
         assertTrue(browser.contains("AppExecutors.IO.execute"));
         assertTrue(browser.contains("expected!=IdentityArchive.generation()"));
         assertTrue(browser.contains("setMembershipBlocked"));
+        assertTrue(browser.contains("setOnLongClickListener"));
+        assertTrue(browser.contains("setPrimaryClip"));
+        assertFalse(browser.contains("R.string.identity_browser_intro"));
+        assertTrue(storage.contains("IdentityArchiveBrowser.confirmReset"));
+        String sender=read("src/main/java/io/mrarm/irc/chat/ChatFragmentSendMessageHelper.java");
+        assertTrue(sender.contains("IdentityArchiveBrowser.confirmReset(mContext,null)"));
+        assertTrue(sender.indexOf("IdentityArchiveBrowser.confirmReset(mContext,null)")<
+                sender.indexOf("sendCurrentReply(text);"));
         assertFalse(browser.contains("sendWhois("));
         assertFalse(browser.contains("sendCommandRaw("));
         assertFalse(browser.contains("joinChannels("));

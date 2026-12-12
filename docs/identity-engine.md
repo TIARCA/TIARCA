@@ -395,3 +395,5 @@ authenticated account observation can update only permanent account metadata,
 without creating a graph node or weak key. The eight recognition criteria and
 explicit transition semantics are unchanged. Existing fragmented nodes are not
 retroactively guessed or merged; the user can explicitly clear the archive.
+
+The browser is now named Identity archive / Archivio identità. Structured rows display nickname, full mask, account and dates; long-press copies exact mask/account. No fabricated mask for older incomplete observations. The network label is shown only in cross-network searches. The local `/archivio reset` command and Storage settings share an explicit confirmation, clear the entire derived archive and keep chat messages, Lua settings and journals. Native AutoMod history tied to the old archive namespace is no longer applicable; collection resumes if enabled. No automatic reset.

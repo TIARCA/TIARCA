@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="identity_browser_title">Sgamanick</string>
+    <string name="identity_browser_title">Identity archive</string>
     <string name="identity_browser_query">Exact value to find</string>
-    <string name="identity_browser_search">Search archive</string>
+    <string name="identity_browser_search">Search</string>
     <string name="identity_browser_back">Back</string>
     <string name="identity_browser_unknown">Unknown</string>
     <string name="identity_browser_all_networks">All networks</string>
@@ -55,6 +55,14 @@
     <string name="identity_kind_chghost">Observed host change</string>
     <string name="identity_browser_whois_hint">Open local identity archive</string>
     <string name="identity_browser_nicks">Observed nicknames (%1$d): %2$s</string>
+    <string name="identity_browser_close">Close</string>
+    <string name="identity_browser_logged_out">Not authenticated</string>
+    <string name="identity_browser_mask_unavailable">Mask unavailable (old observation)</string>
+    <string name="identity_browser_copied">Copied</string>
+    <string name="identity_browser_results">Results: %1$d</string>
+    <string name="identity_browser_page_short">Page %1$d</string>
+    <string name="identity_browser_reset_usage">Use /archivio reset to clear the local identity archive.</string>
+    <string name="identity_browser_reset_confirm">Delete the entire local identity archive, including permanent accounts, correlations and private-chat identity bindings? Chat messages, Lua settings and journals remain. AutoMod history tied to the deleted native observations will no longer be usable. Collection resumes if enabled. This cannot be undone.</string>
     <string-array name="identity_browser_fields">
         <item>Nickname</item>
         <item>Ident</item>

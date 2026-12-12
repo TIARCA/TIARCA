@@ -2,6 +2,11 @@ package io.mrarm.irc.dialog;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.graphics.Typeface;
+import android.view.ViewGroup;
+import android.widget.Toast;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
@@ -48,15 +53,18 @@ public final class IdentityArchiveBrowser {
     private final ListView list;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final List<Row> rows=new ArrayList<>();
-    private final ArrayAdapter<String> adapter;
+    private final ArrayAdapter<Row> adapter;
     private int sequence,offset;
     private String lastQuery="";
     private IdentityArchive.SearchField lastField=IdentityArchive.SearchField.NICK;
 
     private static final class Row {
-        final String text;
+        final String text,mask,account,details;
         final Runnable action;
-        Row(String text,Runnable action) {this.text=text;this.action=action;}
+        Row(String text,Runnable action) {this(text,null,null,null,action);}
+        Row(String text,String mask,String account,String details,Runnable action) {
+            this.text=text;this.mask=mask;this.account=account;this.details=details;this.action=action;
+        }
     }
     private static final class NodeData {
         final IdentityArchive.Snapshot snapshot;
@@ -78,6 +86,25 @@ public final class IdentityArchiveBrowser {
     public static void show(Context context,String network,String initialNick) {
         if(context==null)return;
         new IdentityArchiveBrowser(context,network,initialNick).open();
+    }
+
+    /** Shared explicit reset: command and Storage settings use the same operation. */
+    public static void confirmReset(Context context,Runnable completed) {
+        new AlertDialog.Builder(context)
+                .setTitle(R.string.identity_archive_clear)
+                .setMessage(R.string.identity_browser_reset_confirm)
+                .setNegativeButton(android.R.string.cancel,null)
+                .setPositiveButton(R.string.action_delete,(d,w)->AppExecutors.IO.execute(()->{
+                    boolean success;
+                    try {success=IdentityArchive.get(context).clear();}
+                    catch(RuntimeException e) {success=false;}
+                    final boolean ok=success;
+                    new Handler(Looper.getMainLooper()).post(()->{
+                        Toast.makeText(context,ok?R.string.identity_archive_done:R.string.identity_archive_failed,
+                                Toast.LENGTH_LONG).show();
+                        if(completed!=null)completed.run();
+                    });
+                })).show();
     }
 
     private IdentityArchiveBrowser(Context context,String network,String initialNick) {
@@ -115,13 +142,40 @@ public final class IdentityArchiveBrowser {
         root.addView(back);
 
         status=new TextView(themed);
-        status.setTextIsSelectable(true);
+        status.setTextSize(13);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         status.setPadding(0,dp(6),0,dp(6));
         root.addView(status);
         list=new ListView(themed);
         list.setDividerHeight(dp(1));
-        adapter=new ArrayAdapter<>(themed,android.R.layout.simple_list_item_1,new ArrayList<String>());
+        list.setItemsCanFocus(false);
+        adapter=new ArrayAdapter<Row>(themed,android.R.layout.simple_list_item_1,new ArrayList<Row>()) {
+            @Override public View getView(int position,View convertView,ViewGroup parent) {
+                Row row=getItem(position);
+                LinearLayout result=new LinearLayout(getContext());
+                result.setOrientation(LinearLayout.VERTICAL);
+                result.setPadding(dp(8),dp(12),dp(8),dp(12));
+                if(row==null)return result;
+                TextView heading=rowText(result,row.text,16,true,row.action);
+                if(row.mask!=null) {
+                    TextView mask=rowText(result,row.mask,14,false,row.action);
+                    if(!row.mask.equals(tr(R.string.identity_browser_mask_unavailable)))
+                        copyOnHold(mask,row.mask);
+                }
+                if(row.account!=null&&row.mask!=null) {
+                    TextView account=rowText(result,tr(R.string.identity_browser_account_value,accountLabel(row.account)),
+                            14,false,row.action);
+                    if(authenticated(row.account))copyOnHold(account,row.account);
+                }
+                if(row.details!=null&&!row.details.isEmpty()) {
+                    TextView detail=rowText(result,row.details,13,false,row.action);
+                    detail.setTextColor(status.getCurrentTextColor());
+                }
+                // Permanent account rows expose the actual value as the heading.
+                if(row.mask==null&&authenticated(row.account))copyOnHold(heading,row.account);
+                return result;
+            }
+        };
         list.setAdapter(adapter);
         int height=Math.max(dp(120),Math.min(dp(380),
                 themed.getResources().getDisplayMetrics().heightPixels*2/5));
@@ -131,7 +185,7 @@ public final class IdentityArchiveBrowser {
         });
 
         dialog=builder.setTitle(R.string.identity_browser_title).setView(root)
-                .setNegativeButton(android.R.string.cancel,null).create();
+                .setNegativeButton(R.string.identity_browser_close,null).create();
         search.setOnClickListener(v->submit());
         query.setOnEditorActionListener((v,action,event)->{
             if(action==EditorInfo.IME_ACTION_SEARCH) {if(search.isEnabled())submit();return true;}
@@ -147,6 +201,7 @@ public final class IdentityArchiveBrowser {
         if(context instanceof MainActivity)((MainActivity)context).setFragmentDialog(dialog);
         showSearchControls();
         status.setText(searchIntro());
+        status.setVisibility(status.length()==0?View.GONE:View.VISIBLE);
         if(query.length()>0)submit();
     }
 
@@ -169,20 +224,57 @@ public final class IdentityArchiveBrowser {
         return value;
     }
     private String searchIntro() {
-        return tr(R.string.identity_browser_intro,
-                network==null?tr(R.string.identity_browser_all_networks):scope(network),
-                IdentityArchiveSettings.retentionDays(context))
-                +(IdentityArchiveSettings.isEnabled(context)?"":"\n"+tr(R.string.identity_browser_disabled));
+        return IdentityArchiveSettings.isEnabled(context)?"":tr(R.string.identity_browser_disabled);
     }
-    private String maskText(IdentityArchive.Mask m) {
-        return shown(m.nick)+"!"+shown(m.ident)+"@"+shown(m.host)
-                +"\n"+tr(R.string.identity_browser_account_value,shown(m.account))
-                +"\n"+tr(R.string.identity_browser_dates,date(m.firstSeen),date(m.lastSeen));
+    private boolean authenticated(String account) {
+        return account!=null&&!account.isEmpty()&&!"*".equals(account)&&!"0".equals(account);
     }
-    private String accountText(IdentityArchive.AccountAnchor a) {
-        return tr(R.string.identity_browser_anchor_title,a.account,a.id)+"\n"+scope(a.network)
-                +" · "+(a.mapping==null?tr(R.string.identity_browser_exact_case):a.mapping.name())
-                +"\n"+tr(R.string.identity_browser_dates,date(a.firstSeen),date(a.lastSeen));
+    private String accountLabel(String account) {
+        if("*".equals(account)||"0".equals(account))return tr(R.string.identity_browser_logged_out);
+        return shown(account);
+    }
+    private String dates(long first,long last) {
+        return first==last?date(first):tr(R.string.identity_browser_dates,date(first),date(last));
+    }
+    private String networkDetails(String value) {
+        // Only cross-network searches need a network label to disambiguate results.
+        return network==null?scope(value)+"\n":"";
+    }
+    private Row maskRow(IdentityArchive.Mask m,String scope,String extra,Runnable action) {
+        String mask=m.ident==null||m.ident.isEmpty()||m.host==null||m.host.isEmpty()
+                ?tr(R.string.identity_browser_mask_unavailable):m.nick+"!"+m.ident+"@"+m.host;
+        return new Row(shown(m.nick),mask,m.account==null?"":m.account,
+                networkDetails(scope)+dates(m.firstSeen,m.lastSeen)
+                        +(extra==null||extra.isEmpty()?"":"\n"+extra),action);
+    }
+    private Row accountRow(IdentityArchive.AccountAnchor a,Runnable action) {
+        return new Row(a.account,null,a.account,networkDetails(a.network)
+                +dates(a.firstSeen,a.lastSeen),action);
+    }
+    private TextView rowText(LinearLayout parent,String text,int size,boolean bold,Runnable action) {
+        TextView view=new TextView(parent.getContext());
+        view.setText(text);
+        view.setTextSize(size);
+        android.content.res.TypedArray colors=parent.getContext().obtainStyledAttributes(
+                new int[]{android.R.attr.textColorPrimary});
+        android.content.res.ColorStateList primary=colors.getColorStateList(0);
+        colors.recycle();
+        if(primary!=null)view.setTextColor(primary);
+        if(bold)view.setTypeface(null,Typeface.BOLD);
+        view.setPadding(0,dp(2),0,dp(2));
+        parent.addView(view,new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,LinearLayout.LayoutParams.WRAP_CONTENT));
+        if(action!=null)view.setOnClickListener(v->action.run());
+        return view;
+    }
+    private void copyOnHold(TextView view,String value) {
+        view.setOnLongClickListener(v->{
+            ClipboardManager clipboard=(ClipboardManager)context.getSystemService(Context.CLIPBOARD_SERVICE);
+            if(clipboard==null)return false;
+            clipboard.setPrimaryClip(ClipData.newPlainText(tr(R.string.identity_browser_title),value));
+            Toast.makeText(context,R.string.identity_browser_copied,Toast.LENGTH_SHORT).show();
+            return true;
+        });
     }
     private String kind(String kind) {
         switch(kind) {
@@ -218,12 +310,11 @@ public final class IdentityArchiveBrowser {
     }
     private void render(String text,List<Row> result) {
         status.setText(text);
+        status.setVisibility(text.isEmpty()?View.GONE:View.VISIBLE);
         rows.clear();rows.addAll(result);
         adapter.setNotifyOnChange(false);
         adapter.clear();
-        List<String> labels=new ArrayList<>(rows.size());
-        for(Row row:rows)labels.add(row.text);
-        adapter.addAll(labels);
+        adapter.addAll(rows);
         adapter.notifyDataSetChanged();
         list.setSelection(0);
         search.setEnabled(true);
@@ -295,17 +386,16 @@ public final class IdentityArchiveBrowser {
         load(g,a->a.searchLocal(network,f,q,System.currentTimeMillis(),from,PAGE),result->{
             List<Row> data=new ArrayList<>();
             for(IdentityArchive.AccountAnchor account:result.accounts)
-                data.add(new Row(accountText(account),()->showAccount(account.id,g)));
+                data.add(accountRow(account,()->showAccount(account.id,g)));
             for(IdentityArchive.SearchHit hit:result.observations)
-                data.add(new Row(tr(R.string.identity_browser_node_title,hit.id)+" · "+scope(hit.network)
-                        +"\n"+maskText(hit.mask),()->showNode(hit.id,g,this::returnToSearch)));
+                data.add(maskRow(hit.mask,hit.network,tr(R.string.identity_browser_related),
+                        ()->showNode(hit.id,g,this::returnToSearch)));
             if(from>0)data.add(new Row(tr(R.string.identity_browser_previous),()->searchPage(from-PAGE)));
             if(result.more)data.add(new Row(tr(R.string.identity_browser_next),()->searchPage(from+PAGE)));
-            String summary=searchIntro()+"\n"+tr(R.string.identity_browser_page,
-                    from/PAGE+1,result.observations.size(),result.accounts.size());
-            if(result.observations.isEmpty()&&result.accounts.isEmpty())
-                summary+="\n"+tr(R.string.identity_browser_no_results);
-            if(result.more)summary+="\n"+tr(R.string.identity_browser_more_results);
+            int count=result.observations.size()+result.accounts.size();
+            String summary=count==0?tr(R.string.identity_browser_no_results)
+                    :tr(R.string.identity_browser_results,count);
+            if(from>0||result.more)summary+=" · "+tr(R.string.identity_browser_page_short,from/PAGE+1);
             render(summary,data);
         });
     }
@@ -316,12 +406,12 @@ public final class IdentityArchiveBrowser {
                 render(tr(R.string.identity_browser_changed),Collections.emptyList());return;
             }
             List<Row> data=new ArrayList<>();
-            data.add(new Row(accountText(account),null));
+            data.add(accountRow(account,null));
             data.add(new Row(tr(R.string.identity_browser_find_account_observations),()->{
                 field.setSelection(IdentityArchive.SearchField.ACCOUNT.ordinal());
                 query.setText(account.account);submit();
             }));
-            render(tr(R.string.identity_browser_anchor_notice),data);
+            render("",data);
         });
     }
     private void showNode(long id,long g,Runnable onBack) {
@@ -339,7 +429,7 @@ public final class IdentityArchiveBrowser {
             if(result==null) {render(tr(R.string.identity_browser_changed),Collections.emptyList());return;}
             List<Row> data=new ArrayList<>();
             data.add(new Row(tr(R.string.identity_browser_related),()->showRelated(id,g,DETAIL_LIMIT)));
-            for(IdentityArchive.Mask m:result.masks)data.add(new Row(maskText(m),null));
+            for(IdentityArchive.Mask m:result.masks)data.add(maskRow(m,result.snapshot.network,null,null));
             if(!result.snapshot.complete)data.add(new Row(tr(R.string.identity_browser_masks_limited),null));
             if(result.memberships.rows.isEmpty())
                 data.add(new Row(tr(R.string.identity_browser_no_evidence),null));
@@ -347,8 +437,7 @@ public final class IdentityArchiveBrowser {
             for(IdentityArchive.Membership m:result.memberships.rows)
                 data.add(new Row(membershipText(m),()->confirmEdit(m,g,onBack)));
             if(!result.memberships.complete)data.add(new Row(tr(R.string.identity_browser_limited),null));
-            render(tr(R.string.identity_browser_node_title,id)+" · "+scope(result.snapshot.network)
-                    +"\n"+tr(R.string.identity_browser_node_notice),data);
+            render("",data);
         });
     }
     private void showRelated(long id,long g,int limit) {
@@ -377,27 +466,26 @@ public final class IdentityArchiveBrowser {
                         +(sample.size()>max?" …":""),null));
             }
             for(IdentityArchive.Snapshot s:result.nodes) {
-                StringBuilder label=new StringBuilder(tr(R.string.identity_browser_node_title,s.id));
-                if(s.id==id)label.append(" · ").append(tr(R.string.identity_browser_selected));
-                label.append("\n").append(maskText(s.masks.get(0)));
+                StringBuilder label=new StringBuilder();
+                if(s.id==id)label.append(tr(R.string.identity_browser_selected));
                 if(s.id!=id) {
                     List<String> reasons=new ArrayList<>();
                     for(IdentityArchive.Evidence edge:result.candidates.evidence)
                         if(edge.to==s.id) {
-                            String reason="#"+edge.from+" · "+kind(edge.kind);
+                            String reason=kind(edge.kind);
                             if(!edge.key.isEmpty())reason+=" ("+IdentityArchive.describeKey(edge.kind,edge.key)+")";
                             if(!reasons.contains(reason))reasons.add(reason);
                         }
-                    if(!reasons.isEmpty())label.append("\n").append(tr(R.string.identity_browser_path,
+                    if(!reasons.isEmpty())label.append(tr(R.string.identity_browser_path,
                             android.text.TextUtils.join("; ",reasons.subList(0,Math.min(3,reasons.size()))))
                             + (reasons.size()>3?" …":""));
                 }
-                data.add(new Row(label.toString(),()->showNode(s.id,g,()->showRelated(id,g,limit))));
+                data.add(maskRow(s.masks.get(0),s.network,label.toString(),
+                        ()->showNode(s.id,g,()->showRelated(id,g,limit))));
             }
             if(!result.candidates.complete&&limit<512)
                 data.add(new Row(tr(R.string.identity_browser_expand),()->showRelated(id,g,512)));
-            String summary=tr(R.string.identity_browser_related_count,result.nodes.size())
-                    +"\n"+tr(R.string.identity_browser_node_notice);
+            String summary=tr(R.string.identity_browser_related_count,result.nodes.size());
             if(!result.candidates.complete)summary+="\n"+tr(R.string.identity_browser_limited);
             render(summary,data);
         });
