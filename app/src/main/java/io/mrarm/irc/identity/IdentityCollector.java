@@ -11,11 +11,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * One bounded, serial writer across networks and connections. No database access
+ * One serial, batched writer across networks and connections. No database access
  * from IRC callbacks, no message text and no automatic WHO requests.
  */
 public final class IdentityCollector implements PassiveIdentityObserver {
-    private static final int QUEUE_LIMIT=4096, RECENT_LIMIT=4096, BATCH=128;
+    private static final int RECENT_LIMIT=4096, BATCH=128;
     private static final long REFRESH_MS=60_000L;
     private static IdentityCollector instance;
     private static final java.util.concurrent.ScheduledExecutorService executor =
@@ -134,7 +134,7 @@ public final class IdentityCollector implements PassiveIdentityObserver {
         final long generation;
         Pending(IdentityRecognition.Event event,long generation) {this.event=event;this.generation=generation;}
     }
-    private static final class Writer {
+    static final class Writer {
         private final Context context;
         private final ArrayDeque<Pending> queue=new ArrayDeque<>();
         private final LinkedHashMap<String,Long> recent=new LinkedHashMap<String,Long>(64,.75f,true) {
@@ -142,18 +142,28 @@ public final class IdentityCollector implements PassiveIdentityObserver {
                 return size()>RECENT_LIMIT;
             }
         };
-        private long generation=-1,dropped;
+        private long generation=-1;
+        private long retryDelay=1000;
         private long offered,accepted,deduplicated,invalidated,written,failed,batches;
         private long writeNanos,maxWriteNanos,lastReport;
         private int queuePeak;
         private boolean running;
-        Writer(Context context){this.context=context;}
+        private final java.util.function.BiConsumer<Runnable,Long> scheduler;
+        private final java.util.function.BiFunction<List<IdentityRecognition.Event>,Long,Boolean> sink;
+        Writer(Context context){
+            this(context,(task,delay)->executor.schedule(task,delay,java.util.concurrent.TimeUnit.MILLISECONDS),
+                    (events,g)->IdentityArchive.get(context).recordRecognitionBatch(events,g));
+        }
+        Writer(Context context,java.util.function.BiConsumer<Runnable,Long> scheduler,
+                java.util.function.BiFunction<List<IdentityRecognition.Event>,Long,Boolean> sink) {
+            this.context=context;this.scheduler=scheduler;this.sink=sink;
+        }
 
         synchronized void offer(IdentityRecognition.Event event,long g) {
             offered++;
             if(g!=IdentityArchive.generation()) {invalidated++;return;}
             if(generation!=g) {
-                invalidated+=queue.size();queue.clear();recent.clear();generation=g;
+                invalidated+=queue.size();queue.clear();recent.clear();generation=g;retryDelay=1000;
             }
             String key=event.before.tuple()+"/"+event.before.sessionScope;
             if(event.after==null) {
@@ -162,11 +172,9 @@ public final class IdentityCollector implements PassiveIdentityObserver {
                     deduplicated++;return;
                 }
             }
-            if(queue.size()>=QUEUE_LIMIT) {
-                if(++dropped==1||dropped%1000==0)
-                    Log.w("IdentityCollector","Identity queue full; dropped="+dropped);
-                return;
-            }
+            // Batch size limits transaction work, not the number of distinct
+            // observations admitted. The existing tuple/time deduplication
+            // suppresses repeated traffic without evicting unique events.
             recent.put(key,event.before.at);
             if(event.after!=null)recent.put(event.after.tuple()+"/"+event.after.sessionScope,event.after.at);
             queue.addLast(new Pending(event,g));
@@ -174,7 +182,7 @@ public final class IdentityCollector implements PassiveIdentityObserver {
             queuePeak=Math.max(queuePeak,queue.size());
             if(!running) {
                 running=true;
-                executor.schedule(this::drain,200,java.util.concurrent.TimeUnit.MILLISECONDS);
+                scheduler.accept(this::drain,200L);
             }
         }
 
@@ -190,27 +198,37 @@ public final class IdentityCollector implements PassiveIdentityObserver {
                 }
                 long start=android.os.SystemClock.elapsedRealtimeNanos();
                 int outcome=0;
-                IdentityArchive archive=null;
                 try {
-                    archive=IdentityArchive.get(context);
-                    if(archive.recordRecognitionBatch(batch,g)) outcome=1;
+                    if(sink.apply(batch,g)) outcome=1;
                     else discardRecent(g);
                 } catch(RuntimeException e) {
                     outcome=-1;
-                    discardRecent(g);
-                    Log.w("IdentityCollector","Identity batch failed; size="+batch.size()
+                    Log.w("IdentityCollector","Identity batch failed; retry pending; size="+batch.size()
                             + " error="+e.getClass().getSimpleName());
                 }
                 long duration=android.os.SystemClock.elapsedRealtimeNanos()-start;
                 String report=noteBatch(batch.size(),outcome,duration);
-                if(report!=null && archive!=null) {
+                if(report!=null) {
                     try {
-                        long bytes=archive.diskBytes();
+                        long bytes=IdentityArchive.get(context).diskBytes();
                         io.mrarm.irc.util.DiagnosticLog.i(context,"IDENTITY",
                                 () -> report+" diskBytes="+bytes);
                     } catch(RuntimeException ignored) {
                         // Optional diagnostics must never stop the writer.
                     }
+                }
+                synchronized(this) {
+                    if(outcome==-1&&g==generation&&g==IdentityArchive.generation()) {
+                        // Restore the exact ordering, including both sides of
+                        // transitions, ahead of arrivals during the failed write.
+                        for(int i=batch.size()-1;i>=0;i--)
+                            queue.addFirst(new Pending(batch.get(i),g));
+                        scheduler.accept(this::drain,retryDelay);
+                        retryDelay=Math.min(30_000L,retryDelay*2);
+                        return;
+                    }
+                    if(outcome==-1)invalidated+=batch.size();
+                    retryDelay=1000;
                 }
             }
         }
@@ -227,7 +245,7 @@ public final class IdentityCollector implements PassiveIdentityObserver {
             if(!io.mrarm.irc.util.DiagnosticLog.isEnabled(context))return null;
             lastReport=now;
             return "offered="+offered+" accepted="+accepted+" deduplicated="+deduplicated
-                    +" dropped="+dropped+" invalidated="+invalidated+" written="+written
+                    +" dropped=0 invalidated="+invalidated+" written="+written
                     +" failed="+failed+" batches="+batches+" queued="+queue.size()
                     +" queuePeak="+queuePeak+" recent="+recent.size()
                     +" meanBatchMs="+(writeNanos/batches/1_000_000.0)

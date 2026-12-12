@@ -1242,7 +1242,13 @@ public final class IdentityArchive {
         } finally {
             db.endTransaction();
         }
-        // Freed pages are reused by SQLite; no expensive VACUUM on the IRC/UI thread.
+        // Serialized worker maintenance only; small holes are reused by SQLite.
+        try {
+            if(io.mrarm.chatlib.android.storage.SQLiteCompactionPolicy.shouldCompact(db))
+                db.execSQL("VACUUM");
+        } catch(android.database.sqlite.SQLiteException e) {
+            Log.w("IdentityArchive","Compaction deferred; freed pages remain reusable",e);
+        }
         clearCache();
         lastPrune = now;
     }

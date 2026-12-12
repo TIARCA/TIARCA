@@ -19,7 +19,8 @@ import java.util.concurrent.Executor;
 
 /** One worker administers both types of history. Quotas are soft physical
  * limits: trim old unprotected daily slices, not mixed databases or today's
- * ongoing conversations. All row changes run on the owning storage executor. */
+ * ongoing conversations. Reusable pages do not justify additional deletion.
+ * All row changes run on the owning storage executor. */
 public final class ChatLogStorageManager implements ServerConfigManager.ConnectionsListener {
     private static final int MIN_GLOBAL_MESSAGES_UPDATE=1024,MIN_SERVER_MESSAGES_UPDATE=128;
     private static final long DAY=86400000L,HOUR=3600000L;
@@ -142,7 +143,16 @@ public final class ChatLogStorageManager implements ServerConfigManager.Connecti
         Candidate(UUID server,QuotaSegment segment){this.server=server;this.segment=segment;}
     }
 
+    private long occupiedBytes(Collection<UUID> servers) throws Exception {
+        long size=0;
+        for(UUID server:servers)size+=PrivateHistoryManager.occupiedBytes(context,server);
+        return size;
+    }
+
     private void enforceQuota(Map<UUID,String> servers,long limit) throws Exception {
+        // A physical file may remain large until the agreed VACUUM threshold.
+        // Never delete additional history just to eliminate reusable free pages.
+        if(occupiedBytes(servers.keySet())<=limit)return;
         List<Candidate> candidates=new ArrayList<>();
         for(UUID server:servers.keySet())
             for(QuotaSegment segment:PrivateHistoryManager.quotaSegments(context,server))
@@ -152,7 +162,7 @@ public final class ChatLogStorageManager implements ServerConfigManager.Connecti
                 .thenComparing(c->c.server.toString()).thenComparing(c->c.segment.owner));
         int position=0;
         while(position<candidates.size()) {
-            long excess=bytes(servers.keySet())-limit;
+            long excess=occupiedBytes(servers.keySet())-limit;
             if(excess<=0)return;
             Map<UUID,List<QuotaSegment>> batch=new LinkedHashMap<>();
             long estimated=0;
@@ -162,11 +172,11 @@ public final class ChatLogStorageManager implements ServerConfigManager.Connecti
                 estimated+=Math.max(1,candidate.segment.bytes);
             } while(position<candidates.size()&&estimated<excess);
             for(Map.Entry<UUID,List<QuotaSegment>> entry:batch.entrySet()) {
-                if(bytes(servers.keySet())<=limit)return;
+                if(occupiedBytes(servers.keySet())<=limit)return;
                 PrivateHistoryManager.deleteQuotaSegments(context,entry.getKey(),entry.getValue());
             }
         }
-        long remaining=bytes(servers.keySet())-limit;
+        long remaining=occupiedBytes(servers.keySet())-limit;
         if(remaining>0)Log.i("ChatLogStorage","Soft quota exceeded by "+remaining+" bytes; protected/current-day data or SQLite overhead retained");
     }
 

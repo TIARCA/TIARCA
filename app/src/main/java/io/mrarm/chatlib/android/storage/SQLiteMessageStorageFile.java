@@ -428,6 +428,7 @@ public class SQLiteMessageStorageFile {
                         +" WHERE h.private_owner=tiarca_private_peers.owner AND h.type IN(0,1,2))");
             database.setTransactionSuccessful();
         } finally {database.endTransaction();}
+        compactFreedPages();
     }
 
     /** One-time reset of all legacy nickname/channel message tables.
@@ -591,15 +592,22 @@ public class SQLiteMessageStorageFile {
         return true;
     }
 
-    private void compactFreedPages() {
+    public synchronized long occupiedBytes() {
+        if(!requestRead())throw new IllegalStateException("Unreadable chat history");
+        return SQLiteCompactionPolicy.occupiedBytes(database);
+    }
+
+    synchronized void compactFreedPages() {
         // Compact on the serialized storage worker, not on the IRC/UI thread.
-        try(Cursor c=database.rawQuery("PRAGMA freelist_count",null)) {
-            if(!c.moveToFirst()||c.getLong(0)==0)return;
+        try {
+            if(!requestRead()||!SQLiteCompactionPolicy.shouldCompact(database))return;
+            requireWrite();
+            for(SQLiteStatement statement:createMessageStatements.values())statement.close();
+            createMessageStatements.clear();
+            database.execSQL("VACUUM");
+        } catch(SQLiteException e) {
+            android.util.Log.w("PrivateHistory","Compaction deferred; freed pages remain reusable",e);
         }
-        for(SQLiteStatement statement:createMessageStatements.values())statement.close();
-        createMessageStatements.clear();
-        try { database.execSQL("VACUUM"); }
-        catch(SQLiteException e) { android.util.Log.w("PrivateHistory","Compaction deferred; freed pages remain reusable",e); }
     }
 
     private boolean tableExists(String name) {

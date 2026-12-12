@@ -593,6 +593,19 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         return executor.queue(()->deleteHistoriesNow(channelInventory().keySet(),privateInventory().keySet()),null,null);
     }
 
+    /** Pages still occupied by SQLite data/indexes, excluding reusable freelist pages. */
+    public Future<Long> occupiedBytes() {
+        return executor.queue(()->{
+            long bytes=0;
+            for(long day:existingDailyFiles()) {
+                SQLiteMessageStorageFile file=openFileFor(day,true);
+                try {bytes+=file.occupiedBytes();}
+                finally {file.removeReference();}
+            }
+            return bytes;
+        },null,null);
+    }
+
     public Future<Integer> pruneEmptyDailyFiles() {
         return executor.queue(this::pruneEmptyDailyFilesNow,null,null);
     }
@@ -601,11 +614,14 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         long today=getDateIdentifier(new Date());
         int count=0;
         for(long id:existingDailyFiles()) {
-            if(id>=today)continue; // preserve today's message high-water markers
             SQLiteMessageStorageFile file=openFileFor(id,true);
             boolean empty;
-            try {empty=file.isEmptyHistoryFile();}
-            finally {file.removeReference();file.close(true);}
+            try {
+                // Preserve today's message high-water markers, but check
+                // fragmentation in every file, including the current day.
+                empty=id<today&&file.isEmptyHistoryFile();
+                if(!empty)file.compactFreedPages();
+            } finally {file.removeReference();file.close(true);}
             if(!empty)continue;
             synchronized(files) {
                 if(files.containsKey(id))continue;

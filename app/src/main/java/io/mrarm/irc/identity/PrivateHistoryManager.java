@@ -348,6 +348,11 @@ public final class PrivateHistoryManager {
         return count;
     }
 
+    public static long occupiedBytes(Context ctx,UUID server) throws Exception {
+        Long size=withStorage(ctx,server,storage->storage.occupiedBytes().get());
+        return size==null?0:size;
+    }
+
     public static List<SQLiteMessageStorageApi.QuotaSegment> quotaSegments(Context ctx,UUID server) throws Exception {
         List<SQLiteMessageStorageApi.QuotaSegment> segments=withStorage(ctx,server,
                 storage->storage.listQuotaSegments(()->protectedChannels(ctx,server),
