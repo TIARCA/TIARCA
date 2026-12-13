@@ -110,3 +110,8 @@ Audit #1: 1362/1362 file esaminati automaticamente, zero errori di formato/integ
 ### 4.5 — A45-01 recupero configurazioni
 
 CI #1503 verde; audit #2 F-Droid 570 errori di traduzione, 856 warning, 10 errori puntuali eliminati; Standard non verificato per HTTP 429. Implementato recupero AtomicFile anche in lettura/cancellazione server, ordine, certificati e backup; due test di regressione da eseguire. Nessun cambio versione o Candidate.
+
+
+### 4.5 — A45-07 gesti e codice compatibilità
+
+CI #1504 verde, Lint #3 570 errori traduzione/856 warning per flavor, cache sintetica 200/200 hit. Rimosso singleton stateful dei gesti nickname, annullamento su rebind/detach, test di regressione; rimosse annotazioni TargetApi ridondanti e condizioni SDK O impossibili. Fingerprint stress esclude Markdown sotto docs (non gli script Lua). Verifiche nuove in corso, audit non chiuso.

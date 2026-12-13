@@ -519,7 +519,7 @@ public class ServerStatusMessagesAdapter extends RecyclerView.Adapter<RecyclerVi
 
     private static void configureSelectableText(TextView text) {
         text.setTextIsSelectable(true);
-        text.setMovementMethod(SelectableLinkMovementMethod.getInstance());
+        SelectableLinkMovementMethod.install(text);
     }
 
 }

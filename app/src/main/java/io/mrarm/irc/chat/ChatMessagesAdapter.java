@@ -559,7 +559,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
                     mSelectListener.startLongPressSelect();
                 return true;
             });
-            mText.setMovementMethod(SelectableLinkMovementMethod.getInstance());
+            SelectableLinkMovementMethod.install(mText);
         }
 
         private String boundSenderNick() {

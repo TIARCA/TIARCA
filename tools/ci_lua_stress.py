@@ -25,6 +25,10 @@ INPUTS = (
 
 
 def relevant(path):
+    # Markdown in docs is not read by HostLuaRuntimeTest/HostLuaStressTest.
+    # Lua examples remain inputs, even when stored under docs.
+    if path.startswith("docs/") and path.endswith(".md"):
+        return False
     return any(fnmatch.fnmatchcase(path, pattern) for pattern in INPUTS)
 
 

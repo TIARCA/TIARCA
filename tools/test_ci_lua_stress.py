@@ -22,7 +22,9 @@ class LuaStressProofTest(unittest.TestCase):
         for path in ("app/src/main/java/io/mrarm/irc/DCCManager.java",
                      "app/src/main/java/io/mrarm/irc/NotificationManager.java",
                      "app/src/main/java/io/mrarm/chatlib/android/storage/SQLiteMessageStorageApi.java",
-                     "README.md"):
+                     "README.md",
+                     "docs/lua/NATIVE_CLEANUP_ROADMAP.md",
+                     "docs/lua/it/API_REFERENCE.md"):
             self.assertFalse(relevant(path), path)
 
     def test_git_tree_and_environment(self):
@@ -45,6 +47,10 @@ class LuaStressProofTest(unittest.TestCase):
                 commit()
                 baseline = fingerprint(["runner", "compiler"])
                 self.assertEqual(64, len(baseline))
+                Path("docs/lua").mkdir(parents=True)
+                Path("docs/lua/NATIVE_CLEANUP_ROADMAP.md").write_text("audit progress")
+                commit()
+                self.assertEqual(baseline, fingerprint(["runner", "compiler"]))
                 Path("Example.java").write_text("two")
                 commit()
                 self.assertEqual(baseline, fingerprint(["runner", "compiler"]))
