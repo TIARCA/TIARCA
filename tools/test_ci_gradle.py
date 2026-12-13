@@ -69,6 +69,36 @@ class RetryTest(unittest.TestCase):
         self.assertTrue(retryable(failure("central").replace("Received status code 429 from server",
                                                             "Read timed out"), "central"))
 
+    def test_missing_module_with_selected_repository_search_list(self):
+        def missing(endpoint):
+            return ("   > Could not find com.google.guava:guava:33.7.2-jre.\n"
+                    "     Searched in the following locations:\n"
+                    "       - https://dl.google.com/dl/android/maven2/g/a/1/a-1.pom\n"
+                    "       - " + REPOSITORIES[endpoint] + "/g/a/1/a-1.pom\n"
+                    "     Required by:\n"
+                    "         buildscript of root project 'TIARCA'\n")
+        for endpoint in REPOSITORIES:
+            self.assertTrue(retryable(missing(endpoint), endpoint))
+        self.assertFalse(retryable(missing("google-us"), "central"))
+        self.assertFalse(retryable("Could not find g:a:1.\n"
+                                   "Required by:\n" + REPOSITORIES["central"], "central"))
+        self.assertFalse(retryable("Could not find g:a:1.\n"
+                                   "Searched in the following locations:\n"
+                                   " - https://jitpack.io/g/a/1/a-1.pom\n"
+                                   "Required by:\n"
+                                   " - " + REPOSITORIES["central"] + "/unrelated", "central"))
+        code, calls = self.invoke(result(1, stderr=missing("central")),
+                                  result(1, stderr=missing("google-us")),
+                                  result(0, "BUILD SUCCESSFUL\n"))
+        self.assertEqual(0, code)
+        self.assertEqual(3, len(calls))
+        self.assertEqual("google-eu", self.state.read_text().strip())
+        self.state.unlink()
+        code, calls = self.invoke(*(result(1, stderr=missing(e)) for e in REPOSITORIES))
+        self.assertEqual(1, code)
+        self.assertEqual(3, len(calls))
+        self.assertFalse(self.state.exists())
+
     def test_exhaustion_fails_closed(self):
         code, calls = self.invoke(*(result(7, stderr=failure(e)) for e in REPOSITORIES))
         self.assertEqual(7, code)

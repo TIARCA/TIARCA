@@ -145,3 +145,8 @@ CI #1509 verde dopo retry HTTP 429; audit #8 411 errori/825 warning per flavor. 
 ### 4.5 — A45-02 fallback repository Maven
 
 CI #1510 verde dopo retry HTTP 429; audit #9 conferma 350 errori/827 warning. Aggiunto fallback CI/audit Central → Google USA → Google EU su errori temporanei specifici, riuso endpoint per job, test policy e fixture Gradle offline. Build locale, Candidate, release, riproducibilità invariati. Nuova CI e funzionamento su download reali non verificati. 4.5 aperta.
+
+
+### 4.5 — verifica A45-02 fallback
+
+CI #1511 verde, 8/8 test fallback; riproducibilità #682 doppia build e confronti verdi. Audit #10 F-Droid 350 errori/827 warning, Standard non verificato per dipendenze `Could not find` con URL Central nella lista di ricerca. Esteso retry a questo formato preciso, stessi artifact e massimo tre tentativi, test aggiunto. Nuova CI da verificare; download effettivi con fallback Gradle non verificati. 4.5 aperta.
