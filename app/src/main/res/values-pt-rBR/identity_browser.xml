@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="identity_browser_title">Arquivo de identidades</string>
+    <string name="identity_browser_query">Valor exato a pesquisar</string>
+    <string name="identity_browser_search">Buscar</string>
+    <string name="identity_browser_back">Voltar</string>
+    <string name="identity_browser_unknown">Desconhecido</string>
+    <string name="identity_browser_all_networks">Todas as redes</string>
+    <string name="identity_browser_intro">Arquivo local · %1$s · %2$d dias de histórico técnico. Correspondências são observações, não provas de identidade.</string>
+    <string name="identity_browser_disabled">Coleta desativada. Os dados existentes continuam disponíveis para pesquisa.</string>
+    <string name="identity_browser_account_value">Conta: %1$s</string>
+    <string name="identity_browser_dates">Primeira: %1$s · Última: %2$s</string>
+    <string name="identity_browser_anchor_title">Conta %1$s · ID permanente %2$d</string>
+    <string name="identity_browser_exact_case">Grafia exata (arquivo antigo)</string>
+    <string name="identity_browser_node_title">Observação nº %1$d</string>
+    <string name="identity_browser_blocked">Excluída</string>
+    <string name="identity_browser_active">Ativa</string>
+    <string name="identity_browser_last">Última observação: %1$s</string>
+    <string name="identity_browser_loading">Lendo arquivo local…</string>
+    <string name="identity_browser_changed">O arquivo ou o indício de reconhecimento mudou ou expirou. Pesquise novamente.</string>
+    <string name="identity_browser_error">Não foi possível ler o arquivo local.</string>
+    <string name="identity_browser_invalid_query">Insira um valor exato válido, sem espaços.</string>
+    <string name="identity_browser_previous">Página anterior</string>
+    <string name="identity_browser_next">Próxima página</string>
+    <string name="identity_browser_page">Página %1$d · %2$d observações · %3$d contas permanentes</string>
+    <string name="identity_browser_no_results">Nenhuma observação ou conta correspondente no escopo selecionado.</string>
+    <string name="identity_browser_more_results">Mais resultados disponíveis na próxima página.</string>
+    <string name="identity_browser_find_account_observations">Buscar este nome de conta</string>
+    <string name="identity_browser_anchor_notice">Registro permanente da conta. Não identifica uma pessoa nem restaura máscaras expiradas.</string>
+    <string name="identity_browser_related">Mostrar observações relacionadas</string>
+    <string name="identity_browser_masks_limited">Somente as máscaras mais recentes são exibidas.</string>
+    <string name="identity_browser_no_evidence">Nenhum indício de reconhecimento ativo ou excluído para esta observação.</string>
+    <string name="identity_browser_evidence_help">Indícios de reconhecimento – toque em um item para excluí-lo ou restaurá-lo.</string>
+    <string name="identity_browser_limited">Resultado incompleto: limite de segurança atingido. Podem existir outras observações ou indícios.</string>
+    <string name="identity_browser_node_notice">Observações históricas, não usuários atuais verificados. As relações podem ser indiretas.</string>
+    <string name="identity_browser_selected">Selecionada</string>
+    <string name="identity_browser_path">Indícios ao longo do caminho: %1$s</string>
+    <string name="identity_browser_expand">Ampliar busca para 512 observações</string>
+    <string name="identity_browser_related_count">Observações relacionadas exibidas: %1$d</string>
+    <string name="identity_browser_restore">Restaurar indício</string>
+    <string name="identity_browser_exclude">Excluir indício</string>
+    <string name="identity_browser_restore_confirm">Restaurar exatamente esta associação ou transição? As demais exclusões permanecem inalteradas.</string>
+    <string name="identity_browser_exclude_confirm">Excluir a associação desta observação à chave selecionada ou a transição selecionada? Outros caminhos ainda podem conectar as observações. Você pode restaurar o indício enquanto ele permanecer no arquivo.</string>
+    <string name="identity_kind_account">Conta autenticada</string>
+    <string name="identity_kind_nick_change">Alteração de apelido observada</string>
+    <string name="identity_kind_nick_ident">Apelido + ident</string>
+    <string name="identity_kind_nick_provider">Apelido + provedor</string>
+    <string name="identity_kind_nick_ip1">Apelido + sufixo cloak IP1</string>
+    <string name="identity_kind_nick_ip2">Apelido + sufixo cloak IP2</string>
+    <string name="identity_kind_host_ident">Host + ident</string>
+    <string name="identity_kind_ident_provider">Ident + provedor</string>
+    <string name="identity_kind_ident_ip1">Ident + sufixo cloak IP1</string>
+    <string name="identity_kind_ident_ip2">Ident + sufixo cloak IP2</string>
+    <string name="identity_kind_account_change">Evento ACCOUNT observado</string>
+    <string name="identity_kind_chghost">Alteração de host observada</string>
+    <string name="identity_browser_whois_hint">Abrir arquivo local de identidades</string>
+    <string name="identity_browser_nicks">Apelidos observados (%1$d): %2$s</string>
+    <string name="identity_browser_close">Fechar</string>
+    <string name="identity_browser_logged_out">Não autenticado</string>
+    <string name="identity_browser_mask_unavailable">Máscara indisponível (observação antiga)</string>
+    <string name="identity_browser_copied">Copiado</string>
+    <string name="identity_browser_results">Resultados: %1$d</string>
+    <string name="identity_browser_page_short">Página %1$d</string>
+    <string name="identity_browser_reset_usage">Use /archivio reset para limpar o arquivo local de identidades.</string>
+    <string name="identity_browser_reset_confirm">Excluir todo o arquivo local de identidades, incluindo contas permanentes, correlações e vínculos de identidade das conversas privadas? Mensagens, configurações Lua e diários são mantidos. O histórico AutoMod vinculado às observações nativas excluídas não poderá mais ser utilizado. A coleta será retomada se estiver ativada. Esta ação não pode ser desfeita.</string>
+    <string name="identity_browser_clear_search">Limpar busca</string>
+    <string name="identity_browser_field_nick">Apelido</string>
+    <string name="identity_browser_field_ident">Ident</string>
+    <string name="identity_browser_field_host">Host</string>
+    <string name="identity_browser_field_account">Última conta observada</string>
+    <string name="identity_browser_field_mask">Máscara completa</string>
+    <string name="identity_browser_copy_field">Copiar %1$s</string>
+    <string name="identity_browser_expand_card">Expandir resultado</string>
+    <string name="identity_browser_collapse_card">Recolher resultado</string>
+    <string name="identity_browser_details_action">Detalhes e identidades relacionadas</string>
+    <string name="identity_browser_linked_mask">Observação vinculada: %1$s</string>
+    <string name="identity_browser_link_unavailable">Observação vinculada indisponível</string>
+    <string name="identity_browser_session_history">Histórico da sessão</string>
+    <string-array name="identity_browser_fields">
+        <item>Apelido</item>
+        <item>Ident</item>
+        <item>Host</item>
+        <item>Conta</item>
+    </string-array>
+</resources>

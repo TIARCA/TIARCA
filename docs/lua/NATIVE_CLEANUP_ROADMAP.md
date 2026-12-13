@@ -130,3 +130,8 @@ CI #1506 verde, audit #5 570 MissingTranslation/819 warning, cache stress Lua ri
 ### 4.5 — A45-08 secondo gruppo traduzioni
 
 CI #1507 verde; audit #6 conferma 535 MissingTranslation/819 warning per flavor. Aggiunte 336 traduzioni di 48 chiavi in 7 lingue (storici privati/canali e presenza nei PVT), esteso gate strutturale; attesi 487 errori residui, non verificati. 4.5 resta aperta.
+
+
+### 4.5 — A45-08 terzo gruppo traduzioni
+
+CI #1508 verde; audit #7 conferma 487 errori/819 warning per flavor. Localizzato Identity Browser (76 stringhe e un array per ciascuna delle 7 lingue mancanti), 539 risorse, gate strutturale esteso. Attesi 410 errori residui, non verificati. 4.5 aperta.

@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="identity_browser_title">Arhiva identităților</string>
+    <string name="identity_browser_query">Valoarea exactă de căutat</string>
+    <string name="identity_browser_search">Caută</string>
+    <string name="identity_browser_back">Înapoi</string>
+    <string name="identity_browser_unknown">Necunoscut</string>
+    <string name="identity_browser_all_networks">Toate rețelele</string>
+    <string name="identity_browser_intro">Arhivă locală · %1$s · %2$d zile de istoric tehnic. Potrivirile sunt observații, nu dovezi de identitate.</string>
+    <string name="identity_browser_disabled">Colectarea este dezactivată. Datele existente pot fi căutate în continuare.</string>
+    <string name="identity_browser_account_value">Cont: %1$s</string>
+    <string name="identity_browser_dates">Prima: %1$s · Ultima: %2$s</string>
+    <string name="identity_browser_anchor_title">Cont %1$s · ID permanent %2$d</string>
+    <string name="identity_browser_exact_case">Scriere exactă (arhivă veche)</string>
+    <string name="identity_browser_node_title">Observația #%1$d</string>
+    <string name="identity_browser_blocked">Exclusă</string>
+    <string name="identity_browser_active">Activă</string>
+    <string name="identity_browser_last">Ultima observație: %1$s</string>
+    <string name="identity_browser_loading">Se citește arhiva locală…</string>
+    <string name="identity_browser_changed">Arhiva sau indiciul de recunoaștere s-a modificat ori a expirat. Caută din nou.</string>
+    <string name="identity_browser_error">Arhiva locală nu a putut fi citită.</string>
+    <string name="identity_browser_invalid_query">Introdu o valoare exactă validă, fără spații.</string>
+    <string name="identity_browser_previous">Pagina anterioară</string>
+    <string name="identity_browser_next">Pagina următoare</string>
+    <string name="identity_browser_page">Pagina %1$d · observații: %2$d · conturi permanente: %3$d</string>
+    <string name="identity_browser_no_results">Nicio observație sau cont corespunzător în domeniul selectat.</string>
+    <string name="identity_browser_more_results">Mai multe rezultate pe pagina următoare.</string>
+    <string name="identity_browser_find_account_observations">Caută acest nume de cont</string>
+    <string name="identity_browser_anchor_notice">Înregistrare permanentă a contului. Nu identifică o persoană și nu restaurează măștile expirate.</string>
+    <string name="identity_browser_related">Afișează observațiile asociate</string>
+    <string name="identity_browser_masks_limited">Sunt afișate numai măștile cele mai recente.</string>
+    <string name="identity_browser_no_evidence">Niciun indiciu de recunoaștere activ sau exclus pentru această observație.</string>
+    <string name="identity_browser_evidence_help">Indicii de recunoaștere – atinge un element pentru a-l exclude sau restaura.</string>
+    <string name="identity_browser_limited">Rezultat incomplet: limita de siguranță a fost atinsă. Pot exista alte observații sau indicii.</string>
+    <string name="identity_browser_node_notice">Observații istorice, nu utilizatori actuali verificați. Asocierile pot fi indirecte.</string>
+    <string name="identity_browser_selected">Selectată</string>
+    <string name="identity_browser_path">Indicii de-a lungul traseului: %1$s</string>
+    <string name="identity_browser_expand">Extinde căutarea la 512 observații</string>
+    <string name="identity_browser_related_count">Observații asociate afișate: %1$d</string>
+    <string name="identity_browser_restore">Restaurează indiciul</string>
+    <string name="identity_browser_exclude">Exclude indiciul</string>
+    <string name="identity_browser_restore_confirm">Restaurezi exact această asociere sau tranziție? Celelalte excluderi rămân neschimbate.</string>
+    <string name="identity_browser_exclude_confirm">Excluzi asocierea acestei observații cu cheia selectată sau tranziția selectată? Alte trasee pot conecta în continuare observațiile. Poți restaura indiciul cât timp rămâne în arhivă.</string>
+    <string name="identity_kind_account">Cont autentificat</string>
+    <string name="identity_kind_nick_change">Schimbare de pseudonim observată</string>
+    <string name="identity_kind_nick_ident">Pseudonim + ident</string>
+    <string name="identity_kind_nick_provider">Pseudonim + furnizor</string>
+    <string name="identity_kind_nick_ip1">Pseudonim + sufix cloak IP1</string>
+    <string name="identity_kind_nick_ip2">Pseudonim + sufix cloak IP2</string>
+    <string name="identity_kind_host_ident">Host + ident</string>
+    <string name="identity_kind_ident_provider">Ident + furnizor</string>
+    <string name="identity_kind_ident_ip1">Ident + sufix cloak IP1</string>
+    <string name="identity_kind_ident_ip2">Ident + sufix cloak IP2</string>
+    <string name="identity_kind_account_change">Eveniment ACCOUNT observat</string>
+    <string name="identity_kind_chghost">Schimbare de host observată</string>
+    <string name="identity_browser_whois_hint">Deschide arhiva locală a identităților</string>
+    <string name="identity_browser_nicks">Pseudonime observate (%1$d): %2$s</string>
+    <string name="identity_browser_close">Închide</string>
+    <string name="identity_browser_logged_out">Neautentificat</string>
+    <string name="identity_browser_mask_unavailable">Mască indisponibilă (observație veche)</string>
+    <string name="identity_browser_copied">Copiat</string>
+    <string name="identity_browser_results">Rezultate: %1$d</string>
+    <string name="identity_browser_page_short">Pagina %1$d</string>
+    <string name="identity_browser_reset_usage">Folosește /archivio reset pentru a goli arhiva locală a identităților.</string>
+    <string name="identity_browser_reset_confirm">Ștergi întreaga arhivă locală a identităților, inclusiv conturile permanente, corelațiile și legăturile identităților cu conversațiile private? Mesajele, setările Lua și jurnalele rămân. Istoricul AutoMod legat de observațiile native șterse nu va mai putea fi folosit. Colectarea se reia dacă este activată. Operațiunea este ireversibilă.</string>
+    <string name="identity_browser_clear_search">Șterge căutarea</string>
+    <string name="identity_browser_field_nick">Pseudonim</string>
+    <string name="identity_browser_field_ident">Ident</string>
+    <string name="identity_browser_field_host">Host</string>
+    <string name="identity_browser_field_account">Ultimul cont observat</string>
+    <string name="identity_browser_field_mask">Mască completă</string>
+    <string name="identity_browser_copy_field">Copiază %1$s</string>
+    <string name="identity_browser_expand_card">Extinde rezultatul</string>
+    <string name="identity_browser_collapse_card">Restrânge rezultatul</string>
+    <string name="identity_browser_details_action">Detalii și identități asociate</string>
+    <string name="identity_browser_linked_mask">Observație asociată: %1$s</string>
+    <string name="identity_browser_link_unavailable">Observație asociată indisponibilă</string>
+    <string name="identity_browser_session_history">Istoricul sesiunii</string>
+    <string-array name="identity_browser_fields">
+        <item>Pseudonim</item>
+        <item>Ident</item>
+        <item>Host</item>
+        <item>Cont</item>
+    </string-array>
+</resources>
