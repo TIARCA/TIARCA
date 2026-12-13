@@ -979,10 +979,15 @@ public final class HostLuaRuntimeTest {
                 "Invalid configuration prevents moderation");
         automodStorage.put("v4.cfg", config);
         check("OK".equals(v4Event("timer", "", "", t+46, null, "")[0]), "Timer retries configuration");
-        v4Event("message", "Healthy", "cerco ragazza", t+47, "", healthy);
-        String[] resumed = v4Event("message", "Healthy", "cerco ragazza", t+48, "", healthy);
+        // The persistent watchdog retains Healthy's earlier announcements across VM reload.
+        // The invalid configuration must not moderate; the first valid event must resume
+        // from the original history, without needing a new pair of announcements.
+        String[] resumed = v4Event("message", "Healthy", "cerco ragazza", t+47, "", healthy);
         check("OK".equals(resumed[0]) && java.util.Arrays.toString(resumed).contains("infrazione 2"),
-                "Configuration recovery restores live mode, channels and escalation");
+                "Configuration recovery restores live mode, channels, watchdog and escalation");
+        String[] next = v4Event("message", "Healthy", "cerco ragazza", t+48, "", healthy);
+        check("OK".equals(next[0]) && java.util.Arrays.toString(next).contains("infrazione 3"),
+                "Recovered watchdog continues escalation on the next repeated announcement");
         NativeLuaRuntime.unload(OTHER);
         automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = false;
