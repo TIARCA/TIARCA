@@ -120,3 +120,8 @@ CI #1504 verde, Lint #3 570 errori traduzione/856 warning per flavor, cache sint
 ### 4.5 — verifica A45-07
 
 CI #1505: un test su 776 fallito in ciascun flavor durante la preparazione della TextView; corretta fixture con layout params e inizializzazione diretta dello span, mantenute asserzioni e rebind durante gesto. Nuova CI da verificare. Lint #4: 570 errori di traduzione, 819 warning per flavor (-37). Nessuna nuova funzione, versione invariata.
+
+
+### 4.5 — A45-08 primo gruppo traduzioni
+
+CI #1506 verde, audit #5 570 MissingTranslation/819 warning, cache stress Lua riutilizzata. Aggiunte 245 traduzioni per 35 chiavi in 7 lingue (archivio identità, conferma Kill/Espelli, esportazione journal), gate strutturale su gruppi completi. Attesi 535 MissingTranslation residui, verifica Lint e revisione linguistica non ancora eseguite. 4.5 aperta.

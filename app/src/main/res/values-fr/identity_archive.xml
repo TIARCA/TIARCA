@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="identity_archive_title">Archive des identités</string>
+    <string name="identity_archive_enable">Activer la collecte passive des identités dans les canaux (actuellement désactivée)</string>
+    <string name="identity_archive_disable">Désactiver la collecte passive des identités dans les canaux (actuellement activée)</string>
+    <string name="identity_archive_retention">Conservation de l’historique technique : %1$d jours</string>
+    <string name="identity_archive_retention_title">Conservation de l’historique technique</string>
+    <string name="identity_archive_days">%1$d jours</string>
+    <string name="identity_archive_clear">Supprimer l’archive des identités</string>
+    <string name="identity_archive_clear_confirm">Supprimer les observations d’identités et les liens entre comptes stockés localement ? Les historiques de discussion et les journaux de modération ne seront pas supprimés. Les historiques privés existants peuvent perdre leurs associations aux identités.</string>
+    <string name="identity_archive_done">Archive des identités mise à jour</string>
+    <string name="identity_archive_failed">Impossible de mettre à jour l’archive des identités</string>
+</resources>

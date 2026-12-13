@@ -143,6 +143,29 @@ def main():
 
         total_errors += len(dups) + len(mismatches)
 
+    # Each newly completed resource group must stay complete across all
+    # supported locales. Older groups are added here as they are localized.
+    complete_groups = ("identity_archive.xml", "lua_eject_strings.xml", "lua_journal_export.xml")
+    for filename in complete_groups:
+        source, duplicates = parse_file(ROOT / "values" / filename)
+        if not source or duplicates:
+            print(f"{filename}: missing or duplicate source resources")
+            total_errors += 1
+            continue
+        for locale in LOCALES:
+            target, duplicates = parse_file(ROOT / f"values-{locale}" / filename)
+            missing = set(source) - set(target)
+            extra = set(target) - set(source)
+            mismatches = [key for key in source.keys() & target.keys()
+                          if compare_placeholders(source[key], target[key]) is not None
+                          or (text_of(source[key]) and not text_of(target[key]))]
+            if missing or extra or duplicates or mismatches:
+                print(f"{filename} {locale}: missing={sorted(missing)} extra={sorted(extra)} "
+                      f"duplicates={duplicates} mismatches={sorted(mismatches)}")
+                total_errors += len(missing) + len(extra) + len(duplicates) + len(mismatches)
+            else:
+                print(f"{filename} {locale}: {len(target)} localized resources verified")
+
     if total_errors:
         raise SystemExit(f"Structural translation errors: {total_errors}")
 

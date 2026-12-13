@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="identity_archive_title">Archiwum tożsamości</string>
+    <string name="identity_archive_enable">Włącz pasywne zbieranie danych o tożsamościach na kanałach (obecnie wyłączone)</string>
+    <string name="identity_archive_disable">Wyłącz pasywne zbieranie danych o tożsamościach na kanałach (obecnie włączone)</string>
+    <string name="identity_archive_retention">Okres przechowywania historii technicznej: %1$d dni</string>
+    <string name="identity_archive_retention_title">Okres przechowywania historii technicznej</string>
+    <string name="identity_archive_days">%1$d dni</string>
+    <string name="identity_archive_clear">Usuń archiwum tożsamości</string>
+    <string name="identity_archive_clear_confirm">Usunąć zapisane lokalnie obserwacje tożsamości i powiązania kont? Historia rozmów i zapisy moderacji nie zostaną usunięte. Istniejące historie prywatne mogą utracić powiązania z tożsamościami.</string>
+    <string name="identity_archive_done">Archiwum tożsamości zaktualizowane</string>
+    <string name="identity_archive_failed">Nie udało się zaktualizować archiwum tożsamości</string>
+</resources>

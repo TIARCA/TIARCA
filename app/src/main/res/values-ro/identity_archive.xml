@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="identity_archive_title">Arhiva identităților</string>
+    <string name="identity_archive_enable">Activează colectarea pasivă a identităților pe canale (momentan dezactivată)</string>
+    <string name="identity_archive_disable">Dezactivează colectarea pasivă a identităților pe canale (momentan activată)</string>
+    <string name="identity_archive_retention">Păstrarea istoricului tehnic: %1$d zile</string>
+    <string name="identity_archive_retention_title">Păstrarea istoricului tehnic</string>
+    <string name="identity_archive_days">%1$d zile</string>
+    <string name="identity_archive_clear">Șterge arhiva identităților</string>
+    <string name="identity_archive_clear_confirm">Ștergi observațiile privind identitățile și asocierile conturilor stocate local? Istoricul conversațiilor și înregistrările de moderare nu vor fi șterse. Istoricele private existente își pot pierde asocierile cu identitățile.</string>
+    <string name="identity_archive_done">Arhiva identităților a fost actualizată</string>
+    <string name="identity_archive_failed">Arhiva identităților nu a putut fi actualizată</string>
+</resources>
