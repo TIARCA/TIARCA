@@ -72,15 +72,9 @@
         <item quantity="one">1 unread message</item>
         <item quantity="other">%1$d unread messages</item>
     </plurals>
-    <plurals name="mention_counter">
-        <item quantity="one">1 mention</item>
-        <item quantity="other">%1$d mentions</item>
-    </plurals>
     <string name="action_mentions">Mentions</string>
     <string name="action_mark_read">Mark as read</string>
-    <string name="mention_position">Mention %1$d of %2$d</string>
     <string name="mention_unavailable">This mention is no longer available in chat history</string>
-    <string name="unread_go_latest">Go to latest and mark as read</string>
 
     <plurals name="message_delete_confirm">
         <item quantity="one">Are you sure you want to delete the selected message?</item>
@@ -155,7 +149,6 @@
     <string name="action_ask_again">Ask again</string>
     <string name="action_rename">Rename</string>
     <string name="action_export">Export</string>
-    <string name="action_import_theme">Import theme</string>
 
     <!-- Channel operator actions -->
     <string name="operator_actions">Operator actions</string>
@@ -164,10 +157,6 @@
     <string name="operator_kickban">Kickban host</string>
     <string name="operator_kickban_ident">Kickban ident</string>
     <string name="operator_tban">Temporary ban host</string>
-    <string name="operator_mute">Mute host</string>
-    <string name="operator_audi">Audi ident</string>
-    <string name="operator_unban_host">Remove exact host ban</string>
-    <string name="operator_voice">Give voice</string>
     <string name="operator_mask">Ban mask</string>
     <string name="operator_invalid_mask">Enter a valid mask without spaces.</string>
     <string name="operator_ident_unavailable">The user ident is not available.</string>
@@ -201,7 +190,6 @@
     <string name="search_messages_hint">Message text or nickname</string>
     <string name="search_messages_loading">Loading saved messages…</string>
     <string name="search_messages_failed">Could not load saved messages.</string>
-    <string name="search_messages_ready">Search within the latest %1$d saved messages.</string>
     <string name="search_messages_no_results">No matches.</string>
     <string name="search_messages_count">Match %1$d of %2$d</string>
     <string name="search_previous">Previous</string>
@@ -462,7 +450,6 @@
     <string name="message_format_time_add">Time</string>
     <string name="message_format_sender_add">Sender</string>
     <string name="message_format_message_add">Message</string>
-    <string name="message_format_wrap_anchor_add">Wrap anchor</string>
     <string name="message_format_sender_prefix_add">Sender prefix</string>
 
     <string name="message_format_add_chip">Add format chip</string>

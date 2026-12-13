@@ -71,16 +71,9 @@
         <item quantity="other">%1$d messages non lus</item>
         <item quantity="many">%1$d messages non lus</item>
     </plurals>
-    <plurals name="mention_counter" tools:ignore="ImpliedQuantity">
-        <item quantity="one">1 mention</item>
-        <item quantity="other">%1$d mentions</item>
-        <item quantity="many">%1$d mentions</item>
-    </plurals>
     <string name="action_mentions">Mentions</string>
     <string name="action_mark_read">Marquer comme lu</string>
-    <string name="mention_position">Mention %1$d sur %2$d</string>
     <string name="mention_unavailable">Cette mention n\'est plus disponible dans l\'historique des discussions</string>
-    <string name="unread_go_latest">Aller au dernier message et marquer comme lu</string>
 
     <plurals name="message_delete_confirm" tools:ignore="ImpliedQuantity">
         <item quantity="one">Etes-vous sûr de vouloir supprimer le message sélectionné ?</item>
@@ -153,7 +146,6 @@
     <string name="action_ask_again">Demander à nouveau</string>
     <string name="action_rename">Renommer</string>
     <string name="action_export">Exporter</string>
-    <string name="action_import_theme">Importer un thème</string>
 
     <!-- Channel operator actions -->
     <string name="operator_actions">Actions de l\'opérateur</string>
@@ -161,10 +153,6 @@
     <string name="operator_kick">Kick</string>
     <string name="operator_kickban">Kickban de l’hôte</string>
     <string name="operator_tban">TBAN de l’hôte</string>
-    <string name="operator_mute">Mute de l’hôte</string>
-    <string name="operator_audi">Audi de l’ident</string>
-    <string name="operator_unban_host">Supprimer le ban exact de l’hôte</string>
-    <string name="operator_voice">Donner voice</string>
     <string name="operator_mask">Masque de ban</string>
     <string name="operator_invalid_mask">Entrez un masque valide sans espaces.</string>
     <string name="operator_historical_data">Données historiques WHOWAS</string>
@@ -190,7 +178,6 @@
     <string name="search_messages_hint">Texte du message ou surnom</string>
     <string name="search_messages_loading">Chargement des messages enregistrés…</string>
     <string name="search_messages_failed">Impossible de charger les messages enregistrés.</string>
-    <string name="search_messages_ready">Rechercher dans les %1$d derniers messages enregistrés.</string>
     <string name="search_messages_no_results">Aucune correspondance.</string>
     <string name="search_messages_count">Correspondance %1$d sur %2$d</string>
     <string name="search_previous">Précédent</string>
@@ -443,7 +430,6 @@
     <string name="message_format_time_add">Temps</string>
     <string name="message_format_sender_add">Message</string>
     <string name="message_format_message_add">Thème</string>
-    <string name="message_format_wrap_anchor_add">Ancre enveloppante</string>
     <string name="message_format_sender_prefix_add">Préfixe de l\'expéditeur</string>
 
     <string name="message_format_add_chip">Ajouter une puce de format</string>
@@ -1061,4 +1047,21 @@
     <string name="connection_event_connect_failed">Impossible d’établir la connexion</string>
     <string name="connection_event_io">Erreur E/S réseau</string>
     <string name="connection_event_unknown">Erreur de connexion inattendue</string>
+
+    <string-array name="message_layout_presets">
+        <item>Conserver le format actuel/personnalisé</item>
+        <item>Classique, une ligne</item>
+        <item>Compact, deux lignes</item>
+        <item>Style IRC &lt;nick&gt;</item>
+    </string-array>
+    <string-array name="message_sender_colors">
+        <item>Conserver la couleur actuelle/personnalisée</item>
+        <item>Automatique pour chaque pseudonyme</item>
+        <item>Couleur de texte normale</item>
+    </string-array>
+    <string-array name="event_layout_presets">
+        <item>Conserver le format actuel/personnalisé</item>
+        <item>Compact, une ligne</item>
+        <item>Deux lignes</item>
+    </string-array>
 </resources>

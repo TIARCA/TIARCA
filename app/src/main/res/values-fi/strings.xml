@@ -69,15 +69,9 @@
         <item quantity="one">1 lukematon viesti</item>
         <item quantity="other">%1$d lukematonta viestiä</item>
     </plurals>
-    <plurals name="mention_counter">
-        <item quantity="one">1 maininta</item>
-        <item quantity="other">%1$d mainintaa</item>
-    </plurals>
     <string name="action_mentions">Maininnat</string>
     <string name="action_mark_read">Merkitse luetuksi</string>
-    <string name="mention_position">Maininta %1$d / %2$d</string>
     <string name="mention_unavailable">Tämä maininta ei ole enää saatavilla chat-historiassa</string>
-    <string name="unread_go_latest">Siirry uusimpaan ja merkitse luetuksi</string>
 
     <plurals name="message_delete_confirm">
         <item quantity="one">Haluatko varmasti poistaa valitun viestin?</item>
@@ -149,7 +143,6 @@
     <string name="action_ask_again">Kysy uudelleen</string>
     <string name="action_rename">Nimeä uudelleen</string>
     <string name="action_export">Vie</string>
-    <string name="action_import_theme">Tuo teema</string>
 
     <!-- Channel operator actions -->
     <string name="operator_actions">Operaattorin toiminnot</string>
@@ -157,10 +150,6 @@
     <string name="operator_kick">Kick</string>
     <string name="operator_kickban">Kickban hostille</string>
     <string name="operator_tban">TBAN hostille</string>
-    <string name="operator_mute">Mute hostille</string>
-    <string name="operator_audi">Audi identille</string>
-    <string name="operator_unban_host">Poista hostin tarkka ban</string>
-    <string name="operator_voice">Anna voice</string>
     <string name="operator_mask">Ban-mask</string>
     <string name="operator_invalid_mask">Anna kelvollinen maski ilman välilyöntejä.</string>
     <string name="operator_historical_data">Historialliset WHOWAS-tiedot</string>
@@ -186,7 +175,6 @@
     <string name="search_messages_hint">Viestin teksti tai lempinimi</string>
     <string name="search_messages_loading">Ladataan tallennettuja viestejä…</string>
     <string name="search_messages_failed">Ei voitu ladata tallennettuja viestejä.</string>
-    <string name="search_messages_ready">Hae viimeisimmistä %1$d tallennetuista viesteistä.</string>
     <string name="search_messages_no_results">Ei osumia.</string>
     <string name="search_messages_count">Osumia %1$d / %2$d</string>
     <string name="search_previous">Edellinen</string>
@@ -428,7 +416,6 @@
     <string name="message_format_time_add">Aika</string>
     <string name="message_format_sender_add">lähetin</string>
     <string name="message_format_message_add">Viesti</string>
-    <string name="message_format_wrap_anchor_add">Kääriankkuri</string>
     <string name="message_format_sender_prefix_add">Lähettäjän etuliite</string>
 
     <string name="message_format_add_chip">Lisää muotosiru</string>
@@ -1040,4 +1027,21 @@
     <string name="connection_event_connect_failed">Yhteyttä ei voitu muodostaa</string>
     <string name="connection_event_io">Verkon I/O-virhe</string>
     <string name="connection_event_unknown">Odottamaton yhteysvirhe</string>
+
+    <string-array name="message_layout_presets">
+        <item>Säilytä nykyinen/mukautettu muoto</item>
+        <item>Perinteinen, yksi rivi</item>
+        <item>Tiivis, kaksi riviä</item>
+        <item>IRC-tyyli &lt;nick&gt;</item>
+    </string-array>
+    <string-array name="message_sender_colors">
+        <item>Säilytä nykyinen/mukautettu väri</item>
+        <item>Automaattinen kullekin nimimerkille</item>
+        <item>Tavallinen tekstiväri</item>
+    </string-array>
+    <string-array name="event_layout_presets">
+        <item>Säilytä nykyinen/mukautettu muoto</item>
+        <item>Tiivis, yksi rivi</item>
+        <item>Kaksi riviä</item>
+    </string-array>
 </resources>

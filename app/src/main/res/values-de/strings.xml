@@ -69,15 +69,9 @@
         <item quantity="one">1 ungelesene Nachricht</item>
         <item quantity="other">%1$d ungelesene Nachrichten</item>
     </plurals>
-    <plurals name="mention_counter">
-        <item quantity="one">1 Erwähnung</item>
-        <item quantity="other">%1$d Erwähnungen</item>
-    </plurals>
     <string name="action_mentions">Erwähnungen</string>
     <string name="action_mark_read">Als gelesen markieren</string>
-    <string name="mention_position">Erwähnung %1$d von %2$d</string>
     <string name="mention_unavailable">Diese Erwähnung ist im Chatverlauf nicht mehr verfügbar</string>
-    <string name="unread_go_latest">Gehen Sie zur neuesten Version und markieren Sie sie als gelesen</string>
 
     <plurals name="message_delete_confirm">
         <item quantity="one">Sind Sie sicher, dass Sie die ausgewählte Nachricht löschen möchten?</item>
@@ -149,7 +143,6 @@
     <string name="action_ask_again">Nochmals fragen</string>
     <string name="action_rename">Umbenennen</string>
     <string name="action_export">Export</string>
-    <string name="action_import_theme">Theme importieren</string>
 
     <!-- Channel operator actions -->
     <string name="operator_actions">Bedieneraktionen</string>
@@ -157,10 +150,6 @@
     <string name="operator_kick">Tritt</string>
     <string name="operator_kickban">Kickban-Host</string>
     <string name="operator_tban">Temporärer Ban-Host</string>
-    <string name="operator_mute">Host stummschalten</string>
-    <string name="operator_audi">Audi Ident</string>
-    <string name="operator_unban_host">Genaue Hostsperre entfernen</string>
-    <string name="operator_voice">Stimme geben</string>
     <string name="operator_mask">Verbotsmaske</string>
     <string name="operator_invalid_mask">Geben Sie eine gültige Maske ohne Leerzeichen ein.</string>
     <string name="operator_historical_data">Historische WHOWAS-Daten</string>
@@ -186,7 +175,6 @@
     <string name="search_messages_hint">Nachrichtentext oder Spitzname</string>
     <string name="search_messages_loading">Gespeicherte Nachrichten werden geladen…</string>
     <string name="search_messages_failed">Gespeicherte Nachrichten konnten nicht geladen werden.</string>
-    <string name="search_messages_ready">Suche in den neuesten gespeicherten %1$d-Nachrichten.</string>
     <string name="search_messages_no_results">Keine Treffer.</string>
     <string name="search_messages_count">Entspricht %1$d von %2$d</string>
     <string name="search_previous">Zurück</string>
@@ -428,7 +416,6 @@
     <string name="message_format_time_add">Zeit</string>
     <string name="message_format_sender_add">Absender</string>
     <string name="message_format_message_add">Nachricht</string>
-    <string name="message_format_wrap_anchor_add">Wickelanker</string>
     <string name="message_format_sender_prefix_add">Absenderpräfix</string>
 
     <string name="message_format_add_chip">Formatchip hinzufügen</string>
@@ -1040,4 +1027,21 @@
     <string name="connection_event_connect_failed">Verbindung konnte nicht hergestellt werden</string>
     <string name="connection_event_io">Netzwerk-E/A-Fehler</string>
     <string name="connection_event_unknown">Unerwarteter Verbindungsfehler</string>
+
+    <string-array name="message_layout_presets">
+        <item>Aktuelles/benutzerdefiniertes Format beibehalten</item>
+        <item>Klassisch, eine Zeile</item>
+        <item>Kompakt, zwei Zeilen</item>
+        <item>IRC-Stil &lt;nick&gt;</item>
+    </string-array>
+    <string-array name="message_sender_colors">
+        <item>Aktuelle/benutzerdefinierte Farbe beibehalten</item>
+        <item>Automatisch für jeden Nickname</item>
+        <item>Normale Textfarbe</item>
+    </string-array>
+    <string-array name="event_layout_presets">
+        <item>Aktuelles/benutzerdefiniertes Format beibehalten</item>
+        <item>Kompakt, eine Zeile</item>
+        <item>Zwei Zeilen</item>
+    </string-array>
 </resources>

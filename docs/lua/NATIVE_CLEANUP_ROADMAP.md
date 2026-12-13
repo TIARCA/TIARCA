@@ -210,3 +210,8 @@ Audit #21 e CI #1522 verdi: 0 errori, 651 warning Standard (-19), DefaultLocale 
 ### 4.5 — A45-12 aggiornamenti liste e guida
 
 Audit #22 e CI #1523 verdi: 0 errori, 533/536 warning Standard/F-Droid, MissingQuantity azzerati, ContentDescription 16. Scheda server: eliminati riferimenti alle righe espanse espulse, aggiornamenti puntuali, posizione holder corrente e guardie null; limite 200 invariato. Chat: rimozione puntuale delle righe al rilascio offscreen. Guida: normalizzazione ricerca per voce immutabile e DiffUtil con intestazioni. Tre test aggiunti, nuova CI/Lint e misure reali non verificati. Restano call site più complessi, altri warning e copertura semantica. 4.5 aperta, nessuna Candidate.
+
+
+### 4.5 — A45-13 strumenti obsoleti e risorse residue
+
+Audit #23 e CI #1524 verdi: 0 errori, 533 warning per flavor, NotifyDataSetChanged 32, UnusedResources 11. Eliminati otto strumenti di traduzione legacy senza chiamanti attivi e dieci risorse residue (90 dichiarazioni); conservata licenza font. Localizzati tre array di impostazioni formato in sette lingue (21 array, 70 voci). Rafforzato gate CI per completezza, duplicati, riferimenti e non-vuoto; 810 risorse generali per lingua, zero anomalie, sei prove negative respinte, README e diff locali verdi, tree locale/remoto identico. Nuovo Lint/CI non verificati. Proseguire con duplicazioni, limiti e warning funzionali aperti; copertura semantica non conclusa. 4.5 aperta, nessuna Candidate.

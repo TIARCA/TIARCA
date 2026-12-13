@@ -75,16 +75,9 @@
         <item quantity="other">%1$d messaggi non letti</item>
         <item quantity="many">%1$d messaggi non letti</item>
     </plurals>
-    <plurals name="mention_counter">
-        <item quantity="one">1 menzione</item>
-        <item quantity="other">%1$d menzioni</item>
-        <item quantity="many">%1$d menzioni</item>
-    </plurals>
     <string name="action_mentions">Menzioni</string>
     <string name="action_mark_read">Segna come letto</string>
-    <string name="mention_position">Menzione %1$d di %2$d</string>
     <string name="mention_unavailable">Questa menzione non è più disponibile nella cronologia chat</string>
-    <string name="unread_go_latest">Vai all\'ultimo e segna come letto</string>
 
     <plurals name="message_delete_confirm">
         <item quantity="one">Sei sicuro di voler eliminare il messaggio selezionato?</item>
@@ -160,7 +153,6 @@
     <string name="action_ask_again">Chiedi di nuovo</string>
     <string name="action_rename">Rinomina</string>
     <string name="action_export">Esporta</string>
-    <string name="action_import_theme">Importa tema</string>
 
     <!-- Channel operator actions -->
     <string name="operator_actions">Azioni operatore</string>
@@ -169,10 +161,6 @@
     <string name="operator_kickban">Kickban su host</string>
     <string name="operator_kickban_ident">Kickban ident</string>
     <string name="operator_tban">Ban temporaneo su host</string>
-    <string name="operator_mute">Mute su host</string>
-    <string name="operator_audi">Audi su ident</string>
-    <string name="operator_unban_host">Rimuovi ban esatto sull’host</string>
-    <string name="operator_voice">Dai voice</string>
     <string name="operator_mask">Mask del ban</string>
     <string name="operator_invalid_mask">Inserisci una maschera valida senza spazi.</string>
     <string name="operator_ident_unavailable">L’ident dell’utente non è disponibile.</string>
@@ -206,7 +194,6 @@
     <string name="search_messages_hint">Testo del messaggio o nickname</string>
     <string name="search_messages_loading">Caricamento dei messaggi salvati…</string>
     <string name="search_messages_failed">Impossibile caricare i messaggi salvati.</string>
-    <string name="search_messages_ready">Cerca negli ultimi %1$d messaggi salvati.</string>
     <string name="search_messages_no_results">Nessuna corrispondenza.</string>
     <string name="search_messages_count">Risultato %1$d di %2$d</string>
     <string name="search_previous">Precedente</string>
@@ -478,7 +465,6 @@
     <string name="message_format_time_add">Tempo</string>
     <string name="message_format_sender_add">Mittente</string>
     <string name="message_format_message_add">Messaggio</string>
-    <string name="message_format_wrap_anchor_add">Avvolgere l\'ancora</string>
     <string name="message_format_sender_prefix_add">Prefisso mittente</string>
 
     <string name="message_format_add_chip">Aggiungi chip di formato</string>

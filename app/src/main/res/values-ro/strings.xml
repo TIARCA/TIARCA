@@ -71,16 +71,9 @@
         <item quantity="few">%1$d mesaje necitite</item>
         <item quantity="other">%1$d mesaje necitite</item>
     </plurals>
-    <plurals name="mention_counter">
-        <item quantity="one">1 mențiune</item>
-        <item quantity="few">%1$d mențiuni</item>
-        <item quantity="other">%1$d mențiuni</item>
-    </plurals>
     <string name="action_mentions">Mențiuni</string>
     <string name="action_mark_read">Marcați ca citit</string>
-    <string name="mention_position">Mențiunea %1$d din %2$d</string>
     <string name="mention_unavailable">Această mențiune nu mai este disponibilă în istoricul chat-ului</string>
-    <string name="unread_go_latest">Mergi la ultimul mesaj și marchează ca citit</string>
 
     <plurals name="message_delete_confirm">
         <item quantity="one">Sunteți sigur că doriți să ștergeți mesajul selectat?</item>
@@ -153,7 +146,6 @@
     <string name="action_ask_again">Întrebați din nou</string>
     <string name="action_rename">Redenumiți</string>
     <string name="action_export">Exportă</string>
-    <string name="action_import_theme">Importă tema</string>
 
     <!-- Channel operator actions -->
     <string name="operator_actions">Acțiunile operatorului</string>
@@ -161,10 +153,6 @@
     <string name="operator_kick">Kick</string>
     <string name="operator_kickban">Kickban pe host</string>
     <string name="operator_tban">TBAN pe host</string>
-    <string name="operator_mute">Mute pe host</string>
-    <string name="operator_audi">Audi pe ident</string>
-    <string name="operator_unban_host">Elimină banul exact al hostului</string>
-    <string name="operator_voice">Acordă voice</string>
     <string name="operator_mask">Mască de ban</string>
     <string name="operator_invalid_mask">Introduceți o mască validă fără spații.</string>
     <string name="operator_historical_data">Date istorice WHOWAS</string>
@@ -190,7 +178,6 @@
     <string name="search_messages_hint">Textul mesajului sau porecla</string>
     <string name="search_messages_loading">Se încarcă mesajele salvate...</string>
     <string name="search_messages_failed">Nu s-au putut încărca mesajele salvate.</string>
-    <string name="search_messages_ready">Caută în ultimele %1$d mesaje salvate.</string>
     <string name="search_messages_no_results">Nicio potrivire.</string>
     <string name="search_messages_count">Potrivirea %1$d din %2$d</string>
     <string name="search_previous">Anterior</string>
@@ -443,7 +430,6 @@
     <string name="message_format_time_add">Ora</string>
     <string name="message_format_sender_add">Expeditor</string>
     <string name="message_format_message_add">Mesaj</string>
-    <string name="message_format_wrap_anchor_add">Ancoră înfășurată</string>
     <string name="message_format_sender_prefix_add">Prefixul expeditorului</string>
 
     <string name="message_format_add_chip">Add format chip</string>
@@ -1061,4 +1047,21 @@
     <string name="connection_event_connect_failed">Conexiunea nu a putut fi stabilită</string>
     <string name="connection_event_io">Eroare I/O de rețea</string>
     <string name="connection_event_unknown">Eroare neașteptată de conexiune</string>
+
+    <string-array name="message_layout_presets">
+        <item>Păstrează formatul actual/personalizat</item>
+        <item>Clasic, un rând</item>
+        <item>Compact, două rânduri</item>
+        <item>Stil IRC &lt;nick&gt;</item>
+    </string-array>
+    <string-array name="message_sender_colors">
+        <item>Păstrează culoarea actuală/personalizată</item>
+        <item>Automat pentru fiecare pseudonim</item>
+        <item>Culoarea normală a textului</item>
+    </string-array>
+    <string-array name="event_layout_presets">
+        <item>Păstrează formatul actual/personalizat</item>
+        <item>Compact, un rând</item>
+        <item>Două rânduri</item>
+    </string-array>
 </resources>

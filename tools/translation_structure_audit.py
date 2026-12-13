@@ -42,11 +42,21 @@ def placeholders(text):
     return [(m.group(1) or "", m.group(2)) for m in PLACEHOLDER_RE.finditer(text)]
 
 
+RESOURCE_REF_RE = re.compile(r"@[A-Za-z0-9_]+/[A-Za-z0-9_.]+")
+
+
+def compare_value(base, locale):
+    if base.strip() and not locale.strip():
+        return "empty_translation"
+    if RESOURCE_REF_RE.findall(base) != RESOURCE_REF_RE.findall(locale):
+        return "resource_references"
+    bp, lp = placeholders(base), placeholders(locale)
+    return None if bp == lp else (bp, lp)
+
+
 def compare_placeholders(base_elem, locale_elem):
     if base_elem.tag == "string":
-        bp = placeholders(text_of(base_elem))
-        lp = placeholders(text_of(locale_elem))
-        return None if bp == lp else (bp, lp)
+        return compare_value(text_of(base_elem), text_of(locale_elem))
 
     if base_elem.tag == "string-array":
         bvals = text_of(base_elem)
@@ -55,10 +65,9 @@ def compare_placeholders(base_elem, locale_elem):
             return ("array_length", len(bvals), len(lvals))
         bad = []
         for i, (b, l) in enumerate(zip(bvals, lvals)):
-            bp = placeholders(b)
-            lp = placeholders(l)
-            if bp != lp:
-                bad.append((i, bp, lp))
+            diff = compare_value(b, l)
+            if diff is not None:
+                bad.append((i, diff))
         return None if not bad else bad
 
     # Android locales may legitimately define additional plural categories
@@ -74,10 +83,9 @@ def compare_placeholders(base_elem, locale_elem):
         if btext is None:
             bad.append((quantity, "missing_base_fallback", placeholders(ltext)))
             continue
-        bp = placeholders(btext)
-        lp = placeholders(ltext)
-        if bp != lp:
-            bad.append((quantity, bp, lp))
+        diff = compare_value(btext, ltext)
+        if diff is not None:
+            bad.append((quantity, diff))
     for quantity in bvals:
         if quantity not in lvals and quantity not in {"zero", "two", "few", "many"}:
             bad.append((quantity, "missing_locale_quantity", placeholders(bvals[quantity])))
@@ -140,15 +148,16 @@ def main():
         "connection_event_password", "connection_event_connect_failed", "connection_event_io",
         "connection_event_unknown",
     )}
-    total_errors = 0
+    total_errors = len(base_dups)
     if not required_general <= base.keys():
         print("Audit general keys missing from default resources:", sorted(required_general - base.keys()))
         total_errors += len(required_general - base.keys())
     for locale in LOCALES:
         dirname = f"values-{locale}"
         data, dups = load_locale(dirname)
-        missing = sorted(set(base) - set(data))
-        extra = sorted(set(data) - set(base))
+        translatable = {key for key, elem in base.items() if elem.get("translatable") != "false"}
+        missing = sorted(translatable - set(data))
+        extra = sorted(set(data) - translatable)
         mismatches = []
 
         for key in sorted(set(base) & set(data)):
@@ -185,7 +194,7 @@ def main():
         if required_missing or required_empty:
             print("Audit general localization:", sorted(required_missing), sorted(required_empty))
         total_errors += len(required_missing) + len(required_empty)
-        total_errors += len(dups) + len(mismatches)
+        total_errors += len(dups) + len(mismatches) + len(missing) + len(extra)
 
     # Each newly completed resource group must stay complete across all
     # supported locales. Older groups are added here as they are localized.

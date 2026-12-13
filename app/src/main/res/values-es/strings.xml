@@ -71,16 +71,9 @@
         <item quantity="other">%1$d mensajes no leídos</item>
         <item quantity="many">%1$d mensajes no leídos</item>
     </plurals>
-    <plurals name="mention_counter">
-        <item quantity="one">1 mención</item>
-        <item quantity="other">%1$d menciones</item>
-        <item quantity="many">%1$d menciones</item>
-    </plurals>
     <string name="action_mentions">Menciones</string>
     <string name="action_mark_read">Marcar como leído</string>
-    <string name="mention_position">Mención %1$d de %2$d</string>
     <string name="mention_unavailable">Esta mención ya no está disponible en el historial de chat.</string>
-    <string name="unread_go_latest">Ir al último mensaje y marcar como leído</string>
 
     <plurals name="message_delete_confirm">
         <item quantity="one">¿Estás seguro de que deseas eliminar el mensaje seleccionado?</item>
@@ -153,7 +146,6 @@
     <string name="action_ask_again">Preguntar de nuevo</string>
     <string name="action_rename">Renombrar</string>
     <string name="action_export">Exportar</string>
-    <string name="action_import_theme">Importar tema</string>
 
     <!-- Channel operator actions -->
     <string name="operator_actions">Acciones del operador</string>
@@ -161,10 +153,6 @@
     <string name="operator_kick">Kick</string>
     <string name="operator_kickban">Kickban de host</string>
     <string name="operator_tban">TBAN de host</string>
-    <string name="operator_mute">Mute de host</string>
-    <string name="operator_audi">Audi de ident</string>
-    <string name="operator_unban_host">Eliminar ban exacto de host</string>
-    <string name="operator_voice">Dar voice</string>
     <string name="operator_mask">Máscara de ban</string>
     <string name="operator_invalid_mask">Ingrese una máscara válida sin espacios.</string>
     <string name="operator_historical_data">Datos históricos WHOWAS</string>
@@ -190,7 +178,6 @@
     <string name="search_messages_hint">Texto del mensaje o apodo</string>
     <string name="search_messages_loading">Cargando mensajes guardados…</string>
     <string name="search_messages_failed">No se pudieron cargar los mensajes guardados.</string>
-    <string name="search_messages_ready">Buscar entre los últimos %1$d mensajes guardados.</string>
     <string name="search_messages_no_results">No hay coincidencias.</string>
     <string name="search_messages_count">Coincidencia %1$d de %2$d</string>
     <string name="search_previous">Anterior</string>
@@ -443,7 +430,6 @@
     <string name="message_format_time_add">Hora</string>
     <string name="message_format_sender_add">Remitente</string>
     <string name="message_format_message_add">Mensaje</string>
-    <string name="message_format_wrap_anchor_add">Anclaje de ajuste</string>
     <string name="message_format_sender_prefix_add">Prefijo del remitente</string>
 
     <string name="message_format_add_chip">Agregar chip de formato</string>
@@ -1061,4 +1047,21 @@
     <string name="connection_event_connect_failed">No se pudo establecer la conexión</string>
     <string name="connection_event_io">Error de E/S de red</string>
     <string name="connection_event_unknown">Error de conexión inesperado</string>
+
+    <string-array name="message_layout_presets">
+        <item>Mantener formato actual/personalizado</item>
+        <item>Clásico, una línea</item>
+        <item>Compacto, dos líneas</item>
+        <item>Estilo IRC &lt;nick&gt;</item>
+    </string-array>
+    <string-array name="message_sender_colors">
+        <item>Mantener color actual/personalizado</item>
+        <item>Automático para cada apodo</item>
+        <item>Color de texto normal</item>
+    </string-array>
+    <string-array name="event_layout_presets">
+        <item>Mantener formato actual/personalizado</item>
+        <item>Compacto, una línea</item>
+        <item>Dos líneas</item>
+    </string-array>
 </resources>
