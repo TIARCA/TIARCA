@@ -648,6 +648,10 @@ public final class LuaScriptStore {
                 ? autoModStorage.commit(id,revision,actions,source)
                 : storage.applyBatch(id,revision,actions).version != revision;
     }
+    void compactAutoModFreedPages() {
+        autoModStorage.compactFreedPages();
+    }
+
     long autoModDiskBytes() {
         return io.mrarm.chatlib.android.storage.SQLiteCompactionPolicy.diskBytes(
                 new File(autoModStorage.getDatabaseName()));

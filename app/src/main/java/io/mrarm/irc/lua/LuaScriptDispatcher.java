@@ -136,6 +136,7 @@ public final class LuaScriptDispatcher {
                     enqueue("timer", conn.getUUID().toString(), "", "", "", "",
                             System.currentTimeMillis() / 1000);
             }
+            io.post(LuaScriptDispatcher.this::maintainAutoModDatabases);
             main.postDelayed(this, TICK_INTERVAL_MS);
         }
     };
@@ -1166,6 +1167,14 @@ public final class LuaScriptDispatcher {
     private void inboxError(Throwable failure) {
         metrics.inc(LuaEngineMetrics.Count.INBOX_FAILURE);
         android.util.Log.e("TIARCA-Lua","AutoMod inbox unavailable",failure);
+    }
+
+    /** Idle worker maintenance, never a condition for accepting a message. */
+    private void maintainAutoModDatabases() {
+        if(!running||inboxDepth.get()!=0||autoModIngress.get()!=0||harvesterIngress.get()!=0)return;
+        store.compactAutoModFreedPages();
+        if(inboxDepth.get()==0&&autoModIngress.get()==0&&harvesterIngress.get()==0)
+            inbox.compactFreedPages();
     }
 
     private void initializeInbox() {

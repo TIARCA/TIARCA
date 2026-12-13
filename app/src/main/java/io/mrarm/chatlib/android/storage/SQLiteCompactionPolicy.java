@@ -34,6 +34,25 @@ public final class SQLiteCompactionPolicy {
         return true;
     }
 
+    /** Worker-only: reclaim reusable pages without changing the live rows.
+     * A large WAL is also eligible for truncation at an idle maintenance point.
+     */
+    public static boolean compactIfNeeded(SQLiteDatabase db) {
+        if (db.inTransaction()) return false;
+        boolean compacted=shouldCompact(db);
+        if (compacted) db.execSQL("VACUUM");
+        if (db.isWriteAheadLoggingEnabled() &&
+                (compacted || new java.io.File(db.getPath()+"-wal").length()>=MIN_RECOVERABLE_BYTES)) {
+            try (android.database.Cursor c=db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)",null)) {
+                if(c.moveToFirst() && c.getInt(0)!=0)
+                    android.util.Log.w("SQLiteCompaction","WAL truncation deferred: database busy");
+            } catch(android.database.sqlite.SQLiteException e) {
+                android.util.Log.w("SQLiteCompaction","WAL truncation deferred",e);
+            }
+        }
+        return compacted;
+    }
+
     /** File lengths, including reusable database pages and temporary sidecars.
      * Does not open, checkpoint or create the database. */
     public static long diskBytes(java.io.File file) {

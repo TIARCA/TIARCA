@@ -193,11 +193,20 @@ final class LuaAutoModWatch {
         }
         void accept(State state,long now) {
             oldIds.add(state.id);
-            if(now<state.at||now-state.at>MAX_AGE||!revision.equals(state.revision))return;
-            // Do not reuse a state containing samples from a separated node.
-            if(!members.containsAll(state.members)) {conflict=true;return;}
+            if(now<state.at||now-state.at>MAX_AGE||!sameGeneration(revision,state.revision))return;
+            // A global relation revision may concern an entirely different group.
+            // Carry state across it only with the exact same verified membership.
+            if(!members.containsAll(state.members)||
+                    (!revision.equals(state.revision)&&!members.equals(state.members))) {
+                conflict=true;return;
+            }
             if(chosen!=null){conflict=true;return;}
             chosen=state;
+        }
+        private static boolean sameGeneration(String a,String b) {
+            if(a.equals(b))return true;
+            int ai=a.indexOf(':'),bi=b.indexOf(':');
+            return ai>0&&ai==bi&&a.substring(0,ai).equals(b.substring(0,bi));
         }
         Map<String,String> values() {
             return conflict||chosen==null?new LinkedHashMap<>():new LinkedHashMap<>(chosen.values);

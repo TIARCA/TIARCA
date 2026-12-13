@@ -45,6 +45,17 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
         setWriteAheadLoggingEnabled(true);
     }
 
+    /** Only the serial coordinator calls this outside inbox transactions. */
+    boolean compactFreedPages() {
+        if(!new File(getDatabaseName()).exists())return false;
+        try {
+            return io.mrarm.chatlib.android.storage.SQLiteCompactionPolicy.compactIfNeeded(getWritableDatabase());
+        } catch(android.database.sqlite.SQLiteException failure) {
+            android.util.Log.w("TIARCA-Lua","Inbox compaction deferred; pages remain reusable",failure);
+            return false;
+        }
+    }
+
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE inbox(id INTEGER PRIMARY KEY AUTOINCREMENT,session TEXT NOT NULL,"
                 +"script TEXT NOT NULL,hash TEXT NOT NULL,server TEXT NOT NULL,channel TEXT NOT NULL,"

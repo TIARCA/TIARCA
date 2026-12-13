@@ -49,6 +49,30 @@ public class LuaAutoModInboxTest {
         } finally {inbox.close();deleteDatabase(file);}
     }
 
+    @Test public void compactionReclaimsOnlyFreePagesAndKeepsFifoIds() throws Exception {
+        Context context=ApplicationProvider.getApplicationContext();
+        File file=new File(context.getCacheDir(),"inbox-"+UUID.randomUUID()+".sqlite");
+        LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
+        try {
+            assertFalse(inbox.compactFreedPages());
+            assertFalse(file.exists());
+            inbox.setWriteAheadLoggingEnabled(false);
+            android.database.sqlite.SQLiteDatabase raw=inbox.getWritableDatabase();
+            raw.execSQL("PRAGMA auto_vacuum=0");
+            raw.execSQL("VACUUM");
+            long first=inbox.add("s","script","hash","net","#room","N","old","s:1",100,1,1,SENDER);
+            raw.execSQL("UPDATE inbox SET text=zeroblob(14*1024*1024) WHERE id=?",new Object[]{first});
+            long live=inbox.add("s","script","hash","net","#room","N","keep","s:2",101,1,1,SENDER);
+            assertTrue(inbox.remove(first));
+            assertTrue(inbox.compactFreedPages());
+            assertFalse(inbox.compactFreedPages());
+            assertEquals(1,inbox.count());
+            assertEquals(live,inbox.next("script",0).id);
+            assertEquals("keep",inbox.read(live).text);
+            assertTrue(inbox.add("s","script","hash","net","#room","N","new","s:3",102,1,1,SENDER)>live);
+        } finally {inbox.close();deleteDatabase(file);}
+    }
+
     @Test public void consentAndNetworkInvalidationAreScopedWithoutAgeExpiry() throws Exception {
         Context context=ApplicationProvider.getApplicationContext();
         File file=new File(context.getCacheDir(),"inbox-"+UUID.randomUUID()+".sqlite");

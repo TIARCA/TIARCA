@@ -387,7 +387,7 @@ public class LuaAutoModStorageTest {
         assertEquals("1,"+NOW+",0,0",value(growth,LuaAutoModWatch.META));
         saveWatch(growth,NOW+1,2);
         assertNull(value(watch(2,"2",NOW+2,"#room",0),LuaAutoModWatch.META));
-        assertNull(value(watch(2,"1,2",NOW+2,"#room",1),LuaAutoModWatch.META));
+        assertEquals("2,"+(NOW+1)+",0,0",value(watch(2,"1,2",NOW+2,"#room",1),LuaAutoModWatch.META));
         saveWatch(watch(1,"1",NOW+3,"#room",1),NOW+3,1);
         saveWatch(watch(3,"3",NOW+3,"#room",1),NOW+3,3);
         assertNull(value(watch(1,"1,3",NOW+4,"#room",1),LuaAutoModWatch.META));
@@ -395,6 +395,32 @@ public class LuaAutoModStorageTest {
         assertTrue(db.commit(SCRIPT,reset.version,Arrays.asList("store",LuaAutoModConfig.WRITE,
                 SERVER+"\t1\tlive\t1\t1\t75\t15\t2\t3\t2\t")));
         assertNull(value(watch(1,"1",NOW+5,"#room",1),LuaAutoModWatch.META));
+    }
+
+    @Test public void unrelatedRelationRevisionPreservesExactGroupButNotChangedMembership() throws Exception {
+        saveWatch(watch(7,"7",NOW,"#room",0),NOW,4);
+        saveWatch(watch(1,"1,2",NOW,"#room",0),NOW,2);
+        assertEquals("4,"+NOW+",0,0",value(watch(7,"7",NOW+1,"#room",1),LuaAutoModWatch.META));
+        assertNull(value(watch(1,"1",NOW+1,"#room",1),LuaAutoModWatch.META));
+        assertNull(value(watch(7,"7,8",NOW+1,"#room",1),LuaAutoModWatch.META));
+        assertNull(value(db.snapshot(SCRIPT,SERVER,"native|2|1|"+INSTANCE+"|7|0|7",
+                NOW+1,false,"#room"),LuaAutoModWatch.META));
+    }
+
+    @Test public void compactionPreservesInfractionAndReceipt() throws Exception {
+        String source="session:1";
+        LuaScriptStorage.Snapshot state=snap(1,"1",NOW);
+        assertTrue(db.commit(SCRIPT,state.version,Arrays.asList("store",RECORD,"3"),source));
+        android.database.sqlite.SQLiteDatabase raw=db.getWritableDatabase();
+        raw.disableWriteAheadLogging();
+        raw.execSQL("PRAGMA auto_vacuum=0");
+        raw.execSQL("VACUUM");
+        raw.execSQL("INSERT INTO settings(script,k,v) VALUES('discard','payload',zeroblob(14*1024*1024))");
+        raw.execSQL("DELETE FROM settings WHERE script='discard'");
+        assertTrue(db.compactFreedPages());
+        assertFalse(db.compactFreedPages());
+        assertTrue(db.inboxAcked(SCRIPT,source));
+        assertEquals(inf(3,NOW),value(snap(1,"1",NOW+1),INF));
     }
 
     @Test public void strongestHistoryBeyondFirstSqlBatchRemainsReachable() throws Exception {

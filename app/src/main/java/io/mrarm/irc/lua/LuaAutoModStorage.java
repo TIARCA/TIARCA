@@ -39,6 +39,17 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         this.legacy = legacy;
     }
 
+    /** Idle coordinator maintenance; do not create an unused database. */
+    synchronized boolean compactFreedPages() {
+        if(!file.exists())return false;
+        try {
+            return io.mrarm.chatlib.android.storage.SQLiteCompactionPolicy.compactIfNeeded(getWritableDatabase());
+        } catch(android.database.sqlite.SQLiteException failure) {
+            android.util.Log.w("TIARCA-Lua","AutoMod compaction deferred; pages remain reusable",failure);
+            return false;
+        }
+    }
+
     @Override public void onConfigure(SQLiteDatabase db) {
         db.setForeignKeyConstraintsEnabled(true);
     }
