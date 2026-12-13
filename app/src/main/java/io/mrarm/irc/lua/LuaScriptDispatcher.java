@@ -129,7 +129,7 @@ public final class LuaScriptDispatcher {
         @Override public void run() {
             if (!running) return;
             recoverMissingSandbox();
-            io.post(this::pruneUnavailableInbox);
+            io.post(LuaScriptDispatcher.this::pruneUnavailableInbox);
             for (ServerConnectionInfo conn :
                     ServerConnectionManager.getInstance(context).getConnections()) {
                 if (conn.isConnected())
