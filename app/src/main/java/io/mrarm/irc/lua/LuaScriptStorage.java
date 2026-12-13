@@ -87,7 +87,7 @@ final class LuaScriptStorage {
         return new File(directory, scriptId + ".state.json");
     }
 
-    private static LinkedHashMap<String, String> decode(byte[] data) throws IOException {
+    static LinkedHashMap<String, String> decode(byte[] data) throws IOException {
         if (data.length > MAX_FILE_BYTES) throw new IOException("Lua state is too large");
         final String json;
         try {

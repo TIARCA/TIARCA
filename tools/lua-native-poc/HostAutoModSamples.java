@@ -14,8 +14,39 @@ final class HostAutoModSamples {
     private static final Map<String,List<LuaAutoModStats.Bucket>> stats=new HashMap<>();
     private static final Map<Long,List<LuaAutoModWatch.Ref>> references=new HashMap<>();
     private static final Map<String,String> infractions=new HashMap<>();
+    private static final Map<String,Settings> settings=new HashMap<>();
+    private static final class Settings implements LuaAutoModConfig.Rows {
+        final Map<String,String> configs=new HashMap<>();
+        final Map<String,java.util.TreeSet<String>> channels=new HashMap<>();
+        final Map<String,Map<String,String>> whitelist=new HashMap<>();
+        boolean invalid;
+        java.util.TreeSet<String> channels(String server){return channels.computeIfAbsent(server,k->new java.util.TreeSet<>());}
+        Map<String,String> whitelist(String server){return whitelist.computeIfAbsent(server,k->new HashMap<>());}
+        public String config(String server){return configs.get(server);}
+        public void config(String server,String wire){configs.put(server,wire);}
+        public boolean channel(String server,String channel){return channels(server).contains(channel);}
+        public long count(String server){return channels(server).size();}
+        public String only(String server){return count(server)==1?channels(server).first():null;}
+        public void channel(String server,String channel,boolean add){if(add)channels(server).add(channel);else channels(server).remove(channel);}
+        public boolean allowed(String server,String account){return whitelist(server).containsKey(account);}
+        public void allow(String server,String account,String nick){whitelist(server).put(account,nick);}
+        public boolean hasNick(String nick){return whitelist.values().stream().anyMatch(map->map.containsValue(nick));}
+        public void dropNick(String nick){whitelist.values().forEach(map->map.values().removeIf(nick::equals));}
+        public String list(String server,boolean wl,long page) {
+            java.util.TreeSet<String> sorted=new java.util.TreeSet<>();
+            if(wl)whitelist.forEach((net,map)->map.forEach((acct,nick)->sorted.add(nick+" ("+net+"|"+acct+")")));
+            else sorted.addAll(channels(server));
+            LuaAutoModConfig.Page p=new LuaAutoModConfig.Page(page);
+            for(String line:sorted)if(!p.accept(line))break;
+            return p.result(wl);
+        }
+    }
+    private static Settings settings(String script){return settings.computeIfAbsent(script,k->new Settings());}
+    static boolean configuredChannel(String script,String server,String channel){return settings(script).channel(server,channel);}
+    static boolean allowed(String script,String server,String account){return settings(script).allowed(server,account);}
+    static void invalidConfig(String script,boolean invalid){settings(script).invalid=invalid;}
     private static long next;
-    static void clear(){rows.clear();watches.clear();stats.clear();references.clear();infractions.clear();next=0;}
+    static void clear(){rows.clear();watches.clear();stats.clear();references.clear();infractions.clear();settings.clear();next=0;}
     static void seedInfraction(String script,String server,String instance,String epoch,long node,int level,long at) {
         infractions.put(script+"/"+server+"/"+instance+"/"+epoch+"/"+node,level+","+at);
     }
@@ -70,18 +101,21 @@ final class HostAutoModSamples {
                     if(!nodes.contains(node)||nodes.size()!=new java.util.HashSet<>(nodes).size())node=0;
                 }catch(NumberFormatException invalid){node=0;}
             }
+            Settings preferences=settings(script);
+            Map<String,String> configProjection=new HashMap<>();
             String epoch="1";
-            for(int i=0;i<storage.length;i+=2)if("v4.cfg".equals(s(storage[i])))
-                for(String line:s(storage[i+1]).split("\n")) {
-                    String[] f=line.split("\\t",-1);
-                    if(f.length>=10&&f[0].equals(s(server)))epoch=f[9];
-                }
+            if(canStore) {
+                epoch=Long.toString(LuaAutoModConfig.project(preferences,configProjection,s(server),s(channel),
+                        canRead&&sender!=null&&sender.length>=5?s(sender[3]):null,
+                        "command".equals(event)?s(text):null));
+                if(preferences.invalid)configProjection.put(LuaAutoModConfig.CONFIG,"invalid-row");
+            }
             String prefix=node>0?script+"/"+s(server)+"/"+wire[3]+"/"+epoch+"/":"";
             String ch=s(channel).toLowerCase(java.util.Locale.ROOT);
             LuaAutoModWatch.Projection watch=null;
             Map<Long,LuaAutoModWatch.State> scoped=null;
             Map<String,String> watchState=null;
-            byte[][] projected=storage;
+            byte[][] projected=append(storage,configProjection);
             if("timer".equals(event))infractions.entrySet().removeIf(e ->
                     e.getKey().startsWith(script+"/")&&time-Long.parseLong(e.getValue().split(",")[1])>=86400);
             LuaAutoModStats.Request query="command".equals(event)?LuaAutoModStats.request(s(text),time):null;
@@ -111,7 +145,7 @@ final class HostAutoModSamples {
             }
             byte[][] reply=NativeLuaRuntime.dispatchWithMetadata(script,event,server,channel,nick,text,type,time,
                     channels,counts,channelsTruncated,users,usersTruncated,canRead,projected,canStore,sender,
-                    watch!=null?0:revision,source,realnames,state);
+                    canStore?0:revision,source,realnames,state);
             if(reply==null||!"OK".equals(s(reply[0])))return reply;
             LuaAutoModSamples.Summary summary=null;
             if(reply.length==4&&"store".equals(s(reply[1]))&&LuaAutoModSamples.REQUEST.equals(s(reply[2]))) {
@@ -146,7 +180,10 @@ final class HostAutoModSamples {
             int stat=0,infraction=0;
             for(int i=1;i<reply.length;i+=3) {
                 String kind=s(reply[i]),key=s(reply[i+1]),value=s(reply[i+2]);
-                if("store".equals(kind)&&"v4.infraction.record".equals(key)) {
+                if(("store".equals(kind)||"erase".equals(kind))&&LuaAutoModConfig.reserved(key)) {
+                    if(node>0)throw new AssertionError("Configuration update during moderation");
+                    LuaAutoModConfig.apply(preferences,s(server),kind,key,value);
+                } else if("store".equals(kind)&&"v4.infraction.record".equals(key)) {
                     if(node<=0||infraction!=0||!value.matches("[1-5]"))
                         throw new AssertionError("Invalid native infraction");
                     infraction=Integer.parseInt(value);

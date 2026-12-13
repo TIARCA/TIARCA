@@ -51,6 +51,7 @@ jobs:
             app/src/main/java/io/mrarm/irc/lua/NativeLuaRuntime.java \
             app/src/main/java/io/mrarm/irc/lua/LuaAutoModSamples.java \
             app/src/main/java/io/mrarm/irc/lua/LuaAutoModWatch.java \
+            app/src/main/java/io/mrarm/irc/lua/LuaAutoModConfig.java \
             app/src/main/java/io/mrarm/irc/lua/LuaAutoModStats.java \
             tools/lua-native-poc/HostAutoModSamples.java \
             tools/lua-native-poc/HostLuaRuntimeTest.java \

@@ -230,13 +230,13 @@ public final class HostLuaRuntimeTest {
         String[] request = v4Event("command", "me", "mod whitelist add Voice", t+6, null, "");
         check(java.util.Arrays.toString(request).contains("u\tv4w1\tVoice"),
                 "Whitelist uses single point query");
-        String[] result = collect(NativeLuaRuntime.dispatch(OTHER, "identity",
+        String[] result = collect(HostAutoModSamples.dispatchWithIdentity(OTHER, "identity",
                 bytes("test-server"), bytes("#room"), bytes(""), bytes("u ok 1 -1 1"),
                 bytes("v4w1"), t+6, new byte[0][], new int[0], false,
                 new byte[][]{bytes("Voice"), bytes("+"), bytes("ident"), bytes("host.example"), bytes("voiceacct")},
-                false, true, automodSnapshot(), true));
+                false, true, automodSnapshot(), true,new byte[0][]));
         check(java.util.Arrays.toString(result).contains("Whitelist aggiornata") &&
-                automodStorage.get("v4.allow").contains("voiceacct"), "Verified result persists");
+                HostAutoModSamples.allowed(OTHER,"test-server","voiceacct"), "Verified result persists");
         check(v4Event("message", "Voice", "cerco ragazza", t+7, "+", "voiceacct").length == 1,
                 "Whitelist applies immediately");
         // A mention must be verified and must not erase a real announcement.
@@ -885,13 +885,12 @@ public final class HostLuaRuntimeTest {
         v4Event("message","Healthy","cerco ragazza",t+42,"","healthy");
         check(java.util.Arrays.toString(v4Event("message","Healthy","cerco ragazza",t+43,"","healthy"))
                 .contains("infrazione 1"),"Independent identity remains unaffected");
-        String config=automodStorage.get("v4.cfg");
         NativeLuaRuntime.unload(OTHER);
-        automodStorage.put("v4.cfg",config+"\ninvalid-row");
+        HostAutoModSamples.invalidConfig(OTHER,true);
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"V4 with invalid config");
         check(v4Event("message","Healthy","cerco ragazza",t+45,"","healthy").length==1,
                 "Invalid configuration prevents moderation");
-        automodStorage.put("v4.cfg",config);
+        HostAutoModSamples.invalidConfig(OTHER,false);
         check("OK".equals(v4Event("timer","","",t+46,null,"")[0]),"Timer retries configuration");
         check(java.util.Arrays.toString(v4Event("message","Healthy","cerco ragazza",t+47,"","healthy"))
                 .contains("infrazione 2"),"Configuration recovery retains escalation");

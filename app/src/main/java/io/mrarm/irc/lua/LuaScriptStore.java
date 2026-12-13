@@ -615,9 +615,14 @@ public final class LuaScriptStore {
 
     synchronized LuaScriptStorage.Snapshot storageRevision(String id,String server,String archiveWire,
                                                             long eventSeconds,boolean timer,String channel,String command) throws IOException {
+        return storageRevision(id,server,archiveWire,eventSeconds,timer,channel,command,null);
+    }
+
+    synchronized LuaScriptStorage.Snapshot storageRevision(String id,String server,String archiveWire,
+                                                            long eventSeconds,boolean timer,String channel,String command,String account) throws IOException {
         Script script=requireStorage(id,server);
         return LuaModerationPolicy.v4Script(script)
-                ? autoModStorage.snapshot(id,server,archiveWire,eventSeconds,timer,channel,command)
+                ? autoModStorage.snapshot(id,server,archiveWire,eventSeconds,timer,channel,command,account)
                 : storage.snapshot(id);
     }
 
@@ -748,6 +753,16 @@ public final class LuaScriptStore {
                 zip.addStream(new ByteArrayInputStream(sourceBytes(s)), params);
                 if(LuaModerationPolicy.v4Script(s)) {
                     storage.exportValues(zip,params,s.id,autoModStorage.portable(s.id));
+                    File config=File.createTempFile("automod-config-", ".bin", context.getCacheDir());
+                    try {
+                        try(java.io.OutputStream out=new java.io.BufferedOutputStream(new java.io.FileOutputStream(config))) {
+                            autoModStorage.exportConfig(s.id,out);
+                        }
+                        params.setFileNameInZip("lua_scripts/"+s.id+".config.bin");
+                        try(InputStream in=new java.io.BufferedInputStream(new java.io.FileInputStream(config))) {
+                            zip.addStream(in,params);
+                        }
+                    } finally {config.delete();}
                     File stats=File.createTempFile("automod-stats-", ".bin", context.getCacheDir());
                     try {
                         try(java.io.OutputStream out=new java.io.BufferedOutputStream(new java.io.FileOutputStream(stats))) {
@@ -796,6 +811,15 @@ public final class LuaScriptStore {
                 data.put(entry.id, source);
                 stored.put(entry.id, storage.inspectBackup(zip, entry.id));
                 if(LuaModerationPolicy.v4Script(entry)) {
+                    byte[] previous=stored.get(entry.id);
+                    if(previous!=null) {
+                        Map<String,String> values=LuaScriptStorage.decode(previous);
+                        LuaAutoModConfig.migrate(null,values.get("v4.cfg"),values.get("v4.allow"));
+                    }
+                    FileHeader config=zip.getFileHeader("lua_scripts/"+entry.id+".config.bin");
+                    if(config!=null)try(InputStream in=new java.io.BufferedInputStream(zip.getInputStream(config))) {
+                        LuaAutoModConfigStorage.read(null,entry.id,in);
+                    }
                     FileHeader stats=zip.getFileHeader("lua_scripts/"+entry.id+".stats.bin");
                     if(stats!=null)try(InputStream in=new java.io.BufferedInputStream(zip.getInputStream(stats))) {
                         LuaAutoModStatsStorage.read(null,entry.id,in);
@@ -811,6 +835,10 @@ public final class LuaScriptStore {
             writeSource(item.id, data.get(item.id));
             storage.restoreValidated(item.id, stored.get(item.id));
             if(LuaModerationPolicy.v4Script(item)) {
+                FileHeader config=zip.getFileHeader("lua_scripts/"+item.id+".config.bin");
+                if(config!=null)try(InputStream in=new java.io.BufferedInputStream(zip.getInputStream(config))) {
+                    autoModStorage.restoreConfig(item.id,in);
+                }
                 FileHeader stats=zip.getFileHeader("lua_scripts/"+item.id+".stats.bin");
                 if(stats!=null)try(InputStream in=new java.io.BufferedInputStream(zip.getInputStream(stats))) {
                     autoModStorage.restoreStats(item.id,in);

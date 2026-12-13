@@ -201,9 +201,9 @@ public class LuaAutoModStorageTest {
         assertEquals(NOW+603,statistics(sample(1,"1",NOW+604,"#room",AD))[5]);
         assertFalse(db.portable(SCRIPT).containsKey(LuaAutoModSamples.RESULT));
         assertFalse(db.portable(SCRIPT).containsKey(LuaAutoModSamples.DONE));
-        String cfg=SERVER+"\t1\tlive\t1\t1\t75\t15\t2\t3\t2\t#room";
+        String cfg=SERVER+"\t1\tlive\t1\t1\t75\t15\t2\t3\t2\t";
         LuaScriptStorage.Snapshot reset=db.snapshot(SCRIPT,SERVER,null,NOW+605,false);
-        assertTrue(db.commit(SCRIPT,reset.version,Arrays.asList("store","v4.cfg",cfg)));
+        assertTrue(db.commit(SCRIPT,reset.version,Arrays.asList("store",LuaAutoModConfig.WRITE,cfg)));
         assertEquals(1,statistics(sample(1,"1",NOW+606,"#room",AD))[0]);
         sampleCommit(sample(1,"1",NOW+607,"#room",AD),"0,0");
         db.snapshot(SCRIPT,SERVER,null,NOW+607+86401,true);
@@ -356,6 +356,7 @@ public class LuaAutoModStorageTest {
         saveWatch(watch(1,"1",NOW,"#room",0),NOW,4);
         android.database.sqlite.SQLiteDatabase raw=db.getWritableDatabase();
         raw.execSQL("DROP TABLE watch_refs");
+        for(String table:LuaAutoModConfigStorage.TABLES)raw.execSQL("DROP TABLE "+table);
         org.json.JSONObject state=new org.json.JSONObject();
         state.put(LuaAutoModWatch.META,"4,"+NOW+",0,0");
         state.put("v4.watch.a1",reference("one two three four",NOW,2,0));
@@ -391,8 +392,8 @@ public class LuaAutoModStorageTest {
         saveWatch(watch(3,"3",NOW+3,"#room",1),NOW+3,3);
         assertNull(value(watch(1,"1,3",NOW+4,"#room",1),LuaAutoModWatch.META));
         LuaScriptStorage.Snapshot reset=db.snapshot(SCRIPT,SERVER,null,NOW+4,false);
-        assertTrue(db.commit(SCRIPT,reset.version,Arrays.asList("store","v4.cfg",
-                SERVER+"\t1\tlive\t1\t1\t75\t15\t2\t3\t2\t#room")));
+        assertTrue(db.commit(SCRIPT,reset.version,Arrays.asList("store",LuaAutoModConfig.WRITE,
+                SERVER+"\t1\tlive\t1\t1\t75\t15\t2\t3\t2\t")));
         assertNull(value(watch(1,"1",NOW+5,"#room",1),LuaAutoModWatch.META));
     }
 
@@ -453,7 +454,7 @@ public class LuaAutoModStorageTest {
 
     @Test public void migratesNativeRowsAndKeepsSettingsWithoutPortableNodeReferences() throws Exception {
         legacy.apply(SCRIPT,"store",shard(1),row(1,2,NOW,1));
-        legacy.apply(SCRIPT,"store","v4.allow","allowlist");
+        legacy.apply(SCRIPT,"store","v4.allow",SERVER+"|legacyaccount\toldnick");
         legacy.apply(SCRIPT,"store","v4.g0","obsolete links");
         String old=SERVER+"/a:old-account";
         int h=0;for(char c:old.toCharArray())h=(h*33+c)%20;
@@ -464,7 +465,9 @@ public class LuaAutoModStorageTest {
         assertEquals(inf(2,NOW),value(snap(1,"1",NOW+1),INF));
         assertTrue(legacy.read(SCRIPT).isEmpty());
         Map<String,String> portable=db.portable(SCRIPT);
-        assertEquals("allowlist",portable.get("v4.allow"));
+        assertFalse(portable.containsKey("v4.allow"));
+        assertEquals("1",value(db.snapshot(SCRIPT,SERVER,null,NOW+1,false,"#room",null,"legacyaccount"),
+                LuaAutoModConfig.EXEMPT));
         assertFalse(portable.containsKey(shard(1)));
         assertFalse(portable.containsKey("v4.g0"));
         assertFalse(portable.containsKey(INF));
@@ -473,6 +476,96 @@ public class LuaAutoModStorageTest {
         db.close();
         db=new LuaAutoModStorage(context,directory,legacy);
         assertEquals(inf(2,NOW),value(snap(1,"1",NOW+2),INF));
+    }
+
+    private void preference(String server,String key,String value) throws Exception {
+        LuaScriptStorage.Snapshot state=db.snapshot(SCRIPT,server,null,NOW,false);
+        assertTrue(db.commit(SCRIPT,state.version,Arrays.asList("store",key,value)));
+    }
+
+    @Test public void nativePreferencesGrowPastLegacyBlobAndStayBoundedAtDelivery() throws Exception {
+        String other="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        String suffix="abcdefghijklmnopqrstuvwxyz0123456789";
+        long bytes=0;
+        for(int i=0;i<240;i++) {
+            String channel="#room"+i+suffix,account="account"+i+suffix;
+            bytes+=channel.length()+account.length()+SERVER.length()+suffix.length();
+            preference(SERVER,LuaAutoModConfig.ADD,channel);
+            preference(SERVER,LuaAutoModConfig.ALLOW,account+"\t"+suffix+i);
+        }
+        assertTrue(bytes>8192);
+        preference(other,LuaAutoModConfig.ADD,"#isolated");
+        preference(other,LuaAutoModConfig.ALLOW,"second\tothernick");
+        String channel="#room239"+suffix,account="account239"+suffix;
+        LuaScriptStorage.Snapshot state=db.snapshot(SCRIPT,SERVER,null,NOW,false,channel,"mod stato",account);
+        assertEquals("240",value(state,LuaAutoModConfig.COUNT));
+        assertEquals("1",value(state,LuaAutoModConfig.CHANNEL));
+        assertEquals("1",value(state,LuaAutoModConfig.EXEMPT));
+        assertNull(value(state,"v4.cfg"));assertNull(value(state,"v4.allow"));
+        assertTrue(state.pairs().toString().length()<2000);
+        state=db.snapshot(SCRIPT,other,null,NOW,false,channel,"mod stato",account);
+        assertEquals("0",value(state,LuaAutoModConfig.CHANNEL));
+        assertEquals("0",value(state,LuaAutoModConfig.EXEMPT));
+        assertEquals("1",value(state,LuaAutoModConfig.COUNT));
+        state=db.snapshot(SCRIPT,SERVER,null,NOW,false,null,"mod canali list 2",null);
+        assertTrue(value(state,LuaAutoModConfig.LIST).contains("Pagina 2"));
+        assertTrue(LuaAutoModConfig.bytes(value(state,LuaAutoModConfig.LIST))<512);
+        state=db.snapshot(SCRIPT,SERVER,null,NOW,false,null,"mod whitelist list 2",null);
+        assertTrue(value(state,LuaAutoModConfig.LIST).contains("Pagina 2"));
+        assertTrue(LuaAutoModConfig.bytes(value(state,LuaAutoModConfig.LIST))<512);
+        db.close();db=new LuaAutoModStorage(context,directory,legacy);
+        state=db.snapshot(SCRIPT,SERVER,null,NOW,false,channel,null,account);
+        assertEquals("1",value(state,LuaAutoModConfig.CHANNEL));
+        assertEquals("1",value(state,LuaAutoModConfig.EXEMPT));
+        java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+        db.exportConfig(SCRIPT,out);
+        byte[] backup=out.toByteArray();assertTrue(backup.length>8192);
+        LuaAutoModConfigStorage.read(null,SCRIPT,new java.io.ByteArrayInputStream(backup));
+        db.remove(SCRIPT);
+        state=db.snapshot(SCRIPT,SERVER,null,NOW,false,channel,"mod stato",account);
+        assertEquals("0",value(state,LuaAutoModConfig.COUNT));
+        assertEquals("0",value(state,LuaAutoModConfig.EXEMPT));
+        db.restoreConfig(SCRIPT,new java.io.ByteArrayInputStream(backup));
+        state=db.snapshot(SCRIPT,SERVER,null,NOW,false,channel,"mod stato",account);
+        assertEquals("240",value(state,LuaAutoModConfig.COUNT));
+        assertEquals("1",value(state,LuaAutoModConfig.CHANNEL));
+        assertEquals("1",value(state,LuaAutoModConfig.EXEMPT));
+        try {
+            db.restoreConfig(SCRIPT,new java.io.ByteArrayInputStream(Arrays.copyOf(backup,backup.length-1)));
+            fail("Truncated configuration backup accepted");
+        }catch(IOException expected) { }
+        assertEquals("1",value(db.snapshot(SCRIPT,SERVER,null,NOW,false,channel,null,account),LuaAutoModConfig.EXEMPT));
+        preference(SERVER,LuaAutoModConfig.DROP,channel);
+        preference(SERVER,LuaAutoModConfig.DISALLOW,suffix+239);
+        state=db.snapshot(SCRIPT,SERVER,null,NOW,false,channel,"mod stato",account);
+        assertEquals("239",value(state,LuaAutoModConfig.COUNT));
+        assertEquals("0",value(state,LuaAutoModConfig.CHANNEL));
+        assertEquals("0",value(state,LuaAutoModConfig.EXEMPT));
+    }
+
+    @Test public void schemaSixPreferencesMigratePreservingScopeEpochAndDefaults() throws Exception {
+        db.snapshot(SCRIPT,SERVER,null,NOW,false);
+        android.database.sqlite.SQLiteDatabase raw=db.getWritableDatabase();
+        for(String table:LuaAutoModConfigStorage.TABLES)raw.execSQL("DROP TABLE "+table);
+        String other="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        raw.execSQL("INSERT INTO settings VALUES(?,?,?)",new Object[]{SCRIPT,"v4.cfg",
+                SERVER+"\t0\tlive\t1\t0\t85\t30\t3\t4\t8\t#room,#more\t15\t4\t2\t0\t123\t456"+
+                "\n"+other+"\t1\tmonitor\t1\t1\t75\t15\t2\t3\t1\t#second"});
+        raw.execSQL("INSERT INTO settings VALUES(?,?,?)",new Object[]{SCRIPT,"v4.allow",
+                SERVER+"|account\toldnick\n"+other+"|otheracct\tothernick"});
+        raw.setVersion(6);db.close();db=new LuaAutoModStorage(context,directory,legacy);
+        LuaScriptStorage.Snapshot state=db.snapshot(SCRIPT,SERVER,null,NOW,false,"#more","mod stato","account");
+        assertEquals("2",value(state,LuaAutoModConfig.COUNT));
+        assertEquals("1",value(state,LuaAutoModConfig.CHANNEL));
+        assertEquals("1",value(state,LuaAutoModConfig.EXEMPT));
+        LuaAutoModConfig.Config cfg=LuaAutoModConfig.parse(value(state,LuaAutoModConfig.CONFIG),false);
+        assertEquals(8,cfg.epoch);
+        assertTrue(cfg.wire.endsWith("\t15\t4\t2\t0\t123\t456"));
+        assertTrue(cfg.wire.startsWith(SERVER+"\t0\tlive"));
+        state=db.snapshot(SCRIPT,other,null,NOW,false,"#second","mod stato","otheracct");
+        assertEquals("1",value(state,LuaAutoModConfig.COUNT));assertEquals("1",value(state,LuaAutoModConfig.EXEMPT));
+        assertTrue(value(state,LuaAutoModConfig.CONFIG).endsWith("\t30\t3\t1\t1\t0\t0"));
+        assertFalse(db.portable(SCRIPT).containsKey("v4.cfg"));assertFalse(db.portable(SCRIPT).containsKey("v4.allow"));
     }
 
     @Test public void directProtocolRejectsMissingScopeDuplicateAndForgedPayloads() throws Exception {
@@ -512,9 +605,9 @@ public class LuaAutoModStorageTest {
         } catch(IOException expected) { }
         assertFalse(db.portable(SCRIPT).containsKey("v4.allow"));
         assertEquals("0,0",value(snap(2,"2",NOW+2),INF));
-        String cfg=SERVER+"\t1\tlive\t1\t1\t75\t15\t2\t3\t2\t#room";
+        String cfg=SERVER+"\t1\tlive\t1\t1\t75\t15\t2\t3\t2\t";
         s=db.snapshot(SCRIPT,SERVER,null,NOW+3,false);
-        assertTrue(db.commit(SCRIPT,s.version,Arrays.asList("store","v4.cfg",cfg)));
+        assertTrue(db.commit(SCRIPT,s.version,Arrays.asList("store",LuaAutoModConfig.WRITE,cfg)));
         assertEquals("0,0",value(snap(1,"1",NOW+4),INF));
         save(1,1,NOW+5,2);
         db.snapshot(SCRIPT,SERVER,null,NOW+86405,true);

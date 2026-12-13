@@ -104,7 +104,7 @@ public final class HostLuaStressTest {
         Map<String, String> state = new LinkedHashMap<>();
         for (int i=1;i<reply.length;i+=3)
             if ("store".equals(s(reply[i]))) state.put(s(reply[i+1]), s(reply[i+2]));
-        check(state.containsKey("v4.cfg"), "V4 did not persist channel configuration");
+        check(HostAutoModSamples.configuredChannel(ID,SERVER,"#room"), "V4 did not persist channel configuration");
         byte[][] pairs = new byte[state.size()*2][];
         int n=0;
         for (Map.Entry<String,String> e:state.entrySet()) {

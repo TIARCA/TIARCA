@@ -1,11 +1,9 @@
 local api=tiarca
 local TTL=86400
-local RAPID=30
 local ranges={similarity={50,100},minutes={1,120},credit={0,3},minwords={3,12},rapid={0,120},occ={2,6}}
 local params={somiglianza="similarity",soglia="similarity",finestra="minutes",
 minuti="minutes",credito="credit",minparole="minwords",raffica="rapid",occorrenze="occ"}
-local cfgs,allow,unres={},{},{}
-local loaded,failed=false,false
+local windows,unres={},{}
 local pend,seq={},0
 api.identity_v2()
 local function words(s)
@@ -319,89 +317,36 @@ if rule=="WHO_GEO" or(rule=="SINGLE" and not code(toks))or
 (rule=="CHAT" and not has(toks,chatTo))then return 3 end
 return 2
 end
-local function config(server)
-local c=cfgs[server]
-if not c then c={on=true,a=true,b=true,c=true,b2=true,mode="monitor",channels={},
-similarity=75,minutes=15,credit=2,minwords=3,epoch=1,rapid=RAPID,occ=3}
-cfgs[server]=c end
-return c
-end
 local function valid(s)
 if type(s)~="string" or #s<1 or #s>256 or s:find("[%s%c,;|]")then
 return "" end
 return s:lower()
 end
-local function eachline(s)
-local out={}for line in(s or ""):gmatch("[^\n]+")do out[#out+1]=line end
-return out
-end
-local function saveCfg()
-local rows={}
-for server,c in pairs(cfgs)do
-local channels={}for ch in pairs(c.channels)do channels[#channels+1]=ch end
-table.sort(channels)
-local row=table.concat({server,c.on and 1 or 0,c.mode,
-c.a and 1 or 0,c.b and 1 or 0,c.similarity,c.minutes,
-c.credit,c.minwords,c.epoch,table.concat(channels,",")},"\t")
-rows[#rows+1]=row.."\t"..c.rapid.."\t"..c.occ.."\t"..(c.cLive and 2 or c.c and 1 or 0).."\t"..(c.b2Live and 2 or c.b2 and 1 or 0).."\t"..(c.cSince or 0).."\t"..(c.b2Since or 0)
-end
-table.sort(rows)
-local raw=table.concat(rows,"\n")
-if #raw>8192 or raw=="" then return false end
-return pcall(api.storage.set,"v4.cfg",raw)
-end
-local function saveWL()
-local rows={}for key,nick in pairs(allow)do rows[#rows+1]=key.."\t"..nick end
-table.sort(rows)
-local raw=table.concat(rows,"\n")
-if #raw>8192 then return false end
-if raw=="" then return pcall(api.storage.delete,"v4.allow")end
-return pcall(api.storage.set,"v4.allow",raw)
-end
-local function load()
-if loaded then return true end
-if failed then return false end
-cfgs,allow={},{}
-local ok,cfg=pcall(api.storage.get,"v4.cfg")
-if not ok then failed=true;return false end
-for _,line in ipairs(eachline(cfg))do
-local f={}for v in(line.."\t"):gmatch("(.-)\t")do f[#f+1]=v end
-if(#f<11 or #f>17)or(f[3]~="monitor" and f[3]~="live")then
-failed=true;return false end
-local c=config(f[1])
-c.on=f[2]=="1";c.mode=f[3];c.a=f[4]=="1";c.b=f[5]=="1"
-c.similarity=tonumber(f[6]);c.minutes=tonumber(f[7])
-c.credit=tonumber(f[8]);c.minwords=tonumber(f[9])
-c.epoch=tonumber(f[10])
-if f[12]then c.rapid=tonumber(f[12])end
-if f[13]then c.occ=tonumber(f[13])end
-if f[14]then
-if f[14]~="0" and f[14]~="1" and f[14]~="2" then failed=true;return false end
-c.c=f[14]~="0"
-c.cLive=f[14]=="2"
-end
-if f[15]then
-if f[15]~="0" and f[15]~="1" and f[15]~="2" then failed=true;return false end
-c.b2=f[15]~="0"
-c.b2Live=f[15]=="2"
-end
-c.cSince=tonumber(f[16])or 0
-c.b2Since=tonumber(f[17])or 0
+-- Per-event scalar projection; channels and account exceptions stay in SQLite.
+local function config(server)
+local row=api.storage.get("v4.config")
+if not row then return nil end
+local f={}for v in(row.."\t"):gmatch("(.-)\t")do f[#f+1]=v end
+if #f~=17 or f[1]~=server or f[11]~=""or
+(f[3]~="monitor" and f[3]~="live")then return nil end
+local c={on=f[2]=="1",mode=f[3],a=f[4]=="1",b=f[5]=="1",
+similarity=tonumber(f[6]),minutes=tonumber(f[7]),credit=tonumber(f[8]),
+minwords=tonumber(f[9]),epoch=tonumber(f[10]),rapid=tonumber(f[12]),occ=tonumber(f[13]),
+c=f[14]~="0",cLive=f[14]=="2",b2=f[15]~="0",b2Live=f[15]=="2",
+cSince=tonumber(f[16]),b2Since=tonumber(f[17])}
 for field,limits in pairs(ranges)do
 local n=c[field]
-if not n or n<limits[1]or n>limits[2]then failed=true;return false end
+if not n or n<limits[1]or n>limits[2]then return nil end
 end
-if not c.epoch then failed=true;return false end
-for ch in f[11]:gmatch("[^,]+")do c.channels[ch]=true end
+if not c.epoch or not c.cSince or not c.b2Since then return nil end
+windows[server]=c.minutes
+return c
 end
-local good,raw=pcall(api.storage.get,"v4.allow")
-if not good then failed=true;return false end
-for _,line in ipairs(eachline(raw))do
-local key,nick=line:match("^([^\t]+)\t([^\t]+)$")
-if not key then failed=true;return false end
-allow[key]=nick
-end
-loaded=true;return true
+local function saveCfg(server,c)
+return pcall(api.storage.set,"v4.config.write",table.concat({server,c.on and 1 or 0,c.mode,
+c.a and 1 or 0,c.b and 1 or 0,c.similarity,c.minutes,c.credit,c.minwords,c.epoch,"",
+c.rapid,c.occ,c.cLive and 2 or c.c and 1 or 0,c.b2Live and 2 or c.b2 and 1 or 0,
+c.cSince or 0,c.b2Since or 0},"\t"))
 end
 -- Identity is event-local; all history and diagnostic aliases belong to the host.
 local native={revision={},ok=0,direct=0,missing=0,changes=0}
@@ -461,7 +406,7 @@ local prefix=u.prefix or ""
 if prefix~="" and prefix~="+" then return nil,"PROTECTED" end
 local account=valid(u.account)
 if account~="" and account~="*" and account~="0" and
-(account=="micaela" or allow[e.server.."|"..account])then return nil,"WHITELIST" end
+(account=="micaela" or api.storage.get("v4.whitelisted")=="1")then return nil,"WHITELIST" end
 if not g then return nil,"NO_HOST" end
 return g
 end
@@ -835,9 +780,9 @@ return hit
 end
 api.on("message",function(e)
 if e.message_type~="normal" or not e.channel or
-not e.channel:match("^[#&+!]")or not e.nick or not load()then return end
+not e.channel:match("^[#&+!]")or not e.nick then return end
 local c=config(e.server)
-if not c.on or not c.channels[e.channel:lower()]or(not c.a and not c.b and not c.c and not c.b2)then return end
+if not c or not c.on or api.storage.get("v4.channel")~="1"or(not c.a and not c.b and not c.c and not c.b2)then return end
 local now=tonumber(e.timestamp)or 0
 if now<=0 then return end
 local win=c.minutes*60
@@ -875,12 +820,10 @@ detected(e,ci,d[1],d[2],d[3],now,c,d[4],d[5],d[4],"-")
 end
 end)
 local function life(server)
-local c=cfgs[server]
-return 60*(c and c.minutes or 15)
+return 60*(windows[server]or 15)
 end
 api.on("timer",function(e)
-failed=false
-if not load()then api.log("V4: config non leggibile");return end
+if not config(e.server)then api.log("V4: config non leggibile");return end
 local now=tonumber(e.timestamp)or 0
 for key,at in pairs(unres)do
 local server=key:match("^(.-)/")
@@ -897,7 +840,7 @@ return c.mode=="live" and "LIVE" or "MONITOR (modo globale; motore impostato su 
 end
 local function help(topic)
 if topic=="" or topic=="generale" then
-show("/lua mod stato | on | off | modo monitor|live | canali add|drop #canale | canali list | close | reset")
+show("/lua mod stato | on | off | modo monitor|live | canali add|drop #canale | canali list [pagina] | close | reset")
 show("Guide: watchdog, whitelist, azioni, stats; /lua mod identita (motore nativo)")
 show("/lua mod stats [oggi|ieri|1d|7d|30d|all] [#canale] [utc]")
 elseif topic=="watchdog" or topic=="parametri" then
@@ -905,7 +848,7 @@ show("motore ripetizioni|annunci|b1 on|off; motore b2|c live|monitor|off; parame
 show("Annunci: minimo 3 (2-6); raffica 30s, 2 occorrenze; 0 disattiva raffica.")
 show("Credito: +1 beneficio dopo 5 messaggi normali distinti, massimo -3; entrambi i motori attivi.")
 elseif topic=="whitelist" then
-show("/lua mod whitelist add NICK [#canale] | drop NICK | list")
+show("/lua mod whitelist add NICK [#canale] | drop NICK | list [pagina]")
 elseif topic=="azioni" then
 show("Escalation 24h: avviso; mute 2m e 15m; 3h ban+kick per account o +v, altrimenti mute; ban+kick 24h.")
 else show("Argomenti: watchdog, parametri, whitelist, azioni")end
@@ -919,11 +862,10 @@ if op=="close" and rest=="" then api.close_pms();return end
 if op=="stats" then statShow();return end
 if op=="identita" and rest=="" then
 show(string.format("Identity native: %s; complete %d; direct-only %d; missing %d; revision changes %d",native.revision[e.server]and "ON"or "ATTESA",native.ok,native.direct,native.missing,native.changes));return end
-failed=false
-if not load()then show("Archivio indisponibile; moderazione sospesa");return end
 local c=config(e.server)
+if not c then show("Archivio indisponibile; moderazione sospesa");return end
 if op=="stato" then
-local n=0 for _ in pairs(c.channels)do n=n+1 end
+local n=tonumber(api.storage.get("v4.channel.count"))or 0
 show(string.format("%s; modo %s; ripetizioni %s; annunci %s; canali %d; somiglianza %d%%; finestra %dm; credito -%d; minparole %d; raffica %ds; occorrenze %d",
 c.on and "ON" or "OFF",c.mode,c.a and "ON" or "OFF",
 c.b and "ON" or "OFF",n,c.similarity,c.minutes,c.credit,c.minwords,c.rapid,c.occ))
@@ -933,11 +875,8 @@ return
 end
 local old={}
 for field,value in pairs(c)do old[field]=value end
-old.channels={}
-for ch in pairs(c.channels)do old.channels[ch]=true end
 local function finish()
-if saveCfg()then show("Configurazione aggiornata")else
-cfgs[e.server]=old
+if saveCfg(e.server,c)then show("Configurazione aggiornata")else
 show("Modifica annullata: salvataggio fallito")end
 end
 if(op=="on" or op=="off")and rest=="" then
@@ -956,7 +895,7 @@ c[live]=value=="live"
 if c[group]~=old[group] or c[live]~=(old[live]or false)then
 c[group.."Since"]=tonumber(e.timestamp)or 0
 end
-if not saveCfg()then cfgs[e.server]=old;show("Modifica annullata: salvataggio fallito");return end
+if not saveCfg(e.server,c)then show("Modifica annullata: salvataggio fallito");return end
 show("Motore "..group:upper()..": "..slowMode(c,group))
 return
 end
@@ -977,37 +916,28 @@ show(name..": "..limits[1]..".."..limits[2]);return end
 c[field]=n
 finish()
 elseif op=="canali" then
-if rest=="list" then
-local list={}for ch in pairs(c.channels)do list[#list+1]=ch end
-table.sort(list);show(#list>0 and table.concat(list,", ")or "Nessun canale")
-return
+if rest=="list"or rest:match("^list%s+%d+$")then
+show(api.storage.get("v4.config.list")or "Elenco indisponibile");return
 end
 local action,ch=rest:match("^(%S+)%s+(%S+)$")
 if(action~="add" and action~="drop")or not ch or
 not ch:match("^[#&+!][^,%s:%c]+$")or #ch>64 then
 show("Uso: /lua mod canali add|drop #canale");return end
-c.channels[ch:lower()]=action=="add" and true or nil;finish()
+if pcall(api.storage.set,"v4.channel."..action,ch:lower())then show("Configurazione aggiornata")
+else show("Modifica annullata: salvataggio fallito")end
 elseif op=="whitelist" then
-if rest=="list" then
-local names={}for key,nick in pairs(allow)do
-names[#names+1]=nick.." ("..key..")" end
-table.sort(names)
-show(#names>0 and table.concat(names,", "):sub(1,480)or "Whitelist vuota")
-return
+if rest=="list"or rest:match("^list%s+%d+$")then
+show(api.storage.get("v4.config.list")or "Elenco indisponibile");return
 end
 local task,nick,ch=rest:match("^(%S+)%s+(%S+)%s*(.-)$")
 if(task~="add" and task~="drop")or not nick or #nick>64 or
 (task=="drop" and ch~="")then
-show("Uso: /lua mod whitelist add NICK [#canale] | drop NICK | list");return
+show("Uso: /lua mod whitelist add NICK [#canale] | drop NICK | list [pagina]");return
 end
 pend[e.server]=nil
 if task=="drop" then
-local previous={}
-for key,v in pairs(allow)do if v==nick:lower()then
-previous[key]=v;allow[key]=nil end end
-if not next(previous)then show("Nickname non presente");return end
-if not saveWL()then for key,v in pairs(previous)do allow[key]=v end
-show("Errore salvataggio")
+if api.storage.get("v4.whitelist.present")~="1"then show("Nickname non presente");return end
+if not pcall(api.storage.set,"v4.whitelist.drop",nick:lower())then show("Errore salvataggio")
 else show("Esclusione rimossa")end
 return
 end
@@ -1015,13 +945,11 @@ local src=e.channel or ""
 if ch=="" then
 if src~="" then ch=src
 else
-for name in pairs(c.channels)do
-if ch~="" then show("Indicare #canale dopo il nick");return end
-ch=name
+ch=api.storage.get("v4.channel.only")or ""
+if ch==""then show("Indicare #canale dopo il nick");return end
 end
 end
-end
-if not c.channels[ch:lower()]or(src~="" and src:lower()~=ch:lower())then
+if api.storage.get("v4.channel")~="1"or(src~="" and src:lower()~=ch:lower())then
 show("Indicare un canale monitorato");return end
 seq=seq+1
 local token="v4w"..seq
@@ -1032,7 +960,7 @@ show("Ricerca account in corso")
 elseif op=="reset" and rest=="" then
 pend[e.server]=nil
 c.epoch=c.epoch+1
-if saveCfg()then
+if saveCfg(e.server,c)then
 native.ok=0;native.direct=0;native.missing=0;native.changes=0
 show("Cronologia ed escalation azzerate")
 else c.epoch=old.epoch;show("Reset non riuscito")end
@@ -1042,14 +970,12 @@ api.on("identity",function(e)
 local p=pend[e.server]
 if not p or e.token~=p.token or e.query~="user" then return end
 pend[e.server]=nil
-if not load()or not config(e.server).channels[p.channel]then return end
+if not config(e.server)or api.storage.get("v4.channel")~="1"then return end
 local u=e.user
 local account=u and u.account_known and valid(u.account)or ""
 if e.status~="ok" or not u or u.nick:lower()~=p.nick:lower()or
 e.channel:lower()~=p.channel or account=="" or account=="*" or account=="0" then
 show("Account NickServ non verificato");return end
-local key=e.server.."|"..account
-local previous=allow[key];allow[key]=p.nick:lower()
-if not saveWL()then allow[key]=previous;show("Errore salvataggio")
+if not pcall(api.storage.set,"v4.whitelist.add",account.."\t"..p.nick:lower())then show("Errore salvataggio")
 else show("Whitelist aggiornata: "..p.nick.." ("..account..")")end
 end)

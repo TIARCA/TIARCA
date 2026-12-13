@@ -1856,8 +1856,9 @@ public final class LuaScriptDispatcher {
             if (script.allowStorage) {
                 LuaScriptStorage.Snapshot revision = store.storageRevision(script.id, request.server,
                         request.archiveWire, request.eventTimestamp, "timer".equals(request.event),
-                        "message".equals(request.event)?request.channel:null,
-                        "command".equals(request.event)?request.commandText:null);
+                        request.channel,
+                        "command".equals(request.event)?request.commandText:null,
+                        preparedSender!=null&&preparedSender.length>=5&&script.allowUserInfo?preparedSender[3]:null);
                 request.storageVersion = revision.version;
                 data.putLong(LuaDiagnosticService.EXTRA_STORAGE_VERSION, revision.version);
                 if (!Long.valueOf(revision.version).equals(sentStorageVersions.get(script.id)))

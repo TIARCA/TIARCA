@@ -110,14 +110,26 @@ public class LuaScriptBackupTest {
             LuaScriptStorage.Snapshot state=db.snapshot(id,server,null,at,false);
             assertTrue(db.commit(id,state.version,java.util.Arrays.asList("store","v4.stat0",
                     server+"\t#room\t"+at+"\t0\t1,0,0,0,0,0,0\t"+String.format(java.util.Locale.ROOT,"%010x1",at))));
+            state=db.snapshot(id,server,null,at,false);
+            assertTrue(db.commit(id,state.version,java.util.Arrays.asList("store",LuaAutoModConfig.ADD,"#room",
+                    "store",LuaAutoModConfig.ALLOW,"acct\tNick")));
             try(ZipFile zip=new ZipFile(backup)){
                 store.exportToBackup(zip,new ZipParameters());
                 assertNotNull(zip.getFileHeader("lua_scripts/"+id+".stats.bin"));
+                assertNotNull(zip.getFileHeader("lua_scripts/"+id+".config.bin"));
             }
             try(ZipFile zip=new ZipFile(backup)){store.restoreFromBackup(zip);}
             assertFalse(store.find(id).enabled);assertFalse(store.find(id).allowStorage);
             LuaScriptStorage.Snapshot report=db.snapshot(id,server,null,at+1,false,null,"mod stats all");
             assertTrue(report.pairs().stream().anyMatch(v->v.contains("Avvisi: 1")));
+            LuaScriptStorage.Snapshot preferences=db.snapshot(id,server,null,at+1,false,"#room","mod stato","acct");
+            java.util.Map<String,String> fields=new java.util.HashMap<>();
+            java.util.List<String> pairs=preferences.pairs();
+            for(int i=0;i<pairs.size();i+=2)fields.put(pairs.get(i),pairs.get(i+1));
+            assertEquals("1",fields.get(LuaAutoModConfig.CHANNEL));
+            assertEquals("1",fields.get(LuaAutoModConfig.COUNT));
+            assertEquals("1",fields.get(LuaAutoModConfig.EXEMPT));
+            assertFalse(fields.containsKey("v4.cfg"));assertFalse(fields.containsKey("v4.allow"));
         } finally {
             store.clearAll();initial.delete();backup.delete();
         }
