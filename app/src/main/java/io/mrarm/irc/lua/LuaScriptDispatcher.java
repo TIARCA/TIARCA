@@ -179,6 +179,7 @@ public final class LuaScriptDispatcher {
         String sourceId = "";
         long receivedNanos, sentNanos;
         String[] archiveCapture;
+        Object senderMembership;
         String archiveWire;
         Bundle sampleReplay;
         boolean samplePrepared;
@@ -657,6 +658,7 @@ public final class LuaScriptDispatcher {
         String server = connection.getUUID().toString();
         // No roster/DB lookup: preserve the observed sender before queuing.
         String[] observed = null;
+        Object senderMembership = null;
         if (remote != null && !console.isPaused(server)) {
             for (LuaScriptStore.Script script : eventRecipients(server, event, null)) {
                 if (script.allowUserInfo && subscriptions.mayUseIdentityV2(script.id, server)) {
@@ -681,11 +683,12 @@ public final class LuaScriptDispatcher {
                     observed = LuaArchiveIdentity.capture(context, observed,
                             connection.getIdentityArchiveNetwork(),
                             live.getSupportList().getCaseMapping(),scope);
+                    senderMembership = live.getIdentityCache().membershipToken(channel,sender.getNick());
                 }
             } catch (RuntimeException unavailable) { /* No authoritative archive capture; fail closed at dispatch. */ }
         }
         enqueueWithData(event, server, channel, sender.getNick(), value, messageType,
-                timestamp, null, null, null, observed, null);
+                timestamp, null, null, null, observed, null, "", senderMembership);
     }
 
     private static String[] captureSender(ServerConnectionInfo connection, String channel,
@@ -1011,6 +1014,14 @@ public final class LuaScriptDispatcher {
             String text, String messageType, long time, String onlyScriptId,
             String historyIdent, String historyHost, String[] sender,
             LuaIdentityQuery query, String inheritedSourceId) {
+        return enqueueWithData(event,server,channel,nick,text,messageType,time,onlyScriptId,
+                historyIdent,historyHost,sender,query,inheritedSourceId,null);
+    }
+
+    private boolean enqueueWithData(String event, String server, String channel, String nick,
+            String text, String messageType, long time, String onlyScriptId,
+            String historyIdent, String historyHost, String[] sender,
+            LuaIdentityQuery query, String inheritedSourceId,Object senderMembership) {
         final long receivedNanos = System.nanoTime();
         metrics.inc(LuaEngineMetrics.Count.RECEIVED);
         boolean engineAbsent = remote == null;
@@ -1200,6 +1211,7 @@ public final class LuaScriptDispatcher {
                             "message".equals(event) || "identity".equals(event) ? deliveredText : "",
                             time, query);
                     identity.sourceId = sourceId;
+                    identity.senderMembership = senderMembership;
                     if (!legacy && script.allowUserInfo && LuaModerationPolicy.v4Script(script) &&
                             "message".equals(event) && "normal".equals(messageType) &&
                             sender != null && sender.length == LuaArchiveIdentity.CAPTURE_FIELDS)
@@ -1915,6 +1927,31 @@ public final class LuaScriptDispatcher {
         }
     }
 
+    /** This check is deliberately repeated when each delayed effect is sent.
+     * History may survive a nick change, but a pending IRC command may not. */
+    private boolean currentAutoModSender(LuaScriptStore.Script script,Pending request,
+                                         ServerConnectionInfo connection,IRCConnection api,String nick) {
+        if(!LuaModerationPolicy.v4Script(script)||!"message".equals(request.event))return true;
+        ServerConnectionData live=api.getServerConnectionData();
+        IrcIdentityCache cache=live.getIdentityCache();
+        IrcIdentityCache.Identity current=cache.get(nick);
+        String[] captured=request.archiveCapture;
+        boolean valid=script.allowUserInfo&&current!=null&&captured!=null&&
+                captured.length==LuaArchiveIdentity.CAPTURE_FIELDS&&
+                connection.getIdentityArchiveNetwork().equals(captured[5])&&
+                live.getSupportList().getCaseMapping().name().equals(captured[6])&&
+                Long.toString(io.mrarm.irc.identity.IdentityArchive.generation()).equals(captured[7])&&
+                LuaModerationPolicy.isSelf(live.getSupportList().getCaseMapping(),nick,request.nick)&&
+                LuaModerationPolicy.sameObservedSender(request.senderMembership,
+                        cache.membershipToken(request.channel,nick),captured,current.ident,current.host,
+                        current.account,current.accountKnown);
+        if(!valid) {
+            metrics.inc(LuaEngineMetrics.Count.STALE_MODERATION_TARGET);
+            store.recordLog(script.id,"AutoMod: destinatario non piu verificabile; azione non inviata");
+        }
+        return valid;
+    }
+
     /** Restricted outgoing PVT/NOTICE to the sender of a channel message. */
     private void sendDirectAuthorized(LuaScriptStore.Script snapshot, Pending request,
                                       String target, String text, boolean notice) {
@@ -1935,6 +1972,7 @@ public final class LuaScriptDispatcher {
                     .getSupportedChannelTypes().contains(request.channel.charAt(0)) ||
                     !ChannelOperatorUtils.isNickPresent(conn, request.channel, target))
                 return;
+            if(!currentAutoModSender(current,request,conn,api,target))return;
             long now = SystemClock.elapsedRealtime();
             String scriptNetwork = snapshot.id + ":" + request.server;
             if (now - lastScriptSend.getOrDefault(scriptNetwork, -SEND_INTERVAL_MS) <
@@ -2578,6 +2616,7 @@ public final class LuaScriptDispatcher {
             // matches the claim, with user-info and moderation consent.
             IrcIdentityCache.Identity liveIdentity =
                     api.getServerConnectionData().getIdentityCache().get(nick);
+            if(!currentAutoModSender(script,request,connection,api,nick))return;
             if (blacklistOverride &&
                     !LuaModerationPolicy.blacklistOverrideAllowed(script,
                             request.server, request.event, request.nick, nick,

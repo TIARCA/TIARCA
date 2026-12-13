@@ -7,7 +7,7 @@ final class LuaEngineMetrics {
     enum Count {
         RECEIVED, FILTERED, UNAVAILABLE, ENQUEUED, INPUT_FULL, POST_FAILED,
         STALE_INPUT, PREPARED, SLOT_FULL, DISPATCH_REJECTED, CANCELLED_SLOTS,
-        IPC_SENT, IPC_FAILED, REPLIED, CALLBACK_FAILED, COMPLETED, EFFECTS_SKIPPED,
+        IPC_SENT, IPC_FAILED, REPLIED, CALLBACK_FAILED, COMPLETED, EFFECTS_SKIPPED, STALE_MODERATION_TARGET,
         ROSTER_CAPTURE, ROSTER_ROWS, IDENTITY_QUERY, STORAGE_SNAPSHOT,
         STORAGE_TRANSACTION, STORAGE_WRITE, STORAGE_NOOP, STORAGE_FAILURE, JOURNAL_WRITE, JOURNAL_FAILURE,
         SANDBOX_EXIT, EXIT_LOW_MEMORY, EXIT_SYSTEM, EXIT_CRASH, EXIT_UNKNOWN,
@@ -102,7 +102,8 @@ final class LuaEngineMetrics {
             "IPC: inviati " + c(Count.IPC_SENT) + "; errori invio " + c(Count.IPC_FAILED)
                     + "; risposte " + c(Count.REPLIED),
             "Consegne completate " + c(Count.COMPLETED) + "; callback fallite " + c(Count.CALLBACK_FAILED)
-                    + "; effetti scartati " + c(Count.EFFECTS_SKIPPED),
+                    + "; effetti scartati " + c(Count.EFFECTS_SKIPPED)
+                    + "; destinatari AutoMod non piu verificabili " + c(Count.STALE_MODERATION_TARGET),
             "Sandbox: arresti osservati " + c(Count.SANDBOX_EXIT)
                     + "; LOW_MEMORY " + c(Count.EXIT_LOW_MEMORY) + "; sistema " + c(Count.EXIT_SYSTEM)
                     + "; crash/ANR " + c(Count.EXIT_CRASH) + "; incerti " + c(Count.EXIT_UNKNOWN),

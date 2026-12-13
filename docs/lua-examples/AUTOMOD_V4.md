@@ -91,3 +91,7 @@ AutoMod con storage autorizzato usa una FIFO seriale indipendente dalle quote di
 ### Statistiche in SQLite
 
 `/lua mod stats` conserva i periodi oggi/ieri (Europe/Rome oppure UTC), 1d/7d/30d e all, con filtro facoltativo per canale. I contatori e i dettagli per secondo sono aggregati per rete/canale/categoria e commessi insieme a watchdog, campioni e infrazioni. I dettagli restano 30 giorni, poi confluiscono nei totali storici; non esiste più il tetto di tre partizioni da 4 KiB o la coda Lua da 32 rilevazioni. I dati precedenti vengono migrati conservando i totali e i timestamp ancora disponibili; eventuali periodi già incompleti rimangono segnalati. Il backup portabile include le statistiche in un flusso separato, non contiene testo, nickname o riferimenti alle identità. Le categorie e il conteggio delle richieste di moderazione restano invariati: non rappresentano conferme di esecuzione IRC. È necessario aggiornare sia APK sia script.
+
+### Verifica del destinatario delle azioni differite
+
+Gli avvisi privati e i comandi automatici V4 verificano nuovamente il token locale di appartenenza al canale catturato all'ingresso, endpoint, case mapping, generazione dell'archivio, ident/host e account se noto. Se un nickname viene riutilizzato, cambia identità o manca la prova di continuità, la richiesta non viene inviata. `/lua perf` conta i destinatari non più verificabili. I comandi manuali non cambiano. Il controllo è un prerequisito per il recupero della coda e non costituisce ancora persistenza della coda.

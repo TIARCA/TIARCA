@@ -101,6 +101,26 @@ public class LuaModerationPolicyTest {
         assertFalse(LuaModerationPolicy.unprivilegedTarget(null));
     }
 
+    @Test public void automaticEffectsRequireOriginalMembershipAndObservedIdentity() {
+        Object token=new Object();
+        String[] capture={"ident","host.example","","Account","","network","RFC1459","0",""};
+        assertTrue(LuaModerationPolicy.sameObservedSender(token,token,capture,"ident","HOST.EXAMPLE","account",true));
+        assertFalse(LuaModerationPolicy.sameObservedSender(token,new Object(),capture,"ident","host.example","account",true));
+        assertFalse(LuaModerationPolicy.sameObservedSender(null,null,capture,"ident","host.example","account",true));
+        assertFalse(LuaModerationPolicy.sameObservedSender(token,token,capture,"other","host.example","account",true));
+        assertFalse(LuaModerationPolicy.sameObservedSender(token,token,capture,"ident","other.example","account",true));
+        assertFalse(LuaModerationPolicy.sameObservedSender(token,token,capture,"ident","host.example","other",true));
+        assertFalse(LuaModerationPolicy.sameObservedSender(token,token,capture,"ident","host.example",null,false));
+        capture[3]="*";
+        assertTrue(LuaModerationPolicy.sameObservedSender(token,token,capture,"ident","host.example",null,true));
+        assertFalse(LuaModerationPolicy.sameObservedSender(token,token,capture,"ident","host.example",null,false));
+        assertFalse(LuaModerationPolicy.sameObservedSender(token,token,capture,"ident","host.example","account",true));
+        capture[3]="";
+        assertTrue(LuaModerationPolicy.sameObservedSender(token,token,capture,"ident","host.example",null,false));
+        assertTrue(LuaModerationPolicy.sameObservedSender(token,token,capture,"ident","host.example","account",true));
+        assertFalse(LuaModerationPolicy.sameObservedSender(token,token,null,"ident","host.example","account",true));
+    }
+
     @Test public void v4VoiceExceptionDoesNotApplyToLegacyOrHigherPrefixes() {
         LuaScriptStore.Script v4 = new LuaScriptStore.Script(
                 "0a14a509-49e4-4d79-8884-9504e76a252f",

@@ -143,6 +143,25 @@ final class LuaModerationPolicy {
                 v4Script(script) && targetHasVoice(member);
     }
 
+    /** Only the actual live owner of the source nickname may receive an automatic
+     * sanction or warning. The opaque token is transport-local and cannot be
+     * reconstructed from an archived nickname, account or host. */
+    static boolean sameObservedSender(Object capturedToken,Object currentToken,
+                                      String[] captured,String ident,String host,
+                                      String account,boolean accountKnown) {
+        if(capturedToken==null||capturedToken!=currentToken||captured==null||
+                captured.length!=LuaArchiveIdentity.CAPTURE_FIELDS||
+                captured[0]==null||captured[0].isEmpty()||
+                captured[1]==null||captured[1].isEmpty()||
+                !captured[0].equals(ident)||!captured[1].equalsIgnoreCase(host))
+            return false;
+        String observed=captured[3];
+        if(observed==null)return false;
+        if(observed.isEmpty())return true; // Account was not known at ingress.
+        if("*".equals(observed))return accountKnown&&account==null;
+        return accountKnown&&account!=null&&observed.equalsIgnoreCase(account);
+    }
+
     static boolean v4Script(LuaScriptStore.Script script) {
         return script != null && "automod_v4.lua".equals(script.name);
     }
