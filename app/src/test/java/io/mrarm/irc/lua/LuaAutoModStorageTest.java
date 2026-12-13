@@ -65,6 +65,59 @@ public class LuaAutoModStorageTest {
         return null;
     }
 
+    @Test public void inboxReceiptCommitsWithDecisionAndRejectsDuplicateAfterReopen() throws Exception {
+        String source="11111111-2222-3333-4444-555555555555:1";
+        LuaScriptStorage.Snapshot state=snap(1,"1",NOW);
+        try {
+            db.commit(SCRIPT,state.version,Arrays.asList("store",shard(2),row(2,2,NOW,1)),source);
+            fail("Foreign infraction accepted");
+        } catch(IOException expected) { }
+        assertFalse(db.inboxAcked(SCRIPT,source));
+        state=snap(1,"1",NOW);
+        assertTrue(db.commit(SCRIPT,state.version,Arrays.asList("store",shard(1),row(1,1,NOW,1)),source));
+        db.close();db=new LuaAutoModStorage(context,directory,legacy);
+        assertTrue(db.inboxAcked(SCRIPT,source));
+        state=snap(1,"1",NOW+1);
+        try {
+            db.commit(SCRIPT,state.version,Arrays.asList("store",shard(1),row(1,2,NOW+1,1)),source);
+            fail("Committed message replayed");
+        } catch(IOException expected) { }
+        assertEquals(row(1,1,NOW,1),value(snap(1,"1",NOW+2),shard(1)));
+        assertFalse(db.inboxAcked(SCRIPT,"other:1"));
+        state=snap(1,"1",NOW+3);
+        assertFalse(db.commit(SCRIPT,state.version,java.util.Collections.emptyList(),source+"0"));
+        assertTrue(db.inboxAcked(SCRIPT,source+"0")); // No-op callbacks are acknowledged too.
+        db.forgetInboxAck(SCRIPT,source);
+        assertFalse(db.inboxAcked(SCRIPT,source));
+        assertTrue(db.inboxAcked(SCRIPT,source+"0"));
+    }
+
+    @Test public void recoveredSpoolSeparatesCommittedAndUnprocessedEvents() throws Exception {
+        File spoolFile=new File(directory,"inbox.sqlite");
+        LuaAutoModInbox inbox=new LuaAutoModInbox(context,spoolFile);
+        String session="44444444-5555-6666-7777-888888888888";
+        String[] sender={"ident","host","","account","","network","RFC1459","1","scope"};
+        try {
+            long committed=inbox.add(session,SCRIPT,"hash",SERVER,"#room","Nick","first",session+":1",NOW,0,0,sender);
+            long pending=inbox.add(session,SCRIPT,"hash",SERVER,"#room","Nick","second",session+":2",NOW+1,0,0,sender);
+            LuaScriptStorage.Snapshot state=snap(1,"1",NOW);
+            db.commit(SCRIPT,state.version,Arrays.asList("store",shard(1),row(1,1,NOW,1)),session+":1");
+            // Simulate interruption after committing a decision, but before deleting
+            // the spool row or delivering any effects.
+            inbox.close();db.close();
+            inbox=new LuaAutoModInbox(context,spoolFile);
+            db=new LuaAutoModStorage(context,directory,legacy);
+            assertEquals(2,inbox.count());
+            LuaAutoModInbox.Ref first=inbox.next(SCRIPT,0);
+            assertEquals(committed,first.id);assertTrue(db.inboxAcked(SCRIPT,first.source));
+            assertTrue(inbox.remove(first.id));db.forgetInboxAck(SCRIPT,first.source);
+            LuaAutoModInbox.Ref second=inbox.next(SCRIPT,0);
+            assertEquals(pending,second.id);assertFalse(db.inboxAcked(SCRIPT,second.source));
+            assertEquals("second",inbox.read(second.id).text);
+            assertEquals(row(1,1,NOW,1),value(snap(1,"1",NOW+2),shard(1)));
+        } finally {inbox.close();}
+    }
+
     @Test public void moreThanOneFullLegacyShardSurvivesReopenAndOtherWrites() throws Exception {
         String target=shard(1);
         java.util.List<Long> ids=new java.util.ArrayList<>();

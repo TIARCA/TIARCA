@@ -31,7 +31,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     private final java.util.Set<String> statsMigrated=new java.util.HashSet<>();
 
     LuaAutoModStorage(Context context, File directory, LuaScriptStorage legacy) {
-        super(context, new File(directory,"automod.sqlite").getAbsolutePath(), null, 4);
+        super(context, new File(directory,"automod.sqlite").getAbsolutePath(), null, 5);
         this.file = new File(directory,"automod.sqlite");
         this.context = context.getApplicationContext();
         this.legacy = legacy;
@@ -51,6 +51,11 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         createSamples(db);
         createWatchdogs(db);
         LuaAutoModStatsStorage.create(db);
+        createInboxAcks(db);
+    }
+
+    private static void createInboxAcks(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE inbox_acks(script TEXT NOT NULL,source TEXT NOT NULL,PRIMARY KEY(script,source)) WITHOUT ROWID");
     }
 
     private static void createSamples(SQLiteDatabase db) {
@@ -76,11 +81,12 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {
-        if(oldVersion<1||oldVersion>=newVersion||newVersion>4)
+        if(oldVersion<1||oldVersion>=newVersion||newVersion>5)
             throw new IllegalStateException("Unsupported AutoMod database schema");
         if(oldVersion<2&&newVersion>=2)createSamples(db);
         if(oldVersion<3&&newVersion>=3)createWatchdogs(db);
         if(oldVersion<4&&newVersion>=4)LuaAutoModStatsStorage.create(db);
+        if(oldVersion<5&&newVersion>=5)createInboxAcks(db);
     }
 
     private static boolean shardKey(String key) {
@@ -423,6 +429,28 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     synchronized boolean commit(String script,long revision,List<String> actions) throws IOException {
+        return commit(script,revision,actions,null);
+    }
+
+    private static boolean inboxAcked(SQLiteDatabase db,String script,String source) {
+        try(Cursor c=db.rawQuery("SELECT 1 FROM inbox_acks WHERE script=? AND source=?",
+                new String[]{script,source})) {return c.moveToFirst();}
+    }
+
+    synchronized boolean inboxAcked(String script,String source) {
+        return inboxAcked(getReadableDatabase(),script,source);
+    }
+    synchronized void forgetInboxAck(String script,String source) {
+        getWritableDatabase().delete("inbox_acks","script=? AND source=?",new String[]{script,source});
+    }
+    synchronized void purgeOldInboxAcks(String session) {
+        if(file.exists())getWritableDatabase().delete("inbox_acks","substr(source,1,?)<>?",
+                new String[]{Integer.toString(session.length()+1),session+":"});
+    }
+
+    /** The receipt is written in the same SQL transaction as the decision.
+     * A duplicate must never apply state or emit an IRC effect twice. */
+    synchronized boolean commit(String script,long revision,List<String> actions,String source) throws IOException {
         Projection p=pending.remove(script);
         if(p==null||p.snapshot.version!=revision)throw new IOException("Stale AutoMod storage revision");
         if(actions==null||actions.size()%3!=0||actions.size()>LuaDiagnosticService.MAX_ACTIONS*3)
@@ -431,6 +459,8 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
             SQLiteDatabase db=migrated(script);
             db.beginTransaction();
             try {
+                if(source!=null&&(source.isEmpty()||inboxAcked(db,script,source)))
+                    throw new IOException("AutoMod event already committed or invalid receipt");
                 Map<String,String> values=settings(db,script);
                 boolean changed=false;
                 LuaAutoModSamples.Row completedSample=null;
@@ -496,6 +526,8 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                         writeSample(db,script,p,completedSample);changed=true;
                     }
                 }
+                if(source!=null)db.execSQL("INSERT INTO inbox_acks(script,source) VALUES(?,?)",
+                        new Object[]{script,source});
                 db.setTransactionSuccessful();
                 return changed;
             }finally{db.endTransaction();}
@@ -532,6 +564,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                 db.delete(table,"script=?",new String[]{script});
             for(String table:LuaAutoModStatsStorage.TABLES)
                 db.delete(table,"script=?",new String[]{script});
+            db.delete("inbox_acks","script=?",new String[]{script});
             db.setTransactionSuccessful();
         }finally{db.endTransaction();}
     }
@@ -546,6 +579,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         try {
             for(String table:new String[]{"watchdogs","sample_owners","infractions","settings","migrated"})db.delete(table,null,null);
             for(String table:LuaAutoModStatsStorage.TABLES)db.delete(table,null,null);
+            db.delete("inbox_acks",null,null);
             db.setTransactionSuccessful();
         }finally{db.endTransaction();}
     }

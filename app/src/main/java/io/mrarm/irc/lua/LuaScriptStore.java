@@ -631,10 +631,26 @@ public final class LuaScriptStore {
 
     synchronized boolean commitStorage(String id, String server, long revision, List<String> actions)
             throws IOException {
+        return commitStorage(id,server,revision,actions,null);
+    }
+
+    synchronized boolean commitStorage(String id,String server,long revision,List<String> actions,String source)
+            throws IOException {
         Script script=requireStorage(id,server);
+        if(source!=null&&!LuaModerationPolicy.v4Script(script))
+            throw new IOException("Invalid AutoMod inbox receipt");
         return LuaModerationPolicy.v4Script(script)
-                ? autoModStorage.commit(id,revision,actions)
+                ? autoModStorage.commit(id,revision,actions,source)
                 : storage.applyBatch(id,revision,actions).version != revision;
+    }
+    synchronized boolean autoModInboxAcked(String script,String source) {
+        return autoModStorage.inboxAcked(script,source);
+    }
+    synchronized void forgetAutoModInboxAck(String script,String source) {
+        autoModStorage.forgetInboxAck(script,source);
+    }
+    synchronized void purgeOldAutoModInboxAcks(String session) {
+        autoModStorage.purgeOldInboxAcks(session);
     }
 
     synchronized void applyStorage(String id, String server, String operation,

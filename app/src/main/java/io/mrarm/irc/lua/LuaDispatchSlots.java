@@ -12,6 +12,10 @@ final class LuaDispatchSlots {
         final String script, server;
         final boolean serial, autoMod;
         Runnable task;
+        long inboxId;
+        String inboxSource;
+        int inboxEpoch;
+        boolean preserveInbox;
         Ticket(String script, String server, boolean serial, boolean autoMod) {
             this.script = script; this.server = server; this.serial = serial; this.autoMod = autoMod;
         }
