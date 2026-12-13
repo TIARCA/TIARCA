@@ -12,4 +12,11 @@
         <item quantity="other">Aufgrund der Sicherheitseinstellungen des Servers ist die Kanalliste in %1$d Sekunden verfügbar.</item>
     </plurals>
     <string name="channel_list_secure_auth_required">Aufgrund der Sicherheitseinstellungen des Servers ist die Kanalliste nach der Authentifizierung verfügbar.</string>
+    <string name="pref_title_status_message_mode">Kanalnachrichten nur für Operatoren</string>
+    <string name="pref_summary_status_message_mode">Wähle, wie Nachrichten an privilegierte Kanalmitglieder angezeigt werden (z. B. @#channel).</string>
+    <string-array name="pref_entries_status_message_mode">
+        <item>Im Kanal, ohne Markierung</item>
+        <item>Im Kanal, mit Präfix (ops)</item>
+        <item>In einem separaten Tab</item>
+    </string-array>
 </resources>

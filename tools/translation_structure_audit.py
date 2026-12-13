@@ -164,13 +164,18 @@ def main():
                        "strings_chat_background.xml",
                        "strings_group_a.xml",
                        "strings_group_b.xml",
-                       "strings_guide.xml")
+                       "strings_guide.xml",
+                       "strings_onboarding.xml", "strings_nickname_swipe.xml",
+                       "strings_tiarca_026.xml")
     for filename in complete_groups:
         source, duplicates = parse_file(ROOT / "values" / filename)
         if not source or duplicates:
             print(f"{filename}: missing or duplicate source resources")
             total_errors += 1
             continue
+        # Resource values shared by every locale are deliberately not localized.
+        source = {key: elem for key, elem in source.items()
+                  if elem.get("translatable") != "false"}
         for locale in LOCALES:
             target, duplicates = parse_file(ROOT / f"values-{locale}" / filename)
             missing = set(source) - set(target)

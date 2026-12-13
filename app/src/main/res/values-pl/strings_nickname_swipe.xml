@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_header_nick_swipes">Przesunięcie palcem po nicku</string>
+    <string name="pref_title_nick_swipe_right_channel">Kanał: przesuń w prawo</string>
+    <string name="pref_title_nick_swipe_left_channel">Kanał: przesuń w lewo</string>
+    <string name="pref_title_nick_swipe_right_private">Rozmowa prywatna: przesuń w prawo</string>
+    <string name="pref_title_nick_swipe_right_fallback">%1$s, gdy odpowiedź jest niedostępna</string>
+    <string name="pref_title_nick_swipe_left_private">Rozmowa prywatna: przesuń w lewo</string>
+    <string-array name="pref_entries_nick_swipe_channel_action">
+        <item>Brak działania</item>
+        <item>Wspomnij nick</item>
+        <item>WHOIS</item>
+        <item>Otwórz rozmowę prywatną</item>
+        <item>Kopiuj nick</item>
+        <item>Ignoruj użytkownika (otwórz okno)</item>
+        <item>Monitoruj użytkownika (otwórz okno)</item>
+        <item>@string/action_reply_message</item>
+        <item>Wstaw nick</item>
+        <item>Pokaż informacje o użytkowniku</item>
+    </string-array>
+    <string-array name="pref_entries_nick_swipe_private_action">
+        <item>Brak działania</item>
+        <item>WHOIS</item>
+        <item>Kopiuj nick</item>
+        <item>Ignoruj użytkownika (otwórz okno)</item>
+        <item>Monitoruj użytkownika (otwórz okno)</item>
+        <item>@string/action_reply_message</item>
+        <item>Wstaw nick</item>
+        <item>Pokaż informacje o użytkowniku</item>
+    </string-array>
+</resources>

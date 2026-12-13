@@ -12,4 +12,11 @@
         <item quantity="other">En raison des paramètres de sécurité du serveur, la liste des canaux sera disponible dans %1$d secondes.</item>
     </plurals>
     <string name="channel_list_secure_auth_required">En raison des paramètres de sécurité du serveur, la liste des canaux sera disponible après authentification.</string>
+    <string name="pref_title_status_message_mode">Messages du canal réservés aux opérateurs</string>
+    <string name="pref_summary_status_message_mode">Choisissez comment afficher les messages adressés aux membres privilégiés du canal (par exemple @#channel).</string>
+    <string-array name="pref_entries_status_message_mode">
+        <item>Dans le canal, sans marqueur</item>
+        <item>Dans le canal, avec le préfixe (ops)</item>
+        <item>Dans un onglet séparé</item>
+    </string-array>
 </resources>
