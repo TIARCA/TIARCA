@@ -75,6 +75,37 @@ public class LuaScriptStorageTest {
         assertTrue(new LuaScriptStorage(dir).read(ID).isEmpty());
     }
 
+    @Test public void escapedStateUsesRawQuotaAndSurvivesBackup() throws Exception {
+        Application app=ApplicationProvider.getApplicationContext();
+        File dir=new File(app.getCacheDir(),"lua-escaped-storage-"+java.util.UUID.randomUUID());
+        assertTrue(dir.mkdirs());
+        LuaScriptStorage storage=new LuaScriptStorage(dir);
+        File backup=File.createTempFile("lua-escaped-",".zip",app.getCacheDir());
+        try {
+            String escaped=String.valueOf((char)1).repeat(8192);
+            for(int i=0;i<5;i++)storage.apply(ID,"store","key"+i,escaped);
+            assertTrue(new File(dir,ID+".state.json").length()>160*1024);
+            Map<String,String> before=new LuaScriptStorage(dir).read(ID);
+            assertEquals(5,before.size());
+            assertEquals(escaped,before.get("key4"));
+            try(ZipFile zip=new ZipFile(backup)) {
+                storage.export(zip,new ZipParameters(),ID);
+            }
+            storage.delete(ID);
+            try(ZipFile zip=new ZipFile(backup)) {
+                storage.restoreValidated(ID,storage.inspectBackup(zip,ID));
+            }
+            assertEquals(before,new LuaScriptStorage(dir).read(ID));
+            // The raw total quota still applies, irrespective of representation.
+            for(int i=5;i<15;i++)storage.apply(ID,"store","key"+i,escaped);
+            try {
+                storage.apply(ID,"store","key15",escaped);
+                fail("Raw total quota exceeded");
+            } catch(IOException expected) { }
+            assertEquals(15,new LuaScriptStorage(dir).read(ID).size());
+        } finally {storage.delete(ID);dir.delete();backup.delete();}
+    }
+
     @Test public void allNetworkSettingsFitAndSurvivePortableStorageBackup()
             throws Exception {
         Application app = ApplicationProvider.getApplicationContext();

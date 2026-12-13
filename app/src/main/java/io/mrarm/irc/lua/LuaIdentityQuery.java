@@ -248,16 +248,21 @@ final class LuaIdentityQuery {
         IrcIdentityCache cache = data.getIdentityCache();
         IRCCaseMapping mapping = data.getSupportList().getCaseMapping();
         java.util.HashSet<String> seen = new java.util.HashSet<>();
-        int checked = 0;
+        // The event's bounded text is the input, not a fixed word count.
+        // Keep only verified mentions within the existing IPC row capacity.
         for (String token : text.split("\\s+")) {
-            if (++checked > 64 || out.fields.size() >= 32 * LuaUserSnapshot.FIELDS) break;
             String candidate = token.replaceFirst("[,:;.!?]+$", "");
             if (candidate.isEmpty() || candidate.length() > 64 ||
                     !valid(candidate, 95) || mapping.equals(candidate, sender) ||
                     !seen.add(candidate)) continue;
             String observed = cache.sharedMemberNick(channel, candidate);
-            if (observed != null && mapping.equals(candidate, observed))
+            if (observed != null && mapping.equals(candidate, observed)) {
+                if(out.fields.size()>=LuaUserSnapshot.MAX_USERS*LuaUserSnapshot.FIELDS) {
+                    out.truncated=true;
+                    break;
+                }
                 Collections.addAll(out.fields, candidate, "", "", "", "");
+            }
         }
         return out;
     }

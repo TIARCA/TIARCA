@@ -111,6 +111,30 @@ public class LuaIdentityQueryTest {
         assertTrue(LuaIdentityQuery.mentions(null, "#room", "Sender", "M99").fields.isEmpty());
     }
 
+    @Test public void mentionsScanBeyondFormerWordAndMatchCaps() {
+        ServerConnectionData data=new ServerConnectionData();
+        data.onChannelJoined("#room");
+        StringBuilder text=new StringBuilder("x ".repeat(65));
+        for(int i=0;i<40;i++) {
+            String nick="U"+i;
+            data.getIdentityCache().memberJoined("#room",nick);
+            text.append(nick).append(' ');
+        }
+        LuaUserSnapshot result=LuaIdentityQuery.mentions(data,"#room","Sender",text.toString());
+        assertEquals(40*LuaUserSnapshot.FIELDS,result.fields.size());
+        assertFalse(result.truncated);
+        assertEquals("U39",result.fields.get(39*LuaUserSnapshot.FIELDS));
+        text.setLength(0);
+        for(int i=0;i<=LuaUserSnapshot.MAX_USERS;i++) {
+            String nick="N"+i;
+            data.getIdentityCache().memberJoined("#room",nick);
+            text.append(nick).append(' ');
+        }
+        result=LuaIdentityQuery.mentions(data,"#room","Sender",text.toString());
+        assertEquals(LuaUserSnapshot.MAX_USERS*LuaUserSnapshot.FIELDS,result.fields.size());
+        assertTrue(result.truncated);
+    }
+
     @Test public void snapshotModesAreExplicitAndNeverExposeKeys() throws Exception {
         ServerConnectionData data = new ServerConnectionData();
         data.setUserInfoApi(new SimpleUserInfoApi());

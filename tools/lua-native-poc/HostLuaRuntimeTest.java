@@ -1010,6 +1010,27 @@ public final class HostLuaRuntimeTest {
         check("OK".equals(v4Event("command", "me", "harvester off", t+6, null, "")[0]), "Harvester stop");
         check(v4Event("message", "Mario", "after stop", t+7, "", "*").length == 1,
                 "No journal when off");
+        for (int i=0;i<40;i++) {
+            String[] added=v4Event("command","me","harvester add #extra"+i,t+8,null,"");
+            check("OK".equals(added[0]) && java.util.Arrays.toString(added).contains("add #extra"+i),
+                    "Harvester channel beyond former count cap");
+        }
+        check(java.util.Arrays.toString(v4Event("command","me","harvester status",t+9,null,""))
+                .contains("channels: 41"),"All channels retained");
+        NativeLuaRuntime.unload(OTHER);
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER,script))),"Harvester channel reload");
+        check(java.util.Arrays.toString(v4Event("command","me","harvester channels 7",t+10,null,""))
+                .contains("Page 7/7"),"Dynamic channel pages after reload");
+        NativeLuaRuntime.unload(OTHER);
+        java.util.List<String> full=new java.util.ArrayList<>();
+        for(int i=0;i<126;i++)full.add("#"+String.format(java.util.Locale.ROOT,"%03d",i)+"x".repeat(60));
+        automodStorage.put("h.cfg.test-server","0;"+String.join(",",full));
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER,script))),"Harvester full quota reload");
+        String rejected=java.util.Arrays.toString(v4Event("command","me","harvester add #overflow",t+11,null,""));
+        check(rejected.contains("Configuration not saved"),"Quota rejection is visible: "+rejected);
+        check(java.util.Arrays.toString(v4Event("command","me","harvester status",t+12,null,""))
+                .contains("channels: 126"),"Rejected addition does not change configuration");
+        check(!automodStorage.get("h.cfg.test-server").contains("#overflow"),"Rejected addition not persisted");
         NativeLuaRuntime.unload(OTHER);
         automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = false;

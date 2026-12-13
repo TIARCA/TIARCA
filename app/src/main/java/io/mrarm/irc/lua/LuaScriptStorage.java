@@ -35,7 +35,10 @@ final class LuaScriptStorage {
     static final int MAX_KEYS = 32;
     static final int MAX_VALUE_BYTES = 8192;
     static final int MAX_TOTAL_BYTES = 128 * 1024;
-    static final int MAX_FILE_BYTES = 160 * 1024;
+    // JSON can encode one UTF-8 byte as six ASCII bytes (e.g. control
+    // characters). Keep the raw storage quota, not an accidental smaller
+    // quota for escaped values; allow only the maximum encoded representation.
+    static final int MAX_FILE_BYTES = MAX_TOTAL_BYTES * 6 + MAX_KEYS * 6 + 2;
     private static final String PREFIX = "lua_scripts/";
     private final File directory;
     private long nextVersion;
@@ -152,8 +155,8 @@ final class LuaScriptStorage {
         if (known != null) return known;
         AtomicFile source = new AtomicFile(base);
         LinkedHashMap<String, String> values;
-        try {
-            values = decode(source.readFully());
+        try (InputStream in = source.openRead()) {
+            values = decode(LuaScriptStore.readBounded(in, MAX_FILE_BYTES));
         } catch (FileNotFoundException absent) {
             if (base.exists() || new File(base.getPath() + ".bak").exists()) throw absent;
             values = new LinkedHashMap<>();

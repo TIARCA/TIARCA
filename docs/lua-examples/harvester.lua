@@ -6,7 +6,7 @@
 tiarca.identity_v2()
 local cfg, stats, dicts, pending = {}, {}, {}, {}
 local epoch, segment, entries, bytes, querySeq = nil, 0, 0, 0, 0
-local MAX_ENTRIES, MAX_BYTES, MAX_CHANNELS = 2048, 196608, 32
+local MAX_ENTRIES, MAX_BYTES = 2048, 196608
 
 local function q(v)
  if v==nil then return "null" end
@@ -34,10 +34,8 @@ local function config(server)
   local flag,names=raw:match("^([01]);(.*)$")
   if not flag then error("Harvester: invalid config") end
   c.on=flag=="1"
-  local n=0
   for ch in names:gmatch("[^,]+") do
-   n=n+1
-   if n>MAX_CHANNELS or not valid(ch) then error("Harvester: invalid channel config") end
+   if not valid(ch) then error("Harvester: invalid channel config") end
    c.channels[ch:lower()]=true
   end
  end
@@ -50,9 +48,22 @@ local function channelList(c)
  table.sort(list)
  return list
 end
+local function copyConfig(c)
+ local next={on=c.on,channels={}}
+ for ch in pairs(c.channels) do next.channels[ch]=true end
+ return next
+end
 local function save(server,c)
- tiarca.storage.set("h.cfg."..server,(c.on and "1;" or "0;")..table.concat(channelList(c),","))
+ -- Use the actual storage quotas, not a fixed number of channel names.
+ -- If native admission fails, retain the previous configuration.
+ local ok=pcall(tiarca.storage.set,"h.cfg."..server,
+  (c.on and "1;" or "0;")..table.concat(channelList(c),","))
+ if not ok then
+  tiarca.show("Harvester V1","Configuration not saved: Lua storage quota or permission")
+  return false
+ end
  cfg[server]=c
+ return true
 end
 local function counter(server)
  if not stats[server] then stats[server]={messages=0,events=0,bytes=0,rejected=0} end
@@ -298,12 +309,13 @@ tiarca.on("journal_status",function(e)
  end
 end)
 local function change(e,c,what,ch)
- save(e.server,c)
+ if not save(e.server,c) then return false end
  if c.on or what=="off" then
   write({server=e.server,channel=ch,timestamp=e.timestamp},"config",function()
    return field("change",what)
   end)
  end
+ return true
 end
 tiarca.on("command",function(e)
  local raw=(e.text or ""):match("^harvester%s+(.+)$")
@@ -313,7 +325,10 @@ tiarca.on("command",function(e)
  if op=="on" then
   if #channelList(c)==0 then show("Add a channel first: /lua harvester add #channel");return end
   local started=not c.on
-  if started then c.on=true;change(e,c,"on") end
+  if started then
+   c=copyConfig(c);c.on=true
+   if not change(e,c,"on") then return end
+  end
   show("ON (selected channels only)")
   -- Automatic first snapshot when the command can query the sole channel.
   local list=channelList(c)
@@ -321,20 +336,21 @@ tiarca.on("command",function(e)
    requestSnapshot(e,list[1])
   end
  elseif op=="off" then
-  if c.on then c.on=false;pending[e.server]=nil;change(e,c,"off") end
+  if c.on then
+   c=copyConfig(c);c.on=false
+   if not change(e,c,"off") then return end
+   pending[e.server]=nil
+  end
   show("OFF")
  elseif op=="add" or op=="drop" then
   local ch=arg~="" and arg or e.channel
   if not valid(ch) then show("Specify a public channel");return end
   ch=ch:lower()
-  if op=="add" then
-   if not c.channels[ch] and #channelList(c)>=MAX_CHANNELS then show("Maximum 32 channels");return end
-   c.channels[ch]=true
-  else
-   c.channels[ch]=nil
-   if pending[e.server] and pending[e.server].ch==ch then pending[e.server]=nil end
-  end
-  change(e,c,op,ch)
+  c=copyConfig(c)
+  if op=="add" then c.channels[ch]=true
+  else c.channels[ch]=nil end
+  if not change(e,c,op,ch) then return end
+  if op=="drop" and pending[e.server] and pending[e.server].ch==ch then pending[e.server]=nil end
   show(op.." "..ch)
   if op=="add" and c.on and (e.channel=="" or (valid(e.channel) and e.channel:lower()==ch)) and not pending[e.server] then
    requestSnapshot(e,ch)
@@ -344,7 +360,7 @@ tiarca.on("command",function(e)
   if #list==0 then show("No selected channels");return end
   -- Each response is limited to 512 bytes by the host.
   local page=tonumber(arg) or 1
-  if page<1 or page%1~=0 or page>MAX_CHANNELS then show("Usage: channels [page]");return end
+  if page<1 or page%1~=0 or page>math.ceil(#list/6) then show("Usage: channels [page]");return end
   local from=(page-1)*6+1
   local lines={}
   for n=from,math.min(from+5,#list) do lines[#lines+1]=list[n] end

@@ -470,10 +470,18 @@ public class LuaAutoModStorageTest {
             assertEquals("4",wire.split("\\|",-1)[5]);
             LuaScriptStorage.Snapshot projected=db.snapshot(SCRIPT,SERVER,wire,seconds+1,false);
             assertEquals(inf(4,seconds),value(projected,INF));
+            String[] lastCapture=LuaArchiveIdentity.capture(context,
+                    new String[]{"guest","host69","","largeAccount",""},
+                    io.mrarm.irc.identity.IdentityRecognition.SIMOSNAP,io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459);
+            String lastWire=bridge.resolve(context,lastCapture,"Large69",seconds);
+            saveWatch(db.snapshot(SCRIPT,SERVER,lastWire,seconds+1,false,"#room"),seconds+1,4);
+            assertEquals("4,"+(seconds+1)+",0,0",value(
+                    db.snapshot(SCRIPT,SERVER,wire,seconds+2,false,"#room"),LuaAutoModWatch.META));
             io.mrarm.irc.identity.IdentityArchive.Evidence edge=archive.related(first,now,64).evidence.get(0);
             archive.suppressKey(first,edge.kind,edge.key,true);
             String separated=bridge.resolve(context,capture,"Large0",seconds);
             assertEquals("0,0",value(db.snapshot(SCRIPT,SERVER,separated,seconds+2,false),INF));
+            assertNull(value(db.snapshot(SCRIPT,SERVER,separated,seconds+3,false,"#room"),LuaAutoModWatch.META));
             assertEquals(inf(4,seconds),value(db.snapshot(SCRIPT,SERVER,seed,seconds+2,false),INF));
         } finally { archive.clear(); }
     }
