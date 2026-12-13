@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_title_chat_background">Arrière-plan</string>
+    <string name="chat_background_color">Couleur</string>
+    <string name="chat_background_choose_image">Choisir une image</string>
+    <string name="chat_background_adjust_image">Ajuster l’image</string>
+    <string name="chat_background_editor_hint">Faire glisser pour positionner · pincer pour zoomer</string>
+    <string name="chat_background_opacity">Opacité</string>
+    <string name="chat_background_image_fitting">Ajustement de l’image</string>
+    <string name="chat_background_theme_color">Couleur du thème</string>
+    <string name="chat_background_custom_color">Choisir une couleur</string>
+    <string name="chat_background_scale_fill">Remplir (recadrer)</string>
+    <string name="chat_background_scale_fit">Ajuster</string>
+    <string name="chat_background_scale_stretch">Étirer</string>
+    <string name="chat_background_desc_color">Couleur · %1$s</string>
+    <string name="chat_background_desc_image">Image · %1$d%%</string>
+</resources>

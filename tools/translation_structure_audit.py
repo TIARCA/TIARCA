@@ -160,7 +160,11 @@ def main():
                        "strings_tiarca015.xml",
                        "strings_server_onboarding.xml",
                        "strings_simosnap_verification.xml",
-                       "strings_tiarca_0912.xml")
+                       "strings_tiarca_0912.xml",
+                       "strings_chat_background.xml",
+                       "strings_group_a.xml",
+                       "strings_group_b.xml",
+                       "strings_guide.xml")
     for filename in complete_groups:
         source, duplicates = parse_file(ROOT / "values" / filename)
         if not source or duplicates:

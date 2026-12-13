@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_title_chat_background">Hintergrund</string>
+    <string name="chat_background_color">Farbe</string>
+    <string name="chat_background_choose_image">Bild auswählen</string>
+    <string name="chat_background_adjust_image">Bild anpassen</string>
+    <string name="chat_background_editor_hint">Ziehen zum Positionieren · mit zwei Fingern zoomen</string>
+    <string name="chat_background_opacity">Deckkraft</string>
+    <string name="chat_background_image_fitting">Bildanpassung</string>
+    <string name="chat_background_theme_color">Designfarbe</string>
+    <string name="chat_background_custom_color">Farbe auswählen</string>
+    <string name="chat_background_scale_fill">Füllen (zuschneiden)</string>
+    <string name="chat_background_scale_fit">Einpassen</string>
+    <string name="chat_background_scale_stretch">Strecken</string>
+    <string name="chat_background_desc_color">Farbe · %1$s</string>
+    <string name="chat_background_desc_image">Bild · %1$d%%</string>
+</resources>

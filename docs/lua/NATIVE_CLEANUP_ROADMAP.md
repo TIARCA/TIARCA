@@ -175,3 +175,8 @@ CI #1515 e classificazione riproducibilità #686 verdi. Audit #14: 246 errori Mi
 ### 4.5 — A45-08 settimo gruppo
 
 Audit #15: 222 errori MissingTranslation, 796 warning per flavor, CI #1516 e workflow riproducibilità #687 verdi. Aggiunte 203 traduzioni per 29 chiavi in 7 lingue (configurazione server, verifica SimosNap, WHOWAS e utenti ignorati); gate esteso. Attesi 193 errori residui, non verificati. 4.5 aperta, nessuna Candidate.
+
+
+### 4.5 — A45-08 ottavo gruppo
+
+Audit #16: 193 errori MissingTranslation, 793/796 warning; CI #1517 e workflow riproducibilità #688 verdi. Aggiunte 280 traduzioni e 7 array completi (sfondi, preset, stato utente e guida offline), gate esteso. Attesi 153 errori residui, non verificati. 4.5 aperta, nessuna Candidate.
