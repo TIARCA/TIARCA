@@ -438,8 +438,12 @@ public final class HostLuaRuntimeTest {
         nativeMessage("Second","ciao",t+201,"alpha",V4_INSTANCE,"101","100,101",0,0);
         nativeMessage("Third","ciao",t+202,"beta",V4_INSTANCE,"102","100,101,102",0,0);
         String graph=nativeMessage("Fourth","F per pvt?",t+203,"gamma",V4_INSTANCE,"103","100,101,102,103",0,0);
-        check(graph.contains("RAPID_CONTACT")&&graph.contains("First")&&graph.contains("Third"),
+        // Alias decoration now belongs to the Android dispatcher, not the Lua VM.
+        // IdentityArchiveTest and LuaAutoModReportTest cover that presentation path.
+        check(graph.contains("infrazione 1 (monitor) motore B rule RAPID_CONTACT"),
                 "Authoritative component growth preserves detector samples: "+graph);
+        check(!graph.contains(" aliases ") && !graph.contains("First") && !graph.contains("Third"),
+                "Native report is canonical before verified host alias enrichment: "+graph);
         v4Event("command","me","mod modo live",t+204,null,"");
         check(nativeMessage("Fourth","F per privato?",t+205,"gamma",V4_INSTANCE,"103","100,101,102,103",0,0)
                 .contains("infrazione 1 (avviso)"),"Monitor did not advance escalation");
