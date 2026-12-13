@@ -181,6 +181,69 @@ public class LuaAutoModStorageTest {
         assertTrue(db.commit(SCRIPT,s.version,Arrays.asList("store",LuaAutoModWatch.META,score+","+at+",0,0")));
     }
 
+    private String stats(String command,long at) throws IOException {
+        return value(db.snapshot(SCRIPT,SERVER,null,at,false,null,command),LuaAutoModStats.RESULT);
+    }
+
+    @Test public void statisticsKeepAllThirtyDayDetailsAndLifetimeTotalsAfterReopen() throws Exception {
+        for(int i=0;i<1300;i++) {
+            LuaScriptStorage.Snapshot state=watch(i+1,Long.toString(i+1),NOW+i,"#room",0);
+            assertTrue(db.commit(SCRIPT,state.version,Arrays.asList("store",LuaAutoModStats.RECORD,"1")));
+        }
+        db.close();db=new LuaAutoModStorage(context,directory,legacy);
+        assertTrue(stats("mod stats 30d #room",NOW+1300).contains("Avvisi: 1300"));
+        assertTrue(stats("mod stats 1d",NOW+1300).contains("Avvisi: 1300"));
+        assertTrue(stats("mod stats all #else",NOW+1300).contains("Avvisi: 0"));
+        assertTrue(stats("mod stats 30d wrong",NOW+1300).contains("Uso:"));
+        db.snapshot(SCRIPT,SERVER,null,NOW+1300+LuaAutoModStats.RETENTION,true);
+        assertTrue(stats("mod stats 30d",NOW+1300+LuaAutoModStats.RETENTION).contains("Avvisi: 0"));
+        assertTrue(stats("mod stats all",NOW+1300+LuaAutoModStats.RETENTION).contains("Avvisi: 1300"));
+        try(android.database.Cursor c=db.getReadableDatabase().rawQuery("SELECT count(*) FROM stats_buckets",null)) {
+            assertTrue(c.moveToFirst());assertEquals(1,c.getInt(0));
+        }
+    }
+
+    @Test public void statisticsCommitAtomicallyWithModerationState() throws Exception {
+        LuaScriptStorage.Snapshot state=watch(1,"1",NOW,"#room",0);
+        try {
+            db.commit(SCRIPT,state.version,Arrays.asList("store",LuaAutoModStats.RECORD,"2",
+                    "store",shard(2),row(2,2,NOW,1)));
+            fail("Foreign infraction accepted");
+        } catch(IOException expected) { }
+        assertTrue(stats("mod stats all",NOW+1).contains("Mute 2m: 0"));
+        state=watch(1,"1",NOW+2,"#room",0);
+        assertTrue(db.commit(SCRIPT,state.version,Arrays.asList("store",LuaAutoModStats.RECORD,"2",
+                "store",shard(1),row(1,2,NOW+2,1))));
+        assertTrue(stats("mod stats all",NOW+3).contains("Mute 2m: 1"));
+        assertFalse(db.portable(SCRIPT).containsKey(LuaAutoModStats.RECORD));
+        assertFalse(db.portable(SCRIPT).containsKey(LuaAutoModStats.RESULT));
+    }
+
+    @Test public void legacyPartialPeriodsAndTotalsSurvivePortableStatsRoundTrip() throws Exception {
+        String legacyStats=SERVER+"\t#room\t"+(NOW-100)+"\t"+(NOW-10)
+                +"\t5,1,0,0,0,0,0\t"+String.format(java.util.Locale.ROOT,"%010x1%010x2",NOW-5,NOW-4);
+        LuaScriptStorage.Snapshot state=db.snapshot(SCRIPT,SERVER,null,NOW,false);
+        assertTrue(db.commit(SCRIPT,state.version,Arrays.asList("store","v4.stat0",legacyStats)));
+        String all=stats("mod stats all",NOW+1);
+        assertTrue(all.contains("Avvisi: 5"));assertTrue(all.contains("Mute 2m: 1"));
+        String period=stats("mod stats 1d",NOW+1);
+        assertTrue(period.contains("Avvisi: 1"));assertTrue(period.contains("periodo parziale"));
+        assertFalse(db.portable(SCRIPT).containsKey("v4.stat0"));
+        java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+        db.exportStats(SCRIPT,out);
+        byte[] backup=out.toByteArray();
+        LuaAutoModStatsStorage.read(null,SCRIPT,new java.io.ByteArrayInputStream(backup));
+        db.remove(SCRIPT);
+        db.restoreStats(SCRIPT,new java.io.ByteArrayInputStream(backup));
+        assertEquals(all,stats("mod stats all",NOW+1));
+        assertEquals(period,stats("mod stats 1d",NOW+1));
+        try {
+            LuaAutoModStatsStorage.read(null,SCRIPT,new java.io.ByteArrayInputStream(
+                    java.util.Arrays.copyOf(backup,backup.length-1)));
+            fail("Truncated statistics backup accepted");
+        } catch(IOException expected) { }
+    }
+
     @Test public void watchdogStateHasNoGlobalGroupCeilingAndSurvivesReopen() throws Exception {
         for(int i=1;i<=1050;i++)saveWatch(watch(i,Integer.toString(i),NOW,"#room",0),NOW,i);
         db.close();db=new LuaAutoModStorage(context,directory,legacy);

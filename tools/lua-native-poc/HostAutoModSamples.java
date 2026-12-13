@@ -11,8 +11,9 @@ import java.util.Map;
 final class HostAutoModSamples {
     private static final Map<String,List<LuaAutoModSamples.Row>> rows=new HashMap<>();
     private static final Map<String,Map<Long,LuaAutoModWatch.State>> watches=new HashMap<>();
+    private static final Map<String,List<LuaAutoModStats.Bucket>> stats=new HashMap<>();
     private static long next;
-    static void clear(){rows.clear();watches.clear();next=0;}
+    static void clear(){rows.clear();watches.clear();stats.clear();next=0;}
     private static byte[] b(String s){return NativeLuaRuntime.utf8(s);}
     private static String s(byte[] v){return NativeLuaRuntime.decode(v);}
 
@@ -61,6 +62,20 @@ final class HostAutoModSamples {
             Map<Long,LuaAutoModWatch.State> scoped=null;
             Map<String,String> watchState=null;
             byte[][] projected=storage;
+            LuaAutoModStats.Request query="command".equals(event)?LuaAutoModStats.request(s(text),time):null;
+            String statsPrefix=script+"/"+s(server)+"/";
+            if(query!=null) {
+                LuaAutoModStats.Summary aggregate=new LuaAutoModStats.Summary(query);
+                for(Map.Entry<String,List<LuaAutoModStats.Bucket>> e:stats.entrySet()) {
+                    if(!e.getKey().startsWith(statsPrefix)||
+                            (query.channel!=null&&!e.getKey().equals(statsPrefix+query.channel)))continue;
+                    for(LuaAutoModStats.Bucket bucket:e.getValue()) {
+                        aggregate.coverage(bucket.at,0);
+                        if(query.all()||(bucket.at>=query.from&&bucket.at<query.to))aggregate.add(bucket.kind,bucket.count);
+                    }
+                }
+                projected=append(projected,java.util.Collections.singletonMap(LuaAutoModStats.RESULT,aggregate.render()));
+            }
             if(node>0) {
                 watch=new LuaAutoModWatch.Projection(ch,wire[1]+":"+wire[2],nodes);
                 scoped=watches.get(prefix+ch);
@@ -93,9 +108,13 @@ final class HostAutoModSamples {
             List<byte[]> out=new ArrayList<>();out.add(reply[0]);
             LuaAutoModSamples.Row row=null;
             boolean changed=false;
+            int stat=0;
             for(int i=1;i<reply.length;i+=3) {
                 String kind=s(reply[i]),key=s(reply[i+1]),value=s(reply[i+2]);
-                if("store".equals(kind)&&LuaAutoModSamples.DONE.equals(key)) {
+                if("store".equals(kind)&&LuaAutoModStats.RECORD.equals(key)) {
+                    if(node<=0||stat!=0)throw new AssertionError("Invalid statistic scope");
+                    stat=LuaAutoModStats.category(value);
+                } else if("store".equals(kind)&&LuaAutoModSamples.DONE.equals(key)) {
                     if(summary==null||row!=null)throw new AssertionError("Invalid sample completion");
                     row=summary.record(value);
                 } else if(("store".equals(kind)||"erase".equals(kind))&&LuaAutoModWatch.key(key)) {
@@ -112,6 +131,7 @@ final class HostAutoModSamples {
                 target.put(node,new LuaAutoModWatch.State(++next,time,watch.revision,watch.members,watchState));
             }
             if(row!=null&&row.useful())rows.computeIfAbsent(prefix+node,ignored->new ArrayList<>()).add(row);
+            if(stat!=0)stats.computeIfAbsent(statsPrefix+ch,ignored->new ArrayList<>()).add(new LuaAutoModStats.Bucket(time,stat,1));
             return out.toArray(new byte[0][]);
         } catch(java.io.IOException ex){throw new AssertionError(ex);}
     }

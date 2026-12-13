@@ -81,6 +81,48 @@ public class LuaScriptBackupTest {
         }
     }
 
+    @Test public void autoModStatisticsRoundTripThroughRealZipBackup() throws Exception {
+        Application app=ApplicationProvider.getApplicationContext();
+        ReflectionHelpers.setStaticField(LuaScriptStore.class,"instance",null);
+        LuaScriptStore store=LuaScriptStore.get(app);
+        store.clearAll();
+        String id="ca1d439a-bfde-4cc4-b8c7-5bcbd0eddf8a";
+        String server="ad9dfd3d-9d7d-4aeb-b047-a8d3cc673267";
+        long at=1797100000L;
+        byte[] source="tiarca.on('command', function(e) end)".getBytes(StandardCharsets.UTF_8);
+        StringBuilder hash=new StringBuilder();
+        for(byte b:MessageDigest.getInstance("SHA-256").digest(source))hash.append(String.format("%02x",b&0xff));
+        JSONObject script=new JSONObject();
+        script.put("id",id);script.put("name","automod_v4.lua");script.put("sha256",hash.toString());
+        script.put("server",server);script.put("enabled",true);script.put("send",true);script.put("error","");
+        File initial=File.createTempFile("automod-initial-", ".zip",app.getCacheDir());
+        File backup=File.createTempFile("automod-backup-", ".zip",app.getCacheDir());
+        try {
+            try(ZipFile zip=new ZipFile(initial)) {
+                ZipParameters params=new ZipParameters();
+                params.setFileNameInZip("lua_scripts/"+id+".lua");
+                zip.addStream(new ByteArrayInputStream(source),params);
+                params.setFileNameInZip("lua_scripts/index.json");
+                zip.addStream(new ByteArrayInputStream(new JSONArray().put(script).toString().getBytes(StandardCharsets.UTF_8)),params);
+            }
+            try(ZipFile zip=new ZipFile(initial)){store.restoreFromBackup(zip);}
+            LuaAutoModStorage db=ReflectionHelpers.getField(store,"autoModStorage");
+            LuaScriptStorage.Snapshot state=db.snapshot(id,server,null,at,false);
+            assertTrue(db.commit(id,state.version,java.util.Arrays.asList("store","v4.stat0",
+                    server+"\t#room\t"+at+"\t0\t1,0,0,0,0,0,0\t"+String.format(java.util.Locale.ROOT,"%010x1",at))));
+            try(ZipFile zip=new ZipFile(backup)){
+                store.exportToBackup(zip,new ZipParameters());
+                assertNotNull(zip.getFileHeader("lua_scripts/"+id+".stats.bin"));
+            }
+            try(ZipFile zip=new ZipFile(backup)){store.restoreFromBackup(zip);}
+            assertFalse(store.find(id).enabled);assertFalse(store.find(id).allowStorage);
+            LuaScriptStorage.Snapshot report=db.snapshot(id,server,null,at+1,false,null,"mod stats all");
+            assertTrue(report.pairs().stream().anyMatch(v->v.contains("Avvisi: 1")));
+        } finally {
+            store.clearAll();initial.delete();backup.delete();
+        }
+    }
+
     @Test public void scriptNamesCannotInjectFakeLocalNotices() {
         assertTrue(LuaScriptStore.validScriptName("my-test.lua"));
         assertTrue(LuaScriptStore.validScriptName("Prova_ù.lua"));

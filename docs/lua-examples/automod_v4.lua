@@ -627,161 +627,15 @@ api.tmute(ch,nick,duration)
 if hasVoice(e)then api.mode(ch,nick,"-v")end
 end
 end
--- Bounded stats, separate archive.
--- Stats: 10 hex time digits + category.
--- Cutoff marks partial periods.
-local statQ,statLost={},0
-local statP={oggi=true,ieri=true,["1d"]=true,["7d"]=true,["30d"]=true,all=true}
-local function statKey(server,ch)
-return "v4.stat"..(shard(server.."/"..ch)%3)
-end
-local function statRows(raw)
-local rows={}
-for line in(raw or ""):gmatch("[^\n]+")do
-local server,ch,start,cut,tot,events=line:match("^([^\t]+)\t([^\t]+)\t(%d+)\t(%d+)\t([%d,]+)\t([%da-f]*)$")
-if not server or #events%11~=0 then error("statistiche non leggibili")end
-local cnt={}
-for v in tot:gmatch("%d+")do cnt[#cnt+1]=tonumber(v)end
-if #cnt~=7 then error("statistiche non leggibili")end
-rows[#rows+1]={server,ch,tonumber(start),tonumber(cut),cnt,events}
-end
-return rows
-end
-local function statWrite(q)
-local key=statKey(q[1],q[2])
-local rows=statRows(api.storage.get(key))
-local count=0
-for _,q in ipairs(statQ)do
-if statKey(q[1],q[2])~=key then break end
-count=count+1
-local r
-for _,v in ipairs(rows)do
-if v[1]==q[1]and v[2]==q[2]then r=v;break end
-end
-if not r then
-r={q[1],q[2],q[3],0,{0,0,0,0,0,0,0},""}
-rows[#rows+1]=r
-end
-r[3]=math.min(r[3],q[3])
-r[5][q[4]]=r[5][q[4]]+1
-r[6]=r[6]..string.format("%010x%d",q[3],q[4])
-local pos=1
-while pos<=#r[6]do
-local t=tonumber(r[6]:sub(pos,pos+9),16)
-if t>=q[3]-30*86400 then break end
-r[4]=math.max(r[4],t);pos=pos+11
-end
-if pos>1 then r[6]=r[6]:sub(pos)end
-end
--- Size accounting uses the exact wire length. Drop event prefixes by offset,
--- not by repeatedly allocating and re-encoding a 4 KiB shard near the heap cap.
-local size=#rows-1
-for _,r in ipairs(rows)do
-r[7]=table.concat(r[5],",");r[8]=1
-size=size+#r[1]+#r[2]+#tostring(r[3])+#tostring(r[4])+#r[7]+#r[6]+5
-end
-while size>4096 do
-local eld,stamp
-for _,r in ipairs(rows)do
-if r[8]<=#r[6]then
-local s=r[6]:sub(r[8],r[8]+9)
-if not stamp or s<stamp then eld,stamp=r,s end
-end
-end
-if not eld then error("statistiche piene")end
-local digits=#tostring(eld[4])
-eld[4]=math.max(eld[4],tonumber(stamp,16));eld[8]=eld[8]+11
-size=size-11+#tostring(eld[4])-digits
-end
-local out={}
-for i,r in ipairs(rows)do
-out[i]=table.concat({r[1],r[2],r[3],r[4],r[7],r[6]:sub(r[8])},"\t")
-end
-local raw=table.concat(out,"\n")
-if #raw~=size then error("statistiche: dimensione incoerente")end
-api.storage.set(key,raw)
-return count
-end
-local function flushStats()
-if #statQ==0 then return false end
-local ok,n=pcall(statWrite,statQ[1])
-if ok then for i=1,n do table.remove(statQ,1)end end
-return ok
-end
+-- One event-local statistic action, committed with the watchdog and infraction.
 local function statRec(e,now,label,level)
 local k=label=="monitor" and 7 or label=="avviso" and 1 or
 label=="tmute" and level or label=="tbankick" and(level==4 and 5 or 6)
-if not k then return end
--- Retry a full queue instead of turning one temporary allocation failure
--- into permanent loss until a timer. At most one successful write per callback.
-local flushed=false
-if #statQ>=32 then
-flushed=flushStats()
-if #statQ>=32 then statLost=statLost+1;return end
+if k then api.storage.set("v4.stats.record",tostring(k))end
 end
-statQ[#statQ+1]={e.server,e.channel:lower(),now,k}
-if not flushed then flushStats()end
-end
--- Rome midnight (EU DST) or UTC.
-local function statOff(t)
-local day=t//86400
-local year,jan=1970,0
-local function leap(y)return y%4==0 and(y%100~=0 or y%400==0)end
-while day>=jan+(leap(year)and 366 or 365)do
-jan=jan+(leap(year)and 366 or 365);year=year+1
-end
-local march=jan+(leap(year)and 90 or 89)
-local oct=jan+(leap(year)and 304 or 303)
-local function sunday(d)return d-(d+4)%7 end
-return t>=sunday(march)*86400+3600 and t<sunday(oct)*86400+3600 and 7200 or 3600
-end
-local function statShow(e,rest)
-local period,ch,utc
-for v in rest:lower():gmatch("%S+")do
-if statP[v]and not period then period=v
-elseif v=="utc" and not utc then utc=true
-elseif v:match("^[#&+!][^,%s:%c]+$")and #v<=64 and not ch then ch=v
-else api.show("AutoMod V4","Uso: /lua mod stats [oggi|ieri|1d|7d|30d|all] [#canale] [utc]");return end
-end
-period=period or "oggi"
-local now=tonumber(e.timestamp)or 0
-if now<=0 then api.show("AutoMod V4","Orario non disponibile");return end
-local from,to=0,now+1
-if period=="oggi" or period=="ieri" then
-local day=(now+(utc and 0 or statOff(now)))//86400*86400
-local function midnight(d)return d-(utc and 0 or statOff(d))end
-if period=="ieri" then from,to=midnight(day-86400),midnight(day)
-else from=midnight(day)end
-elseif period~="all" then from=now-tonumber(period:sub(1,-2))*86400 end
-local sums={0,0,0,0,0,0,0}
-local partial,first=false,nil
-for i=0,2 do
-local ok,rows=pcall(function()return statRows(api.storage.get("v4.stat"..i))end)
-if not ok then partial=true else
-for _,r in ipairs(rows)do
-if r[1]==e.server and(not ch or r[2]==ch)then
-first=math.min(first or r[3],r[3])
-if period=="all" then
-for j=1,7 do sums[j]=sums[j]+r[5][j]end
-else
-if r[4]>=from then partial=true end
-for stamp,kind in r[6]:gmatch("(%x%x%x%x%x%x%x%x%x%x)([1-7])")do
-local t=tonumber(stamp,16)
-if t>=from and t<to then local k=tonumber(kind);sums[k]=sums[k]+1 end
-end
-end
-end
-end
-end
-end
-local pend=0
-for _,q in ipairs(statQ)do if q[1]==e.server and(not ch or q[2]==ch)then pend=pend+1 end end
-local note=partial and "\nATTENZIONE: periodo parziale (archivio limitato/non leggibile)." or ""
-if pend>0 or statLost>0 then note=note..string.format("\nIn attesa: %d; non registrati nella sessione: %d.",pend,statLost)end
-if not first or(period~="all" and first>from)then note=note.."\nRaccolta dal primo evento utile; nessun dato retroattivo." end
-api.show("AutoMod V4",string.format("%s | %s%s\nAvvisi: %d\nMute 2m: %d\nMute 15m: %d\nMute 3h: %d\nBan+kick 3h: %d\nBan+kick 24h: %d\nTotale sanzioni richieste: %d\nMonitor: %d",
-period,ch or "tutti i canali",(period=="oggi" or period=="ieri")and(utc and " (UTC)" or " (Europe/Rome)")or "",
-sums[1],sums[2],sums[3],sums[4],sums[5],sums[6],sums[2]+sums[3]+sums[4]+sums[5]+sums[6],sums[7])..note)
+local function statShow()
+local result=api.storage.get("v4.stats.result")
+api.show("AutoMod V4",result or "Statistiche native non disponibili; aggiornare TIARCA")
 end
 local function detected(e,id,engine,rule,pct,now,c,score,lim,count,refs)
 local pick,level,bestAt=native.history(e,id,now,c)
@@ -1104,7 +958,6 @@ local c=cfgs[server]
 return 60*(c and c.minutes or 15)
 end
 api.on("timer",function(e)
-flushStats()
 failed=false
 if not load()then api.log("V4: config non leggibile");return end
 local now=tonumber(e.timestamp)or 0
@@ -1162,7 +1015,7 @@ local op,rest=raw:match("^%s*mod%s+(%S+)%s*(.-)%s*$")
 if not op then if raw:match("^%s*mod%s*$")then help("")end;return end
 if op=="help" then help(rest);return end
 if op=="close" and rest=="" then api.close_pms();return end
-if op=="stats" then flushStats();statShow(e,rest);return end
+if op=="stats" then statShow();return end
 if op=="identita" and rest=="" then
 show(string.format("Identity native: %s; complete %d; direct-only %d; missing %d; revision changes %d",native.revision[e.server]and "ON"or "ATTESA",native.ok,native.direct,native.missing,native.changes));return end
 failed=false

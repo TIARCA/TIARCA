@@ -610,9 +610,14 @@ public final class LuaScriptStore {
 
     synchronized LuaScriptStorage.Snapshot storageRevision(String id,String server,String archiveWire,
                                                             long eventSeconds,boolean timer,String channel) throws IOException {
+        return storageRevision(id,server,archiveWire,eventSeconds,timer,channel,null);
+    }
+
+    synchronized LuaScriptStorage.Snapshot storageRevision(String id,String server,String archiveWire,
+                                                            long eventSeconds,boolean timer,String channel,String command) throws IOException {
         Script script=requireStorage(id,server);
         return LuaModerationPolicy.v4Script(script)
-                ? autoModStorage.snapshot(id,server,archiveWire,eventSeconds,timer,channel)
+                ? autoModStorage.snapshot(id,server,archiveWire,eventSeconds,timer,channel,command)
                 : storage.snapshot(id);
     }
 
@@ -720,9 +725,19 @@ public final class LuaScriptStore {
                 manifest.put(data);
                 params.setFileNameInZip("lua_scripts/" + s.id + ".lua");
                 zip.addStream(new ByteArrayInputStream(sourceBytes(s)), params);
-                if(LuaModerationPolicy.v4Script(s))
+                if(LuaModerationPolicy.v4Script(s)) {
                     storage.exportValues(zip,params,s.id,autoModStorage.portable(s.id));
-                else storage.export(zip, params, s.id);
+                    File stats=File.createTempFile("automod-stats-", ".bin", context.getCacheDir());
+                    try {
+                        try(java.io.OutputStream out=new java.io.BufferedOutputStream(new java.io.FileOutputStream(stats))) {
+                            autoModStorage.exportStats(s.id,out);
+                        }
+                        params.setFileNameInZip("lua_scripts/"+s.id+".stats.bin");
+                        try(InputStream in=new java.io.BufferedInputStream(new java.io.FileInputStream(stats))) {
+                            zip.addStream(in,params);
+                        }
+                    } finally {stats.delete();}
+                } else storage.export(zip, params, s.id);
             }
             params.setFileNameInZip(BACKUP_INDEX);
             zip.addStream(new ByteArrayInputStream(
@@ -759,6 +774,12 @@ public final class LuaScriptStore {
                     throw new IOException("Lua backup integrity check failed");
                 data.put(entry.id, source);
                 stored.put(entry.id, storage.inspectBackup(zip, entry.id));
+                if(LuaModerationPolicy.v4Script(entry)) {
+                    FileHeader stats=zip.getFileHeader("lua_scripts/"+entry.id+".stats.bin");
+                    if(stats!=null)try(InputStream in=new java.io.BufferedInputStream(zip.getInputStream(stats))) {
+                        LuaAutoModStatsStorage.read(null,entry.id,in);
+                    }
+                }
                 restored.add(entry.configured("", false, false, ""));
             }
         } catch (JSONException error) {
@@ -768,6 +789,12 @@ public final class LuaScriptStore {
         for (Script item : restored) {
             writeSource(item.id, data.get(item.id));
             storage.restoreValidated(item.id, stored.get(item.id));
+            if(LuaModerationPolicy.v4Script(item)) {
+                FileHeader stats=zip.getFileHeader("lua_scripts/"+item.id+".stats.bin");
+                if(stats!=null)try(InputStream in=new java.io.BufferedInputStream(zip.getInputStream(stats))) {
+                    autoModStorage.restoreStats(item.id,in);
+                }
+            }
             scripts.add(item);
         }
         save();
