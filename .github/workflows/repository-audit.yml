@@ -47,6 +47,61 @@ jobs:
           path: build/repository-audit/
           if-no-files-found: warn
           retention-days: 30
+      - name: Export exact tracked sources for semantic review
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/audit-source
+          python - <<'PY'
+          import hashlib
+          import pathlib
+          import subprocess
+          import tarfile
+
+          dest = pathlib.Path("build/audit-source")
+          for name, revision in (("baseline", "93bb75f35eb6c97353ffa75d811831861163c8b8"),
+                                 ("current", "HEAD")):
+              commit = subprocess.check_output(["git", "rev-parse", revision]).decode().strip()
+              tree = subprocess.check_output(["git", "rev-parse", commit + "^{tree}"]).decode().strip()
+              entries = subprocess.check_output(["git", "ls-tree", "-r", "-z", "--full-tree", commit])
+              expected = {}
+              for entry in entries.split(b"\0"):
+                  if not entry:
+                      continue
+                  meta, path = entry.split(b"\t", 1)
+                  mode, kind, oid = meta.decode("ascii").split()
+                  if kind != "blob" or mode not in ("100644", "100755"):
+                      raise SystemExit("Unsupported source archive entry: " + repr(entry))
+                  expected[path.decode("utf-8")] = (mode, oid)
+              target = dest / (name + ".tar.gz")
+              subprocess.run(["git", "archive", "--format=tar.gz", "-o", str(target), commit], check=True)
+              seen = set()
+              with tarfile.open(target, "r:gz") as archive:
+                  for member in archive:
+                      if member.isdir():
+                          continue
+                      if not member.isfile() or member.name not in expected or member.name in seen:
+                          raise SystemExit("Unexpected source archive entry: " + member.name)
+                      mode, oid = expected[member.name]
+                      data = archive.extractfile(member).read()
+                      actual = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+                      if actual != oid or bool(member.mode & 0o111) != (mode == "100755"):
+                          raise SystemExit("Source archive mismatch: " + member.name)
+                      seen.add(member.name)
+              if seen != set(expected):
+                  raise SystemExit("Source archive missing paths: " + repr(sorted(set(expected) - seen)))
+              (dest / (name + "-provenance.txt")).write_text(
+                  f"commit={commit}\ntree={tree}\nverified_blobs={len(seen)}\n"
+                  f"archive_sha256={hashlib.sha256(target.read_bytes()).hexdigest()}\n", encoding="utf-8")
+              print(f"{name}: verified {len(seen)} tracked blobs, commit {commit}, tree {tree}")
+          PY
+      - name: Upload verified source snapshots
+        uses: actions/upload-artifact@v6
+        with:
+          name: repository-audit-source
+          path: build/audit-source/
+          if-no-files-found: error
+          retention-days: 30
   lint:
     name: Android lint (${{ matrix.flavor }})
     runs-on: ubuntu-latest

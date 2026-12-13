@@ -150,3 +150,8 @@ CI #1510 verde dopo retry HTTP 429; audit #9 conferma 350 errori/827 warning. Ag
 ### 4.5 — verifica A45-02 fallback
 
 CI #1511 verde, 8/8 test fallback; riproducibilità #682 doppia build e confronti verdi. Audit #10 F-Droid 350 errori/827 warning, Standard non verificato per dipendenze `Could not find` con URL Central nella lista di ricerca. Esteso retry a questo formato preciso, stessi artifact e massimo tre tentativi, test aggiunto. Nuova CI da verificare; download effettivi con fallback Gradle non verificati. 4.5 aperta.
+
+
+### 4.5 — A45-08 quinto gruppo e snapshot semantico
+
+CI #1512 verde, fallback 9/9 test; audit #11 conferma 350 errori/827 warning per flavor. Localizzati mode IRC (104 chiavi, 728 traduzioni), esteso gate. Aggiunto export verificato di baseline e checkout corrente per revisione semantica, candidato risorsa insp_K da verificare su tutto il tree. Attesi 246 errori residui, non verificati. 4.5 aperta.

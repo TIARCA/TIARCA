@@ -147,7 +147,8 @@ def main():
     # supported locales. Older groups are added here as they are localized.
     complete_groups = ("identity_archive.xml", "lua_eject_strings.xml", "lua_journal_export.xml",
                        "private_history.xml", "strings_private_presence.xml", "identity_browser.xml",
-                       "lua_diagnostics.xml", "lua_scripts.xml")
+                       "lua_diagnostics.xml", "lua_scripts.xml",
+                       "mode_descriptions.xml", "mode_registry_strings.xml")
     for filename in complete_groups:
         source, duplicates = parse_file(ROOT / "values" / filename)
         if not source or duplicates:
