@@ -23,6 +23,28 @@ public class SQLiteCompactionPolicyTest {
         assertFalse(SQLiteCompactionPolicy.qualifies(0,10000,5000));
     }
 
+    @Test public void physicalDatabaseSizeIncludesSidecarsWithoutCreatingFiles() throws Exception {
+        Context context=ApplicationProvider.getApplicationContext();
+        File file=new File(context.getCacheDir(),"size-"+java.util.UUID.randomUUID()+".db");
+        String[] suffixes={"","-wal","-shm","-journal"};
+        long[] sizes={4096,8192,32768,512};
+        try {
+            assertEquals(0,SQLiteCompactionPolicy.diskBytes(file));
+            assertFalse(file.exists());
+            long expected=0;
+            for(int i=0;i<suffixes.length;i++) {
+                File part=new File(file.getPath()+suffixes[i]);
+                try(java.io.RandomAccessFile handle=new java.io.RandomAccessFile(part,"rw")) {
+                    handle.setLength(sizes[i]);
+                }
+                expected+=sizes[i];
+                assertEquals(expected,SQLiteCompactionPolicy.diskBytes(file));
+            }
+        } finally {
+            for(String suffix:suffixes)new File(file.getPath()+suffix).delete();
+        }
+    }
+
     @Test public void actualFreelistDoesNotCountAsOccupiedAndVacuumPreservesLiveRow() {
         Context context=ApplicationProvider.getApplicationContext();
         File file=new File(context.getCacheDir(),"compaction-"+java.util.UUID.randomUUID()+".db");

@@ -643,6 +643,11 @@ public final class LuaScriptStore {
                 ? autoModStorage.commit(id,revision,actions,source)
                 : storage.applyBatch(id,revision,actions).version != revision;
     }
+    long autoModDiskBytes() {
+        return io.mrarm.chatlib.android.storage.SQLiteCompactionPolicy.diskBytes(
+                new File(autoModStorage.getDatabaseName()));
+    }
+
     synchronized boolean autoModInboxAcked(String script,String source) {
         return autoModStorage.inboxAcked(script,source);
     }

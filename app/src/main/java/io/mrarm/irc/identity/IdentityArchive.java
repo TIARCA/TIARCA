@@ -1334,10 +1334,13 @@ public final class IdentityArchive {
 
     /** Worker-only, aggregate diagnostics: includes transient SQLite sidecars. */
     long diskBytes() {
-        long size=file.length();
-        for(String suffix:new String[]{"-wal","-shm","-journal"})
-            size+=new File(file.getPath()+suffix).length();
-        return size;
+        return io.mrarm.chatlib.android.storage.SQLiteCompactionPolicy.diskBytes(file);
+    }
+
+    /** Worker-only diagnostic; does not initialize or open the archive. */
+    public static long diskBytes(Context context) {
+        return io.mrarm.chatlib.android.storage.SQLiteCompactionPolicy.diskBytes(
+                new File(context.getApplicationContext().getNoBackupFilesDir(),FILE_NAME));
     }
 
     public synchronized void close() {

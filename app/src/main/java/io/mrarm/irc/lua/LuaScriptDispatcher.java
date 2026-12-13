@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.os.Bundle;
+import android.os.Debug;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
@@ -15,6 +16,7 @@ import android.os.RemoteException;
 import android.os.SystemClock;
 
 import java.io.IOException;
+import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -25,6 +27,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import io.mrarm.chatlib.NoSuchChannelException;
+import io.mrarm.chatlib.android.storage.SQLiteCompactionPolicy;
 import io.mrarm.chatlib.dto.MessageInfo;
 import io.mrarm.chatlib.dto.StatusMessageInfo;
 import java.util.Date;
@@ -874,6 +877,28 @@ public final class LuaScriptDispatcher {
                     + "; invalidati " + metrics.count(LuaEngineMetrics.Count.INBOX_DISCARDED)
                     + "; residui da processi precedenti " + metrics.count(LuaEngineMetrics.Count.INBOX_ABANDONED)
                     + "; errori " + metrics.count(LuaEngineMetrics.Count.INBOX_FAILURE));
+            io.post(() -> {
+                try {
+                    long identities=IdentityArchive.diskBytes(context);
+                    long moderation=store.autoModDiskBytes();
+                    long queue=SQLiteCompactionPolicy.diskBytes(new File(inbox.getDatabaseName()));
+                    Runtime runtime=Runtime.getRuntime();
+                    long heap=runtime.totalMemory()-runtime.freeMemory();
+                    long pss=Debug.getPss();
+                    String disk="[Lua] SQLite su disco (byte, inclusi WAL/SHM/journal): identita "
+                            +identities+"; AutoMod "+moderation+"; inbox "+queue
+                            +"; totale "+(identities+moderation+queue);
+                    String memory="[Lua] Processo principale: heap Java usato "+heap
+                            +" byte; PSS "+(pss>0?pss+" KiB":"n/d")
+                            +" (non include il processo Lua isolato)";
+                    main.post(() -> {
+                        emitConsole(connection,disk);
+                        emitConsole(connection,memory);
+                    });
+                } catch(RuntimeException failure) {
+                    main.post(() -> emitConsole(connection,"[Lua] Misure SQLite/RAM non disponibili"));
+                }
+            });
         } else if ("status".equals(builtin)) {
             io.post(() -> {
                 int queued = moderationPacer.pendingCount(server);

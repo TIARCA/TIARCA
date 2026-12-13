@@ -34,6 +34,15 @@ public final class SQLiteCompactionPolicy {
         return true;
     }
 
+    /** File lengths, including reusable database pages and temporary sidecars.
+     * Does not open, checkpoint or create the database. */
+    public static long diskBytes(java.io.File file) {
+        long size=file.length();
+        for(String suffix:new String[]{"-wal","-shm","-journal"})
+            size+=new java.io.File(file.getPath()+suffix).length();
+        return size;
+    }
+
     public static long occupiedBytes(SQLiteDatabase db) {
         long pageSize=pragma(db,"page_size"),pages=pragma(db,"page_count"),free=pragma(db,"freelist_count");
         return Math.multiplyExact(pageSize,Math.max(0,pages-free));
