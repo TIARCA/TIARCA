@@ -187,7 +187,8 @@ public final class IdentityArchive {
                         // Only actual server events have a transition here.
                         db.execSQL("INSERT OR IGNORE INTO identity_session_events(identity_id,at,kind,before_nick,after_nick,account)"
                                 + " VALUES(?,?,?,?,?,?)",new Object[]{from,event.before.at,event.transition.name(),
-                                event.before.nick,event.after.nick,event.after.account});
+                                atom(db,atoms,event.before.nick),atom(db,atoms,event.after.nick),
+                                atom(db,atoms,event.after.account)});
                     } else {
                         Object[] args = {Math.min(from,to),Math.max(from,to),event.transition.name(),
                                 event.before.at,event.before.at};
@@ -211,9 +212,11 @@ public final class IdentityArchive {
 
     private long recordSample(SQLiteDatabase db,Map<String,Long> atoms,IdentityRecognition.Sample s,long hint) {
         long cutoff=s.at-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
-        String maskKey=maskKey(s),accountKey=accountKey(s);
-        db.delete("identity_aliases","mask_key=? AND last_seen<? AND NOT "+pinned("identity_aliases.identity_id"),new String[]{maskKey,str(cutoff)});
-        long id=resolveNode(db,s,cutoff,hint,false);
+        MaskRef mask=maskRef(db,atoms,s);
+        String accountKey=accountKey(s);
+        db.delete("identity_aliases","mask_id=? AND nick_key=? AND last_seen<? AND NOT "+pinned("identity_aliases.identity_id"),
+                new String[]{str(mask.id),str(mask.nick),str(cutoff)});
+        long id=resolveNode(db,s,mask,cutoff,hint,false);
         if(id==AMBIGUOUS)return 0;
         long n=atom(db,atoms,s.nick),i=atom(db,atoms,s.ident),h=atom(db,atoms,s.host);
         long rawAccount=atom(db,atoms,s.account),foldedAccount=atom(db,atoms,accountKey);
@@ -243,27 +246,23 @@ public final class IdentityArchive {
             if(!row.moveToFirst())throw new IllegalStateException("Missing technical identity");
             ownerAccount=row.getLong(0);
         }
-        db.execSQL("INSERT OR IGNORE INTO identity_aliases(identity_id,nick,mask_key,account_key,first_seen,last_seen)"
-                + " VALUES(?,?,?,?,?,?)",new Object[]{id,n,maskKey,ownerAccount,s.at,s.at});
-        try(Cursor row=db.rawQuery("SELECT identity_id FROM identity_aliases WHERE mask_key=? AND account_key=?",
-                new String[]{maskKey,str(ownerAccount)})) {
-            if(!row.moveToFirst()||row.getLong(0)!=id)
-                throw new IllegalStateException("Duplicate technical mask owner");
-        }
-        db.execSQL("UPDATE identity_aliases SET nick=CASE WHEN last_seen<=? THEN ? ELSE nick END,"
-                + "first_seen=min(first_seen,?),last_seen=max(last_seen,?) WHERE identity_id=? AND mask_key=?",
-                new Object[]{s.at,n,s.at,s.at,id,maskKey});
+        // Update a known alias, otherwise insert its association to the shared mask.
+        if(updateRows(db,"UPDATE identity_aliases SET nick=CASE WHEN last_seen<=? THEN ? ELSE nick END,"
+                + "first_seen=min(first_seen,?),last_seen=max(last_seen,?) WHERE identity_id=? AND mask_id=? AND nick_key=? AND account_key=?",
+                s.at,n,s.at,s.at,id,mask.id,mask.nick,ownerAccount)==0)
+            db.execSQL("INSERT INTO identity_aliases(identity_id,nick,mask_id,nick_key,account_key,first_seen,last_seen)"
+                    + " VALUES(?,?,?,?,?,?,?)",new Object[]{id,n,mask.id,mask.nick,ownerAccount,s.at,s.at});
         db.execSQL("UPDATE identities SET first_seen=min(first_seen,?),last_seen=max(last_seen,?) WHERE id=?",
                 new Object[]{s.at,s.at,id});
         for(IdentityRecognition.Key key:IdentityRecognition.keys(s)) {
             long[] k=keyRefs(db,atoms,key.kind,key.value);
             if(key.kind==IdentityRecognition.Kind.ACCOUNT)
                 rememberAccount(db,s.network,mappingCode(s.mapping),k[2],s.at,s.at);
-            db.execSQL("INSERT OR IGNORE INTO recognition_keys(identity_id,kind,p1,p2,p3,first_seen,last_seen)"
-                    + " VALUES(?,?,?,?,?,?,?)",new Object[]{id,k[0],k[1],k[2],k[3],s.at,s.at});
-            db.execSQL("UPDATE recognition_keys SET first_seen=min(first_seen,?),last_seen=max(last_seen,?)"
+            if(updateRows(db,"UPDATE recognition_keys SET first_seen=min(first_seen,?),last_seen=max(last_seen,?)"
                     + " WHERE identity_id=? AND kind=? AND p1=? AND p2=? AND p3=?",
-                    new Object[]{s.at,s.at,id,k[0],k[1],k[2],k[3]});
+                    s.at,s.at,id,k[0],k[1],k[2],k[3])==0)
+                db.execSQL("INSERT INTO recognition_keys(identity_id,kind,p1,p2,p3,first_seen,last_seen)"
+                        + " VALUES(?,?,?,?,?,?,?)",new Object[]{id,k[0],k[1],k[2],k[3],s.at,s.at});
         }
         if(!s.sessionScope.isEmpty())liveScopes.put(s.sessionScope,id);
         return id;
@@ -318,7 +317,7 @@ public final class IdentityArchive {
         long cutoff=sample.at-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
         SQLiteDatabase db=store.getReadableDatabase();
         checkLiveGeneration();
-        long id=resolveNode(db,sample,cutoff,0,true);
+        long id=resolveNode(db,sample,maskRef(db,null,sample),cutoff,0,true);
         return id>0?id:0;
     }
 
@@ -331,8 +330,9 @@ public final class IdentityArchive {
         boolean refresh=node==0;
         if(!refresh) {
             SQLiteDatabase db=store.getReadableDatabase();
-            try(Cursor c=db.rawQuery("SELECT last_seen FROM identity_aliases WHERE identity_id=? AND mask_key=?",
-                    new String[]{str(node),maskKey(sample)})) {
+            MaskRef mask=maskRef(db,null,sample);
+            try(Cursor c=db.rawQuery("SELECT last_seen FROM identity_aliases WHERE identity_id=? AND mask_id=? AND nick_key=?",
+                    new String[]{str(node),str(mask.id),str(mask.nick)})) {
                 refresh=!c.moveToFirst()||c.getLong(0)<sample.at-60_000L;
             }
             if(!refresh&&IdentityRecognition.authenticated(sample.account)) {
@@ -850,11 +850,10 @@ public final class IdentityArchive {
 
     private static void rememberAccount(SQLiteDatabase db,String network,int mapping,long account,
                                         long first,long last) {
-        db.execSQL("INSERT OR IGNORE INTO account_anchors(network,mapping,account,first_seen,last_seen)"
-                + " VALUES(?,?,?,?,?)",new Object[]{network,mapping,account,first,last});
-        db.execSQL("UPDATE account_anchors SET first_seen=min(first_seen,?),last_seen=max(last_seen,?)"
-                + " WHERE network=? AND mapping=? AND account=?",
-                new Object[]{first,last,network,mapping,account});
+        if(updateRows(db,"UPDATE account_anchors SET first_seen=min(first_seen,?),last_seen=max(last_seen,?)"
+                + " WHERE network=? AND mapping=? AND account=?",first,last,network,mapping,account)==0)
+            db.execSQL("INSERT INTO account_anchors(network,mapping,account,first_seen,last_seen)"
+                    + " VALUES(?,?,?,?,?)",new Object[]{network,mapping,account,first,last});
     }
 
     /** Stable account reference; does not imply continuity with any expired mask. */
@@ -1049,21 +1048,24 @@ public final class IdentityArchive {
                 -IdentityArchiveSettings.retentionDays(context)*DAY_MS)return null;
         SQLiteDatabase db=store.getReadableDatabase();
         String at=str(sample.at);
+        MaskRef mask=maskRef(db,null,sample);
         try(Cursor c=db.rawQuery("SELECT a.identity_id,raw.value,folded.value,EXISTS("
                 +"SELECT 1 FROM recognition_keys k JOIN atoms mapping ON mapping.id=k.p1"
                 +" WHERE k.identity_id=a.identity_id AND k.kind=1 AND k.p2=a.account_key"
                 +" AND mapping.value=? AND k.blocked=0 AND k.first_seen<=? AND k.last_seen>=?)"
                 +" FROM identity_aliases a JOIN observed_nodes o ON o.identity_id=a.identity_id"
                 +" JOIN atoms raw ON raw.id=o.account JOIN atoms folded ON folded.id=a.account_key"
-                +" WHERE a.mask_key=? AND a.first_seen<=? AND a.last_seen>=?",
-                new String[]{sample.mapping.name(),at,at,maskKey(sample),at,at})) {
+                +" WHERE a.mask_id=? AND a.nick_key=? AND a.first_seen<=? AND a.last_seen>=?",
+                new String[]{sample.mapping.name(),at,at,str(mask.id),str(mask.nick),at,at})) {
             if(!c.moveToFirst())return null;
             long id=c.getLong(0);String account=c.getString(1),folded=c.getString(2);
             boolean valid=c.getInt(3)==1&&IdentityRecognition.authenticated(account)
                     &&IdentityRecognition.fold(account,sample.mapping).equals(folded);
             if(!valid||c.moveToNext())return null;
-            try(Cursor event=db.rawQuery("SELECT account FROM identity_session_events"
-                    +" WHERE identity_id=? AND kind='ACCOUNT_CHANGE' AND at<=? ORDER BY at DESC LIMIT 1",
+            try(Cursor event=db.rawQuery("SELECT a.value FROM identity_session_events e JOIN atoms a ON a.id=e.account"
+                    + " JOIN atoms b ON b.id=e.before_nick JOIN atoms n ON n.id=e.after_nick"
+                    + " WHERE e.identity_id=? AND e.kind='ACCOUNT_CHANGE' AND e.at<=?"
+                    + " ORDER BY e.at DESC,b.value DESC,n.value DESC,a.value DESC LIMIT 1",
                     new String[]{str(id),at})) {
                 if(event.moveToFirst()&&!IdentityRecognition.fold(event.getString(0),sample.mapping).equals(folded))
                     return null;
@@ -1072,17 +1074,46 @@ public final class IdentityArchive {
         }
     }
 
-    private static String maskKey(IdentityRecognition.Sample s) {
-        return IdentityRecognition.pack(s.network,s.mapping.name(),
+    /** Shared technical data is not an identity ownership rule. */
+    private static final class MaskRef {
+        final long id,nick;
+        MaskRef(long id,long nick){this.id=id;this.nick=nick;}
+    }
+
+    private static MaskRef maskRef(SQLiteDatabase db,Map<String,Long> batch,IdentityRecognition.Sample s) {
+        return maskRef(db,batch,s.network,mappingCode(s.mapping),
                 IdentityRecognition.fold(s.nick,s.mapping),s.ident,s.host.toLowerCase(java.util.Locale.ROOT));
+    }
+
+    private static MaskRef maskRef(SQLiteDatabase db,Map<String,Long> batch,String network,
+                                   int mapping,String foldedNick,String ident,String host) {
+        if(batch==null) {
+            // Read-only lookup: unknown strings do not create atoms.
+            try(Cursor c=db.rawQuery("SELECT t.id,n.id FROM technical_masks t"
+                    + " JOIN atoms net ON net.id=t.network JOIN atoms i ON i.id=t.ident"
+                    + " JOIN atoms h ON h.id=t.host CROSS JOIN atoms n"
+                    + " WHERE net.value=? AND t.mapping=? AND i.value=? AND h.value=? AND n.value=?",
+                    new String[]{network,str(mapping),ident,host,foldedNick})) {
+                return c.moveToFirst()?new MaskRef(c.getLong(0),c.getLong(1)):new MaskRef(0,0);
+            }
+        }
+        long net=atom(db,batch,network),i=atom(db,batch,ident),h=atom(db,batch,host),n=atom(db,batch,foldedNick);
+        try(Cursor c=db.rawQuery("SELECT id FROM technical_masks WHERE network=? AND mapping=? AND ident=? AND host=?",
+                new String[]{str(net),str(mapping),str(i),str(h)})) {
+            if(c.moveToFirst())return new MaskRef(c.getLong(0),n);
+        }
+        ContentValues values=new ContentValues();
+        values.put("network",net);values.put("mapping",mapping);
+        values.put("ident",i);values.put("host",h);
+        return new MaskRef(db.insertOrThrow("technical_masks",null,values),n);
     }
     private static String accountKey(IdentityRecognition.Sample s) {
         return IdentityRecognition.authenticated(s.account)?IdentityRecognition.fold(s.account,s.mapping):"";
     }
     /** One exact-mask resolver for every source. A scope is only an optional
      * live continuity hint; it never becomes a persistent identity key. */
-    private long resolveNode(SQLiteDatabase db,IdentityRecognition.Sample s,long cutoff,long hint,boolean readOnly) {
-        String mask=maskKey(s),account=accountKey(s);
+    private long resolveNode(SQLiteDatabase db,IdentityRecognition.Sample s,MaskRef mask,long cutoff,long hint,boolean readOnly) {
+        String account=accountKey(s);
         if(hint<=0&&!s.sessionScope.isEmpty()) {
             Long live=liveScopes.get(s.sessionScope);
             if(live!=null)hint=live;
@@ -1092,8 +1123,8 @@ public final class IdentityArchive {
         int owners=0;
         try(Cursor rows=db.rawQuery("SELECT a.identity_id,k.value FROM identity_aliases a"
                 + " JOIN atoms k ON k.id=a.account_key JOIN observed_nodes o ON o.identity_id=a.identity_id"
-                + " WHERE a.mask_key=? AND (a.last_seen>=? OR "+pinned("a.identity_id")+") AND (o.last_seen>=? OR "+pinned("o.identity_id")+")",
-                new String[]{mask,str(cutoff),str(cutoff)})) {
+                + " WHERE a.mask_id=? AND a.nick_key=? AND (a.last_seen>=? OR "+pinned("a.identity_id")+") AND (o.last_seen>=? OR "+pinned("o.identity_id")+")",
+                new String[]{str(mask.id),str(mask.nick),str(cutoff),str(cutoff)})) {
             while(rows.moveToNext()) {
                 long id=rows.getLong(0);String known=rows.getString(1);
                 owners++;only=id;
@@ -1142,12 +1173,21 @@ public final class IdentityArchive {
     private static long atom(SQLiteDatabase db, Map<String, Long> batch, String value) {
         Long found = batch.get(value);
         if (found != null) return found;
-        db.execSQL("INSERT OR IGNORE INTO atoms(value) VALUES(?)", new Object[]{value});
-        try (Cursor c = db.rawQuery("SELECT id FROM atoms WHERE value=?", new String[]{value})) {
-            if (!c.moveToFirst()) throw new IllegalStateException("Missing identity atom");
-            long id = c.getLong(0);
-            batch.put(value, id);
-            return id;
+        long id=ref(db,null,value);
+        if(id==0) {
+            ContentValues row=new ContentValues();
+            row.put("value",value);
+            id=db.insertOrThrow("atoms",null,row);
+        }
+        batch.put(value,id);
+        return id;
+    }
+
+    private static int updateRows(SQLiteDatabase db,String sql,Object... args) {
+        try(android.database.sqlite.SQLiteStatement statement=db.compileStatement(sql)) {
+            for(int i=0;i<args.length;i++)
+                android.database.DatabaseUtils.bindObjectToProgram(statement,i+1,args[i]);
+            return statement.executeUpdateDelete();
         }
     }
 
@@ -1242,8 +1282,9 @@ public final class IdentityArchive {
         if(!file.exists())return result;
         long cutoff=now-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
         try(Cursor c=store.getReadableDatabase().rawQuery(
-                "SELECT at,kind,before_nick,after_nick,account FROM identity_session_events"
-                + " WHERE identity_id=? AND at>=? ORDER BY at DESC,kind,before_nick,after_nick,account LIMIT ? OFFSET ?",
+                "SELECT e.at,e.kind,b.value,n.value,a.value FROM identity_session_events e"
+                + " JOIN atoms b ON b.id=e.before_nick JOIN atoms n ON n.id=e.after_nick JOIN atoms a ON a.id=e.account"
+                + " WHERE e.identity_id=? AND e.at>=? ORDER BY e.at DESC,e.kind,b.value,n.value,a.value LIMIT ? OFFSET ?",
                 new String[]{str(id),str(cutoff),str(limit),str(offset)})) {
             while(c.moveToNext())result.add(new SessionEvent(c));
         }
@@ -1311,12 +1352,16 @@ public final class IdentityArchive {
                         +" WHERE t.network=account_anchors.network AND o.mapping=account_anchors.mapping"
                         +" AND k.p2=account_anchors.account)",new Object[]{cutoff});
             }
+            db.execSQL("DELETE FROM technical_masks WHERE id NOT IN (SELECT mask_id FROM identity_aliases)");
             db.execSQL("DELETE FROM atoms WHERE id NOT IN (SELECT nick FROM observed_nodes UNION SELECT ident FROM observed_nodes"
                     + " UNION SELECT host FROM observed_nodes UNION SELECT account FROM observed_nodes"
                     + " UNION SELECT account_key FROM observed_nodes UNION SELECT p1 FROM recognition_keys"
                     + " UNION SELECT p2 FROM recognition_keys UNION SELECT p3 FROM recognition_keys"
-                    + " UNION SELECT nick FROM identity_aliases UNION SELECT account_key FROM identity_aliases"
-                    + " UNION SELECT account FROM account_anchors)");
+                    + " UNION SELECT nick FROM identity_aliases UNION SELECT nick_key FROM identity_aliases"
+                    + " UNION SELECT account_key FROM identity_aliases UNION SELECT network FROM technical_masks"
+                    + " UNION SELECT ident FROM technical_masks UNION SELECT host FROM technical_masks"
+                    + " UNION SELECT before_nick FROM identity_session_events UNION SELECT after_nick FROM identity_session_events"
+                    + " UNION SELECT account FROM identity_session_events UNION SELECT account FROM account_anchors)");
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
@@ -1363,7 +1408,7 @@ public final class IdentityArchive {
     }
 
     private static final class Store extends SQLiteOpenHelper {
-        Store(Context context, String path) { super(context,path,null,17); }
+        Store(Context context, String path) { super(context,path,null,18); }
         @Override public void onConfigure(SQLiteDatabase db) {
             db.setForeignKeyConstraintsEnabled(true);
         }
@@ -1398,11 +1443,7 @@ public final class IdentityArchive {
                     + "mapping INTEGER NOT NULL,nick INTEGER NOT NULL REFERENCES atoms(id),"
                     + "ident INTEGER NOT NULL REFERENCES atoms(id),host INTEGER NOT NULL REFERENCES atoms(id),"
                     + "account INTEGER NOT NULL REFERENCES atoms(id),account_key INTEGER NOT NULL REFERENCES atoms(id),last_seen INTEGER NOT NULL)");
-            db.execSQL("CREATE TABLE identity_aliases(identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,"
-                    + "nick INTEGER NOT NULL REFERENCES atoms(id),mask_key TEXT NOT NULL,"
-                    + "account_key INTEGER NOT NULL REFERENCES atoms(id),first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,"
-                    + "PRIMARY KEY(identity_id,mask_key),UNIQUE(mask_key,account_key)) WITHOUT ROWID");
-            db.execSQL("CREATE INDEX identity_alias_expiry ON identity_aliases(last_seen)");
+            createAliasTables(db);
             db.execSQL("CREATE TABLE recognition_keys(identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,"
                     + "kind INTEGER NOT NULL,p1 INTEGER NOT NULL REFERENCES atoms(id),p2 INTEGER NOT NULL REFERENCES atoms(id),"
                     + "p3 INTEGER NOT NULL REFERENCES atoms(id),blocked INTEGER NOT NULL DEFAULT 0,"
@@ -1416,10 +1457,70 @@ public final class IdentityArchive {
                     + "CHECK(left_id<right_id),PRIMARY KEY(left_id,right_id,kind)) WITHOUT ROWID");
             db.execSQL("CREATE INDEX identity_links_right ON identity_links(right_id)");
             db.execSQL("CREATE INDEX identity_links_expiry ON identity_links(last_seen)");
+            createEventTable(db);
+        }
+        private void createAliasTables(SQLiteDatabase db) {
+            db.execSQL("CREATE TABLE technical_masks(id INTEGER PRIMARY KEY,network INTEGER NOT NULL REFERENCES atoms(id),"
+                    + "mapping INTEGER NOT NULL,ident INTEGER NOT NULL REFERENCES atoms(id),host INTEGER NOT NULL REFERENCES atoms(id),"
+                    + "UNIQUE(network,mapping,ident,host))");
+            db.execSQL("CREATE TABLE identity_aliases(identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,"
+                    + "nick INTEGER NOT NULL REFERENCES atoms(id),mask_id INTEGER NOT NULL REFERENCES technical_masks(id),"
+                    + "nick_key INTEGER NOT NULL REFERENCES atoms(id),account_key INTEGER NOT NULL REFERENCES atoms(id),"
+                    + "first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,"
+                    + "PRIMARY KEY(identity_id,mask_id,nick_key),UNIQUE(mask_id,nick_key,account_key)) WITHOUT ROWID");
+            db.execSQL("CREATE INDEX identity_alias_expiry ON identity_aliases(last_seen)");
+        }
+        private void createEventTable(SQLiteDatabase db) {
             db.execSQL("CREATE TABLE identity_session_events(identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,"
-                    + "at INTEGER NOT NULL,kind TEXT NOT NULL,before_nick TEXT NOT NULL,after_nick TEXT NOT NULL,account TEXT NOT NULL,"
+                    + "at INTEGER NOT NULL,kind TEXT NOT NULL,before_nick INTEGER NOT NULL REFERENCES atoms(id),"
+                    + "after_nick INTEGER NOT NULL REFERENCES atoms(id),account INTEGER NOT NULL REFERENCES atoms(id),"
                     + "PRIMARY KEY(identity_id,at,kind,before_nick,after_nick,account)) WITHOUT ROWID");
             db.execSQL("CREATE INDEX identity_session_events_expiry ON identity_session_events(at)");
+        }
+        private String columnType(SQLiteDatabase db,String table,String name) {
+            try(Cursor c=db.rawQuery("PRAGMA table_info("+table+")",null)) {
+                while(c.moveToNext())if(name.equals(c.getString(1)))return c.getString(2);
+            }
+            return "";
+        }
+
+        /** Transactional upgrade: preserve exact masks, owners and transition dates. */
+        private void normalizeMasks(SQLiteDatabase db) {
+            if(!columnType(db,"identity_aliases","mask_key").isEmpty()) {
+                db.execSQL("ALTER TABLE identity_aliases RENAME TO identity_aliases_v17");
+                db.execSQL("DROP INDEX IF EXISTS identity_alias_expiry");
+                createAliasTables(db);
+                Map<String,Long> batch=new HashMap<>();
+                try(Cursor c=db.rawQuery("SELECT identity_id,nick,mask_key,account_key,first_seen,last_seen FROM identity_aliases_v17",null)) {
+                    int count=0;
+                    while(c.moveToNext()) {
+                        String[] p=IdentityRecognition.unpack(c.getString(2),5);
+                        MaskRef mask=maskRef(db,batch,p[0],mappingCode(io.mrarm.chatlib.irc.IRCCaseMapping.valueOf(p[1])),
+                                p[2],p[3],p[4]);
+                        db.execSQL("INSERT INTO identity_aliases(identity_id,nick,mask_id,nick_key,account_key,first_seen,last_seen)"
+                                + " VALUES(?,?,?,?,?,?,?)",new Object[]{c.getLong(0),c.getLong(1),mask.id,mask.nick,c.getLong(3),
+                                c.getLong(4),c.getLong(5)});
+                        if(++count%BATCH_LIMIT==0)batch.clear();
+                    }
+                }
+                db.execSQL("DROP TABLE identity_aliases_v17");
+            }
+            if("TEXT".equalsIgnoreCase(columnType(db,"identity_session_events","before_nick"))) {
+                db.execSQL("ALTER TABLE identity_session_events RENAME TO identity_session_events_v17");
+                db.execSQL("DROP INDEX IF EXISTS identity_session_events_expiry");
+                createEventTable(db);
+                Map<String,Long> batch=new HashMap<>();
+                try(Cursor c=db.rawQuery("SELECT identity_id,at,kind,before_nick,after_nick,account FROM identity_session_events_v17",null)) {
+                    int count=0;
+                    while(c.moveToNext()) {
+                        db.execSQL("INSERT INTO identity_session_events(identity_id,at,kind,before_nick,after_nick,account)"
+                                + " VALUES(?,?,?,?,?,?)",new Object[]{c.getLong(0),c.getLong(1),c.getString(2),
+                                atom(db,batch,c.getString(3)),atom(db,batch,c.getString(4)),atom(db,batch,c.getString(5))});
+                        if(++count%BATCH_LIMIT==0)batch.clear();
+                    }
+                }
+                db.execSQL("DROP TABLE identity_session_events_v17");
+            }
         }
         private void createMetadata(SQLiteDatabase db) {
             db.execSQL("CREATE TABLE IF NOT EXISTS identity_metadata(id INTEGER PRIMARY KEY CHECK(id=1),instance TEXT NOT NULL,account_pins_ready INTEGER NOT NULL DEFAULT 1)");
@@ -1434,10 +1535,10 @@ public final class IdentityArchive {
         }
 
         @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {
-            if(newVersion!=17||oldVersion<1||oldVersion>16)
+            if(newVersion!=18||oldVersion<1||oldVersion>17)
                 throw new IllegalStateException("Unsupported identity archive schema");
             createSessionLinks(db);
-            if(oldVersion==16)return;
+            if(oldVersion>=16){normalizeMasks(db);return;}
             // A single destructive cleanup of unused Candidate structures. The
             // live graph, account IDs, namespace and PVT references are preserved.
             db.execSQL("DROP TABLE IF EXISTS private_query_accounts");
@@ -1456,12 +1557,13 @@ public final class IdentityArchive {
                 }
                 if(!hasReady)db.execSQL("ALTER TABLE identity_metadata ADD COLUMN account_pins_ready INTEGER NOT NULL DEFAULT 0");
                 db.execSQL("UPDATE identity_metadata SET account_pins_ready=0 WHERE id=1");
+                normalizeMasks(db);
                 return;
             }
             // Older Candidate schemas used incompatible technical observations.
             db.execSQL("DROP TABLE IF EXISTS private_history_pins");
             for(String table:new String[]{"identity_sessions","identity_session_events","identity_aliases",
-                    "identity_links","recognition_keys","recognition_dates","observed_nodes","masks","accounts","identities"})
+                    "technical_masks","identity_links","recognition_keys","recognition_dates","observed_nodes","masks","accounts","identities"})
                 db.execSQL("DROP TABLE IF EXISTS "+table);
             db.execSQL("DROP TABLE IF EXISTS identity_metadata");
             if(oldVersion<5) {

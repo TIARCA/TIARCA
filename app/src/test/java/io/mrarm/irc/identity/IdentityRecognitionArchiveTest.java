@@ -185,6 +185,108 @@ public class IdentityRecognitionArchiveTest {
         assertEquals(node,archive.findObservationNode(s("one","Nick40","abcdef","host","acct",future)));
     }
 
+    @Test public void sharedTechnicalMasksStoreOnlyActualAliasesAndKeepOwnersSeparate() {
+        String[] names={"Alpha","Beta","Gamma","Delta","Epsilon","Zeta","Eta"};
+        long[] ids=new long[names.length];
+        for(int i=0;i<names.length;i++) {
+            IdentityRecognition.Sample sample=s("one",names[i],"abcdef",i<4?"host-a":"host-b","",now+i);
+            write(sample);ids[i]=archive.findObservationNode(sample);
+            assertTrue(ids[i]>0);
+        }
+        assertEquals(7,java.util.Arrays.stream(ids).distinct().count());
+        assertEquals(4,archive.relatedComplete(ids[0],now+10).ids.size());
+        for(int i=0;i<100;i++)write(s("one",names[i%7],"abcdef",i%7<4?"HOST-A":"HOST-B","",now+20+i));
+        write(s("one","Alpha","otherident","host-a","",now+200));
+        write(s("one","Alpha","abcdef","host-a","account1",now+201));
+        write(s("one","Alpha","abcdef","host-a","account2",now+202));
+        write(s("two","Alpha","abcdef","host-a","",now+203));
+        write(new IdentityRecognition.Sample("one",IRCCaseMapping.ASCII,"Alpha","abcdef","host-a","",now+204));
+        assertEquals(0,archive.findObservationNode(s("one","Beta","abcdef","host-b","",now+205)));
+        archive.close();
+        java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY)) {
+            try(android.database.Cursor c=db.rawQuery("SELECT count(*) FROM technical_masks",null)) {
+                assertTrue(c.moveToFirst());assertEquals(5,c.getInt(0));
+            }
+            try(android.database.Cursor c=db.rawQuery("SELECT count(*) FROM identity_aliases",null)) {
+                assertTrue(c.moveToFirst());assertEquals(11,c.getInt(0));
+            }
+            try(android.database.Cursor c=db.rawQuery("PRAGMA foreign_key_check",null)){assertFalse(c.moveToFirst());}
+        }
+        archive.maintain(now+31L*86400000L,true);
+        archive.close();
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
+                android.database.Cursor c=db.rawQuery("SELECT count(*) FROM technical_masks",null)) {
+            assertTrue(c.moveToFirst());assertEquals(0,c.getInt(0));
+        }
+    }
+
+    @Test public void upgrade17NormalizesMasksAndEventsWithoutChangingOwners() {
+        IdentityRecognition.Sample a=s("one","Alice","abcdef","host","acct",now-1000);
+        IdentityRecognition.Sample b=s("one","Bob","abcdef","HOST","acct",now-900);
+        write(a);long node=archive.findObservationNode(a);
+        IdentityRecognition.Sample before=s("one","Alice","abcdef","host","acct",b.at);
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(
+                before,b,IdentityRecognition.Kind.NICK_CHANGE)),IdentityArchive.generation()));
+        assertEquals(node,archive.findObservationNode(b));
+        long account=archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"acct").id;
+        String namespace=archive.archiveInstance();
+        archive.pinPrivateOwner("server",namespace+"/node/"+node);
+        archive.close();
+        java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
+        // Construct the exact old v17 layouts, with actual old-format data.
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+            db.execSQL("ALTER TABLE identity_aliases RENAME TO normalized_aliases");
+            db.execSQL("DROP INDEX identity_alias_expiry");
+            db.execSQL("CREATE TABLE identity_aliases(identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,"
+                    +"nick INTEGER NOT NULL REFERENCES atoms(id),mask_key TEXT NOT NULL,account_key INTEGER NOT NULL REFERENCES atoms(id),"
+                    +"first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,PRIMARY KEY(identity_id,mask_key),UNIQUE(mask_key,account_key)) WITHOUT ROWID");
+            try(android.database.Cursor c=db.rawQuery("SELECT x.identity_id,x.nick,n.value,i.value,h.value,x.account_key,x.first_seen,x.last_seen"
+                    +" FROM normalized_aliases x JOIN technical_masks t ON t.id=x.mask_id JOIN atoms n ON n.id=x.nick_key"
+                    +" JOIN atoms i ON i.id=t.ident JOIN atoms h ON h.id=t.host",null)) {
+                while(c.moveToNext())db.execSQL("INSERT INTO identity_aliases VALUES(?,?,?,?,?,?)",
+                        new Object[]{c.getLong(0),c.getLong(1),IdentityRecognition.pack("one","RFC1459",c.getString(2),c.getString(3),c.getString(4)),
+                                c.getLong(5),c.getLong(6),c.getLong(7)});
+            }
+            db.execSQL("DROP TABLE normalized_aliases");
+            db.execSQL("DROP TABLE technical_masks");
+            db.execSQL("CREATE INDEX identity_alias_expiry ON identity_aliases(last_seen)");
+            db.execSQL("ALTER TABLE identity_session_events RENAME TO normalized_events");
+            db.execSQL("DROP INDEX identity_session_events_expiry");
+            db.execSQL("CREATE TABLE identity_session_events(identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,"
+                    +"at INTEGER NOT NULL,kind TEXT NOT NULL,before_nick TEXT NOT NULL,after_nick TEXT NOT NULL,account TEXT NOT NULL,"
+                    +"PRIMARY KEY(identity_id,at,kind,before_nick,after_nick,account)) WITHOUT ROWID");
+            db.execSQL("INSERT INTO identity_session_events SELECT e.identity_id,e.at,e.kind,b.value,n.value,a.value"
+                    +" FROM normalized_events e JOIN atoms b ON b.id=e.before_nick JOIN atoms n ON n.id=e.after_nick JOIN atoms a ON a.id=e.account");
+            db.execSQL("DROP TABLE normalized_events");
+            db.execSQL("CREATE INDEX identity_session_events_expiry ON identity_session_events(at)");
+            db.setVersion(17);
+        }
+        assertEquals(namespace,archive.archiveInstance());
+        assertEquals(node,archive.findObservationNode(a));
+        assertEquals(node,archive.findObservationNode(b));
+        assertEquals(account,archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"acct").id);
+        assertEquals("Bob",archive.readSessionEvents(node,now,10).get(0).afterNick);
+        assertEquals("acct",archive.historicalAvatarAccount(b));
+        archive.maintain(now+31L*86400000L,true);
+        assertNotNull(archive.readIdentity(node));
+        archive.close();
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY)) {
+            assertEquals(18,db.getVersion());
+            try(android.database.Cursor c=db.rawQuery("SELECT count(*) FROM technical_masks",null)) {
+                assertTrue(c.moveToFirst());assertEquals(1,c.getInt(0));
+            }
+            try(android.database.Cursor c=db.rawQuery("SELECT count(*) FROM identity_aliases",null)) {
+                assertTrue(c.moveToFirst());assertEquals(2,c.getInt(0));
+            }
+            try(android.database.Cursor c=db.rawQuery("PRAGMA foreign_key_check",null)){assertFalse(c.moveToFirst());}
+        }
+    }
+
     @Test public void upgradeDiscardsCandidateTechnicalNodesButKeepsAccounts() {
         IdentityRecognition.Sample a=s("one","Alice","abcdef","host","acct",now);
         write(a);long old=archive.findObservationNode(a);

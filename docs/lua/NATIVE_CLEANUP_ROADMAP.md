@@ -10,8 +10,8 @@ Un solo branch di sviluppo: `feature/identity-engine-complete`. Nessun merge in 
 | 3 | Separare avvisi e sanzioni senza violare ordine per infrazione; unificare pacing; distinguere elaborato, inviato, rifiutato, confermato; invalidazione mirata | Verificata (CI #1480, riproducibilità #651); conferma IRC non disponibile |
 | 4 | Eliminare perdite da quota ordinaria Harvester | Verificata (CI #1481, riproducibilità #652) |
 | 5 | Configurazioni e whitelist SQLite, migrazione e backup | Verificata (CI #1482, riproducibilità #653) |
-| 6 | Compattazione AutoMod/inbox; riesame limiti generali, proiezione identità e stato watchdog dopo merge/split | Compattazione/watchdog verificati (CI #1483, riproducibilità #654); riesame e correzioni finali implementati, verifiche in corso |
-| 7 | Candidate firmata, prove Android e misurazione RAM/database, prima del merge | Da fare |
+| 6 | Compattazione AutoMod/inbox; riesame limiti generali, proiezione identità e stato watchdog dopo merge/split | Verificata (CI #1484, riproducibilità #655) |
+| 7 | Candidate firmata, prove Android e misurazione RAM/database, prima del merge | Rinviata al termine del nuovo consolidamento |
 
 Preservare scope, permessi, verifica del destinatario, anti-flood, budget di sicurezza della sandbox, retention funzionali e riproducibilità. Non confondere limiti di proiezione/batch con perdita di dati. Nessuna rimozione della migrazione necessaria dalla release pubblica. Nessun tetto numerico arbitrario per cronologia o code valide.
 
@@ -23,3 +23,17 @@ Ogni fase richiede controllo live, test automatici pertinenti, CI e riproducibil
 - Rimosso il limite di 32 canali configurabili Harvester; restano i budget effettivi dello storage. Corretto il massimo JSON derivandolo dal worst case di escaping del budget grezzo di 128 KiB; lettura file locale e backup limitati, quote grezze invariate. Menzioni: scansione del testo dell’evento senza soglia fissa di 64 parole/32 risultati; capacità IPC di 128 righe, troncamento esplicito.
 - Conservati: 8 script, 16 reti per script (136 slot VM), sorgente 128 KiB, 2 MiB VM/32 MiB globali, 200000 istruzioni, 32 azioni e quote storage; sono confini del sandbox/IPC, da ridimensionare solo con test e redesign di risorse. Le quote ordinarie restano distinte dalle code AutoMod/Harvester. Le pagine roster sono limitate a 256 callback per comando e 65536 membri per scansione, per evitare query ricorsive illimitate; Harvester mantiene snapshot non atomici e timeout. Dizionari Harvester 2048 voci/192 KiB sono segmentazione RAM, non perdita di eventi. Le finestre temporali funzionali non cambiano.
 - Limiti ancora da misurare su Candidate: RAM sotto backlog, scansione di grandi componenti, snapshot roster lunghi, coda azioni in RAM, effettiva dimensione SQLite e comportamento a fine processo. Nessuna garanzia di continuità in caso di arresto completo del processo o conferma server IRC.
+
+## Secondo consolidamento — concordato il 13 dicembre 2026
+
+Baseline verificata `4bdb63d` (CI #1484, riproducibilità #655). Stessa PR #346, stesso branch, nessuna nuova versione. Le fasi precedenti restano valide; si rinvia la Candidate alla fine di questa roadmap.
+
+| Fase | Obiettivo | Stato |
+| --- | --- | --- |
+| C1 | Identity Engine: normalizzare maschere/alias e transizioni, diminuire scritture ridondanti, preservare ID, evidenze, date, pin e proprietà PVT | Implementata, verifiche in corso |
+| C2 | Prestazioni: riutilizzare componenti del grafo con invalidazione/scadenza corretta; roster filtrato una volta e paginato progressivamente; evitare limiti arbitrari senza rimuovere sicurezza | Da fare |
+| C3 | AutoMod: verificare copertura e dipendenze A/B1, eliminare motori/meccanismi effettivamente superati; mantenere regole B2/C e sicurezza delle sanzioni; riesame modalità monitor | Da fare |
+| C4 | Pulizia generale: API Lua obsolete dopo controllo dei chiamanti, coda e limiti residui, documentazione corrente; nessuna rimozione indiscriminata delle migrazioni necessarie | Da fare |
+| C5 | Candidate firmata, test Android, migrazione/backup, misure comparabili RAM e database, merge solo dopo validazione | Da fare |
+
+C1 schema 18: `technical_masks` conserva una sola combinazione di rete, CASEMAPPING, ident esatto e host canonico; `identity_aliases` conserva il nickname osservato/canonico, proprietario account, ID nodo e date. Il riferimento condiviso non unisce nodi o account. Gli eventi NICK/ACCOUNT usano atomi anziché stringhe duplicate; il percorso di scrittura aggiorna prima righe esistenti, inserisce solo quando assenti, e riusa gli atomi nel batch. Migrazione transazionale delle righe v17, GC di maschere e atomi non referenziati, nessun cambio delle regole o della retention. Restano il nodo corrente, gli indici di riconoscimento separati e i metadati rete già utilizzati dai consumatori. Il risparmio netto dipende dalla distribuzione reale di host/nickname, non è ancora misurato su Android.
