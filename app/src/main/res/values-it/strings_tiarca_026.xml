@@ -8,7 +8,6 @@
         <item>Apri conversazione privata</item>
     </string-array>
     <string name="pref_title_status_message_mode">Messaggi riservati agli operatori</string>
-    <string name="pref_summary_status_message_mode">Scegli come mostrare i messaggi indirizzati agli utenti privilegiati del canale (ad es. @#canale).</string>
     <string-array name="pref_entries_status_message_mode">
         <item>Nel canale, senza prefisso</item>
         <item>Nel canale, con prefisso (ops)</item>

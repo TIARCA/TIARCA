@@ -4,7 +4,6 @@
     <string name="pref_title_nick_swipe_right_channel">Kanava: pyyhkäise oikealle</string>
     <string name="pref_title_nick_swipe_left_channel">Kanava: pyyhkäise vasemmalle</string>
     <string name="pref_title_nick_swipe_right_private">Yksityiskeskustelu: pyyhkäise oikealle</string>
-    <string name="pref_title_nick_swipe_right_fallback">%1$s, kun vastaaminen ei ole käytettävissä</string>
     <string name="pref_title_nick_swipe_left_private">Yksityiskeskustelu: pyyhkäise vasemmalle</string>
     <string-array name="pref_entries_nick_swipe_channel_action">
         <item>Ei toimintoa</item>

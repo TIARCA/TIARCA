@@ -6,12 +6,8 @@
     <string name="chat_background_adjust_image">Ajustar imagem</string>
     <string name="chat_background_editor_hint">Arraste para posicionar · use dois dedos para ampliar ou reduzir</string>
     <string name="chat_background_opacity">Opacidade</string>
-    <string name="chat_background_image_fitting">Ajuste da imagem</string>
     <string name="chat_background_theme_color">Cor do tema</string>
     <string name="chat_background_custom_color">Escolher cor</string>
-    <string name="chat_background_scale_fill">Preencher (recortar)</string>
-    <string name="chat_background_scale_fit">Ajustar</string>
-    <string name="chat_background_scale_stretch">Esticar</string>
     <string name="chat_background_desc_color">Cor · %1$s</string>
     <string name="chat_background_desc_image">Imagem · %1$d%%</string>
 </resources>

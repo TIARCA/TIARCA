@@ -6,12 +6,8 @@
     <string name="chat_background_adjust_image">Dostosuj obraz</string>
     <string name="chat_background_editor_hint">Przeciągnij, aby ustawić · zbliż lub oddal palce, aby zmienić powiększenie</string>
     <string name="chat_background_opacity">Krycie</string>
-    <string name="chat_background_image_fitting">Dopasowanie obrazu</string>
     <string name="chat_background_theme_color">Kolor motywu</string>
     <string name="chat_background_custom_color">Wybierz kolor</string>
-    <string name="chat_background_scale_fill">Wypełnij (przytnij)</string>
-    <string name="chat_background_scale_fit">Dopasuj</string>
-    <string name="chat_background_scale_stretch">Rozciągnij</string>
     <string name="chat_background_desc_color">Kolor · %1$s</string>
     <string name="chat_background_desc_image">Obraz · %1$d%%</string>
 </resources>

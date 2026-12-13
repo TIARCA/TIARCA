@@ -26,8 +26,6 @@
     <string name="private_history_delete">Usuń historię prywatną</string>
     <string name="private_history_delete_confirm">Trwale usunąć historie wybranych rozmów prywatnych (%1$d), w tym powiązane wcześniejsze pseudonimy? Chronione historie również można usunąć ręcznie. Tej operacji nie można cofnąć.</string>
     <string name="private_history_empty">Brak zapisanej historii prywatnej</string>
-    <string name="private_history_done">Historie prywatne zaktualizowane</string>
-    <string name="private_history_failed">Nie można zakończyć operacji na historiach prywatnych. Niektóre zmiany mogły już zostać zastosowane.</string>
     <string name="private_history_policy_title">Jak działa przechowywanie</string>
     <string name="channel_history_title">Historie kanałów</string>
     <string name="channel_history_manage">Zarządzaj historiami kanałów</string>

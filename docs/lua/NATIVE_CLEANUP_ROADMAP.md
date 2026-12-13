@@ -190,3 +190,8 @@ Audit #17: 153 MissingTranslation, 796 warning per flavor, CI #1518 e workflow r
 ### 4.5 — A45-08 blocco conclusivo e strategia di consolidamento
 
 Audit #18: 100 MissingTranslation, 796 warning per flavor, CI #1519 e workflow riproducibilità #690 verdi. Aggiunte tutte le 700 traduzioni segnalate (100 chiavi × 7 lingue), gate strutturale esteso. Attesi zero errori Lint, non verificato. Su indicazione dell'utente, proseguire per blocchi ampi di correzioni a basso rischio, separando interventi funzionali delicati. Dopo le traduzioni: warning per categoria, riferimenti e risorse inutilizzate, duplicazioni e limiti, revisione semantica e verifica finale. Nessuna Candidate.
+
+
+### 4.5 — A45-03 blocco ampio risorse inutilizzate
+
+Audit #19, CI #1520 e classificazione riproducibilità #691 verdi; zero errori Lint Standard, 796 warning (126 UnusedResources), Lint F-Droid verde. Verificate 126 risorse: rimosse 115, conservate 11 per licenza o strumenti di traduzione. Rimosse 803 dichiarazioni XML e 20 drawable, preservati i riferimenti delle impostazioni e tutti gli elementi non interessati. Controllo strutturale traduzioni, README e diff locali superati; nuova CI/Lint non verificati. Prossimo blocco: warning funzionali e qualità del codice, poi strumenti legacy, duplicazioni, limiti e copertura semantica. 4.5 aperta, nessuna Candidate.

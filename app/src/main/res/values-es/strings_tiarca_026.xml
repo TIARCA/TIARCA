@@ -13,7 +13,6 @@
     </plurals>
     <string name="channel_list_secure_auth_required">Debido a la configuración de seguridad del servidor, la lista de canales estará disponible después de autenticarse.</string>
     <string name="pref_title_status_message_mode">Mensajes de canal solo para operadores</string>
-    <string name="pref_summary_status_message_mode">Elige cómo mostrar los mensajes dirigidos a miembros privilegiados del canal (por ejemplo, @#channel).</string>
     <string-array name="pref_entries_status_message_mode">
         <item>En el canal, sin marca</item>
         <item>En el canal, con prefijo (ops)</item>

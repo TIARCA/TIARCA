@@ -26,8 +26,6 @@
     <string name="private_history_delete">Elimina storico PVT</string>
     <string name="private_history_delete_confirm">Eliminare definitivamente gli storici dei %1$d PVT selezionati, inclusi gli eventuali nickname precedenti associati? Anche gli storici protetti possono essere eliminati manualmente. L’operazione è irreversibile.</string>
     <string name="private_history_empty">Nessuno storico PVT salvato</string>
-    <string name="private_history_done">Storici PVT aggiornati</string>
-    <string name="private_history_failed">Impossibile completare l’operazione sugli storici PVT. Alcune modifiche potrebbero essere già state applicate.</string>
     <string name="private_history_policy_title">Come funziona la conservazione</string>
     <string name="channel_history_title">Storici dei canali</string>
     <string name="channel_history_manage">Gestisci storici dei canali</string>

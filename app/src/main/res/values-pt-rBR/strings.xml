@@ -73,18 +73,10 @@
         <item quantity="one">1 menção</item>
         <item quantity="other">%1$d menções</item>
     </plurals>
-    <string name="unread_counter_with_mentions">%1$s · %2$s</string>
-    <string name="unread_99_plus">Mais de 99 mensagens não lidas</string>
     <string name="action_mentions">Menções</string>
     <string name="action_mark_read">Marcar como lido</string>
-    <string name="action_mark_mentions_read">Marcar todas as menções como lidas</string>
-    <string name="mention_previous">Menção anterior</string>
-    <string name="mention_next">Próxima menção</string>
     <string name="mention_position">Menção %1$d de %2$d</string>
-    <string name="mention_none">Nenhuma menção encontrada nesta conversa</string>
     <string name="mention_unavailable">Esta menção não está mais disponível no histórico de bate-papo</string>
-    <string name="unread_backlog_title">Mensagens não lidas</string>
-    <string name="unread_go_first">Ir para a primeira mensagem não lida</string>
     <string name="unread_go_latest">Ir para a mensagem mais recente e marcar como lida</string>
 
     <plurals name="message_delete_confirm" tools:ignore="ImpliedQuantity">
@@ -257,10 +249,6 @@
 
     <string name="server_list_header_active">Ativo</string>
     <string name="server_list_header_inactive">Inativo</string>
-    <plurals name="server_list_connected">
-        <item quantity="one">conectado, canal %1$d</item>
-        <item quantity="other">conectado, canais %1$d</item>
-    </plurals>
     <string name="server_list_connecting">Conectando…</string>
     <string name="server_list_disconnected">desconectado</string>
 
@@ -291,7 +279,6 @@
     <string name="server_user">Lista de certificados</string>
     <string name="server_realname">Nome verdadeiro</string>
     <string name="server_sasl_ext_none">Nenhum certificado definido</string>
-    <string name="server_sasl_ext_fp">: %1$s</string>
     <string name="server_sasl_ext_import">Importação PEM</string>
     <string name="server_sasl_ext_create">Criar novo</string>
     <string name="error_cert_already_present">O arquivo especificado possui mais de uma única entrada de certificado.</string>
@@ -394,11 +381,6 @@
     <string name="pref_header_interface">Idioma</string>
     <string name="pref_header_language">Formato da mensagem</string>
     <string name="pref_title_language">Sistema</string>
-    <string-array name="pref_entries_language">
-        <item>(padrão)</item>
-        <item>Italiano</item>
-        <item>Inglês</item>
-    </string-array>
 
     <string name="pref_header_chat">Chat</string>
     <string name="pref_title_font">Tamanho da fonte</string>
@@ -408,28 +390,12 @@
     <string name="pref_summary_autocorrect">Ativar a correção automática fornecida pelo teclado</string>
     <string name="pref_title_appbar_compact_mode">Ocultar o cabeçalho do nome da rede</string>
     <string name="pref_title_message_format">Formato</string>
-    <string name="pref_title_nick_autocomplete">Preenchimento automático de apelido/canal</string>
     <string name="pref_title_chat_box_always_multiline">Caixa de texto de envio multilinha</string>
     <string name="pref_summary_chat_box_always_multiline">Ative a quebra automática de linha na caixa de texto e substitua o botão enviar por um enter no IME</string>
-    <string name="pref_title_chat_box_history_swipe_mode">Modo de navegação baseado em histórico de furto</string>
-    <string name="pref_title_chat_multi_scroll_mode">Usar um modo de seleção de mensagens em lote</string>
-    <string name="pref_summary_chat_multi_scroll_mode">Sempre habilite o antigo modo de seleção de mensagens em lote</string>
 
     <string name="pref_title_chat_show_dcc_send">Habilitar envio direto via DCC</string>
     <string name="pref_summary_chat_show_dcc_send">Adicionar Enviar via DCC ao menu Enviar em bate-papos privados</string>
 
-    <string name="pref_title_nick_autocomplete_show_button">Mostrar um botão</string>
-    <string name="pref_summary_nick_autocomplete_show_button">Mostrar um botão de preenchimento automático de apelido</string>
-    <string name="pref_title_nick_autocomplete_double_tap">Toque duas vezes no campo de texto</string>
-    <string name="pref_summary_nick_autocomplete_double_tap">Toque duas vezes no campo de texto para completar o nick ou canal</string>
-    <string name="pref_title_nick_autocomplete_suggestions">Sugerir apelidos</string>
-    <string name="pref_summary_nick_autocomplete_suggestions">Mostrar sugestões de apelidos após digitar pelo menos dois caracteres</string>
-    <string name="pref_title_nick_autocomplete_at_suggestions">Sugerir nicks após \'@\'</string>
-    <string name="pref_summary_nick_autocomplete_at_suggestions">Mostrar sugestões de apelidos após um caractere \'@\'</string>
-    <string name="pref_title_nick_autocomplete_at_suggestions_remove_at">Remova automaticamente o \'@\'</string>
-    <string name="pref_summary_nick_autocomplete_at_suggestions_remove_at">Remova o caractere \'@\' após selecionar uma sugestão</string>
-    <string name="pref_title_channel_autocomplete_suggestions">Sugerir canais</string>
-    <string name="pref_summary_channel_autocomplete_suggestions">Mostrar sugestões de canais após digitar um caractere \'#\'</string>
 
     <string-array name="pref_entries_font">
         <item>Padrão (Sans)</item>
@@ -445,13 +411,6 @@
         <item>Se houver pouco espaço para mensagens</item>
     </string-array>
 
-    <string-array name="pref_entries_chat_history_swipe_mode">
-        <item>Desativado</item>
-        <item>Horizontal (anterior da esquerda para a direita)</item>
-        <item>Horizontal (anterior da direita para a esquerda)</item>
-        <item>Vertical (anterior de cima para baixo)</item>
-        <item>Vertical (anterior como de baixo para cima)</item>
-    </string-array>
 
     <!-- Message format -->
 
@@ -459,14 +418,6 @@
 
     <string name="message_format">Prefixo</string>
 
-    <string name="message_format_date">Formato de hora</string>
-    <string name="message_format_date_fixed_width">Largura fixa</string>
-    <string name="message_format_normal">Formato</string>
-    <string name="message_format_normal_mention">com formato de menção</string>
-    <string name="message_format_action">Formato de mensagem de ação (me)</string>
-    <string name="message_format_action_mention">Mensagem de ação (me) com formato de menção</string>
-    <string name="message_format_notice">Formato da mensagem de aviso</string>
-    <string name="message_format_event">(ingressar/sair/etc.)</string>
     <string name="message_format_event_hostname">Exibir o nome do host do usuário</string>
     <string name="message_format_date_invalid">Formato de data/hora inválido</string>
 
@@ -496,7 +447,6 @@
     <!-- Theme settings -->
 
     <string name="pref_header_appearance_preset">Predefinição gráfica</string>
-    <string name="appearance_preset_summary">Aplica uma aparência completa ao chat. Alterar uma configuração visual muda o estado para Personalizado.</string>
     <string name="appearance_preset_irc_light">IRC claro</string>
     <string name="appearance_preset_irc_dark">IRC escuro</string>
     <string name="appearance_preset_graphic_light">Gráfico claro</string>
@@ -507,9 +457,7 @@
     <string name="theme_terminal">Terminal</string>
     <string name="theme_high_contrast">Alto contraste</string>
 
-    <string name="pref_header_theme">Editor de tema</string>
 
-    <string name="theme_create_new">Crie um novo tema</string>
     <string name="theme_custom_default_name">@string/value_custom</string>
 
     <string name="title_activity_theme_editor">Tema básico</string>
@@ -747,14 +695,11 @@
 
     <!-- Ignore list -->
 
-    <string name="title_activity_ignore_list">Lista de ignorados</string>
-    <string name="title_activity_ignore_list_network">Lista de ignorados para %1$s</string>
     <string name="title_activity_edit_ignore_entry">Editar uma entrada ignorada</string>
     <string name="title_activity_add_ignore_entry">Adicionar uma entrada para ignorar</string>
 
     <!-- User info -->
 
-    <string name="user_title_away">%1$s (ausente)</string>
     <string name="user_nick">Nick</string>
     <string name="user_hostname">Canais</string>
     <string name="user_server">Voz</string>
@@ -896,7 +841,6 @@
     <string name="pref_operator_reason_empty">Não definido</string>
     <string name="pref_quick_commands_enabled">Habilitar comandos rápidos</string>
     <string name="pref_quick_commands_enabled_desc">Processo habilitado! comandos localmente antes de enviar seu resultado para o chat atual</string>
-    <string name="pref_quick_commands_words">Comandos e palavras de ativação</string>
     <string name="pref_quick_commands_services">Serviços externos</string>
     <string name="pref_quick_command_youtube">YouTube</string>
     <string name="pref_quick_command_wiki">Pesquisa na Wikipédia</string>
@@ -904,10 +848,6 @@
     <string name="pref_quick_command_movie">Pesquisa de filmes</string>
     <string name="pref_quick_command_time">Remetente</string>
     <string name="pref_quick_command_dictionary">Parada</string>
-    <string name="pref_quick_command_enable_desc">Habilite %1$s e sua palavra de ativação personalizada</string>
-    <string name="pref_quick_command_word">: %1$s</string>
-    <string name="pref_quick_command_word_normalized">A palavra de ativação foi corrigida. Usar ! seguido por letras, números ou sublinhados.</string>
-    <string name="pref_quick_command_word_duplicate">Essa palavra de ativação já foi usada. O valor padrão foi restaurado.</string>
     <string name="pref_tmdb_key">Chave TMDb API (v3)</string>
     <string name="pref_tmdb_key_hint">Insira sua chave de API pessoal do TMDb</string>
     <string name="quick_command_empty">Grave uma pesquisa após o comando.</string>
@@ -996,7 +936,6 @@
     <string name="reply_original_unavailable">Mensagem original indisponível</string>
     <string name="action_reply_message">Responder</string>
     <string name="reply_cancel">Cancelar resposta</string>
-    <string name="pref_reply_swipe_title">Deslize a mensagem para a direita para responder</string>
     <string name="reply_send_failed">Resposta não enviada. Verifique a conexão ou encurte a mensagem.</string>
     <string name="reply_single_line">Use uma linha de texto ou cancele a resposta antes de enviar um comando.</string>
     <string name="outgoing_confirmed">Confirmado pelo servidor (não indica leitura)</string>
@@ -1047,7 +986,6 @@
     <string name="operator_composer_details">Nome real: %1$s  ·  Conta: %2$s</string>
     <string name="operator_composer_unavailable">—</string>
     <string name="operator_composer_actions">AÇÕES</string>
-    <string name="operator_composer_more_actions">Outras ações</string>
     <string name="operator_composer_remove_ban">Remover banimento desta máscara</string>
     <string name="operator_composer_extban">EXTBAN</string>
     <string name="operator_composer_acting">AÇÃO</string>
@@ -1079,14 +1017,9 @@
     <string name="lua_close_pvt_empty">Nenhuma conversa privada aberta</string>
     <string name="lua_close_pvt_select_all">Todas</string>
     <string name="lua_close_pvt_deselect_all">Nenhuma</string>
-    <string name="lua_close_pvt_selected">Fechar selecionadas</string>
     <string name="lua_close_pvt_selected_count">Fechar (%1$d)</string>
     <string name="chat_target_changing">A conversa está mudando. Aguarde até que fique visível antes de enviar.</string>
     <string name="lua_close_pvt_result">Conversas privadas fechadas: %1$d; não fechadas: %2$d</string>
-    <string name="pref_reply_swipe_mode_title">Deslizar para a direita para responder</string>
-    <string name="pref_reply_swipe_mode_message">Texto da mensagem</string>
-    <string name="pref_reply_swipe_mode_nickname">Somente apelido (Responder tem prioridade)</string>
-    <string name="pref_reply_swipe_mode_custom">Usar os gestos de apelido configurados</string>
     <string name="connection_event_attempt">Conectando a %1$s…</string>
     <string name="connection_event_connected">Conectado a %1$s</string>
     <string name="connection_event_failed">Falha na conexão a %1$s: %2$s</string>

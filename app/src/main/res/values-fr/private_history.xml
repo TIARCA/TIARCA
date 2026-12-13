@@ -26,8 +26,6 @@
     <string name="private_history_delete">Supprimer l’historique privé</string>
     <string name="private_history_delete_confirm">Supprimer définitivement les historiques des %1$d conversations privées sélectionnées, y compris les anciens pseudos associés ? Les historiques protégés peuvent également être supprimés manuellement. Cette action est irréversible.</string>
     <string name="private_history_empty">Aucun historique privé enregistré</string>
-    <string name="private_history_done">Historiques privés mis à jour</string>
-    <string name="private_history_failed">Impossible de terminer l’opération sur les historiques privés. Certaines modifications ont peut-être déjà été appliquées.</string>
     <string name="private_history_policy_title">Fonctionnement de la conservation</string>
     <string name="channel_history_title">Historiques des canaux</string>
     <string name="channel_history_manage">Gérer les historiques des canaux</string>

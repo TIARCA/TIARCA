@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="pref_title_monochrome_bots">Wyświetlaj boty w czerni i bieli</string>
-    <string name="pref_summary_monochrome_bots">Używaj czarnego lub białego tekstu o wysokim kontraście dla botów oznaczonych przez serwer i rozpoznanych usług systemowych</string>
-</resources>

@@ -13,7 +13,6 @@
         <item>private</item>
     </string-array>
     <string name="pref_title_status_message_mode">Operator-only channel messages</string>
-    <string name="pref_summary_status_message_mode">Choose how to show messages addressed to privileged channel members (for example @#channel).</string>
     <string-array name="pref_entries_status_message_mode">
         <item>In channel, without a marker</item>
         <item>In channel, with (ops) prefix</item>

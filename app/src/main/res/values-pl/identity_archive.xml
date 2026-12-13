@@ -7,7 +7,6 @@
     <string name="identity_archive_retention_title">Okres przechowywania historii technicznej</string>
     <string name="identity_archive_days">%1$d dni</string>
     <string name="identity_archive_clear">Usuń archiwum tożsamości</string>
-    <string name="identity_archive_clear_confirm">Usunąć zapisane lokalnie obserwacje tożsamości i powiązania kont? Historia rozmów i zapisy moderacji nie zostaną usunięte. Istniejące historie prywatne mogą utracić powiązania z tożsamościami.</string>
     <string name="identity_archive_done">Archiwum tożsamości zaktualizowane</string>
     <string name="identity_archive_failed">Nie udało się zaktualizować archiwum tożsamości</string>
 </resources>

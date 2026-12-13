@@ -26,8 +26,6 @@
     <string name="private_history_delete">Poista yksityiskeskustelun historia</string>
     <string name="private_history_delete_confirm">Poistetaanko pysyvästi %1$d valitun yksityiskeskustelun historia sekä mahdolliset siihen liittyvät aiemmat nimimerkit? Suojatut historiat voidaan myös poistaa käsin. Toimintoa ei voi perua.</string>
     <string name="private_history_empty">Ei tallennettua yksityiskeskusteluhistoriaa</string>
-    <string name="private_history_done">Yksityiskeskustelujen historiat päivitetty</string>
-    <string name="private_history_failed">Yksityiskeskusteluhistoriaan liittyvää toimintoa ei voitu viimeistellä. Osa muutoksista on voitu jo tehdä.</string>
     <string name="private_history_policy_title">Näin säilytys toimii</string>
     <string name="channel_history_title">Kanavahistoriat</string>
     <string name="channel_history_manage">Hallitse kanavahistorioita</string>

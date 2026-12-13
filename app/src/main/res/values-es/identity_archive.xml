@@ -7,7 +7,6 @@
     <string name="identity_archive_retention_title">Conservación del historial técnico</string>
     <string name="identity_archive_days">%1$d días</string>
     <string name="identity_archive_clear">Eliminar archivo de identidades</string>
-    <string name="identity_archive_clear_confirm">¿Eliminar las observaciones de identidades y los vínculos de cuentas almacenados localmente? No se eliminarán el historial de conversaciones ni los registros de moderación. Los historiales privados existentes pueden perder sus asociaciones con identidades.</string>
     <string name="identity_archive_done">Archivo de identidades actualizado</string>
     <string name="identity_archive_failed">No se pudo actualizar el archivo de identidades</string>
 </resources>

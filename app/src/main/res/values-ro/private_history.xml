@@ -26,8 +26,6 @@
     <string name="private_history_delete">Șterge istoricul privat</string>
     <string name="private_history_delete_confirm">Ștergi definitiv istoricele conversațiilor private selectate (%1$d), inclusiv pseudonimele anterioare asociate? Istoricele protejate pot fi șterse și manual. Operațiunea este ireversibilă.</string>
     <string name="private_history_empty">Niciun istoric privat stocat</string>
-    <string name="private_history_done">Istoricele private au fost actualizate</string>
-    <string name="private_history_failed">Operațiunea asupra istoricelor private nu a putut fi finalizată. Unele modificări pot fi deja aplicate.</string>
     <string name="private_history_policy_title">Cum funcționează păstrarea</string>
     <string name="channel_history_title">Istoricele canalelor</string>
     <string name="channel_history_manage">Gestionează istoricele canalelor</string>

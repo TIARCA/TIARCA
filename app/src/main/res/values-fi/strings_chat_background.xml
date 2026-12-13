@@ -6,12 +6,8 @@
     <string name="chat_background_adjust_image">Säädä kuvaa</string>
     <string name="chat_background_editor_hint">Sijoita vetämällä · zoomaa kahdella sormella</string>
     <string name="chat_background_opacity">Peittävyys</string>
-    <string name="chat_background_image_fitting">Kuvan sovitus</string>
     <string name="chat_background_theme_color">Teeman väri</string>
     <string name="chat_background_custom_color">Valitse väri</string>
-    <string name="chat_background_scale_fill">Täytä (rajaa)</string>
-    <string name="chat_background_scale_fit">Sovita</string>
-    <string name="chat_background_scale_stretch">Venytä</string>
     <string name="chat_background_desc_color">Väri · %1$s</string>
     <string name="chat_background_desc_image">Kuva · %1$d%%</string>
 </resources>

@@ -73,18 +73,10 @@
         <item quantity="one">1 maininta</item>
         <item quantity="other">%1$d mainintaa</item>
     </plurals>
-    <string name="unread_counter_with_mentions">%1$s · %2$s</string>
-    <string name="unread_99_plus">99+ lukemattomia viestejä</string>
     <string name="action_mentions">Maininnat</string>
     <string name="action_mark_read">Merkitse luetuksi</string>
-    <string name="action_mark_mentions_read">Merkitse kaikki maininnat luetuiksi</string>
-    <string name="mention_previous">Edellinen maininta</string>
-    <string name="mention_next">Seuraava maininta</string>
     <string name="mention_position">Maininta %1$d / %2$d</string>
-    <string name="mention_none">Tästä keskustelusta ei löytynyt mainintoja</string>
     <string name="mention_unavailable">Tämä maininta ei ole enää saatavilla chat-historiassa</string>
-    <string name="unread_backlog_title">Lukemattomat viestit</string>
-    <string name="unread_go_first">Siirry ensimmäiseen lukemattomaan viestiin</string>
     <string name="unread_go_latest">Siirry uusimpaan ja merkitse luetuksi</string>
 
     <plurals name="message_delete_confirm">
@@ -257,10 +249,6 @@
 
     <string name="server_list_header_active">aktiivinen</string>
     <string name="server_list_header_inactive">Ei käytössä</string>
-    <plurals name="server_list_connected">
-        <item quantity="one">kytketty, %1$d kanava</item>
-        <item quantity="other">Yhdistetty, %1$d-kanavat</item>
-    </plurals>
     <string name="server_list_connecting">Yhdistetään…</string>
     <string name="server_list_disconnected">irrotettu</string>
 
@@ -291,7 +279,6 @@
     <string name="server_user">käyttäjä</string>
     <string name="server_realname">Oikea nimi</string>
     <string name="server_sasl_ext_none">Varmennetta ei ole asetettu</string>
-    <string name="server_sasl_ext_fp">Sertifikaatti sormenjälki: %1$s</string>
     <string name="server_sasl_ext_import">Tuo PEM</string>
     <string name="server_sasl_ext_create">Luo uusi</string>
     <string name="error_cert_already_present">Määritetyssä tiedostossa on useampi kuin yksi varmennemerkintä.</string>
@@ -394,11 +381,6 @@
     <string name="pref_header_interface">-liitäntä</string>
     <string name="pref_header_language">Kieli</string>
     <string name="pref_title_language">Sovelluksen kieli</string>
-    <string-array name="pref_entries_language">
-        <item>Järjestelmä (oletus)</item>
-        <item>Fontti</item>
-        <item>englanti</item>
-    </string-array>
 
     <string name="pref_header_chat">Chat</string>
     <string name="pref_title_font">Avain</string>
@@ -408,28 +390,12 @@
     <string name="pref_summary_autocorrect">Ota käyttöön näppäimistön toimittama automaattinen korjaus</string>
     <string name="pref_title_appbar_compact_mode">Piilota verkon nimen otsikko</string>
     <string name="pref_title_message_format">Viestin muoto</string>
-    <string name="pref_title_nick_autocomplete">Nikon/kanavan automaattinen täydennys</string>
     <string name="pref_title_chat_box_always_multiline">Multiline lähettää tekstiruutu</string>
     <string name="pref_summary_chat_box_always_multiline">Ota rivitys käyttöön tekstiruudussa ja korvaa lähetyspainike enterillä IME:ssä</string>
-    <string name="pref_title_chat_box_history_swipe_mode">Historiallinen pyyhkäisypohjainen navigointitila</string>
-    <string name="pref_title_chat_multi_scroll_mode">Käytä joukkoviestin valintatilaa</string>
-    <string name="pref_summary_chat_multi_scroll_mode">Ota aina vanha eräsanoman valintatila käyttöön</string>
 
     <string name="pref_title_chat_show_dcc_send">Ota käyttöön suora lähetys DCC:n kautta</string>
     <string name="pref_summary_chat_show_dcc_send">Lisää Lähetä DCC:n kautta lähetysvalikkoon yksityisissä keskusteluissa</string>
 
-    <string name="pref_title_nick_autocomplete_show_button">Näytä painike</string>
-    <string name="pref_summary_nick_autocomplete_show_button">Näytä nick-automaattisen täydennyspainike</string>
-    <string name="pref_title_nick_autocomplete_double_tap">Kaksoisnapauta tekstikenttää</string>
-    <string name="pref_summary_nick_autocomplete_double_tap">Viimeistele nimimerkki tai kanava kaksoisnapauttamalla tekstikenttää</string>
-    <string name="pref_title_nick_autocomplete_suggestions">Ehdota nikkejä</string>
-    <string name="pref_summary_nick_autocomplete_suggestions">Näytä nimimerkkiehdotukset, kun olet kirjoittanut vähintään kaksi merkkiä</string>
-    <string name="pref_title_nick_autocomplete_at_suggestions">Ehdota merkintöjä \'@\':n jälkeen</string>
-    <string name="pref_summary_nick_autocomplete_at_suggestions">Näytä nimimerkkiehdotukset \'@\'-merkin jälkeen</string>
-    <string name="pref_title_nick_autocomplete_at_suggestions_remove_at">Poista \'@\' automaattisesti</string>
-    <string name="pref_summary_nick_autocomplete_at_suggestions_remove_at">Poista \'@\'-merkki ehdotuksen valinnan jälkeen</string>
-    <string name="pref_title_channel_autocomplete_suggestions">Ehdota kanavia</string>
-    <string name="pref_summary_channel_autocomplete_suggestions">Näytä kanavaehdotukset \'#\'-merkin kirjoittamisen jälkeen</string>
 
     <string-array name="pref_entries_font">
         <item>Oletus (Sans)</item>
@@ -445,13 +411,6 @@
         <item>Jos viesteille on vähän tilaa</item>
     </string-array>
 
-    <string-array name="pref_entries_chat_history_swipe_mode">
-        <item>Ei käytössä</item>
-        <item>Vaaka (edellinen vasemmalta oikealle)</item>
-        <item>Vaaka (edellinen oikealta vasemmalle)</item>
-        <item>Pysty (edellinen kuin ylhäältä alas)</item>
-        <item>Pysty (edellinen kuin alas ylös)</item>
-    </string-array>
 
     <!-- Message format -->
 
@@ -459,14 +418,6 @@
 
     <string name="message_format">muoto</string>
 
-    <string name="message_format_date">Aikamuoto</string>
-    <string name="message_format_date_fixed_width">Kiinteä leveys</string>
-    <string name="message_format_normal">Viestin muoto</string>
-    <string name="message_format_normal_mention">Viesti mainintamuodolla</string>
-    <string name="message_format_action">Action (me) -viestimuoto</string>
-    <string name="message_format_action_mention">Action (me) -viesti mainintamuodolla</string>
-    <string name="message_format_notice">Ilmoitusviestin muoto</string>
-    <string name="message_format_event">Tapahtuman (liitty/poistu/jne.) viestin muoto</string>
     <string name="message_format_event_hostname">Näytä käyttäjän isäntänimi</string>
     <string name="message_format_date_invalid">Virheellinen päivämäärän/ajan muoto</string>
 
@@ -496,7 +447,6 @@
     <!-- Theme settings -->
 
     <string name="pref_header_appearance_preset">Ulkoasuesiasetus</string>
-    <string name="appearance_preset_summary">Ottaa käyttöön chatin täydellisen ulkoasun. Visuaalisen asetuksen muuttaminen vaihtaa tilaksi Mukautettu.</string>
     <string name="appearance_preset_irc_light">Vaalea IRC</string>
     <string name="appearance_preset_irc_dark">Tumma IRC</string>
     <string name="appearance_preset_graphic_light">Vaalea graafinen</string>
@@ -507,9 +457,7 @@
     <string name="theme_terminal">Pääte</string>
     <string name="theme_high_contrast">Suuri kontrasti</string>
 
-    <string name="pref_header_theme">teema</string>
 
-    <string name="theme_create_new">Luo uusi teema</string>
     <string name="theme_custom_default_name">@string/value_custom</string>
 
     <string name="title_activity_theme_editor">Teemaeditori</string>
@@ -747,14 +695,11 @@
 
     <!-- Ignore list -->
 
-    <string name="title_activity_ignore_list">Ohita luettelo</string>
-    <string name="title_activity_ignore_list_network">Ohita %1$s:n luettelo</string>
     <string name="title_activity_edit_ignore_entry">Muokkaa ohitusmerkintää</string>
     <string name="title_activity_add_ignore_entry">Lisää ohitusmerkintä</string>
 
     <!-- User info -->
 
-    <string name="user_title_away">%1$s (poissa)</string>
     <string name="user_nick">Nick</string>
     <string name="user_hostname">Isäntänimi</string>
     <string name="user_server">palvelin</string>
@@ -896,7 +841,6 @@
     <string name="pref_operator_reason_empty">Ei asetettu</string>
     <string name="pref_quick_commands_enabled">Ota pikakomennot käyttöön</string>
     <string name="pref_quick_commands_enabled_desc">Prosessi käytössä! komennot paikallisesti ennen tulosten lähettämistä nykyiseen keskusteluun</string>
-    <string name="pref_quick_commands_words">Komennot ja aktivointisanat</string>
     <string name="pref_quick_commands_services">Ulkoiset palvelut</string>
     <string name="pref_quick_command_youtube">YouTube haku</string>
     <string name="pref_quick_command_wiki">Wikipedia-haku</string>
@@ -904,10 +848,6 @@
     <string name="pref_quick_command_movie">Elokuvahaku</string>
     <string name="pref_quick_command_time">Aika</string>
     <string name="pref_quick_command_dictionary">Sanakirja</string>
-    <string name="pref_quick_command_enable_desc">Ota käyttöön %1$s ja sen mukautettu aktivointisana</string>
-    <string name="pref_quick_command_word">Aktivointisana: %1$s</string>
-    <string name="pref_quick_command_word_normalized">Aktivointisana korjattiin. Käytä! sen jälkeen kirjaimet, numerot tai alaviivat.</string>
-    <string name="pref_quick_command_word_duplicate">Tämä aktivointisana on jo käytössä. Oletusarvo on palautettu.</string>
     <string name="pref_tmdb_key">TMDb API avain (v3)</string>
     <string name="pref_tmdb_key_hint">Anna henkilökohtainen TMDb API -avaimesi</string>
     <string name="quick_command_empty">Kirjoita haku komennon jälkeen.</string>
@@ -996,7 +936,6 @@
     <string name="reply_original_unavailable">Alkuperäinen viesti ei ole saatavilla</string>
     <string name="action_reply_message">Vastaa</string>
     <string name="reply_cancel">Peruuta vastaus</string>
-    <string name="pref_reply_swipe_title">Vastaa pyyhkäisemällä viestiä oikealle</string>
     <string name="reply_send_failed">Vastausta ei lähetetty. Tarkista yhteys tai lyhennä viestiä.</string>
     <string name="reply_single_line">Käytä yhtä tekstiriviä tai peruuta vastaus ennen komennon lähettämistä.</string>
     <string name="outgoing_confirmed">Palvelin vahvisti (ei lukukuittaus)</string>
@@ -1047,7 +986,6 @@
     <string name="operator_composer_details">Oikea nimi: %1$s  ·  Tili: %2$s</string>
     <string name="operator_composer_unavailable">—</string>
     <string name="operator_composer_actions">TOIMINNOT</string>
-    <string name="operator_composer_more_actions">Muut toiminnot</string>
     <string name="operator_composer_remove_ban">Poista tämän maskin porttikielto</string>
     <string name="operator_composer_extban">EXTBAN</string>
     <string name="operator_composer_acting">VAIKUTUS</string>
@@ -1079,14 +1017,9 @@
     <string name="lua_close_pvt_empty">Ei avoimia yksityiskeskusteluja</string>
     <string name="lua_close_pvt_select_all">Kaikki</string>
     <string name="lua_close_pvt_deselect_all">Ei mitään</string>
-    <string name="lua_close_pvt_selected">Sulje valitut</string>
     <string name="lua_close_pvt_selected_count">Sulje (%1$d)</string>
     <string name="chat_target_changing">Keskustelu vaihtuu. Odota, että se näkyy, ennen lähettämistä.</string>
     <string name="lua_close_pvt_result">Suljettuja yksityiskeskusteluja: %1$d; sulkematta: %2$d</string>
-    <string name="pref_reply_swipe_mode_title">Vastaa pyyhkäisemällä oikealle</string>
-    <string name="pref_reply_swipe_mode_message">Viestin teksti</string>
-    <string name="pref_reply_swipe_mode_nickname">Vain nimimerkki (vastaaminen etusijalla)</string>
-    <string name="pref_reply_swipe_mode_custom">Käytä määritettyjä nimimerkkieleitä</string>
     <string name="connection_event_attempt">Yhdistetään kohteeseen %1$s…</string>
     <string name="connection_event_connected">Yhdistetty kohteeseen %1$s</string>
     <string name="connection_event_failed">Yhteys kohteeseen %1$s epäonnistui: %2$s</string>

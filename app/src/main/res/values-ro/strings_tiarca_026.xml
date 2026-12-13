@@ -14,7 +14,6 @@
     </plurals>
     <string name="channel_list_secure_auth_required">Din cauza setărilor de securitate ale serverului, lista canalelor va fi disponibilă după autentificare.</string>
     <string name="pref_title_status_message_mode">Mesaje de canal doar pentru operatori</string>
-    <string name="pref_summary_status_message_mode">Alege cum să afișezi mesajele adresate membrilor privilegiați ai canalului (de exemplu @#channel).</string>
     <string-array name="pref_entries_status_message_mode">
         <item>Pe canal, fără marcaj</item>
         <item>Pe canal, cu prefixul (ops)</item>

@@ -26,8 +26,6 @@
     <string name="private_history_delete">Eliminar historial privado</string>
     <string name="private_history_delete_confirm">¿Eliminar definitivamente los historiales de las %1$d conversaciones privadas seleccionadas, incluidos los apodos anteriores asociados? Los historiales protegidos también se pueden eliminar manualmente. Esta acción es irreversible.</string>
     <string name="private_history_empty">No hay historiales privados guardados</string>
-    <string name="private_history_done">Historiales privados actualizados</string>
-    <string name="private_history_failed">No se pudo completar la operación en los historiales privados. Es posible que ya se hayan aplicado algunos cambios.</string>
     <string name="private_history_policy_title">Cómo funciona la conservación</string>
     <string name="channel_history_title">Historiales de canales</string>
     <string name="channel_history_manage">Gestionar historiales de canales</string>

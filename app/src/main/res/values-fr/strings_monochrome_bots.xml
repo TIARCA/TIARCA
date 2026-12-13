@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="pref_title_monochrome_bots">Afficher les bots en noir et blanc</string>
-    <string name="pref_summary_monochrome_bots">Utiliser un texte noir ou blanc à fort contraste pour les bots signalés par le serveur et les services système reconnus</string>
-</resources>

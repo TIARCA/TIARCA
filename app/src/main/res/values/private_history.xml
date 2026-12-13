@@ -26,8 +26,6 @@
     <string name="private_history_delete">Delete private history</string>
     <string name="private_history_delete_confirm">Permanently delete the history of %1$d selected private conversations, including any associated previous nicknames? Protected histories can also be deleted manually. This cannot be undone.</string>
     <string name="private_history_empty">No stored private history</string>
-    <string name="private_history_done">Private histories updated</string>
-    <string name="private_history_failed">Unable to complete private history operation. Some changes may already have been applied.</string>
     <string name="private_history_policy_title">How retention works</string>
     <string name="channel_history_title">Channel histories</string>
     <string name="channel_history_manage">Manage channel histories</string>

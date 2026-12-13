@@ -4,7 +4,6 @@
     <string name="pref_title_nick_swipe_right_channel">Kanal: nach rechts wischen</string>
     <string name="pref_title_nick_swipe_left_channel">Kanal: nach links wischen</string>
     <string name="pref_title_nick_swipe_right_private">Privatchat: nach rechts wischen</string>
-    <string name="pref_title_nick_swipe_right_fallback">%1$s, wenn Antworten nicht verfügbar ist</string>
     <string name="pref_title_nick_swipe_left_private">Privatchat: nach links wischen</string>
     <string-array name="pref_entries_nick_swipe_channel_action">
         <item>Keine Aktion</item>

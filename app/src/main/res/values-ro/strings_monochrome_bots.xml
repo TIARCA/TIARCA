@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="pref_title_monochrome_bots">Afișează boții în alb și negru</string>
-    <string name="pref_summary_monochrome_bots">Folosește text negru sau alb cu contrast ridicat pentru boții marcați de server și serviciile de sistem recunoscute</string>
-</resources>

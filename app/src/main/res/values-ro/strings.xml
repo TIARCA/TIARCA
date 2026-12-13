@@ -76,18 +76,10 @@
         <item quantity="few">%1$d mențiuni</item>
         <item quantity="other">%1$d mențiuni</item>
     </plurals>
-    <string name="unread_counter_with_mentions">%1$s · %2$s</string>
-    <string name="unread_99_plus">99+ mesaje necitite</string>
     <string name="action_mentions">Mențiuni</string>
     <string name="action_mark_read">Marcați ca citit</string>
-    <string name="action_mark_mentions_read">Marcați toate mențiunile ca fiind citite</string>
-    <string name="mention_previous">Mențiune anterioară</string>
-    <string name="mention_next">Următoarea mențiune</string>
     <string name="mention_position">Mențiunea %1$d din %2$d</string>
-    <string name="mention_none">Nu s-au găsit mențiuni în această conversație</string>
     <string name="mention_unavailable">Această mențiune nu mai este disponibilă în istoricul chat-ului</string>
-    <string name="unread_backlog_title">Mesaje necitite</string>
-    <string name="unread_go_first">Accesați primul mesaj necitit</string>
     <string name="unread_go_latest">Mergi la ultimul mesaj și marchează ca citit</string>
 
     <plurals name="message_delete_confirm">
@@ -266,11 +258,6 @@
 
     <string name="server_list_header_active">Activ</string>
     <string name="server_list_header_inactive">Inactiv</string>
-    <plurals name="server_list_connected">
-        <item quantity="one">Conectat, canal %1$d</item>
-        <item quantity="few">Conectat, canale %1$d</item>
-        <item quantity="other">Conectat, canale %1$d</item>
-    </plurals>
     <string name="server_list_connecting">Se conectează...</string>
     <string name="server_list_disconnected">Deconectat</string>
 
@@ -302,7 +289,6 @@
     <string name="server_user">Utilizator</string>
     <string name="server_realname">Nume real</string>
     <string name="server_sasl_ext_none">Nici un certificat setat</string>
-    <string name="server_sasl_ext_fp">Amprenta certificată: %1$s</string>
     <string name="server_sasl_ext_import">Import PEM</string>
     <string name="server_sasl_ext_create">Creați un nou</string>
     <string name="error_cert_already_present">Fișierul specificat are mai mult de o singură intrare de certificat.</string>
@@ -410,11 +396,6 @@
     <string name="pref_header_interface">Interfață</string>
     <string name="pref_header_language">Limba</string>
     <string name="pref_title_language">Limba aplicației</string>
-    <string-array name="pref_entries_language">
-        <item>(implicit)</item>
-        <item>Italiano</item>
-        <item>engleză</item>
-    </string-array>
 
     <string name="pref_header_chat">Chat</string>
     <string name="pref_title_font">Format</string>
@@ -424,28 +405,12 @@
     <string name="pref_summary_autocorrect">Activați corectarea automată furnizată de tastatură</string>
     <string name="pref_title_appbar_compact_mode">Ascunde antetul numelui rețelei</string>
     <string name="pref_title_message_format">Format mesaj</string>
-    <string name="pref_title_nick_autocomplete">Nick/canal de completare automată</string>
     <string name="pref_title_chat_box_always_multiline">Casetă text de trimitere multilinie</string>
     <string name="pref_summary_chat_box_always_multiline">Activați împachetarea cuvintelor în caseta de text și înlocuiți butonul de trimitere cu o introducere în IME</string>
-    <string name="pref_title_chat_box_history_swipe_mode">Mod de navigare bazat pe glisare istoric</string>
-    <string name="pref_title_chat_multi_scroll_mode">Utilizați un mod de selectare a mesajelor în lot</string>
-    <string name="pref_summary_chat_multi_scroll_mode">Activați întotdeauna vechiul mod de selectare a mesajelor lot</string>
 
     <string name="pref_title_chat_show_dcc_send">Activați trimiterea directă prin DCC</string>
     <string name="pref_summary_chat_show_dcc_send">Adăugați Trimitere prin DCC în meniul Trimitere în chat-urile private</string>
 
-    <string name="pref_title_nick_autocomplete_show_button">Afișează un buton</string>
-    <string name="pref_summary_nick_autocomplete_show_button">Afișați un buton de completare automată a pseudonimului</string>
-    <string name="pref_title_nick_autocomplete_double_tap">Atingeți de două ori câmpul de text</string>
-    <string name="pref_summary_nick_autocomplete_double_tap">Atingeți de două ori câmpul de text pentru a completa porecla sau canalul</string>
-    <string name="pref_title_nick_autocomplete_suggestions">Sugerați porecle</string>
-    <string name="pref_summary_nick_autocomplete_suggestions">Afișați sugestii de porecle după ce ați introdus cel puțin două caractere</string>
-    <string name="pref_title_nick_autocomplete_at_suggestions">Sugerați porecle după un \'@\'</string>
-    <string name="pref_summary_nick_autocomplete_at_suggestions">Afișați sugestii de porecle după un caracter \'@\'</string>
-    <string name="pref_title_nick_autocomplete_at_suggestions_remove_at">Eliminați automat \'@\'</string>
-    <string name="pref_summary_nick_autocomplete_at_suggestions_remove_at">Eliminați caracterul \'@\' după selectarea unei sugestii</string>
-    <string name="pref_title_channel_autocomplete_suggestions">Sugerați canale</string>
-    <string name="pref_summary_channel_autocomplete_suggestions">Afișați sugestiile de canale după ce ați introdus un caracter \'#\'</string>
 
     <string-array name="pref_entries_font">
         <item>Implicit (Sans)</item>
@@ -461,13 +426,6 @@
         <item>Dacă există puțin spațiu pentru mesaje</item>
     </string-array>
 
-    <string-array name="pref_entries_chat_history_swipe_mode">
-        <item>Dezactivat</item>
-        <item>Orizontală (anterior ca de la stânga la dreapta)</item>
-        <item>Orizontală (anterior ca de la dreapta la stânga)</item>
-        <item>Verticală (anterior ca de sus în jos)</item>
-        <item>Verticală (anterior ca de jos în sus)</item>
-    </string-array>
 
     <!-- Message format -->
 
@@ -475,14 +433,6 @@
 
     <string name="message_format">Prefixul</string>
 
-    <string name="message_format_date">Format oră</string>
-    <string name="message_format_date_fixed_width">Lățime fixă</string>
-    <string name="message_format_normal">Format mesaj</string>
-    <string name="message_format_normal_mention">Mesaj cu format de mențiune</string>
-    <string name="message_format_action">Format de mesaj de acțiune (me).</string>
-    <string name="message_format_action_mention">Mesaj de acțiune (eu) cu format de mențiune</string>
-    <string name="message_format_notice">Formatul mesajului de notificare</string>
-    <string name="message_format_event">Format de mesaj de eveniment (aderare/plecare/etc.).</string>
     <string name="message_format_event_hostname">Afișează numele gazdei utilizatorului</string>
     <string name="message_format_date_invalid">Invalid date/time format</string>
 
@@ -512,7 +462,6 @@
     <!-- Theme settings -->
 
     <string name="pref_header_appearance_preset">Preset grafic</string>
-    <string name="appearance_preset_summary">Aplică un aspect complet chatului. Modificarea unei setări vizuale schimbă starea în Personalizat.</string>
     <string name="appearance_preset_irc_light">IRC luminos</string>
     <string name="appearance_preset_irc_dark">IRC întunecat</string>
     <string name="appearance_preset_graphic_light">Grafic luminos</string>
@@ -523,9 +472,7 @@
     <string name="theme_terminal">Terminal</string>
     <string name="theme_high_contrast">Contrast ridicat</string>
 
-    <string name="pref_header_theme">Modul</string>
 
-    <string name="theme_create_new">Create a new theme</string>
     <string name="theme_custom_default_name">@string/value_custom</string>
 
     <string name="title_activity_theme_editor">Editor de teme</string>
@@ -767,14 +714,11 @@
 
     <!-- Ignore list -->
 
-    <string name="title_activity_ignore_list">Ignorați lista</string>
-    <string name="title_activity_ignore_list_network">Ignorați lista pentru %1$s</string>
     <string name="title_activity_edit_ignore_entry">Editați o intrare ignorată</string>
     <string name="title_activity_add_ignore_entry">Adăugați o intrare ignorată</string>
 
     <!-- User info -->
 
-    <string name="user_title_away">%1$s (deplasare)</string>
     <string name="user_nick">Nick</string>
     <string name="user_hostname">Nume gazdă</string>
     <string name="user_server">Stare de semi-operator al canalului</string>
@@ -918,7 +862,6 @@
     <string name="pref_operator_reason_empty">Nesetat</string>
     <string name="pref_quick_commands_enabled">Activați comenzile rapide</string>
     <string name="pref_quick_commands_enabled_desc">Proces activat ! comenzile local înainte de a trimite rezultatul lor la chatul curent</string>
-    <string name="pref_quick_commands_words">Comenzi și cuvinte de activare</string>
     <string name="pref_quick_commands_services">Servicii externe</string>
     <string name="pref_quick_command_youtube">YouTube căutare</string>
     <string name="pref_quick_command_wiki">căutare Wikipedia</string>
@@ -926,10 +869,6 @@
     <string name="pref_quick_command_movie">Căutare film</string>
     <string name="pref_quick_command_time">Ora</string>
     <string name="pref_quick_command_dictionary">Dicţionar</string>
-    <string name="pref_quick_command_enable_desc">Activați %1$s și cuvântul său de activare personalizat</string>
-    <string name="pref_quick_command_word">Cuvânt de activare: %1$s</string>
-    <string name="pref_quick_command_word_normalized">Cuvântul de activare a fost corectat. Foloseste! urmat de litere, cifre sau liniuțe de subliniere.</string>
-    <string name="pref_quick_command_word_duplicate">Cuvântul de activare este deja folosit. Valoarea implicită a fost restabilită.</string>
     <string name="pref_tmdb_key">TMDb API cheie (v3)</string>
     <string name="pref_tmdb_key_hint">Introdu cheia API TMDb personală</string>
     <string name="quick_command_empty">Scrieți o căutare după comandă.</string>
@@ -1018,7 +957,6 @@
     <string name="reply_original_unavailable">Mesajul original nu este disponibil</string>
     <string name="action_reply_message">Răspunde</string>
     <string name="reply_cancel">Anulează răspunsul</string>
-    <string name="pref_reply_swipe_title">Glisează mesajul spre dreapta pentru a răspunde</string>
     <string name="reply_send_failed">Răspuns netrimis. Verifică conexiunea sau scurtează mesajul.</string>
     <string name="reply_single_line">Folosește o singură linie de text sau anulează răspunsul înainte de a trimite o comandă.</string>
     <string name="outgoing_confirmed">Confirmat de server (nu indică citirea)</string>
@@ -1069,7 +1007,6 @@
     <string name="operator_composer_details">Nume real: %1$s  ·  Cont: %2$s</string>
     <string name="operator_composer_unavailable">—</string>
     <string name="operator_composer_actions">ACȚIUNI</string>
-    <string name="operator_composer_more_actions">Alte acțiuni</string>
     <string name="operator_composer_remove_ban">Elimină interdicția pentru această mască</string>
     <string name="operator_composer_extban">EXTBAN</string>
     <string name="operator_composer_acting">ACȚIUNE</string>
@@ -1101,14 +1038,9 @@
     <string name="lua_close_pvt_empty">Nicio conversație privată deschisă</string>
     <string name="lua_close_pvt_select_all">Toate</string>
     <string name="lua_close_pvt_deselect_all">Niciuna</string>
-    <string name="lua_close_pvt_selected">Închide selecția</string>
     <string name="lua_close_pvt_selected_count">Închide (%1$d)</string>
     <string name="chat_target_changing">Conversația se schimbă. Așteaptă să devină vizibilă înainte de a trimite.</string>
     <string name="lua_close_pvt_result">Conversații private închise: %1$d; neînchise: %2$d</string>
-    <string name="pref_reply_swipe_mode_title">Glisează spre dreapta pentru a răspunde</string>
-    <string name="pref_reply_swipe_mode_message">Textul mesajului</string>
-    <string name="pref_reply_swipe_mode_nickname">Doar pseudonimul (Răspunde are prioritate)</string>
-    <string name="pref_reply_swipe_mode_custom">Folosește gesturile configurate pentru pseudonim</string>
     <string name="connection_event_attempt">Se conectează la %1$s…</string>
     <string name="connection_event_connected">Conectat la %1$s</string>
     <string name="connection_event_failed">Conexiunea la %1$s a eșuat: %2$s</string>

@@ -26,8 +26,6 @@
     <string name="private_history_delete">Excluir histórico privado</string>
     <string name="private_history_delete_confirm">Excluir permanentemente os históricos das %1$d conversas privadas selecionadas, incluindo apelidos anteriores associados? Históricos protegidos também podem ser excluídos manualmente. Esta ação não pode ser desfeita.</string>
     <string name="private_history_empty">Nenhum histórico privado armazenado</string>
-    <string name="private_history_done">Históricos privados atualizados</string>
-    <string name="private_history_failed">Não foi possível concluir a operação nos históricos privados. Algumas alterações podem já ter sido aplicadas.</string>
     <string name="private_history_policy_title">Como funciona a retenção</string>
     <string name="channel_history_title">Históricos dos canais</string>
     <string name="channel_history_manage">Gerenciar históricos dos canais</string>

@@ -26,8 +26,6 @@
     <string name="private_history_delete">Privaten Verlauf löschen</string>
     <string name="private_history_delete_confirm">Verläufe der %1$d ausgewählten privaten Unterhaltungen einschließlich zugehöriger früherer Nicknames endgültig löschen? Geschützte Verläufe können ebenfalls manuell gelöscht werden. Dies kann nicht rückgängig gemacht werden.</string>
     <string name="private_history_empty">Keine privaten Verläufe gespeichert</string>
-    <string name="private_history_done">Private Verläufe aktualisiert</string>
-    <string name="private_history_failed">Vorgang für private Verläufe konnte nicht abgeschlossen werden. Einige Änderungen wurden möglicherweise bereits angewendet.</string>
     <string name="private_history_policy_title">So funktioniert die Aufbewahrung</string>
     <string name="channel_history_title">Kanalverläufe</string>
     <string name="channel_history_manage">Kanalverläufe verwalten</string>
