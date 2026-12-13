@@ -595,9 +595,12 @@ public class BackupManagerTest {
         manager.saveServerOrder(reversed);
         BackupManager.restoreBackup(context, backup, null);
         assertEquals(expected, currentServerOrder());
-        File orderFile = new File(context.getFilesDir(), "servers/server_order.json");
+        // Use the directory owned by the active manager, not a separately resolved
+        // application files directory (Robolectric may retain the manager across tests).
+        File orderFile = new File(manager.getServerSSLCertsFile(first.uuid).getParentFile(),
+                "server_order.json");
         ServerConfigManager.ServerOrderData persisted = SettingsHelper.getGson().fromJson(
-                new String(Files.readAllBytes(orderFile.toPath()), StandardCharsets.UTF_8),
+                new String(new android.util.AtomicFile(orderFile).readFully(), StandardCharsets.UTF_8),
                 ServerConfigManager.ServerOrderData.class);
         assertEquals(java.util.Arrays.asList(second.uuid.toString(), first.uuid.toString()),
                 persisted.order);
