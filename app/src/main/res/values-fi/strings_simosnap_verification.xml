@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="simosnap_verification_title">SimosNap-vahvistus</string>
+    <string name="simosnap_verification_message">SimosNap vaatii ihmisen tekemän vahvistuksen ennen jatkamista.\n\nPalvelimen viesti:\n%1$s\n\nAnna pyydetty vastaus alla. TIARCA lähettää sen SOLVE-komentona.</string>
+    <string name="simosnap_verification_answer_hint">Vastaus</string>
+    <string name="simosnap_verification_action">Vahvista</string>
+    <string name="simosnap_verification_answer_error">Anna SimosNapin pyytämä vastaus</string>
+    <string name="simosnap_verification_send_failed">Vahvistusvastauksen lähettäminen epäonnistui</string>
+    <string name="simosnap_verification_sent">Vahvistusvastaus lähetetty</string>
+    <string name="simosnap_verification_notification">SimosNap odottaa vahvistusvastausta</string>
+</resources>

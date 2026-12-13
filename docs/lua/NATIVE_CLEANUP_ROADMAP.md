@@ -170,3 +170,8 @@ CI #1514 verde; audit #13 246 errori/827 warning. Ricerca sul tree completo di 1
 ### 4.5 — A45-08 sesto gruppo e A45-03 residui
 
 CI #1515 e classificazione riproducibilità #686 verdi. Audit #14: 246 errori MissingTranslation, 795/798 warning; fallback Maven Google US riuscito. Aggiunte 154 traduzioni per 22 chiavi in 7 lingue, gate strutturale esteso a 9 gruppi; eliminate 2 chiavi legacy della vecchia preferenza messaggi privilegiati (16 dichiarazioni), nessuna modifica alle migrazioni. Attesi 222 errori residui, non verificati. 4.5 resta aperta, nessuna Candidate.
+
+
+### 4.5 — A45-08 settimo gruppo
+
+Audit #15: 222 errori MissingTranslation, 796 warning per flavor, CI #1516 e workflow riproducibilità #687 verdi. Aggiunte 203 traduzioni per 29 chiavi in 7 lingue (configurazione server, verifica SimosNap, WHOWAS e utenti ignorati); gate esteso. Attesi 193 errori residui, non verificati. 4.5 aperta, nessuna Candidate.
