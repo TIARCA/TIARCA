@@ -6,7 +6,6 @@ unavailable Git comparisons request both audits without reusable keys.
 """
 import fnmatch
 import hashlib
-import pathlib
 import subprocess
 import sys
 
@@ -43,9 +42,10 @@ def git(*args):
 def classify(base):
     if len(base) != 40 or any(c not in "0123456789abcdefABCDEF" for c in base):
         raise ValueError("invalid base SHA")
+    merge_base = git("merge-base", base, "HEAD").decode("ascii").strip()
     changed = [
         p.decode("utf-8", "surrogateescape")
-        for p in git("diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--").split(b"\0")
+        for p in git("diff", "--no-renames", "--name-only", "-z", merge_base, "HEAD", "--").split(b"\0")
         if p
     ]
     entries = git("ls-tree", "-r", "-z", "--full-tree", "HEAD").split(b"\0")

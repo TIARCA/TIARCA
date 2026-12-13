@@ -79,8 +79,8 @@ jobs:
           CATALOG: ${{ steps.check.outputs.catalog }}
           APK_HIT: ${{ steps.apk_cache.outputs.cache-hit }}
           CATALOG_HIT: ${{ steps.catalog_cache.outputs.cache-hit }}
-          APK_KEY: ${{ steps.apk_cache.outputs.cache-primary-key }}
-          CATALOG_KEY: ${{ steps.catalog_cache.outputs.cache-primary-key }}
+          APK_KEY: ${{ steps.check.outputs.apk_fingerprint != '' && format('tiarca-pr-{0}-apk-v1-{1}', github.event.pull_request.number, steps.check.outputs.apk_fingerprint) || '' }}
+          CATALOG_KEY: ${{ steps.check.outputs.catalog_fingerprint != '' && format('tiarca-pr-{0}-catalog-v1-{1}', github.event.pull_request.number, steps.check.outputs.catalog_fingerprint) || '' }}
         run: |
           set -euo pipefail
           if [[ "$EVENT" == workflow_dispatch ]]; then

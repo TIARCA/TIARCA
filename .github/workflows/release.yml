@@ -9,7 +9,7 @@ on:
         default: ''
         type: string
       verified_run_id:
-        description: 'Optional successful Release or manual audit run for the exact source commit'
+        description: 'Optional successful tag Release or manual audit run for the exact source commit'
         required: false
         default: ''
         type: string
@@ -111,7 +111,7 @@ jobs:
               const audit = workflow === '.github/workflows/reproducible-audit.yml' &&
                 run.event === 'workflow_dispatch';
               const release = workflow === '.github/workflows/release.yml' &&
-                ['push', 'workflow_dispatch'].includes(run.event);
+                run.event === 'push';
               if (!audit && !release) return false;
               const { data } = await github.rest.actions.listJobsForWorkflowRun({
                 ...context.repo, run_id: run.id, per_page: 100
