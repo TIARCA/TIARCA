@@ -76,6 +76,10 @@ jobs:
             -cp build/lua-native-host/classes \
             io.mrarm.irc.lua.HostLuaStressTest
 
+      - name: Test reproducibility audit classifier
+        if: matrix.flavor == 'Standard'
+        run: python tools/test_ci_reproducibility.py
+
       - name: Check bilingual Lua developer documentation
         if: matrix.flavor == 'Standard'
         run: python tools/check_lua_docs.py

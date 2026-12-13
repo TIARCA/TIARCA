@@ -1,0 +1,252 @@
+name: Independent reproducibility builds
+
+on:
+  workflow_call:
+    inputs:
+      source_sha:
+        required: true
+        type: string
+      check_apk:
+        required: true
+        type: boolean
+      check_catalog:
+        required: true
+        type: boolean
+      apk_key:
+        type: string
+        default: ''
+      catalog_key:
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        replica: [a, b]
+    env:
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+      TZ: UTC
+      GRADLE_USER_HOME: ${{ runner.temp }}/tiarca-gradle-${{ matrix.replica }}
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.source_sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: true
+
+      - name: Cache checksum-verified Gradle distribution
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/tiarca-gradle-archive
+          key: tiarca-gradle-archive-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
+
+      - name: Install checksum-verified Gradle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/install_pinned_gradle.sh
+
+      - name: Prepare deterministic environment
+        env:
+          EXPECTED_SOURCE: ${{ inputs.source_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE"
+          test ! -f keystore.properties
+          echo "SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)" >> "$GITHUB_ENV"
+          mkdir -p reproducibility-output
+          git rev-parse HEAD > reproducibility-output/source.sha
+
+      - name: Build unsigned APKs
+        if: inputs.check_apk
+        run: gradle --no-daemon --no-build-cache clean :app:assembleStandardRelease :app:assembleFdroidRelease
+
+      - name: Collect APKs
+        if: inputs.check_apk
+        shell: bash
+        run: |
+          set -euo pipefail
+          for flavor in standard fdroid; do
+            mapfile -t apks < <(find "app/build/outputs/apk/$flavor/release" -maxdepth 1 -type f -name '*.apk')
+            test "${#apks[@]}" -eq 1
+            cp "${apks[0]}" "reproducibility-output/$flavor.apk"
+          done
+
+      - name: Upload independent APKs
+        if: inputs.check_apk
+        uses: actions/upload-artifact@v6
+        with:
+          name: reproducibility-apk-${{ matrix.replica }}
+          path: reproducibility-output/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+          compression-level: 0
+
+      - name: Restore Robolectric framework cache
+        if: inputs.check_catalog
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/tiarca-robolectric-4.17
+          key: tiarca-robolectric-${{ runner.os }}-java21-${{ hashFiles('tools/prepare_robolectric_jars.sh') }}
+
+      - name: Prepare checksum-verified Robolectric frameworks
+        if: inputs.check_catalog
+        shell: bash
+        run: |
+          set -euo pipefail
+          directory="$RUNNER_TEMP/tiarca-robolectric-4.17"
+          bash tools/prepare_robolectric_jars.sh "$directory" 21
+          echo "ROBOLECTRIC_DEPENDENCY_DIR=$directory" >> "$GITHUB_ENV"
+
+      - name: Generate Gradle SHA-256 catalog without repeating functional tests
+        if: inputs.check_catalog
+        run: >
+          gradle --no-daemon --no-build-cache
+          --init-script tools/audit_kotlin_compiler.init.gradle
+          --write-verification-metadata sha256 :resolveTiarcaAuditKotlinCompiler
+          :app:assembleStandardRelease :app:assembleFdroidRelease
+          :app:testStandardDebugUnitTest --test-dry-run
+          :app:testFdroidDebugUnitTest --test-dry-run
+
+      - name: Collect catalog
+        if: inputs.check_catalog
+        run: |
+          mkdir -p catalog-output
+          cp gradle/verification-metadata.xml catalog-output/
+          cp reproducibility-output/source.sha catalog-output/
+
+      - name: Upload independent catalog
+        if: inputs.check_catalog
+        uses: actions/upload-artifact@v6
+        with:
+          name: reproducibility-catalog-${{ matrix.replica }}
+          path: catalog-output/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  compare-independent-builds:
+    needs: build
+    if: inputs.check_apk
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: reproducibility-apk-*
+          path: comparison
+      - name: Compare APKs (exact source)
+        env:
+          EXPECTED_SOURCE: ${{ inputs.source_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p reproducibility-report
+          for replica in a b; do
+            test "$(cat "comparison/reproducibility-apk-$replica/source.sha")" = "$EXPECTED_SOURCE"
+          done
+          for flavor in standard fdroid; do
+            a="comparison/reproducibility-apk-a/$flavor.apk"
+            b="comparison/reproducibility-apk-b/$flavor.apk"
+            sha256sum "$a" "$b" | tee "reproducibility-report/$flavor.sha256"
+            cmp "$a" "$b"
+            echo "$flavor: byte-for-byte identical"
+          done
+          echo "$EXPECTED_SOURCE" > reproducibility-report/source.sha
+
+      - name: Upload reproducibility hashes
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: reproducibility-sha256
+          path: reproducibility-report/
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
+
+      - name: Record verified PR APK inputs
+        if: github.event_name == 'pull_request' && inputs.apk_key != ''
+        run: |
+          mkdir -p "$RUNNER_TEMP/tiarca-proof-apk"
+          cp reproducibility-report/source.sha "$RUNNER_TEMP/tiarca-proof-apk/"
+      - name: Cache verified PR APK inputs
+        if: github.event_name == 'pull_request' && inputs.apk_key != ''
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/tiarca-proof-apk
+          key: ${{ inputs.apk_key }}
+
+  compare-catalogs:
+    needs: build
+    if: inputs.check_catalog
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: reproducibility-catalog-*
+          path: comparison
+      - name: Compare independently generated checksum catalogs
+        env:
+          EXPECTED_SOURCE: ${{ inputs.source_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p catalog-report
+          for replica in a b; do
+            test "$(cat "comparison/reproducibility-catalog-$replica/source.sha")" = "$EXPECTED_SOURCE"
+          done
+          a=comparison/reproducibility-catalog-a/verification-metadata.xml
+          b=comparison/reproducibility-catalog-b/verification-metadata.xml
+          if ! cmp -s "$a" "$b"; then
+            cp "$a" catalog-report/verification-metadata-A.xml
+            cp "$b" catalog-report/verification-metadata-B.xml
+            diff -u "$a" "$b" > catalog-report/catalog.diff || true
+            head -n 160 catalog-report/catalog.diff
+            exit 1
+          fi
+          cp "$a" catalog-report/verification-metadata.xml
+          echo "$EXPECTED_SOURCE" > catalog-report/source.sha
+          sha256sum "$a"
+
+      - name: Upload catalog report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: reproducibility-catalog-report
+          path: catalog-report/
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
+
+      - name: Record verified PR catalog inputs
+        if: github.event_name == 'pull_request' && inputs.catalog_key != ''
+        run: |
+          mkdir -p "$RUNNER_TEMP/tiarca-proof-catalog"
+          cp catalog-report/source.sha "$RUNNER_TEMP/tiarca-proof-catalog/"
+      - name: Cache verified PR catalog inputs
+        if: github.event_name == 'pull_request' && inputs.catalog_key != ''
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/tiarca-proof-catalog
+          key: ${{ inputs.catalog_key }}

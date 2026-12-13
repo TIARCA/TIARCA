@@ -9,7 +9,7 @@ on:
         default: ''
         type: string
       verified_run_id:
-        description: 'Optional existing Release run with a successful reproducibility check of the same source commit'
+        description: 'Optional successful Release or manual audit run for the exact source commit'
         required: false
         default: ''
         type: string
@@ -30,6 +30,7 @@ jobs:
   prepare-release:
     runs-on: ubuntu-latest
     outputs:
+      source_sha: ${{ steps.version.outputs.source_sha }}
       tag: ${{ steps.version.outputs.tag }}
       version: ${{ steps.version.outputs.version }}
       publish_release: ${{ steps.version.outputs.publish_release }}
@@ -73,6 +74,7 @@ jobs:
             PUBLISH_RELEASE=true
           fi
 
+          echo "source_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "publish_release=$PUBLISH_RELEASE" >> "$GITHUB_OUTPUT"
@@ -82,28 +84,67 @@ jobs:
         uses: actions/github-script@v8
         env:
           PROOF_RUN_ID: ${{ inputs.verified_run_id }}
+          PUBLISH_RELEASE: ${{ steps.version.outputs.publish_release }}
         with:
           script: |
+            if (process.env.PUBLISH_RELEASE !== 'true') return false;
             const id = process.env.PROOF_RUN_ID;
-            if (!id) return false;
-            if (!/^\d+$/.test(id)) throw new Error('Invalid proof run ID');
+            if (id && !/^\d+$/.test(id)) throw new Error('Invalid proof run ID');
             const source = require('child_process').execFileSync(
               'git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-            const { data: run } = await github.rest.actions.getWorkflowRun({
-              ...context.repo, run_id: Number(id)
-            });
-            if (run.head_sha !== source ||
-                run.path.split('@')[0] !== '.github/workflows/release.yml')
-              throw new Error('Proof is not a Release run for this exact source commit');
-            const { data } = await github.rest.actions.listJobsForWorkflowRun({
-              ...context.repo, run_id: Number(id), per_page: 100
-            });
-            const proof = data.jobs.find(job => job.name === 'verify-reproducible');
-            if (!proof || proof.conclusion !== 'success' ||
-                !proof.steps.some(step => step.name === 'Compare APKs' && step.conclusion === 'success'))
-              throw new Error('Source reproducibility has not been verified');
-            core.info(`Reusing successful reproducibility proof ${run.html_url} for ${source}`);
-            return true;
+            // The reusable workflow is loaded from the caller commit, not necessarily
+            // the requested release tag. Only reuse a proof with identical build code.
+            const path = '.github/workflows/reproducible-builds.yml';
+            const getBlob = async ref => (await github.rest.repos.getContent({
+              ...context.repo, path, ref
+            })).data.sha;
+            let sameBuilder = false;
+            try { sameBuilder = (await getBlob(source)) === (await getBlob(context.sha)); }
+            catch (error) { core.info('No matching reusable builder: fresh verification required'); }
+            if (!sameBuilder) {
+              if (id) throw new Error('Proof builder does not match the release workflow');
+              return false;
+            }
+            const valid = async run => {
+              if (run.head_sha !== source || run.conclusion !== 'success') return false;
+              const workflow = run.path.split('@')[0];
+              const audit = workflow === '.github/workflows/reproducible-audit.yml' &&
+                run.event === 'workflow_dispatch';
+              const release = workflow === '.github/workflows/release.yml' &&
+                ['push', 'workflow_dispatch'].includes(run.event);
+              if (!audit && !release) return false;
+              const { data } = await github.rest.actions.listJobsForWorkflowRun({
+                ...context.repo, run_id: run.id, per_page: 100
+              });
+              const prefix = audit ? 'audit' : 'verify-reproducible';
+              return data.jobs.some(job =>
+                job.name === prefix + ' / compare-independent-builds' &&
+                job.conclusion === 'success' &&
+                job.steps.some(step => step.name === 'Compare APKs (exact source)' &&
+                  step.conclusion === 'success'));
+            };
+            let candidates = [];
+            if (id) {
+              const { data } = await github.rest.actions.getWorkflowRun({
+                ...context.repo, run_id: Number(id)
+              });
+              candidates = [data];
+            } else {
+              // PR cache markers and synthetic merge commits are never release proofs.
+              const { data } = await github.rest.actions.listWorkflowRuns({
+                ...context.repo, workflow_id: 'reproducible-audit.yml',
+                event: 'workflow_dispatch', head_sha: source, status: 'success', per_page: 20
+              });
+              candidates = data.workflow_runs;
+            }
+            for (const run of candidates) {
+              if (await valid(run)) {
+                core.info('Reusing successful exact-source proof ' + run.html_url);
+                return true;
+              }
+            }
+            if (id) throw new Error('No valid exact-source APK comparison in the specified run');
+            return false;
 
       - name: Verify release home is synchronized
         run: python3 tools/sync_release_home.py --check
@@ -111,118 +152,13 @@ jobs:
   verify-reproducible:
     needs: prepare-release
     if: needs.prepare-release.outputs.publish_release == 'true' && needs.prepare-release.outputs.verified_proof != 'true'
-    runs-on: ubuntu-latest
     permissions:
       contents: read
-    env:
-      LANG: C.UTF-8
-      LC_ALL: C.UTF-8
-      TZ: UTC
-
-    steps:
-      - name: Checkout build A
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ inputs.release_tag || github.sha }}
-          path: build-a
-          fetch-depth: 1
-
-      - name: Checkout build B
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ inputs.release_tag || github.sha }}
-          path: build-b
-          fetch-depth: 1
-
-      - name: Set up Java 21
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "21"
-
-      # The toolchain is shared, but source checkouts and Gradle user homes are isolated.
-      - name: Configure Gradle caching and validate wrapper
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          cache-provider: basic
-
-      - name: Cache verified Gradle 9.9.0 archive
-        uses: actions/cache@v6
-        with:
-          path: ${{ runner.temp }}/tiarca-gradle-archive/gradle-9.9.0-bin.zip
-          key: tiarca-gradle-dist-9.9.0-0b00b0ffe07c4d4789c12d4935a44a7057d55774b7540bd4a3f76f336deb177a
-
-      - name: Install checksum-verified Gradle 9.9.0
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash build-a/tools/install_pinned_gradle.sh
-
-      - name: Prepare deterministic environment
-        shell: bash
-        run: |
-          set -euo pipefail
-          chmod +x build-a/gradlew build-b/gradlew
-          SOURCE_DATE_EPOCH=$(git -C build-a show -s --format=%ct HEAD)
-          echo "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" >> "$GITHUB_ENV"
-          echo "Source commit: $(git -C build-a rev-parse HEAD)"
-          echo "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH"
-
-      - name: Build unsigned release A
-        working-directory: build-a
-        env:
-          GRADLE_USER_HOME: ${{ runner.temp }}/gradle-a
-        run: gradle --no-daemon --no-build-cache clean :app:assembleStandardRelease :app:assembleFdroidRelease
-
-      - name: Build unsigned release B
-        working-directory: build-b
-        env:
-          GRADLE_USER_HOME: ${{ runner.temp }}/gradle-b
-        run: gradle --no-daemon --no-build-cache clean :app:assembleStandardRelease :app:assembleFdroidRelease
-
-      - name: Compare APKs
-        id: compare
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          for FLAVOR in standard fdroid; do
-          APK_A=$(find "build-a/app/build/outputs/apk/$FLAVOR/release" -maxdepth 1 -type f -name '*.apk' | sort | head -n 1)
-          APK_B=$(find "build-b/app/build/outputs/apk/$FLAVOR/release" -maxdepth 1 -type f -name '*.apk' | sort | head -n 1)
-
-          if [[ -z "$APK_A" || -z "$APK_B" ]]; then
-            echo "Release APK missing" >&2
-            exit 1
-          fi
-
-          echo "Build A:"
-          sha256sum "$APK_A"
-          echo "Build B:"
-          sha256sum "$APK_B"
-
-          if cmp -s "$APK_A" "$APK_B"; then
-            echo "result=identical" >> "$GITHUB_OUTPUT"
-            echo "SUCCESS: independently built release APKs are byte-for-byte identical."
-          else
-            echo "result=different" >> "$GITHUB_OUTPUT"
-            echo "ERROR: independently built release APKs differ." >&2
-
-            mkdir -p reproducibility-diff/$FLAVOR/a reproducibility-diff/$FLAVOR/b
-            unzip -qq "$APK_A" -d reproducibility-diff/$FLAVOR/a
-            unzip -qq "$APK_B" -d reproducibility-diff/$FLAVOR/b
-            diff -ru reproducibility-diff/$FLAVOR/a reproducibility-diff/$FLAVOR/b > reproducibility-diff/$FLAVOR/unzipped.diff || true
-            cp "$APK_A" reproducibility-diff/$FLAVOR/build-a.apk
-            cp "$APK_B" reproducibility-diff/$FLAVOR/build-b.apk
-            exit 1
-          fi
-          done
-
-      - name: Upload mismatch diagnostics
-        if: failure() && steps.compare.outputs.result == 'different'
-        uses: actions/upload-artifact@v6
-        with:
-          name: reproducibility-diagnostics
-          path: reproducibility-diff/
-          if-no-files-found: ignore
+    uses: ./.github/workflows/reproducible-builds.yml
+    with:
+      source_sha: ${{ needs.prepare-release.outputs.source_sha }}
+      check_apk: true
+      check_catalog: false
 
   build-release:
     needs:
@@ -235,7 +171,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.release_tag || github.sha }}
+          ref: ${{ needs.prepare-release.outputs.source_sha }}
           fetch-depth: 0
 
       - name: Set up Java 21
