@@ -225,3 +225,7 @@ Audit #24 e CI #1525 verdi: zero errori, 522 warning per flavor, UnusedResources
 ### 4.5 — A45-15 ordine server nel backup
 
 Audit #25 e CI #1526 verdi: zero errori e 522 warning per flavor. Ripristino dell'ordine dei server tramite sezione opzionale server_order.json, validata prima di mutare i dati, fallback legacy all'ordine delle voci ZIP; nessun effetto collaterale sul riordino delle connessioni automatiche. Due test aggiunti, gate traduzioni/README/diff e corrispondenza tree tecnico locale/remoto verificati; nuova CI/Lint/test Android non verificati. A45-05 (transazione globale del restore) rimane aperto, richiede strategia di recovery e test dedicati. 4.5 aperta, nessuna Candidate.
+
+### 4.5 — A45-16 riconnessione automatica e riordino
+
+CI #1528, audit #27 e workflow riproducibilità #699 verdi; A45-15 verificato automaticamente. Stato riconnessione atomico con recupero, lettura chiusa, snapshot/scritture serializzati, filtro righe invalide e duplicati, formato esistente conservato. Riordino con mappa UUID-posizione; tre test aggiunti. Nuova CI/Lint e comportamento Android non verificati, nessuna garanzia di flush al termine del processo. A45-05 e copertura semantica aperti, nessuna Candidate.
