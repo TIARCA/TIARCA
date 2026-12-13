@@ -115,3 +115,8 @@ CI #1503 verde; audit #2 F-Droid 570 errori di traduzione, 856 warning, 10 error
 ### 4.5 — A45-07 gesti e codice compatibilità
 
 CI #1504 verde, Lint #3 570 errori traduzione/856 warning per flavor, cache sintetica 200/200 hit. Rimosso singleton stateful dei gesti nickname, annullamento su rebind/detach, test di regressione; rimosse annotazioni TargetApi ridondanti e condizioni SDK O impossibili. Fingerprint stress esclude Markdown sotto docs (non gli script Lua). Verifiche nuove in corso, audit non chiuso.
+
+
+### 4.5 — verifica A45-07
+
+CI #1505: un test su 776 fallito in ciascun flavor durante la preparazione della TextView; corretta fixture con layout params e inizializzazione diretta dello span, mantenute asserzioni e rebind durante gesto. Nuova CI da verificare. Lint #4: 570 errori di traduzione, 819 warning per flavor (-37). Nessuna nuova funzione, versione invariata.
