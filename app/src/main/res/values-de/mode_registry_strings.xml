@@ -41,7 +41,6 @@
     <string name="irc_mode_channel_insp_A">Serverspezifischer InspIRCd-Kanalmodus A</string>
     <string name="irc_mode_channel_insp_C">CTCP im Kanal blockieren</string>
     <string name="irc_mode_channel_insp_D">JOIN-Anzeige verzögern</string>
-    <string name="irc_mode_channel_insp_K">KICK blockieren</string>
     <string name="irc_mode_channel_insp_M">Registrierte oder privilegierte Benutzer dürfen schreiben</string>
     <string name="irc_mode_channel_insp_N">Nickname-Wechsel blockieren</string>
     <string name="irc_mode_channel_insp_O">Nur IRC-Operatoren</string>
@@ -65,5 +64,4 @@
     <string name="irc_mode_user_oper">IRC-Operatorstatus (serververwaltet)</string>
     <string name="irc_mode_user_registered">Authentifiziertes/registriertes Konto (durch Server/Dienste verwaltet)</string>
     <string name="irc_mode_user_server_notices">Ausgewählte Servermeldungen empfangen</string>
-    <string name="irc_mode_user_no_forward">Kanalweiterleitung deaktivieren</string>
 </resources>

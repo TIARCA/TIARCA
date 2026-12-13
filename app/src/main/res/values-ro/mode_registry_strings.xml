@@ -41,7 +41,6 @@
     <string name="irc_mode_channel_insp_A">Mod de canal A specific serverului InspIRCd</string>
     <string name="irc_mode_channel_insp_C">Blochează CTCP pe canal</string>
     <string name="irc_mode_channel_insp_D">Amână afișarea JOIN</string>
-    <string name="irc_mode_channel_insp_K">Blochează KICK</string>
     <string name="irc_mode_channel_insp_M">Utilizatorii înregistrați sau privilegiați pot scrie</string>
     <string name="irc_mode_channel_insp_N">Blochează schimbarea pseudonimului</string>
     <string name="irc_mode_channel_insp_O">Numai operatori IRC</string>
@@ -65,5 +64,4 @@
     <string name="irc_mode_user_oper">Statut de operator IRC (gestionat de server)</string>
     <string name="irc_mode_user_registered">Cont autentificat/înregistrat (gestionat de server sau servicii)</string>
     <string name="irc_mode_user_server_notices">Primește notificările selectate ale serverului</string>
-    <string name="irc_mode_user_no_forward">Dezactivează redirecționarea canalelor</string>
 </resources>

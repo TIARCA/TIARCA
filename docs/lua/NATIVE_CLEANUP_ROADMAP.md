@@ -160,3 +160,8 @@ CI #1512 verde, fallback 9/9 test; audit #11 conferma 350 errori/827 warning per
 ### 4.5 — A45-01 trasferimento storici
 
 CI #1513 verde, audit #12 246 errori/827 warning, snapshot scaricati e hash verificati (1362/1440 blob). Eliminato rischio di cancellazione sorgente dopo rename fallita/sovrascrittura: migrazione per albero server senza merge, confronto byte-per-byte, conflitti conservati, 5 test aggiunti. Nuova CI e verifica su Android non eseguite. 4.5 aperta.
+
+
+### 4.5 — A45-03 rimozione residui verificati
+
+CI #1514 verde; audit #13 246 errori/827 warning. Ricerca sul tree completo di 1442 blob e Lint: eliminate 29 chiavi mode inutilizzate (261 dichiarazioni), unificati due layout identici, rimosso vecchio classificatore shell senza chiamanti operativi. Attesi 29 warning in meno, nuova CI non verificata. 4.5 aperta.

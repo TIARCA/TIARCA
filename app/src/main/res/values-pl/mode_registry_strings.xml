@@ -41,7 +41,6 @@
     <string name="irc_mode_channel_insp_A">Tryb kanału A specyficzny dla serwera InspIRCd</string>
     <string name="irc_mode_channel_insp_C">Blokuj CTCP na kanale</string>
     <string name="irc_mode_channel_insp_D">Opóźnij wyświetlanie JOIN</string>
-    <string name="irc_mode_channel_insp_K">Blokuj KICK</string>
     <string name="irc_mode_channel_insp_M">Pisać mogą zarejestrowani lub uprzywilejowani użytkownicy</string>
     <string name="irc_mode_channel_insp_N">Blokuj zmiany pseudonimu</string>
     <string name="irc_mode_channel_insp_O">Tylko operatorzy IRC</string>
@@ -65,5 +64,4 @@
     <string name="irc_mode_user_oper">Status operatora IRC (zarządzany przez serwer)</string>
     <string name="irc_mode_user_registered">Uwierzytelnione/zarejestrowane konto (zarządzane przez serwer lub usługi)</string>
     <string name="irc_mode_user_server_notices">Odbieraj wybrane powiadomienia serwera</string>
-    <string name="irc_mode_user_no_forward">Wyłącz przekierowanie kanałów</string>
 </resources>

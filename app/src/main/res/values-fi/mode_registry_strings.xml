@@ -41,7 +41,6 @@
     <string name="irc_mode_channel_insp_A">InspIRCd-palvelinkohtainen kanavatila A</string>
     <string name="irc_mode_channel_insp_C">Estä kanavan CTCP</string>
     <string name="irc_mode_channel_insp_D">Viivästytä JOIN-ilmoitusta</string>
-    <string name="irc_mode_channel_insp_K">Estä KICK</string>
     <string name="irc_mode_channel_insp_M">Rekisteröidyt tai oikeutetut käyttäjät voivat kirjoittaa</string>
     <string name="irc_mode_channel_insp_N">Estä nimimerkin vaihto</string>
     <string name="irc_mode_channel_insp_O">Vain IRC-operaattoreille</string>
@@ -65,5 +64,4 @@
     <string name="irc_mode_user_oper">IRC-operaattorin tila (palvelimen hallitsema)</string>
     <string name="irc_mode_user_registered">Todennettu/rekisteröity tili (palvelimen tai palveluiden hallitsema)</string>
     <string name="irc_mode_user_server_notices">Vastaanota valitut palvelinilmoitukset</string>
-    <string name="irc_mode_user_no_forward">Poista kanavien uudelleenohjaus käytöstä</string>
 </resources>
