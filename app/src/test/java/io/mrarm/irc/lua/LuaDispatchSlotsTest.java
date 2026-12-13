@@ -58,6 +58,51 @@ public class LuaDispatchSlotsTest {
         assertEquals(0,slots.size());
     }
 
+    @Test public void harvesterHasIndependentFifoBeyondBothOtherQueues() {
+        LuaDispatchSlots slots=new LuaDispatchSlots(32);
+        for(int i=0;i<32;i++)assertNotNull(slots.reserve("ordinary"+i,"net",false));
+        assertNull(slots.reserve("overflow","net",false));
+        LuaDispatchSlots.Ticket mod=slots.reserve("mod","net",true,true);
+        slots.submit(mod,()->{}).run();
+        ArrayList<LuaDispatchSlots.Ticket> tickets=new ArrayList<>();
+        ArrayList<Integer> delivered=new ArrayList<>();
+        for(int i=0;i<5000;i++) {
+            final int index=i;
+            LuaDispatchSlots.Ticket ticket=slots.reserve("harvester",i%2==0?"net":"other",true,false,true);
+            assertNotNull(ticket);tickets.add(ticket);
+            Runnable ready=slots.submit(ticket,()->delivered.add(index));
+            if(ready!=null)ready.run();
+        }
+        LuaDispatchSlots.Ticket command=slots.reserve("harvester","net",true,false,true);
+        assertNull(slots.submit(command,()->delivered.add(5000)));
+        assertEquals(5001,slots.harvesterSize());
+        assertEquals(1,slots.autoModSize());assertEquals(32,slots.ordinarySize());
+        assertEquals(Arrays.asList(0),delivered);
+        for(int i=0;i<tickets.size();i++) {
+            assertEquals(i+1,delivered.size());assertEquals(i,delivered.get(i).intValue());
+            slots.finish(tickets.get(i)).run();
+        }
+        assertEquals(5001,delivered.size());assertEquals(5000,delivered.get(5000).intValue());
+        assertNull(slots.finish(command));assertEquals(0,slots.harvesterSize());
+        assertEquals(5001,slots.harvesterPeak());assertEquals(1,slots.autoModSize());
+        assertEquals(33,slots.clearAndCount());
+        assertEquals(0,slots.size());
+    }
+
+    @Test public void harvesterCancellationDoesNotLeakQuotaOrExecuteOldWork() {
+        LuaDispatchSlots slots=new LuaDispatchSlots(1);
+        LuaDispatchSlots.Ticket first=slots.reserve("harvester","n",true,false,true);
+        LuaDispatchSlots.Ticket second=slots.reserve("harvester","n",true,false,true);
+        slots.submit(first,()->{}).run();
+        assertNull(slots.submit(second,()->fail("Cancelled collector work ran")));
+        slots.clear();
+        assertEquals(0,slots.harvesterSize());assertNull(slots.finish(first));
+        assertNull(slots.finish(second));
+        assertNotNull(slots.reserve("ordinary","n",false));
+        assertNotNull(slots.reserve("harvester","n",true,false,true));
+        assertEquals(1,slots.ordinarySize());assertEquals(1,slots.harvesterSize());
+    }
+
     @Test public void fiveThousandDiskRowsUseOneSlotAndDoNotOvertakeACommand() {
         LuaDispatchSlots slots=new LuaDispatchSlots(32);
         LuaInboxBatch batch=new LuaInboxBatch("mod",1,0,5000,0);
