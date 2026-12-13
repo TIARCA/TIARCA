@@ -65,7 +65,9 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
     private static final int TYPE_MESSAGE = 0;
     private static final int TYPE_DAY_MARKER = 1;
     private static final int TYPE_MESSAGE_WITH_NEW_MESSAGE_MARKER = 2;
-    private static final int MAX_LIVE_MESSAGE_ITEMS = 500;
+    static final int WINDOW_ITEMS = 500;
+    // Reclaim one page at a time rather than shifting 500 items on every live row.
+    private static final int WINDOW_RETAIN_ITEMS = 400;
 
     private ChatMessagesFragment mFragment;
     private List<Item> mMessages;
@@ -180,6 +182,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
     }
 
     public Item getMessage(int index) {
+        if(index<0)return null;
         if (index < mPrependedMessages.size())
             return mPrependedMessages.get(mPrependedMessages.size() - 1 - index);
         index -= mPrependedMessages.size();
@@ -273,31 +276,65 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
     }
 
     public void appendMessage(MessageInfo m, MessageId mi) {
-        int c = appendMessageInternal(m, mi);
-        if (mPrependedMessages.isEmpty() && mMessages.size() > MAX_LIVE_MESSAGE_ITEMS) {
-            while (mMessages.size() > MAX_LIVE_MESSAGE_ITEMS)
-                mMessages.remove(0);
-            while (mMessages.size() > 1 && mMessages.get(0) instanceof DayMarkerItem &&
-                    mMessages.get(1) instanceof DayMarkerItem)
-                mMessages.remove(0);
-            if (!mMessages.isEmpty() && mMessages.get(0) instanceof MessageItem) {
-                int day = getDayInt(((MessageItem) mMessages.get(0)).mMessage.getDate());
-                mMessages.add(0, new DayMarkerItem(day));
-                if (mMessages.size() > MAX_LIVE_MESSAGE_ITEMS)
-                    mMessages.remove(1);
-            }
-            notifyDataSetChanged();
-            return;
+        if(findMessageWithId(mi)>=0)return;
+        int appendAt=getItemCount();
+        int count=appendMessageInternal(m,mi);
+        notifyItemRangeInserted(appendAt,count);
+    }
+
+    /** Return the physical boundary, ignoring visual day markers. */
+    MessageId boundaryMessage(boolean first) {
+        for(int i=first?0:getItemCount()-1;i>=0&&i<getItemCount();i+=first?1:-1) {
+            Item entry=getMessage(i);
+            if(entry instanceof MessageItem)return ((MessageItem)entry).mMessageId;
         }
-        if (c == 1)
-            notifyItemInserted(mMessages.size() - 1);
-        else
-            notifyItemRangeInserted(mMessages.size() - c, c);
+        return null;
+    }
+
+    /** Release the opposite edge of the loaded window, retaining the stable
+     * IDs of all surviving messages. The fragment owns the reload cursors. */
+    boolean trimWindow(boolean fromStart) {
+        int count=getItemCount();
+        if(count<=WINDOW_ITEMS)return false;
+        List<Item> retained=new ArrayList<>(WINDOW_ITEMS);
+        int[] bounds=windowBounds(count,fromStart,i->getMessage(i) instanceof MessageItem);
+        int start=bounds[0],end=bounds[1];
+        for(int i=start;i<end;i++)retained.add(getMessage(i));
+        if(retained.isEmpty())return false;
+        mPrependedMessages=new ArrayList<>();
+        mMessages=retained;
+        mFirstMessageDay=-1;mLastMessageDay=-1;
+        for(Item item:retained)if(item instanceof MessageItem) {
+            int day=getDayInt(((MessageItem)item).mMessage.getDate());
+            if(mFirstMessageDay==-1)mFirstMessageDay=day;
+            mLastMessageDay=day;
+        }
+        if(fromStart) {
+            mItemIdOffset-=start;
+            notifyItemRangeRemoved(0,start);
+            if(mMessages.get(0) instanceof MessageItem) {
+                mMessages.add(0,new DayMarkerItem(mFirstMessageDay));
+                mItemIdOffset++;
+                notifyItemInserted(0);
+            }
+        } else notifyItemRangeRemoved(end,count-end);
+        return true;
+    }
+
+    static int[] windowBounds(int count,boolean fromStart,java.util.function.IntPredicate message) {
+        if(count<=WINDOW_ITEMS)return new int[]{0,count};
+        int start=fromStart?count-WINDOW_RETAIN_ITEMS:0,end=fromStart?count:WINDOW_RETAIN_ITEMS;
+        // Reserve room for a date marker when the new first row is a message.
+        if(fromStart&&message.test(start))start++;
+        if(!fromStart)while(end>start&&!message.test(end-1))end--;
+        return new int[]{start,end};
     }
 
     public void setMessages(List<MessageInfo> messages, List<MessageId> messageIds) {
+        clearReplyLookup();
         mMessages = new ArrayList<>();
         mPrependedMessages = new ArrayList<>();
+        mFirstMessageDay=-1;mLastMessageDay=-1;
         int n = messages.size();
         for (int i = 0; i < n; i++)
             appendMessageInternal(messages.get(i), messageIds.get(i));
@@ -360,12 +397,14 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
         return ret;
     }
 
-    public void hideMessagesInRange(int start, int end) {
+    public void hideMessages(java.util.List<MessageId> ids) {
         clearReplyLookup();
-        for (int i = start; i <= end; i++) {
-            Item item = getMessage(i);
-            if (item instanceof MessageItem)
-                ((MessageItem) item).mHidden = true;
+        for(MessageId id:ids) {
+            int position=findMessageWithId(id);
+            if(position>=0) {
+                ((MessageItem)getMessage(position)).mHidden=true;
+                notifyItemChanged(position);
+            }
         }
     }
 
@@ -387,6 +426,12 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
             return new DayMarkerHolder(view);
         }
         return null;
+    }
+
+    @Override
+    public void onViewRecycled(RecyclerView.ViewHolder holder) {
+        if(holder instanceof MessageHolder)((MessageHolder)holder).cancelAvatar();
+        super.onViewRecycled(holder);
     }
 
     @Override
@@ -446,7 +491,8 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
 
     @Override
     public int getItemPosition(long id) {
-        return (int) (id + mItemIdOffset);
+        long position=id+mItemIdOffset;
+        return position>=0&&position<getItemCount()?(int)position:RecyclerView.NO_POSITION;
     }
 
     /** Refresh only the currently attached avatars after an IRC AWAY-NOTIFY change. */
@@ -476,6 +522,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
         private TextView mText;
         private CircularImageView mAvatar;
         private Object mAvatarBinding;
+        private Runnable mCancelHistoricalAvatar;
         private View mReplyQuote;
         private TextView mReplyText;
         private MessageItem mBoundItem;
@@ -745,7 +792,18 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
             mReplyQuote.setFocusable(true);
         }
 
+        private void cancelAvatar() {
+            mAvatarBinding=null;
+            if(mCancelHistoricalAvatar!=null) {
+                mCancelHistoricalAvatar.run();mCancelHistoricalAvatar=null;
+            }
+            SimosnapAvatarLoader.clear(mAvatar,null);
+        }
+
         private void bindAvatar(MessageInfo message) {
+            if(mCancelHistoricalAvatar!=null) {
+                mCancelHistoricalAvatar.run();mCancelHistoricalAvatar=null;
+            }
             Object binding=new Object();
             mAvatarBinding=binding;
             MessageBuilder formats = MessageBuilder.getInstance(mText.getContext());
@@ -781,7 +839,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
             };
             String account=SimosnapAvatarManager.getMessageAccount(connection,message.getSender());
             if(account!=null)showAccount.accept(account);
-            else SimosnapAvatarManager.resolveHistoricalAccount(connection,message,showAccount);
+            else mCancelHistoricalAvatar=SimosnapAvatarManager.resolveHistoricalAccount(connection,message,showAccount);
         }
 
         void refreshAwayIndicator() {

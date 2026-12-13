@@ -277,7 +277,15 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     @Override
     public Future<MessageList> getMessages(String channel, int count, MessageFilterOptions options, MessageListAfterIdentifier after, ResponseCallback<MessageList> callback, ResponseErrorCallback errorCallback) {
         java.util.function.Supplier<PrivateHistoryScope> history=captureHistory(channel,null);
-        return executor.queue(() -> getMessagesImpl(channel, count, options, after,history.get()), callback, errorCallback);
+        return executor.queue(() -> {
+            PrivateHistoryScope scope=history.get();
+            if(after instanceof MyMessageListOlderIdentifier) {
+                String expected=((MyMessageListOlderIdentifier)after).view;
+                if(expected!=null&&!expected.equals(searchViewKey(scope)))
+                    throw new IllegalStateException("History view changed");
+            }
+            return bindHistoryView(getMessagesImpl(channel,count,options,after,scope),scope);
+        }, callback, errorCallback);
     }
 
     @Override
@@ -289,15 +297,53 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                 throw new RuntimeException("Invalid message id type");
             MyMessageId m = (MyMessageId) messageId;
             if(m.privateHistory!=(scope!=null))
-                return getMessagesImpl(s,100,filter,null,scope);
+                return bindHistoryView(getMessagesImpl(s,100,filter,null,scope),scope);
             MessageList older = getMessagesImpl(s, 50, filter, new MyMessageListOlderIdentifier(m.fileDateId, m.id, 0),scope);
             MessageList newer = getMessagesImpl(s, 50, filter, new MyMessageListNewerIdentifier(m.fileDateId, m.id - 1 /* include the current message */, 0),scope);
             List<MessageInfo> ret = older.getMessages(); // we can mutate it just fine, as we control the object
             List<MessageId> retIds = older.getMessageIds();
             ret.addAll(newer.getMessages());
             retIds.addAll(newer.getMessageIds());
-            return new MessageList(ret, retIds, newer.getNewer(), older.getOlder());
+            return bindHistoryView(new MessageList(ret, retIds, newer.getNewer(), older.getOlder()),scope);
         }, callback, errorCallback);
+    }
+
+    private static MessageList bindHistoryView(MessageList list,PrivateHistoryScope scope) {
+        for(MessageListAfterIdentifier identifier:new MessageListAfterIdentifier[]{list.getOlder(),list.getNewer()})
+            if(identifier instanceof MyMessageListOlderIdentifier)
+                ((MyMessageListOlderIdentifier)identifier).view=searchViewKey(scope);
+        return list;
+    }
+
+    private static String searchViewKey(PrivateHistoryScope scope) {
+        return scope==null?"":scope.owner+"\n"+scope.viewToken;
+    }
+
+    public static String searchViewKey(MessageId id) {
+        if(!(id instanceof MyMessageId))throw new IllegalArgumentException("Invalid search ID");
+        return searchViewKey(((MyMessageId)id).scope);
+    }
+
+    /** Fetch exactly one retained search match, never a nearby row. The original
+     * authorized view is checked again, not reconstructed from the compact ID. */
+    public Future<MessageInfo> readSearchResult(String channel,String encoded,String expectedView,
+            ResponseCallback<MessageInfo> callback,ResponseErrorCallback error) {
+        return executor.queue(()->{
+            MyMessageId id=(MyMessageId)MESSAGE_ID_PARSER.parse(encoded);
+            PrivateHistoryScope scope=captureHistory(channel,null).get();
+            if(id.privateHistory!=(scope!=null)||!searchViewKey(scope).equals(expectedView))
+                throw new IllegalStateException("History view changed");
+            if(!getFilePathFor(id.fileDateId).isFile())return null;
+            SQLiteMessageStorageFile file=openFileFor(id.fileDateId,true);
+            try {
+                MessageQueryResult page=file.getMessages(channel,id.id-1,0,1,true,null,scope);
+                if(page==null||page.getMessageIds().isEmpty()||!id.equals(page.getMessageIds().get(0)))
+                    return null;
+                if(!searchViewKey(captureHistory(channel,null).get()).equals(expectedView))
+                    throw new IllegalStateException("History view changed");
+                return page.getMessages().get(0);
+            } finally {file.removeReference();}
+        },callback,error);
     }
 
     /**
@@ -833,11 +879,23 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     }
 
+    /** Resume immediately outside a retained message window, without an
+     * offset scan or a gap when previously loaded rows are released. */
+    public static MessageListAfterIdentifier historyCursor(MessageId boundary,boolean newer) {
+        if(!(boundary instanceof MyMessageId))return null;
+        MyMessageId id=(MyMessageId)boundary;
+        MyMessageListOlderIdentifier cursor=newer?new MyMessageListNewerIdentifier(id.fileDateId,id.id,0):
+                new MyMessageListOlderIdentifier(id.fileDateId,id.id,0);
+        cursor.view=searchViewKey(id.scope);
+        return cursor;
+    }
+
     static class MyMessageListOlderIdentifier implements MessageListAfterIdentifier {
 
         long fileDateId;
         int afterId = 1;
         int offset = 0;
+        String view;
 
         MyMessageListOlderIdentifier(long fileDateId, int afterId, int offset) {
             this.fileDateId = fileDateId;

@@ -315,6 +315,46 @@ public class SQLitePrivateHistoryTest {
         assertTrue(denied.get(10,java.util.concurrent.TimeUnit.SECONDS).getMessage().contains("Public history"));
     }
 
+    @Test public void windowCursorsRecoverBothEdgesWithoutDuplicatingBoundary() throws Exception {
+        long now=System.currentTimeMillis();
+        for(int i=0;i<30;i++)storage.addMessage("#room",new MessageInfo(null,new Date(now),"row"+i,
+                MessageInfo.MessageType.NORMAL),null,null).get();
+        io.mrarm.chatlib.dto.MessageList all=storage.getMessages("#room",30,null,null,null,null).get();
+        io.mrarm.chatlib.dto.MessageId first=all.getMessageIds().get(10),last=all.getMessageIds().get(19);
+        io.mrarm.chatlib.dto.MessageList older=storage.getMessages("#room",10,null,
+                SQLiteMessageStorageApi.historyCursor(first,false),null,null).get();
+        io.mrarm.chatlib.dto.MessageList newer=storage.getMessages("#room",10,null,
+                SQLiteMessageStorageApi.historyCursor(last,true),null,null).get();
+        assertEquals(all.getMessageIds().subList(0,10),older.getMessageIds());
+        assertEquals(all.getMessageIds().subList(20,30),newer.getMessageIds());
+        assertEquals("row9",older.getMessages().get(9).getMessage());
+        assertEquals("row20",newer.getMessages().get(0).getMessage());
+    }
+
+    @Test public void compactSearchIdReadsExactRowAndRejectsChangedPrivateOwner() throws Exception {
+        java.util.concurrent.atomic.AtomicReference<PrivateHistoryScope> owner=
+                new java.util.concurrent.atomic.AtomicReference<>(new PrivateHistoryScope("owner-a"));
+        storage.setPrivateHistoryRouter((nick,message)->owner::get);
+        storage.addMessage("peer",new MessageInfo(null,new Date(),"a",MessageInfo.MessageType.NORMAL),null,null).get();
+        io.mrarm.chatlib.dto.MessageId id=storage.getMessages("peer",1,null,null,null,null).get().getMessageIds().get(0);
+        String key=SQLiteMessageStorageApi.searchViewKey(id);
+        assertEquals("a",storage.readSearchResult("peer",id.toString(),key,null,null).get().getMessage());
+        owner.set(new PrivateHistoryScope("owner-b"));
+        storage.addMessage("peer",new MessageInfo(null,new Date(),"b",MessageInfo.MessageType.NORMAL),null,null).get();
+        try {
+            storage.getMessages("peer",1,null,SQLiteMessageStorageApi.historyCursor(id,true),null,null).get();
+            org.junit.Assert.fail("Changed private cursor accepted");
+        } catch(java.util.concurrent.ExecutionException expected) {
+            assertTrue(expected.getCause().getMessage().contains("view changed"));
+        }
+        try {
+            storage.readSearchResult("peer",id.toString(),key,null,null).get();
+            org.junit.Assert.fail("Changed private view accepted");
+        } catch(java.util.concurrent.ExecutionException expected) {
+            assertTrue(expected.getCause().getMessage().contains("view changed"));
+        }
+    }
+
     @Test public void manualAndInactiveDeletionNeverTouchOtherOwnersOrChannels() throws Exception {
         storage.setPrivateHistoryRouter((nick,message)->()->nick.startsWith("#")?null:new PrivateHistoryScope(nick));
         long now=System.currentTimeMillis();

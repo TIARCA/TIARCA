@@ -16,7 +16,6 @@ import java.security.MessageDigest;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import io.mrarm.irc.R;
@@ -32,7 +31,14 @@ public final class SimosnapAvatarLoader {
     private static final String LARGE_BASE =
             "https://www.simosnap.org/uploads/avatars/default/";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static final ExecutorService EXECUTOR = Executors.newFixedThreadPool(3);
+    private static final java.util.concurrent.ThreadPoolExecutor EXECUTOR =
+            (java.util.concurrent.ThreadPoolExecutor)Executors.newFixedThreadPool(3);
+    private static final AvatarRequestQueue<String,Bitmap> REQUESTS=new AvatarRequestQueue<>(EXECUTOR,MAIN);
+
+    private static void detach(ImageView view) {
+        Object old=view.getTag(R.id.tag_simosnap_avatar_url);
+        if(old instanceof String)REQUESTS.cancel((String)old,view);
+    }
     private static final int MAX_MISSING_ENTRIES = 1024;
     private static final long MISSING_TTL_MS = 5 * 60_000L;
     /**
@@ -109,6 +115,8 @@ public final class SimosnapAvatarLoader {
         }
 
         String requestKey = urls[0];
+        // Rebinding the same image must not cancel and restart its download.
+        if(!requestKey.equals(view.getTag(R.id.tag_simosnap_avatar_url)))detach(view);
         view.setTag(R.id.tag_simosnap_avatar_url, requestKey);
         view.setImageDrawable(null);
         view.setVisibility(View.GONE);
@@ -117,20 +125,23 @@ public final class SimosnapAvatarLoader {
         // first attempt to fetch the full-size avatar.
         Bitmap cached = cached(requestKey);
         if (cached != null) {
+            detach(view);
             showIfCurrent(view, requestKey, cached, callback);
             return;
         }
         if (urls.length > 1 && isRecentlyMissing(requestKey)) {
             Bitmap fallbackCached = cached(urls[1]);
             if (fallbackCached != null) {
+                detach(view);
                 showIfCurrent(view, requestKey, fallbackCached, callback);
                 return;
             }
         }
 
-        EXECUTOR.execute(() -> {
+        REQUESTS.request(requestKey,view,cancelled->{
             Bitmap bitmap = null;
             for (String url : urls) {
+                if(cancelled.getAsBoolean())return null;
                 Bitmap cachedCandidate = cached(url);
                 if (cachedCandidate != null) {
                     bitmap = cachedCandidate;
@@ -148,9 +159,8 @@ public final class SimosnapAvatarLoader {
                 if (result.notFound)
                     rememberMissing(url);
             }
-            Bitmap resolved = bitmap;
-            MAIN.post(() -> showIfCurrent(view, requestKey, resolved, callback));
-        });
+            return bitmap;
+        },resolved->showIfCurrent(view,requestKey,resolved,callback));
     }
 
     static String[] getCandidateUrls(String account, boolean large) {
@@ -186,6 +196,7 @@ public final class SimosnapAvatarLoader {
     }
 
     public static void clear(ImageView view, Callback callback) {
+        detach(view);
         view.setTag(R.id.tag_simosnap_avatar_url, null);
         view.setImageDrawable(null);
         view.setVisibility(View.GONE);

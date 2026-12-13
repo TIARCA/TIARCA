@@ -268,9 +268,8 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
                 checkForUnreadMessages();
                 updateReadPosition();
                 int firstVisible = mLayoutManager.findFirstVisibleItemPosition();
-                if (firstVisible >= 0 && firstVisible < LOAD_MORE_BEFORE_INDEX) {
-                    if (mIsLoadingMore || mLoadOlderIdentifier == null || !mAdapter.hasMessages())
-                        return;
+                if (firstVisible >= 0 && firstVisible < LOAD_MORE_BEFORE_INDEX &&
+                        !mIsLoadingMore && mLoadOlderIdentifier!=null && mAdapter.hasMessages()) {
                     Log.i(TAG, "Load more (older): " + mChannelName);
                     mIsLoadingMore = true;
                     final int generation = mMessageWindowGeneration;
@@ -280,12 +279,17 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
                                 updateMessageList(() -> {
                                     if (generation != mMessageWindowGeneration)
                                         return;
+                                    if(!acceptPage(messages))return;
+                                    boolean trimStart=mLayoutManager!=null&&
+                                            mLayoutManager.findFirstVisibleItemPosition()>mAdapter.getItemCount()/2;
                                     mAdapter.addMessagesToTop(messages.getMessages(),
                                             messages.getMessageIds());
                                     mLoadOlderIdentifier = messages.getOlder();
+                                    trimMessageWindow(trimStart);
                                     mIsLoadingMore = false;
+                                    updateReadPosition();
                                 });
-                            }, null);
+                            }, error->paginationFailed(generation));
                 }
                 int lastVisible = mLayoutManager.findLastVisibleItemPosition();
                 if (lastVisible <= mAdapter.getItemCount() &&
@@ -301,12 +305,17 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
                                 updateMessageList(() -> {
                                     if (generation != mMessageWindowGeneration)
                                         return;
+                                    if(!acceptPage(messages))return;
+                                    boolean trimStart=mLayoutManager==null||
+                                            mLayoutManager.findFirstVisibleItemPosition()>=mAdapter.getItemCount()/2;
                                     mAdapter.addMessagesToBottom(messages.getMessages(),
                                             messages.getMessageIds());
                                     mLoadNewerIdentifier = messages.getNewer();
+                                    trimMessageWindow(trimStart);
                                     mIsLoadingMore = false;
+                                    updateReadPosition();
                                 });
-                            }, null);
+                            }, error->paginationFailed(generation));
                 }
             }
         });
@@ -499,6 +508,38 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
                 : mConnection.shouldHideJoinPartMessages();
     }
 
+    private void paginationFailed(int generation) {
+        updateMessageList(()->{
+            if(generation!=mMessageWindowGeneration)return;
+            mIsLoadingMore=false;
+            if(isPrivateConversation()&&mAdapter!=null)reloadMessages(null);
+        });
+    }
+
+    private boolean acceptPage(MessageList messages) {
+        if(mAdapter==null||mRecyclerView==null) {mIsLoadingMore=false;return false;}
+        if(isPrivateConversation())for(MessageId id:messages.getMessageIds())
+            if(!java.util.Objects.equals(mPrivateHistoryViewToken,
+                    io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi.privateHistoryViewToken(id))) {
+                reloadMessages(null);return false;
+            }
+        return true;
+    }
+
+    private void trimMessageWindow(boolean fromStart) {
+        if(mAdapter.getItemCount()<=ChatMessagesAdapter.WINDOW_ITEMS)return;
+        // Do not discard a physical boundary that cannot be paged back.
+        if(!(mConnection.getApiInstance().getMessageStorageApi() instanceof
+                io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi))return;
+        if(mSelectTouchListener!=null&&mSelectTouchListener.hasActiveSelection())mSelectTouchListener.clearSelection();
+        if(!mAdapter.trimWindow(fromStart))return;
+        MessageListAfterIdentifier cursor=io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi
+                .historyCursor(mAdapter.boundaryMessage(fromStart),!fromStart);
+        if(fromStart)mLoadOlderIdentifier=cursor;
+        else mLoadNewerIdentifier=cursor;
+        mUnreadCheckedFirst=-1;mUnreadCheckedLast=-1;
+    }
+
     private void reloadMessages(MessageId nearMessage) {
         // Search can temporarily reveal a stored presence event without changing settings.
         // Returning to the latest messages restores the normal visibility preference.
@@ -528,6 +569,7 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
                 java.util.List<MessageId> ids=messages.getMessageIds();
                 mPrivateHistoryViewToken=ids.isEmpty()?null:
                         io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi.privateHistoryViewToken(ids.get(ids.size()-1));
+                if(mSelectTouchListener!=null&&mSelectTouchListener.hasActiveSelection())mSelectTouchListener.clearSelection();
                 mAdapter.setMessages(messages.getMessages(), ids);
                 if (mRecyclerView != null) {
                     int nearIndex = nearMessage == null ? -1 : mAdapter.findMessageWithId(nearMessage);
@@ -871,9 +913,23 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
                     return;
             }
 
+            if(mAdapter.getItemCount()>=ChatMessagesAdapter.WINDOW_ITEMS&&
+                    mConnection.getApiInstance().getMessageStorageApi() instanceof
+                            io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi&&
+                    (mIsLoadingMore||mLayoutManager.findFirstVisibleItemPosition()<120)) {
+                // Keep the viewport untouched while reading old messages.
+                // The new row is already on disk; continue from the last
+                // retained ID when scrolling forward or jumping to latest.
+                mLoadNewerIdentifier=io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi
+                        .historyCursor(mAdapter.boundaryMessage(false),true);
+                updateReadPosition();
+                return;
+            }
+            boolean atBottom=mLayoutManager.findLastVisibleItemPosition()>=mAdapter.getItemCount()-2;
             mAdapter.appendMessage(messageInfo, messageId);
-            if (mRecyclerView != null)
-                scrollToBottom();
+            trimMessageWindow(true);
+            if(atBottom&&mAdapter.getItemCount()>0)mRecyclerView.scrollToPosition(mAdapter.getItemCount()-1);
+            updateReadPosition();
         });
     }
 
@@ -1082,8 +1138,9 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
                 .setMessage(getResources().getQuantityString(R.plurals.message_delete_confirm, count,
                         count) + "\n\n" + getResources().getString(R.string.message_delete_confirm_note))
                 .setPositiveButton(R.string.action_delete, (dialog, which) -> {
-                    mAdapter.hideMessagesInRange(start, end);
-                    mAdapter.notifyDataSetChanged();
+                    // The window may have moved while the confirmation was open.
+                    // Hide only the same IDs that will actually be deleted.
+                    mAdapter.hideMessages(messageIds);
                     mConnection.getApiInstance().getMessageStorageApi().deleteMessages(mChannelName,
                             messageIds, null, null);
                     selection.clearSelection();
