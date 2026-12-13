@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lua_diag_title">Lua-diagnostiikka (kokeellinen)</string>
+    <string name="lua_diag_description">Virallisen Lua 5.5.1 -version testi. Kukin painike suorittaa testin eristetyssä Android-prosessissa ilman pääsyä IRC-yhteyksiin. Tämä diagnostiikka suorittaa vain ennalta määritettyjä testejä.</string>
+    <string name="lua_diag_arithmetic">Testaa tulkkia (6 × 7)</string>
+    <string name="lua_diag_denied">Tarkista kielletyt kirjastot</string>
+    <string name="lua_diag_loop">Tarkista päättymättömän silmukan raja</string>
+    <string name="lua_diag_memory">Tarkista muistiraja</string>
+    <string name="lua_diag_crash">Lopeta eristetty moottoriprosessi (testi)</string>
+    <string name="lua_diag_ready">Diagnostiikkatestiä ei ole vielä suoritettu.</string>
+    <string name="lua_diag_running">Suoritetaan eristetyssä prosessissa…</string>
+    <string name="lua_diag_unavailable">Eristetty Lua-palvelu ei ole käytettävissä. Testi epäonnistui.</string>
+    <string name="lua_diag_crashed">Eristetty Lua-prosessi pysähtyi. TIARCAn pitäisi jatkaa toimintaansa.</string>
+    <string name="lua_diag_result">Eristetty: %1$b · PID: %2$d
+%3$s</string>
+</resources>

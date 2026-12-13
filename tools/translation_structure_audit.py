@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1] / "app/src/main/res"
 LOCALES = ["it", "de", "es", "fi", "fr", "pl", "pt-rBR", "ro"]
 
-PLACEHOLDER_RE = re.compile(r'%(?:([1-9]\d*)\$)?([sd])')
+PLACEHOLDER_RE = re.compile(r'%(?:([1-9]\d*)\$)?([sdb])')
 
 
 def parse_file(path):
@@ -146,7 +146,8 @@ def main():
     # Each newly completed resource group must stay complete across all
     # supported locales. Older groups are added here as they are localized.
     complete_groups = ("identity_archive.xml", "lua_eject_strings.xml", "lua_journal_export.xml",
-                       "private_history.xml", "strings_private_presence.xml", "identity_browser.xml")
+                       "private_history.xml", "strings_private_presence.xml", "identity_browser.xml",
+                       "lua_diagnostics.xml", "lua_scripts.xml")
     for filename in complete_groups:
         source, duplicates = parse_file(ROOT / "values" / filename)
         if not source or duplicates:

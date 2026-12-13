@@ -135,3 +135,8 @@ CI #1507 verde; audit #6 conferma 535 MissingTranslation/819 warning per flavor.
 ### 4.5 — A45-08 terzo gruppo traduzioni
 
 CI #1508 verde; audit #7 conferma 487 errori/819 warning per flavor. Localizzato Identity Browser (76 stringhe e un array per ciascuna delle 7 lingue mancanti), 539 risorse, gate strutturale esteso. Attesi 410 errori residui, non verificati. 4.5 aperta.
+
+
+### 4.5 — A45-08 quarto gruppo e A45-09 testi obsoleti
+
+CI #1509 verde dopo retry HTTP 429; audit #8 411 errori/825 warning per flavor. Localizzati diagnostica e gestione script Lua (61 chiavi, 427 traduzioni), rimossa dicitura obsoleta sulla disponibilità script, limiti storage/reti mostrati dalle costanti reali. Attesi 350 errori residui, non verificati. 4.5 aperta.
