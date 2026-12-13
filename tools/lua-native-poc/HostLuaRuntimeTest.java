@@ -514,11 +514,20 @@ public final class HostLuaRuntimeTest {
                     at, "", "credited")).contains("motore B");
             check(hit==(i==5), "Five distinct normal references grant exactly one additional credit");
             if (i<5) {
-                for (String name : new String[]{"Four","SimilarFive"}) {
-                    boolean other=java.util.Arrays.toString(v4Event("message", name, "cerco ragazza",
-                            at, "", name.toLowerCase(java.util.Locale.ROOT))).contains("motore B");
-                    check(other==(i==4), "Four or non-distinct references do not earn bonus: "+name);
-                }
+                boolean four=java.util.Arrays.toString(v4Event("message","Four","cerco ragazza",
+                        at,"","four")).contains("motore B rule");
+                check(four==(i==4),"Four distinct references do not earn the fifth-message bonus");
+                // The first and fifth normal messages match at 8/9 (~89%).
+                // A now finds that older reference even across other groups.
+                // Score: 0 -> -1 -> -2 -> -2 -> -2 -> +1 (2nd occurrence,
+                // original first-occurrence flag adds one). No extra credit.
+                // Three successive ads reach count 3 and score 4.
+                String repeated=java.util.Arrays.toString(v4Event("message","SimilarFive","cerco ragazza",
+                        at,"","similarfive"));
+                check(repeated.contains("motore B rule")==(i>=2),
+                        "Older similar reference raises repetition score, not distinct credit: "+repeated);
+                if(i==2)check(repeated.contains("score 4 threshold 3 count 3"),
+                        "Third ad must use the existing B1 threshold and A repetition credit: "+repeated);
             }
         }
         // Inactivity clears the watchdog and its one-bit bonus.
