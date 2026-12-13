@@ -201,8 +201,12 @@ public class SQLitePrivateHistoryTest {
         java.util.List<SQLiteMessageStorageApi.QuotaSegment> segments=storage.listQuotaSegments(
                 java.util.Collections::emptySet,java.util.Collections::emptySet,groups).get();
         assertEquals(5,segments.size());
+        long beforeQuota=storage.dailyFileAcquisitions();
         assertEquals(Integer.valueOf(3),storage.deleteQuotaSegments(segments,
                 ()->java.util.Collections.singleton("#protected"),()->java.util.Collections.singleton("protectedPeer"),groups).get());
+        // Two existing DBs, one changed: one inventory each, one changed-day
+        // mutation/re-read, one changed-day prune. No second global inventory.
+        assertEquals(4L,storage.dailyFileAcquisitions()-beforeQuota);
         assertEquals(2,storage.listChannelHistories().get().size());
         assertEquals(2,storage.listPrivateHistories().get().size());
         assertEquals(java.util.Collections.singletonList("new"),storage.getMessages("#active",10,null,null,null,null).get()
@@ -373,5 +377,41 @@ public class SQLitePrivateHistoryTest {
                 0,java.util.Collections.singleton("protected")).get());
         assertEquals("recent",storage.getMessages("recent",10,null,null,null,null).get().getMessages().get(0).getMessage());
         assertEquals("channel",storage.getMessages("#channel",10,null,null,null,null).get().getMessages().get(0).getMessage());
+    }
+
+    @Test public void combinedMaintenanceUsesOneInventoryAndPreservesProtectedGroups() throws Exception {
+        storage.setPrivateHistoryRouter((nick,message)->()->nick.startsWith("#")?null:new PrivateHistoryScope(nick));
+        long now=System.currentTimeMillis(),old=now-40L*86400000L;
+        for(String target:new String[]{"#old","#protected","oldPeer","protectedPeer","linkedPeer"}) {
+            storage.addMessage(target,new MessageInfo(null,new Date(old),"old",MessageInfo.MessageType.NORMAL),null,null).get();
+        }
+        storage.addMessage("#active",new MessageInfo(null,new Date(now),"new",MessageInfo.MessageType.NORMAL),null,null).get();
+        java.util.function.Function<java.util.Map<String,PrivateHistoryEntry>,java.util.List<java.util.Set<String>>> groups=
+                entries->{
+                    java.util.List<java.util.Set<String>> result=new java.util.ArrayList<>();
+                    java.util.Set<String> linked=new java.util.HashSet<>(java.util.Arrays.asList("protectedPeer","linkedPeer"));
+                    linked.retainAll(entries.keySet());
+                    if(!linked.isEmpty())result.add(linked);
+                    for(String owner:entries.keySet())if(!linked.contains(owner))result.add(java.util.Collections.singleton(owner));
+                    return result;
+                };
+        // One actual dated DB. Old three separate operations acquire it three times.
+        long before=storage.dailyFileAcquisitions();
+        storage.listPrivateHistories().get();
+        storage.listChannelHistories().get();
+        storage.pruneEmptyDailyFiles().get();
+        assertEquals(3L,storage.dailyFileAcquisitions()-before);
+        before=storage.dailyFileAcquisitions();
+        assertEquals(Integer.valueOf(0),storage.maintainHistories(0,0,
+                java.util.Collections::emptySet,java.util.Collections::emptySet,groups).get());
+        assertEquals(2L,storage.dailyFileAcquisitions()-before);
+        before=storage.dailyFileAcquisitions();
+        assertEquals(Integer.valueOf(2),storage.maintainHistories(now-30L*86400000L,now-30L*86400000L,
+                ()->java.util.Collections.singleton("#protected"),()->java.util.Collections.singleton("protectedPeer"),groups).get());
+        assertEquals(3L,storage.dailyFileAcquisitions()-before);
+        assertEquals(new java.util.HashSet<>(java.util.Arrays.asList("#protected","#active")),
+                storage.listChannelHistories().get().keySet());
+        assertEquals(new java.util.HashSet<>(java.util.Arrays.asList("protectedPeer","linkedPeer")),
+                storage.listPrivateHistories().get().keySet());
     }
 }

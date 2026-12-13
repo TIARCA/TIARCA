@@ -160,9 +160,13 @@ public final class ChatLogStorageManager implements ServerConfigManager.Connecti
         candidates.sort(Comparator.comparingLong((Candidate c)->c.segment.day)
                 .thenComparingLong(c->c.segment.lastMessage)
                 .thenComparing(c->c.server.toString()).thenComparing(c->c.segment.owner));
+        // Freshly measure after building the candidates and after every
+        // destructive batch. Reuse only within this loop's non-I/O planning;
+        // never infer SQLite occupied bytes from the logical slice estimates.
+        long remaining=occupiedBytes(servers.keySet())-limit;
         int position=0;
         while(position<candidates.size()) {
-            long excess=occupiedBytes(servers.keySet())-limit;
+            long excess=remaining;
             if(excess<=0)return;
             Map<UUID,List<QuotaSegment>> batch=new LinkedHashMap<>();
             long estimated=0;
@@ -172,11 +176,11 @@ public final class ChatLogStorageManager implements ServerConfigManager.Connecti
                 estimated+=Math.max(1,candidate.segment.bytes);
             } while(position<candidates.size()&&estimated<excess);
             for(Map.Entry<UUID,List<QuotaSegment>> entry:batch.entrySet()) {
-                if(occupiedBytes(servers.keySet())<=limit)return;
+                if(remaining<=0)return;
                 PrivateHistoryManager.deleteQuotaSegments(context,entry.getKey(),entry.getValue());
+                remaining=occupiedBytes(servers.keySet())-limit;
             }
         }
-        long remaining=occupiedBytes(servers.keySet())-limit;
         if(remaining>0)Log.i("ChatLogStorage","Soft quota exceeded by "+remaining+" bytes; protected/current-day data or SQLite overhead retained");
     }
 

@@ -369,8 +369,19 @@ public final class PrivateHistoryManager {
         return result==null?0:result;
     }
     public static void maintainAllHistories(Context ctx,UUID server) throws Exception {
-        maintain(ctx,server);maintainChannels(ctx,server);
-        withStorage(ctx,server,storage->storage.pruneEmptyDailyFiles().get());
+        Integer result=withStorage(ctx,server,storage->{
+            long now=System.currentTimeMillis();
+            int privateDays=retentionDays(ctx),channelDays=retentionDays(ctx,true);
+            return storage.maintainHistories(
+                    channelDays==0?0:now-channelDays*86400000L,
+                    privateDays==0?0:now-privateDays*86400000L,
+                    ()->protectedChannels(ctx,server),()->protectedOwners(ctx,server),
+                    entries->groups(ctx,entries)).get();
+        });
+        if(result==null) {
+            reconcile(ctx,server,Collections.emptySet());
+            reconcileChannels(ctx,server,Collections.emptySet());
+        }
     }
     public static void clearServerHistories(Context ctx,UUID server) throws Exception {
         Integer result=withStorage(ctx,server,storage->{
