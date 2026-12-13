@@ -26,6 +26,7 @@ final class LuaIdentityQuery {
     // A continuation owns a single frozen, filtered roster. No global cache,
     // no second scan and no reference to a previous connection after completion.
     private RosterSnapshot snapshot;
+    private ChannelListSnapshot channelList;
     private int expectedNext=-1;
     private static final long IDLE_NANOS=180_000_000_000L;
     private static final class RosterSnapshot {
@@ -38,6 +39,19 @@ final class LuaIdentityQuery {
                        ArrayList<String[]> rows,boolean complete) {
             this.connection=connection;this.channel=channel;this.rows=rows;
             this.complete=complete;lastProgress=System.nanoTime();
+        }
+    }
+
+    private static final class ChannelListSnapshot {
+        final ServerConnectionData connection;
+        final List<LuaChannelSnapshot.ChannelEntry> rows;
+        final boolean complete;
+        long lastProgress;
+        ChannelListSnapshot(ServerConnectionData data) {
+            connection=data;
+            rows=LuaChannelSnapshot.collect(data);
+            complete=rows.size()==data.getJoinedChannelList().size();
+            lastProgress=System.nanoTime();
         }
     }
 
@@ -55,8 +69,13 @@ final class LuaIdentityQuery {
             return null;
         String[] f = wire.split("\\t", -1);
         if (f.length < 2 || !valid(f[1], 64) || f[1].isEmpty()) return null;
-        if ("c".equals(f[0]) && f.length == 2 && channel.isEmpty())
-            return new LuaIdentityQuery("c", f[1], "", 0, 0, "", "", "", "", "", "");
+        if ("c".equals(f[0]) && (f.length==2||f.length==3) && channel.isEmpty()) {
+            try {
+                int offset=f.length==2?0:Integer.parseInt(f[2]);
+                if(offset<0)return null;
+                return new LuaIdentityQuery("c",f[1],"",offset,LuaChannelSnapshot.MAX_CHANNELS,"","","","","","");
+            } catch(NumberFormatException invalid){return null;}
+        }
         if (!valid(channel, 96) || channel.isEmpty() || channel.length() > 64) return null;
         if ("u".equals(f[0]) && f.length == 3 && valid(f[2], 95) &&
                 !f[2].isEmpty() && f[2].length() <= 64)
@@ -82,11 +101,11 @@ final class LuaIdentityQuery {
     /** Only local commands can initiate bulk work; a result can advance its own page. */
     boolean permitted(String event, String source, String resultMetadata, String resultToken) {
         boolean sameChannel = channel.equalsIgnoreCase(source);
-        if ("command".equals(event)) return source.isEmpty() || sameChannel || "c".equals(kind);
-        if ("identity".equals(event) && "r".equals(kind) && sameChannel &&
+        if ("command".equals(event)) return "c".equals(kind)?offset==0:source.isEmpty()||sameChannel;
+        if ("identity".equals(event) && ("r".equals(kind)||"c".equals(kind)) && sameChannel &&
                 token.equals(resultToken)) {
             String[] fields = resultMetadata.split(" ");
-            return fields.length == 5 && "r".equals(fields[0]) &&
+            return fields.length == 5 && kind.equals(fields[0]) &&
                     "ok".equals(fields[1]) && Integer.toString(offset).equals(fields[3]) &&
                     offset > 0;
         }
@@ -98,6 +117,13 @@ final class LuaIdentityQuery {
     /** A local command authorizes one strictly advancing chain through a
      * finite snapshot. A result can transfer its continuation only once. */
     boolean continues(LuaIdentityQuery previous) {
+        if("c".equals(kind)) {
+            if(previous==null||!"c".equals(previous.kind)||previous.channelList==null||
+                    offset!=previous.expectedNext||offset<=previous.offset||!token.equals(previous.token))return false;
+            channelList=previous.channelList;
+            previous.channelList=null;previous.expectedNext=-1;
+            return true;
+        }
         if (previous == null || previous.snapshot == null || offset!=previous.expectedNext ||
                 !"r".equals(previous.kind) || offset <= previous.offset ||
                 !channel.equalsIgnoreCase(previous.channel) || !token.equals(previous.token) ||
@@ -129,14 +155,10 @@ final class LuaIdentityQuery {
     }
 
     Result execute(ServerConnectionData data) {
-        if (data == null) {snapshot=null;return unavailable();}
+        if (data == null) {snapshot=null;channelList=null;return unavailable();}
         try {
             if ("c".equals(kind)) {
-                Result r = new Result();
-                r.channels = LuaChannelSnapshot.capture(data);
-                r.total = data.getJoinedChannelList().size();
-                r.complete = !r.channels.truncated && r.total == r.channels.names.size();
-                return r;
+                return channels(data);
             }
             if (!data.getSupportList().getSupportedChannelTypes().contains(channel.charAt(0))) {
                 snapshot=null;
@@ -146,13 +168,34 @@ final class LuaIdentityQuery {
             if ("u".equals(kind)) return point(data, target);
             return roster(data, target);
         } catch (InterruptedException error) {
-            snapshot=null;
+            snapshot=null;channelList=null;
             Thread.currentThread().interrupt();
             return unavailable();
         } catch (Exception error) {
-            snapshot=null;
+            snapshot=null;channelList=null;
             return unavailable();
         }
+    }
+
+    private Result channels(ServerConnectionData data) {
+        if(channelList==null) {
+            if(offset!=0)return unavailable();
+            channelList=new ChannelListSnapshot(data);
+        }
+        ChannelListSnapshot current=channelList;
+        if(current.connection!=data||System.nanoTime()-current.lastProgress>=IDLE_NANOS) {
+            channelList=null;return unavailable();
+        }
+        Result r=new Result();
+        r.total=current.rows.size();r.complete=current.complete;
+        r.channels=LuaChannelSnapshot.page(current.rows,offset);
+        if(r.channels.truncated) {
+            expectedNext=offset+r.channels.names.size();
+            r.next=expectedNext;current.lastProgress=System.nanoTime();
+        } else {
+            expectedNext=-1;channelList=null;
+        }
+        return r;
     }
 
     private Result point(ServerConnectionData data, ChannelData target) throws Exception {

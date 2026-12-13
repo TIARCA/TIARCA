@@ -6,7 +6,7 @@ These are UTF-8 files for manual import, **not** automatically installed plugins
 
 | Example | Purpose | Capabilities |
 |---|---|---|
-| [automod_v4.lua](../../lua-examples/automod_v4.lua) | [V4 guide](../../lua-examples/AUTOMOD_V4.md); default monitor, zero channels | Identities, persistence; send and moderation for live |
+| [automod_v4.lua](../../lua-examples/automod_v4.lua) | [V4 guide](../../lua-examples/AUTOMOD_V4.md); engines OFF, zero channels | Identities, persistence; send and moderation for live |
 | [espelli.lua](../../lua-examples/espelli.lua) | Manual kick: host-scoped `N:` and `m:U:` TBAN for 6h, nick/account bans; no global +N | Identities, moderation; OP |
 | [kill.lua](../../lua-examples/kill.lua) | Manual RealMask variant, host + realname; same 6h restrictions and nick/account bans; Espelli remains a separate manual fallback | Identities, moderation; OP |
 | [mask_finder.lua](../../lua-examples/mask_finder.lua) | Search nicknames, idents and hosts | Channel members and identities |
@@ -28,4 +28,4 @@ Import, enable on the intended network, and type `/lua my-help`. Output is local
 
 ### AutoMod V4
 
-Import on redesign build. `/lua mod canali add #channel`, `/lua mod stato`, `/lua mod help`; verify monitor before `/lua mod modo live`. Whitelist: `/lua mod whitelist add NICK` from monitored channel; add `#channel` from server tab with multiple channels. Verified account required. Live escalation: private warning, 2m mute, 15m mute, kick+3h mute, kick+24h ban. `/lua mod close` opens the Android private-tab selection across networks, preselecting recognized AutoMod tabs; select/deselect all is available. Do not run multiple AutoMods together; no automatic migration from older scripts. [V2 examples](MIGRATION.md).
+Import on redesign build. `/lua mod canali add #channel`, `/lua mod stato`, `/lua mod help`; enable the intended engines explicitly with `/lua mod motore b2 live` and `/lua mod motore c live`. Whitelist: `/lua mod whitelist add NICK` from monitored channel; add `#channel` from server tab with multiple channels. Verified account required. Live escalation: private warning, 2m mute, 15m mute, 3h mute or ban+kick according to account/voice, 24h ban+kick. `/lua mod close` opens the Android private-tab selection across networks, preselecting recognized AutoMod tabs; select/deselect all is available. Do not run multiple AutoMods together; no automatic migration from older scripts. [V2 examples](MIGRATION.md).

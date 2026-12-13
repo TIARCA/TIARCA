@@ -268,6 +268,41 @@ public class LuaIdentityQueryTest {
         assertNull(LuaIdentityQuery.parse("#room", roster(0, 100, "+", "invalid")));
     }
 
+    @Test public void joinedChannelsPaginateOnceWithoutExposingPrivateTabsOrForking() {
+        ServerConnectionData data=new ServerConnectionData();
+        for(int i=79;i>=0;i--)
+            data.onChannelJoined(String.format(java.util.Locale.ROOT,"#room%02d",i));
+        LuaIdentityQuery q=LuaIdentityQuery.parse("","c\tlist");
+        assertTrue(q.permitted("command","#room00","",""));
+        LuaIdentityQuery.Result page=q.execute(data);
+        assertEquals(80,page.total);assertEquals(32,page.next);
+        assertEquals("#room00",page.channels.names.get(0));
+        assertEquals("#room31",page.channels.names.get(31));
+        data.onChannelJoined("#new");
+        LuaIdentityQuery q2=LuaIdentityQuery.parse("","c\tlist\t32");
+        assertFalse(q2.permitted("command","","",""));
+        assertTrue(q2.permitted("identity","",page.metadata("c"),"list"));
+        assertFalse(q2.permitted("identity","",page.metadata("c"),"other"));
+        assertFalse(LuaIdentityQuery.parse("","c\tlist\t33").continues(q));
+        assertTrue(q2.continues(q));
+        assertFalse(LuaIdentityQuery.parse("","c\tlist\t32").continues(q));
+        page=q2.execute(data);
+        assertEquals(80,page.total);assertEquals(64,page.next);
+        assertEquals("#room32",page.channels.names.get(0));
+        LuaIdentityQuery q3=LuaIdentityQuery.parse("","c\tlist\t64");
+        assertTrue(q3.continues(q2));
+        page=q3.execute(data);
+        assertEquals(16,page.channels.names.size());
+        assertEquals("#room79",page.channels.names.get(15));assertEquals(-1,page.next);
+        assertTrue(page.complete);assertFalse(page.channels.truncated);
+        assertFalse(LuaIdentityQuery.parse("","c\tlist\t80").continues(q3));
+        LuaIdentityQuery fresh=LuaIdentityQuery.parse("","c\tlist");
+        fresh.execute(data);
+        LuaIdentityQuery foreign=LuaIdentityQuery.parse("","c\tlist\t32");
+        assertTrue(foreign.continues(fresh));
+        assertEquals("unavailable",foreign.execute(new ServerConnectionData()).status);
+    }
+
     @Test public void rawIrcMessageKeepsItsAccountAfterSubsequentLogout() throws Exception {
         ServerConnectionData data = new ServerConnectionData();
         data.setUserNick("me");

@@ -11,6 +11,8 @@
 -- Un vecchio +N già impostato sul canale NON viene rimosso automaticamente.
 -- La funzionalità tiarca.eject richiede una build TIARCA che la includa.
 
+-- Command-only tool: no automatic channel/roster snapshots needed.
+tiarca.identity_v2()
 tiarca.on("command", function(event)
   local verb, args = (event.text or ""):match("^%s*(%S+)%s*(.-)%s*$")
   if not verb or verb:lower() ~= "espelli" then return end

@@ -850,7 +850,8 @@ public final class HostLuaRuntimeTest {
                     + "if e.text=='channels' then tiarca.get_channels('channels') "
                     + "else tiarca.get_user(e.channel,'Alice','one') end end)\n"
                     + "tiarca.on('identity',function(e) "
-                    + "if e.query=='channels' then tiarca.log(e.channels[1].name..':'..e.total) "
+                    + "if e.query=='channels' then tiarca.log(e.channels[1].name..':'..e.total); "
+                    + "if e.next_offset then tiarca.get_channels(e.token,e.next_offset) end "
                     + "else tiarca.log(e.user.nick..':'..tostring(e.user.account_known)) end end)";
             check("OK".equals(decode(NativeLuaRuntime.load(OTHER, bytes(lookupScript)))),
                     "Point and channel lookup script loads");
@@ -876,6 +877,13 @@ public final class HostLuaRuntimeTest {
                     new byte[0][], false, false, new byte[0][], false));
             check(channelResult.length == 4 && "#room:1".equals(channelResult[3]),
                     "Channel result uses local list");
+            String[] channelPage = collect(NativeLuaRuntime.dispatch(OTHER,"identity",bytes("test-server"),
+                    bytes(""),bytes(""),bytes("c ok 40 32 1"),bytes("channels"),0L,
+                    new byte[][]{bytes("#room")},new int[]{1000},true,
+                    new byte[0][],false,false,new byte[0][],false));
+            check(channelPage.length==7&&"query".equals(channelPage[4])&&
+                    "c\tchannels\t32".equals(channelPage[6]),"Channel continuation wire");
+
             NativeLuaRuntime.unload(OTHER);
         }
 

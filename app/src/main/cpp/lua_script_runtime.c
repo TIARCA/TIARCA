@@ -322,12 +322,15 @@ static int script_get_channels(lua_State *L) {
         return luaL_error(L, "tiarca.get_channels: only available in a callback");
     if (s->identity_v2) {
         query_allowed(L, 0, 1);
-        if (s->current_kind != 3)
-            return luaL_error(L, "tiarca.get_channels: local command required");
         const char *token = query_string(L, 1, 64);
-        if (!token[0]) return luaL_error(L, "tiarca.get_channels: token required");
-        char value[68];
-        snprintf(value, sizeof(value), "c\t%s", token);
+        lua_Integer offset=luaL_optinteger(L,2,0);
+        if (!token[0] || offset<0 || offset>INT_MAX ||
+                (s->current_kind==3 && offset!=0) ||
+                (s->current_kind==13 && offset==0))
+            return luaL_error(L,"tiarca.get_channels: invalid token or continuation");
+        char value[96];
+        if(offset==0)snprintf(value,sizeof(value),"c\t%s",token);
+        else snprintf(value,sizeof(value),"c\t%s\t%lld",token,(long long)offset);
         submit_query(L, "", value);
         return 0;
     }

@@ -12,6 +12,8 @@
 -- La funzionalità tiarca.eject_real richiede una build TIARCA che la includa.
 -- Il client aggiornato richiede automaticamente WHOIS se host o realname mancano.
 
+-- Command-only tool: no automatic channel/roster snapshots needed.
+tiarca.identity_v2()
 tiarca.on("command", function(event)
   local verb, args = (event.text or ""):match("^%s*(%S+)%s*(.-)%s*$")
   if not verb or verb:lower() ~= "kill" then return end
