@@ -84,6 +84,47 @@ public class LuaArchiveIdentityTest {
         String separated=bridge.resolve(context,captured,"Many0",now/1000);
         assertEquals(Long.toString(first),separated.split("\\|",-1)[6]);
     }
+    @Test public void componentCacheReusesMembershipAndInvalidatesOnGrowthAndSplit() {
+        IdentityRecognition.Sample a=observation(NET,"CacheA","abcdef","same.example","");
+        IdentityRecognition.Sample b=observation(NET,"CacheB","abcdef","same.example","");
+        long g=IdentityArchive.generation();
+        assertTrue(archive.recordRecognitionBatch(Arrays.asList(new IdentityRecognition.Event(a),
+                new IdentityRecognition.Event(b)),g));
+        long first=archive.findObservationNode(a),second=archive.findObservationNode(b);
+        java.util.List<Long> ids=archive.moderationComponentIds(first,now);
+        assertEquals(2,ids.size());
+        assertSame(ids,archive.moderationComponentIds(second,now+1));
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(
+                new IdentityRecognition.Sample(NET,MAPPING,"CacheA","abcdef","same.example","",now+1000))),g));
+        assertSame(ids,archive.moderationComponentIds(first,now+1000));
+        IdentityRecognition.Sample c=observation(NET,"CacheC","abcdef","same.example","");
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(c)),g));
+        assertEquals(3,archive.moderationComponentIds(first,now+1001).size());
+        IdentityArchive.Evidence edge=archive.related(first,now,64).evidence.get(0);
+        archive.suppressKey(first,edge.kind,edge.key,true);
+        assertEquals(Collections.singletonList(first),archive.moderationComponentIds(first,now+1002));
+        archive.suppressKey(first,edge.kind,edge.key,false);
+        assertEquals(3,archive.moderationComponentIds(first,now+1003).size());
+        archive.clear();
+        assertTrue(archive.moderationComponentIds(first,now+1004).isEmpty());
+    }
+
+    @Test public void componentCacheExpiresAndRevivedEvidenceIsVisible() {
+        IdentityArchiveSettings.setRetentionDays(context,7);
+        long day=86400000L,old=now-6*day,g=IdentityArchive.generation();
+        IdentityRecognition.Sample a=new IdentityRecognition.Sample(NET,MAPPING,"CacheA","abcdef","same.example","",old);
+        IdentityRecognition.Sample b=new IdentityRecognition.Sample(NET,MAPPING,"CacheB","abcdef","same.example","",old);
+        assertTrue(archive.recordRecognitionBatch(Arrays.asList(new IdentityRecognition.Event(a),new IdentityRecognition.Event(b)),g));
+        long first=archive.findObservationNode(a);
+        assertEquals(2,archive.moderationComponentIds(first,now).size());
+        assertEquals(Collections.singletonList(first),archive.moderationComponentIds(first,now+2*day));
+        // A future query must not retain an incomplete component after a delayed refresh.
+        IdentityRecognition.Sample freshA=new IdentityRecognition.Sample(NET,MAPPING,"CacheA","abcdef","same.example","",now);
+        IdentityRecognition.Sample freshB=new IdentityRecognition.Sample(NET,MAPPING,"CacheB","abcdef","same.example","",now);
+        assertTrue(archive.recordRecognitionBatch(Arrays.asList(new IdentityRecognition.Event(freshA),new IdentityRecognition.Event(freshB)),g));
+        assertEquals(2,archive.moderationComponentIds(first,now+2*day).size());
+    }
+
     @Test public void actualGraphUsesScopedEvidenceNotHostAlone() {
         IdentityRecognition.Sample a = observation(NET, "Alice", "abcde", "same.example", "acct");
         IdentityRecognition.Sample b = observation(NET, "Alice2", "abcde", "same.example", "");

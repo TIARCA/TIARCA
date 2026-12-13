@@ -22,8 +22,24 @@ final class LuaIdentityQuery {
     final String kind, token, channel;
     final int offset, limit;
     final String nick, ident, host, account, prefix, auth;
-    private int pageNumber = 1;
     private boolean includeState;
+    // A continuation owns a single frozen, filtered roster. No global cache,
+    // no second scan and no reference to a previous connection after completion.
+    private RosterSnapshot snapshot;
+    private int expectedNext=-1;
+    private static final long IDLE_NANOS=180_000_000_000L;
+    private static final class RosterSnapshot {
+        final ServerConnectionData connection;
+        final ChannelData channel;
+        final ArrayList<String[]> rows;
+        final boolean complete;
+        long lastProgress;
+        RosterSnapshot(ServerConnectionData connection,ChannelData channel,
+                       ArrayList<String[]> rows,boolean complete) {
+            this.connection=connection;this.channel=channel;this.rows=rows;
+            this.complete=complete;lastProgress=System.nanoTime();
+        }
+    }
 
     private LuaIdentityQuery(String kind, String token, String channel, int offset, int limit,
                              String nick, String ident, String host, String account,
@@ -79,15 +95,18 @@ final class LuaIdentityQuery {
                 "nick".equals(event) || "kick".equals(event) || "ban".equals(event));
     }
 
-    /** A local command may authorize at most 256 pages; no self-triggered query loops. */
+    /** A local command authorizes one strictly advancing chain through a
+     * finite snapshot. A result can transfer its continuation only once. */
     boolean continues(LuaIdentityQuery previous) {
-        if (previous == null || previous.pageNumber >= 256 ||
+        if (previous == null || previous.snapshot == null || offset!=previous.expectedNext ||
                 !"r".equals(previous.kind) || offset <= previous.offset ||
                 !channel.equalsIgnoreCase(previous.channel) || !token.equals(previous.token) ||
                 limit != previous.limit || !nick.equals(previous.nick) || !ident.equals(previous.ident) ||
                 !host.equals(previous.host) || !account.equals(previous.account) ||
                 !prefix.equals(previous.prefix) || !auth.equals(previous.auth) || includeState != previous.includeState) return false;
-        pageNumber = previous.pageNumber + 1;
+        snapshot=previous.snapshot;
+        previous.snapshot=null;
+        previous.expectedNext=-1;
         return true;
     }
 
@@ -110,7 +129,7 @@ final class LuaIdentityQuery {
     }
 
     Result execute(ServerConnectionData data) {
-        if (data == null) return unavailable();
+        if (data == null) {snapshot=null;return unavailable();}
         try {
             if ("c".equals(kind)) {
                 Result r = new Result();
@@ -119,15 +138,19 @@ final class LuaIdentityQuery {
                 r.complete = !r.channels.truncated && r.total == r.channels.names.size();
                 return r;
             }
-            if (!data.getSupportList().getSupportedChannelTypes().contains(channel.charAt(0)))
+            if (!data.getSupportList().getSupportedChannelTypes().contains(channel.charAt(0))) {
+                snapshot=null;
                 return unavailable();
+            }
             ChannelData target = data.getJoinedChannelData(channel);
             if ("u".equals(kind)) return point(data, target);
             return roster(data, target);
         } catch (InterruptedException error) {
+            snapshot=null;
             Thread.currentThread().interrupt();
             return unavailable();
         } catch (Exception error) {
+            snapshot=null;
             return unavailable();
         }
     }
@@ -159,6 +182,14 @@ final class LuaIdentityQuery {
 
     private Result roster(ServerConnectionData data, ChannelData target) throws Exception {
         Result r = new Result();
+        if(snapshot!=null) {
+            if(snapshot.connection!=data||snapshot.channel!=target||
+                    System.nanoTime()-snapshot.lastProgress>=IDLE_NANOS) {
+                snapshot=null;
+                return unavailable();
+            }
+            return deliverPage(r);
+        }
         if (includeState && offset == 0) {
             r.channelState = new ArrayList<>();
             for (String[] row : target.snapshotObservedModes(64, 2048)) {
@@ -186,14 +217,33 @@ final class LuaIdentityQuery {
         }
         matches.sort(Comparator.comparing((String[] row) -> row[0].toLowerCase(Locale.ROOT))
                 .thenComparing(row -> row[0]));
-        r.total = matches.size();
-        int end = Math.min(r.total, offset + limit);
-        for (int i = offset; i < end; i++) addRow(r.users, matches.get(i));
-        if (end < r.total) r.next = end;
-        r.users.truncated = r.next >= 0 || !r.complete;
-        if (target.getMemberCount() != count) {
-            r.complete = false; r.users.truncated = true;
+        // A snapshot describes the capture, not changing live membership
+        // during delivery. Detect an incomplete initial collection as before.
+        if(target.getMemberCount()!=count)r.complete=false;
+        snapshot=new RosterSnapshot(data,target,matches,r.complete);
+        for(int i=0;i<Math.min(offset,matches.size());i++)matches.set(i,null);
+        return deliverPage(r);
+    }
+
+    private Result deliverPage(Result r) {
+        RosterSnapshot current=snapshot;
+        r.complete=current.complete;
+        r.total=current.rows.size();
+        int end=Math.min(r.total,offset+limit);
+        for(int i=offset;i<end;i++) {
+            addRow(r.users,current.rows.get(i));
+            // Retain only undelivered values, not previously returned identities.
+            current.rows.set(i,null);
         }
+        if(end<r.total) {
+            expectedNext=end;
+            r.next=end;
+            current.lastProgress=System.nanoTime();
+        } else {
+            expectedNext=-1;
+            snapshot=null;
+        }
+        r.users.truncated=r.next>=0||!r.complete;
         return r;
     }
 

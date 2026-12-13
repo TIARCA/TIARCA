@@ -1708,7 +1708,10 @@ public final class LuaScriptDispatcher {
                         data.putString(LuaDiagnosticService.EXTRA_HISTORY_HOST,
                                 historyHost == null ? "" : historyHost);
                     }
-                    data.putLong(LuaDiagnosticService.EXTRA_TIME, time);
+                    // Identity pages are observations delivered now; a continuation
+                    // must not carry the original command's stale activity time.
+                    long deliveredTime=query==null?time:System.currentTimeMillis()/1000L;
+                    data.putLong(LuaDiagnosticService.EXTRA_TIME, deliveredTime);
                     data.putString(LuaDiagnosticService.EXTRA_SOURCE_ID, sourceId);
                     data.putStringArrayList(LuaDiagnosticService.EXTRA_CHANNEL_NAMES,
                             channels.names);
@@ -1728,7 +1731,7 @@ public final class LuaScriptDispatcher {
                             currentGeneration, "command".equals(event) ? text :
                                     "identity".equals(event) ? messageType : "",
                             "message".equals(event) || "identity".equals(event) ? deliveredText : "",
-                            time, query);
+                            deliveredTime, query);
                     identity.sourceId = sourceId;
                     identity.senderMembership = senderMembership;
                     if (!legacy && script.allowUserInfo && LuaModerationPolicy.v4Script(script) &&

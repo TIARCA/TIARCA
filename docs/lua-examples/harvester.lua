@@ -238,7 +238,7 @@ local function requestSnapshot(e,ch)
  querySeq=querySeq+1
  ensureEpoch()
  local token="harv-"..epoch.."-"..querySeq
- pending[e.server]={token=token,ch=ch,started=e.timestamp}
+ pending[e.server]={token=token,ch=ch,progress=e.timestamp}
  if not write({server=e.server,channel=ch,timestamp=e.timestamp},"snapshot_start",function()
   return field("token",token)
  end) then pending[e.server]=nil;return end
@@ -254,6 +254,7 @@ tiarca.on("identity",function(e)
   write(ev,"snapshot_end",function() return field("token",p.token)..',"complete":false'..field("status",e.status) end)
   return
  end
+ p.progress=math.max(tonumber(p.progress)or 0,tonumber(e.timestamp)or 0)
  if not e.complete then p.failed=true end
  if e.channel_modes then
   local modes={}
@@ -280,7 +281,7 @@ tiarca.on("identity",function(e)
 end)
 tiarca.on("timer",function(e)
  local p=pending[e.server]
- if p and tonumber(e.timestamp) and tonumber(p.started) and e.timestamp-p.started>=180 then
+ if p and tonumber(e.timestamp) and tonumber(p.progress) and e.timestamp-p.progress>=180 then
   pending[e.server]=nil
   if config(e.server).on then
    write({server=e.server,channel=p.ch,timestamp=e.timestamp},"snapshot_end",function()

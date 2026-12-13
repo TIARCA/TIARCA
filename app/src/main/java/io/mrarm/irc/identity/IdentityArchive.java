@@ -36,6 +36,22 @@ public final class IdentityArchive {
     private final Store store;
     private final LinkedHashMap<Long, Snapshot> cache = new LinkedHashMap<>(16, .75f, true);
     private int cacheBytes;
+    // Membership-only cache. The full graph/evidence UI still reads the database.
+    // The limit is a cache budget, never a recognition or history limit.
+    private static final int COMPONENT_CACHE_NODES=4096;
+    private final Map<Long,ComponentEntry> componentCache=new HashMap<>();
+    private long componentGeneration=-1,componentRevision=-1,componentLatestAt;
+    private int componentDays;
+    private static final class ComponentEntry {
+        final List<Long> ids;
+        final long from,until;
+        ComponentEntry(List<Long> ids,long from,long until){this.ids=ids;this.from=from;this.until=until;}
+    }
+    private void clearComponents(){componentCache.clear();componentLatestAt=0;}
+    private long componentCutoff() {
+        return Math.max(System.currentTimeMillis(),componentLatestAt)
+                -IdentityArchiveSettings.retentionDays(context)*DAY_MS;
+    }
     private static final long AMBIGUOUS=-1;
     private long liveGeneration=-1;
     // A transport's Session owns the token strongly. Its transient hint
@@ -192,17 +208,23 @@ public final class IdentityArchive {
                     } else {
                         Object[] args = {Math.min(from,to),Math.max(from,to),event.transition.name(),
                                 event.before.at,event.before.at};
-                        db.execSQL("INSERT OR IGNORE INTO identity_links(left_id,right_id,kind,first_seen,last_seen)"
-                                + " VALUES(?,?,?,?,?)",args);
-                        db.execSQL("UPDATE identity_links SET first_seen=min(first_seen,?),last_seen=max(last_seen,?)"
-                                + " WHERE left_id=? AND right_id=? AND kind=?",
-                                new Object[]{event.before.at,event.before.at,args[0],args[1],args[2]});
+                        String sql="UPDATE identity_links SET first_seen=min(first_seen,?),last_seen=max(last_seen,?)"
+                                + " WHERE left_id=? AND right_id=? AND kind=?";
+                        if(updateRows(db,sql+" AND last_seen>=?",event.before.at,event.before.at,
+                                args[0],args[1],args[2],componentCutoff())==0) {
+                            // New or previously expired edge may join components.
+                            clearComponents();
+                            if(updateRows(db,sql,event.before.at,event.before.at,args[0],args[1],args[2])==0)
+                                db.execSQL("INSERT INTO identity_links(left_id,right_id,kind,first_seen,last_seen)"
+                                        + " VALUES(?,?,?,?,?)",args);
+                        }
                     }
                 }
             }
             db.setTransactionSuccessful();
         } catch(RuntimeException e) {
             liveScopes.clear();
+            clearComponents();
             throw e;
         } finally { db.endTransaction(); }
         for (Long id : changed) invalidate(id);
@@ -258,11 +280,15 @@ public final class IdentityArchive {
             long[] k=keyRefs(db,atoms,key.kind,key.value);
             if(key.kind==IdentityRecognition.Kind.ACCOUNT)
                 rememberAccount(db,s.network,mappingCode(s.mapping),k[2],s.at,s.at);
-            if(updateRows(db,"UPDATE recognition_keys SET first_seen=min(first_seen,?),last_seen=max(last_seen,?)"
-                    + " WHERE identity_id=? AND kind=? AND p1=? AND p2=? AND p3=?",
-                    s.at,s.at,id,k[0],k[1],k[2],k[3])==0)
-                db.execSQL("INSERT INTO recognition_keys(identity_id,kind,p1,p2,p3,first_seen,last_seen)"
-                        + " VALUES(?,?,?,?,?,?,?)",new Object[]{id,k[0],k[1],k[2],k[3],s.at,s.at});
+            String sql="UPDATE recognition_keys SET first_seen=min(first_seen,?),last_seen=max(last_seen,?)"
+                    + " WHERE identity_id=? AND kind=? AND p1=? AND p2=? AND p3=?";
+            if(updateRows(db,sql+" AND last_seen>=?",s.at,s.at,id,k[0],k[1],k[2],k[3],componentCutoff())==0) {
+                // Insertion or revival can affect even a previously cached singleton.
+                clearComponents();
+                if(updateRows(db,sql,s.at,s.at,id,k[0],k[1],k[2],k[3])==0)
+                    db.execSQL("INSERT INTO recognition_keys(identity_id,kind,p1,p2,p3,first_seen,last_seen)"
+                            + " VALUES(?,?,?,?,?,?,?)",new Object[]{id,k[0],k[1],k[2],k[3],s.at,s.at});
+            }
         }
         if(!s.sessionScope.isEmpty())liveScopes.put(s.sessionScope,id);
         return id;
@@ -396,6 +422,53 @@ public final class IdentityArchive {
     /** Complete graph for consumers that need every result; UI paginates presentation. */
     public synchronized Candidates relatedComplete(long id,long now) {
         return relatedInternal(id,now,-1,-1);
+    }
+
+    /** Complete verified membership for the moderation coordinator, not UI evidence.
+     * Cache entries are shared by all members and only used for a forward-moving
+     * clock while every original supporting edge can still be active. A pinned
+     * old edge may prevent caching, but never prevents recognition. */
+    public synchronized List<Long> moderationComponentIds(long id,long now) {
+        return moderationIds(id,now,-1);
+    }
+
+    /** Null denotes an incomplete bounded projection, not a missing node.
+     * A large cold component is expanded only by the host consumer that needs
+     * it; once cached, even the bounded projection reuses the full membership. */
+    public synchronized List<Long> moderationProjectionIds(long id,long now,int limit) {
+        checkLimit(limit);
+        return moderationIds(id,now,limit);
+    }
+
+    private List<Long> moderationIds(long id,long now,int limit) {
+        int days=IdentityArchiveSettings.retentionDays(context);
+        long g=generation(),r=moderationRevision();
+        if(g!=componentGeneration||r!=componentRevision||days!=componentDays) {
+            clearComponents();componentGeneration=g;componentRevision=r;componentDays=days;
+        }
+        if(!file.exists()){clearComponents();return Collections.emptyList();}
+        ComponentEntry entry=componentCache.get(id);
+        if(entry!=null&&now>=entry.from&&now<=entry.until) return entry.ids;
+        if(entry!=null)componentCache.values().removeIf(value->value==entry);
+        Candidates result=relatedInternal(id,now,limit,limit<0?-1:Math.min(4096,limit*16));
+        if(!result.ids.contains(id)||g!=generation()||r!=moderationRevision()
+                ||days!=IdentityArchiveSettings.retentionDays(context))
+            return Collections.emptyList();
+        if(!result.complete)return limit<0?Collections.emptyList():null;
+        long until=Long.MAX_VALUE;
+        for(Evidence edge:result.evidence) {
+            long expires=edge.lastSeen>Long.MAX_VALUE-days*DAY_MS
+                    ?Long.MAX_VALUE:edge.lastSeen+days*DAY_MS;
+            until=Math.min(until,expires);
+        }
+        if(until>=now&&result.ids.size()<=COMPONENT_CACHE_NODES) {
+            // Evict the cache as a whole, not a component's actual membership.
+            if(componentCache.size()+result.ids.size()>COMPONENT_CACHE_NODES)clearComponents();
+            ComponentEntry fresh=new ComponentEntry(result.ids,now,until);
+            for(Long member:result.ids)componentCache.put(member,fresh);
+            componentLatestAt=Math.max(componentLatestAt,now);
+        }
+        return result.ids;
     }
 
     private Candidates relatedInternal(long id,long now,int limit,int edgeLimit) {
@@ -929,8 +1002,16 @@ public final class IdentityArchive {
         }
         long id=privateOwnerId(owner,"node");
         if(id<=0)return;
+        // A newly retained old strong edge can connect cached components.
+        // Existing pins do not change the graph.
+        SQLiteDatabase db=store.getWritableDatabase();
+        try(Cursor c=db.rawQuery("SELECT 1 FROM private_history_pins WHERE server=? AND identity_id=?",
+                new String[]{server,str(id)})) {
+            if(c.moveToFirst())return;
+        }
+        clearComponents();
         // Generic/ambiguous masks without a strong criterion do not become permanent.
-        store.getWritableDatabase().execSQL("INSERT OR IGNORE INTO private_history_pins(server,identity_id)"
+        db.execSQL("INSERT OR IGNORE INTO private_history_pins(server,identity_id)"
                 +" SELECT ?,identity_id FROM recognition_keys WHERE identity_id=? AND kind IN (1,7) LIMIT 1",
                 new Object[]{server,id});
     }
@@ -1374,6 +1455,7 @@ public final class IdentityArchive {
             Log.w("IdentityArchive","Compaction deferred; freed pages remain reusable",e);
         }
         clearCache();
+        clearComponents();
         lastPrune = now;
     }
 
@@ -1393,6 +1475,7 @@ public final class IdentityArchive {
         archiveInstance = null;
         liveScopes.clear();
         clearCache();
+        clearComponents();
         lastPrune = 0;
     }
 

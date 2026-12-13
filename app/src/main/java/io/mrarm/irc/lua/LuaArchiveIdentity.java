@@ -84,9 +84,9 @@ final class LuaArchiveIdentity {
             synchronized(archive) {
                 if(!f[3].equals(archive.archiveInstance())||generation!=IdentityArchive.generation()||
                         revision!=IdentityArchive.moderationRevision())return missing;
-                IdentityArchive.Candidates component=archive.related(node,System.currentTimeMillis(),LIMIT);
-                if(!component.ids.contains(node))return missing;
-                String ids=component.complete?componentIds(node,component.ids):null;
+                List<Long> component=archive.moderationProjectionIds(node,System.currentTimeMillis(),LIMIT);
+                if(component!=null&&!component.contains(node))return missing;
+                String ids=component==null?null:componentIds(node,component);
                 int flags=ids==null?DIRECT_ONLY:0;
                 if(ids==null)ids=Long.toString(node);
                 if(generation!=IdentityArchive.generation()||revision!=IdentityArchive.moderationRevision())
@@ -120,10 +120,10 @@ final class LuaArchiveIdentity {
             synchronized(archive) {
                 if(!currentNative(context,wire)||!f[3].equals(archive.archiveInstance()))
                     return Collections.emptyList();
-                IdentityArchive.Candidates component=archive.relatedComplete(node,System.currentTimeMillis());
-                if(!component.complete||!component.ids.contains(node)||!currentNative(context,wire))
+                List<Long> component=archive.moderationComponentIds(node,System.currentTimeMillis());
+                if(!component.contains(node)||!currentNative(context,wire))
                     return Collections.emptyList();
-                return component.ids;
+                return component;
             }
         } catch(RuntimeException failure) {
             return Collections.emptyList();
