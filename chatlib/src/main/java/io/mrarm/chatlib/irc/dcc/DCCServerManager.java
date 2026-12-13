@@ -132,6 +132,17 @@ public class DCCServerManager implements DCCServer.SessionListener {
     }
 
     public void cancelUpload(UploadEntry upload) {
+        cancelUploadIfActive(upload);
+    }
+
+    /** Returns false if another path has already claimed cancellation. */
+    public boolean cancelUploadIfActive(UploadEntry upload) {
+        if (upload == null) return false;
+        synchronized (this) {
+            if (upload.cancelled || (uploads.get(upload.key) != upload &&
+                    reverseUploads.get(upload.key) != upload)) return false;
+            upload.cancelled = true;
+        }
         if (upload.server != null) {
             try {
                 upload.server.close();
@@ -150,6 +161,7 @@ public class DCCServerManager implements DCCServer.SessionListener {
                     listener.onUploadDestroyed(upload);
             }
         }
+        return true;
     }
 
     private synchronized int getReverseUploadId() {
@@ -184,6 +196,7 @@ public class DCCServerManager implements DCCServer.SessionListener {
         private UploadKey portForwardKey;
         private DCCServer server;
         private int reverseId;
+        private boolean cancelled;
 
         UploadEntry(UploadKey key, DCCServer server, int id) {
             this.key = key;

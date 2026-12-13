@@ -62,6 +62,8 @@ public class DCCHistory {
                 COLUMN_FILE_SIZE + " INTEGER," +
                 COLUMN_FILE_URI + " TEXT" +
                 ")");
+        mDatabase.execSQL("CREATE INDEX IF NOT EXISTS dcc_history_date_id ON " +
+                TABLE_DCC_HISTORY + "(" + COLUMN_DATE + " DESC," + COLUMN_ID + " DESC)");
     }
 
     public synchronized void addListener(HistoryListener listener) {
@@ -86,14 +88,15 @@ public class DCCHistory {
         if (entry.fileUri != null)
             values.put(COLUMN_FILE_URI, entry.fileUri);
         entry.entryId = mDatabase.insert(TABLE_DCC_HISTORY, null, values);
-        for (HistoryListener listener : mListeners)
+        if (entry.entryId == -1) return;
+        for (HistoryListener listener : new ArrayList<>(mListeners))
             listener.onHistoryEntryCreated(entry);
     }
 
     public synchronized void removeEntry(long id) {
-        mDatabase.delete(TABLE_DCC_HISTORY, COLUMN_ID + "=?",
-                new String[] { String.valueOf(id) });
-        for (HistoryListener listener : mListeners)
+        if (mDatabase.delete(TABLE_DCC_HISTORY, COLUMN_ID + "=?",
+                new String[] { String.valueOf(id) }) == 0) return;
+        for (HistoryListener listener : new ArrayList<>(mListeners))
             listener.onHistoryEntryRemoved(id);
     }
 
@@ -107,8 +110,8 @@ public class DCCHistory {
     public synchronized List<Entry> getEntries(int offset, int limit) {
         List<Entry> entries = new ArrayList<>();
         try (Cursor cursor = mDatabase.rawQuery("SELECT * FROM " + TABLE_DCC_HISTORY +
-                " ORDER BY " + COLUMN_DATE + " DESC" +
-                (limit != -1 ? " LIMIT " + limit : "") +
+                " ORDER BY " + COLUMN_DATE + " DESC, " + COLUMN_ID + " DESC" +
+                (limit != -1 ? " LIMIT " + limit : offset != -1 ? " LIMIT -1" : "") +
                 (offset != -1 ? " OFFSET " + offset : ""), null)) {
             int columnId = cursor.getColumnIndex(COLUMN_ID);
             int columnType = cursor.getColumnIndex(COLUMN_ENTRY_TYPE);
@@ -194,10 +197,11 @@ public class DCCHistory {
             this.serverName = download.getServerName();
             this.serverUUID = download.getServerUUID();
             this.userNick = download.getSender().getNick();
-            if (download.getClient() != null) {
-                InetSocketAddress addr = (InetSocketAddress) download.getClient()
-                        .getRemoteAddress();
-                this.remoteAddress = addr.getAddress().getHostAddress() + ":" + addr.getPort();
+            io.mrarm.chatlib.irc.dcc.DCCClient client = download.getClient();
+            if (client != null && client.getRemoteAddress() instanceof InetSocketAddress) {
+                InetSocketAddress addr = (InetSocketAddress) client.getRemoteAddress();
+                if (addr.getAddress() != null)
+                    this.remoteAddress = addr.getAddress().getHostAddress() + ":" + addr.getPort();
             }
 
             this.fileName = download.getUnescapedFileName();

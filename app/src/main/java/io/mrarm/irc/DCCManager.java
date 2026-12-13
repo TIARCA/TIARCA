@@ -258,18 +258,15 @@ public class DCCManager implements DCCServerManager.UploadListener, DCCClient.Cl
     public void onUploadDestroyed(DCCServerManager.UploadEntry uploadEntry) {
         final String uploadId = uploadDiagnosticId(uploadEntry);
         DiagnosticLog.i(mContext, "DCC", () -> uploadId + " upload entry destroyed");
+        PortMapper.PortMappingResult mapping;
         synchronized (mUploads) {
-            mUploads.remove(uploadEntry.getServer());
+            if (!mUploads.remove(uploadEntry.getServer(), uploadEntry)) return;
             mUploadServers.remove(uploadEntry);
-
-            PortMapper.PortMappingResult mapping;
-            if ((mapping = mUploadPortMappings.remove(uploadEntry)) != null) {
-                if (Thread.currentThread() == Looper.getMainLooper().getThread())
-                    AppExecutors.IO.execute(() -> deleteUploadPortMapping(mapping));
-                else
-                    deleteUploadPortMapping(mapping);
-            }
+            mapping = mUploadPortMappings.remove(uploadEntry);
         }
+        // Never hold the transfers lock during router I/O.
+        if (mapping != null)
+            AppExecutors.IO.execute(() -> deleteUploadPortMapping(mapping));
     }
 
     private void deleteUploadPortMapping(PortMapper.PortMappingResult mapping) {
@@ -304,7 +301,7 @@ public class DCCManager implements DCCServerManager.UploadListener, DCCClient.Cl
         UploadServerInfo uploadServerInfo;
         boolean shouldClose;
         synchronized (mSessions) {
-            mSessions.remove(uploadSession);
+            if (!mSessions.remove(uploadSession)) return;
             shouldClose = uploadSession.getAcknowledgedSize() >= uploadSession.getTotalSize();
             if (shouldClose) {
                 for (DCCServer.UploadSession s : mSessions) {
@@ -345,59 +342,34 @@ public class DCCManager implements DCCServerManager.UploadListener, DCCClient.Cl
     }
 
     public void onDownloadDestroyed(DownloadInfo download) {
+        finishDownload(candidate -> candidate == download);
+    }
+
+    /** Claim exactly one matching transfer; unmatched or repeated callbacks are no-ops. */
+    private void finishDownload(java.util.function.Predicate<DownloadInfo> matches) {
+        DownloadInfo download;
+        synchronized (mDownloads) {
+            download = io.mrarm.chatlib.irc.dcc.DCCUtils.removeMatching(mDownloads, matches);
+            if (download == null) return;
+            for (DownloadListener listener : new ArrayList<>(mDownloadListeners))
+                listener.onDownloadDestroyed(download);
+        }
         DiagnosticLog.i(mContext, "DCC", () ->
                 download.diagnosticId() + " download removed pending=" + download.isPending() +
                         ", cancelled=" + download.mCancelled);
-        synchronized (mDownloads) {
-            mDownloads.remove(download);
-            for (DownloadListener listener : mDownloadListeners)
-                listener.onDownloadDestroyed(download);
-        }
         mHistory.addEntry(new DCCHistory.Entry(download, new Date()));
     }
 
     @Override
     public void onClosed(DCCClient dccClient) {
-        DownloadInfo download = null;
-        synchronized (mDownloads) {
-            for (int i = mDownloads.size() - 1; i >= 0; --i) {
-                download = mDownloads.get(i);
-                if (download.getClient() == dccClient) {
-                    mDownloads.remove(i);
-                    for (DownloadListener listener : mDownloadListeners)
-                        listener.onDownloadDestroyed(download);
-                    break;
-                }
-            }
-        }
-        if (download != null) {
-            final DownloadInfo closedDownload = download;
-            DiagnosticLog.i(mContext, "DCC", () ->
-                    closedDownload.diagnosticId() + " direct download client closed");
-            mHistory.addEntry(new DCCHistory.Entry(download, new Date()));
-        }
+        if (dccClient != null)
+            finishDownload(download -> download.mClient == dccClient);
     }
 
     @Override
     public void onClosed(DCCReverseClient dccReverseClient) {
-        DownloadInfo download = null;
-        synchronized (mDownloads) {
-            for (int i = mDownloads.size() - 1; i >= 0; --i) {
-                download = mDownloads.get(i);
-                if (download.getReverseClient() == dccReverseClient) {
-                    mDownloads.remove(i);
-                    for (DownloadListener listener : mDownloadListeners)
-                        listener.onDownloadDestroyed(download);
-                    break;
-                }
-            }
-        }
-        if (download != null) {
-            final DownloadInfo closedDownload = download;
-            DiagnosticLog.i(mContext, "DCC", () ->
-                    closedDownload.diagnosticId() + " reverse download listener closed");
-            mHistory.addEntry(new DCCHistory.Entry(download, new Date()));
-        }
+        if (dccReverseClient != null)
+            finishDownload(download -> download.mReverseClient == dccReverseClient);
     }
 
     @Override
@@ -451,13 +423,13 @@ public class DCCManager implements DCCServerManager.UploadListener, DCCClient.Cl
     }
 
     public boolean hasAnyDownloads() {
-        synchronized (mSessions) {
+        synchronized (mDownloads) {
             return !mDownloads.isEmpty();
         }
     }
 
     public boolean hasAnyActiveDownloads() {
-        synchronized (mSessions) {
+        synchronized (mDownloads) {
             for (DownloadInfo download : mDownloads) {
                 if (!download.isPending())
                     return true;
@@ -489,6 +461,7 @@ public class DCCManager implements DCCServerManager.UploadListener, DCCClient.Cl
             AppExecutors.IO.execute(() -> {
                 DCCServerManager.UploadEntry upload = null;
                 PortMapper.PortMappingResult mapping = null;
+                boolean mappingHandedOff = false;
                 try {
                     DiagnosticLog.d(mContext, "DCC", () ->
                             transferId + " creating direct upload listener");
@@ -506,6 +479,7 @@ public class DCCManager implements DCCServerManager.UploadListener, DCCClient.Cl
                             throw new IOException("Upload cancelled while we were setting up" +
                                     " port mapping");
                         mUploadPortMappings.put(upload, mapping);
+                        mappingHandedOff = true;
                     }
                     final int externalPort = mapping.getExternalPort();
                     DiagnosticLog.i(mContext, "DCC", () ->
@@ -519,9 +493,8 @@ public class DCCManager implements DCCServerManager.UploadListener, DCCClient.Cl
                     DiagnosticLog.w(mContext, "DCC", () ->
                             transferId + " direct upload setup failed; falling back to reverse", e);
 
-                    if (upload != null)
-                        mServer.cancelUpload(upload);
-                    if (mapping != null) {
+                    boolean alreadyCancelled = upload != null && !mServer.cancelUploadIfActive(upload);
+                    if (mapping != null && !mappingHandedOff) {
                         final int externalPort = mapping.getExternalPort();
                         try {
                             PortMapper.removePortMapping(mapping);
@@ -535,7 +508,8 @@ public class DCCManager implements DCCServerManager.UploadListener, DCCClient.Cl
                         }
                     }
 
-                    // fall back to reverse DCC
+                    if (alreadyCancelled) return;
+                    // fall back to reverse DCC only after a real setup failure.
                     upload = mServer.addReverseUpload(connectionData, channel, fileName, file);
                     final int reverseId = upload.getReverseId();
                     DiagnosticLog.i(mContext, "DCC", () ->
@@ -646,10 +620,11 @@ public class DCCManager implements DCCServerManager.UploadListener, DCCClient.Cl
         private final String mAddress;
         private final int mPort;
         private final int mReverseUploadId;
-        private boolean mPending = true;
-        private boolean mCancelled = false;
-        private DCCClient mClient;
-        private DCCReverseClient mReverseClient;
+        private volatile boolean mPending = true;
+        private volatile boolean mCancelled = false;
+        private volatile DCCClient mClient;
+        private volatile DCCReverseClient mReverseClient;
+        private SocketChannel mConnectingSocket;
         private Uri mDownloadedTo;
 
         private DownloadInfo(ServerConnectionInfo server, MessagePrefix sender, String fileName,
@@ -726,13 +701,12 @@ public class DCCManager implements DCCServerManager.UploadListener, DCCClient.Cl
             return mReverseUploadId != -1;
         }
 
-        public synchronized DCCClient getClient() {
-            if (mReverseClient != null)
-                return mReverseClient.getClient();
-            return mClient;
+        public DCCClient getClient() {
+            DCCReverseClient reverse = mReverseClient;
+            return reverse != null ? reverse.getClient() : mClient;
         }
 
-        public synchronized DCCReverseClient getReverseClient() {
+        public DCCReverseClient getReverseClient() {
             return mReverseClient;
         }
 
@@ -775,8 +749,10 @@ public class DCCManager implements DCCServerManager.UploadListener, DCCClient.Cl
 
             if (downloadUri != null) {
                 OutputStream stream = mContext.getContentResolver().openOutputStream(downloadUri);
-                if (!(stream instanceof FileOutputStream))
+                if (!(stream instanceof FileOutputStream)) {
+                    if (stream != null) stream.close();
                     throw new IOException("stream is not a file");
+                }
                 file = ((FileOutputStream) stream).getChannel();
                 synchronized (this) {
                     mDownloadedTo = downloadUri;
@@ -789,15 +765,21 @@ public class DCCManager implements DCCServerManager.UploadListener, DCCClient.Cl
                     throw new IOException("Download directory is null");
                 File filePath = new File(mDownloadDirectory, downloadFileName);
                 int attempt = 1;
-                while (filePath.exists()) {
-                    filePath = new File(mDownloadDirectory, (ext != null
-                            ? downloadFileName.substring(0,
-                            downloadFileName.length() - ext.length() - 1)
-                            : downloadFileName) + " (" + attempt + ")" +
-                            (ext != null ? "." + ext : ""));
-                    attempt++;
+                while (true) {
+                    try {
+                        file = FileChannel.open(filePath.toPath(),
+                                java.nio.file.StandardOpenOption.CREATE_NEW,
+                                java.nio.file.StandardOpenOption.WRITE);
+                        break;
+                    } catch (java.nio.file.FileAlreadyExistsException collision) {
+                        filePath = new File(mDownloadDirectory, (ext != null
+                                ? downloadFileName.substring(0,
+                                downloadFileName.length() - ext.length() - 1)
+                                : downloadFileName) + " (" + attempt + ")" +
+                                (ext != null ? "." + ext : ""));
+                        attempt++;
+                    }
                 }
-                file = new FileOutputStream(filePath).getChannel();
                 synchronized (this) {
                     mDownloadedTo = Uri.fromFile(filePath);
                 }
@@ -810,13 +792,15 @@ public class DCCManager implements DCCServerManager.UploadListener, DCCClient.Cl
 
             try {
                 if (isReverse()) {
+                    DCCReverseClient reverse;
                     synchronized (this) {
                         if (mCancelled)
                             throw new CancelledException();
-                        mReverseClient = new DCCReverseClient(file, 0L, mFileSize);
+                        reverse = new DCCReverseClient(file, 0L, mFileSize);
+                        reverse.setStateListener(DCCManager.this);
+                        mReverseClient = reverse;
                     }
-                    mReverseClient.setStateListener(DCCManager.this);
-                    int port = mReverseClient.createServerSocket();
+                    int port = reverse.createServerSocket();
                     final int listenerPort = port;
                     DiagnosticLog.i(mContext, "DCC", () ->
                             diagnosticId() + " reverse download listener ready port=" + listenerPort);
@@ -831,15 +815,27 @@ public class DCCManager implements DCCServerManager.UploadListener, DCCClient.Cl
                 } else {
                     DiagnosticLog.d(mContext, "DCC", () ->
                             diagnosticId() + " opening direct peer socket port=" + mPort);
-                    SocketChannel socket = SocketChannel.open(
-                            new InetSocketAddress(mAddress, mPort));
-                    synchronized (this) {
-                        if (mCancelled)
-                            throw new CancelledException();
-                        mClient = new DCCClient(file, 0L, mFileSize);
+                    SocketChannel socket = SocketChannel.open();
+                    DCCClient direct;
+                    try {
+                        synchronized (this) {
+                            if (mCancelled) throw new CancelledException();
+                            mConnectingSocket = socket;
+                        }
+                        socket.connect(new InetSocketAddress(mAddress, mPort));
+                        synchronized (this) {
+                            if (mCancelled) throw new CancelledException();
+                            direct = new DCCClient(file, 0L, mFileSize);
+                            direct.setCloseListener(DCCManager.this);
+                            mClient = direct;
+                        }
+                        direct.start(socket);
+                    } catch (IOException | RuntimeException failure) {
+                        try { socket.close(); } catch (IOException ignored) { }
+                        throw failure;
+                    } finally {
+                        synchronized (this) { mConnectingSocket = null; }
                     }
-                    mClient.setCloseListener(DCCManager.this);
-                    mClient.start(socket);
                     DiagnosticLog.i(mContext, "DCC", () ->
                             diagnosticId() + " direct download client started");
                 }
@@ -852,22 +848,16 @@ public class DCCManager implements DCCServerManager.UploadListener, DCCClient.Cl
                     DiagnosticLog.w(mContext, "DCC", () ->
                             diagnosticId() + " closing failed download destination failed", closeError);
                 }
-                synchronized (this) {
-                    if (mClient != null)
-                        mClient.close();
-                    mClient = null;
-                    if (mReverseClient != null)
-                        mReverseClient.close();
-                    mReverseClient = null;
-                }
+                closeClients();
                 throw e;
             }
         }
 
         public void approve() {
-            if (!mPending || mCancelled)
-                return;
-            mPending = false;
+            synchronized (this) {
+                if (!mPending || mCancelled) return;
+                mPending = false;
+            }
             DiagnosticLog.i(mContext, "DCC", () -> diagnosticId() + " incoming offer accepted");
             AppExecutors.IO.execute(() -> {
                 try {
@@ -878,9 +868,10 @@ public class DCCManager implements DCCServerManager.UploadListener, DCCClient.Cl
                     onDownloadDestroyed(this);
                     return;
                 } catch (IOException e) {
-                    mHandler.post(() ->
-                            Toast.makeText(mContext, R.string.error_generic, Toast.LENGTH_SHORT)
-                                    .show());
+                    if (!mCancelled)
+                        mHandler.post(() ->
+                                Toast.makeText(mContext, R.string.error_generic, Toast.LENGTH_SHORT)
+                                        .show());
                     e.printStackTrace();
                     DiagnosticLog.e(mContext, "DCC", () ->
                             diagnosticId() + " accepted download failed to start", e);
@@ -889,37 +880,49 @@ public class DCCManager implements DCCServerManager.UploadListener, DCCClient.Cl
                 }
 
                 synchronized (mDownloads) {
-                    for (DownloadListener listener : mDownloadListeners)
-                        listener.onDownloadUpdated(this);
+                    if (mDownloads.contains(this))
+                        for (DownloadListener listener : new ArrayList<>(mDownloadListeners))
+                            listener.onDownloadUpdated(this);
                 }
             });
         }
 
         public void reject() {
-            if (!mPending || mCancelled)
-                return;
+            synchronized (this) {
+                if (!mPending || mCancelled) return;
+                mCancelled = true;
+            }
             DiagnosticLog.i(mContext, "DCC", () -> diagnosticId() + " incoming offer rejected");
             onDownloadDestroyed(this);
         }
 
-        public void cancel() {
-            DiagnosticLog.i(mContext, "DCC", () ->
-                    diagnosticId() + " download cancel requested pending=" + mPending);
-            if (mPending) {
-                onDownloadDestroyed(this);
-            } else {
-                synchronized (this) {
-                    mCancelled = true;
-                    if (mClient != null) {
-                        mClient.close();
-                        mClient = null;
-                    }
-                    if (mReverseClient != null) {
-                        mReverseClient.close();
-                        mReverseClient = null;
-                    }
-                }
+        private void closeClients() {
+            SocketChannel connecting;
+            synchronized (this) { connecting = mConnectingSocket; }
+            if (connecting != null) {
+                try { connecting.close(); } catch (IOException ignored) { }
             }
+            DCCClient direct = mClient;
+            DCCReverseClient reverse = mReverseClient;
+            // Keep the references for the synchronous close callback and history.
+            // No DownloadInfo monitor is held while a transport calls back.
+            if (direct != null) direct.close();
+            if (reverse != null) reverse.close();
+        }
+
+        public void cancel() {
+            boolean pending;
+            synchronized (this) {
+                if (mCancelled) return;
+                mCancelled = true;
+                pending = mPending;
+            }
+            DiagnosticLog.i(mContext, "DCC", () ->
+                    diagnosticId() + " download cancel requested pending=" + pending);
+            if (pending) onDownloadDestroyed(this);
+            else closeClients();
+            // An in-flight setup without a client sees mCancelled and finalizes
+            // in the worker after disposing of any newly opened resources.
         }
 
         public AlertDialog createDownloadApprovalDialog(Context context,

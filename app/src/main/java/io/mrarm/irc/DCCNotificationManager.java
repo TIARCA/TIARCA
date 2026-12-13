@@ -74,8 +74,10 @@ public class DCCNotificationManager implements DCCServerManager.UploadListener,
     @Override
     public synchronized void onSessionCreated(DCCServer dccServer,
                                               DCCServer.UploadSession uploadSession) {
+        List<DCCServer.UploadSession> sessions = mUploadSessions.get(dccServer);
+        if (sessions == null || mSessionNotificationIds.containsKey(uploadSession)) return;
         mSessionNotificationIds.put(uploadSession, mNextNotificationId++);
-        mUploadSessions.get(dccServer).add(uploadSession);
+        sessions.add(uploadSession);
         mHandler.post(() -> {
             Integer nid = mUploadNotificationIds.get(uploadSession.getServer());
             if (nid != null)
@@ -116,7 +118,6 @@ public class DCCNotificationManager implements DCCServerManager.UploadListener,
     @Override
     public synchronized void onDownloadDestroyed(DCCManager.DownloadInfo download) {
         Integer nid = mDownloadNotificationIds.remove(download);
-        mDownloadNotificationIds.remove(download);
         if (nid != null)
             mHandler.post(() -> cancelNotification(nid));
     }
@@ -142,12 +143,13 @@ public class DCCNotificationManager implements DCCServerManager.UploadListener,
         mNotificationUpdateQueued = false;
         if (!shouldUpdateNotifications())
             return;
+        List<DCCServer.UploadSession> sessions = new ArrayList<>();
         synchronized (this) {
-            for (List<DCCServer.UploadSession> sessionList : mUploadSessions.values()) {
-                for (DCCServer.UploadSession session : sessionList)
-                    createUploadNotification(session);
-            }
+            for (List<DCCServer.UploadSession> sessionList : mUploadSessions.values())
+                sessions.addAll(sessionList);
         }
+        for (DCCServer.UploadSession session : sessions)
+            createUploadNotification(session);
         for (DCCManager.DownloadInfo download : DCCManager.getInstance(mContext).getDownloads()) {
             createDownloadNotification(download);
         }
@@ -261,11 +263,13 @@ public class DCCNotificationManager implements DCCServerManager.UploadListener,
             return;
         createNotificationChannel();
         int unit = FormatUtils.getByteFormatUnit(uploadSession.getTotalSize());
+        int progress = io.mrarm.chatlib.irc.dcc.DCCUtils.progress(
+                uploadSession.getAcknowledgedSize(), uploadSession.getTotalSize());
         NotificationCompat.Builder builder = new NotificationCompat.Builder(mContext,
                 NOTIFICATION_CHANNEL)
                 .setContentTitle(entry.getFileName())
-                .setProgress(100000, (int) (uploadSession.getAcknowledgedSize() * 100000L /
-                        uploadSession.getTotalSize()), false)
+                .setProgress(io.mrarm.chatlib.irc.dcc.DCCUtils.PROGRESS_MAX,
+                        Math.max(0, progress), progress < 0)
                 .setContentText(
                         FormatUtils.formatByteSize(uploadSession.getAcknowledgedSize(), unit) +
 
@@ -298,6 +302,7 @@ public class DCCNotificationManager implements DCCServerManager.UploadListener,
                 .setContentIntent(getOpenTransfersIntent())
                 .setOnlyAlertOnce(true)
                 .setOngoing(true);
+        DCCClient client = download.getClient();
         if (download.isPending()) {
             builder.setContentText(mContext.getString(R.string.dcc_approve_notification_body,
                     download.getSender(), download.getServerName()));
@@ -310,12 +315,13 @@ public class DCCNotificationManager implements DCCServerManager.UploadListener,
                             DCC_SECOND_INTENT_ID_START - DCC_NOTIFICATION_ID_START + id,
                             ActionReceiver.getApproveIntent(mContext, id, false),
                             PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_IMMUTABLE));
-        } else if (download.getClient() != null) {
-            DCCClient client = download.getClient();
-            int unit = FormatUtils.getByteFormatUnit(client.getExpectedSize());
+        } else if (client != null) {
+            int progress = io.mrarm.chatlib.irc.dcc.DCCUtils.progress(
+                    client.getDownloadedSize(), client.getExpectedSize());
+            int unit = FormatUtils.getByteFormatUnit(Math.max(0, client.getExpectedSize()));
             builder
-                    .setProgress(100000, (int) (client.getDownloadedSize() * 100000L /
-                            client.getExpectedSize()), false)
+                    .setProgress(io.mrarm.chatlib.irc.dcc.DCCUtils.PROGRESS_MAX,
+                            Math.max(0, progress), progress < 0)
                     .setContentText(FormatUtils.formatByteSize(client.getDownloadedSize(), unit) +
                             "/" + FormatUtils.formatByteSize(client.getExpectedSize(), unit))
                     .addAction(createCancelAction(id));

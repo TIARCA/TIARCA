@@ -20,7 +20,6 @@ import android.widget.Toast;
 
 import java.io.File;
 import java.net.InetSocketAddress;
-import java.util.ArrayList;
 import java.util.List;
 
 import io.mrarm.chatlib.irc.dcc.DCCServer;
@@ -42,7 +41,9 @@ public class DCCTransferListAdapter extends RecyclerView.Adapter implements
     private List<DCCManager.DownloadInfo> mDownloads;
     private List<DCCServerManager.UploadEntry> mPendingUploads;
     private int mHistoryCount;
-    private final List<DCCHistory.Entry> mHistoryUploads = new ArrayList<>();
+    private static final int HISTORY_PAGE_SIZE = 32;
+    private List<DCCHistory.Entry> mHistoryPage = java.util.Collections.emptyList();
+    private int mHistoryPageStart = -1;
 
     public DCCTransferListAdapter(Activity activity) {
         mActivity = activity;
@@ -125,14 +126,13 @@ public class DCCTransferListAdapter extends RecyclerView.Adapter implements
     }
 
     private DCCHistory.Entry getHistoryEntry(int index) {
-        if (index >= mHistoryUploads.size()) {
-            int limit = ((index + 1 - mHistoryUploads.size() + 10 - 1) / 10) * 10;
-            mHistoryUploads.addAll(mDCCManager.getHistory()
-                    .getEntries(mHistoryUploads.size(), limit));
+        int start = index / HISTORY_PAGE_SIZE * HISTORY_PAGE_SIZE;
+        if (mHistoryPageStart != start) {
+            mHistoryPage = mDCCManager.getHistory().getEntries(start, HISTORY_PAGE_SIZE);
+            mHistoryPageStart = start;
         }
-        if (index >= mHistoryUploads.size())
-            return null;
-        return mHistoryUploads.get(index);
+        int relative = index - start;
+        return relative >= 0 && relative < mHistoryPage.size() ? mHistoryPage.get(relative) : null;
     }
 
     @Override
@@ -241,27 +241,25 @@ public class DCCTransferListAdapter extends RecyclerView.Adapter implements
         });
     }
 
-    @Override
-    public void onHistoryEntryCreated(DCCHistory.Entry entry) {
+    private void refreshHistory() {
         mActivity.runOnUiThread(() -> {
-            mHistoryCount++;
-            mHistoryUploads.add(0, entry);
-            notifyItemInserted(getDownloadsStart());
+            // Database order (date, id) also handles same-millisecond inserts and
+            // deletions outside the loaded page. Never retain all visited entries.
+            mHistoryPageStart = -1;
+            mHistoryPage = java.util.Collections.emptyList();
+            mHistoryCount = mDCCManager.getHistory().getEntryCount();
+            notifyDataSetChanged();
         });
     }
 
     @Override
+    public void onHistoryEntryCreated(DCCHistory.Entry entry) {
+        refreshHistory();
+    }
+
+    @Override
     public void onHistoryEntryRemoved(long entryId) {
-        mActivity.runOnUiThread(() -> {
-            for (int i = 0; i < mHistoryUploads.size(); i++) {
-                if (mHistoryUploads.get(i).entryId == entryId) {
-                    mHistoryUploads.remove(i);
-                    mHistoryCount--;
-                    notifyItemRemoved(getDownloadsStart() + i);
-                    return;
-                }
-            }
-        });
+        refreshHistory();
     }
 
     public static class ItemDecoration extends AdvancedDividerItemDecoration {
@@ -338,22 +336,17 @@ public class DCCTransferListAdapter extends RecyclerView.Adapter implements
 
         public void updateProgress() {
             if (mDownload != null) {
+                io.mrarm.chatlib.irc.dcc.DCCClient client = mDownload.getClient();
                 if (mDownload.isPending()) {
                     mProgressBar.setIndeterminate(true);
                     mStatus.setText(mStatus.getContext().getString(
                             R.string.dcc_active_waiting_for_approval));
-                } else if (mDownload.getClient() != null) {
-                    mProgressBar.setIndeterminate(false);
-                    mProgressBar.setMax(100000);
-                    mProgressBar.setProgress((int)
-                            (mDownload.getClient().getDownloadedSize() * 100000L /
-                                    mDownload.getClient().getExpectedSize()));
-
-                    InetSocketAddress addr = (InetSocketAddress) mDownload.getClient()
-                            .getRemoteAddress();
+                } else if (client != null && client.getRemoteAddress() instanceof InetSocketAddress) {
+                    setProgress(client.getDownloadedSize(), client.getExpectedSize());
+                    InetSocketAddress addr = (InetSocketAddress) client.getRemoteAddress();
                     mStatus.setText(mStatus.getContext().getString(
                             R.string.dcc_active_download_transfer_status,
-                            addr.getAddress().getHostAddress() + ":" + addr.getPort()));
+                            addr.getHostString() + ":" + addr.getPort()));
                 } else {
                     mProgressBar.setIndeterminate(true);
                     mStatus.setText(mStatus.getContext().getString(
@@ -361,11 +354,15 @@ public class DCCTransferListAdapter extends RecyclerView.Adapter implements
                 }
             }
             if (mSession != null) {
-                mProgressBar.setIndeterminate(false);
-                mProgressBar.setMax(100000);
-                mProgressBar.setProgress((int)
-                        (mSession.getAcknowledgedSize() * 100000L / mSession.getTotalSize()));
+                setProgress(mSession.getAcknowledgedSize(), mSession.getTotalSize());
             }
+        }
+
+        private void setProgress(long current, long total) {
+            int progress = io.mrarm.chatlib.irc.dcc.DCCUtils.progress(current, total);
+            mProgressBar.setIndeterminate(progress < 0);
+            mProgressBar.setMax(io.mrarm.chatlib.irc.dcc.DCCUtils.PROGRESS_MAX);
+            if (progress >= 0) mProgressBar.setProgress(progress);
         }
 
     }
@@ -447,6 +444,7 @@ public class DCCTransferListAdapter extends RecyclerView.Adapter implements
         }
 
         public void openMenu() {
+            if (mEntryId == -1) return;
             MenuBottomSheetDialog dialog = new MenuBottomSheetDialog(itemView.getContext());
             if (mFileUri != null && mFileUri.length() > 0) {
                 dialog.addItem(R.string.action_open, R.drawable.ic_open_in_new,
@@ -478,6 +476,14 @@ public class DCCTransferListAdapter extends RecyclerView.Adapter implements
         }
 
         public void bind(DCCHistory.Entry entry) {
+            itemView.setVisibility(entry == null ? View.INVISIBLE : View.VISIBLE);
+            if (entry == null) {
+                mEntryId = -1;
+                mFileUri = null;
+                mName.setText("");
+                mStatus.setText("");
+                return;
+            }
             mEntryId = entry.entryId;
             mFileUri = entry.fileUri;
             mName.setText(entry.fileName);

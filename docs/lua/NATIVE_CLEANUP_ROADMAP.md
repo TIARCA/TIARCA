@@ -53,7 +53,7 @@ Problemi concreti (analisi statica, non riprodotti su Android):
 
 | Fase | Obiettivo | Stato |
 | --- | --- | --- |
-| 4.1 | DCC: finalizzazione idempotente, associazione corretta, storico/posizioni e progresso robusto; test diretti/reverse | Da fare |
+| 4.1 | DCC: finalizzazione idempotente, associazione corretta, storico/posizioni e progresso robusto; test diretti/reverse | Implementata, verifiche in corso |
 | 4.2 | Storage: ridurre le aperture e gli inventari duplicati, mantenere la protezione live, misurare costi per quota/retention | Da fare |
 | 4.3 | Notifiche: ordine lock, aggiornamento riepilogo, cache delle regole e persistenza atomica | Da fare |
 | 4.4 | Backup: preflight preferenze e altri dati, comportamento in caso di restore interrotto e fallimenti I/O | Da fare |
@@ -61,3 +61,8 @@ Problemi concreti (analisi statica, non riprodotti su Android):
 | 4.6 | Ripetere audit sul nuovo HEAD; Candidate solo con esito negativo e via utente | Da fare |
 
 Non dichiarare il 3.6 esaustivo o la Candidate pronta: i problemi sopra sono sufficienti a mantenere il blocco concordato. Nessuna modifica di produzione in questo commit di audit.
+
+
+## 4.1 — DCC
+
+Chiusure: associazione esatta al client diretto/reverse e rimozione una sola volta; chiusura transport idempotente, callback fuori dal lock del reverse, rimozione sessioni upload una sola volta e snapshot durante chiusura server. Rimozione UPnP fuori dal lock; niente aggiornamenti download dopo finalizzazione. Stream non compatibili e socket di setup abortito chiusi. I byte ricevuti vengono scritti prima della chiusura EOF. Progresso comune, indeterminato per totale non positivo, saturato e senza overflow. Storico: ordinamento data/id deterministico con indice SQLite, callback solo per inserimenti/cancellazioni riusciti, pagina RAM di 32 righe (nessun limite storico), invalidazione e ricalcolo count dopo modifica, bind sicuro in caso di pagina cambiata. Selector: rimuove chiavi processate dall'insieme selectedKeys. Test: matching/duplicati, progressi zero e long, chiusure diretta/reverse prima di avvio, trasferimenti loopback con EOF e dimensione ignota, upload loopback con ACK finale e pagine SQLite. Socket di connessione diretta cancellabile durante setup, creazione file locale CREATE_NEW per collisioni concorrenti, cleanup mapping una volta senza fallback se la cancellazione è già stata reclamata. Selector espelle chiavi cancellate e non mantiene interesse OP_WRITE dopo EOF upload; formattazione dimensioni senza overflow e indice unità fuori scala. Trasferimenti reali su Android, UPnP/NAT, file >4 GiB, protocollo ACK e robustezza a I/O non verificati; non modificare protocollo/semantica di file senza test reali. Candidate resta sospesa.
