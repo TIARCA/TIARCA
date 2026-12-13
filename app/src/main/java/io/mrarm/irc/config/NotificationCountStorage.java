@@ -80,9 +80,12 @@ public class NotificationCountStorage {
     }
 
     public void close() {
-        SettableFuture<Void> s = new SettableFuture<>();
+        SettableFuture<RuntimeException> s = new SettableFuture<>();
         mHandler.post(() -> {
-            synchronized (mDatabaseLock) {
+            try {
+                mHandler.removeCallbacks(mFlushQueuedChangesRunnable);
+                if (mDatabase != null) flushQueuedChanges();
+                synchronized (mDatabaseLock) {
                 if (mDatabase != null)
                     mDatabase.close();
                 mDatabase = null;
@@ -91,12 +94,18 @@ public class NotificationCountStorage {
                 mCreateNotificationCountStatement = null;
                 mGetFirstMessageIdStatement = null;
                 mSetFirstMessageIdStatement = null;
-                mResetFirstMessageIdStatement = null;
+                    mResetFirstMessageIdStatement = null;
+                }
+                s.set(null);
+            } catch (RuntimeException error) {
+                // Report an I/O failure to the backup caller, not an unexplained
+                // timeout after killing the database worker.
+                s.set(error);
             }
-            s.set(null);
         });
         try {
-            s.get(CLOSE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            RuntimeException failure = s.get(CLOSE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            if (failure != null) throw failure;
         } catch (InterruptedException | ExecutionException | TimeoutException e) {
             if (e instanceof InterruptedException)
                 Thread.currentThread().interrupt();

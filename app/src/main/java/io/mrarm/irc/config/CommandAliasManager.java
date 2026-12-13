@@ -46,7 +46,7 @@ public class CommandAliasManager {
     private static CommandAliasManager sInstance;
 
     private Context mContext;
-    private List<CommandAlias> mUserAliases;
+    private volatile List<CommandAlias> mUserAliases;
 
     static {
         sDefaultVariables = new SimpleTextVariableList();
@@ -107,39 +107,56 @@ public class CommandAliasManager {
 
     public CommandAliasManager(Context context) {
         mContext = context != null ? context.getApplicationContext() : null;
-        mUserAliases = new ArrayList<>();
+        mUserAliases = new java.util.concurrent.CopyOnWriteArrayList<>();
         if (mContext != null)
             loadUserSettings();
     }
 
+    // Legacy backups used either a bare array or an object (including {}).
+    static List<CommandAlias> prepareUserSettings(Reader reader) {
+        JsonElement element = SettingsHelper.getGson().fromJson(reader, JsonElement.class);
+        if (element == null || element.isJsonNull())
+            throw new IllegalArgumentException("Invalid command alias settings");
+        if (element.isJsonObject()) {
+            JsonObject obj = element.getAsJsonObject();
+            if (!obj.has("userAliases")) {
+                if (obj.size() == 0) return java.util.Collections.emptyList();
+                throw new IllegalArgumentException("Missing command aliases");
+            }
+            element = obj.get("userAliases");
+        }
+        if (!element.isJsonArray())
+            throw new IllegalArgumentException("Invalid command alias list");
+        List<CommandAlias> loaded = SettingsHelper.getGson().fromJson(element, USER_ALIASES_LIST_TYPE);
+        for (CommandAlias alias : loaded) {
+            if (alias == null || alias.name == null || alias.syntax == null || alias.text == null
+                    || alias.mode < CommandAlias.MODE_MESSAGE || alias.mode > CommandAlias.MODE_RAW
+                    || (alias.mode == CommandAlias.MODE_MESSAGE && alias.channel == null)
+                    || alias.getSyntaxParser() == null)
+                throw new IllegalArgumentException("Invalid command alias");
+        }
+        return loaded;
+    }
+
+    synchronized void installUserSettings(List<CommandAlias> loaded) {
+        mUserAliases = new java.util.concurrent.CopyOnWriteArrayList<>(loaded);
+    }
+
     public void loadUserSettings(Reader reader) {
         try {
-            JsonElement element = SettingsHelper.getGson().fromJson(reader, JsonElement.class);
-            List<?> loaded = null;
-            if (element != null) {
-                if (element.isJsonObject()) {
-                    JsonObject obj = element.getAsJsonObject();
-                    if (obj.has("userAliases")) {
-                        loaded = SettingsHelper.getGson().fromJson(obj.get("userAliases"), USER_ALIASES_LIST_TYPE);
-                    }
-                } else if (element.isJsonArray()) {
-                    loaded = SettingsHelper.getGson().fromJson(element, USER_ALIASES_LIST_TYPE);
-                }
-            }
-            mUserAliases = sanitizeUserAliases(loaded);
-        } catch (Exception e) {
-            if (mUserAliases == null)
-                mUserAliases = new ArrayList<>();
+            installUserSettings(prepareUserSettings(reader));
+        } catch (RuntimeException error) {
+            android.util.Log.w("CommandAliases", "Invalid alias settings; preserving current rules", error);
         }
     }
 
     public void loadUserSettings() {
-        try {
-            loadUserSettings(new BufferedReader(new FileReader(
-                    new File(mContext.getFilesDir(), ALIASES_PATH))));
-        } catch (Exception ignored) {
-            if (mUserAliases == null)
-                mUserAliases = new ArrayList<>();
+        android.util.AtomicFile file = new android.util.AtomicFile(new File(mContext.getFilesDir(), ALIASES_PATH));
+        try (Reader reader = new BufferedReader(new java.io.InputStreamReader(
+                file.openRead(), java.nio.charset.StandardCharsets.UTF_8))) {
+            loadUserSettings(reader);
+        } catch (IOException ignored) {
+            // Missing on first launch, or temporarily unavailable.
         }
     }
 
@@ -167,20 +184,21 @@ public class CommandAliasManager {
 
     public void saveUserSettings(Writer writer) {
         UserAliasesSettings settings = new UserAliasesSettings();
-        settings.userAliases = mUserAliases;
+        settings.userAliases = new ArrayList<>(mUserAliases);
         SettingsHelper.getGson().toJson(settings, writer);
     }
 
-    public boolean saveUserSettings() {
+    public synchronized boolean saveUserSettings() {
         try {
-            BufferedWriter writer = new BufferedWriter(new FileWriter(
-                    new File(mContext.getFilesDir(), ALIASES_PATH)));
+            java.io.StringWriter writer = new java.io.StringWriter();
             saveUserSettings(writer);
-            writer.close();
+            BackupManager.writeAtomic(new File(mContext.getFilesDir(), ALIASES_PATH),
+                    writer.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
             return true;
-        } catch (IOException ignored) {
+        } catch (IOException | RuntimeException error) {
+            android.util.Log.w("CommandAliases", "Unable to save aliases", error);
+            return false;
         }
-        return false;
     }
 
     public static class UserAliasesSettings {

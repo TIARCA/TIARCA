@@ -34,7 +34,7 @@ public class NotificationRuleManager {
     static volatile List<NotificationRule> sUserRules;
     private static boolean sUserRulesLoaded;
 
-    private static class UserRuleSettings {
+    static class UserRuleSettings {
 
         private static int CURRENT_VERSION = 1;
 
@@ -71,7 +71,7 @@ public class NotificationRuleManager {
         sDefaultBottomRules.add(NotificationRuleManager.sChannelNoticeRule);
     }
 
-    public static synchronized void loadUserRuleSettings(Reader reader) {
+    static UserRuleSettings prepareUserRuleSettings(Reader reader) {
         UserRuleSettings settings = SettingsHelper.getGson().fromJson(reader,
                 UserRuleSettings.class);
         // Parse and validate the entire replacement before publishing any rules.
@@ -91,6 +91,14 @@ public class NotificationRuleManager {
             settings.directMessageRuleSettings.mentionFormatting = false;
             settings.directNoticeRuleSettings.mentionFormatting = false;
         }
+        return settings;
+    }
+
+    public static synchronized void loadUserRuleSettings(Reader reader) {
+        installUserRuleSettings(prepareUserRuleSettings(reader));
+    }
+
+    static synchronized void installUserRuleSettings(UserRuleSettings settings) {
         sZNCPlaybackRule.settings.enabled = settings.zncPlaybackRuleEnabled;
         sNickMentionRule.settings = settings.nickMentionRuleSettings;
         sDirectMessageRule.settings = settings.directMessageRuleSettings;

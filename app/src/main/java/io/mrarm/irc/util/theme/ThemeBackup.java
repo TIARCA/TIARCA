@@ -189,36 +189,41 @@ public final class ThemeBackup implements AutoCloseable {
         File previous = new File(current.getParentFile(), PREVIOUS_DIRECTORY);
         if (previous.exists()) throw new IOException("Unable to clear old preset directory");
 
-        // Install active image before publishing restored presets. Do not trigger an
-        // appearance capture of the old preset with the restored preferences/image.
+        // Keep the previous preset directory until the background replacement
+        // succeeds. The existing background is not removed before the swap.
         File active = ChatBackgroundSettings.getImageFile(context);
         if (background.isFile()) {
             File parent = active.getParentFile();
             if (!parent.isDirectory() && !parent.mkdirs())
                 throw new IOException("Unable to restore background directory");
-            Files.move(background.toPath(), active.toPath(), StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING);
-        } else {
-            if (active.exists() && !active.delete())
-                throw new IOException("Unable to remove previous background");
-            if (ChatBackgroundSettings.TYPE_IMAGE.equals(ChatBackgroundSettings.getType(context)))
-                DefaultPreferences.get(context).edit().putString(ChatBackgroundSettings.PREF_TYPE,
-                        ChatBackgroundSettings.TYPE_COLOR).commit();
         }
-        ChatBackgroundSettings.discardCandidate(context);
-
         if (current.exists())
             Files.move(current.toPath(), previous.toPath(), StandardCopyOption.ATOMIC_MOVE);
+        boolean installed = false;
         try {
             Files.move(themes.toPath(), current.toPath(), StandardCopyOption.ATOMIC_MOVE);
+            installed = true;
+            if (background.isFile()) {
+                Files.move(background.toPath(), active.toPath(), StandardCopyOption.ATOMIC_MOVE,
+                        StandardCopyOption.REPLACE_EXISTING);
+            } else {
+                if (ChatBackgroundSettings.TYPE_IMAGE.equals(ChatBackgroundSettings.getType(context))
+                        && !DefaultPreferences.get(context).edit().putString(ChatBackgroundSettings.PREF_TYPE,
+                        ChatBackgroundSettings.TYPE_COLOR).commit())
+                    throw new IOException("Unable to restore background preference");
+                if (active.exists() && !active.delete())
+                    throw new IOException("Unable to remove previous background");
+            }
         } catch (IOException failure) {
             try {
+                if (installed) Files.move(current.toPath(), themes.toPath(), StandardCopyOption.ATOMIC_MOVE);
                 recoverPreviousDirectory(current);
             } catch (IOException recovery) {
                 failure.addSuppressed(recovery);
             }
             throw failure;
         }
+        ChatBackgroundSettings.discardCandidate(context);
         deleteTree(previous);
         manager.reloadThemes();
     }

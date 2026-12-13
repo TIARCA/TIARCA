@@ -69,6 +69,8 @@ public class ThemeManager {
     private Map<UUID, ThemeInfo> customThemes = new HashMap<>();
     private boolean mNeedsApplyIrcColors = true;
     private boolean suppressAppearanceSync;
+    private volatile boolean restoringAppearance;
+    private long restoreGeneration;
     private SharedPreferences.OnSharedPreferenceChangeListener appearancePreferenceListener;
 
     public ThemeManager(Context context) {
@@ -91,7 +93,7 @@ public class ThemeManager {
         reloadThemes();
 
         appearancePreferenceListener = (prefs, key) -> {
-            if (suppressAppearanceSync || currentCustomTheme == null
+            if (restoringAppearance || suppressAppearanceSync || currentCustomTheme == null
                     || !ThemeAppearance.isVisualPreferenceKey(key))
                 return;
             ThemeAppearance.capture(this.context, currentCustomTheme);
@@ -104,7 +106,26 @@ public class ThemeManager {
         DefaultPreferences.get(this.context)
                 .registerOnSharedPreferenceChangeListener(appearancePreferenceListener);
 
-        SettingsHelper.changeEvent().listen(AppSettings.PREF_THEME, this::onThemeSettingChanged);
+        SettingsHelper.changeEvent().listen(AppSettings.PREF_THEME, () -> {
+            if (!restoringAppearance) onThemeSettingChanged();
+        });
+    }
+
+    /** Ignore preference notifications queued by backup replacement. */
+    public synchronized void beginBackupRestore() {
+        restoreGeneration++;
+        restoringAppearance = true;
+    }
+
+    public synchronized void endBackupRestore() {
+        long generation = restoreGeneration;
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+            synchronized (ThemeManager.this) {
+                if (generation != restoreGeneration) return;
+                restoringAppearance = false;
+            }
+            onThemeSettingChanged();
+        });
     }
 
     public File getThemesDir() {

@@ -562,4 +562,82 @@ public class BackupManagerTest {
         }
     }
 
+
+    private File malformedBackup(String name, String entry, byte[] replacement) throws Exception {
+        File backup = new File(temporaryFolder.getRoot(), name + ".zip");
+        BackupManager.createBackup(context, backup, null);
+        try (ZipFile zip = new ZipFile(backup)) {
+            net.lingala.zip4j.model.ZipParameters params = new net.lingala.zip4j.model.ZipParameters();
+            params.setFileNameInZip(entry);
+            zip.addStream(new java.io.ByteArrayInputStream(replacement), params);
+        }
+        return backup;
+    }
+
+    @Test public void invalidPortableSectionsFailBeforePreferencesAndServersChange() throws Exception {
+        android.content.SharedPreferences prefs = DefaultPreferences.get(context);
+        String key = "backup_preflight_portable";
+        ServerConfigData retained = new ServerConfigData();
+        retained.uuid = UUID.randomUUID(); retained.name = "retained";
+        retained.address = "irc.example.org"; retained.port = 6667;
+        ServerConfigManager manager = ServerConfigManager.getInstance(context);
+        manager.saveServer(retained);
+        String[] entries = {"preferences.json", "notification_rules.json", "command_aliases.json",
+                "servers/server-" + UUID.randomUUID() + ".json", "notification-count.db"};
+        String[] invalid = {"{\"good\":true,\"bad\":{}}", "{\"version\":1}", "{\"userAliases\":[null]}",
+                "{\"name\":\"wrong\",\"uuid\":\"" + retained.uuid + "\"}", "not a database"};
+        try {
+            for (int i = 0; i < entries.length; i++) {
+                prefs.edit().putString(key, "backup").commit();
+                File backup = malformedBackup("bad-section-" + i, entries[i], invalid[i].getBytes(StandardCharsets.UTF_8));
+                prefs.edit().putString(key, "current").commit();
+                try {
+                    BackupManager.restoreBackup(context, backup, null);
+                    fail("Accepted invalid section: " + entries[i]);
+                } catch (IOException expected) {
+                    assertEquals("current", prefs.getString(key, null));
+                    assertSameServer(retained, manager);
+                }
+            }
+        } finally {
+            prefs.edit().remove(key).commit();
+            manager.deleteServer(retained, false);
+        }
+    }
+
+    private static void assertSameServer(ServerConfigData expected, ServerConfigManager manager) {
+        assertNotNull(manager.findServer(expected.uuid));
+        assertEquals(expected.name, manager.findServer(expected.uuid).name);
+    }
+
+    @Test public void knownPreferenceTypesAreValidatedBeforeCommit() throws Exception {
+        com.google.gson.JsonObject types = new com.google.gson.JsonObject();
+        try {
+            BackupManager.preparePreferences(context, new java.io.StringReader(
+                    "{\"" + ChatSettings.PREF_SEPARATE_STATUS_MESSAGES + "\":\"invalid\"}"), types);
+            fail("Accepted a string in a boolean preference");
+        } catch (IOException expected) { }
+    }
+
+    @Test public void exactPreferenceNumberTypesSurviveRoundTrip() throws Exception {
+        android.content.SharedPreferences prefs = DefaultPreferences.get(context);
+        prefs.edit().putLong("backup_small_long", 7L).putLong("backup_large_long", 9007199254740993L)
+                .putFloat("backup_whole_float", 2f).putFloat("backup_decimal", 1.25f)
+                .putInt("backup_int", -17).commit();
+        File backup = new File(temporaryFolder.getRoot(), "numeric-types.zip");
+        try {
+            BackupManager.createBackup(context, backup, null);
+            prefs.edit().remove("backup_small_long").remove("backup_large_long")
+                    .remove("backup_whole_float").remove("backup_decimal").remove("backup_int").commit();
+            BackupManager.restoreBackup(context, backup, null);
+            assertEquals(7L, prefs.getLong("backup_small_long", 0));
+            assertEquals(9007199254740993L, prefs.getLong("backup_large_long", 0));
+            assertEquals(2f, prefs.getFloat("backup_whole_float", 0), 0);
+            assertEquals(1.25f, prefs.getFloat("backup_decimal", 0), 0);
+            assertEquals(-17, prefs.getInt("backup_int", 0));
+        } finally {
+            prefs.edit().remove("backup_small_long").remove("backup_large_long")
+                    .remove("backup_whole_float").remove("backup_decimal").remove("backup_int").commit();
+        }
+    }
 }

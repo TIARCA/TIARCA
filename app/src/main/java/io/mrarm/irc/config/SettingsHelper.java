@@ -76,8 +76,10 @@ public class SettingsHelper implements SharedPreferences.OnSharedPreferenceChang
     public List<File> getCustomFiles() {
         List<File> ret = new ArrayList<>();
         String font = mPreferences.getString(ChatSettings.PREF_FONT, "default");
-        if (ListWithCustomSetting.isPrefCustomValue(font))
-            ret.add(ListWithCustomSetting.getCustomFile(mContext, ChatSettings.PREF_FONT, font));
+        if (ListWithCustomSetting.isPrefCustomValue(font)) {
+            File file = ListWithCustomSetting.getCustomFile(mContext, ChatSettings.PREF_FONT, font);
+            if (file != null && file.isFile()) ret.add(file);
+        }
         return ret;
     }
 

@@ -249,10 +249,8 @@ public class ServerConfigManager {
             mServersPath.mkdirs();
             ServerOrderData orderData = new ServerOrderData();
             orderData.order = orderStr;
-            BufferedWriter writer = new BufferedWriter(
-                    new FileWriter(new File(mServersPath, SERVER_ORDER_FILENAME)));
-            SettingsHelper.getGson().toJson(orderData, writer);
-            writer.close();
+            BackupManager.writeAtomic(new File(mServersPath, SERVER_ORDER_FILENAME),
+                    SettingsHelper.getGson().toJson(orderData).getBytes(java.nio.charset.StandardCharsets.UTF_8));
         }
         DiagnosticLog.d(mContext, "CONFIG", () ->
                 "Server order persisted entries=" + orderStr.size());
@@ -328,6 +326,14 @@ public class ServerConfigManager {
                         ", authMode=" + authMode);
         boolean existed = false;
         synchronized (this) {
+            // Complete the file replacement before updating the live map.
+            synchronized (mIOLock) {
+                if (!mServersPath.isDirectory() && !mServersPath.mkdirs())
+                    throw new IOException("Unable to create server configuration directory");
+                BackupManager.writeAtomic(new File(mServersPath, SERVER_FILE_PREFIX + data.uuid +
+                        SERVER_FILE_SUFFIX), SettingsHelper.getGson().toJson(data)
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
             if (mServersMap.containsKey(data.uuid)) {
                 existed = true;
                 int index = mServers.indexOf(mServersMap.get(data.uuid));
@@ -346,15 +352,7 @@ public class ServerConfigManager {
             if (orderFile.exists()) {
                 persistServerOrder();
             }
-            synchronized (mIOLock) {
-                mServersPath.mkdirs();
-                BufferedWriter writer = new BufferedWriter(new FileWriter(
-                        new File(mServersPath, SERVER_FILE_PREFIX + data.uuid.toString() +
-                                SERVER_FILE_SUFFIX)));
-                SettingsHelper.getGson().toJson(data, writer);
-                writer.close();
-            }
-        } catch (IOException e) {
+         } catch (IOException e) {
             DiagnosticLog.e(mContext, "CONFIG", () -> serverId + " save failed", e);
             throw e;
         }

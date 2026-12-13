@@ -15,6 +15,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.lang.ref.WeakReference;
 import java.security.KeyStore;
+import java.security.GeneralSecurityException;
 import java.security.KeyStoreException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -72,7 +73,7 @@ public class ServerCertificateManager {
         mKeyStoreFile = keyStoreFile;
         if (keyStoreFile != null && keyStoreFile.exists()) {
             try {
-                loadKeyStore(new FileInputStream(mKeyStoreFile));
+                try (InputStream input = new FileInputStream(mKeyStoreFile)) { loadKeyStore(input); }
                 DiagnosticLog.d("TLS", () -> "Certificate exception store loaded");
             } catch (Exception e) {
                 Log.w(TAG, "Failed to load keystore");
@@ -99,8 +100,10 @@ public class ServerCertificateManager {
     public void loadKeyStore(InputStream stream) throws KeyStoreException, IOException,
             CertificateException, NoSuchAlgorithmException {
         synchronized (this) {
-            mKeyStore = KeyStore.getInstance(KeyStore.getDefaultType());
-            mKeyStore.load(stream, null);
+            KeyStore loaded = KeyStore.getInstance(KeyStore.getDefaultType());
+            loaded.load(stream, null);
+            mKeyStore = loaded;
+            mKeyStoreTrustManager = null;
         }
     }
 
@@ -125,8 +128,30 @@ public class ServerCertificateManager {
 
     public void saveKeyStore() throws KeyStoreException, IOException, CertificateException,
             NoSuchAlgorithmException {
-        saveKeyStore(new FileOutputStream(mKeyStoreFile));
+        synchronized (this) {
+            java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+            saveKeyStore(output);
+            BackupManager.writeAtomic(mKeyStoreFile, output.toByteArray());
+            mKeyStoreTrustManager = null;
+        }
         DiagnosticLog.d("TLS", () -> "Certificate exception store saved");
+    }
+
+    synchronized void restoreKeyStore(InputStream input) throws GeneralSecurityException, IOException {
+        KeyStore replacement = KeyStore.getInstance(KeyStore.getDefaultType());
+        replacement.load(input, null);
+        java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+        replacement.store(output, null);
+        BackupManager.writeAtomic(mKeyStoreFile, output.toByteArray());
+        mKeyStore = replacement;
+        mKeyStoreTrustManager = null;
+    }
+
+    synchronized void resetForRestore() throws IOException {
+        if (mKeyStoreFile.exists() && !mKeyStoreFile.delete())
+            throw new IOException("Unable to remove previous certificate exception store");
+        mKeyStore = null;
+        mKeyStoreTrustManager = null;
     }
 
     public void addCertificateException(X509Certificate certificate) {
