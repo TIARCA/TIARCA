@@ -169,4 +169,54 @@ public class LuaAppUpgradeTest {
             ReflectionHelpers.setStaticField(LuaScriptStore.class, "instance", null);
         }
     }
+
+    @Test public void maximumLegalIndexSurvivesWriteRestartAndBackup() throws Exception {
+        Application app = ApplicationProvider.getApplicationContext();
+        ReflectionHelpers.setStaticField(LuaScriptStore.class, "instance", null);
+        LuaScriptStore store = LuaScriptStore.get(app);
+        store.clearAll();
+        File directory = new File(app.getFilesDir(), "lua_scripts");
+        File backup = File.createTempFile("lua-max-index-", ".zip", app.getCacheDir());
+        JSONArray index = new JSONArray();
+        try {
+            String longError = new String(new char[240]).replace('\0', '\u0001');
+            String longName = new String(new char[76]).replace('\0', '"') + ".lua";
+            for (int i = 0; i < LuaScriptStore.MAX_SCRIPTS; i++) {
+                String id = java.util.UUID.randomUUID().toString();
+                byte[] source = ("return " + i).getBytes(StandardCharsets.UTF_8);
+                JSONObject entry = script(id, source, true);
+                JSONArray networks = new JSONArray();
+                for (int j = 0; j < LuaScriptStore.MAX_NETWORKS_PER_SCRIPT; j++)
+                    networks.put(java.util.UUID.randomUUID().toString());
+                entry.put("servers", networks);
+                entry.put("name", longName);
+                entry.put("error", longError);
+                index.put(entry);
+                Files.write(new File(directory, id + ".lua").toPath(), source);
+            }
+            byte[] encoded = index.toString().getBytes(StandardCharsets.UTF_8);
+            assertTrue("Former 16 KiB reader rejected this legal index", encoded.length > 16384);
+            Files.write(new File(directory, "index.json").toPath(), encoded);
+            ReflectionHelpers.setStaticField(LuaScriptStore.class, "instance", null);
+            store = LuaScriptStore.get(app);
+            assertEquals(LuaScriptStore.MAX_SCRIPTS, store.list().size());
+            store.disable(store.list().get(0).id);
+            ReflectionHelpers.setStaticField(LuaScriptStore.class, "instance", null);
+            store = LuaScriptStore.get(app);
+            assertEquals(LuaScriptStore.MAX_SCRIPTS, store.list().size());
+            try (net.lingala.zip4j.ZipFile zip = new net.lingala.zip4j.ZipFile(backup)) {
+                store.exportToBackup(zip, new net.lingala.zip4j.model.ZipParameters());
+                store.restoreFromBackup(zip);
+            }
+            assertEquals(LuaScriptStore.MAX_SCRIPTS, store.list().size());
+            for (LuaScriptStore.Script item : store.list()) {
+                assertFalse(item.enabled);
+                assertTrue(item.serverIds.isEmpty());
+            }
+        } finally {
+            store.clearAll();
+            backup.delete();
+            ReflectionHelpers.setStaticField(LuaScriptStore.class, "instance", null);
+        }
+    }
 }

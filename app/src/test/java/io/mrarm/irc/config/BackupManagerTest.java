@@ -490,4 +490,69 @@ public class BackupManagerTest {
         assertTrue(manager.getMonitoredUsers().isEmpty());
         assertTrue(!UserPresetStore.contains(context, stalePreset));
     }
+
+    @Test
+    public void backupPreservesInactivePresetAssetsAndActiveBackground() throws Exception {
+        io.mrarm.irc.util.theme.ThemeManager manager =
+                io.mrarm.irc.util.theme.ThemeManager.getInstance(context);
+        ThemeInfo theme = new ThemeInfo();
+        theme.name = "Inactive preset";
+        theme.base = "default";
+        theme.formatVersion = io.mrarm.irc.util.theme.ThemeArchive.FORMAT_VERSION;
+        theme.chat = new ThemeInfo.ChatSection();
+        theme.chat.backgroundType = ChatBackgroundSettings.TYPE_IMAGE;
+        theme.assets.put(ThemeInfo.ASSET_CHAT_BACKGROUND, "assets/background");
+        manager.saveTheme(theme);
+        File asset = new File(context.getFilesDir(),
+                "themes/assets/" + theme.uuid + "/background");
+        byte[] presetImage = new byte[]{1, 2, 3};
+        byte[] activeImage = new byte[]{4, 5, 6};
+        asset.getParentFile().mkdirs();
+        Files.write(asset.toPath(), presetImage);
+        ChatBackgroundSettings.storeImage(context, new java.io.ByteArrayInputStream(activeImage));
+        File backup = new File(temporaryFolder.getRoot(), "preset-assets.zip");
+        try {
+            BackupManager.createBackup(context, backup, null);
+            try (ZipFile zip = new ZipFile(backup)) {
+                assertNotNull(zip.getFileHeader("themes/theme-" + theme.uuid + ".json"));
+                assertNotNull(zip.getFileHeader("themes/assets/" + theme.uuid + "/background"));
+                assertNotNull(zip.getFileHeader("interface/chat-background"));
+            }
+            manager.deleteTheme(theme);
+            assertFalse(asset.exists());
+            ChatBackgroundSettings.resetToThemeDefault(context);
+            BackupManager.restoreBackup(context, backup, null);
+            assertNotNull(manager.getCustomTheme(theme.uuid));
+            assertArrayEquals(presetImage, Files.readAllBytes(asset.toPath()));
+            assertArrayEquals(activeImage, Files.readAllBytes(
+                    ChatBackgroundSettings.getImageFile(context).toPath()));
+            assertEquals(ChatBackgroundSettings.TYPE_IMAGE, ChatBackgroundSettings.getType(context));
+        } finally {
+            manager.deleteTheme(theme);
+            ChatBackgroundSettings.resetToThemeDefault(context);
+        }
+    }
+
+    @Test
+    public void corruptLuaManifestIsRejectedBeforeChangingPreferences() throws Exception {
+        File backup = new File(temporaryFolder.getRoot(), "bad-lua.zip");
+        String key = "backup_preflight_test";
+        DefaultPreferences.get(context).edit().putString(key, "old").commit();
+        BackupManager.createBackup(context, backup, null);
+        try (ZipFile zip = new ZipFile(backup)) {
+            net.lingala.zip4j.model.ZipParameters params =
+                    new net.lingala.zip4j.model.ZipParameters();
+            params.setFileNameInZip("lua_scripts/index.json");
+            zip.addStream(new java.io.ByteArrayInputStream(
+                    "{".getBytes(StandardCharsets.UTF_8)), params);
+        }
+        DefaultPreferences.get(context).edit().putString(key, "current").commit();
+        try {
+            BackupManager.restoreBackup(context, backup, null);
+            fail("Invalid Lua manifest accepted");
+        } catch (IOException expected) {
+            assertEquals("current", DefaultPreferences.get(context).getString(key, null));
+        }
+    }
+
 }

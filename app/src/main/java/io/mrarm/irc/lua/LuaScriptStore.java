@@ -48,6 +48,11 @@ public final class LuaScriptStore {
     public static final int MAX_SOURCE_BYTES = 128 * 1024;
     public static final int MAX_NETWORKS_PER_SCRIPT = 16;
 
+    // Each entry can contain 16 UUIDs plus an escaped UTF-16 name/error.
+    // 4 KiB per script covers the worst legal JSON representation.
+    static final int MAX_INDEX_BYTES = MAX_SCRIPTS * 4096;
+    private static final int MAX_ERROR_CHARS = 240;
+
     private static final String BACKUP_INDEX = "lua_scripts/index.json";
     private static LuaScriptStore instance;
 
@@ -156,9 +161,8 @@ public final class LuaScriptStore {
 
     private void load() {
         try {
-            if (!index.getBaseFile().isFile()) return;
-            byte[] encoded = index.readFully();
-            if (encoded.length > 16384) throw new IOException("Lua index too large");
+            // openRead also recovers a legacy AtomicFile .bak when the base is absent.
+            byte[] encoded = readIndex();
             JSONArray list = new JSONArray(new String(encoded, StandardCharsets.UTF_8));
             if (list.length() > MAX_SCRIPTS) throw new IOException("Too many Lua scripts");
             for (int i = 0; i < list.length(); i++) {
@@ -225,7 +229,7 @@ public final class LuaScriptStore {
         return new Script(id, name, hash, servers, obj.optBoolean("enabled", false),
                 obj.optBoolean("send", false), obj.optBoolean("users", false),
                 obj.optBoolean("moderation", false), obj.optBoolean("storage", false),
-                obj.optString("error", ""));
+                boundedError(obj.optString("error", "")));
     }
 
     private static JSONObject toJson(Script script) throws JSONException {
@@ -245,6 +249,24 @@ public final class LuaScriptStore {
         return item;
     }
 
+    private static String boundedError(String reason) {
+        return reason.length() <= MAX_ERROR_CHARS ? reason
+                : reason.substring(0, MAX_ERROR_CHARS);
+    }
+
+    private byte[] readIndex() throws IOException {
+        try (InputStream input = index.openRead()) {
+            return readBounded(input, MAX_INDEX_BYTES);
+        }
+    }
+
+    private static byte[] encodeIndex(JSONArray array) throws IOException {
+        byte[] bytes = array.toString().getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > MAX_INDEX_BYTES)
+            throw new IOException("Lua index too large");
+        return bytes;
+    }
+
     private void save() throws IOException {
         JSONArray array = new JSONArray();
         try {
@@ -252,7 +274,7 @@ public final class LuaScriptStore {
         } catch (JSONException error) {
             throw new IOException("Cannot encode Lua metadata", error);
         }
-        byte[] bytes = array.toString().getBytes(StandardCharsets.UTF_8);
+        byte[] bytes = encodeIndex(array);
         FileOutputStream stream = index.startWrite();
         try {
             stream.write(bytes);
@@ -262,7 +284,7 @@ public final class LuaScriptStore {
             throw error;
         }
         // AtomicFile can report a failed rename only through logging.
-        if (!java.util.Arrays.equals(bytes, index.readFully()))
+        if (!java.util.Arrays.equals(bytes, readIndex()))
             throw new IOException("Lua index write verification failed");
     }
 
@@ -503,7 +525,7 @@ public final class LuaScriptStore {
         Script s = find(id);
         if (s == null) return;
         String reason = message == null ? "Lua failure" : message;
-        if (reason.length() > 240) reason = reason.substring(0, 240);
+        reason = boundedError(reason);
         try {
             replace(s, s.configured(s.serverIds, false, false,
                     false, false, false, reason));
@@ -701,23 +723,29 @@ public final class LuaScriptStore {
             }
             params.setFileNameInZip(BACKUP_INDEX);
             zip.addStream(new ByteArrayInputStream(
-                    manifest.toString().getBytes(StandardCharsets.UTF_8)), params);
+                    encodeIndex(manifest)), params);
         } catch (JSONException error) {
             throw new IOException(error);
         }
     }
 
-    public synchronized void restoreFromBackup(ZipFile zip) throws IOException {
+    /** Validated metadata and bounded source/state snapshots, without permissions. */
+    public static final class PreparedRestore {
+        private final List<Script> scripts = new ArrayList<>();
+        private final Map<String, byte[]> sources = new HashMap<>();
+        private final Map<String, byte[]> stored = new HashMap<>();
+        private PreparedRestore() { }
+    }
+
+    public synchronized PreparedRestore prepareRestore(ZipFile zip) throws IOException {
+        PreparedRestore prepared = new PreparedRestore();
         FileHeader header = zip.getFileHeader(BACKUP_INDEX);
-        if (header == null) {
-            clearAll();
-            return;
-        }
-        List<Script> restored = new ArrayList<>();
-        Map<String, byte[]> data = new HashMap<>();
-        Map<String, byte[]> stored = new HashMap<>();
+        if (header == null) return prepared;
+        List<Script> restored = prepared.scripts;
+        Map<String, byte[]> data = prepared.sources;
+        Map<String, byte[]> stored = prepared.stored;
         try (InputStream input = zip.getInputStream(header)) {
-            JSONArray manifest = new JSONArray(new String(readBounded(input, 16384),
+            JSONArray manifest = new JSONArray(new String(readBounded(input, MAX_INDEX_BYTES),
                     StandardCharsets.UTF_8));
             if (manifest.length() > MAX_SCRIPTS) throw new IOException("Too many Lua scripts in backup");
             for (int i = 0; i < manifest.length(); i++) {
@@ -754,10 +782,20 @@ public final class LuaScriptStore {
         } catch (JSONException error) {
             throw new IOException("Invalid Lua backup metadata", error);
         }
+        return prepared;
+    }
+
+    public synchronized void restoreFromBackup(ZipFile zip) throws IOException {
+        restorePrepared(zip, prepareRestore(zip));
+    }
+
+    /** Apply only after the preflight succeeds. The ZIP remains open until completion. */
+    public synchronized void restorePrepared(ZipFile zip, PreparedRestore prepared)
+            throws IOException {
         clearAll();
-        for (Script item : restored) {
-            writeSource(item.id, data.get(item.id));
-            storage.restoreValidated(item.id, stored.get(item.id));
+        for (Script item : prepared.scripts) {
+            writeSource(item.id, prepared.sources.get(item.id));
+            storage.restoreValidated(item.id, prepared.stored.get(item.id));
             if(LuaModerationPolicy.v4Script(item)) {
                 FileHeader config=zip.getFileHeader("lua_scripts/"+item.id+".config.bin");
                 if(config!=null)try(InputStream in=new java.io.BufferedInputStream(zip.getInputStream(config))) {

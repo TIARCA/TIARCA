@@ -40,7 +40,7 @@ import io.mrarm.irc.ServerConnectionManager;
 import io.mrarm.irc.lua.LuaScriptStore;
 import io.mrarm.irc.lua.LuaScriptDispatcher;
 import io.mrarm.irc.setting.ListWithCustomSetting;
-import io.mrarm.irc.util.theme.ThemeInfo;
+import io.mrarm.irc.util.theme.ThemeBackup;
 import io.mrarm.irc.util.theme.ThemeManager;
 import io.mrarm.irc.util.theme.UserPresetStore;
 
@@ -55,8 +55,6 @@ public class BackupManager {
     private static final String BACKUP_NOTIFICATION_RULES_PATH = "notification_rules.json";
     private static final String BACKUP_COMMAND_ALIASES_PATH = "command_aliases.json";
     private static final String NOTIFICATION_COUNT_DB_PATH = "notification-count.db";
-    private static final String BACKUP_THEME_PREFIX = "themes/theme-";
-    private static final String BACKUP_THEME_SUFFIX = ".json";
     private static final String BACKUP_USER_PRESETS_PATH = "user_presets.json";
 
     public static void createBackup(Context context, File file, String password) throws IOException {
@@ -118,10 +116,7 @@ public class BackupManager {
             countStorage.open();
 
             ThemeManager themeManager = ThemeManager.getInstance(context);
-            for (ThemeInfo themeInfo : themeManager.getCustomThemes()) {
-                params.setFileNameInZip(BACKUP_THEME_PREFIX + themeInfo.uuid + BACKUP_THEME_SUFFIX);
-                zipFile.addFile(themeManager.getThemePath(themeInfo.uuid), params);
-            }
+            ThemeBackup.export(context, themeManager, zipFile, params);
 
             params.setFileNameInZip(BACKUP_USER_PRESETS_PATH);
             String[] importedPresetIds = UserPresetStore.snapshotMarkedPresetIds(context)
@@ -160,7 +155,10 @@ public class BackupManager {
 
     public static void restoreBackup(Context context, File file, String password) throws IOException {
         try (ZipFile zipFile = new ZipFile(file,
-                password == null ? null : password.toCharArray())) {
+                password == null ? null : password.toCharArray());
+             ThemeBackup presetRestore = ThemeBackup.prepare(context, zipFile)) {
+            LuaScriptStore luaStore = LuaScriptStore.get(context);
+            LuaScriptStore.PreparedRestore luaRestore = luaStore.prepareRestore(zipFile);
 
             Reader reader = new BufferedReader(new InputStreamReader(zipFile.getInputStream(
                     zipFile.getFileHeader(BACKUP_PREFERENCES_PATH))));
@@ -177,14 +175,6 @@ public class BackupManager {
             ServerConfigManager.getInstance(context).deleteAllServers(false);
 
             ThemeManager themeManager = ThemeManager.getInstance(context);
-            File themeDir = themeManager.getThemesDir();
-            File[] themeDirFiles = themeDir.listFiles();
-            if (themeDirFiles != null) {
-                for (File f : themeDirFiles)
-                    f.delete();
-            }
-            themeDir.mkdir();
-
             // The imported-preset registry lives outside DefaultPreferences. Clear it before
             // restoring so legacy backups cannot inherit stale flags from the current install.
             UserPresetStore.replaceMarkedPresetIds(context, java.util.Collections.emptySet());
@@ -226,19 +216,6 @@ public class BackupManager {
                     zipFile.extractFile(fileHeader,
                             ListWithCustomSetting.getCustomFilesDir(context).getAbsolutePath(),
                             name);
-                }
-                if (fileHeader.getFileName().startsWith(BACKUP_THEME_PREFIX) &&
-                        fileHeader.getFileName().endsWith(BACKUP_THEME_SUFFIX)) {
-                    String uuid = fileHeader.getFileName();
-                    uuid = uuid.substring(BACKUP_THEME_PREFIX.length(), uuid.length() -
-                            BACKUP_THEME_SUFFIX.length());
-                    try {
-                        File extractTo = themeManager.getThemePath(UUID.fromString(uuid));
-                        zipFile.extractFile(fileHeader, extractTo.getParentFile().getAbsolutePath(),
-                                extractTo.getName());
-                    } catch (IllegalArgumentException e) {
-                        Log.w("BackupManager", "Failed to restore theme " + uuid);
-                    }
                 }
                 if (BACKUP_USER_PRESETS_PATH.equals(fileHeader.getFileName())) {
                     reader = new BufferedReader(new InputStreamReader(zipFile.getInputStream(
@@ -283,12 +260,12 @@ public class BackupManager {
             }
             NotificationCountStorage.getInstance(context).open();
 
-            // Validate all restored Lua sources/hash and keep them DISABLED.
-            // Missing Lua entries in older backups clear the current script list.
-            LuaScriptStore.get(context).restoreFromBackup(zipFile);
+            // Lua sources/hash and state were validated before the preferences
+            // were touched. Restored scripts remain disabled on every network.
+            luaStore.restorePrepared(zipFile, luaRestore);
             LuaScriptDispatcher.get(context).reload();
 
-            themeManager.reloadThemes();
+            presetRestore.install(themeManager);
         } catch (ZipException e) {
             throw new IOException(e);
         }

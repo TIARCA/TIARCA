@@ -300,6 +300,46 @@ public class ThemeAppearanceTest {
         }
     }
 
+
+    @Test public void presetMetadataRejectsOversizeWithoutDestroyingPreviousFile() throws Exception {
+        ThemeManager manager = new ThemeManager(context);
+        ThemeInfo theme = new ThemeInfo();
+        theme.name = "Atomic preset";
+        theme.base = "default";
+        manager.saveTheme(theme);
+        File file = manager.getThemePath(theme.uuid);
+        byte[] original = readFile(file);
+        try {
+            theme.name = new String(new char[ThemeArchive.MAX_JSON_BYTES + 1]).replace('\0', 'x');
+            try {
+                manager.saveTheme(theme);
+                org.junit.Assert.fail("Oversized metadata accepted");
+            } catch (java.io.IOException expected) {
+                assertArrayEquals(original, readFile(file));
+            }
+            manager.reloadThemes();
+            assertEquals("Atomic preset", manager.getCustomTheme(theme.uuid).name);
+        } finally {
+            manager.deleteTheme(theme);
+        }
+    }
+
+    @Test public void reloadPreservesMalformedPresetForRecovery() throws Exception {
+        ThemeManager manager = new ThemeManager(context);
+        UUID id = UUID.randomUUID();
+        File file = manager.getThemePath(id);
+        file.getParentFile().mkdirs();
+        byte[] malformed = "{".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        java.nio.file.Files.write(file.toPath(), malformed);
+        try {
+            manager.reloadThemes();
+            assertNull(manager.getCustomTheme(id));
+            assertArrayEquals(malformed, readFile(file));
+        } finally {
+            file.delete();
+        }
+    }
+
     private static byte[] readFile(File file) throws Exception {
         try (FileInputStream input = new FileInputStream(file)) {
             return readAll(input);

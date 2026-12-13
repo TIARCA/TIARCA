@@ -1,6 +1,8 @@
 package io.mrarm.irc.util.theme;
 
 import com.google.gson.Gson;
+import android.util.AtomicFile;
+import java.io.FileOutputStream;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
@@ -36,10 +38,10 @@ public final class ThemeArchive {
     public static final String THEME_JSON_ENTRY = "theme.json";
     public static final String ASSET_PREFIX = "assets/";
 
-    private static final int MAX_JSON_BYTES = 1024 * 1024;
-    private static final int MAX_ASSET_BYTES = 16 * 1024 * 1024;
-    private static final int MAX_TOTAL_ASSET_BYTES = 32 * 1024 * 1024;
-    private static final int MAX_ENTRIES = 64;
+    static final int MAX_JSON_BYTES = 1024 * 1024;
+    static final int MAX_ASSET_BYTES = 16 * 1024 * 1024;
+    static final int MAX_TOTAL_ASSET_BYTES = 32 * 1024 * 1024;
+    static final int MAX_ENTRIES = 64;
 
     private ThemeArchive() {
     }
@@ -65,10 +67,7 @@ public final class ThemeArchive {
 
         try (ZipOutputStream zip = new ZipOutputStream(output)) {
             zip.putNextEntry(new ZipEntry(THEME_JSON_ENTRY));
-            byte[] json = SettingsHelper.getGson().toJson(theme)
-                    .getBytes(StandardCharsets.UTF_8);
-            if (json.length > MAX_JSON_BYTES)
-                throw new IOException("Theme entry too large");
+            byte[] json = encodeMetadata(theme);
             zip.write(json);
             zip.closeEntry();
 
@@ -103,9 +102,37 @@ public final class ThemeArchive {
         return readLegacyJson(buffered);
     }
 
+    static byte[] encodeMetadata(ThemeInfo theme) throws IOException {
+        byte[] json = SettingsHelper.getGson().toJson(theme).getBytes(StandardCharsets.UTF_8);
+        if (json.length > MAX_JSON_BYTES)
+            throw new IOException("Theme entry too large");
+        return json;
+    }
+
+    static ThemeInfo readMetadata(InputStream input) throws IOException {
+        return parseTheme(readLimited(input, MAX_JSON_BYTES));
+    }
+
+    static void writeMetadata(AtomicFile file, ThemeInfo theme) throws IOException {
+        byte[] bytes = encodeMetadata(theme);
+        FileOutputStream output = file.startWrite();
+        try {
+            output.write(bytes);
+            output.getFD().sync();
+            file.finishWrite(output);
+        } catch (IOException | RuntimeException failure) {
+            file.failWrite(output);
+            throw failure;
+        }
+        // AtomicFile may only log a rename failure.
+        try (InputStream input = file.openRead()) {
+            if (!java.util.Arrays.equals(bytes, readLimited(input, MAX_JSON_BYTES)))
+                throw new IOException("Preset metadata write verification failed");
+        }
+    }
+
     private static ImportedTheme readLegacyJson(InputStream input) throws IOException {
-        byte[] json = readLimited(input, MAX_JSON_BYTES);
-        ThemeInfo theme = parseTheme(json);
+        ThemeInfo theme = readMetadata(input);
         // Missing formatVersion identifies the historical JSON-only format. Migration is performed
         // by ThemePresetMigrator when the preset is imported/applied, where Android context is
         // available to construct the historical message-format defaults deterministically.
@@ -211,13 +238,13 @@ public final class ThemeArchive {
         return ASSET_PREFIX + leaf;
     }
 
-    private static byte[] readLimited(InputStream input, int maxBytes) throws IOException {
+    static byte[] readLimited(InputStream input, int maxBytes) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         copyLimited(input, out, maxBytes);
         return out.toByteArray();
     }
 
-    private static int copyLimited(InputStream input, OutputStream output, int maxBytes)
+    static int copyLimited(InputStream input, OutputStream output, int maxBytes)
             throws IOException {
         byte[] buffer = new byte[16 * 1024];
         int total = 0;

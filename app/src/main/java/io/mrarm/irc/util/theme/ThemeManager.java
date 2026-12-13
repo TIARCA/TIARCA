@@ -16,11 +16,8 @@ import android.content.res.Resources;
 import android.util.DisplayMetrics;
 import android.util.Log;
 
-import java.io.BufferedReader;
-import java.io.BufferedWriter;
+import android.util.AtomicFile;
 import java.io.File;
-import java.io.FileReader;
-import java.io.FileWriter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -120,21 +117,30 @@ public class ThemeManager {
     }
 
     public void reloadThemes() {
+        try {
+            ThemeBackup.recoverPreviousDirectory(themesDir);
+        } catch (IOException failure) {
+            Log.w("ThemeManager", "Unable to recover previous preset directory", failure);
+        }
         File[] themes = themesDir.listFiles();
         if (currentCustomTheme != null)
             applyTheme(fallbackTheme);
         customThemes.clear();
         if (themes != null) {
+            java.util.Set<String> loaded = new java.util.HashSet<>();
             for (File themeFile : themes) {
                 String fileName = themeFile.getName();
+                if (fileName.endsWith(FILENAME_SUFFIX + ".bak"))
+                    fileName = fileName.substring(0, fileName.length() - 4);
+                if (!loaded.add(fileName)) continue;
                 if (fileName.startsWith(FILENAME_PREFIX) && fileName.endsWith(FILENAME_SUFFIX)) {
                     try {
                         UUID uuid = UUID.fromString(fileName.substring(FILENAME_PREFIX.length(),
                                 fileName.length() - FILENAME_SUFFIX.length()));
-                        loadTheme(themeFile, uuid);
-                    } catch (IOException | IllegalArgumentException e) {
-                        Log.w("ThemeManager", "Failed to load theme: " + fileName);
-                        themeFile.delete();
+                        loadTheme(getThemePath(uuid), uuid);
+                    } catch (IOException | RuntimeException e) {
+                        // Do not destroy user data on malformed JSON or a temporary I/O error.
+                        Log.w("ThemeManager", "Failed to load theme: " + fileName, e);
                     }
                 }
             }
@@ -146,17 +152,19 @@ public class ThemeManager {
 
     private ThemeInfo loadTheme(File themeFile, UUID uuid) throws IOException {
         ThemeInfo theme;
-        try (BufferedReader reader = new BufferedReader(new FileReader(themeFile))) {
-            theme = SettingsHelper.getGson().fromJson(reader, ThemeInfo.class);
+        try (InputStream input = new AtomicFile(themeFile).openRead()) {
+            theme = ThemeArchive.readMetadata(input);
         }
-        if (theme == null)
-            throw new IOException("Empty file");
         theme.uuid = uuid;
         theme.baseThemeInfo = getBaseThemeOrFallback(theme.base);
         customThemes.put(uuid, theme);
         if (ThemePresetMigrator.migrate(context, theme)) {
             theme.baseThemeInfo = getBaseThemeOrFallback(theme.base);
-            saveTheme(theme);
+            try {
+                saveTheme(theme);
+            } catch (IOException failure) {
+                Log.w("ThemeManager", "Unable to persist migrated preset", failure);
+            }
         }
         return theme;
     }
@@ -166,13 +174,15 @@ public class ThemeManager {
     }
 
     public void saveTheme(ThemeInfo theme) throws IOException {
-        if (theme.uuid == null) {
-            theme.uuid = UUID.randomUUID();
-            customThemes.put(theme.uuid, theme);
-        }
-        themesDir.mkdirs();
-        try (BufferedWriter writer = new BufferedWriter(new FileWriter(getThemePath(theme.uuid)))) {
-            SettingsHelper.getGson().toJson(theme, writer);
+        boolean created = theme.uuid == null;
+        UUID uuid = created ? UUID.randomUUID() : theme.uuid;
+        if (!themesDir.isDirectory() && !themesDir.mkdirs())
+            throw new IOException("Unable to create preset directory");
+        ThemeArchive.writeMetadata(new AtomicFile(getThemePath(uuid)), theme);
+        // Only publish a new preset after its metadata is durable.
+        if (created) {
+            theme.uuid = uuid;
+            customThemes.put(uuid, theme);
         }
     }
 
@@ -199,7 +209,7 @@ public class ThemeManager {
             ThemeAppearance.storeImportedAssets(context,theme,imported.assets);
             saveTheme(theme);
         } catch(IOException | RuntimeException failure) {
-            getThemePath(theme.uuid).delete();
+            new AtomicFile(getThemePath(theme.uuid)).delete();
             ThemeAppearance.deleteAssets(context,theme);
             throw failure;
         }
@@ -210,7 +220,7 @@ public class ThemeManager {
 
     public void deleteTheme(ThemeInfo theme) {
         customThemes.remove(theme.uuid);
-        new File(themesDir, FILENAME_PREFIX + theme.uuid + FILENAME_SUFFIX).delete();
+        new AtomicFile(getThemePath(theme.uuid)).delete();
         ThemeAppearance.deleteAssets(context, theme);
         if (currentCustomTheme == theme)
             setTheme(fallbackTheme);

@@ -286,8 +286,8 @@ final class ThemeAppearance {
             File parent = destination.getParentFile();
             if (parent != null && !parent.exists() && !parent.mkdirs())
                 throw new IOException("Unable to create theme asset directory");
-            try (FileOutputStream out = new FileOutputStream(destination)) {
-                out.write(entry.getValue());
+            try (InputStream in = new java.io.ByteArrayInputStream(entry.getValue())) {
+                replaceAsset(in, destination);
             }
         }
     }
@@ -428,15 +428,26 @@ final class ThemeAppearance {
     }
 
     private static void copyFile(File source, File destination) throws IOException {
+        try (FileInputStream in = new FileInputStream(source)) {
+            replaceAsset(in, destination);
+        }
+    }
+
+    private static void replaceAsset(InputStream input, File destination) throws IOException {
         File parent = destination.getParentFile();
-        if (parent != null && !parent.exists() && !parent.mkdirs())
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs())
             throw new IOException("Unable to create directory");
-        try (FileInputStream in = new FileInputStream(source);
-             FileOutputStream out = new FileOutputStream(destination)) {
-            byte[] buffer = new byte[16 * 1024];
-            int count;
-            while ((count = in.read(buffer)) != -1)
-                out.write(buffer, 0, count);
+        File staged = File.createTempFile("asset-", ".tmp", parent);
+        try {
+            try (FileOutputStream out = new FileOutputStream(staged)) {
+                ThemeArchive.copyLimited(input, out, ThemeArchive.MAX_ASSET_BYTES);
+                out.getFD().sync();
+            }
+            java.nio.file.Files.move(staged.toPath(), destination.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            staged.delete();
         }
     }
 

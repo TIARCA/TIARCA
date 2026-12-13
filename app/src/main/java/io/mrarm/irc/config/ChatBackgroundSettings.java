@@ -166,14 +166,9 @@ public final class ChatBackgroundSettings {
             throw new IOException("Missing background candidate");
         File destination = getImageFile(context);
         ensureParent(destination);
-        if (destination.exists() && !destination.delete())
-            throw new IOException("Unable to replace background image");
-        if (!candidate.renameTo(destination)) {
-            try (FileInputStream in = new FileInputStream(candidate)) {
-                replaceFileFromStream(destination, in);
-            }
-            candidate.delete();
-        }
+        java.nio.file.Files.move(candidate.toPath(), destination.toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         SharedPreferences preferences = prefs(context);
         long revision = preferences.getLong(PREF_IMAGE_REVISION, 0L) + 1L;
         preferences.edit()
@@ -263,25 +258,17 @@ public final class ChatBackgroundSettings {
             throws IOException {
         ensureParent(destination);
         File parent = destination.getParentFile();
-        File temp = new File(parent, destination.getName() + ".tmp");
-        try (FileOutputStream out = new FileOutputStream(temp)) {
-            copyLimited(input, out, MAX_IMAGE_BYTES);
-        } catch (IOException e) {
-            temp.delete();
-            throw e;
-        }
-
-        if (destination.exists() && !destination.delete()) {
-            temp.delete();
-            throw new IOException("Unable to replace background image");
-        }
-        if (!temp.renameTo(destination)) {
-            try (FileInputStream in = new FileInputStream(temp);
-                 FileOutputStream out = new FileOutputStream(destination)) {
-                copyLimited(in, out, MAX_IMAGE_BYTES);
-            } finally {
-                temp.delete();
+        File temp = File.createTempFile("background-", ".tmp", parent);
+        try {
+            try (FileOutputStream out = new FileOutputStream(temp)) {
+                copyLimited(input, out, MAX_IMAGE_BYTES);
+                out.getFD().sync();
             }
+            java.nio.file.Files.move(temp.toPath(), destination.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            temp.delete();
         }
     }
 
