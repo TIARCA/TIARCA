@@ -493,8 +493,15 @@ public class BackupManagerTest {
 
     @Test
     public void backupPreservesInactivePresetAssetsAndActiveBackground() throws Exception {
+        // Robolectric may reuse a singleton that points at another test's filesDir.
+        // The metadata, preset assets and active background must belong to this sandbox.
+        org.robolectric.util.ReflectionHelpers.setStaticField(SettingsHelper.class, "mInstance", null);
+        SettingsHelper.getInstance(context);
+        org.robolectric.util.ReflectionHelpers.setStaticField(
+                io.mrarm.irc.util.theme.ThemeManager.class, "instance", null);
         io.mrarm.irc.util.theme.ThemeManager manager =
                 io.mrarm.irc.util.theme.ThemeManager.getInstance(context);
+        assertEquals(new File(context.getFilesDir(), "themes"), manager.getThemesDir());
         ThemeInfo theme = new ThemeInfo();
         theme.name = "Inactive preset";
         theme.base = "default";
