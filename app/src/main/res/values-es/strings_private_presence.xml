@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_title_pvt_presence_events">Mostrar las desconexiones del otro usuario en las conversaciones privadas</string>
+    <string name="pref_summary_pvt_presence_events">Mostrar eventos QUIT y MONITOR sin conexión en conversaciones privadas existentes, independientemente de la visibilidad de JOIN/PART en los canales.</string>
+    <string name="message_pvt_offline">%1$s ya no está en línea</string>
+    <string name="message_quit_no_message">%1$s se ha desconectado</string>
+</resources>

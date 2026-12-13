@@ -145,7 +145,8 @@ def main():
 
     # Each newly completed resource group must stay complete across all
     # supported locales. Older groups are added here as they are localized.
-    complete_groups = ("identity_archive.xml", "lua_eject_strings.xml", "lua_journal_export.xml")
+    complete_groups = ("identity_archive.xml", "lua_eject_strings.xml", "lua_journal_export.xml",
+                       "private_history.xml", "strings_private_presence.xml")
     for filename in complete_groups:
         source, duplicates = parse_file(ROOT / "values" / filename)
         if not source or duplicates:

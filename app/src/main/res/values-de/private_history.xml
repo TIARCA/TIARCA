@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="private_history_title">Private Unterhaltungen</string>
+    <string name="private_history_manage">Private Verläufe verwalten</string>
+    <string name="private_history_period">Automatisches Löschen: %1$s</string>
+    <string name="private_history_period_title">Inaktive private Unterhaltungen löschen nach</string>
+    <string name="private_history_unlimited">Aus / unbegrenzt</string>
+    <string name="private_history_clean_now">Inaktive Verläufe jetzt löschen</string>
+    <string name="private_history_cleanup_disabled">Zuerst eine Aufbewahrungsdauer auswählen.</string>
+    <string name="private_history_cleanup_confirm">Ungeschützte private Unterhaltungen ohne Nachrichten in den letzten %1$d Tagen endgültig löschen?</string>
+    <string name="private_history_policy_note">Die Inaktivität wird ab der letzten gesendeten oder empfangenen Nachricht gemessen. Geschützte Verläufe sind vom automatischen Löschen ausgenommen. Speicherlimits entfernen die ältesten ungeschützten Tagesabschnitte der Verläufe. Nachrichten des aktuellen Tages, geschützte Verläufe und SQLite-Verwaltungsdaten können ein Limit überschreiten.</string>
+    <string name="private_history_unknown">Nicht identifizierte Unterhaltung</string>
+    <string name="private_history_protected">Geschützt</string>
+    <string name="private_history_row">%1$s · %2$d Nachrichten · ca. %3$s</string>
+    <string name="private_history_search">Nickname, Konto oder Server suchen</string>
+    <string name="private_history_sort_recent">Neueste zuerst</string>
+    <string name="private_history_sort_old">Älteste zuerst</string>
+    <string name="private_history_sort_nick">Nickname</string>
+    <string name="private_history_sort_count">Anzahl der Nachrichten</string>
+    <string name="private_history_sort_size">Geschätzte Größe</string>
+    <string name="private_history_select_all">Sichtbare auswählen / abwählen</string>
+    <string name="private_history_selected">Ausgewählt: %1$d</string>
+    <string name="private_history_protection">Schutz vor automatischem Löschen</string>
+    <string name="private_history_protect">Ausgewählten Verlauf schützen</string>
+    <string name="private_history_unprotect">Schutz entfernen</string>
+    <string name="private_history_delete">Privaten Verlauf löschen</string>
+    <string name="private_history_delete_confirm">Verläufe der %1$d ausgewählten privaten Unterhaltungen einschließlich zugehöriger früherer Nicknames endgültig löschen? Geschützte Verläufe können ebenfalls manuell gelöscht werden. Dies kann nicht rückgängig gemacht werden.</string>
+    <string name="private_history_empty">Keine privaten Verläufe gespeichert</string>
+    <string name="private_history_done">Private Verläufe aktualisiert</string>
+    <string name="private_history_failed">Vorgang für private Verläufe konnte nicht abgeschlossen werden. Einige Änderungen wurden möglicherweise bereits angewendet.</string>
+    <string name="private_history_policy_title">So funktioniert die Aufbewahrung</string>
+    <string name="channel_history_title">Kanalverläufe</string>
+    <string name="channel_history_manage">Kanalverläufe verwalten</string>
+    <string name="channel_history_clean_now">Inaktive Kanalverläufe jetzt löschen</string>
+    <string name="channel_history_period_title">Inaktive Kanalverläufe löschen nach</string>
+    <string name="channel_history_cleanup_confirm">Ungeschützte Kanalverläufe ohne Nachrichten in den letzten %1$d Tagen endgültig löschen?</string>
+    <string name="channel_history_policy_note">Die Inaktivität wird ab der letzten gesendeten oder empfangenen Nachricht gemessen, nicht ab Kanalbeitritten oder -austritten. Geschützte Verläufe sind vom automatischen Löschen ausgenommen. Die Serverkonsole wird separat aufgeführt. Speicherlimits entfernen die ältesten ungeschützten Tagesabschnitte der Verläufe. Nachrichten des aktuellen Tages, geschützte Verläufe und SQLite-Verwaltungsdaten können ein Limit überschreiten.</string>
+    <string name="channel_history_console">Serverkonsole</string>
+    <string name="channel_history_search">Kanal oder Server suchen</string>
+    <string name="channel_history_sort_name">Kanalname</string>
+    <string name="channel_history_delete">Kanalverlauf löschen</string>
+    <string name="channel_history_delete_confirm">%1$d ausgewählte Kanal- oder Konsolenverläufe endgültig löschen? Geschützte Verläufe können ebenfalls manuell gelöscht werden. Dies kann nicht rückgängig gemacht werden.</string>
+    <string name="channel_history_empty">Keine Kanalverläufe gespeichert</string>
+    <string name="history_updated">Verläufe aktualisiert</string>
+    <string name="history_failed">Vorgang für Verläufe konnte nicht abgeschlossen werden. Einige Änderungen wurden möglicherweise bereits angewendet.</string>
+    <string name="history_clear_server_confirm">Alle gespeicherten öffentlichen und privaten Verläufe dieses Servers einschließlich der geschützten endgültig löschen?</string>
+</resources>

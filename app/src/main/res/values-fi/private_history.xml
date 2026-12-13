@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="private_history_title">Yksityiskeskustelut</string>
+    <string name="private_history_manage">Hallitse yksityiskeskustelujen historioita</string>
+    <string name="private_history_period">Automaattinen poisto: %1$s</string>
+    <string name="private_history_period_title">Poista passiiviset yksityiskeskustelut, kun aikaa on kulunut</string>
+    <string name="private_history_unlimited">Pois käytöstä / rajoittamaton</string>
+    <string name="private_history_clean_now">Poista passiiviset historiat nyt</string>
+    <string name="private_history_cleanup_disabled">Valitse ensin säilytysaika.</string>
+    <string name="private_history_cleanup_confirm">Poistetaanko pysyvästi suojaamattomat yksityiskeskustelut, joissa ei ole viestejä viimeiseen %1$d päivään?</string>
+    <string name="private_history_policy_note">Passiivisuus mitataan viimeisestä lähetetystä tai vastaanotetusta viestistä. Suojatut historiat jätetään automaattisen poiston ulkopuolelle. Tallennustilan rajat poistavat vanhimmat suojaamattomat päiväkohtaiset historian osat. Kuluvan päivän viestit, suojatut historiat ja SQLite-tietokannan hallintatiedot voivat ylittää rajan.</string>
+    <string name="private_history_unknown">Tunnistamaton keskustelu</string>
+    <string name="private_history_protected">Suojattu</string>
+    <string name="private_history_row">%1$s · %2$d viestiä · noin %3$s</string>
+    <string name="private_history_search">Hae nimimerkillä, tilillä tai palvelimella</string>
+    <string name="private_history_sort_recent">Uusimmat ensin</string>
+    <string name="private_history_sort_old">Vanhimmat ensin</string>
+    <string name="private_history_sort_nick">Nimimerkki</string>
+    <string name="private_history_sort_count">Viestien määrä</string>
+    <string name="private_history_sort_size">Arvioitu koko</string>
+    <string name="private_history_select_all">Valitse näkyvät / poista valinta</string>
+    <string name="private_history_selected">Valittu: %1$d</string>
+    <string name="private_history_protection">Suoja automaattiselta poistamiselta</string>
+    <string name="private_history_protect">Suojaa valittu historia</string>
+    <string name="private_history_unprotect">Poista suojaus</string>
+    <string name="private_history_delete">Poista yksityiskeskustelun historia</string>
+    <string name="private_history_delete_confirm">Poistetaanko pysyvästi %1$d valitun yksityiskeskustelun historia sekä mahdolliset siihen liittyvät aiemmat nimimerkit? Suojatut historiat voidaan myös poistaa käsin. Toimintoa ei voi perua.</string>
+    <string name="private_history_empty">Ei tallennettua yksityiskeskusteluhistoriaa</string>
+    <string name="private_history_done">Yksityiskeskustelujen historiat päivitetty</string>
+    <string name="private_history_failed">Yksityiskeskusteluhistoriaan liittyvää toimintoa ei voitu viimeistellä. Osa muutoksista on voitu jo tehdä.</string>
+    <string name="private_history_policy_title">Näin säilytys toimii</string>
+    <string name="channel_history_title">Kanavahistoriat</string>
+    <string name="channel_history_manage">Hallitse kanavahistorioita</string>
+    <string name="channel_history_clean_now">Poista passiiviset kanavahistoriat nyt</string>
+    <string name="channel_history_period_title">Poista passiiviset kanavahistoriat, kun aikaa on kulunut</string>
+    <string name="channel_history_cleanup_confirm">Poistetaanko pysyvästi suojaamattomat kanavahistoriat, joissa ei ole viestejä viimeiseen %1$d päivään?</string>
+    <string name="channel_history_policy_note">Passiivisuus mitataan viimeisestä lähetetystä tai vastaanotetusta viestistä, ei liittymisistä tai poistumisista. Suojatut historiat jätetään automaattisen poiston ulkopuolelle. Palvelinkonsoli näkyy erikseen. Tallennustilan rajat poistavat vanhimmat suojaamattomat päiväkohtaiset historian osat. Kuluvan päivän viestit, suojatut historiat ja SQLite-tietokannan hallintatiedot voivat ylittää rajan.</string>
+    <string name="channel_history_console">Palvelinkonsoli</string>
+    <string name="channel_history_search">Hae kanavaa tai palvelinta</string>
+    <string name="channel_history_sort_name">Kanavan nimi</string>
+    <string name="channel_history_delete">Poista kanavahistoria</string>
+    <string name="channel_history_delete_confirm">Poistetaanko pysyvästi %1$d valittua kanava- tai konsolihistoriaa? Suojatut historiat voidaan myös poistaa käsin. Toimintoa ei voi perua.</string>
+    <string name="channel_history_empty">Ei tallennettua kanavahistoriaa</string>
+    <string name="history_updated">Historiat päivitetty</string>
+    <string name="history_failed">Historiatoimintoa ei voitu viimeistellä. Osa muutoksista on voitu jo tehdä.</string>
+    <string name="history_clear_server_confirm">Poistetaanko pysyvästi kaikki tämän palvelimen tallennetut julkiset ja yksityiset historiat, myös suojatut?</string>
+</resources>
