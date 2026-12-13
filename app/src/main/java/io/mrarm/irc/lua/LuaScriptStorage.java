@@ -32,9 +32,9 @@ import java.util.UUID;
  * Lua sees event-scoped copied values through the isolated-service IPC.
  */
 final class LuaScriptStorage {
-    static final int MAX_KEYS = 32;
-    static final int MAX_VALUE_BYTES = 8192;
-    static final int MAX_TOTAL_BYTES = 128 * 1024;
+    static final int MAX_KEYS = LuaStorageQuota.MAX_KEYS;
+    static final int MAX_VALUE_BYTES = LuaStorageQuota.MAX_VALUE_BYTES;
+    static final int MAX_TOTAL_BYTES = LuaStorageQuota.MAX_TOTAL_BYTES;
     // JSON can encode one UTF-8 byte as six ASCII bytes (e.g. control
     // characters). Keep the raw storage quota, not an accidental smaller
     // quota for escaped values; allow only the maximum encoded representation.
@@ -80,12 +80,11 @@ final class LuaScriptStorage {
     }
 
     static boolean validKey(String key) {
-        return key != null && key.matches("[a-zA-Z0-9_.-]{1,48}");
+        return LuaStorageQuota.validKey(key);
     }
 
     static boolean validValue(String value) {
-        if (value == null || value.isEmpty() || value.indexOf('\0') >= 0) return false;
-        return value.getBytes(StandardCharsets.UTF_8).length <= MAX_VALUE_BYTES;
+        return LuaStorageQuota.encodeValue(value) != null;
     }
 
     private File file(String scriptId) {
@@ -127,15 +126,7 @@ final class LuaScriptStorage {
     }
 
     static void checkTotal(Map<String, String> values) throws IOException {
-        if (values.size() > MAX_KEYS) throw new IOException("Too many Lua storage keys");
-        int total = 0;
-        for (Map.Entry<String, String> entry : values.entrySet()) {
-            if (!validKey(entry.getKey()) || !validValue(entry.getValue()))
-                throw new IOException("Invalid Lua storage entry");
-            total += entry.getKey().getBytes(StandardCharsets.UTF_8).length +
-                    entry.getValue().getBytes(StandardCharsets.UTF_8).length;
-        }
-        if (total > MAX_TOTAL_BYTES) throw new IOException("Lua storage quota exceeded");
+        LuaStorageQuota.checkTotal(values);
     }
 
     private static byte[] encode(Map<String, String> values) throws IOException {
@@ -210,20 +201,7 @@ final class LuaScriptStorage {
         if (actions == null || actions.size() > LuaDiagnosticService.MAX_ACTIONS * 3 ||
                 actions.size() % 3 != 0)
             throw new IOException("Invalid Lua storage transaction");
-        LinkedHashMap<String, String> values = new LinkedHashMap<>(before.values);
-        for (int i = 0; i < actions.size(); i += 3) {
-            String operation = actions.get(i), key = actions.get(i + 1), value = actions.get(i + 2);
-            if (!"store".equals(operation) && !"erase".equals(operation)) continue;
-            if (!validKey(key)) throw new IOException("Invalid Lua storage key");
-            if ("store".equals(operation)) {
-                if (!validValue(value)) throw new IOException("Invalid Lua storage value");
-                values.put(key, value);
-            } else {
-                if (!"1".equals(value)) throw new IOException("Invalid Lua erase value");
-                values.remove(key);
-            }
-            checkTotal(values);
-        }
+        LinkedHashMap<String, String> values = LuaStorageQuota.apply(before.values, actions);
         if (values.equals(before.values)) return before;
         byte[] encoded = encode(values);
         try {

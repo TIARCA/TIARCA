@@ -215,3 +215,8 @@ Audit #22 e CI #1523 verdi: 0 errori, 533/536 warning Standard/F-Droid, MissingQ
 ### 4.5 — A45-13 strumenti obsoleti e risorse residue
 
 Audit #23 e CI #1524 verdi: 0 errori, 533 warning per flavor, NotifyDataSetChanged 32, UnusedResources 11. Eliminati otto strumenti di traduzione legacy senza chiamanti attivi e dieci risorse residue (90 dichiarazioni); conservata licenza font. Localizzati tre array di impostazioni formato in sette lingue (21 array, 70 voci). Rafforzato gate CI per completezza, duplicati, riferimenti e non-vuoto; 810 risorse generali per lingua, zero anomalie, sei prove negative respinte, README e diff locali verdi, tree locale/remoto identico. Nuovo Lint/CI non verificati. Proseguire con duplicazioni, limiti e warning funzionali aperti; copertura semantica non conclusa. 4.5 aperta, nessuna Candidate.
+
+
+### 4.5 — A45-14 validazione e quote storage Lua
+
+Audit #24 e CI #1525 verdi: zero errori, 522 warning per flavor, UnusedResources 1 (licenza conservata). Unificata la validazione storage e mirror IPC; conteggio UTF-8 incrementale per batch generici, niente scansione senza mutazioni, quote e atomicità immutate. Tre test JUnit aggiunti; confronto locale Java 17 su 2000 batch sintetici: zero differenze, 215 accettati e 1785 respinti. Tree locale/remoto identico. Nuova CI/Lint, test Android e misure reali non verificati. Ulteriori limiti e duplicazioni, backup, sicurezza e copertura semantica restano aperti. Nessuna Candidate.

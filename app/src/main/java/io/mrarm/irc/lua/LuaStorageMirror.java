@@ -40,10 +40,11 @@ final class LuaStorageMirror {
         int total = 0;
         for (int i = 0; i < pairs.size(); i += 2) {
             String key = pairs.get(i), value = pairs.get(i + 1);
-            if (!LuaScriptStorage.validKey(key) || !keys.add(key) ||
-                    !LuaScriptStorage.validValue(value)) return null;
+            if (!LuaStorageQuota.validKey(key) || !keys.add(key)) return null;
+            byte[] bytes = LuaStorageQuota.encodeValue(value);
+            if (bytes == null) return null;
             encoded[i] = key.getBytes(StandardCharsets.UTF_8);
-            encoded[i + 1] = value.getBytes(StandardCharsets.UTF_8);
+            encoded[i + 1] = bytes;
             total += encoded[i].length + encoded[i + 1].length;
             if (total > LuaScriptStorage.MAX_TOTAL_BYTES) return null;
         }
