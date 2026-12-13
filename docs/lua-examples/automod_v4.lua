@@ -1,10 +1,10 @@
 local api=tiarca
-local TTL,SHARDS=86400,20
+local TTL=86400
 local RAPID=30
 local ranges={similarity={50,100},minutes={1,120},credit={0,3},minwords={3,12},rapid={0,120},occ={2,6}}
 local params={somiglianza="similarity",soglia="similarity",finestra="minutes",
 minuti="minutes",credito="credit",minparole="minwords",raffica="rapid",occorrenze="occ"}
-local cfgs,allow,unres,cursor={},{},{},{}
+local cfgs,allow,unres={},{},{}
 local loaded,failed=false,false
 local pend,seq={},0
 api.identity_v2()
@@ -331,25 +331,9 @@ if type(s)~="string" or #s<1 or #s>256 or s:find("[%s%c,;|]")then
 return "" end
 return s:lower()
 end
-local function shard(key)
-local n=0 for i=1,#key do n=(n*33+key:byte(i))%SHARDS end
-return n
-end
-local function shardKey(n)return string.format("v4.s%02d",n)end
 local function eachline(s)
 local out={}for line in(s or ""):gmatch("[^\n]+")do out[#out+1]=line end
 return out
-end
-local function savePart(n,hist)
-local rows={}
-for key,r in pairs(hist)do
-rows[#rows+1]=key.."\t"..r.level.."\t"..r.at.."\t"..r.epoch
-end
-table.sort(rows)
-local raw=table.concat(rows,"\n")
-if #raw>8192 then return false,"shard pieno (8192 byte)" end
-if raw=="" then return pcall(api.storage.delete,shardKey(n))end
-return pcall(api.storage.set,shardKey(n),raw)
 end
 local function saveCfg()
 local rows={}
@@ -419,32 +403,8 @@ allow[key]=nick
 end
 loaded=true;return true
 end
-local function nativeKey(key)
-local instance,node=key:match("^[^/]+/n:([%w%-]+):(%d+)$")
-return instance and #instance==36 and tonumber(node)>0
-end
-local function readShard(i,filter)
-local hist,seen={},{}
-local obsolete=false
-local yes,part=pcall(api.storage.get,shardKey(i))
-if yes then
-for line in(part or ""):gmatch("[^\n]+")do
-local key,lev,at,epoch=line:match("^([^\t]+)\t(%d+)\t(%d+)\t(%d+)$")
-lev=tonumber(lev)
-if not key or seen[key]or shard(key)~=i or lev<1 or lev>5 then
-yes=false;break end
-seen[key]=true
-if nativeKey(key)then
-if not filter or filter[key]then hist[key]={level=lev,at=tonumber(at),epoch=tonumber(epoch)}end
-else obsolete=true end
-end
-end
-if yes then return hist,obsolete end
-api.log("V4: archivio non leggibile; moderazione sospesa per blocco "..i)
-end
 -- Identity is event-local; all history and diagnostic aliases belong to the host.
 local native={revision={},ok=0,direct=0,missing=0,changes=0}
-local GI,GK=1,2
 local HS,HL=1,2
 local K,T,N,S,P,F=1,2,3,4,5,6
 -- Persistent references are the original source IDs, not volatile session indexes.
@@ -477,25 +437,22 @@ local gen,rev,instance,node,flags,ids=raw:match("^native|(%d+)|(%d+)|([%w%-]*)|(
 if not gen or #instance~=36 or node=="0"or ids==""then return nil end
 local direct=flags=="4"
 if direct and ids~=node then return nil end
-local prefix="n:"..instance..":"
-local keys,set={},{}
+local count,set=0,{}
 for id in ids:gmatch("%d+")do
-local key=prefix..id
-if set[key]or #keys>=64 then return nil end
-keys[#keys+1]=key;set[key]=true
+if set[id]or count>=64 then return nil end
+set[id]=true;count=count+1
 end
-local primary=prefix..node
-if not set[primary]then return nil end
-return gen..":"..rev,primary,keys,direct
+if not set[node]then return nil end
+return gen..":"..rev,direct
 end
 function native.observe(e)
-local revision,primary,keys,direct=native.parse(e)
+local revision,direct=native.parse(e)
 if not revision then native.missing=native.missing+1;return nil end
 local previous=native.revision[e.server]
 if previous and previous~=revision then native.changes=native.changes+1 end
 native.revision[e.server]=revision
 if direct then native.direct=native.direct+1 else native.ok=native.ok+1 end
-return {primary,keys}
+return true
 end
 local function identify(e,g)
 local u=e.sender
@@ -545,35 +502,18 @@ if raw then result[#result+1]=unhex(raw)end
 end
 return result
 end
-local function fresh(row,now,c)
-return row and row.epoch==c.epoch and now>=row.at and now-row.at<TTL
+-- Only the host can select and update the verified sender's infraction.
+function native.history(now)
+local raw=api.storage.get("v4.infraction")
+local level,at
+if raw then level,at=raw:match("^(%d+),(%d+)$")end
+level,at=tonumber(level),tonumber(at)
+if not level or level>5 or not at or at>now or
+(level==0 and at~=0)or(level>0 and(now-at>=TTL or at==0))then return nil end
+return level,at
 end
-function native.history(e,g,now,c)
-local prefix=e.server.."/"
-local candidates,shards={},{}
-for _,key in ipairs(g[GK])do
-local k=prefix..key;candidates[k]=true;shards[shard(k)]=true
-end
-local pick=prefix..g[GI]
-local bestLevel,bestAt=0,0
-local function consider(row)
-if fresh(row,now,c)and(row.level>bestLevel or(row.level==bestLevel and row.at>bestAt))then
-bestLevel,bestAt=row.level,row.at
-end
-end
-for n in pairs(shards)do
-local rows=readShard(n,candidates)
-if not rows then return nil end
-for _,row in pairs(rows)do consider(row)end
-end
-return pick,bestLevel,bestAt
-end
-function native.save(pick,now,c,level)
-local n=shard(pick)
-local rows=readShard(n)
-if not rows then return false end
-rows[pick]={level=level,at=now,epoch=c.epoch}
-return savePart(n,rows)
+function native.save(level)
+return pcall(api.storage.set,"v4.infraction.record",tostring(level))
 end
 local function hasVoice(e)
 return e.sender and e.sender.prefix=="+" or false
@@ -624,11 +564,11 @@ local result=api.storage.get("v4.stats.result")
 api.show("AutoMod V4",result or "Statistiche native non disponibili; aggiornare TIARCA")
 end
 local function detected(e,id,engine,rule,pct,now,c,score,lim,count,refs)
-local pick,level,bestAt=native.history(e,id,now,c)
-if not pick then api.log("V4: archivio identita/storico non leggibile; moderazione sospesa");return end
+local level,bestAt=native.history(now)
+if level==nil then api.log("V4: archivio identita/storico non leggibile; moderazione sospesa");return end
 local nextLev=math.min(5,level+1)
 local apply=c.mode=="live" and(level<5 or now-(bestAt or now)>=10)
-if apply and not native.save(pick,now,c,nextLev)then
+if apply and not native.save(nextLev)then
 api.log("V4: storico nativo non scrivibile; moderazione sospesa");return
 end
 local label=c.mode=="live" and(apply and action(e,nextLev)or "escalation")or "monitor"
@@ -948,26 +888,6 @@ if now-at>life(server)then unres[key]=nil end
 end
 local p=pend[e.server]
 if p and now-(tonumber(p.at)or 0)>60 then pend[e.server]=nil end
-local n=cursor[e.server]or 0
-cursor[e.server]=(n+1)%SHARDS
--- One bounded cleanup shard per timer. Old signature links are discarded,
--- never interpreted or imported into native recognition.
-if n<6 then
-local key="v4.g"..n
-local ok,value=pcall(api.storage.get,key)
-if ok and value~=nil and value~=""then api.storage.delete(key)end
-end
-local hist,touched=readShard(n)
-if not hist then return end
-for id,r in pairs(hist)do
-if id:sub(1,#e.server+1)==e.server.."/" and
-(now-r.at>=TTL or(cfgs[e.server]and r.epoch~=cfgs[e.server].epoch))then
-hist[id]=nil;touched=true
-end
-end
-if touched and not savePart(n,hist)then
-api.log("V4: pulizia fallita: "..n)
-end
 end)
 local function show(s)api.show("AutoMod V4",s)end
 local function slowMode(c,engine)

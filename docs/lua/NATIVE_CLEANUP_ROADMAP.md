@@ -1,0 +1,18 @@
+# Roadmap consolidamento nativo — PR #346
+
+Concordata il 13 dicembre 2026 sul commit d225639 (CI #1475, riproducibilità #646).
+Un solo branch di sviluppo: `feature/identity-engine-complete`. Nessun merge in main, avanzamento versione o release prima dei test Android.
+
+| Fase | Obiettivo | Stato |
+| --- | --- | --- |
+| 1 | Protocollo infrazioni diretto SQLite; rimozione shard e pulizie Lua legacy; validazione watchdog solo nativa fuori dalla migrazione | Implementata, verifiche in corso |
+| 2 | Eliminare scadenza fissa dei messaggi in coda, separare storia e autorizzazione live; lettura progressiva inbox e riduzione riferimenti RAM | Da fare |
+| 3 | Separare avvisi e sanzioni senza violare ordine per infrazione; unificare pacing; distinguere elaborato, inviato, rifiutato, confermato; invalidazione mirata | Da fare |
+| 4 | Eliminare perdite da quota ordinaria Harvester | Da fare |
+| 5 | Configurazioni e whitelist SQLite, migrazione e backup | Da fare |
+| 6 | Compattazione AutoMod/inbox; riesame limiti generali, proiezione identità e stato watchdog dopo merge/split | Da fare |
+| 7 | Candidate firmata, prove Android e misurazione RAM/database, prima del merge | Da fare |
+
+Preservare scope, permessi, verifica del destinatario, anti-flood, budget di sicurezza della sandbox, retention funzionali e riproducibilità. Non confondere limiti di proiezione/batch con perdita di dati. Nessuna rimozione della migrazione necessaria dalla release pubblica. Nessun tetto numerico arbitrario per cronologia o code valide.
+
+Ogni fase richiede controllo live, test automatici pertinenti, CI e riproducibilità. Non dichiarare verificato su Android un risultato solo host/CI. Aggiornare stato dopo i controlli; usare la Candidate solo alla fine.

@@ -245,6 +245,13 @@ final class LuaScriptStorage {
         }
     }
 
+    /** Retry cleanup after a committed migration only if an AtomicFile remains. */
+    synchronized void deleteIfPresent(String scriptId) {
+        File base=file(scriptId);
+        if(base.exists()||new File(base.getPath()+".bak").exists()||
+                new File(base.getPath()+".new").exists())delete(scriptId);
+    }
+
     synchronized void invalidateAll() { cached.clear(); }
 
     synchronized void export(ZipFile zip, ZipParameters params, String id) throws IOException {

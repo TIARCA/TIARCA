@@ -13,8 +13,27 @@ final class HostAutoModSamples {
     private static final Map<String,Map<Long,LuaAutoModWatch.State>> watches=new HashMap<>();
     private static final Map<String,List<LuaAutoModStats.Bucket>> stats=new HashMap<>();
     private static final Map<Long,List<LuaAutoModWatch.Ref>> references=new HashMap<>();
+    private static final Map<String,String> infractions=new HashMap<>();
     private static long next;
-    static void clear(){rows.clear();watches.clear();stats.clear();references.clear();next=0;}
+    static void clear(){rows.clear();watches.clear();stats.clear();references.clear();infractions.clear();next=0;}
+    static void seedInfraction(String script,String server,String instance,String epoch,long node,int level,long at) {
+        infractions.put(script+"/"+server+"/"+instance+"/"+epoch+"/"+node,level+","+at);
+    }
+    static String infraction(String script,String server,String instance,String epoch,long node) {
+        return infractions.get(script+"/"+server+"/"+instance+"/"+epoch+"/"+node);
+    }
+    static Map<String,String> infractionSnapshot(){return new HashMap<>(infractions);}
+    private static String strongest(String prefix,List<Long> nodes,long now) {
+        int level=0;long at=0;
+        for(Long id:nodes) {
+            String row=infractions.get(prefix+id);
+            if(row==null)continue;
+            String[] f=row.split(",",-1);
+            int l=Integer.parseInt(f[0]);long t=Long.parseLong(f[1]);
+            if(t<=now&&now-t<86400&&(l>level||l==level&&t>at)){level=l;at=t;}
+        }
+        return level+","+at;
+    }
     private static byte[] b(String s){return NativeLuaRuntime.utf8(s);}
     private static String s(byte[] v){return NativeLuaRuntime.decode(v);}
 
@@ -63,6 +82,8 @@ final class HostAutoModSamples {
             Map<Long,LuaAutoModWatch.State> scoped=null;
             Map<String,String> watchState=null;
             byte[][] projected=storage;
+            if("timer".equals(event))infractions.entrySet().removeIf(e ->
+                    e.getKey().startsWith(script+"/")&&time-Long.parseLong(e.getValue().split(",")[1])>=86400);
             LuaAutoModStats.Request query="command".equals(event)?LuaAutoModStats.request(s(text),time):null;
             String statsPrefix=script+"/"+s(server)+"/";
             if(query!=null) {
@@ -86,6 +107,7 @@ final class HostAutoModSamples {
                 }
                 watchState=watch.values();
                 projected=append(projected,watchState);
+                projected=append(projected,java.util.Collections.singletonMap("v4.infraction",strongest(prefix,nodes,time)));
             }
             byte[][] reply=NativeLuaRuntime.dispatchWithMetadata(script,event,server,channel,nick,text,type,time,
                     channels,counts,channelsTruncated,users,usersTruncated,canRead,projected,canStore,sender,
@@ -121,10 +143,16 @@ final class HostAutoModSamples {
             LuaAutoModSamples.Row row=null;
             boolean changed=false,watchDone=false;
             LuaAutoModWatch.Ref update=null;
-            int stat=0;
+            int stat=0,infraction=0;
             for(int i=1;i<reply.length;i+=3) {
                 String kind=s(reply[i]),key=s(reply[i+1]),value=s(reply[i+2]);
-                if("store".equals(kind)&&LuaAutoModStats.RECORD.equals(key)) {
+                if("store".equals(kind)&&"v4.infraction.record".equals(key)) {
+                    if(node<=0||infraction!=0||!value.matches("[1-5]"))
+                        throw new AssertionError("Invalid native infraction");
+                    infraction=Integer.parseInt(value);
+                } else if("v4.infraction".equals(key)) {
+                    throw new AssertionError("Read-only native infraction");
+                } else if("store".equals(kind)&&LuaAutoModStats.RECORD.equals(key)) {
                     if(node<=0||stat!=0)throw new AssertionError("Invalid statistic scope");
                     stat=LuaAutoModStats.category(value);
                 } else if("store".equals(kind)&&LuaAutoModSamples.DONE.equals(key)) {
@@ -161,6 +189,7 @@ final class HostAutoModSamples {
                 }
                 target.put(node,new LuaAutoModWatch.State(owner,time,watch.revision,watch.members,watchState));
             }
+            if(infraction!=0)infractions.put(prefix+node,infraction+","+time);
             if(row!=null&&row.useful())rows.computeIfAbsent(prefix+node,ignored->new ArrayList<>()).add(row);
             if(stat!=0)stats.computeIfAbsent(statsPrefix+ch,ignored->new ArrayList<>()).add(new LuaAutoModStats.Bucket(time,stat,1));
             return out.toArray(new byte[0][]);

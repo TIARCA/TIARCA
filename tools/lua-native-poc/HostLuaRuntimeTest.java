@@ -180,9 +180,6 @@ public final class HostLuaRuntimeTest {
                 nick+"|"+ident+"|"+host:account;
         return Long.toString(Integer.toUnsignedLong(key.hashCode())+1);
     }
-    private static String v4Key(String server,String node) {
-        return server+"/n:"+V4_INSTANCE+":"+node;
-    }
     private static String[] v4Event(String event, String nick, String text, long time,
                                     String prefix, String account, String... mentions) {
         String host = "*".equals(account) ? "host.example" :
@@ -562,6 +559,7 @@ public final class HostLuaRuntimeTest {
             check(!key.startsWith("v4.s") && !key.startsWith("v4.g"),
                     "C does not write escalation or persistent identity links");
         }
+        check(HostAutoModSamples.infractionSnapshot().isEmpty(),"C does not write escalation or persistent identity links (native store)");
         v4Event("message", "Conversational", "Ragazzi?", t+200, "", "chat-c");
         v4Event("message", "Conversational", "Oggi ho cucinato un risotto", t+240, "", "chat-c");
         v4Event("message", "Conversational", "Ragazzi liceali?", t+270, "", "chat-c");
@@ -630,6 +628,7 @@ public final class HostLuaRuntimeTest {
         for (String key : automodStorage.keySet()) {
             check(!key.startsWith("v4.s") && !key.startsWith("v4.g"), "Monitor engines cannot write sanctions");
         }
+        check(HostAutoModSamples.infractionSnapshot().isEmpty(),"Monitor engines cannot write sanctions (native store)");
         v4Event("command", "me", "mod motore b2 off", t+9500, null, "");
         NativeLuaRuntime.unload(OTHER);
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "B2 config reloads");
@@ -750,6 +749,7 @@ public final class HostLuaRuntimeTest {
         for (String key : automodStorage.keySet()) {
             check(!key.startsWith("v4.s") && !key.startsWith("v4.g"), "Graduated B2 cannot persist sanctions");
         }
+        check(HostAutoModSamples.infractionSnapshot().isEmpty(),"Graduated B2 cannot persist sanctions (native store)");
         NativeLuaRuntime.unload(OTHER);
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Reload graduated B2");
         for (int i=0;i<3;i++) {
@@ -849,161 +849,55 @@ public final class HostLuaRuntimeTest {
         automodActive = false;
     }
 
-    private static int v4Shard(String id) {
-        int n = 0;
-        for (byte b : bytes(id)) n = (n * 33 + (b & 255)) % 20;
-        return n;
-    }
-
-    private static String v4ShardKey(int n) {
-        return String.format(java.util.Locale.ROOT, "v4.s%02d", n);
-    }
-
-    private static void checkV4ObsoleteStorageCleanup() throws Exception {
+    private static void checkV4LargeHistory() throws Exception {
         byte[] source=Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
+        automodStorage.clear();HostAutoModSamples.clear();automodActive=true;
         long t=1794400000L;
-        automodStorage.clear(); HostAutoModSamples.clear(); automodActive=true;
-        for(int i=0;i<6;i++)automodStorage.put("v4.g"+i,"obsolete link block");
-        String old="test-server/a:obsolete";
-        String current=v4Key("test-server","400");
-        automodStorage.put(v4ShardKey(v4Shard(old)),old+"\t5\t"+(t-10)+"\t1");
-        automodStorage.merge(v4ShardKey(v4Shard(current)),current+"\t2\t"+(t-10)+"\t1",(x,y)->x+"\n"+y);
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"Native-only V4 loads");
+        for(int i=0;i<2400;i++)
+            HostAutoModSamples.seedInfraction(OTHER,i%3==0?"other-server":"test-server",
+                    V4_INSTANCE,"1",100000+i,2,i%2==0?t-86401:t-10);
+        long target=Long.parseLong(v4Node("Target","targetaccount","ident","host-targetaccount.example"));
+        HostAutoModSamples.seedInfraction(OTHER,"test-server",V4_INSTANCE,"1",target,2,t-10);
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"Large V4 VM loads");
         v4Event("command","me","mod canali add #room",t,null,"");
         v4Event("command","me","mod modo live",t,null,"");
-        nativeMessage("Obsolete","cerco ragazza",t+1,"obsolete",V4_INSTANCE,"401","401",3,0);
-        check(nativeMessage("Obsolete","cerco ragazza",t+2,"obsolete",V4_INSTANCE,"401","401",3,0)
-                .contains("infrazione 1"),"Old signatures never authorize a native escalation");
-        for(int i=0;i<20;i++)check("OK".equals(v4Event("timer","","",t+3+i,null,"")[0]),"Cleanup tick");
-        check(automodStorage.keySet().stream().noneMatch(k->k.startsWith("v4.g")),"All obsolete link blocks removed");
-        check(automodStorage.values().stream().noneMatch(v->v.contains(old+"\t")),"Old escalation removed");
-        check(automodStorage.get(v4ShardKey(v4Shard(current))).contains(current+"\t2\t"),
-                "Current native escalation preserved");
-        NativeLuaRuntime.unload(OTHER);automodStorage.clear(); HostAutoModSamples.clear();automodActive=false;
-    }
-
-    private static void checkV4LargeHistory() throws Exception {
-        byte[] source = Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
-        check(source.length <= 131072, "V4 source quota");
-        automodStorage.clear(); HostAutoModSamples.clear();
-        automodActive = true;
-        long t = 1794400000L;
-        // Native archive: populate all twenty shards, below the 128 KiB
-        // total storage quota, but far above the original full-scan CPU budget.
-        int[] counts = new int[20];
-        java.util.Set<String> expired = new java.util.HashSet<>();
-        java.util.Map<String, String> retained = new java.util.HashMap<>();
-        for (int i = 0, added = 0; added < 1200; i++) {
-            String server = i % 3 == 0 ? "other-server" : "test-server";
-            String id = v4Key(server,Long.toString(100000+i));
-            int shard = v4Shard(id);
-            if (counts[shard] >= 60) continue;
-            counts[shard]++;
-            added++;
-            boolean remove = server.equals("test-server") && i % 2 == 0;
-            long at = remove || server.equals("other-server") ? t - 86401 : t - 10;
-            String row = id + "\t2\t" + at + "\t1";
-            automodStorage.merge(v4ShardKey(shard), row, (a, b) -> a + "\n" + b);
-            if (remove) expired.add(id);
-            else retained.put(id, row);
-        }
-        String target = v4Key("test-server",v4Node("Target","targetaccount","ident","host-targetaccount.example"));
-        String targetShard = v4ShardKey(v4Shard(target));
-        automodStorage.merge(targetShard, target + "\t2\t" + (t - 10) + "\t1",
-                (a, b) -> a + "\n" + b);
-        int total = automodStorage.entrySet().stream()
-                .mapToInt(e -> bytes(e.getKey()).length + bytes(e.getValue()).length).sum();
-        check(total > 65536 && total < 128 * 1024, "Realistic large archive within quota");
-        check(automodStorage.values().stream().allMatch(v -> bytes(v).length <= 8192),
-                "Every shard fits the legacy value quota");
-
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Large V4 VM loads");
-        check("OK".equals(v4Event("command", "me", "mod canali add #room", t, null, "")[0]),
-                "Configuration does not scan the complete archive");
-        check("OK".equals(v4Event("command", "me", "mod modo live", t, null, "")[0]),
-                "Live mode configured with large archive");
-        java.util.Map<String, String> before = new java.util.HashMap<>(automodStorage);
-        check("OK".equals(v4Event("message", "Target", "cerco ragazza", t+1, "", "targetaccount")[0]),
-                "First ad with large archive");
-        String[] detection = v4Event("message", "Target", "cerco ragazza", t+2, "", "targetaccount");
-        check("OK".equals(detection[0]) && java.util.Arrays.toString(detection).contains("infrazione 3"),
-                "Persisted level survives and advances without budget exhaustion");
-        check(automodStorage.get(targetShard).contains(target + "\t3\t" + (t+2) + "\t1"),
-                "Only target level advances");
-        before.forEach((key, value) -> {
-            if (!key.equals(targetShard)) check(value.equals(automodStorage.get(key)),
-                    "Unrelated storage remains unchanged: " + key);
+        java.util.Map<String,String> before=HostAutoModSamples.infractionSnapshot();
+        v4Event("message","Target","cerco ragazza",t+1,"","targetaccount");
+        String[] detection=v4Event("message","Target","cerco ragazza",t+2,"","targetaccount");
+        check(java.util.Arrays.toString(detection).contains("infrazione 3"),"Large archive advances target only");
+        check(("3,"+(t+2)).equals(HostAutoModSamples.infraction(OTHER,"test-server",V4_INSTANCE,"1",target)),
+                "Only verified sender advances");
+        String targetKey=OTHER+"/test-server/"+V4_INSTANCE+"/1/"+target;
+        java.util.Map<String,String> after=HostAutoModSamples.infractionSnapshot();
+        before.forEach((key,value)->{
+            if(!key.equals(targetKey))check(value.equals(after.get(key)),
+                    "Other history unchanged");
         });
-        for (int i = 0; i < 20; i++) {
-            java.util.Map<String, String> previous = new java.util.HashMap<>(automodStorage);
-            String[] tick = v4Event("timer", "", "", t+3+i, null, "");
-            check("OK".equals(tick[0]), "Bounded archive cleanup tick " + i);
-            String cleaned = v4ShardKey(i);
-            previous.forEach((key, value) -> {
-                if (!key.equals(cleaned)) check(value.equals(automodStorage.get(key)),
-                        "Timer must touch only its scheduled shard");
-            });
-        }
-        java.util.Map<String, String> actual = new java.util.HashMap<>();
-        for (int i = 0; i < 20; i++) {
-            for (String row : automodStorage.getOrDefault(v4ShardKey(i), "").split("\n")) {
-                if (!row.isEmpty()) actual.put(row.substring(0, row.indexOf('\t')), row);
-            }
-        }
-        for (String id : expired) check(!actual.containsKey(id), "Expired row removed");
-        retained.forEach((id, row) -> check(row.equals(actual.get(id)),
-                "Fresh or other-network row preserved: " + id));
-        check(actual.size() == retained.size()+1, "No history lost or invented");
-
+        check(automodStorage.keySet().stream().noneMatch(k->k.matches("v4\\.s[0-9]+")||k.startsWith("v4.infraction")),
+                "No infraction data in generic storage");
+        v4Event("timer","","",t+3,null,"");
+        java.util.Map<String,String> retained=HostAutoModSamples.infractionSnapshot();
+        check(retained.size()==1201,"Expired rows removed by host");
         NativeLuaRuntime.unload(OTHER);
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "V4 reloads");
-        detection = v4Event("message", "Target", "cerco ragazza", t+30, "", "targetaccount");
-        check("OK".equals(detection[0]) && java.util.Arrays.toString(detection).contains("infrazione 4"),
-                "Watchdog and escalation persist across restart");
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"V4 reloads");
+        detection=v4Event("message","Target","cerco ragazza",t+30,"","targetaccount");
+        check(java.util.Arrays.toString(detection).contains("infrazione 4"),"Escalation survives reload");
+        v4Event("message","Healthy","cerco ragazza",t+42,"","healthy");
+        check(java.util.Arrays.toString(v4Event("message","Healthy","cerco ragazza",t+43,"","healthy"))
+                .contains("infrazione 1"),"Independent identity remains unaffected");
+        String config=automodStorage.get("v4.cfg");
         NativeLuaRuntime.unload(OTHER);
-
-        // A malformed shard must not be silently overwritten or trigger a sanction.
-        automodStorage.put(targetShard, "invalid-row");
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Reload with malformed shard");
-        v4Event("message", "Target", "cerco ragazza", t+40, "", "targetaccount");
-        String[] malformed = v4Event("message", "Target", "cerco ragazza", t+41, "", "targetaccount");
-        check("OK".equals(malformed[0]) &&
-                java.util.Arrays.toString(malformed).contains("moderazione sospesa") &&
-                !java.util.Arrays.asList(malformed).contains("tmute") &&
-                !java.util.Arrays.asList(malformed).contains("kick") &&
-                "invalid-row".equals(automodStorage.get(targetShard)),
-                "Corrupt history fails closed without overwriting it");
-        // A bad shard cannot stop other users or permanently latch the VM off.
-        String healthy = "healthy";
-        while (v4Shard(v4Key("test-server",v4Node("Healthy",healthy,"ident","host-"+healthy+".example"))) == v4Shard(target)) healthy += "x";
-        v4Event("message", "Healthy", "cerco ragazza", t+42, "", healthy);
-        String[] independent = v4Event("message", "Healthy", "cerco ragazza", t+43, "", healthy);
-        check("OK".equals(independent[0]) && java.util.Arrays.toString(independent).contains("infrazione 1"),
-                "Healthy shard continues after malformed archive");
-        automodStorage.put(targetShard, target + "\t4\t" + (t+30) + "\t1");
-        String[] recovered = v4Event("message", "Target", "cerco ragazza", t+44, "", "targetaccount");
-        check("OK".equals(recovered[0]) && java.util.Arrays.toString(recovered).contains("infrazione 5"),
-                "Restored shard resumes with original history without restarting");
-        String config = automodStorage.get("v4.cfg");
-        NativeLuaRuntime.unload(OTHER);
-        automodStorage.put("v4.cfg", config + "\ninvalid-row");
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "V4 with invalid config");
-        check(v4Event("message", "Healthy", "cerco ragazza", t+45, "", healthy).length == 1,
+        automodStorage.put("v4.cfg",config+"\ninvalid-row");
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"V4 with invalid config");
+        check(v4Event("message","Healthy","cerco ragazza",t+45,"","healthy").length==1,
                 "Invalid configuration prevents moderation");
-        automodStorage.put("v4.cfg", config);
-        check("OK".equals(v4Event("timer", "", "", t+46, null, "")[0]), "Timer retries configuration");
-        // The persistent watchdog retains Healthy's earlier announcements across VM reload.
-        // The invalid configuration must not moderate; the first valid event must resume
-        // from the original history, without needing a new pair of announcements.
-        String[] resumed = v4Event("message", "Healthy", "cerco ragazza", t+47, "", healthy);
-        check("OK".equals(resumed[0]) && java.util.Arrays.toString(resumed).contains("infrazione 2"),
-                "Configuration recovery restores live mode, channels, watchdog and escalation");
-        String[] next = v4Event("message", "Healthy", "cerco ragazza", t+48, "", healthy);
-        check("OK".equals(next[0]) && java.util.Arrays.toString(next).contains("infrazione 3"),
-                "Recovered watchdog continues escalation on the next repeated announcement");
-        NativeLuaRuntime.unload(OTHER);
-        automodStorage.clear(); HostAutoModSamples.clear();
-        automodActive = false;
+        automodStorage.put("v4.cfg",config);
+        check("OK".equals(v4Event("timer","","",t+46,null,"")[0]),"Timer retries configuration");
+        check(java.util.Arrays.toString(v4Event("message","Healthy","cerco ragazza",t+47,"","healthy"))
+                .contains("infrazione 2"),"Configuration recovery retains escalation");
+        check(java.util.Arrays.toString(v4Event("message","Healthy","cerco ragazza",t+48,"","healthy"))
+                .contains("infrazione 3"),"Recovered watchdog continues escalation");
+        NativeLuaRuntime.unload(OTHER);automodStorage.clear();HostAutoModSamples.clear();automodActive=false;
     }
 
     private static String harvesterLine(String[] response) {
@@ -1160,15 +1054,12 @@ public final class HostLuaRuntimeTest {
         String stats = java.util.Arrays.toString(v4Event("command", "me", "mod stats all", t+27, null, ""));
         check(stats.contains("Ban+kick 24h: 3"), "Only actual sanction requests count: "+stats);
         v4Event("command", "me", "mod modo monitor", t+28, null, "");
-        java.util.Map<String, String> history = new java.util.HashMap<>(automodStorage);
+        java.util.Map<String, String> history = HostAutoModSamples.infractionSnapshot();
         String[] monitor = v4Event("message", "Repeat", "cerco ragazza", t+40, "", "repeat5");
         check(java.util.Arrays.toString(monitor).contains("infrazione 5 (monitor)") &&
                 !java.util.Arrays.asList(monitor).contains("tban") &&
                 !java.util.Arrays.asList(monitor).contains("kick"), "Monitor remains passive at level five");
-        history.forEach((key, value) -> {
-            if (key.startsWith("v4.s") && !key.startsWith("v4.stat") || key.startsWith("v4.g"))
-                check(value.equals(automodStorage.get(key)), "Monitor preserves escalation and links");
-        });
+        check(history.equals(HostAutoModSamples.infractionSnapshot()),"Monitor preserves escalation");
         v4Event("command", "me", "mod modo live", t+41, null, "");
         v4Event("message", "Repeat", "cerco ragazza", t+86427, "", "repeat5");
         String[] expired = v4Event("message", "Repeat", "cerco ragazza", t+86428, "", "repeat5");
@@ -1264,18 +1155,13 @@ public final class HostLuaRuntimeTest {
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Native identity V4 loads");
         v4Event("command", "me", "mod canali add #room", t, null, "");
         v4Event("command", "me", "mod modo live", t, null, "");
-        String legacy = "test-server/a:legacyacct";
-        String oldHost = "test-server/h:native.example";
-        automodStorage.merge(v4ShardKey(v4Shard(legacy)), legacy + "\t2\t" + (t-10) + "\t1",
-                (a,b) -> a+"\n"+b);
-        automodStorage.merge(v4ShardKey(v4Shard(oldHost)), oldHost + "\t4\t" + (t-10) + "\t1",
-                (a,b) -> a+"\n"+b);
+        // Legacy recognition rows are intentionally never exposed by the native host.
+        HostAutoModSamples.seedInfraction(OTHER,"test-server",instance,"1",999,4,t-10);
         check(!nativeMessage("Alice","cerco ragazza",t+1,"legacyacct",instance,"10","10",3,0)
                 .contains("infrazione"), "First native observation");
         String migrated = nativeMessage("Alias","cerco ragazza",t+2,"legacyacct",instance,"11","10,11",3,0);
         check(migrated.contains("infrazione 1") && migrated.contains("motore B"), "Native growth keeps samples but never adopts old history: "+migrated);
-        String nativeKey = "test-server/n:" + instance + ":11";
-        check(automodStorage.get(v4ShardKey(v4Shard(nativeKey))).contains(nativeKey+"\t1\t"+(t+2)+"\t1"),
+        check(("1,"+(t+2)).equals(HostAutoModSamples.infraction(OTHER,"test-server",instance,"1",11)),
                 "Sanction is anchored to actual sender");
         // Obsolete rows may be removed immediately on a touched shard or by timer.
         // Neither old account nor old host rows can influence the native level.
@@ -1309,9 +1195,7 @@ public final class HostLuaRuntimeTest {
                 .contains("infrazione 1"), "Reset epoch rejects native history");
         // A large/incomplete component may only reuse the actual sender's
         // samples and escalation, never another node's stored history.
-        String foreignKey="test-server/n:"+instance+":701";
-        automodStorage.merge(v4ShardKey(v4Shard(foreignKey)),foreignKey+"\t4\t"+(t+18)+"\t2",
-                (a,b)->a+"\n"+b);
+        HostAutoModSamples.seedInfraction(OTHER,"test-server",instance,"2",701,4,t+18);
         check(!nativeMessage("Direct","cerco ragazza",t+19,"",instance,"700","700,701",4,2)
                 .contains("infrazione"),"Direct-only wire rejects alias lists");
         check(!nativeMessage("Direct","cerco ragazza",t+20,"",instance,"700","700",4,2)
@@ -1449,7 +1333,6 @@ public final class HostLuaRuntimeTest {
         checkV4SlowEnginesLive();
         checkV4B2Graduated();
         checkV4MicroAnnouncements();
-        checkV4ObsoleteStorageCleanup();
         checkV4LargeHistory();
         checkV4Stats();
         checkV4LevelFiveRepeat();

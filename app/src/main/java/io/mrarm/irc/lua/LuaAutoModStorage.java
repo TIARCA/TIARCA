@@ -18,12 +18,13 @@ import java.util.Objects;
 
 /**
  * AutoMod's durable state, isolated by installed script UUID. Infraction rows
- * are never serialized as a complete shard or loaded into the Lua VM. The
- * existing shard format is only an event-scoped projection for the rule script.
+ * stay in SQLite. Lua receives only the strongest level and its timestamp;
+ * the host binds a write to the verified sender, scope, epoch and event time.
  * Configuration/statistics and an infraction commit in the same SQL transaction.
  */
 final class LuaAutoModStorage extends SQLiteOpenHelper {
     private static final long TTL = 86400L;
+    static final String INFRACTION="v4.infraction", RECORD_INFRACTION="v4.infraction.record";
     private final File file;
     private final Context context;
     private final LuaScriptStorage legacy;
@@ -153,7 +154,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
             this.level=level;this.at=at;this.epoch=epoch;
         }
         String key() { return server+"/n:"+instance+":"+node; }
-        String wire() { return key()+"\t"+level+"\t"+at+"\t"+epoch; }
+        String projection() { return level+","+at; }
         String shard() {
             int n=0; for(char c:key().toCharArray())n=(n*33+c)%20;
             return String.format(Locale.ROOT,"v4.s%02d",n);
@@ -182,14 +183,13 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         final LuaScriptStorage.Snapshot snapshot;
         final String server,instance;
         final long node,at,epoch;
-        final Map<String,String> rows;
         final List<Long> nodes;
         final LuaAutoModSamples.Summary sample;
         final LuaAutoModWatch.Projection watch;
         Projection(LuaScriptStorage.Snapshot snapshot,String server,String instance,long node,long at,long epoch,
-                   Map<String,String> rows,List<Long> nodes,LuaAutoModSamples.Summary sample,LuaAutoModWatch.Projection watch) {
+                   List<Long> nodes,LuaAutoModSamples.Summary sample,LuaAutoModWatch.Projection watch) {
             this.snapshot=snapshot;this.server=server;this.instance=instance;this.node=node;
-            this.at=at;this.epoch=epoch;this.rows=rows;this.nodes=nodes;this.sample=sample;this.watch=watch;
+            this.at=at;this.epoch=epoch;this.nodes=nodes;this.sample=sample;this.watch=watch;
         }
     }
 
@@ -233,7 +233,8 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                             if(!row.shard().equals(e.getKey()))throw new IOException("Invalid infraction shard");
                             writeRow(db,script,row);
                         }
-                    } else if(!obsolete(e.getKey())&&!LuaAutoModSamples.reserved(e.getKey())&&!LuaAutoModWatch.key(e.getKey())&&!LuaAutoModWatch.protocol(e.getKey())&&!LuaAutoModStats.reserved(e.getKey()))
+                    } else if(!obsolete(e.getKey())&&!LuaAutoModSamples.reserved(e.getKey())&&!LuaAutoModWatch.key(e.getKey())&&!LuaAutoModWatch.protocol(e.getKey())&&!LuaAutoModStats.reserved(e.getKey())&&
+                            !INFRACTION.equals(e.getKey())&&!RECORD_INFRACTION.equals(e.getKey()))
                         writeSetting(db,script,e.getKey(),e.getValue());
                 }
                 db.execSQL("INSERT INTO migrated(script) VALUES(?)",new Object[]{script});
@@ -241,7 +242,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
             } finally { db.endTransaction(); }
         }
         // If process death occurred after the SQL commit, the marker prevents reimport.
-        legacy.delete(script);
+        legacy.deleteIfPresent(script);
         if(!statsMigrated.contains(script)) {
             LuaAutoModStatsStorage.migrate(db,script);
             statsMigrated.add(script);
@@ -333,7 +334,6 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
             if(stats!=null)values.put(LuaAutoModStats.RESULT,LuaAutoModStatsStorage.report(db,script,server,stats));
             long currentEpoch=epoch(values,server),node=0;
             String instance="";
-            Map<String,String> projected=new HashMap<>();
             List<Long> nodes=new ArrayList<>();
             LuaAutoModWatch.Projection watch=null;
             if(wire!=null) {
@@ -351,21 +351,13 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                         readWatchdogs(db,script,server,instance,currentEpoch,at,nodes,watch);
                         values.putAll(watch.values());
                     }
-                    Row row=best(db,script,server,instance,nodes,at,currentEpoch);
-                    if(row!=null) {
-                        // Lua sees only the actual sender in direct-only mode.
-                        // Project the highest level onto that key for this event,
-                        // without altering the originating alias row in SQLite.
-                        if(direct&&row.node!=node)
-                            row=new Row(server,instance,node,row.level,row.at,row.epoch);
-                        values.put(row.shard(),row.wire());
-                        projected.put(row.key(),row.wire());
-                    }
+                    Row strongest=best(db,script,server,instance,nodes,at,currentEpoch);
+                    values.put(INFRACTION,strongest==null?"0,0":strongest.projection());
                 }
             }
             LuaScriptStorage.checkTotal(values);
             LuaScriptStorage.Snapshot result=legacy.newSnapshot(values);
-            pending.put(script,new Projection(result,server,instance,node,at,currentEpoch,projected,nodes,null,watch));
+            pending.put(script,new Projection(result,server,instance,node,at,currentEpoch,nodes,null,watch));
             return result;
         }catch(RuntimeException failure){throw new IOException("Cannot read AutoMod database",failure);}
     }
@@ -425,7 +417,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
             LuaScriptStorage.checkTotal(values);
             LuaScriptStorage.Snapshot result=legacy.newSnapshot(values);
             pending.put(script,new Projection(result,p.server,p.instance,p.node,p.at,p.epoch,
-                    p.rows,p.nodes,summary,p.watch));
+                    p.nodes,summary,p.watch));
             return result;
         }catch(RuntimeException failure){throw new IOException("Cannot prepare AutoMod samples",failure);}
     }
@@ -553,7 +545,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                 boolean changed=false;
                 LuaAutoModSamples.Row completedSample=null;
                 Map<String,String> watchState=p.watch==null?null:p.watch.values();
-                boolean watchChanged=false, statRecorded=false,watchDone=false;
+                boolean watchChanged=false, statRecorded=false,watchDone=false,infractionRecorded=false;
                 LuaAutoModWatch.Ref watchUpdate=null;
                 for(int i=0;i<actions.size();i+=3) {
                     String op=actions.get(i),key=actions.get(i+1),value=actions.get(i+2);
@@ -582,24 +574,16 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                         if(!"store".equals(op)||!LuaAutoModSamples.DONE.equals(key)||p.sample==null||completedSample!=null)
                             throw new IOException("Invalid AutoMod sample action");
                         completedSample=p.sample.record(value);
-                    } else if(shardKey(key)) {
-                        // Only the current verified sender can acquire a new infraction.
-                        // A projected historical row is read-only unless it is that sender.
-                        if("erase".equals(op)) {
-                            if(!p.rows.isEmpty())throw new IOException("Cannot erase projected infractions");
-                            continue;
-                        }
-                        boolean wrote=false;
-                        for(String line:value.split("\n")) {
-                            Row row=Row.parse(line);
-                            if(row==null||!key.equals(row.shard()))throw new IOException("Invalid AutoMod infraction write");
-                            if(Objects.equals(p.rows.get(row.key()),line))continue;
-                            if(wrote||p.node<=0||row.node!=p.node||!p.server.equals(row.server)||
-                                    !p.instance.equals(row.instance)||row.at!=p.at||row.epoch!=p.epoch)
-                                throw new IOException("Infraction is not for the verified sender");
-                            writeRow(db,script,row);wrote=true;changed=true;
-                        }
-                    } else if(!obsolete(key)) {
+                    } else if(RECORD_INFRACTION.equals(key)) {
+                        if(!"store".equals(op)||p.node<=0||!p.nodes.contains(p.node)||infractionRecorded||
+                                !value.matches("[1-5]"))
+                            throw new IOException("Invalid scoped infraction write");
+                        int level=Integer.parseInt(value);
+                        writeRow(db,script,new Row(p.server,p.instance,p.node,level,p.at,p.epoch));
+                        infractionRecorded=true;changed=true;
+                    } else if(INFRACTION.equals(key)||shardKey(key)||obsolete(key)) {
+                        throw new IOException("Read-only or obsolete AutoMod infraction protocol");
+                    } else {
                         if(LuaAutoModStats.legacyKey(key))statsMigrated.remove(script);
                         if("store".equals(op)) {
                             if(!Objects.equals(values.put(key,value),value)) {
