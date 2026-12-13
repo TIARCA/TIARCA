@@ -6,6 +6,7 @@ import android.text.SpannableString;
 import android.text.TextUtils;
 import android.text.style.StyleSpan;
 import android.util.Log;
+import android.util.AtomicFile;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -71,9 +72,9 @@ public class ServerCertificateManager {
 
     private ServerCertificateManager(File keyStoreFile) {
         mKeyStoreFile = keyStoreFile;
-        if (keyStoreFile != null && keyStoreFile.exists()) {
+        if (keyStoreFile != null && BackupManager.hasCommittedFile(keyStoreFile)) {
             try {
-                try (InputStream input = new FileInputStream(mKeyStoreFile)) { loadKeyStore(input); }
+                try (InputStream input = new AtomicFile(mKeyStoreFile).openRead()) { loadKeyStore(input); }
                 DiagnosticLog.d("TLS", () -> "Certificate exception store loaded");
             } catch (Exception e) {
                 Log.w(TAG, "Failed to load keystore");
@@ -148,10 +149,12 @@ public class ServerCertificateManager {
     }
 
     synchronized void resetForRestore() throws IOException {
-        if (mKeyStoreFile.exists() && !mKeyStoreFile.delete())
-            throw new IOException("Unable to remove previous certificate exception store");
+        // Clear in-memory trust even if deletion fails; never retain an old
+        // exception after a request to reset the store.
         mKeyStore = null;
         mKeyStoreTrustManager = null;
+        if (mKeyStoreFile != null && !BackupManager.deleteAtomic(mKeyStoreFile))
+            throw new IOException("Unable to remove previous certificate exception store");
     }
 
     public void addCertificateException(X509Certificate certificate) {

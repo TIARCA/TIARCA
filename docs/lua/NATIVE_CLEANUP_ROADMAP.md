@@ -105,3 +105,8 @@ Preflight di tutte le sezioni note prima di modificare preferenze, connessioni e
 ### 4.5 — primo esito e correzioni puntuali
 
 Audit #1: 1362/1362 file esaminati automaticamente, zero errori di formato/integrità; 1792 candidati e Lint 580 errori/855 warning per flavor, non equivalenti a bug confermati. Cache host 200/200 hit, media 0,025 ms vs 17,28 ms a freddo. Correzioni per 10 errori non MissingTranslation implementate; Lint successivo sul checkout corrente, senza soppressioni. 570 chiavi con traduzioni mancanti e revisione semantica ancora aperte. Dettagli nel [registro](../audit/README.md). CI #1502 verde dopo retry HTTP 429; riproducibilità #673 classificata verde.
+
+
+### 4.5 — A45-01 recupero configurazioni
+
+CI #1503 verde; audit #2 F-Droid 570 errori di traduzione, 856 warning, 10 errori puntuali eliminati; Standard non verificato per HTTP 429. Implementato recupero AtomicFile anche in lettura/cancellazione server, ordine, certificati e backup; due test di regressione da eseguire. Nessun cambio versione o Candidate.

@@ -264,4 +264,62 @@ public class ServerConfigManagerOrderTest {
         data.nicks = Arrays.asList("TestNick");
         return data;
     }
+
+    @Test
+    public void recoverCommittedServerAndOrderAfterInterruptedWrite() throws Exception {
+        ServerConfigManager manager = ServerConfigManager.getInstance(context);
+        ServerConfigData a = createServer("First");
+        ServerConfigData b = createServer("Second");
+        manager.saveServer(a);
+        manager.saveServer(b);
+        manager.saveServerOrder(Arrays.asList(b.uuid, a.uuid));
+
+        File directory = new File(context.getFilesDir(), "servers");
+        File server = new File(directory, "server-" + a.uuid + ".json");
+        File order = new File(directory, "server_order.json");
+        // Legacy Android AtomicFile recovery: the committed bytes exist
+        // only in .bak, with no base file yet.
+        assertTrue(server.renameTo(new File(server.getPath() + ".bak")));
+        assertTrue(order.renameTo(new File(order.getPath() + ".bak")));
+        java.nio.file.Files.write(new File(server.getPath() + ".new").toPath(),
+                "partial".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        ServerConnectionManager.destroyInstance();
+        ServerConfigManager.destroyInstance();
+        manager = ServerConfigManager.getInstance(context);
+        assertEquals(2, manager.getServers().size());
+        assertEquals(b.uuid, manager.getServers().get(0).uuid);
+        assertEquals("First", manager.findServer(a.uuid).name);
+        assertTrue(server.isFile());
+        assertTrue(order.isFile());
+
+        // A later explicit deletion must remove sidecars too.
+        java.nio.file.Files.copy(server.toPath(), new File(server.getPath() + ".bak").toPath());
+        manager.deleteServer(manager.findServer(a.uuid), false);
+        assertFalse(BackupManager.hasCommittedFile(server));
+        assertFalse(new File(server.getPath() + ".new").exists());
+        ServerConfigManager.destroyInstance();
+        assertEquals(1, ServerConfigManager.getInstance(context).getServers().size());
+    }
+
+    @Test
+    public void recoverAndResetCertificateStoreSidecars() throws Exception {
+        File directory = new File(context.getFilesDir(), "servers");
+        assertTrue(directory.isDirectory() || directory.mkdirs());
+        File file = new File(directory, "test-recovery.jks");
+        java.security.KeyStore store = java.security.KeyStore.getInstance(java.security.KeyStore.getDefaultType());
+        store.load(null, null);
+        try (java.io.FileOutputStream output = new java.io.FileOutputStream(new File(file.getPath() + ".bak"))) {
+            store.store(output, null);
+        }
+        ServerCertificateManager helper = ServerCertificateManager.get(file);
+        assertNotNull(helper.getCertificateAliases());
+        assertTrue(helper.getCertificateAliases().isEmpty());
+        assertTrue(file.isFile());
+        java.nio.file.Files.copy(file.toPath(), new File(file.getPath() + ".bak").toPath());
+        java.nio.file.Files.write(new File(file.getPath() + ".new").toPath(), new byte[]{1,2});
+        helper.resetForRestore();
+        assertFalse(BackupManager.hasCommittedFile(file));
+        assertFalse(new File(file.getPath() + ".new").exists());
+        assertEquals(null, helper.getCertificateAliases());
+    }
 }

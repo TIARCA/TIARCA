@@ -2,14 +2,16 @@ package io.mrarm.irc.config;
 
 import android.content.Context;
 import android.util.Log;
+import android.util.AtomicFile;
 
 import java.io.BufferedReader;
-import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
-import java.io.FileReader;
-import java.io.FileWriter;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.io.IOException;
 import java.nio.charset.Charset;
 import java.util.ArrayList;
@@ -132,14 +134,25 @@ public class ServerConfigManager {
         }
         int loadedCount = 0;
         int failedCount = 0;
-        for (File f : files) {
-            if (!f.isFile() || !f.getName().startsWith(SERVER_FILE_PREFIX) ||
-                    !f.getName().endsWith(SERVER_FILE_SUFFIX))
-                continue;
-            try {
-                ServerConfigData data = SettingsHelper.getGson().fromJson(
-                        new BufferedReader(new FileReader(f)), ServerConfigData.class);
+        // AtomicFile can leave a legacy .bak without its base after interruption.
+        // Discover the committed base by name; .new alone is not committed data.
+        Set<String> names = new LinkedHashSet<>();
+        for (File file : files) {
+            if (!file.isFile()) continue;
+            String name = file.getName();
+            if (name.endsWith(".bak")) name = name.substring(0, name.length() - 4);
+            if (name.startsWith(SERVER_FILE_PREFIX) && name.endsWith(SERVER_FILE_SUFFIX))
+                names.add(name);
+        }
+        for (String name : names) {
+            File f = new File(mServersPath, name);
+            try (BufferedReader reader = openAtomicReader(f)) {
+                ServerConfigData data = SettingsHelper.getGson().fromJson(reader, ServerConfigData.class);
+                if (data == null || data.uuid == null || !name.equals(SERVER_FILE_PREFIX + data.uuid + SERVER_FILE_SUFFIX))
+                    throw new IOException("Invalid server configuration identity");
                 data.migrateLegacyProperties(ChatSettings.shouldHideJoinPartMessages());
+                // Validate before publishing a configuration in the live inventory.
+                data.getConnectionAddresses();
                 mServers.add(data);
                 mServersMap.put(data.uuid, data);
                 loadedCount++;
@@ -172,11 +185,15 @@ public class ServerConfigManager {
         }
     }
 
+    private static BufferedReader openAtomicReader(File file) throws IOException {
+        return new BufferedReader(new InputStreamReader(new AtomicFile(file).openRead(), StandardCharsets.UTF_8));
+    }
+
     private List<UUID> loadSavedServerOrder() {
         File file = new File(mServersPath, SERVER_ORDER_FILENAME);
-        if (!file.exists())
+        if (!BackupManager.hasCommittedFile(file))
             return null;
-        try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+        try (BufferedReader reader = openAtomicReader(file)) {
             ServerOrderData orderData = SettingsHelper.getGson().fromJson(reader, ServerOrderData.class);
             if (orderData != null && orderData.order != null) {
                 List<UUID> uuids = new ArrayList<>();
@@ -349,7 +366,7 @@ public class ServerConfigManager {
         }
         try {
             File orderFile = new File(mServersPath, SERVER_ORDER_FILENAME);
-            if (orderFile.exists()) {
+            if (BackupManager.hasCommittedFile(orderFile)) {
                 persistServerOrder();
             }
          } catch (IOException e) {
@@ -383,9 +400,9 @@ public class ServerConfigManager {
             mServersMap.remove(data.uuid);
         }
         File orderFile = new File(mServersPath, SERVER_ORDER_FILENAME);
-        if (orderFile.exists()) {
+        if (BackupManager.hasCommittedFile(orderFile)) {
             if (mServers.isEmpty()) {
-                boolean removed = orderFile.delete();
+                boolean removed = BackupManager.deleteAtomic(orderFile);
                 final boolean orderRemoved = removed;
                 DiagnosticLog.d(mContext, "CONFIG", () ->
                         "Removed empty server order file success=" + orderRemoved);
@@ -400,9 +417,16 @@ public class ServerConfigManager {
         }
         synchronized (mIOLock) {
             File file = new File(mServersPath, SERVER_FILE_PREFIX + data.uuid.toString() + SERVER_FILE_SUFFIX);
-            boolean configDeleted = file.delete();
-            file = getServerSSLCertsFile(data.uuid);
-            boolean certDeleted = !file.exists() || file.delete();
+            boolean configDeleted = BackupManager.deleteAtomic(file);
+            boolean certDeleted;
+            try {
+                // Invalidate any live trust manager as well as deleting all disk sidecars.
+                ServerCertificateManager.get(getServerSSLCertsFile(data.uuid)).resetForRestore();
+                certDeleted = true;
+            } catch (IOException error) {
+                certDeleted = false;
+                Log.w(TAG, "Unable to remove certificate exception store", error);
+            }
             int logFilesDeleted = 0;
             if (deleteLogs) {
                 file = getServerChatLogDir(data.uuid);
@@ -445,9 +469,8 @@ public class ServerConfigManager {
                 deleteServer(mServers.get(mServers.size() - 1), deleteLogs);
         }
         File orderFile = new File(mServersPath, SERVER_ORDER_FILENAME);
-        if (orderFile.exists()) {
-            orderFile.delete();
-        }
+        if (!BackupManager.deleteAtomic(orderFile))
+            Log.w(TAG, "Unable to remove server order");
         DiagnosticLog.i(mContext, "CONFIG", () -> "Delete all servers completed");
     }
 

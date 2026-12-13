@@ -129,10 +129,12 @@ public class BackupManager {
                 params.setFileNameInZip(BACKUP_SERVER_PREFIX + data.uuid + BACKUP_SERVER_SUFFIX);
                 zipFile.addStream(new ByteArrayInputStream(writer.toString().getBytes(StandardCharsets.UTF_8)), params);
                 File sslCertsFile = configManager.getServerSSLCertsFile(data.uuid);
-                if (sslCertsFile.exists()) {
-                    synchronized (ServerCertificateManager.get(sslCertsFile)) { // lock the helper to prevent any writes to the file
+                synchronized (ServerCertificateManager.get(sslCertsFile)) {
+                    if (hasCommittedFile(sslCertsFile)) {
                         params.setFileNameInZip(BACKUP_SERVER_CERTS_PREFIX + data.uuid + BACKUP_SERVER_CERTS_SUFFIX);
-                        zipFile.addFile(sslCertsFile, params);
+                        try (InputStream input = new AtomicFile(sslCertsFile).openRead()) {
+                            zipFile.addStream(input, params);
+                        }
                     }
                 }
             }
@@ -304,6 +306,18 @@ public class BackupManager {
     }
 
     /** Serialize before replacing; check Android AtomicFile's possibly logged rename failure. */
+    static boolean hasCommittedFile(File file) {
+        return file.isFile() || new File(file.getPath() + ".bak").isFile();
+    }
+
+    static boolean deleteAtomic(File file) {
+        new AtomicFile(file).delete();
+        // AtomicFile.delete() has no success result. Ensure deleted data
+        // cannot be resurrected by a subsequent openRead().
+        return !file.exists() && !new File(file.getPath() + ".bak").exists()
+                && !new File(file.getPath() + ".new").exists();
+    }
+
     static void writeAtomic(File target, byte[] data) throws IOException {
         AtomicFile file = new AtomicFile(target);
         FileOutputStream out = null;

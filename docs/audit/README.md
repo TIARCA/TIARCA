@@ -13,7 +13,7 @@ Baseline immutabile: `93bb75f35eb6c97353ffa75d811831861163c8b8`. Tree: `8350526a
 
 | ID | File e riscontro | Stato |
 |---|---|---|
-| A45-01 | `ServerConfigManager.java`: scrittura AtomicFile in saveServer/persistServerOrder, ma loadServers/loadSavedServerOrder usano FileReader e ignorano eventuale .bak; verificare recupero e cancellazione dei sidecar dopo interruzione. `ServerCertificateManager.java`: percorso analogo. | Confermato dal sorgente, test crash/recovery da aggiungere |
+| A45-01 | `ServerConfigManager.java`: scrittura AtomicFile in saveServer/persistServerOrder, ma loadServers/loadSavedServerOrder usano FileReader e ignorano eventuale .bak; verificare recupero e cancellazione dei sidecar dopo interruzione. `ServerCertificateManager.java`: percorso analogo. | Correzione implementata; test di recovery aggiunti, CI non verificata |
 | A45-02 | `tools/ci_lua_stress.py`: il pattern *Lua* include documentazione; `ci.yml`: controllo parità inventari usa la base main in PR, quindi ripete confronto a ogni commit anche se la generazione non è cambiata. | Confermato dal sorgente, ottimizzazione da progettare senza indebolire i controlli |
 | A45-03 | `tools/ci_lua_stress_required.sh`: possibile residuo del precedente classificatore; verificare riferimenti anche in release/manuali prima di rimuovere. | Candidato, non verificato |
 | A45-04 | `IdentityArchive.java` e `LuaArchiveIdentity.java`: cache membership conservativa e fallback completo oltre limite wire; misurare hit/miss e costo con workload ripetuto e revisione modificata. Nessuna variazione di budget o riconoscimento senza misura. | Test host eseguito: 200/200 hit a caldo, 0/20 a freddo; carico reale non verificato |
@@ -41,3 +41,8 @@ Cache host: 32 nodi, 20 query a freddo 345549958 ns totali (0 hit), 200 query a 
 - Lint mantiene severità e controlli; dopo il primo report sul baseline esamina il nuovo checkout, registra commit e tree; inventario originale immutato. Nessuna baseline Lint di soppressione.
 
 Stato: correzioni implementate, esiti nuova CI/Lint non verificati. 570 segnalazioni di traduzioni mancanti da trattare separatamente: non sono 570 singole traduzioni (una chiave può mancare in più lingue); nessuna soppressione, nessun copia-incolla inglese nelle lingue. Revisione semantica, 855 warning e altri candidati ancora aperti. Il rapporto 4.5 non è concluso.
+
+
+## Audit #2 — esito e A45-01
+
+CI #1503 e classificazione riproducibilità #674 verdi. Lint F-Droid: 570 MissingTranslation, 856 warning; i 10 errori non traduzione del primo report non risultano più. Lint Standard e misurazione cache del secondo audit interrotti dal download Maven HTTP 429; non sono un risultato di test negativo. Recupero A45-01: loadServers considera base e .bak una sola volta, non .new isolato; lettura UTF-8 tramite AtomicFile per configurazioni, ordine e certificati. Verifica UUID prima della pubblicazione, eliminazione base/.bak/.new con verifica, reset cache trust manager, export certificati attraverso openRead. Due test recovery con riavvio del manager, sidecar orfani e reset certificati. Non è un test di crash fisico su Android. Traduzioni, revisione warning e copertura semantica restano aperte.
