@@ -110,6 +110,35 @@ final class LuaArchiveIdentity {
         }
     }
 
+    /** Diagnostic lookup only, on the coordinator worker after a detection.
+     * Failure or stale evidence yields no aliases, never a moderation failure. */
+    static List<String> diagnosticAliases(Context context,String wire,String nick,int budget) {
+        if (budget<=0 || !currentNative(context,wire)) return Collections.emptyList();
+        String[] f=wire.split("\\|",-1);
+        if (f.length!=7 || f[3].isEmpty() || "0".equals(f[4])) return Collections.emptyList();
+        try {
+            long node=Long.parseLong(f[4]);
+            IdentityArchive archive=IdentityArchive.get(context);
+            synchronized(archive) {
+                if (!currentNative(context,wire) || !f[3].equals(archive.archiveInstance()))
+                    return Collections.emptyList();
+                List<Long> nodes=new ArrayList<>();
+                if ("4".equals(f[5])) {
+                    if (!f[4].equals(f[6])) return Collections.emptyList();
+                    nodes=fullInfractionNodes(context,wire);
+                    if (nodes.isEmpty()) nodes=Collections.singletonList(node);
+                } else if ("0".equals(f[5])) {
+                    for (String id:f[6].split(",")) nodes.add(Long.parseLong(id));
+                }
+                if (!nodes.contains(node)) return Collections.emptyList();
+                List<String> aliases=archive.recentModerationAliases(nodes,nick,System.currentTimeMillis(),budget);
+                return currentNative(context,wire)?aliases:Collections.emptyList();
+            }
+        } catch (RuntimeException unavailable) {
+            return Collections.emptyList();
+        }
+    }
+
     static String componentIds(long node,List<Long> ids) {
         if(node<=0||ids.isEmpty()||ids.size()>LIMIT||!ids.contains(node))return null;
         for(Long id:ids)if(id==null||id<=0)return null;

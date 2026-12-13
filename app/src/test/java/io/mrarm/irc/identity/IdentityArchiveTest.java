@@ -50,6 +50,28 @@ public class IdentityArchiveTest {
         assertFalse(IdentityArchive.exists(context));
     }
 
+    @Test public void moderationAliasesUseRecentVerifiedNodesRatherThanVolatileCache() {
+        IdentityRecognition.Sample current=sample("Current",now);
+        java.util.List<IdentityRecognition.Event> events=new java.util.ArrayList<>();
+        events.add(new IdentityRecognition.Event(current));
+        for (int i=0;i<12;i++)
+            events.add(new IdentityRecognition.Event(sample("Former"+i,now-1000L*(i+1))));
+        events.add(new IdentityRecognition.Event(sample("Expired",now-86_400_001L)));
+        IdentityRecognition.Sample unrelated=new IdentityRecognition.Sample("other-network",
+                io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,"Unrelated","ident2","other.example","other",now);
+        events.add(new IdentityRecognition.Event(unrelated));
+        assertTrue(archive.recordRecognitionBatch(events,IdentityArchive.generation()));
+        long node=archive.findObservationNode(current);
+        assertTrue(node>0);
+        IdentityArchive.Candidates component=archive.relatedComplete(node,now);
+        assertTrue(component.complete);
+        archive.close();
+        List<String> aliases=archive.recentModerationAliases(component.ids,"Current",now,512);
+        assertEquals(12,aliases.size());
+        for (int i=0;i<12;i++) assertEquals("Former"+i,aliases.get(i));
+        assertFalse(aliases.contains("Expired"));assertFalse(aliases.contains("Unrelated"));
+    }
+
     @Test public void deduplicatesAndPreservesTimeAcrossReopen() {
         IdentityRecognition.Sample first=sample("Nick",now);
         IdentityRecognition.Sample later=sample("Nick",now+1000);

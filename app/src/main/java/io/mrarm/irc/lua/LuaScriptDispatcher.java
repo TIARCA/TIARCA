@@ -1482,6 +1482,7 @@ public final class LuaScriptDispatcher {
                 try {
                     boolean wrote = store.commitStorage(id, request.server, request.storageVersion, actions);
                     metrics.inc(wrote ? LuaEngineMetrics.Count.STORAGE_WRITE : LuaEngineMetrics.Count.STORAGE_NOOP);
+                    enrichNativeAutoModLogs(request,actions);
                     main.post(() -> deliverCommittedActions(request, actions));
                 } catch (IOException failure) {
                     metrics.inc(LuaEngineMetrics.Count.STORAGE_FAILURE);
@@ -1495,8 +1496,38 @@ public final class LuaScriptDispatcher {
                     metrics.storage(System.nanoTime() - begin);
                 }
             });
+        } else if (hasNativeAutoModLog(request,actions)) {
+            io.post(() -> {
+                enrichNativeAutoModLogs(request,actions);
+                main.post(() -> deliverCommittedActions(request,actions));
+            });
         } else {
             deliverCommittedActions(request, actions);
+        }
+    }
+
+    private boolean hasNativeAutoModLog(Pending request,ArrayList<String> actions) {
+        if (request.archiveWire==null) return false;
+        for (int i=0;i<actions.size();i+=3)
+            if ("log".equals(actions.get(i)) && LuaAutoModReport.isNativeDetection(request.event,
+                    request.server,request.channel,request.nick,actions.get(i+2))) return true;
+        return false;
+    }
+
+    /** Worker-only enrichment after storage commit, and only for actual reports. */
+    private void enrichNativeAutoModLogs(Pending request,ArrayList<String> actions) {
+        if (request.archiveWire==null || !currentEvent(request)) return;
+        try {
+            for (int i=0;i<actions.size();i+=3) {
+                String line=actions.get(i+2);
+                if (!"log".equals(actions.get(i)) || !LuaAutoModReport.isNativeDetection(request.event,
+                        request.server,request.channel,request.nick,line)) continue;
+                java.util.List<String> aliases=LuaArchiveIdentity.diagnosticAliases(context,
+                        request.archiveWire,request.nick,LuaAutoModReport.aliasBudget(line));
+                actions.set(i+2,LuaAutoModReport.withNativeAliases(line,request.nick,aliases));
+            }
+        } catch (RuntimeException ignored) {
+            // Diagnostics must not prevent delivery of already committed moderation.
         }
     }
 

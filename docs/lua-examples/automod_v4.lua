@@ -442,69 +442,10 @@ end
 if yes then return hist,obsolete end
 api.log("V4: archivio non leggibile; moderazione sospesa per blocco "..i)
 end
-local MAX_G,MAX_N=1024,8
-local graph,nets={},{}
-local graphN=0
-local native={revision={},ok=0,direct=0,missing=0,restarts=0}
--- B2/C samples and cooldowns live exclusively in the host SQLite archive.
-local GI,GN,GL,GK,GA,GW=1,2,3,4,5,6
+-- Identity is event-local; all history and diagnostic aliases belong to the host.
+local native={revision={},ok=0,direct=0,missing=0,changes=0}
+local GI,GK=1,2
 local HS,HL,HR,HA=1,2,3,4
-local function network(server)
-local n=nets[server]
-if not n then n={server=server,index={}};nets[server]=n end
-return n
-end
-local function ni(g,k)
-local a=g[GA]
-for i=1,#a,2 do if a[i]:lower()==k then return i end end
-end
-local function forget(g)
-if not graph[g]then return end
-local n=g[GN]
-for _,k in ipairs(g[GK])do if n.index[k]==g then n.index[k]=nil end end
-graph[g]=nil;graphN=graphN-1
-g[GK]=nil;g[GA]=nil;g[GW]=nil
-end
--- Quiet groups carry no detector samples. Release their transient index
--- entries under heap pressure; authoritative recognition stays in SQLite.
-local function trimQuiet()
-if not api.heap_bytes or graphN<512 then return end
-local used=api.heap_bytes()
-if used<1450*1024 then return end
-local target=used>=1700*1024 and 512 or 720
-if graphN<=target then return end
-local quiet={}
-for g in pairs(graph)do
-quiet[#quiet+1]=g
-end
-table.sort(quiet,function(a,b)
-if a[GL]~=b[GL]then return a[GL]<b[GL]end
-if a[GN].server~=b[GN].server then return a[GN].server<b[GN].server end
-return a[GI]<b[GI]
-end)
-for _,g in ipairs(quiet)do
-if graphN<=target then break end
-forget(g)
-end
-end
-local function addName(g,n,at)
-local k=valid(n)
-if k=="" or #n>64 or n:find("[/:]")then return end
-local a=g[GA]
-local i=ni(g,k)
-if i then
-if at>a[i+1]then a[i],a[i+1]=n,at end
-return i
-end
-i=#a+1
-if #a>=MAX_N*2 then
-i=1
-for j=3,#a,2 do if a[j+1]<a[i+1]then i=j end end
-if a[i+1]>at then return end
-end
-a[i],a[i+1]=n,at
-return i
-end
 local K,T,N,S,P,F=1,2,3,4,5,6
 -- Persistent references are the original source IDs, not volatile session indexes.
 local function ref(s)return s and s~="" and s or false end
@@ -539,12 +480,7 @@ for i,forms in ipairs({
 local j=0
 for v in forms:gmatch("[^|]+")do j=j+1;cForms[v]={i,j}end
 end
--- This small volatile index is now used only for diagnostic alias labels.
--- Detector state is projected from SQLite for the current channel and identity.
-function native.clear(server)
-for g in pairs(graph)do if g[GN].server==server then forget(g)end end
-nets[server]=nil
-end
+-- Only the verified native event is needed to evaluate a sender.
 function native.parse(e)
 local raw=e.sender and e.sender.archive_identity
 if not raw then return nil end
@@ -561,51 +497,16 @@ keys[#keys+1]=key;set[key]=true
 end
 local primary=prefix..node
 if not set[primary]then return nil end
-return gen..":"..rev,primary,keys,set,direct
+return gen..":"..rev,primary,keys,direct
 end
-function native.observe(e,now)
-local revision,primary,keys,set,direct=native.parse(e)
+function native.observe(e)
+local revision,primary,keys,direct=native.parse(e)
 if not revision then native.missing=native.missing+1;return nil end
-if native.revision[e.server]~=revision then
-native.clear(e.server);native.revision[e.server]=revision
-end
-local net=network(e.server)
-local old={}
-for _,key in ipairs(keys)do
-local g=net.index[key]
-if g then old[g]=true end
-end
-local keep,conflict
-for g in pairs(old)do
-local complete=now>=g[GL]and now-g[GL]<=TTL
-for _,key in ipairs(g[GK])do if not set[key]then complete=false;break end end
-if not complete or keep then conflict=true end
-keep=g
-end
--- Diagnostic aliases follow component growth; split/join conflicts reset
--- this presentation cache. The watchdog itself is checked by the host.
-if conflict then
-for g in pairs(old)do forget(g)end
-keep=nil;native.restarts=native.restarts+1
-end
-local g=keep
-if not g then
-if graphN>=MAX_G then
-local eldest,quiet
-for p in pairs(graph)do
-if not eldest or p[GL]<eldest[GL]then eldest=p end
-if not quiet or p[GL]<quiet[GL]then quiet=p end
-end
-if eldest then forget(quiet or eldest)end
-end
-g={primary,net,now,{},{},false}
-graph[g]=true;graphN=graphN+1
-end
-g[GI]=primary;g[GL]=now;g[GK]=keys
-for _,key in ipairs(keys)do net.index[key]=g end
-addName(g,e.nick,now)
+local previous=native.revision[e.server]
+if previous and previous~=revision then native.changes=native.changes+1 end
+native.revision[e.server]=revision
 if direct then native.direct=native.direct+1 else native.ok=native.ok+1 end
-return g
+return {primary,keys}
 end
 local function identify(e,g)
 local u=e.sender
@@ -687,23 +588,6 @@ local rows=readShard(n)
 if not rows then return false end
 rows[pick]={level=level,at=now,epoch=c.epoch}
 return savePart(n,rows)
-end
-local function aliases(g,e,now,room)
-local out={}
-local a=g[GA]
-for i=1,#a,2 do
-if a[i]:lower()~=e.nick:lower()and now>=a[i+1]and now-a[i+1]<TTL then out[#out+1]={a[i],a[i+1]}end
-end
-table.sort(out,function(a,b)
-if a[2]==b[2]then return a[1]<b[1]end
-return a[2]>b[2]
-end)
-local s=""
-for _,v in ipairs(out)do
-local part=(s=="" and " aliases " or "/")..v[1]
-if #s+#part<=room then s=s..part end
-end
-return s
 end
 local function hasVoice(e)
 return e.sender and e.sender.prefix=="+" or false
@@ -912,7 +796,7 @@ local line=string.format("AutoModV4 %s/%s %s %.1f%% infrazione %d (%s) motore %s
 e.server:sub(1,8),e.channel,e.nick,pct,nextLev,label,engine)..
 string.format(" rule %s score %d threshold %d count %d refs %s",rule,score,
 lim,count,refs)
-api.log(line..aliases(id,e,now,512-#line))
+api.log(line)
 api.log(string.format("WatchdogV4 %s %s/%s %s %s score=%d",
 engine,e.server:sub(1,8),e.channel,e.nick,rule,score))
 if apply then sanction(e,nextLev,engine)end
@@ -930,7 +814,7 @@ return
 end
 local line=string.format("AutoModV4 %s/%s %s %.1f%% infrazione 0 (monitor) motore %s rule %s score %d threshold %d count %d refs -",
 e.server:sub(1,8),e.channel,e.nick,100*hits/total,engine,rule,hits,lim,hits)
-api.log(line..aliases(id,e,now,512-#line))
+api.log(line)
 end
 -- B2/C keep their rule classification separate from the A/B1 watchdog.
 local slowGeo={teramana="teramo",teramano="teramo",teramani="teramo",teramane="teramo"}
@@ -1200,8 +1084,7 @@ api.storage.set("v4.sample.request",sample.wire)
 return
 end
 end
-trimQuiet()
-local obs=native.observe(e,now)
+local obs=native.observe(e)
 if kind=="ignore"then return end
 local pending,ci
 if sample then
@@ -1225,11 +1108,6 @@ flushStats()
 failed=false
 if not load()then api.log("V4: config non leggibile");return end
 local now=tonumber(e.timestamp)or 0
-for g in pairs(graph)do
-if now>=g[GL]and now-g[GL]>=TTL then forget(g)
-else
-end
-end
 for key,at in pairs(unres)do
 local server=key:match("^(.-)/")
 if now-at>life(server)then unres[key]=nil end
@@ -1286,7 +1164,7 @@ if op=="help" then help(rest);return end
 if op=="close" and rest=="" then api.close_pms();return end
 if op=="stats" then flushStats();statShow(e,rest);return end
 if op=="identita" and rest=="" then
-show(string.format("Identity native: %s; complete %d; direct-only %d; missing %d; volatile resets %d",native.revision[e.server]and "ON"or "ATTESA",native.ok,native.direct,native.missing,native.restarts));return end
+show(string.format("Identity native: %s; complete %d; direct-only %d; missing %d; revision changes %d",native.revision[e.server]and "ON"or "ATTESA",native.ok,native.direct,native.missing,native.changes));return end
 failed=false
 if not load()then show("Archivio indisponibile; moderazione sospesa");return end
 local c=config(e.server)
@@ -1401,9 +1279,7 @@ elseif op=="reset" and rest=="" then
 pend[e.server]=nil
 c.epoch=c.epoch+1
 if saveCfg()then
-for g in pairs(graph)do if g[GN].server==e.server then forget(g)end end
-nets[e.server]=nil
-native.ok=0;native.direct=0;native.missing=0;native.restarts=0
+native.ok=0;native.direct=0;native.missing=0;native.changes=0
 show("Cronologia ed escalation azzerate")
 else c.epoch=old.epoch;show("Reset non riuscito")end
 else show("Comando ignoto: /lua mod help")end

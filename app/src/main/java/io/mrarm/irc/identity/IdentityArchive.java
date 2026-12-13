@@ -1151,6 +1151,54 @@ public final class IdentityArchive {
         }
     }
 
+    /** Recent names from already verified node IDs, for a single local log only.
+     * The presentation budget never changes recognition or retained aliases.
+     * Query in SQL batches and keep only names that could fit in that report. */
+    public synchronized List<String> recentModerationAliases(List<Long> nodes, String currentNick,
+                                                              long now, int budget) {
+        if (budget <= 0 || nodes.isEmpty() || !file.exists()) return Collections.emptyList();
+        SQLiteDatabase db = store.getReadableDatabase();
+        Map<String,Long> recent = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        java.util.Comparator<Map.Entry<String,Long>> order = (a,b) -> {
+            int byTime = Long.compare(b.getValue(),a.getValue());
+            return byTime != 0 ? byTime : a.getKey().compareToIgnoreCase(b.getKey());
+        };
+        for (int i=0;i<nodes.size();i+=250) {
+            List<Long> batch=nodes.subList(i,Math.min(i+250,nodes.size()));
+            List<String> args=new ArrayList<>();
+            args.add(str(now-DAY_MS));args.add(str(now));args.add(currentNick);
+            for (Long node:batch) args.add(str(node));
+            String marks=String.join(",",Collections.nCopies(batch.size(),"?"));
+            try (Cursor c=db.rawQuery("SELECT n.value,MAX(a.last_seen) AS seen FROM identity_aliases a"
+                    +" JOIN atoms n ON n.id=a.nick WHERE a.last_seen>? AND a.last_seen<=?"
+                    +" AND n.value COLLATE NOCASE<>? AND a.identity_id IN ("+marks+")"
+                    +" GROUP BY n.value ORDER BY seen DESC,n.value COLLATE NOCASE,n.value",
+                    args.toArray(new String[0]))) {
+                int distinct=0;
+                java.util.Set<String> batchNames=new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+                while (distinct<budget && c.moveToNext()) {
+                    String name=c.getString(0);
+                    if (name.equalsIgnoreCase(currentNick) || !name.matches("[^\\s/:\\p{Cntrl}]{1,64}")
+                            || name.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>budget
+                            || !batchNames.add(name)) continue;
+                    distinct++;
+                    Long old=recent.get(name);
+                    if (old==null || c.getLong(1)>old) {
+                        recent.remove(name);recent.put(name,c.getLong(1));
+                    }
+                }
+            }
+            List<Map.Entry<String,Long>> sorted=new ArrayList<>(recent.entrySet());
+            sorted.sort(order);
+            for (int j=budget;j<sorted.size();j++) recent.remove(sorted.get(j).getKey());
+        }
+        List<Map.Entry<String,Long>> sorted=new ArrayList<>(recent.entrySet());
+        sorted.sort(order);
+        List<String> result=new ArrayList<>();
+        for (Map.Entry<String,Long> entry:sorted) result.add(entry.getKey());
+        return result;
+    }
+
     public synchronized Snapshot readIdentity(long id) {
         Snapshot hit = cache.get(id);
         if (hit != null) return hit;
