@@ -205,3 +205,8 @@ Audit #20 e CI #1521 verdi: zero errori Standard, 670 warning (-126), UnusedReso
 ### 4.5 — A45-11 plurali e prima tranche accessibilità
 
 Audit #21 e CI #1522 verdi: 0 errori, 651 warning Standard (-19), DefaultLocale azzerati. Completati tutti i 92 plurali MissingQuantity e corretti 16 gruppi di testi singolare/plurale; accessibilità: 20 immagini decorative dichiarate tali e tre FAB etichettati. 23 XML verificati localmente, gate traduzioni e README verdi, SHA blob remoti coincidenti. Nuovo Lint/CI e verifica TalkBack non eseguiti. Continuare con warning funzionali e prestazioni, strumenti legacy e revisione semantica. 4.5 aperta, nessuna Candidate.
+
+
+### 4.5 — A45-12 aggiornamenti liste e guida
+
+Audit #22 e CI #1523 verdi: 0 errori, 533/536 warning Standard/F-Droid, MissingQuantity azzerati, ContentDescription 16. Scheda server: eliminati riferimenti alle righe espanse espulse, aggiornamenti puntuali, posizione holder corrente e guardie null; limite 200 invariato. Chat: rimozione puntuale delle righe al rilascio offscreen. Guida: normalizzazione ricerca per voce immutabile e DiffUtil con intestazioni. Tre test aggiunti, nuova CI/Lint e misure reali non verificati. Restano call site più complessi, altri warning e copertura semantica. 4.5 aperta, nessuna Candidate.

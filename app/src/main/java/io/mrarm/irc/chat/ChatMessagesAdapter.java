@@ -343,12 +343,14 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
 
     /** Releases rendered message objects; the SQLite history remains untouched. */
     public void releaseMessages() {
+        int previousCount = getItemCount();
         clearReplyLookup();
         mMessages = new ArrayList<>();
         mPrependedMessages = new ArrayList<>();
         mFirstMessageDay = -1;
         mLastMessageDay = -1;
-        notifyDataSetChanged();
+        if (previousCount > 0)
+            notifyItemRangeRemoved(0, previousCount);
     }
 
     public void addMessagesToTop(List<MessageInfo> messages, List<MessageId> messageIds) {

@@ -971,17 +971,11 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
             return;
         }
         updateMessageList(() -> {
-            if (!mIsResumed || mRecyclerView == null) {
+            if (!mIsResumed || mRecyclerView == null || mStatusAdapter == null || mStatusMessages == null) {
                 mStatusChangedWhilePaused = true;
                 return;
             }
-            mStatusMessages.add(statusMessageInfo);
-            if (mStatusMessages.size() > MAX_LIVE_STATUS_MESSAGES) {
-                mStatusMessages.remove(0);
-                mStatusAdapter.notifyDataSetChanged();
-            } else {
-                mStatusAdapter.notifyItemInserted(mStatusMessages.size() - 1);
-            }
+            mStatusAdapter.appendLiveMessage(statusMessageInfo, MAX_LIVE_STATUS_MESSAGES);
             if (statusMessageInfo instanceof MaskFinderStatusMessageInfo) {
                 MaskFinderStatusMessageInfo maskRow =
                         (MaskFinderStatusMessageInfo) statusMessageInfo;
