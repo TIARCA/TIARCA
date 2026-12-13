@@ -38,6 +38,7 @@ import io.mrarm.chatlib.irc.IrcIdentityCache;
 import io.mrarm.chatlib.irc.IRCConnection;
 import io.mrarm.chatlib.irc.ServerConnectionData;
 import io.mrarm.irc.R;
+import io.mrarm.irc.identity.IdentityArchive;
 import io.mrarm.irc.util.ChannelOperatorUtils;
 import io.mrarm.irc.util.WarningHelper;
 import io.mrarm.irc.util.StyledAttributesHelper;
@@ -1940,7 +1941,7 @@ public final class LuaScriptDispatcher {
                 captured.length==LuaArchiveIdentity.CAPTURE_FIELDS&&
                 connection.getIdentityArchiveNetwork().equals(captured[5])&&
                 live.getSupportList().getCaseMapping().name().equals(captured[6])&&
-                Long.toString(io.mrarm.irc.identity.IdentityArchive.generation()).equals(captured[7])&&
+                Long.toString(IdentityArchive.generation()).equals(captured[7])&&
                 LuaModerationPolicy.isSelf(live.getSupportList().getCaseMapping(),nick,request.nick)&&
                 LuaModerationPolicy.sameObservedSender(request.senderMembership,
                         cache.membershipToken(request.channel,nick),captured,current.ident,current.host,
