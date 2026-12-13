@@ -586,8 +586,9 @@
     <string name="notification_in_app_mention">%1$s te-a menționat în %2$s</string>
     <string name="notification_in_app_close">Închide notificarea</string>
     <plurals name="notification_in_app_more">
-        <item quantity="one">și încă o notificare de verificat</item>
-        <item quantity="other">și alte %1$d notificări de verificat</item>
+        <item quantity="one">și încă %1$d notificare de verificat</item>
+        <item quantity="few">și alte %1$d notificări de verificat</item>
+        <item quantity="other">și alte %1$d de notificări de verificat</item>
     </plurals>
     <string name="pref_header_notifications">Notificări</string>
 

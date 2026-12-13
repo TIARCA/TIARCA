@@ -570,7 +570,7 @@
     <string name="notification_in_app_mention">%1$s mencionou você em %2$s</string>
     <string name="notification_in_app_close">Fechar alerta</string>
     <plurals name="notification_in_app_more">
-        <item quantity="one">e mais uma notificação para conferir</item>
+        <item quantity="one">e mais %1$d notificação para conferir</item>
         <item quantity="other">e mais %1$d notificações para conferir</item>
     </plurals>
     <string name="pref_header_notifications">Mensagens do canal</string>

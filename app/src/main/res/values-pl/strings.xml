@@ -602,8 +602,10 @@
     <string name="notification_in_app_mention">%1$s wspomniał o Tobie na %2$s</string>
     <string name="notification_in_app_close">Zamknij powiadomienie</string>
     <plurals name="notification_in_app_more">
-        <item quantity="one">i jeszcze jedno powiadomienie do sprawdzenia</item>
-        <item quantity="other">i jeszcze %1$d powiadomień do sprawdzenia</item>
+        <item quantity="one">i jeszcze %1$d powiadomienie do sprawdzenia</item>
+        <item quantity="few">i jeszcze %1$d powiadomienia do sprawdzenia</item>
+        <item quantity="many">i jeszcze %1$d powiadomień do sprawdzenia</item>
+        <item quantity="other">i jeszcze %1$d powiadomienia do sprawdzenia</item>
     </plurals>
     <string name="pref_header_notifications">Tryb</string>
 

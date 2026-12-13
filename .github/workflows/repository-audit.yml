@@ -55,7 +55,6 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-          ref: '93bb75f35eb6c97353ffa75d811831861163c8b8'
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -80,16 +79,13 @@ jobs:
           directory="$RUNNER_TEMP/tiarca-robolectric-4.17"
           bash tools/prepare_robolectric_jars.sh "$directory" 17
           echo "ROBOLECTRIC_DEPENDENCY_DIR=$directory" >> "$GITHUB_ENV"
-      - name: Measure Identity Engine on baseline with the new test harness
+      - name: Measure Identity Engine on the current PR tree
         if: matrix.flavor == 'Standard'
         shell: bash
-        env:
-          AUDIT_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          test_path="app/src/test/java/io/mrarm/irc/lua/LuaArchiveIdentityTest.java"
-          # Only replace the test harness; production sources remain pinned.
-          git show "$AUDIT_HEAD:$test_path" > "$test_path"
+          printf 'Identity cache test tree: '
+          git rev-parse HEAD
           gradle :app:testStandardDebugUnitTest --tests 'io.mrarm.irc.lua.LuaArchiveIdentityTest.auditComponentCacheWorkload'
           python - <<'PY'
           import pathlib, xml.etree.ElementTree as ET
@@ -100,9 +96,15 @@ jobs:
           if not rows: raise SystemExit("Identity cache audit measurement missing")
           print("\n".join(rows))
           PY
-      - name: Analyze baseline Android application
+      - name: Analyze current Android application
         if: always() && !cancelled()
-        run: gradle :app:lint${{ matrix.flavor }}Debug --continue
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/audit-provenance
+          git rev-parse HEAD > build/audit-provenance/lint-commit.txt
+          git rev-parse HEAD^{tree} > build/audit-provenance/lint-tree.txt
+          gradle :app:lint${{ matrix.flavor }}Debug --continue
       - name: Upload lint reports including failures
         if: always()
         uses: actions/upload-artifact@v6
@@ -112,5 +114,6 @@ jobs:
             app/build/reports/lint*
             app/build/intermediates/lint*
             app/build/test-results/testStandardDebugUnitTest/TEST-*.xml
+            build/audit-provenance/
           if-no-files-found: warn
           retention-days: 30

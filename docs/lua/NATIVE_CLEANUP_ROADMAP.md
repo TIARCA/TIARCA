@@ -100,3 +100,8 @@ Preflight di tutte le sezioni note prima di modificare preferenze, connessioni e
 ## 4.5 — registro operativo
 
 [Baseline e registro audit](../audit/README.md), inventario immutabile di 1362 blob. Scansione automatizzata per file sul baseline e lint delle due distribuzioni separati dalla CI ordinaria. Non chiudere la fase solo perché la scansione o la CI sono verdi. Leggere report, confermare i candidati, registrare la revisione semantica e misure cache; risolvere i finding confermati o documentare la decisione.
+
+
+### 4.5 — primo esito e correzioni puntuali
+
+Audit #1: 1362/1362 file esaminati automaticamente, zero errori di formato/integrità; 1792 candidati e Lint 580 errori/855 warning per flavor, non equivalenti a bug confermati. Cache host 200/200 hit, media 0,025 ms vs 17,28 ms a freddo. Correzioni per 10 errori non MissingTranslation implementate; Lint successivo sul checkout corrente, senza soppressioni. 570 chiavi con traduzioni mancanti e revisione semantica ancora aperte. Dettagli nel [registro](../audit/README.md). CI #1502 verde dopo retry HTTP 429; riproducibilità #673 classificata verde.

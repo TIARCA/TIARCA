@@ -570,7 +570,7 @@
     <string name="notification_in_app_mention">%1$s mainitsi sinut kanavalla %2$s</string>
     <string name="notification_in_app_close">Sulje ilmoitus</string>
     <plurals name="notification_in_app_more">
-        <item quantity="one">ja yksi muu ilmoitus tarkistettavana</item>
+        <item quantity="one">ja %1$d muu ilmoitus tarkistettavana</item>
         <item quantity="other">ja %1$d muuta ilmoitusta tarkistettavana</item>
     </plurals>
     <string name="pref_header_notifications">Ilmoitukset</string>

@@ -461,7 +461,7 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
         words.addView(label);
         TextView value=text(display,15,primary,false);
         value.setPadding(dp(3),0,dp(5),dp(6));
-        value.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
+        value.setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE);
         words.addView(value,new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
         row.addView(words,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));

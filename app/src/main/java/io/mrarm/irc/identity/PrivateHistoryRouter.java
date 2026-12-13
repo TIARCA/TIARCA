@@ -270,16 +270,16 @@ public final class PrivateHistoryRouter {
 
     private static PrivateHistoryScope scopeForNode(IdentityArchive archive,long node,
             IdentityRecognition.Sample sample,long generation) {
-            String instance=archive.archiveInstance();
-            if(instance==null)return null;
-            String nodeOwner=instance+"/node/"+node;
-            IdentityArchive.AccountAnchor anchor=archive.privateAccountAnchor(node,sample);
+        String instance=archive.archiveInstance();
+        if(instance==null)return null;
+        String nodeOwner=instance+"/node/"+node;
+        IdentityArchive.AccountAnchor anchor=archive.privateAccountAnchor(node,sample);
         String owner=anchor==null?nodeOwner:instance+"/account/"+anchor.id;
         Set<String> read=new LinkedHashSet<>();
         for(long id:archive.privateRelatedNodes(node,sample))
             read.add(instance+"/node/"+id);
         if(generation!=IdentityArchive.generation())return null;
-            return archive.withPrivateSessions(new PrivateHistoryScope(owner,read));
+        return archive.withPrivateSessions(new PrivateHistoryScope(owner,read));
     }
 
 }

@@ -632,7 +632,7 @@
     <string name="notification_in_app_mention">%1$s ti ha menzionato in %2$s</string>
     <string name="notification_in_app_close">Chiudi notifica</string>
     <plurals name="notification_in_app_more">
-        <item quantity="one">e un\'altra notifica da esaminare</item>
+        <item quantity="one">e %1$d altra notifica da esaminare</item>
         <item quantity="other">e altre %1$d notifiche da esaminare</item>
     </plurals>
     <string name="pref_header_notifications">Notifiche</string>
