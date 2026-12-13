@@ -142,7 +142,7 @@ public class LuaAutoModStorageTest {
 
     private LuaScriptStorage.Snapshot sample(long node,String ids,long at,String channel,String description)
             throws IOException {
-        LuaScriptStorage.Snapshot initial=snap(node,ids,at);
+        LuaScriptStorage.Snapshot initial=db.snapshot(SCRIPT,SERVER,wire(node,ids),at,false,channel);
         return db.prepareSamples(SCRIPT,initial.version,channel,description);
     }
     private long[] statistics(LuaScriptStorage.Snapshot snapshot) {
@@ -201,7 +201,7 @@ public class LuaAutoModStorageTest {
         assertEquals(NOW+603,statistics(sample(1,"1",NOW+604,"#room",AD))[5]);
         assertFalse(db.portable(SCRIPT).containsKey(LuaAutoModSamples.RESULT));
         assertFalse(db.portable(SCRIPT).containsKey(LuaAutoModSamples.DONE));
-        String cfg=SERVER+"\t1\tlive\t1\t1\t75\t15\t2\t3\t2\t";
+        String cfg=SERVER+"\t1\t2\t1\t1\t0\t0";
         LuaScriptStorage.Snapshot reset=db.snapshot(SCRIPT,SERVER,null,NOW+605,false);
         assertTrue(db.commit(SCRIPT,reset.version,Arrays.asList("store",LuaAutoModConfig.WRITE,cfg)));
         assertEquals(1,statistics(sample(1,"1",NOW+606,"#room",AD))[0]);
@@ -229,20 +229,16 @@ public class LuaAutoModStorageTest {
         assertEquals(0,stats[11]);assertEquals(1,stats[14]);
     }
 
-    private LuaScriptStorage.Snapshot watch(long node,String ids,long at,String channel,int revision) throws IOException {
+    private LuaScriptStorage.Snapshot scopedSnapshot(long node,String ids,long at,String channel,int revision) throws IOException {
         return db.snapshot(SCRIPT,SERVER,"native|1|"+revision+"|"+INSTANCE+"|"+node+"|0|"+ids,at,false,channel);
     }
-    private void saveWatch(LuaScriptStorage.Snapshot s,long at,int score) throws IOException {
-        assertTrue(db.commit(SCRIPT,s.version,Arrays.asList("store",LuaAutoModWatch.META,score+","+at+",0,0")));
-    }
-
     private String stats(String command,long at) throws IOException {
         return value(db.snapshot(SCRIPT,SERVER,null,at,false,null,command),LuaAutoModStats.RESULT);
     }
 
     @Test public void statisticsKeepAllThirtyDayDetailsAndLifetimeTotalsAfterReopen() throws Exception {
         for(int i=0;i<1300;i++) {
-            LuaScriptStorage.Snapshot state=watch(i+1,Long.toString(i+1),NOW+i,"#room",0);
+            LuaScriptStorage.Snapshot state=scopedSnapshot(i+1,Long.toString(i+1),NOW+i,"#room",0);
             assertTrue(db.commit(SCRIPT,state.version,Arrays.asList("store",LuaAutoModStats.RECORD,"1")));
         }
         db.close();db=new LuaAutoModStorage(context,directory,legacy);
@@ -259,14 +255,14 @@ public class LuaAutoModStorageTest {
     }
 
     @Test public void statisticsCommitAtomicallyWithModerationState() throws Exception {
-        LuaScriptStorage.Snapshot state=watch(1,"1",NOW,"#room",0);
+        LuaScriptStorage.Snapshot state=scopedSnapshot(1,"1",NOW,"#room",0);
         try {
             db.commit(SCRIPT,state.version,Arrays.asList("store",LuaAutoModStats.RECORD,"2",
                     "store",shard(2),row(2,2,NOW,1)));
             fail("Foreign infraction accepted");
         } catch(IOException expected) { }
         assertTrue(stats("mod stats all",NOW+1).contains("Mute 2m: 0"));
-        state=watch(1,"1",NOW+2,"#room",0);
+        state=scopedSnapshot(1,"1",NOW+2,"#room",0);
         assertTrue(db.commit(SCRIPT,state.version,Arrays.asList("store",LuaAutoModStats.RECORD,"2",
                 "store",RECORD,"2")));
         assertTrue(stats("mod stats all",NOW+3).contains("Mute 2m: 1"));
@@ -299,112 +295,77 @@ public class LuaAutoModStorageTest {
         } catch(IOException expected) { }
     }
 
-    private static String hex(byte[] value) {
-        StringBuilder b=new StringBuilder();
-        for(byte v:value)b.append(String.format(java.util.Locale.ROOT,"%02x",v&255));
-        return b.toString();
-    }
-    private static String reference(String key,long at,long count,long first) {
-        byte[] k=key.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        java.nio.ByteBuffer b=java.nio.ByteBuffer.allocate(30+k.length)
-                .order(java.nio.ByteOrder.LITTLE_ENDIAN);
-        b.putLong(at).putLong(count).putLong(first).putShort((short)k.length).put(k)
-                .putShort((short)0).putShort((short)0);
-        return hex(b.array());
-    }
-    private LuaScriptStorage.Snapshot prepareWatch(String kind,String key,long at,int seconds) throws IOException {
-        LuaScriptStorage.Snapshot state=watch(1,"1",at,"#room",0);
-        return db.prepareSamples(SCRIPT,state.version,"#room","W1\n"+kind+","+seconds+",75,"
-                +hex(key.getBytes(java.nio.charset.StandardCharsets.UTF_8))+"\n");
-    }
-
-    @Test public void referencesSurviveFormerCeilingsAndReopenAndAreProjectedSparingly() throws Exception {
-        for(int i=0;i<80;i++) {
-            long at=NOW+i;
-            String a="word"+i+" unique"+i+" sample"+i+" test"+i;
-            LuaScriptStorage.Snapshot state=prepareWatch("a",a,at,900);
-            assertNull(value(state,LuaAutoModWatch.MATCH));
-            assertTrue(db.commit(SCRIPT,state.version,Arrays.asList("store",LuaAutoModWatch.META,"1,"+at+",0,0",
-                    "store",LuaAutoModWatch.DONE,reference(a,at,1,0))));
-            String b="AGE:f:"+(18+i);
-            state=prepareWatch("b",b,at,900);
-            assertNull(value(state,LuaAutoModWatch.MATCH));
-            assertTrue(db.commit(SCRIPT,state.version,Arrays.asList("store",LuaAutoModWatch.DONE,reference(b,at,1,at))));
-        }
-        db.close();db=new LuaAutoModStorage(context,directory,legacy);
-        LuaScriptStorage.Snapshot a=prepareWatch("a","word0 unique0 sample0 test0",NOW+81,900);
-        assertEquals(reference("word0 unique0 sample0 test0",NOW,1,0),value(a,LuaAutoModWatch.MATCH));
-        assertNull(value(a,"v4.watch.recent1"));
-        a=prepareWatch("a","word0 unique0 sample0 changed",NOW+82,900);
-        assertEquals(reference("word0 unique0 sample0 test0",NOW,1,0),value(a,LuaAutoModWatch.MATCH));
-        LuaScriptStorage.Snapshot b=prepareWatch("b","AGE:f:18",NOW+83,900);
-        assertEquals(reference("AGE:f:18",NOW,1,NOW),value(b,LuaAutoModWatch.MATCH));
-        assertTrue(db.commit(SCRIPT,b.version,Arrays.asList("store",LuaAutoModWatch.META,"2,"+(NOW+83)+",0,0",
-                "store",LuaAutoModWatch.DONE,reference("AGE:f:18",NOW+83,2,NOW))));
-        try(android.database.Cursor c=db.getReadableDatabase().rawQuery("SELECT count(*) FROM watch_refs",null)) {
-            assertTrue(c.moveToFirst());assertEquals(160,c.getInt(0));
-        }
-        assertNull(value(prepareWatch("b","AGE:f:18",NOW+901,900),LuaAutoModWatch.MATCH));
-        assertNull(value(prepareWatch("a","word0 unique0 sample0 test0",NOW+901,900),LuaAutoModWatch.MATCH));
-        db.snapshot(SCRIPT,SERVER,null,NOW+8000,true);
-        try(android.database.Cursor c=db.getReadableDatabase().rawQuery("SELECT count(*) FROM watch_refs",null)) {
-            assertTrue(c.moveToFirst());assertEquals(0,c.getInt(0));
-        }
-    }
-
-    @Test public void schemaFiveWatchReferencesAreMigratedWithoutDroppingMetadata() throws Exception {
-        saveWatch(watch(1,"1",NOW,"#room",0),NOW,4);
+    @Test public void schemaSevenRetiresWatchdogWithoutDroppingCurrentHistory() throws Exception {
+        LuaScriptStorage.Snapshot state=sample(1,"1",NOW,"#room",AD);
+        assertTrue(db.commit(SCRIPT,state.version,Arrays.asList("store",LuaAutoModSamples.DONE,"0,0",
+                "store",RECORD,"2","store",LuaAutoModStats.RECORD,"2")));
+        preference(SERVER,LuaAutoModConfig.ADD,"#room");
+        preference(SERVER,LuaAutoModConfig.ALLOW,"acct\talias");
         android.database.sqlite.SQLiteDatabase raw=db.getWritableDatabase();
-        raw.execSQL("DROP TABLE watch_refs");
-        for(String table:LuaAutoModConfigStorage.TABLES)raw.execSQL("DROP TABLE "+table);
-        org.json.JSONObject state=new org.json.JSONObject();
-        state.put(LuaAutoModWatch.META,"4,"+NOW+",0,0");
-        state.put("v4.watch.a1",reference("one two three four",NOW,2,0));
-        state.put("v4.watch.b1",reference("AGE:f:18",NOW,2,NOW-5));
-        raw.execSQL("UPDATE watchdogs SET state=?",new Object[]{state.toString()});
-        raw.setVersion(5);
-        db.close();db=new LuaAutoModStorage(context,directory,legacy);
-        LuaScriptStorage.Snapshot selected=prepareWatch("a","one two three four",NOW+1,900);
-        assertEquals("4,"+NOW+",0,0",value(selected,LuaAutoModWatch.META));
-        assertEquals(reference("one two three four",NOW,2,0),value(selected,LuaAutoModWatch.MATCH));
-        assertEquals(reference("AGE:f:18",NOW,2,NOW-5),
-                value(prepareWatch("b","AGE:f:18",NOW+2,900),LuaAutoModWatch.MATCH));
+        raw.execSQL("CREATE TABLE watchdogs(id INTEGER PRIMARY KEY,state TEXT NOT NULL)");
+        raw.execSQL("CREATE TABLE watch_refs(id INTEGER PRIMARY KEY,owner INTEGER REFERENCES watchdogs(id))");
+        raw.execSQL("INSERT INTO watchdogs VALUES(1,'obsolete')");
+        raw.execSQL("INSERT INTO watch_refs VALUES(1,1)");
+        raw.execSQL("INSERT INTO settings VALUES(?,?,?)",new Object[]{SCRIPT,"v4.watch.meta","obsolete"});
+        String old=SERVER+"\t1\tlive\t1\t1\t75\t15\t2\t3\t1\t\t30\t3\t2\t1\t123\t456";
+        String other="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        raw.execSQL("INSERT INTO mod_config VALUES(?,?,?)",new Object[]{SCRIPT,SERVER,old});
+        raw.execSQL("INSERT INTO mod_config VALUES(?,?,?)",new Object[]{SCRIPT,other,
+                other+"\t1\tmonitor\t1\t1\t75\t15\t2\t3\t1\t\t30\t3\t2\t2\t0\t0"});
+        raw.setVersion(7);db.close();db=new LuaAutoModStorage(context,directory,legacy);
+        state=db.snapshot(SCRIPT,SERVER,wire(1,"1"),NOW+1,false,"#room","mod stato","acct");
+        assertEquals(SERVER+"\t1\t1\t1\t0\t123\t456",value(state,LuaAutoModConfig.CONFIG));
+        assertEquals("1",value(state,LuaAutoModConfig.CHANNEL));
+        assertEquals("1",value(state,LuaAutoModConfig.EXEMPT));
+        assertEquals(inf(2,NOW),value(state,INF));
+        assertEquals(2,statistics(sample(1,"1",NOW+1,"#room",AD))[0]);
+        assertTrue(stats("mod stats all",NOW+1).contains("Mute 2m: 1"));
+        assertEquals(other+"\t1\t1\t0\t0\t0\t0",value(db.snapshot(SCRIPT,other,null,NOW+1,false),
+                LuaAutoModConfig.CONFIG));
+        assertFalse(db.portable(SCRIPT).containsKey("v4.watch.meta"));
+        java.io.ByteArrayOutputStream exported=new java.io.ByteArrayOutputStream();
+        db.exportConfig(SCRIPT,exported);
+        db.remove(SCRIPT);
+        db.restoreConfig(SCRIPT,new java.io.ByteArrayInputStream(exported.toByteArray()));
+        state=db.snapshot(SCRIPT,SERVER,null,NOW+2,false,"#room","mod stato","acct");
+        assertEquals(SERVER+"\t1\t1\t1\t0\t123\t456",value(state,LuaAutoModConfig.CONFIG));
+        assertEquals("1",value(state,LuaAutoModConfig.CHANNEL));
+        assertEquals("1",value(state,LuaAutoModConfig.EXEMPT));
+        assertEquals(other+"\t1\t1\t0\t0\t0\t0",value(db.snapshot(SCRIPT,other,null,NOW+2,false),
+                LuaAutoModConfig.CONFIG));
+        // A portable backup from v7 also cannot promote MONITOR into LIVE.
+        java.io.ByteArrayOutputStream oldBackup=new java.io.ByteArrayOutputStream();
+        try(java.io.DataOutputStream data=new java.io.DataOutputStream(oldBackup)) {
+            data.writeInt(0x41434631);data.writeByte(1);data.writeUTF(other);
+            data.writeUTF(other+"\t1\tmonitor\t1\t1\t75\t15\t2\t3\t5\t\t30\t3\t2\t2\t0\t0");
+            data.writeByte(0);
+        }
+        db.restoreConfig(SCRIPT,new java.io.ByteArrayInputStream(oldBackup.toByteArray()));
+        assertEquals(other+"\t1\t5\t0\t0\t0\t0",value(db.snapshot(SCRIPT,other,null,NOW+3,false),
+                LuaAutoModConfig.CONFIG));
+        try(android.database.Cursor c=db.getReadableDatabase().rawQuery(
+                "SELECT name FROM sqlite_master WHERE name IN ('watchdogs','watch_refs')",null)) {
+            assertFalse(c.moveToFirst());
+        }
+        try(android.database.Cursor c=db.getReadableDatabase().rawQuery("PRAGMA foreign_key_check",null)) {
+            assertFalse(c.moveToFirst());
+        }
     }
 
-    @Test public void watchdogStateHasNoGlobalGroupCeilingAndSurvivesReopen() throws Exception {
-        for(int i=1;i<=1050;i++)saveWatch(watch(i,Integer.toString(i),NOW,"#room",0),NOW,i);
-        db.close();db=new LuaAutoModStorage(context,directory,legacy);
-        for(int i=1;i<=1050;i++)
-            assertEquals(i+","+NOW+",0,0",value(watch(i,Integer.toString(i),NOW+1,"#room",0),LuaAutoModWatch.META));
-        assertNull(value(watch(1,"1",NOW+1,"#else",0),LuaAutoModWatch.META));
-        assertNull(value(watch(1,"1",NOW+7201,"#room",0),LuaAutoModWatch.META));
-        assertFalse(db.portable(SCRIPT).containsKey(LuaAutoModWatch.META));
-    }
-
-    @Test public void watchdogStateFollowsGrowthButRejectsSplitMergeAndReset() throws Exception {
-        saveWatch(watch(1,"1",NOW,"#room",0),NOW,1);
-        LuaScriptStorage.Snapshot growth=watch(2,"1,2",NOW+1,"#room",0);
-        assertEquals("1,"+NOW+",0,0",value(growth,LuaAutoModWatch.META));
-        saveWatch(growth,NOW+1,2);
-        assertNull(value(watch(2,"2",NOW+2,"#room",0),LuaAutoModWatch.META));
-        assertEquals("2,"+(NOW+1)+",0,0",value(watch(2,"1,2",NOW+2,"#room",1),LuaAutoModWatch.META));
-        saveWatch(watch(1,"1",NOW+3,"#room",1),NOW+3,1);
-        saveWatch(watch(3,"3",NOW+3,"#room",1),NOW+3,3);
-        assertNull(value(watch(1,"1,3",NOW+4,"#room",1),LuaAutoModWatch.META));
-        LuaScriptStorage.Snapshot reset=db.snapshot(SCRIPT,SERVER,null,NOW+4,false);
-        assertTrue(db.commit(SCRIPT,reset.version,Arrays.asList("store",LuaAutoModConfig.WRITE,
-                SERVER+"\t1\tlive\t1\t1\t75\t15\t2\t3\t2\t")));
-        assertNull(value(watch(1,"1",NOW+5,"#room",1),LuaAutoModWatch.META));
-    }
-
-    @Test public void unrelatedRelationRevisionPreservesExactGroupButNotChangedMembership() throws Exception {
-        saveWatch(watch(7,"7",NOW,"#room",0),NOW,4);
-        saveWatch(watch(1,"1,2",NOW,"#room",0),NOW,2);
-        assertEquals("4,"+NOW+",0,0",value(watch(7,"7",NOW+1,"#room",1),LuaAutoModWatch.META));
-        assertNull(value(watch(1,"1",NOW+1,"#room",1),LuaAutoModWatch.META));
-        assertNull(value(watch(7,"7,8",NOW+1,"#room",1),LuaAutoModWatch.META));
-        assertNull(value(db.snapshot(SCRIPT,SERVER,"native|2|1|"+INSTANCE+"|7|0|7",
-                NOW+1,false,"#room"),LuaAutoModWatch.META));
+    @Test public void retiredProtocolAndForeignSampleChannelAreRejected() throws Exception {
+        LuaScriptStorage.Snapshot state=db.snapshot(SCRIPT,SERVER,wire(1,"1"),NOW,false,"#room");
+        try {
+            db.prepareSamples(SCRIPT,state.version,"#other",AD);
+            fail("Foreign sample channel");
+        } catch(IOException expected) { }
+        try {
+            db.prepareSamples(SCRIPT,state.version,"#room","W1\nn,900,75,\n");
+            fail("Retired combined protocol");
+        } catch(IOException expected) { }
+        try {
+            db.commit(SCRIPT,state.version,Arrays.asList("store","v4.watch.meta","1,0,0,0"));
+            fail("Retired watchdog write");
+        } catch(IOException expected) { }
     }
 
     @Test public void compactionPreservesInfractionAndReceipt() throws Exception {
@@ -470,18 +431,17 @@ public class LuaAutoModStorageTest {
             assertEquals("4",wire.split("\\|",-1)[5]);
             LuaScriptStorage.Snapshot projected=db.snapshot(SCRIPT,SERVER,wire,seconds+1,false);
             assertEquals(inf(4,seconds),value(projected,INF));
-            String[] lastCapture=LuaArchiveIdentity.capture(context,
-                    new String[]{"guest","host69","","largeAccount",""},
-                    io.mrarm.irc.identity.IdentityRecognition.SIMOSNAP,io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459);
-            String lastWire=bridge.resolve(context,lastCapture,"Large69",seconds);
-            saveWatch(db.snapshot(SCRIPT,SERVER,lastWire,seconds+1,false,"#room"),seconds+1,4);
-            assertEquals("4,"+(seconds+1)+",0,0",value(
-                    db.snapshot(SCRIPT,SERVER,wire,seconds+2,false,"#room"),LuaAutoModWatch.META));
+            LuaScriptStorage.Snapshot lastState=db.snapshot(SCRIPT,SERVER,seed,seconds+1,false,"#room");
+            LuaScriptStorage.Snapshot lastSample=db.prepareSamples(SCRIPT,lastState.version,"#room",AD);
+            sampleCommit(lastSample,"0,0");
+            LuaScriptStorage.Snapshot component=db.snapshot(SCRIPT,SERVER,wire,seconds+2,false,"#room");
+            assertEquals(2,statistics(db.prepareSamples(SCRIPT,component.version,"#room",AD))[0]);
             io.mrarm.irc.identity.IdentityArchive.Evidence edge=archive.related(first,now,64).evidence.get(0);
             archive.suppressKey(first,edge.kind,edge.key,true);
             String separated=bridge.resolve(context,capture,"Large0",seconds);
             assertEquals("0,0",value(db.snapshot(SCRIPT,SERVER,separated,seconds+2,false),INF));
-            assertNull(value(db.snapshot(SCRIPT,SERVER,separated,seconds+3,false,"#room"),LuaAutoModWatch.META));
+            LuaScriptStorage.Snapshot split=db.snapshot(SCRIPT,SERVER,separated,seconds+3,false,"#room");
+            assertEquals(1,statistics(db.prepareSamples(SCRIPT,split.version,"#room",AD))[0]);
             assertEquals(inf(4,seconds),value(db.snapshot(SCRIPT,SERVER,seed,seconds+2,false),INF));
         } finally { archive.clear(); }
     }
@@ -594,11 +554,10 @@ public class LuaAutoModStorageTest {
         assertEquals("1",value(state,LuaAutoModConfig.EXEMPT));
         LuaAutoModConfig.Config cfg=LuaAutoModConfig.parse(value(state,LuaAutoModConfig.CONFIG),false);
         assertEquals(8,cfg.epoch);
-        assertTrue(cfg.wire.endsWith("\t15\t4\t2\t0\t123\t456"));
-        assertTrue(cfg.wire.startsWith(SERVER+"\t0\tlive"));
+        assertEquals(SERVER+"\t0\t8\t1\t0\t123\t456",cfg.wire);
         state=db.snapshot(SCRIPT,other,null,NOW,false,"#second","mod stato","otheracct");
         assertEquals("1",value(state,LuaAutoModConfig.COUNT));assertEquals("1",value(state,LuaAutoModConfig.EXEMPT));
-        assertTrue(value(state,LuaAutoModConfig.CONFIG).endsWith("\t30\t3\t1\t1\t0\t0"));
+        assertEquals(other+"\t1\t1\t0\t0\t0\t0",value(state,LuaAutoModConfig.CONFIG));
         assertFalse(db.portable(SCRIPT).containsKey("v4.cfg"));assertFalse(db.portable(SCRIPT).containsKey("v4.allow"));
     }
 
@@ -639,7 +598,7 @@ public class LuaAutoModStorageTest {
         } catch(IOException expected) { }
         assertFalse(db.portable(SCRIPT).containsKey("v4.allow"));
         assertEquals("0,0",value(snap(2,"2",NOW+2),INF));
-        String cfg=SERVER+"\t1\tlive\t1\t1\t75\t15\t2\t3\t2\t";
+        String cfg=SERVER+"\t1\t2\t1\t1\t0\t0";
         s=db.snapshot(SCRIPT,SERVER,null,NOW+3,false);
         assertTrue(db.commit(SCRIPT,s.version,Arrays.asList("store",LuaAutoModConfig.WRITE,cfg)));
         assertEquals("0,0",value(snap(1,"1",NOW+4),INF));

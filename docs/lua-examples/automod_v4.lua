@@ -309,19 +309,15 @@ local function config(server)
 local row=api.storage.get("v4.config")
 if not row then return nil end
 local f={}for v in(row.."\t"):gmatch("(.-)\t")do f[#f+1]=v end
-if #f~=17 or f[1]~=server or f[11]~=""or
-(f[3]~="monitor" and f[3]~="live")then return nil end
-local c={on=f[2]=="1",mode=f[3],epoch=tonumber(f[10]),
-c=f[14]~="0",cLive=f[14]=="2",b2=f[15]~="0",b2Live=f[15]=="2",
-cSince=tonumber(f[16]),b2Since=tonumber(f[17])}
+if #f~=7 or f[1]~=server then return nil end
+local c={on=f[2]=="1",epoch=tonumber(f[3]),c=f[4]=="1",b2=f[5]=="1",
+cSince=tonumber(f[6]),b2Since=tonumber(f[7])}
 if not c.epoch or not c.cSince or not c.b2Since then return nil end
 return c
 end
 local function saveCfg(server,c)
--- Retired A/B1 positions are retained only in the host migration wire.
-return pcall(api.storage.set,"v4.config.write",table.concat({server,c.on and 1 or 0,c.mode,
-0,0,75,15,2,3,c.epoch,"",30,3,c.cLive and 2 or c.c and 1 or 0,c.b2Live and 2 or c.b2 and 1 or 0,
-c.cSince or 0,c.b2Since or 0},"\t"))
+return pcall(api.storage.set,"v4.config.write",table.concat({server,c.on and 1 or 0,c.epoch,
+c.c and 1 or 0,c.b2 and 1 or 0,c.cSince or 0,c.b2Since or 0},"\t"))
 end
 -- Identity is event-local; all history and diagnostic aliases belong to the host.
 local native={revision={},ok=0,direct=0,missing=0,changes=0}
@@ -423,9 +419,9 @@ api.tmute(ch,nick,duration)
 if hasVoice(e)then api.mode(ch,nick,"-v")end
 end
 end
--- One event-local statistic action, committed with the watchdog and infraction.
+-- One event-local statistic action, committed with the sample and infraction.
 local function statRec(e,now,label,level)
-local k=label=="monitor" and 7 or label=="avviso" and 1 or
+local k=label=="avviso" and 1 or
 label=="tmute" and level or label=="tbankick" and(level==4 and 5 or 6)
 if k then api.storage.set("v4.stats.record",tostring(k))end
 end
@@ -437,30 +433,22 @@ local function detected(e,id,engine,rule,pct,now,c,score,lim,count,refs)
 local level,bestAt=native.history(now)
 if level==nil then api.log("V4: archivio identita/storico non leggibile; moderazione sospesa");return end
 local nextLev=math.min(5,level+1)
-local apply=c.mode=="live" and(level<5 or now-(bestAt or now)>=10)
+local apply=level<5 or now-(bestAt or now)>=10
 if apply and not native.save(nextLev)then
 api.log("V4: storico nativo non scrivibile; moderazione sospesa");return
 end
-local label=c.mode=="live" and(apply and action(e,nextLev)or "escalation")or "monitor"
+local label=apply and action(e,nextLev)or "escalation"
 local line=string.format("AutoModV4 %s/%s %s %.1f%% infrazione %d (%s) motore %s",
 e.server:sub(1,8),e.channel,e.nick,pct,nextLev,label,engine)..
 string.format(" rule %s score %d threshold %d count %d refs %s",rule,score,
 lim,count,refs)
 api.log(line)
-api.log(string.format("WatchdogV4 %s %s/%s %s %s score=%d",
-engine,e.server:sub(1,8),e.channel,e.nick,rule,score))
 if apply then sanction(e,nextLev,engine)end
 statRec(e,now,label,nextLev)
 end
 local function slowReport(e,id,now,engine,rule,hits,total,lim,pending)
-if pending then
--- B2 is evaluated before C. One live decision per triggering message.
+-- B2 is evaluated before C. One decision per triggering message.
 if not pending[1]then pending[1]={engine,rule,100*hits/total,hits,lim}end
-return
-end
-local line=string.format("AutoModV4 %s/%s %s %.1f%% infrazione 0 (monitor) motore %s rule %s score %d threshold %d count %d refs -",
-e.server:sub(1,8),e.channel,e.nick,100*hits/total,engine,rule,hits,lim,hits)
-api.log(line)
 end
 -- B2/C share the common classification and native sample history.
 local slowGeo={teramana="teramo",teramano="teramo",teramani="teramo",teramane="teramo"}
@@ -547,7 +535,7 @@ local hits,total,first,n=v[1],v[2],v[3],v[4]
 local lim=(n==0 and 3 or n==1 and 4 or n<5 and 5 or 6)+v[5]
 if hits>=lim and hits*4>=total*3 and now-first>=300 then
 bReport=true
-slowReport(e,id,now,"B2","B2_HOUR",hits,total,lim,c.b2Live and pending)
+slowReport(e,id,now,"B2","B2_HOUR",hits,total,lim,pending)
 end
 end
 if d.slow and v[13]==0 and c.c and (d.key or d.ordinary)and
@@ -555,7 +543,7 @@ if d.slow and v[13]==0 and c.c and (d.key or d.ordinary)and
 local hits,total,first=v[7],v[8],v[9]
 if v[10]==0 and hits>=4 and hits*5>=total*4 and now-first>=900 then
 cReport=true
-slowReport(e,id,now,"C","C_EXACT_SIX",hits,total,4,c.cLive and pending)
+slowReport(e,id,now,"C","C_EXACT_SIX",hits,total,4,pending)
 end
 end
 if c.c and d.form and v[14]==0 and not cReport and
@@ -570,7 +558,7 @@ if hits>=threshold and hits*100>=80*total and
 (diversity>=2 or now-first>900)then
 cReport=true
 slowReport(e,id,now,"C","C_"..cNames[d.form[1]].."_"..w[2],
-hits,total,threshold,c.cLive and pending)
+hits,total,threshold,pending)
 break
 end
 end
@@ -607,10 +595,9 @@ return
 end
 local ci=identify(e,obs)
 if not ci or not result then error("V4: campioni nativi non disponibili")end
-local pending
-if c.mode=="live"and(c.b2Live or c.cLive)then pending={}end
+local pending={}
 slowDecide(e,ci,now,c,sample,result,pending)
-if pending and pending[1]then
+if pending[1]then
 local d=pending[1]
 detected(e,ci,d[1],d[2],d[3],now,c,d[4],d[5],d[4],"-")
 end
@@ -623,17 +610,15 @@ if p and now-(tonumber(p.at)or 0)>60 then pend[e.server]=nil end
 end)
 local function show(s)api.show("AutoMod V4",s)end
 local function slowMode(c,engine)
-if not c[engine]then return "OFF" end
-if not c[engine.."Live"]then return "MONITOR" end
-return c.mode=="live" and "LIVE" or "MONITOR (modo globale; motore impostato su LIVE)"
+return c[engine] and "LIVE" or "OFF"
 end
 local function help(topic)
 if topic=="" or topic=="generale" then
-show("/lua mod stato | on | off | modo monitor|live | canali add|drop #canale | canali list [pagina] | close | reset")
+show("/lua mod stato | on | off | canali add|drop #canale | canali list [pagina] | close | reset")
 show("Guide: motori, whitelist, azioni, stats; /lua mod identita (motore nativo)")
 show("/lua mod stats [oggi|ieri|1d|7d|30d|all] [#canale] [utc]")
 elseif topic=="motori" then
-show("motore b2|c live|monitor|off")
+show("motore b2|c live|off")
 show("B2: annunci equivalenti, almeno 5 minuti, concentrazione 75%; C: ripetizioni esatte e famiglie comportamentali.")
 elseif topic=="whitelist" then
 show("/lua mod whitelist add NICK [#canale] | drop NICK | list [pagina]")
@@ -654,7 +639,7 @@ local c=config(e.server)
 if not c then show("Archivio indisponibile; moderazione sospesa");return end
 if op=="stato" then
 local n=tonumber(api.storage.get("v4.channel.count"))or 0
-show(string.format("%s; modo %s; canali %d",c.on and "ON" or "OFF",c.mode,n))
+show(string.format("%s; canali %d",c.on and "ON" or "OFF",n))
 show("Motore B2: "..slowMode(c,"b2").."; campioni SQLite")
 show("Motore C: "..slowMode(c,"c").."; campioni SQLite")
 return
@@ -667,25 +652,23 @@ show("Modifica annullata: salvataggio fallito")end
 end
 if(op=="on" or op=="off")and rest=="" then
 c.on=op=="on";finish()
-elseif op=="modo" and(rest=="monitor" or rest=="live")then
-c.mode=rest;finish()
+elseif op=="modo" then
+show("Modo monitor rimosso; usare mod motore b2|c live|off")
 elseif op=="motore" then
 local group,value=rest:match("^(%S+)%s+(%S+)$")
 if group=="antispam"then group="c" end
 if group=="b2" or group=="c" then
-if value~="live" and value~="monitor" and value~="off" and value~="on"then
-show("Uso: /lua mod motore "..group.." live|monitor|off");return end
-local live=group.."Live"
-c[group]=value~="off"
-c[live]=value=="live"
-if c[group]~=old[group] or c[live]~=(old[live]or false)then
+if value~="live" and value~="off"then
+show("Uso: /lua mod motore "..group.." live|off");return end
+c[group]=value=="live"
+if c[group]~=old[group] then
 c[group.."Since"]=tonumber(e.timestamp)or 0
 end
 if not saveCfg(e.server,c)then show("Modifica annullata: salvataggio fallito");return end
 show("Motore "..group:upper()..": "..slowMode(c,group))
 return
 end
-show("Motori disponibili: b2 e c (live|monitor|off); A e B1 rimossi")
+show("Motori disponibili: b2 e c (live|off); A e B1 rimossi")
 elseif op=="parametro" then
 show("Parametri A/B1 rimossi; /lua mod help motori")
 elseif op=="canali" then

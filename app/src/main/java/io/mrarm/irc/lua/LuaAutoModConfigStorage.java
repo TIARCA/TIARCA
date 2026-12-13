@@ -44,6 +44,21 @@ final class LuaAutoModConfigStorage implements LuaAutoModConfig.Rows {
         db.delete("settings","script=? AND k IN ('v4.cfg','v4.allow')",new String[]{script});
     }
 
+    static void normalizeAll(SQLiteDatabase db) throws IOException {
+        // Read old rows before updating their wire, leaving scope and the other
+        // preference tables intact. Only existing configurations are visited.
+        List<String[]> rows=new ArrayList<>();
+        try(Cursor c=db.rawQuery("SELECT script,server,wire FROM mod_config",null)) {
+            while(c.moveToNext())rows.add(new String[]{c.getString(0),c.getString(1),c.getString(2)});
+        }
+        for(String[] row:rows) {
+            LuaAutoModConfig.Config cfg=LuaAutoModConfig.parse(row[2],false);
+            if(!row[1].equals(cfg.server))throw new IOException("Foreign configuration");
+            if(!row[2].equals(cfg.wire))db.execSQL("UPDATE mod_config SET wire=? WHERE script=? AND server=?",
+                    new Object[]{cfg.wire,row[0],row[1]});
+        }
+    }
+
     private String scalar(String sql,String...args) {
         try(Cursor c=db.rawQuery(sql,args)){return c.moveToFirst()?c.getString(0):null;}
     }

@@ -33,7 +33,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     private final java.util.Set<String> statsMigrated=new java.util.HashSet<>();
 
     LuaAutoModStorage(Context context, File directory, LuaScriptStorage legacy) {
-        super(context, new File(directory,"automod.sqlite").getAbsolutePath(), null, 7);
+        super(context, new File(directory,"automod.sqlite").getAbsolutePath(), null, 8);
         this.file = new File(directory,"automod.sqlite");
         this.context = context.getApplicationContext();
         this.legacy = legacy;
@@ -62,10 +62,8 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                 +"PRIMARY KEY(script,server,instance,node)) WITHOUT ROWID");
         db.execSQL("CREATE INDEX infraction_expiry ON infractions(at)");
         createSamples(db);
-        createWatchdogs(db);
         LuaAutoModStatsStorage.create(db);
         createInboxAcks(db);
-        createWatchReferences(db);
         LuaAutoModConfigStorage.create(db);
     }
 
@@ -87,73 +85,24 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         db.execSQL("CREATE INDEX samples_expiry ON samples(at)");
     }
 
-    private static void createWatchdogs(SQLiteDatabase db) {
-        db.execSQL("CREATE TABLE watchdogs(id INTEGER PRIMARY KEY,script TEXT NOT NULL,server TEXT NOT NULL,"
-                +"instance TEXT NOT NULL,node INTEGER NOT NULL,epoch INTEGER NOT NULL,channel TEXT NOT NULL,"
-                +"at INTEGER NOT NULL,revision TEXT NOT NULL,members TEXT NOT NULL,state TEXT NOT NULL,"
-                +"UNIQUE(script,server,instance,node,epoch,channel))");
-        db.execSQL("CREATE INDEX watchdog_expiry ON watchdogs(at)");
-    }
-
-    private static void createWatchReferences(SQLiteDatabase db) {
-        db.execSQL("CREATE TABLE watch_refs(id INTEGER PRIMARY KEY AUTOINCREMENT,owner INTEGER NOT NULL REFERENCES watchdogs(id) ON DELETE CASCADE,"
-                +"kind TEXT NOT NULL,k TEXT NOT NULL,at INTEGER NOT NULL,expiry INTEGER NOT NULL,payload TEXT NOT NULL,"
-                +"UNIQUE(owner,kind,k))");
-        db.execSQL("CREATE INDEX watch_ref_expiry ON watch_refs(expiry)");
-        db.execSQL("CREATE INDEX watch_ref_scope ON watch_refs(owner,kind,expiry)");
-    }
-
-    private static void insertReference(SQLiteDatabase db,long owner,LuaAutoModWatch.Ref ref) {
-        // Replace a group with its new observation order, without touching unrelated groups.
-        db.delete("watch_refs","owner=? AND kind=? AND k=?",
-                new String[]{Long.toString(owner),ref.kind,ref.diskKey()});
-        ContentValues v=new ContentValues();
-        v.put("owner",owner);v.put("kind",ref.kind);v.put("k",ref.diskKey());
-        v.put("at",ref.at);v.put("expiry",ref.expiryAnchor());v.put("payload",ref.hex);
-        db.insertOrThrow("watch_refs",null,v);
-    }
-
-    private static void migrateWatchReferences(SQLiteDatabase db) {
-        // Old JSON holds at most eleven groups. Process one owner at a time.
-        long after=0;
-        for(;;) {
-            long owner;String state;
-            try(Cursor c=db.rawQuery("SELECT id,state FROM watchdogs WHERE id>? ORDER BY id LIMIT 1",
-                    new String[]{Long.toString(after)})) {
-                if(!c.moveToFirst())return;
-                owner=c.getLong(0);state=c.getString(1);
-            }
-            try {
-                org.json.JSONObject raw=new org.json.JSONObject(state);
-                // Old list index 1 is newest. Insert oldest first to preserve ordering.
-                for(String kind:new String[]{"a","b"})for(int i=6;i>=1;i--) {
-                    String k="v4.watch."+kind+i;
-                    if(raw.has(k)) {
-                        insertReference(db,owner,new LuaAutoModWatch.Ref(0,kind,raw.getString(k)));
-                        raw.remove(k);
-                    }
-                }
-                ContentValues v=new ContentValues();v.put("state",raw.toString());
-                db.update("watchdogs",v,"id=?",new String[]{Long.toString(owner)});
-            } catch(org.json.JSONException|IOException failure) {
-                throw new IllegalStateException("Cannot migrate watchdog references",failure);
-            }
-            after=owner;
-        }
-    }
-
     @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {
-        if(oldVersion<1||oldVersion>=newVersion||newVersion>7)
+        if(oldVersion<1||oldVersion>=newVersion||newVersion>8)
             throw new IllegalStateException("Unsupported AutoMod database schema");
         if(oldVersion<2&&newVersion>=2)createSamples(db);
-        if(oldVersion<3&&newVersion>=3)createWatchdogs(db);
         if(oldVersion<4&&newVersion>=4)LuaAutoModStatsStorage.create(db);
         if(oldVersion<5&&newVersion>=5)createInboxAcks(db);
-        if(oldVersion<6&&newVersion>=6){createWatchReferences(db);migrateWatchReferences(db);}
         if(oldVersion<7&&newVersion>=7) {
             LuaAutoModConfigStorage.create(db);
             try {LuaAutoModConfigStorage.migrateAll(db);}
             catch(IOException failure){throw new IllegalStateException("Cannot migrate AutoMod preferences",failure);}
+        }
+        if(oldVersion<8) {
+            // Retired A/B1 state is not B2/C evidence or infraction history.
+            db.execSQL("DROP TABLE IF EXISTS watch_refs");
+            db.execSQL("DROP TABLE IF EXISTS watchdogs");
+            db.delete("settings","k LIKE 'v4.watch.%'",null);
+            try {LuaAutoModConfigStorage.normalizeAll(db);}
+            catch(IOException failure){throw new IllegalStateException("Cannot normalize AutoMod preferences",failure);}
         }
     }
 
@@ -202,11 +151,11 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         final long node,at,epoch;
         final List<Long> nodes;
         final LuaAutoModSamples.Summary sample;
-        final LuaAutoModWatch.Projection watch;
+        final String channel;
         Projection(LuaScriptStorage.Snapshot snapshot,String server,String instance,long node,long at,long epoch,
-                   List<Long> nodes,LuaAutoModSamples.Summary sample,LuaAutoModWatch.Projection watch) {
+                   List<Long> nodes,LuaAutoModSamples.Summary sample,String channel) {
             this.snapshot=snapshot;this.server=server;this.instance=instance;this.node=node;
-            this.at=at;this.epoch=epoch;this.nodes=nodes;this.sample=sample;this.watch=watch;
+            this.at=at;this.epoch=epoch;this.nodes=nodes;this.sample=sample;this.channel=channel;
         }
     }
 
@@ -250,7 +199,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                             if(!row.shard().equals(e.getKey()))throw new IOException("Invalid infraction shard");
                             writeRow(db,script,row);
                         }
-                    } else if(!obsolete(e.getKey())&&!LuaAutoModSamples.reserved(e.getKey())&&!LuaAutoModWatch.key(e.getKey())&&!LuaAutoModWatch.protocol(e.getKey())&&!LuaAutoModStats.reserved(e.getKey())&&
+                    } else if(!obsolete(e.getKey())&&!LuaAutoModSamples.reserved(e.getKey())&&!e.getKey().startsWith("v4.watch.")&&!LuaAutoModStats.reserved(e.getKey())&&
                             !INFRACTION.equals(e.getKey())&&!RECORD_INFRACTION.equals(e.getKey())&&
                             !LuaAutoModConfig.reserved(e.getKey()))
                         writeSetting(db,script,e.getKey(),e.getValue());
@@ -329,9 +278,6 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                 db.beginTransaction();
                 try {
                     db.delete("infractions","script=? AND at<=?",new String[]{script,Long.toString(at-TTL)});
-                    db.delete("watchdogs","script=? AND at<?",new String[]{script,Long.toString(at-LuaAutoModWatch.MAX_AGE)});
-                    db.delete("watch_refs","expiry<? AND owner IN (SELECT id FROM watchdogs WHERE script=?)",
-                            new String[]{Long.toString(at-LuaAutoModWatch.MAX_AGE),script});
                     db.delete("samples","at<? AND owner IN (SELECT id FROM sample_owners WHERE script=?)",
                             new String[]{Long.toString(at-LuaAutoModSamples.TTL),script});
                     db.execSQL("DELETE FROM sample_owners WHERE script=? AND NOT EXISTS (SELECT 1 FROM samples WHERE samples.owner=sample_owners.id)",new Object[]{script});
@@ -348,7 +294,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                     server,channel,account,command),node=0;
             String instance="";
             List<Long> nodes=new ArrayList<>();
-            LuaAutoModWatch.Projection watch=null;
+            String scope=LuaAutoModStats.scope(channel)?channel.toLowerCase(Locale.ROOT):null;
             if(wire!=null) {
                 String[] f=wire.split("\\|",-1);
                 if(f.length==7&&"native".equals(f[0])&&LuaScriptStorage.validId(f[3])&&!"0".equals(f[4])) {
@@ -359,18 +305,13 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                         List<Long> full=LuaArchiveIdentity.fullInfractionNodes(context,wire);
                         if(!full.isEmpty())nodes=full;
                     }
-                    if(channel!=null&&!channel.isEmpty()&&nodes.contains(node)) {
-                        watch=new LuaAutoModWatch.Projection(channel.toLowerCase(Locale.ROOT),f[1]+":"+f[2],nodes);
-                        readWatchdogs(db,script,server,instance,currentEpoch,at,nodes,watch);
-                        values.putAll(watch.values());
-                    }
                     Row strongest=best(db,script,server,instance,nodes,at,currentEpoch);
                     values.put(INFRACTION,strongest==null?"0,0":strongest.projection());
                 }
             }
             LuaScriptStorage.checkTotal(values);
             LuaScriptStorage.Snapshot result=legacy.newSnapshot(values);
-            pending.put(script,new Projection(result,server,instance,node,at,currentEpoch,nodes,null,watch));
+            pending.put(script,new Projection(result,server,instance,node,at,currentEpoch,nodes,null,scope));
             return result;
         }catch(RuntimeException failure){throw new IOException("Cannot read AutoMod database",failure);}
     }
@@ -381,110 +322,31 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                                                             String description) throws IOException {
         Projection p=pending.get(script);
         if(p==null||p.snapshot.version!=revision||p.sample!=null||
-                (p.watch!=null&&p.watch.selection!=null)||p.node<=0||
-                !p.nodes.contains(p.node)||channel==null||channel.isEmpty())
+                p.node<=0||
+                !p.nodes.contains(p.node)||p.channel==null||channel==null||!p.channel.equals(channel.toLowerCase(Locale.ROOT)))
             throw new IOException("Stale or unverified AutoMod sample request");
         try {
             SQLiteDatabase db=migrated(script);
-            String slow=LuaAutoModWatch.slowDescription(description);
-            LuaAutoModSamples.Summary summary=null;
-            if(slow!=null) {
-                LuaAutoModSamples.Description d=LuaAutoModSamples.Description.parse(slow,p.at);
-                summary=new LuaAutoModSamples.Summary(d,p.at,channel.toLowerCase(Locale.ROOT));
-                List<String> batch=new ArrayList<>(250);
-                for(Long node:p.nodes) {
-                    batch.add(Long.toString(node));
-                    if(batch.size()==250) {
-                        readSamples(db,script,p,batch,summary);batch.clear();
-                    }
-                }
-                if(!batch.isEmpty())readSamples(db,script,p,batch,summary);
-            }
-            if(LuaAutoModWatch.combined(description)) {
-                if(p.watch==null||p.watch.selection!=null||!p.watch.channel.equals(channel.toLowerCase(Locale.ROOT)))
-                    throw new IOException("Missing verified watchdog scope");
-                LuaAutoModWatch.Selection selection=p.watch.prepare(LuaAutoModWatch.Query.parse(description),p.at);
-                if(!p.watch.reset&&!"n".equals(selection.query.kind)) {
-                    String[] scope={Long.toString(p.watch.owner()),selection.query.kind,
-                            Long.toString(p.at-selection.query.window),Long.toString(p.at)};
-                    String sql="SELECT id,payload FROM watch_refs WHERE owner=? AND kind=? AND expiry>=? AND at<=?";
-                    // B1 and exact A use the indexed group key. Only an A
-                    // miss needs to stream the other eligible references.
-                    String[] exact=Arrays.copyOf(scope,scope.length+1);
-                    exact[scope.length]=selection.query.diskKey();
-                    try(Cursor c=db.rawQuery(sql+" AND k=?",exact)) {
-                        if(c.moveToFirst())selection.accept(new LuaAutoModWatch.Ref(c.getLong(0),selection.query.kind,c.getString(1)));
-                    }
-                    if("a".equals(selection.query.kind)&&selection.match==null) {
-                        try(Cursor c=db.rawQuery(sql,scope)) {
-                            while(c.moveToNext())selection.accept(new LuaAutoModWatch.Ref(c.getLong(0),selection.query.kind,c.getString(1)));
-                        }
-                    }
+            LuaAutoModSamples.Description d=LuaAutoModSamples.Description.parse(description,p.at);
+            LuaAutoModSamples.Summary summary=new LuaAutoModSamples.Summary(d,p.at,p.channel);
+            List<String> batch=new ArrayList<>(250);
+            for(Long node:p.nodes) {
+                batch.add(Long.toString(node));
+                if(batch.size()==250) {
+                    readSamples(db,script,p,batch,summary);batch.clear();
                 }
             }
+            if(!batch.isEmpty())readSamples(db,script,p,batch,summary);
             Map<String,String> values=new LinkedHashMap<>();
             List<String> pairs=p.snapshot.pairs();
             for(int i=0;i<pairs.size();i+=2)values.put(pairs.get(i),pairs.get(i+1));
-            if(summary!=null)values.put(LuaAutoModSamples.RESULT,summary.finish());
-            if(p.watch!=null&&p.watch.selection!=null)values.putAll(p.watch.selection.values());
+            values.put(LuaAutoModSamples.RESULT,summary.finish());
             LuaScriptStorage.checkTotal(values);
             LuaScriptStorage.Snapshot result=legacy.newSnapshot(values);
             pending.put(script,new Projection(result,p.server,p.instance,p.node,p.at,p.epoch,
-                    p.nodes,summary,p.watch));
+                    p.nodes,summary,p.channel));
             return result;
         }catch(RuntimeException failure){throw new IOException("Cannot prepare AutoMod samples",failure);}
-    }
-
-    private static void readWatchdogs(SQLiteDatabase db,String script,String server,String instance,long epoch,
-                                      long now,List<Long> nodes,LuaAutoModWatch.Projection watch) throws IOException {
-        for(int i=0;i<nodes.size();i+=250) {
-            List<Long> batch=nodes.subList(i,Math.min(i+250,nodes.size()));
-            List<String> args=new ArrayList<>();
-            java.util.Collections.addAll(args,script,server,instance,Long.toString(epoch),watch.channel);
-            for(Long node:batch)args.add(Long.toString(node));
-            String marks=String.join(",",java.util.Collections.nCopies(batch.size(),"?"));
-            try(Cursor c=db.rawQuery("SELECT id,at,revision,members,state FROM watchdogs WHERE script=? AND server=? AND instance=? AND epoch=? AND channel=? AND node IN ("+marks+")",
-                    args.toArray(new String[0]))) {
-                while(c.moveToNext()) {
-                    try {
-                        java.util.Set<Long> members=new java.util.HashSet<>();
-                        for(String member:c.getString(3).split(","))members.add(Long.parseLong(member));
-                        org.json.JSONObject raw=new org.json.JSONObject(c.getString(4));
-                        Map<String,String> state=new LinkedHashMap<>();
-                        java.util.Iterator<String> keys=raw.keys();
-                        while(keys.hasNext()){String key=keys.next();state.put(key,raw.getString(key));}
-                        LuaAutoModWatch.validate(state,c.getLong(1),true);
-                        watch.accept(new LuaAutoModWatch.State(c.getLong(0),c.getLong(1),c.getString(2),members,state),now);
-                    }catch(org.json.JSONException|RuntimeException failure) {
-                        throw new IOException("Malformed persisted watchdog",failure);
-                    }
-                }
-            }
-        }
-    }
-
-    private static void writeWatchdog(SQLiteDatabase db,String script,Projection p,Map<String,String> state,
-                                      LuaAutoModWatch.Ref update) throws IOException {
-        LuaAutoModWatch.validate(state,p.at,true);
-        long owner=p.watch.owner();
-        for(Long id:p.watch.oldIds)if(id!=owner)db.delete("watchdogs","id=?",new String[]{Long.toString(id)});
-        if(owner!=0&&p.watch.reset)db.delete("watch_refs","owner=?",new String[]{Long.toString(owner)});
-        ContentValues v=new ContentValues();
-        v.put("script",script);v.put("server",p.server);v.put("instance",p.instance);
-        v.put("epoch",p.epoch);v.put("node",p.node);v.put("channel",p.watch.channel);v.put("at",p.at);
-        v.put("revision",p.watch.revision);
-        List<String> members=new ArrayList<>();
-        for(Long node:p.watch.members)members.add(Long.toString(node));
-        java.util.Collections.sort(members);
-        v.put("members",String.join(",",members));
-        v.put("state",new org.json.JSONObject(state).toString());
-        if(owner==0)owner=db.insertOrThrow("watchdogs",null,v);
-        else db.update("watchdogs",v,"id=?",new String[]{Long.toString(owner)});
-        if(update!=null) {
-            if(p.watch.selection.match!=null)
-                db.delete("watch_refs","owner=? AND id=?",new String[]{Long.toString(owner),Long.toString(p.watch.selection.match.id)});
-            insertReference(db,owner,update);
-        }
     }
 
     private static void readSamples(SQLiteDatabase db,String script,Projection p,
@@ -557,9 +419,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                 Map<String,String> values=settings(db,script);
                 boolean changed=false;
                 LuaAutoModSamples.Row completedSample=null;
-                Map<String,String> watchState=p.watch==null?null:p.watch.values();
-                boolean watchChanged=false, statRecorded=false,watchDone=false,infractionRecorded=false;
-                LuaAutoModWatch.Ref watchUpdate=null;
+                boolean statRecorded=false,infractionRecorded=false;
                 for(int i=0;i<actions.size();i+=3) {
                     String op=actions.get(i),key=actions.get(i+1),value=actions.get(i+2);
                     if(!"store".equals(op)&&!"erase".equals(op))continue;
@@ -573,22 +433,13 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                     } else if(LuaAutoModConfig.legacy(key)) {
                         throw new IOException("Obsolete AutoMod configuration protocol; update script");
                     } else if(LuaAutoModStats.reserved(key)) {
-                        if(!"store".equals(op)||!LuaAutoModStats.RECORD.equals(key)||p.watch==null||
-                                p.node<=0||statRecorded)
+                        if(!"store".equals(op)||!LuaAutoModStats.RECORD.equals(key)||p.channel==null||
+                                p.node<=0||!p.nodes.contains(p.node)||statRecorded)
                             throw new IOException("Invalid AutoMod statistic action");
-                        LuaAutoModStatsStorage.record(db,script,p.server,p.watch.channel,p.at,LuaAutoModStats.category(value));
+                        LuaAutoModStatsStorage.record(db,script,p.server,p.channel,p.at,LuaAutoModStats.category(value));
                         statRecorded=true;changed=true;
-                    } else if(LuaAutoModWatch.protocol(key)) {
-                        if(!"store".equals(op)||!LuaAutoModWatch.DONE.equals(key)||p.watch==null||
-                                p.watch.selection==null||watchDone||p.node<=0)
-                            throw new IOException("Invalid watchdog completion");
-                        watchUpdate=p.watch.selection.update(value);watchDone=true;
-                    } else if(LuaAutoModWatch.key(key)) {
-                        if(watchState==null||p.node<=0||!LuaAutoModWatch.META.equals(key))
-                            throw new IOException("Unverified or obsolete watchdog write");
-                        if("store".equals(op))watchState.put(key,value);
-                        else watchState.remove(key);
-                        watchChanged=true;
+                    } else if(key.startsWith("v4.watch.")) {
+                        throw new IOException("Retired AutoMod watchdog protocol; update script");
                     } else if(LuaAutoModSamples.reserved(key)) {
                         if(!"store".equals(op)||!LuaAutoModSamples.DONE.equals(key)||p.sample==null||completedSample!=null)
                             throw new IOException("Invalid AutoMod sample action");
@@ -613,12 +464,6 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                         }
                     }
                     LuaScriptStorage.checkTotal(values);
-                }
-                if(p.watch!=null&&p.watch.selection!=null&&!watchDone)
-                    throw new IOException("Missing watchdog completion");
-                if(watchChanged||watchUpdate!=null) {
-                    writeWatchdog(db,script,p,watchState,watchUpdate);
-                    changed=true;
                 }
                 if(p.sample!=null) {
                     if(completedSample==null)throw new IOException("Missing AutoMod sample completion");
@@ -675,7 +520,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         SQLiteDatabase db=getWritableDatabase();
         db.beginTransaction();
         try {
-            for(String table:new String[]{"watchdogs","sample_owners","infractions","settings","migrated"})
+            for(String table:new String[]{"sample_owners","infractions","settings","migrated"})
                 db.delete(table,"script=?",new String[]{script});
             for(String table:LuaAutoModConfigStorage.TABLES)
                 db.delete(table,"script=?",new String[]{script});
@@ -694,7 +539,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         SQLiteDatabase db=getWritableDatabase();
         db.beginTransaction();
         try {
-            for(String table:new String[]{"watchdogs","sample_owners","infractions","settings","migrated"})db.delete(table,null,null);
+            for(String table:new String[]{"sample_owners","infractions","settings","migrated"})db.delete(table,null,null);
             for(String table:LuaAutoModConfigStorage.TABLES)db.delete(table,null,null);
             for(String table:LuaAutoModStatsStorage.TABLES)db.delete(table,null,null);
             db.delete("inbox_acks",null,null);

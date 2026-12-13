@@ -208,15 +208,65 @@ public final class HostLuaRuntimeTest {
         return collect(reply);
     }
 
-    // Transitional C3a coverage of the still-present host watchdog protocol.
-    // CI checks out full history. Remove this fixture with that protocol in C3b.
-    private static byte[] legacyV4Source() throws Exception {
-        Process p=new ProcessBuilder("git","show",
-                "01afbb12afb16ec16dcb8c493381ed8dc22d81cd:docs/lua-examples/automod_v4.lua")
-                .redirectError(ProcessBuilder.Redirect.INHERIT).start();
-        byte[] source=p.getInputStream().readAllBytes();
-        check(p.waitFor()==0&&source.length>0,"Read fixed historical V4 regression source");
-        return source;
+    /** Current B2/C safety and escalation, not historical A/B1 fixtures. */
+    private static void checkV4CurrentSafetyAndEscalation() throws Exception {
+        byte[] source=Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
+        automodStorage.clear();HostAutoModSamples.clear();automodActive=true;
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"Current V4 loads");
+        long t=1794500000L;
+        v4Event("command","me","mod canali add #room",t,null,"");
+        for(int i=0;i<4;i++)
+            check(!b2Message("Default","Donna in privato?",t+i*300,"default").contains("infrazione"),
+                    "New configuration has no automatic sanctions until enabled");
+        v4Event("command","me","mod motore b2 live",t+1000,null,"");
+        v4Event("command","me","mod motore c off",t+1000,null,"");
+        String status=java.util.Arrays.toString(v4Event("command","me","mod stato",t+1001,null,""));
+        check(status.contains("Motore B2: LIVE")&&status.contains("Motore C: OFF"),status);
+        check(!status.contains("MONITOR"),"Retired monitor mode not advertised");
+        v4Event("command","me","mod motore b2 monitor",t+1002,null,"");
+        check(java.util.Arrays.toString(v4Event("command","me","mod stato",t+1003,null,"")).contains("Motore B2: LIVE"),
+                "Invalid monitor command leaves current state unchanged");
+        // Preserve the whitelist identity query, account binding and protected prefixes.
+        String[] request=v4Event("command","me","mod whitelist add Voice",t+1004,null,"");
+        check(java.util.Arrays.toString(request).contains("u\tv4w1\tVoice"),"Whitelist point query");
+        String[] result=collect(HostAutoModSamples.dispatchWithIdentity(OTHER,"identity",
+                bytes("test-server"),bytes("#room"),bytes(""),bytes("u ok 1 -1 1"),
+                bytes("v4w1"),t+1004,new byte[0][],new int[0],false,
+                new byte[][]{bytes("Voice"),bytes("+"),bytes("ident"),bytes("host.example"),bytes("voiceacct")},
+                false,true,automodSnapshot(),true,new byte[0][]));
+        check(java.util.Arrays.toString(result).contains("Whitelist aggiornata")&&
+                HostAutoModSamples.allowed(OTHER,"test-server","voiceacct"),"Verified whitelist");
+        for(int i=0;i<7;i++) {
+            long at=t+1010+i*300;
+            check(!java.util.Arrays.toString(v4Event("message","Voice","Donna in privato?",at,"+","voiceacct"))
+                    .contains("infrazione"),"Whitelist excludes voice");
+            check(!java.util.Arrays.toString(v4Event("message","Operator","Donna in privato?",at,"@+","op"))
+                    .contains("infrazione"),"Operators excluded");
+            check(!java.util.Arrays.toString(v4Event("message","Unknown","Donna in privato?",at,null,""))
+                    .contains("infrazione"),"Missing identity excluded");
+            check(!b2Message("Greeting","Buon pomeriggio anche a te",at,"greeting").contains("infrazione"),
+                    "Greetings excluded");
+            String[] response=v4Event("message","Repeat","Donna in privato?",at,"","repeat");
+            String line=java.util.Arrays.toString(response);
+            if(i<2)check(!line.contains("infrazione"),"B2 requires three observations");
+            else {
+                check(line.contains("infrazione "+(i-1)+" ("),"Shared escalation: "+line);
+                if(i==6)check(java.util.Arrays.asList(response).contains("tban")&&
+                        java.util.Arrays.asList(response).contains("kick"),"Level five effects");
+            }
+        }
+        check(HostAutoModSamples.infractionSnapshot().size()==1,"Only verified repeat sender advances");
+        String stats=java.util.Arrays.toString(v4Event("command","me","mod stats all",t+2820,null,""));
+        check(stats.contains("Avvisi: 1")&&stats.contains("Mute 2m: 1")&&stats.contains("Mute 15m: 1")&&
+                stats.contains("Ban+kick 3h: 1")&&stats.contains("Ban+kick 24h: 1"),stats);
+        NativeLuaRuntime.unload(OTHER);
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"Current script reload");
+        check(b2Message("Alias","Donna in privato?",t+3110,"repeat").contains("infrazione 5 (tbankick)"),
+                "B2 escalation survives reload and alias");
+        v4Event("command","me","mod reset",t+3111,null,"");
+        check(!b2Message("Alias","Donna in privato?",t+3112,"repeat").contains("infrazione"),
+                "Reset isolates previous samples and escalation");
+        NativeLuaRuntime.unload(OTHER);automodStorage.clear();HostAutoModSamples.clear();automodActive=false;
     }
 
     private static void checkV4RetiredFastEngines() throws Exception {
@@ -227,7 +277,6 @@ public final class HostLuaRuntimeTest {
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"Current B2/C script loads");
         long t=1794500000L;
         v4Event("command","me","mod canali add #room",t,null,"");
-        v4Event("command","me","mod modo live",t,null,"");
         v4Event("command","me","mod motore b2 live",t,null,"");
         v4Event("command","me","mod motore c off",t,null,"");
         check(java.util.Arrays.toString(v4Event("command","me","mod motore b1 on",t,null,""))
@@ -251,335 +300,11 @@ public final class HostLuaRuntimeTest {
         NativeLuaRuntime.unload(OTHER);automodStorage.clear();HostAutoModSamples.clear();automodActive=false;
     }
 
-    private static void checkV4Identity() throws Exception {
-        byte[] source = legacyV4Source();
-        check(source.length <= 131072, "V4 source quota");
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "V4 loads");
-        check((NativeLuaRuntime.eventMask(OTHER) & (1 << 20)) != 0, "V4 opts in");
-        automodStorage.clear(); HostAutoModSamples.clear();
-        automodActive = true;
-        long t = 1794400000L;
-        check("OK".equals(v4Event("command", "me", "mod canali add #room", t, null, "")[0]),
-                "Configure V4");
-        String[] first = v4Event("message", "Voice", "cerco ragazza", t+1, "+", "voiceacct");
-        String[] second = v4Event("message", "Voice", "cerco ragazza", t+2, "+", "voiceacct");
-        check(first.length == 1 && java.util.Arrays.toString(second).contains("AutoModV4"),
-                "Voice detection works without roster or query");
-        check(v4Event("message", "Operator", "cerco ragazza", t+3, "@+", "opacct").length == 1 &&
-                v4Event("message", "Operator", "cerco ragazza", t+4, "@+", "opacct").length == 1,
-                "Higher prefixes excluded");
-        String[] unknown = v4Event("message", "Unknown", "cerco ragazza", t+5, null, "");
-        check(java.util.Arrays.toString(unknown).contains("UNKNOWN"), "No sender fails closed");
-        String[] request = v4Event("command", "me", "mod whitelist add Voice", t+6, null, "");
-        check(java.util.Arrays.toString(request).contains("u\tv4w1\tVoice"),
-                "Whitelist uses single point query");
-        String[] result = collect(HostAutoModSamples.dispatchWithIdentity(OTHER, "identity",
-                bytes("test-server"), bytes("#room"), bytes(""), bytes("u ok 1 -1 1"),
-                bytes("v4w1"), t+6, new byte[0][], new int[0], false,
-                new byte[][]{bytes("Voice"), bytes("+"), bytes("ident"), bytes("host.example"), bytes("voiceacct")},
-                false, true, automodSnapshot(), true,new byte[0][]));
-        check(java.util.Arrays.toString(result).contains("Whitelist aggiornata") &&
-                HostAutoModSamples.allowed(OTHER,"test-server","voiceacct"), "Verified result persists");
-        check(v4Event("message", "Voice", "cerco ragazza", t+7, "+", "voiceacct").length == 1,
-                "Whitelist applies immediately");
-        // A mention must be verified and must not erase a real announcement.
-        check(v4Event("message", "Ajejeje", "M99", t+10, "", "aje", "M99").length == 1 &&
-                v4Event("message", "Ajejeje", "M99 ti ricordi quella ragazza della foto?",
-                        t+11, "", "aje", "M99").length == 1,
-                "V4 verified M99 conversation is not an announcement");
-        String[][] ads = {{"m 99", "m"}, {"m-99", "m-99"}, {"cerco F35", "F35"},
-                {"F35 pvt", "F35", "pvt"}, {"io F35", "F35"},
-                {"F35 cerco uomo", "F35"}, {"ragazze in pvt", "pvt"},
-                {"donna Roma", "Roma"}, {"M99", ""}};
-        for (int i = 0; i < ads.length; i++) {
-            String[] row = ads[i];
-            String account = "mention-regression-" + i;
-            String[] hits = row[1].isEmpty() ? new String[0] :
-                    java.util.Arrays.copyOfRange(row, 1, row.length);
-            String[] one = v4Event("message", "Tester"+i, row[0], t+12, "", account, hits);
-            String[] two = v4Event("message", "Tester"+i, row[0], t+13, "", account, hits);
-            check("OK".equals(one[0]) && java.util.Arrays.toString(two).contains("motore B"),
-                    "V4 preserves announcement: "+row[0]+" "+java.util.Arrays.toString(two));
-        }
-        // Weak fragments cannot become a B violation merely through repetition.
-        String[] weak = {"qualcuno?", "Nessuna", "Nessuna?", "F", "3", "08?", "2007",
-                "io bologna", "Chat f", "ragazze per parlare?",
-                "f 23 qualcuno in chat?", "Qualcuna che mi fa compagnia mentre lavoro?",
-                "Ragaaa ma qualcuna simpatica che cerca compagnia c'e?",
-                "Bella genteee, ci sta qualcuno intenzionato a farmi compagnia in chat?",
-                "Maxto: ma infatti si altrimenti sclero con gli admin di sto canale " +
-                        "non si puo chiedere alla chat se qualcuno cerca compagnia"};
-        for (int i = 0; i < weak.length; i++) {
-            String account = "permissive-" + i;
-            for (int j = 0; j < 2; j++) {
-                String[] response = v4Event("message", "Weak"+i, weak[i], t+20+j, "", account);
-                check("OK".equals(response[0]) &&
-                                !java.util.Arrays.toString(response).contains("motore B"),
-                        "Weak message must not trigger B: "+weak[i]);
-            }
-        }
-        check(v4Event("message", "Asia", "F", t+30, "", "asia").length == 1 &&
-                v4Event("message", "Asia", "3", t+30+728, "", "asia").length == 1,
-                "Unrelated numeric fragments cannot combine into an ad");
-        String[] strong = {"F?", "ragazze?", "f x chat?", "donna x chattare",
-                "cerco donna sposata con cui parlare", "qualcuna per conoscenza?",
-                "F per compagnia va bene qualsiasi eta", "ragazze di Roma?",
-                "cerco f", "f in pvt?"};
-        for (int i = 0; i < strong.length; i++) {
-            String account = "strong-" + i;
-            String[] one = v4Event("message", "Strong"+i, strong[i], t+800, "", account);
-            String[] two = v4Event("message", "Strong"+i, strong[i], t+801, "", account);
-            check("OK".equals(one[0]) && java.util.Arrays.toString(two).contains("motore B"),
-                    "Explicit repeated ad still detected: "+strong[i]);
-        }
-        String different = java.util.Arrays.toString(v4Event("message", "Local", "Chi di Bologna?",
-                t+811, "", "locals"));
-        check(!different.contains("motore B"), "The first generic ad does not trigger");
-        different = java.util.Arrays.toString(v4Event("message", "Local", "Chi di Verona?",
-                t+820, "", "locals"));
-        check(!different.contains("motore B"), "Different cities do not accumulate");
-        v4Event("message", "Numeric", "07-09", t+830, "", "numerics");
-        check(java.util.Arrays.toString(v4Event("message", "Numeric", "07/09",
-                t+850, "", "numerics")).contains("RAPID_NUMERIC"), "Numeric separators are equivalent");
-        v4Event("command", "me", "mod modo live", t+860, null, "");
-        for (int i = 0; i < 4; i++) {
-            String response = java.util.Arrays.toString(v4Event("message", "Rapid", "F?",
-                    t+861+30*i, "", "rapid-account"));
-            if (i > 0) check(response.contains("RAPID_SINGLE") && response.contains("infrazione "+i),
-                    "Each quick duplicate advances at the inclusive limit: "+response);
-            else check(!response.contains("motore B"), "Initial rapid ad does not trigger");
-        }
-        v4Event("command", "me", "mod modo monitor", t+952, null, "");
-        v4Event("message", "Slow", "F?", t+953, "", "slow-account");
-        check(!java.util.Arrays.toString(v4Event("message", "Slow", "F?", t+984,
-                "", "slow-account")).contains("motore B"), "31 seconds uses the normal generic threshold");
-        check(java.util.Arrays.toString(v4Event("message", "Slow", "F?", t+1015,
-                "", "slow-account")).contains("threshold 3 count 3"), "Generic ad triggers at the third copy");
-        String generic = "qualcuno vuole fare due chiacchiere";
-        for (int i = 0; i < 2; i++)
-            check(v4Event("message", "Repeat", generic, t+810+i, "", "repeat").length == 1,
-                    "Ordinary chat not immediately sanctioned");
-        check(java.util.Arrays.toString(v4Event("message", "Repeat", generic,
-                        t+812, "", "repeat")).contains("motore A"),
-                "Repeated ordinary chat remains subject to Engine A");
-        check(v4Event("message", "Greeting", "M99: felice pomeriggio a te",
-                t+14, "", "greetacct", "M99").length == 1 &&
-                v4Event("message", "Greeting", "Sarah felice pomeriggio a te",
-                t+15, "", "greetacct", "Sarah").length == 1 &&
-                v4Event("message", "Greeting", "Gianna felice pomeriggio a te",
-                t+16, "", "greetacct", "Gianna").length == 1,
-                "V4 personalized greetings remain ignored");
-        // Journal regression (2026-12-02): same greeting, three different recipients,
-        // 226 and 396 seconds apart, without relying on mention extraction.
-        String[] reciprocal = {"_Francadel58 buon pomeriggio anche a te",
-                "Barbarq buon pomeriggio anche a te",
-                "Diversamentegiovane buon pomeriggio anche a te"};
-        int[] offsets = {0, 226, 622};
-        for (int i = 0; i < reciprocal.length; i++) {
-            String[] response = v4Event("message", "Capellidoro", reciprocal[i],
-                    t+1100+offsets[i], "", "greeting-journal");
-            check(response.length == 1 && "OK".equals(response[0]),
-                    "Journal reciprocal greeting ignored: " + java.util.Arrays.toString(response));
-        }
-        String[] wishes = {"buon pomeriggio anche a te", "buonasera anche a voi",
-                "Marco buon pomeriggio a te", "buon pranzo a tutti",
-                "ciao Marco come stai?", "buonanotte carissima", "a domani",
-                "grazie mille buon pomeriggio", "M99 buon pomeriggio a chi modera",
-                "Buona serata anche a te 😊"};
-        for (int i = 0; i < wishes.length; i++) {
-            for (int j = 0; j < 5; j++) {
-                String[] response = v4Event("message", "Wish"+i, wishes[i],
-                        t+1800+j*65, "", "wish-"+i, "M99");
-                check(response.length == 1 && "OK".equals(response[0]),
-                        "Repeated whole greeting ignored: " + wishes[i] + " " + java.util.Arrays.toString(response));
-            }
-        }
-        // Journal regression (2026-12-07): English greetings addressed to different nicks.
-        String[] english = {"Principessaribelle hello my friend",
-                "Napoletana95__ hello my friend", "Wolffe hello my friend"};
-        int[] englishOffsets = {0, 193, 280};
-        for (int i = 0; i < english.length; i++) {
-            String[] response = v4Event("message", "Capellidoro", english[i],
-                    t+2200+englishOffsets[i], "", "greeting-journal-en");
-            check(response.length == 1 && "OK".equals(response[0]),
-                    "Journal English greeting ignored: " + java.util.Arrays.toString(response));
-        }
-        String[] french = {"Marco bonjour mon ami", "Bonne journée, Gianna !",
-                "BONNE SOIRÉE À TOUS", "À bientôt 👋"};
-        for (int i = 0; i < french.length; i++) {
-            for (int j = 0; j < 3; j++) {
-                String[] response = v4Event("message", "French"+i, french[i],
-                        t+2500+j*65, "", "greeting-fr-"+i);
-                check(response.length == 1 && "OK".equals(response[0]),
-                        "Repeated French greeting ignored: " + french[i] + " " + java.util.Arrays.toString(response));
-            }
-        }
-        String[] disguised = {"ciao Marco cerco donne in privato",
-                "hello my friend, cerco donne in privato", "bonjour mon ami, cerco donne in privato"};
-        for (int i = 0; i < disguised.length; i++) {
-            long at = t+2700+i*20;
-            String nick = "GreetingAd"+i;
-            String account = "greeting-ad-"+i;
-            v4Event("message", nick, disguised[i], at, "", account, "Marco");
-            check(java.util.Arrays.toString(v4Event("message", nick, disguised[i],
-                    at+10, "", account, "Marco")).contains("motore B"),
-                    "A greeting prefix does not exempt an explicit announcement: " + disguised[i]);
-        }
-        NativeLuaRuntime.unload(OTHER);
-        automodStorage.clear(); HostAutoModSamples.clear();
-        automodActive = false;
-    }
 
-    private static void checkV4RefinementsAndGraph() throws Exception {
-        byte[] source = legacyV4Source();
-        check(source.length <= 131072, "Refined V4 fits source quota");
-        // Exercise the new boundary with the real V4 source plus a valid Lua comment.
-        byte[] padded = bytes(new String(source, java.nio.charset.StandardCharsets.UTF_8)
-                + "\n--" + "x".repeat(131072 - source.length - 3));
-        check(padded.length == 131072, "Exact 128 KiB UTF-8 test fixture");
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, padded))),
-                "Native runtime accepts V4 at exactly 128 KiB");
-        NativeLuaRuntime.unload(OTHER);
-        check(!"OK".equals(decode(NativeLuaRuntime.load(OTHER, bytes("--" + "x".repeat(131071))))),
-                "Native runtime rejects 128 KiB plus one byte");
-        automodStorage.clear(); HostAutoModSamples.clear();
-        automodActive = true;
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Refined V4 loads");
-        long t = 1794401000L;
-        v4Event("command", "me", "mod canali add #room", t, null, "");
-        v4Event("message", "Contact", "\u00a0F per privato?", t+1, "", "contact");
-        check(java.util.Arrays.toString(v4Event("message", "Contact", "F per privatoo?",
-                t+17, "", "contact")).contains("RAPID_CONTACT"), "Unicode and trailing letters");
-        check(java.util.Arrays.toString(v4Event("message", "Contact", "una tipa per pvt?",
-                t+29, "", "contact")).contains("motore B"), "Equivalent contact phrases share group");
-        v4Event("message", "Geo", "Ragazzi pugliesi ci siete", t+40, "", "geo");
-        check(java.util.Arrays.toString(v4Event("message", "Geo", "Ragazzi dalla Pugliaaa?",
-                t+61, "", "geo")).contains("RAPID_GEO"), "Demonym and geographic alias");
-        for (int i=0; i<3; i++) {
-            check(v4Event("message", "Hello", "Ciao ragazzi pugliesi", t+70+i, "", "hello").length==1,
-                    "Geographic greeting remains ignored");
-            check(v4Event("message", "Hmm", "mmm", t+70+i, "", "hmm").length==1,
-                    "Short hesitation not transformed to gender code");
-        }
-        v4Event("message", "Code", "Io m06 cerco ragazza coetanea che vuole parlare",
-                t+80, "", "code");
-        check(java.util.Arrays.toString(v4Event("message", "Code",
-                "Io m06 cerco ragazza coetanea che vuole parlare", t+81, "", "code"))
-                .contains("MCODE"), "Explicit code is not swallowed by CHAT");
-        String repeated = "forza sveglia che mi fate venire sonno";
-        v4Event("message", "Repeat", repeated, t+100, "", "repeat");
-        v4Event("message", "Repeat", "qui oggi piove davvero tanto", t+110, "", "repeat");
-        v4Event("message", "Repeat", repeated, t+120, "", "repeat");
-        v4Event("message", "Repeat", "io sto guardando la televisione", t+125, "", "repeat");
-        check(java.util.Arrays.toString(v4Event("message", "Repeat", repeated,
-                t+130, "", "repeat")).contains("RAPID_SIMILAR"), "Nonconsecutive exact burst");
-        // Explicit central-engine component growth, restart and unrelated nick reuse.
-        nativeMessage("First","F per privato?",t+200,"alpha",V4_INSTANCE,"100","100",0,0);
-        nativeMessage("Second","ciao",t+201,"alpha",V4_INSTANCE,"101","100,101",0,0);
-        nativeMessage("Third","ciao",t+202,"beta",V4_INSTANCE,"102","100,101,102",0,0);
-        String graph=nativeMessage("Fourth","F per pvt?",t+203,"gamma",V4_INSTANCE,"103","100,101,102,103",0,0);
-        // Alias decoration now belongs to the Android dispatcher, not the Lua VM.
-        // IdentityArchiveTest and LuaAutoModReportTest cover that presentation path.
-        check(graph.contains("infrazione 1 (monitor) motore B rule RAPID_CONTACT"),
-                "Authoritative component growth preserves detector samples: "+graph);
-        check(!graph.contains(" aliases ") && !graph.contains("First") && !graph.contains("Third"),
-                "Native report is canonical before verified host alias enrichment: "+graph);
-        v4Event("command","me","mod modo live",t+204,null,"");
-        check(nativeMessage("Fourth","F per privato?",t+205,"gamma",V4_INSTANCE,"103","100,101,102,103",0,0)
-                .contains("infrazione 1 (avviso)"),"Monitor did not advance escalation");
-        NativeLuaRuntime.unload(OTHER);
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"Native VM reload");
-        check(nativeMessage("Fifth","F per privato?",t+210,"delta",V4_INSTANCE,"104","100,101,102,103,104",0,0)
-                .contains("infrazione 2 (tmute)"),"Native watchdog and escalation survive reload");
-        nativeMessage("Fifth","F per privato?",t+220,"epsilon",V4_INSTANCE,"105","105",0,0);
-        check(nativeMessage("Fifth","F per pvt?",t+221,"epsilon",V4_INSTANCE,"105","105",0,0)
-                .contains("infrazione 1 (avviso)"),"Unrelated node reusing nickname stays separate");
-        NativeLuaRuntime.unload(OTHER);
-        automodStorage.clear(); HostAutoModSamples.clear();
-        automodActive = false;
-    }
 
-    private static void checkV4ReformulatedAdsAndCredit() throws Exception {
-        byte[] source = legacyV4Source();
-        check(source.length <= 131072, "Reformulated ads fit source quota");
-        automodStorage.clear(); HostAutoModSamples.clear();
-        automodActive = true;
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Reformulated V4 loads");
-        long t = 1794415000L;
-        v4Event("command", "me", "mod canali add #room", t, null, "");
-        v4Event("message", "Age", "Una ragazza della mia età?", t+1, "", "age");
-        check(!java.util.Arrays.toString(v4Event("message", "Age",
-                "Esiste una ragazza della mia età?", t+62, "", "age")).contains("motore B"),
-                "Age variants still require three ordinary occurrences");
-        check(java.util.Arrays.toString(v4Event("message", "Age",
-                "Nessuna ragazza della mia età x favore?", t+123, "", "age")).contains("rule AGE"),
-                "Equivalent age announcements share group");
-        for (String msg : new String[]{"Una ragazza di 18?", "Esiste una ragazza di 19?",
-                "Una ragazza della mia età?", "Una ragazza di 20?"}) {
-            t += 61;
-            check(!java.util.Arrays.toString(v4Event("message", "SeparateAge", msg,
-                    t+200, "", "separateage")).contains("motore B"),
-                    "Different explicit ages and relative age remain separate");
-        }
-        v4Event("message", "Numeric", "m011/010? di Bari", t+501, "", "numeric");
-        v4Event("message", "Numeric", "m010:011 di Bari?", t+562, "", "numeric");
-        check(java.util.Arrays.toString(v4Event("message", "Numeric",
-                "m010/011 di bariiii?", t+623, "", "numeric")).contains("rule MCODE"),
-                "Reordered numeric codes and normalized locality share group");
-        int k=0;
-        for (String msg : new String[]{"m010/011 di Bari?", "m010 di Bari?",
-                "m010/011 di Roma?", "f010/011 di Bari?"}) {
-            check(!java.util.Arrays.toString(v4Event("message", "SeparateCode", msg,
-                    t+700+61*k++, "", "separatecode")).contains("motore B"),
-                    "Different codes, gender and locality stay separate");
-        }
-        // A non-repeated ordinary message must not become an age announcement.
-        for (int i=0;i<3;i++) {
-            check(!java.util.Arrays.toString(v4Event("message", "Narrative",
-                    "Ieri ho conosciuto una ragazza della mia età", t+1000+i*61,
-                    "", "narrative")).contains("motore B"), "Narrative is not a new age ad");
-        }
-        String[] conversation={"oggi ho fatto una passeggiata", "il treno parte domani mattina",
-                "preferisco leggere romanzi storici", "abbiamo cucinato un risotto",
-                "la pioggia batte forte"};
-        for (int i=0;i<conversation.length;i++) {
-            v4Event("message", "Credited", conversation[i], t+1500+i*61, "", "credited");
-            if (i<4) v4Event("message", "Four", conversation[i], t+1500+i*61, "", "four");
-            v4Event("message", "SimilarFive", i==0 ? "la pioggia batte molto forte" : conversation[i],
-                    t+1500+i*61, "", "similarfive");
-        }
-        for (int i=0;i<6;i++) {
-            long at=t+1805+i*61;
-            boolean hit=java.util.Arrays.toString(v4Event("message", "Credited", "cerco ragazza",
-                    at, "", "credited")).contains("motore B");
-            check(hit==(i==5), "Five distinct normal references grant exactly one additional credit");
-            if (i<5) {
-                boolean four=java.util.Arrays.toString(v4Event("message","Four","cerco ragazza",
-                        at,"","four")).contains("motore B rule");
-                check(four==(i==4),"Four distinct references do not earn the fifth-message bonus");
-                // The first and fifth normal messages match at 8/9 (~89%).
-                // A now finds that older reference even across other groups.
-                // Score: 0 -> -1 -> -2 -> -2 -> -2 -> +1 (2nd occurrence,
-                // original first-occurrence flag adds one). No extra credit.
-                // Three successive ads reach count 3 and score 4.
-                String repeated=java.util.Arrays.toString(v4Event("message","SimilarFive","cerco ragazza",
-                        at,"","similarfive"));
-                check(repeated.contains("motore B rule")==(i>=2),
-                        "Older similar reference raises repetition score, not distinct credit: "+repeated);
-                if(i==2)check(repeated.contains("score 4 threshold 3 count 3"),
-                        "Third ad must use the existing B1 threshold and A repetition credit: "+repeated);
-            }
-        }
-        // Inactivity clears the watchdog and its one-bit bonus.
-        for (int i=0;i<3;i++) {
-            boolean hit=java.util.Arrays.toString(v4Event("message", "Credited", "cerco ragazza",
-                    t+3200+i*61, "", "credited")).contains("motore B");
-            check(hit==(i==2), "Watchdog bonus expires after inactivity");
-        }
-        NativeLuaRuntime.unload(OTHER);
-        automodStorage.clear(); HostAutoModSamples.clear();
-        automodActive = false;
-    }
+
+
+
 
     private static void checkV4EngineC() throws Exception {
         byte[] source = Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
@@ -589,20 +314,19 @@ public final class HostLuaRuntimeTest {
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Engine C loads");
         long t = 1794418000L;
         v4Event("command", "me", "mod canali add #room", t, null, "");
-        v4Event("command", "me", "mod modo live", t, null, "");
-        v4Event("command", "me", "mod motore b off", t, null, "");
+        v4Event("command", "me", "mod motore c live", t, null, "");
         v4Event("message", "Tipetta", "Ragazzi?", t+1, "", "alias-c");
         v4Event("message", "Giorgia", "Ragazzi liceali?", t+80, "", "alias-c");
         v4Event("message", "Giorgia", "Marco buon pomeriggio anche a te", t+90, "", "alias-c");
         String report = java.util.Arrays.toString(v4Event("message", "Adriana",
                 "Giovani?", t+160, "", "alias-c"));
-        check(report.contains("infrazione 0 (monitor) motore C rule C_YOUNG_FAST"),
-                "C detects different forms across aliases despite A/B live");
+        check(report.contains("infrazione 1 (avviso) motore C rule C_YOUNG_FAST"),
+                "C detects different forms across aliases");
         for (String key : automodStorage.keySet()) {
             check(!key.startsWith("v4.s") && !key.startsWith("v4.g"),
-                    "C does not write escalation or persistent identity links");
+                    "C does not write legacy escalation or persistent identity links");
         }
-        check(HostAutoModSamples.infractionSnapshot().isEmpty(),"C does not write escalation or persistent identity links (native store)");
+        check(HostAutoModSamples.infractionSnapshot().size()==1,"C writes only the verified native infraction");
         v4Event("message", "Conversational", "Ragazzi?", t+200, "", "chat-c");
         v4Event("message", "Conversational", "Oggi ho cucinato un risotto", t+240, "", "chat-c");
         v4Event("message", "Conversational", "Ragazzi liceali?", t+270, "", "chat-c");
@@ -614,7 +338,6 @@ public final class HostLuaRuntimeTest {
         check(java.util.Arrays.toString(v4Event("message", "SlowC",
                 "Giovani?", t+1800, "", "slow-c")).contains("C_YOUNG_HOUR"),
                 "C retains slow reformulations outside the ordinary watchdog");
-        v4Event("command", "me", "mod motore a off", t+1801, null, "");
         v4Event("message", "OnlyC", "Ragazze?", t+1802, "", "only-c");
         v4Event("message", "OnlyC", "F??", t+1850, "", "only-c");
         check(java.util.Arrays.toString(v4Event("message", "OnlyC", "Donne?",
@@ -625,7 +348,6 @@ public final class HostLuaRuntimeTest {
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Reload C configuration");
         check(java.util.Arrays.toString(v4Event("command", "me", "mod stato", t+1940,
                 null, "")).contains("Motore C: OFF"), "C off persists after reload");
-        v4Event("command", "me", "mod motore b off", t+1941, null, "");
         v4Event("message", "OffC", "Ragazzi?", t+1942, "", "off-c");
         v4Event("message", "OffC", "Ragazzi liceali?", t+1990, "", "off-c");
         check(!java.util.Arrays.toString(v4Event("message", "OffC", "Giovani?",
@@ -642,33 +364,33 @@ public final class HostLuaRuntimeTest {
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Slow engines load");
         long t = 1794500000L;
         v4Event("command", "me", "mod canali add #room", t-21602, null, "");
-        v4Event("command", "me", "mod modo live", t-21602, null, "");
-        v4Event("command", "me", "mod motore a off", t-21602, null, "");
-        v4Event("command", "me", "mod motore b1 off", t-21602, null, "");
+        v4Event("command", "me", "mod motore b2 live", t-21602, null, "");
+        v4Event("command", "me", "mod motore c live", t-21602, null, "");
         v4Event("message", "Warmup", "ciao", t-21601, "", "warmup");
         v4Event("message", "Slow", "Teramo?", t+1, "", "slow-b2");
         v4Event("message", "Slow", "Teramana?", t+1201, "", "slow-b2");
         String report = java.util.Arrays.toString(v4Event("message", "Slow",
                 "Qualcuna di Teramo?", t+2401, "", "slow-b2"));
-        check(report.contains("infrazione 0 (monitor) motore B2 rule B2_HOUR"), "B2 slow geographic equivalents");
+        check(report.contains("infrazione 1 (avviso) motore B2 rule B2_HOUR"), "B2 slow geographic equivalents");
         v4Event("message", "Social", "Oggi ho cucinato un risotto", t+2500, "", "social-b2");
         for (int i=0;i<3;i++) {
             check(!java.util.Arrays.toString(v4Event("message", "Social", "Bologna?",
                     t+2510+i*600, "", "social-b2")).contains("motore B2"), "B2 conversation veto");
         }
+        v4Event("command","me","mod motore b2 off",t+3799,null,"");
         for (int i=0;i<4;i++) {
             report=java.util.Arrays.toString(v4Event("message", "Generic", "Qualcuna del Veneto",
                     t+3800+i*1200, "", "generic-c"));
         }
-        check(report.contains("infrazione 0 (monitor) motore C rule C_EXACT_SIX"), "C generic exact slow repetition");
+        check(report.contains("infrazione 1 (avviso) motore C rule C_EXACT_SIX"), "C generic exact slow repetition");
         for (int i=0;i<4;i++) {
             check(!java.util.Arrays.toString(v4Event("message", "Greeting", "Buona domenica",
                     t+7500+i*600, "", "greet-c")).contains("motore C"), "C excludes social greeting");
         }
         for (String key : automodStorage.keySet()) {
-            check(!key.startsWith("v4.s") && !key.startsWith("v4.g"), "Monitor engines cannot write sanctions");
+            check(!key.startsWith("v4.s") && !key.startsWith("v4.g"), "Current engines cannot write legacy shards");
         }
-        check(HostAutoModSamples.infractionSnapshot().isEmpty(),"Monitor engines cannot write sanctions (native store)");
+        check(HostAutoModSamples.infractionSnapshot().size()==2,"Only the two expected senders have infractions");
         v4Event("command", "me", "mod motore b2 off", t+9500, null, "");
         NativeLuaRuntime.unload(OTHER);
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "B2 config reloads");
@@ -685,16 +407,13 @@ public final class HostLuaRuntimeTest {
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Slow live engines load");
         long t = 1794500000L;
         v4Event("command", "me", "mod canali add #room", t, null, "");
-        v4Event("command", "me", "mod motore a off", t, null, "");
-        v4Event("command", "me", "mod motore b1 off", t, null, "");
         v4Event("command", "me", "mod motore b2 live", t, null, "");
         v4Event("command", "me", "mod motore c live", t, null, "");
-        b2Message("Observe", "Bologna?", t+1, "observer");
-        b2Message("Observe", "Bologna?", t+301, "observer");
-        check(b2Message("Observe", "Bologna?", t+601, "observer")
-                .contains("infrazione 0 (monitor) motore B2"), "Global monitor blocks B2 live");
-
-        v4Event("command", "me", "mod modo live", t+602, null, "");
+        v4Event("command","me","mod off",t+1,null,"");
+        for(int i=0;i<3;i++)
+            check(!b2Message("Observe","Bologna?",t+2+i*300,"observer").contains("infrazione"),
+                    "Global OFF prevents all effects");
+        v4Event("command","me","mod on",t+603,null,"");
         NativeLuaRuntime.unload(OTHER);
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Reload slow live settings");
         String status = java.util.Arrays.toString(v4Event("command", "me", "mod stato", t+603, null, ""));
@@ -738,9 +457,7 @@ public final class HostLuaRuntimeTest {
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Graduated B2 loads");
         long t = 1794600000L;
         v4Event("command", "me", "mod canali add #room", t, null, "");
-        v4Event("command", "me", "mod modo live", t, null, "");
-        v4Event("command", "me", "mod motore a off", t, null, "");
-        v4Event("command", "me", "mod motore b1 off", t, null, "");
+        v4Event("command","me","mod motore b2 live",t,null,"");
         for (int i=0;i<3;i++) {
             String r=b2Message("Early", "Donna in privato?", t+10+i*300, "early");
             check(r.contains("motore B2") == (i==2), "No B2 startup embargo");
@@ -764,7 +481,7 @@ public final class HostLuaRuntimeTest {
                 "C off and nickname change preserve graduated B2 conversation");
         long v=u+1000;
         // With two conversational messages, concentration 75% also requires six ads.
-        v4Event("command", "me", "mod motore c monitor", v, null, "");
+
         b2Message("Talker", "Oggi ho cucinato un risotto", v+1, "talker");
         b2Message("Talker", "Il mio cane dorme sempre", v+2, "talker");
         for (int i=0;i<6;i++) {
@@ -786,9 +503,9 @@ public final class HostLuaRuntimeTest {
         check(report.contains("motore B2 rule B2_HOUR") && report.contains("threshold 3 count 3"),
                 "B2 reformulations do not become conversation");
         for (String key : automodStorage.keySet()) {
-            check(!key.startsWith("v4.s") && !key.startsWith("v4.g"), "Graduated B2 cannot persist sanctions");
+            check(!key.startsWith("v4.s") && !key.startsWith("v4.g"), "Graduated B2 cannot write legacy shards");
         }
-        check(HostAutoModSamples.infractionSnapshot().isEmpty(),"Graduated B2 cannot persist sanctions (native store)");
+        check(HostAutoModSamples.infractionSnapshot().size()==6,"Graduated B2 records only expected native senders");
         NativeLuaRuntime.unload(OTHER);
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Reload graduated B2");
         for (int i=0;i<3;i++) {
@@ -801,142 +518,9 @@ public final class HostLuaRuntimeTest {
         automodActive = false;
     }
 
-    private static void checkV4MicroAnnouncements() throws Exception {
-        byte[] source = legacyV4Source();
-        check(source.length <= 131072, "Microannouncements fit source quota");
-        automodStorage.clear(); HostAutoModSamples.clear();
-        automodActive = true;
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Microannouncements load");
-        long t = 1794410000L;
-        v4Event("command", "me", "mod canali add #room", t, null, "");
-        String[] greetings = {"Ciao ragazzi pugliesi", "Ciao da Bologna", "Buongiorno a tutti da Roma"};
-        for (int i = 0; i < greetings.length; i++) {
-            for (int j = 0; j < 4; j++)
-                check(v4Event("message", "Greeting"+i, greetings[i], t+j*65, "", "greeting-"+i).length==1,
-                        "Whole geographic greeting ignored: "+greetings[i]);
-        }
-        String ad = "Ciao a tutti. Una tipa zona Venezia Treviso che venga a cena? Offro io. La solita mi ha appena tirato pacco. No sex";
-        v4Event("message", "Long", ad, t+210, "", "long");
-        check(!java.util.Arrays.toString(v4Event("message", "Long", ad, t+289, "", "long")).contains("motore B"),
-                "Ordinary explicit ad needs three occurrences by default");
-        check(java.util.Arrays.toString(v4Event("message", "Long", ad, t+370, "", "long")).contains("rule GEO"),
-                "A greeting prefix must not hide a long ad");
-        v4Event("message", "Talk", "Due chiacchiere", t+380, "", "talk");
-        String fast = java.util.Arrays.toString(v4Event("message", "Talk", "2 chiacchiere?", t+390, "", "talk"));
-        check(!fast.contains("motore B"), "No rapid aggravation for new forms");
-        check(java.util.Arrays.toString(v4Event("message", "Talk", "Una chiacchierata?", t+445, "", "talk")).contains("rule MICRO"),
-                "Equivalent whole requests share the generic conversation group");
-        v4Event("message", "Company", "Compagnia?", t+400, "", "company");
-        check(!java.util.Arrays.toString(v4Event("message", "Company", "Compagnia?", t+470, "", "company")).contains("motore B"),
-                "Ambiguous generic request needs three occurrences");
-        check(java.util.Arrays.toString(v4Event("message", "Company", "Amicizia?", t+535, "", "company")).contains("threshold 3"),
-                "Three ambiguous equivalent requests are detected");
-        v4Event("message", "Mixed", "Qualcuna per compagnia?", t+550, "", "mixed");
-        check(!java.util.Arrays.toString(v4Event("message", "Mixed", "Compagnia?", t+620, "", "mixed")).contains("motore B"),
-                "Explicit micro request cannot bypass the ordinary minimum");
-        check(java.util.Arrays.toString(v4Event("message", "Mixed", "Compagnia?", t+690, "", "mixed")).contains("threshold 3"),
-                "Three equivalent micro requests trigger");
-        nativeMessage("FirstAlias","Ragazzi?",t+640,"",V4_INSTANCE,"201","201",0,0);
-        nativeMessage("SecondAlias","Ragazzi liceali?",t+675,"",V4_INSTANCE,"202","201,202",0,0);
-        check(nativeMessage("ThirdAlias","Giovani?",t+710,"",V4_INSTANCE,"203","201,202,203",0,0).contains("threshold 3"),
-                "Verified central component shares ad groups across aliases");
-        for (int j=0; j<3; j++) {
-            check(!java.util.Arrays.toString(v4Event("message", "Island", "Sardegna", t+730+j*65, "", "island")).contains("motore B"),
-                    "Bare locality needs four occurrences");
-            check(!java.util.Arrays.toString(v4Event("message", "Mention", "Compagnia?", t+730+j*65, "", "mention", "Compagnia")).contains("motore B"),
-                    "Verified nickname mention is excluded from new rules");
-        }
-        check(java.util.Arrays.toString(v4Event("message", "Island", "Sardegna", t+930, "", "island")).contains("threshold 4"),
-                "Fourth bare locality is detected");
-        v4Event("message", "Conversation", "oggi ho visto un film bellissimo", t+950, "", "conversation");
-        for (int j=0; j<4; j++) {
-            check(!java.util.Arrays.toString(v4Event("message", "Conversation", "Due chiacchiere", t+960+j*65,
-                    "", "conversation")).contains("motore B"), "Conversation blocks new categories");
-            check(!java.util.Arrays.toString(v4Event("message", "MentionTalk", "Kastalia91 ti vanno due chiacchiere?",
-                    t+960+j*65, "", "mentiontalk", "Kastalia91")).contains("rule MICRO"), "Directed chat is not a microannouncement");
-        }
-        check(java.util.Arrays.toString(v4Event("command", "me", "mod stato", t+1200, null, "")).contains("occorrenze 3"),
-                "Default ordinary minimum is visible");
-        v4Event("command", "me", "mod parametro occorrenze 2", t+1201, null, "");
-        NativeLuaRuntime.unload(OTHER);
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Occurrence setting reload");
-        check(java.util.Arrays.toString(v4Event("command", "me", "mod stato", t+1202, null, "")).contains("occorrenze 2"),
-                "Custom ordinary minimum persists");
-        v4Event("message", "Legacy", "cerco ragazza", t+1203, "", "legacy");
-        check(java.util.Arrays.toString(v4Event("message", "Legacy", "cerco ragazza", t+1270, "", "legacy")).contains("threshold 2"),
-                "Two restores previous ordinary threshold");
-        v4Event("command", "me", "mod parametro occorrenze 7", t+1271, null, "");
-        check(java.util.Arrays.toString(v4Event("command", "me", "mod stato", t+1272, null, "")).contains("occorrenze 2"),
-                "Invalid occurrence setting rejected");
-        v4Event("command", "me", "mod parametro occorrenze 3", t+1273, null, "");
-        v4Event("command", "me", "mod modo live", t+1250, null, "");
-        nativeMessage("OldAlias","F per pvt?",t+1260,"",V4_INSTANCE,"301","301",0,0);
-        check(nativeMessage("OldAlias","F per pvt?",t+1261,"",V4_INSTANCE,"301","301",0,0).contains("infrazione 1 (avviso)"),
-                "First native infraction");
-        NativeLuaRuntime.unload(OTHER);
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"Native history reload");
-        long later=t+1261+86300;
-        nativeMessage("NewAlias","F per pvt?",later,"",V4_INSTANCE,"302","301,302",0,0);
-        check(nativeMessage("NewAlias","F per pvt?",later+1,"",V4_INSTANCE,"302","301,302",0,0).contains("infrazione 2 (tmute)"),
-                "Verified native component retains escalation within 24 hours");
-        later+=86402;
-        nativeMessage("ExpiredAlias","F per pvt?",later,"",V4_INSTANCE,"303","301,302,303",0,0);
-        check(nativeMessage("ExpiredAlias","F per pvt?",later+1,"",V4_INSTANCE,"303","301,302,303",0,0).contains("infrazione 1 (avviso)"),
-                "Native escalation expires after 24 hours");
-        NativeLuaRuntime.unload(OTHER);
-        automodStorage.clear(); HostAutoModSamples.clear();
-        automodActive = false;
-    }
 
-    private static void checkV4LargeHistory() throws Exception {
-        byte[] source=legacyV4Source();
-        automodStorage.clear();HostAutoModSamples.clear();automodActive=true;
-        long t=1794400000L;
-        for(int i=0;i<2400;i++)
-            HostAutoModSamples.seedInfraction(OTHER,i%3==0?"other-server":"test-server",
-                    V4_INSTANCE,"1",100000+i,2,i%2==0?t-86401:t-10);
-        long target=Long.parseLong(v4Node("Target","targetaccount","ident","host-targetaccount.example"));
-        HostAutoModSamples.seedInfraction(OTHER,"test-server",V4_INSTANCE,"1",target,2,t-10);
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"Large V4 VM loads");
-        v4Event("command","me","mod canali add #room",t,null,"");
-        v4Event("command","me","mod modo live",t,null,"");
-        java.util.Map<String,String> before=HostAutoModSamples.infractionSnapshot();
-        v4Event("message","Target","cerco ragazza",t+1,"","targetaccount");
-        String[] detection=v4Event("message","Target","cerco ragazza",t+2,"","targetaccount");
-        check(java.util.Arrays.toString(detection).contains("infrazione 3"),"Large archive advances target only");
-        check(("3,"+(t+2)).equals(HostAutoModSamples.infraction(OTHER,"test-server",V4_INSTANCE,"1",target)),
-                "Only verified sender advances");
-        String targetKey=OTHER+"/test-server/"+V4_INSTANCE+"/1/"+target;
-        java.util.Map<String,String> after=HostAutoModSamples.infractionSnapshot();
-        before.forEach((key,value)->{
-            if(!key.equals(targetKey))check(value.equals(after.get(key)),
-                    "Other history unchanged");
-        });
-        check(automodStorage.keySet().stream().noneMatch(k->k.matches("v4\\.s[0-9]+")||k.startsWith("v4.infraction")),
-                "No infraction data in generic storage");
-        v4Event("timer","","",t+3,null,"");
-        java.util.Map<String,String> retained=HostAutoModSamples.infractionSnapshot();
-        check(retained.size()==1201,"Expired rows removed by host");
-        NativeLuaRuntime.unload(OTHER);
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"V4 reloads");
-        detection=v4Event("message","Target","cerco ragazza",t+30,"","targetaccount");
-        check(java.util.Arrays.toString(detection).contains("infrazione 4"),"Escalation survives reload");
-        v4Event("message","Healthy","cerco ragazza",t+42,"","healthy");
-        check(java.util.Arrays.toString(v4Event("message","Healthy","cerco ragazza",t+43,"","healthy"))
-                .contains("infrazione 1"),"Independent identity remains unaffected");
-        NativeLuaRuntime.unload(OTHER);
-        HostAutoModSamples.invalidConfig(OTHER,true);
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"V4 with invalid config");
-        check(v4Event("message","Healthy","cerco ragazza",t+45,"","healthy").length==1,
-                "Invalid configuration prevents moderation");
-        HostAutoModSamples.invalidConfig(OTHER,false);
-        check("OK".equals(v4Event("timer","","",t+46,null,"")[0]),"Timer retries configuration");
-        check(java.util.Arrays.toString(v4Event("message","Healthy","cerco ragazza",t+47,"","healthy"))
-                .contains("infrazione 2"),"Configuration recovery retains escalation");
-        check(java.util.Arrays.toString(v4Event("message","Healthy","cerco ragazza",t+48,"","healthy"))
-                .contains("infrazione 3"),"Recovered watchdog continues escalation");
-        NativeLuaRuntime.unload(OTHER);automodStorage.clear();HostAutoModSamples.clear();automodActive=false;
-    }
+
+
 
     private static String harvesterLine(String[] response) {
         check("OK".equals(response[0]), "Harvester callback: " + java.util.Arrays.toString(response));
@@ -1076,97 +660,9 @@ public final class HostLuaRuntimeTest {
     }
 
 
-    private static void checkV4LevelFiveRepeat() throws Exception {
-        byte[] source = legacyV4Source();
-        automodStorage.clear(); HostAutoModSamples.clear();
-        automodActive = true;
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Level-five V4 loads");
-        long t = 1794410000L;
-        v4Event("command", "me", "mod canali add #room", t, null, "");
-        v4Event("command", "me", "mod modo live", t, null, "");
-        for (int i = 1; i <= 6; i++) {
-            String[] response = v4Event("message", "Repeat", "cerco ragazza", t+i, "", "repeat5");
-            check("OK".equals(response[0]), "Initial escalation callback");
-            if (i == 6) check(java.util.Arrays.toString(response).contains("infrazione 5 (tbankick)") &&
-                    java.util.Arrays.asList(response).contains("tban") &&
-                    java.util.Arrays.asList(response).contains("kick"), "First level-five sanction");
-        }
-        String[] duplicate = v4Event("message", "Repeat", "cerco ragazza", t+15, "", "repeat5");
-        check(java.util.Arrays.toString(duplicate).contains("infrazione 5 (escalation)") &&
-                !java.util.Arrays.asList(duplicate).contains("tban") &&
-                !java.util.Arrays.asList(duplicate).contains("kick"), "Cooldown suppresses duplicate");
-        String[] repeat = v4Event("message", "Repeat", "cerco ragazza", t+16, "", "repeat5");
-        check("OK".equals(repeat[0]) &&
-                java.util.Arrays.toString(repeat).contains("infrazione 5 (tbankick)") &&
-                java.util.Arrays.asList(repeat).contains("tban") &&
-                java.util.Arrays.asList(repeat).contains("kick"), "Fresh infraction reapplies level five");
-        NativeLuaRuntime.unload(OTHER);
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Level-five history reload");
-        v4Event("message", "Repeat", "cerco ragazza", t+17, "", "repeat5");
-        String[] reloaded = v4Event("message", "Repeat", "cerco ragazza", t+18, "", "repeat5");
-        check(java.util.Arrays.toString(reloaded).contains("infrazione 5 (escalation)") &&
-                !java.util.Arrays.asList(reloaded).contains("tban"), "Cooldown survives reload");
-        String[] again = v4Event("message", "Repeat", "cerco ragazza", t+26, "", "repeat5");
-        check(java.util.Arrays.toString(again).contains("infrazione 5 (tbankick)") &&
-                java.util.Arrays.asList(again).contains("tban") &&
-                java.util.Arrays.asList(again).contains("kick"), "Cooldown expires without sliding");
-        String stats = java.util.Arrays.toString(v4Event("command", "me", "mod stats all", t+27, null, ""));
-        check(stats.contains("Ban+kick 24h: 3"), "Only actual sanction requests count: "+stats);
-        v4Event("command", "me", "mod modo monitor", t+28, null, "");
-        java.util.Map<String, String> history = HostAutoModSamples.infractionSnapshot();
-        String[] monitor = v4Event("message", "Repeat", "cerco ragazza", t+40, "", "repeat5");
-        check(java.util.Arrays.toString(monitor).contains("infrazione 5 (monitor)") &&
-                !java.util.Arrays.asList(monitor).contains("tban") &&
-                !java.util.Arrays.asList(monitor).contains("kick"), "Monitor remains passive at level five");
-        check(history.equals(HostAutoModSamples.infractionSnapshot()),"Monitor preserves escalation");
-        v4Event("command", "me", "mod modo live", t+41, null, "");
-        v4Event("message", "Repeat", "cerco ragazza", t+86427, "", "repeat5");
-        String[] expired = v4Event("message", "Repeat", "cerco ragazza", t+86428, "", "repeat5");
-        check(java.util.Arrays.toString(expired).contains("infrazione 1 (avviso)") &&
-                !java.util.Arrays.asList(expired).contains("tban"), "Level five expires naturally");
-        NativeLuaRuntime.unload(OTHER);
-        automodStorage.clear(); HostAutoModSamples.clear();
-        automodActive = false;
-    }
 
-    private static void checkV4Stats() throws Exception {
-        byte[] source = legacyV4Source();
-        automodStorage.clear(); HostAutoModSamples.clear();
-        automodActive = true;
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Stats V4 loads");
-        long t = java.time.Instant.parse("2026-11-28T10:00:00Z").getEpochSecond();
-        v4Event("command", "me", "mod canali add #room", t, null, "");
-        v4Event("message", "Monitor", "cerco ragazza", t+1, "", "monitorstats");
-        v4Event("message", "Monitor", "cerco ragazza", t+2, "", "monitorstats");
-        String monitor = java.util.Arrays.toString(v4Event("command", "me", "mod stats all", t+3, null, ""));
-        check(monitor.contains("Monitor: 1") && monitor.contains("Totale sanzioni richieste: 0"), monitor);
-        v4Event("command", "me", "mod modo live", t+4, null, "");
-        v4Event("message", "Live", "cerco ragazza", t+5, "", "livestats");
-        v4Event("message", "Live", "cerco ragazza", t+6, "", "livestats");
-        v4Event("message", "Live", "cerco ragazza", t+7, "", "livestats");
-        String live = java.util.Arrays.toString(v4Event("command", "me", "mod stats 1d #room", t+8, null, ""));
-        check(live.contains("Avvisi: 1") && live.contains("Mute 2m: 1") &&
-                live.contains("Totale sanzioni richieste: 1") && live.contains("Monitor: 1"), live);
-        NativeLuaRuntime.unload(OTHER);
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Stats survive reload");
-        String all = java.util.Arrays.toString(v4Event("command", "me", "mod stats all", t+9, null, ""));
-        check(all.contains("Avvisi: 1") && all.contains("Mute 2m: 1"), all);
-        long midnight = java.time.Instant.parse("2026-11-28T23:00:00Z").getEpochSecond();
-        String today = java.util.Arrays.toString(v4Event("command", "me", "mod stats oggi", midnight, null, ""));
-        check(today.contains("Avvisi: 0") && today.contains("Europe/Rome"), today);
-        String yesterday = java.util.Arrays.toString(v4Event("command", "me", "mod stats ieri", midnight, null, ""));
-        check(yesterday.contains("Avvisi: 1"), yesterday);
-        String rolling = java.util.Arrays.toString(v4Event("command", "me", "mod stats 1d", midnight, null, ""));
-        check(rolling.contains("Avvisi: 1"), rolling);
-        String other = java.util.Arrays.toString(v4Event("command", "me", "mod stats all #else", midnight, null, ""));
-        check(other.contains("Avvisi: 0") && other.contains("Monitor: 0"), other);
-        v4Event("command", "me", "mod reset", midnight, null, "");
-        String reset = java.util.Arrays.toString(v4Event("command", "me", "mod stats all", midnight, null, ""));
-        check(reset.contains("Avvisi: 1") && reset.contains("Monitor: 1"), reset);
-        NativeLuaRuntime.unload(OTHER);
-        automodStorage.clear(); HostAutoModSamples.clear();
-        automodActive = false;
-    }
+
+
 
     private static void checkActionBudget() {
         String source = "tiarca.on('command', function(e) "
@@ -1204,68 +700,7 @@ public final class HostLuaRuntimeTest {
         return java.util.Arrays.toString(r);
     }
 
-    private static void checkV4NativeIdentity() throws Exception {
-        byte[] source = legacyV4Source();
-        String instance = "01234567-89ab-cdef-0123-456789abcdef";
-        String recreated = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
-        long t = 1794500000L;
-        automodStorage.clear(); HostAutoModSamples.clear();
-        automodActive = true;
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Native identity V4 loads");
-        v4Event("command", "me", "mod canali add #room", t, null, "");
-        v4Event("command", "me", "mod modo live", t, null, "");
-        // Legacy recognition rows are intentionally never exposed by the native host.
-        HostAutoModSamples.seedInfraction(OTHER,"test-server",instance,"1",999,4,t-10);
-        check(!nativeMessage("Alice","cerco ragazza",t+1,"legacyacct",instance,"10","10",3,0)
-                .contains("infrazione"), "First native observation");
-        String migrated = nativeMessage("Alias","cerco ragazza",t+2,"legacyacct",instance,"11","10,11",3,0);
-        check(migrated.contains("infrazione 1") && migrated.contains("motore B"), "Native growth keeps samples but never adopts old history: "+migrated);
-        check(("1,"+(t+2)).equals(HostAutoModSamples.infraction(OTHER,"test-server",instance,"1",11)),
-                "Sanction is anchored to actual sender");
-        // Obsolete rows may be removed immediately on a touched shard or by timer.
-        // Neither old account nor old host rows can influence the native level.
-        check(automodStorage.keySet().stream().noneMatch(k -> k.startsWith("v4.g")),
-                "Native mode does not write duplicate identity links");
-        // New revision after a manual split drops contaminated detector state.
-        check(!nativeMessage("Alice","cerco ragazza",t+3,"",instance,"10","10",0,1).contains("infrazione"),
-                "Split drops merged volatile samples");
-        String split = nativeMessage("Alice","cerco ragazza",t+4,"",instance,"10","10",0,1);
-        check(split.contains("infrazione 1"), "Split cannot inherit node 11 escalation: "+split);
-        NativeLuaRuntime.unload(OTHER);
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Native history reloads");
-        nativeMessage("Alias","cerco ragazza",t+5,"legacyacct",instance,"11","11",0,1);
-        String persisted = nativeMessage("Alias","cerco ragazza",t+6,"legacyacct",instance,"11","11",0,1);
-        check(persisted.contains("infrazione 2"), "Native row survives VM restart: "+persisted);
-        for (int i=0;i<3;i++)
-            check(!nativeMessage("Unknown","cerco ragazza",t+7+i,"legacyacct","","0","",0,1)
-                    .contains("infrazione"), "Missing native evidence never falls back to legacy");
-        nativeMessage("Alias","cerco ragazza",t+11,"",recreated,"11","11",0,2);
-        check(nativeMessage("Alias","cerco ragazza",t+12,"",recreated,"11","11",0,2)
-                .contains("infrazione 1"), "Recreated archive cannot reuse old node IDs");
-        String repeated="forza sveglia che mi fate venire sonno";
-        nativeMessage("Repeat",repeated,t+13,"",instance,"30","30",0,2);
-        nativeMessage("Repeat",repeated,t+14,"",instance,"30","30",0,2);
-        String repeat=nativeMessage("RepeatAlias",repeated,t+15,"",instance,"31","30,31",0,2);
-        check(repeat.contains("motore A") && repeat.contains("infrazione 1"),
-                "Native A retains samples on component growth: "+repeat);
-        v4Event("command","me","mod reset",t+16,null,"");
-        nativeMessage("Alias","cerco ragazza",t+17,"",instance,"11","11",0,2);
-        check(nativeMessage("Alias","cerco ragazza",t+18,"",instance,"11","11",0,2)
-                .contains("infrazione 1"), "Reset epoch rejects native history");
-        // A large/incomplete component may only reuse the actual sender's
-        // samples and escalation, never another node's stored history.
-        HostAutoModSamples.seedInfraction(OTHER,"test-server",instance,"2",701,4,t+18);
-        check(!nativeMessage("Direct","cerco ragazza",t+19,"",instance,"700","700,701",4,2)
-                .contains("infrazione"),"Direct-only wire rejects alias lists");
-        check(!nativeMessage("Direct","cerco ragazza",t+20,"",instance,"700","700",4,2)
-                .contains("infrazione"),"First direct-only observation");
-        String direct=nativeMessage("Direct","cerco ragazza",t+21,"",instance,"700","700",4,2);
-        check(direct.contains("infrazione 1") && direct.contains("motore B"),
-                "Direct-only moderation remains active without unrelated escalation: "+direct);
-        NativeLuaRuntime.unload(OTHER);
-        automodStorage.clear(); HostAutoModSamples.clear();
-        automodActive=false;
-    }
+
 
     private static void checkV4NativeSlowEngines() throws Exception {
         byte[] source = Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
@@ -1274,9 +709,6 @@ public final class HostLuaRuntimeTest {
         automodStorage.clear(); HostAutoModSamples.clear(); automodActive=true;
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Native slow engines load");
         v4Event("command", "me", "mod canali add #room", t, null, "");
-        v4Event("command", "me", "mod modo live", t, null, "");
-        v4Event("command", "me", "mod motore a off", t, null, "");
-        v4Event("command", "me", "mod motore b1 off", t, null, "");
         v4Event("command", "me", "mod motore b2 live", t, null, "");
         v4Event("command", "me", "mod motore c live", t, null, "");
         nativeMessage("Slow","Bologna?",t+610,"slow",instance,"20","20",0,0);
@@ -1300,8 +732,7 @@ public final class HostLuaRuntimeTest {
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"Sample protocol loads");
         long t=1794600000L;
         v4Event("command","me","mod canali add #room",t,null,"");
-        v4Event("command","me","mod motore a off",t,null,"");
-        v4Event("command","me","mod motore b1 off",t,null,"");
+        v4Event("command","me","mod motore b2 live",t,null,"");
         v4Event("command","me","mod motore c off",t,null,"");
         for(int i=0;i<180;i++)
             check(!b2Message("Sample"+i,"Donna in privato?",t+1,"sample"+i).contains("motore B2"),
@@ -1327,75 +758,20 @@ public final class HostLuaRuntimeTest {
         NativeLuaRuntime.unload(OTHER);automodStorage.clear();HostAutoModSamples.clear();automodActive=false;
     }
 
-    private static void checkV4WatchdogPersistence() throws Exception {
-        byte[] source=legacyV4Source();
-        automodStorage.clear();HostAutoModSamples.clear();automodActive=true;
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"Persistent watchdog loads");
-        long t=1794600000L;
-        v4Event("command","me","mod canali add #room",t,null,"");
-        v4Event("command","me","mod motore b2 off",t,null,"");
-        v4Event("command","me","mod motore c off",t,null,"");
-        for(int i=0;i<1050;i++)
-            check(!java.util.Arrays.toString(v4Event("message","User"+i,"cerco ragazza",t+1,"","watch"+i))
-                    .contains("motore B"),"First B1 message");
-        NativeLuaRuntime.unload(OTHER);
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"Watchdog reloads");
-        for(int i=0;i<1050;i++)
-            check(java.util.Arrays.toString(v4Event("message","User"+i,"cerco ragazza",t+2,"","watch"+i))
-                    .contains("motore B"),"B1 state survives former 1024-group cap: "+i);
-        String msg="forza sveglia che mi fate venire sonno";
-        v4Event("message","Repeat",msg,t+100,"","repeat-watch");
-        v4Event("message","Repeat",msg,t+101,"","repeat-watch");
-        NativeLuaRuntime.unload(OTHER);
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"A watchdog reload");
-        check(java.util.Arrays.toString(v4Event("message","Repeat",msg,t+102,"","repeat-watch"))
-                .contains("motore A"),"A retains repetition count after reload");
-        // One account alternates more than six B1 announcement families,
-        // then returns to the oldest, still inside its original rapid window.
-        long b=t+200;
-        for(int i=0;i<10;i++)
-            check(!java.util.Arrays.toString(v4Event("message","ManyAds","Una ragazza di "+(18+i)+"?",b+i,
-                    "","many-ads")).contains("motore B"),"New announcement group: "+i);
-        check(java.util.Arrays.toString(v4Event("message","ManyAds","Una ragazza di 18?",b+11,
-                "","many-ads")).contains("motore B"),"B1 retains oldest group beyond six");
-        // A also matches older similar references, not just the most recent group.
-        long a=t+300;
-        String old="alberi verdi crescono lentamente";
-        v4Event("message","ManyA",old,a,"","many-a");
-        v4Event("message","ManyA",old,a+1,"","many-a");
-        for(int i=0;i<9;i++)
-            v4Event("message","ManyA","termine"+i+" frase"+i+" esempio"+i+" prova"+i,a+2+i,"","many-a");
-        String report="";
-        for(int i=0;i<5;i++){
-            report=java.util.Arrays.toString(v4Event("message","ManyA","alberi verdi crescono bene",a+12+i,
-                    "","many-a"));
-            if(report.contains("motore A"))break;
-        }
-        check(report.contains("motore A")&&!report.contains("count 3 "),
-                "A preserves older similar group's count despite intervening groups: "+report);
-        NativeLuaRuntime.unload(OTHER);automodStorage.clear();HostAutoModSamples.clear();automodActive=false;
-    }
+
 
     public static void main(String[] args) throws Exception {
         checkActionBudget();
         checkHarvester();
         checkStorageRevisions();
         checkV4RetiredFastEngines();
-        checkV4Identity();
-        checkV4NativeIdentity();
+        checkV4CurrentSafetyAndEscalation();
         checkV4NativeSlowEngines();
         checkV4SqliteSampleProtocol();
-        checkV4WatchdogPersistence();
-        checkV4RefinementsAndGraph();
-        checkV4ReformulatedAdsAndCredit();
         checkV4EngineC();
         checkV4SlowEngines();
         checkV4SlowEnginesLive();
         checkV4B2Graduated();
-        checkV4MicroAnnouncements();
-        checkV4LargeHistory();
-        checkV4Stats();
-        checkV4LevelFiveRepeat();
         // Read subscriptions from the actual loaded VM, not Lua source text.
         check(NativeLuaRuntime.eventMask(OTHER) == -1, "Absent VM has no known mask");
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER,

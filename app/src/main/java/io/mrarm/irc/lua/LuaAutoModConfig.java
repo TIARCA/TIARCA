@@ -53,7 +53,7 @@ final class LuaAutoModConfig {
     static int bytes(String s){return s.getBytes(StandardCharsets.UTF_8).length;}
 
     static String defaults(String server) {
-        return server+"\t1\tmonitor\t1\t1\t75\t15\t2\t3\t1\t\t30\t3\t1\t1\t0\t0";
+        return server+"\t1\t1\t0\t0\t0\t0";
     }
     private static long integer(String value,long min,long max) throws IOException {
         try {
@@ -70,10 +70,17 @@ final class LuaAutoModConfig {
             this.server=server;this.wire=wire;this.epoch=epoch;this.channels=channels;
         }
     }
-    /** Old wire positions are intentionally retained for the small scalar row.
-     * Migration extracts the old channel list; ordinary writes cannot contain it. */
+    /** V8 wire: server, on, epoch, C, B2, C since, B2 since.
+     * Legacy MONITOR is intentionally migrated to OFF, never to LIVE.
+     * Old rows are accepted only for migration/portable restore. */
     static Config parse(String row,boolean migration) throws IOException {
         String[] f=row.split("\\t",-1);
+        if(f.length==7&&server(f[0])) {
+            integer(f[1],0,1);long epoch=integer(f[2],1,Long.MAX_VALUE);
+            integer(f[3],0,1);integer(f[4],0,1);
+            integer(f[5],0,Long.MAX_VALUE);integer(f[6],0,Long.MAX_VALUE);
+            return new Config(f[0],String.join("\t",f),epoch,new ArrayList<>());
+        }
         if(f.length<11||f.length>17||!server(f[0])||
                 !("monitor".equals(f[2])||"live".equals(f[2])))
             throw new IOException("Invalid AutoMod configuration");
@@ -86,12 +93,15 @@ final class LuaAutoModConfig {
             if(!channel(ch))throw new IOException("Invalid AutoMod channel");
             channels.add(lower(ch));
         }
-        String[] canonical=defaults(f[0]).split("\\t",-1);
-        System.arraycopy(f,0,canonical,0,f.length);canonical[10]="";
-        integer(canonical[11],0,120);integer(canonical[12],2,6);
-        integer(canonical[13],0,2);integer(canonical[14],0,2);
-        integer(canonical[15],0,Long.MAX_VALUE);integer(canonical[16],0,Long.MAX_VALUE);
-        return new Config(f[0],String.join("\t",canonical),epoch,channels);
+        String[] old={f[0],"1","monitor","1","1","75","15","2","3","1","","30","3","1","1","0","0"};
+        System.arraycopy(f,0,old,0,f.length);
+        integer(old[11],0,120);integer(old[12],2,6);
+        long c=integer(old[13],0,2),b=integer(old[14],0,2);
+        integer(old[15],0,Long.MAX_VALUE);integer(old[16],0,Long.MAX_VALUE);
+        boolean live="live".equals(old[2]);
+        String canonical=String.join("\t",old[0],old[1],old[9],live&&c==2?"1":"0",
+                live&&b==2?"1":"0",old[15],old[16]);
+        return new Config(f[0],canonical,epoch,channels);
     }
 
     interface Rows {
@@ -170,6 +180,7 @@ final class LuaAutoModConfig {
         if(!"store".equals(op))throw new IOException("Invalid configuration operation");
         switch(key) {
             case WRITE:
+                if(value.split("\\t",-1).length!=7)throw new IOException("Retired AutoMod preference wire");
                 Config cfg=parse(value,false);
                 if(!server.equals(cfg.server))throw new IOException("Foreign configuration");
                 rows.config(server,cfg.wire);break;

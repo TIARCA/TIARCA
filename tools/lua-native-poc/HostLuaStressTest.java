@@ -81,20 +81,20 @@ public final class HostLuaStressTest {
                     check(++writes==1 && result[i+2].length<=4096, "Bounded stats write");
                     persistent.put(key,s(result[i+2]));
                 } else check(!"store".equals(kindName) && !"erase".equals(kindName) && !"query".equals(kindName),
-                        "Unexpected moderation archive write/query in monitor workload");
+                        "Unexpected moderation archive write/query in synthetic live workload");
             }
             if(writes>0) refreshSnapshot();
         }
         return result;
     }
-    private static void checkStats(long at, int expected) {
+    private static void checkStats(long at, int warnings,int sanctions) {
         byte[][] result=run("command",b("me"),"mod stats all",at,EMPTY,snapshot,committedRevision);
         boolean found=false;
         for(int i=1;i<result.length;i+=3)
             if("show".equals(s(result[i]))) {
                 String output=s(result[i+2]);
-                found=output.contains("Monitor: "+expected) && output.contains("Totale sanzioni richieste: 0") && !output.contains("In attesa:");
-                check(found,"Wrong persisted monitor statistics: "+output);
+                found=output.contains("Avvisi: "+warnings) && output.contains("Totale sanzioni richieste: "+sanctions) && !output.contains("In attesa:");
+                check(found,"Wrong persisted live statistics: "+output);
             }
         check(found,"Missing stats result");
     }
@@ -105,6 +105,8 @@ public final class HostLuaStressTest {
         for (int i=1;i<reply.length;i+=3)
             if ("store".equals(s(reply[i]))) state.put(s(reply[i+1]), s(reply[i+2]));
         check(HostAutoModSamples.configuredChannel(ID,SERVER,"#room"), "V4 did not persist channel configuration");
+        run("command",b("me"),"mod motore b2 live",T,EMPTY,EMPTY,1);
+        run("command",b("me"),"mod motore c live",T,EMPTY,EMPTY,1);
         byte[][] pairs = new byte[state.size()*2][];
         int n=0;
         for (Map.Entry<String,String> e:state.entrySet()) {
@@ -163,7 +165,7 @@ public final class HostLuaStressTest {
                 String kind=s(result[i]);
                 check(!"query".equals(kind) && !"erase".equals(kind) &&
                         (!"store".equals(kind) || statsStore(kind,s(result[i+1]))),
-                        "Unexpected query/moderation write during monitor message");
+                        "Unexpected query/moderation write during synthetic live message");
                 if("log".equals(kind) && s(result[i+2]).startsWith("AutoModV4 ")) found=true;
             }
             if(found) detected++;
@@ -173,7 +175,7 @@ public final class HostLuaStressTest {
         double seconds=(System.nanoTime()-start)/1e9;
         check(processed+dropped.get()==ACTIVE,"Arrival accounting mismatch");
         check(detected==processed,"V4 missed a seeded announcement");
-        checkStats(T+1000,0); // B2/C monitor reports are not sanction statistics
+        checkStats(T+1000,detected,0);
         System.out.printf(Locale.ROOT,
             "host rate=%d/s members=%d active=%d offered=%d processed=%d dropped=%d detections=%d duration=%.2fs throughput=%.2f/s queue_sample_max=%d latency_p95=%.3fms latency_p99=%.3fms JNI_p95=%.3fms lua_peak_sample=%dB%n",
             rate,MEMBERS,ACTIVE,ACTIVE,processed,dropped.get(),detected,seconds,processed/seconds,
@@ -192,7 +194,7 @@ public final class HostLuaStressTest {
             String kind=s(response[i]), value=s(response[i+2]);
             check(!"query".equals(kind) && !"erase".equals(kind) &&
                     (!"store".equals(kind) || statsStore(kind,s(response[i+1]))),
-                    "Unexpected query/moderation write in mixed monitor workload");
+                    "Unexpected query/moderation write in mixed synthetic live workload");
             if ("log".equals(kind) && value.startsWith("AutoModV4 ") &&
                     value.contains("motore "+engine)) count++;
         }
@@ -246,7 +248,7 @@ public final class HostLuaStressTest {
                 ads+=detections(run("message",m.nick,"Donna in privato?",
                         T+24000+round*300,m.sender,stored,2),"B2");
         check(ads==ACTIVE,"B2 equivalent announcements: "+ads);
-        checkStats(T+25000,0);
+        checkStats(T+25000,c,ads);
         measure("B2-and-C-together");
         run("timer",b(""),"",T+90000,EMPTY,stored,2);
         measure("after-identity-ttl");
