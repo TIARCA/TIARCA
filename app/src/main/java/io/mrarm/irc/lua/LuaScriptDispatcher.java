@@ -87,6 +87,9 @@ public final class LuaScriptDispatcher {
     // Coordinator worker only; the sandbox caches the last full committed revision.
     private final Map<String, Long> sentStorageVersions = new HashMap<>();
     private final AtomicInteger queuedEvents = new AtomicInteger();
+    private final AtomicInteger ordinaryIngress = new AtomicInteger();
+    private final AtomicInteger autoModIngress = new AtomicInteger();
+    private final AtomicInteger autoModIngressPeak = new AtomicInteger();
     private final Map<Integer, Pending> pending = new ConcurrentHashMap<>();
     private final LuaEventSubscriptions subscriptions = new LuaEventSubscriptions();
     private final AtomicInteger identityEpoch = new AtomicInteger();
@@ -825,8 +828,12 @@ public final class LuaScriptDispatcher {
         } else if ("perf".equals(builtin)) {
             for (String line : metrics.lines()) lines.add("[Lua] " + line);
             lines.add("[Lua] " + metrics.outageLine(SystemClock.elapsedRealtime()));
-            lines.add("[Lua] Coda ingresso: " + queuedEvents.get() + "/" + MAX_PENDING_EVENTS
-                    + "; slot: " + dispatchSlots.size() + "/" + MAX_PENDING_EVENTS);
+            lines.add("[Lua] Coda ingresso totale: " + queuedEvents.get()
+                    + "; ordinaria: " + ordinaryIngress.get() + "/" + MAX_PENDING_EVENTS
+                    + "; slot ordinari: " + dispatchSlots.ordinarySize() + "/" + MAX_PENDING_EVENTS);
+            lines.add("[Lua] AutoMod coda ingresso: " + autoModIngress.get()
+                    + "; picco " + autoModIngressPeak.get() + "; consegne in attesa/attive: "
+                    + dispatchSlots.autoModSize() + "; picco " + dispatchSlots.autoModPeak());
         } else if ("status".equals(builtin)) {
             io.post(() -> {
                 int queued = moderationPacer.pendingCount(server);
@@ -996,6 +1003,10 @@ public final class LuaScriptDispatcher {
                 onlyScriptId, historyIdent, historyHost, sender, query, "");
     }
 
+    private static boolean queuedAutoMod(LuaScriptStore.Script script) {
+        return LuaModerationPolicy.v4Script(script) && script.allowStorage;
+    }
+
     private boolean enqueueWithData(String event, String server, String channel, String nick,
             String text, String messageType, long time, String onlyScriptId,
             String historyIdent, String historyHost, String[] sender,
@@ -1008,21 +1019,34 @@ public final class LuaScriptDispatcher {
             metrics.unavailable(engineAbsent && !paused);
             return false;
         }
-        if (eventRecipients(server, event, onlyScriptId).isEmpty()) {
+        List<LuaScriptStore.Script> recipients = eventRecipients(server, event, onlyScriptId);
+        if (recipients.isEmpty()) {
             metrics.inc(LuaEngineMetrics.Count.FILTERED);
             return false;
         }
+        final boolean autoMod = recipients.stream().anyMatch(LuaScriptDispatcher::queuedAutoMod);
+        final boolean ordinary = recipients.stream().anyMatch(s -> !queuedAutoMod(s));
         final String sourceId = !inheritedSourceId.isEmpty() ? inheritedSourceId :
                 ("message".equals(event) || "own_message".equals(event)) ?
                     observationSession + ":" + observationSequence.incrementAndGet() : "";
         long currentGeneration = console.generation(server);
         int currentEpoch = identityEpoch.get();
-        // Bound events *before* adding to HandlerThread, not only in-flight Binder
-        // requests: otherwise a burst of IRC messages can grow the Java queue.
-        if (queuedEvents.incrementAndGet() > MAX_PENDING_EVENTS) {
-            queuedEvents.decrementAndGet();
-            metrics.inc(LuaEngineMetrics.Count.INPUT_FULL);
-            return false;
+        // Keep the generic quota separate from the AutoMod observation path.
+        // Under bursts, AutoMod retains raw event fields, not prepared Binder payloads.
+        boolean ordinaryAllowed = false;
+        if (ordinary) {
+            if (ordinaryIngress.incrementAndGet() <= MAX_PENDING_EVENTS) ordinaryAllowed = true;
+            else {
+                ordinaryIngress.decrementAndGet();
+                metrics.inc(LuaEngineMetrics.Count.INPUT_FULL);
+            }
+        }
+        if (!autoMod && !ordinaryAllowed) return false;
+        final boolean admitOrdinary = ordinaryAllowed;
+        queuedEvents.incrementAndGet();
+        if (autoMod) {
+            int depth = autoModIngress.incrementAndGet();
+            autoModIngressPeak.accumulateAndGet(depth, Math::max);
         }
         boolean accepted = io.post(() -> {
             try {
@@ -1039,25 +1063,35 @@ public final class LuaScriptDispatcher {
                     return;
                 }
 
-                // All authorized recipients of this event share the same
-                // read-only observation. No roster work for unrelated scripts,
-                // no duplicated identity lookups for multiple subscribers.
-                ServerConnectionData connectionData = null;
-                boolean connectionChecked = false;
-                LuaChannelSnapshot sharedChannels = null;
-                LuaUserSnapshot roster = null;
-                for (LuaScriptStore.Script script : eligible) {
-                    if (query != null && (!subscriptions.usesIdentityV2(script.id, server) ||
-                            (!"c".equals(query.kind) && !script.allowUserInfo))) {
+                // Shared preparation for ordinary recipients only. AutoMod's
+                // queued work owns no roster or Binder payload until its turn.
+                class Preparation {
+                    ServerConnectionData connectionData;
+                    boolean connectionChecked;
+                    LuaChannelSnapshot sharedChannels;
+                    LuaUserSnapshot roster;
+                    void prepare(LuaScriptStore.Script script, LuaDispatchSlots.Ticket slot,
+                                 boolean alreadySubmitted) {
+                    if (!dispatchSlots.valid(slot) || remote == null || console.isPaused(server) ||
+                            identityEpoch.get() != currentEpoch ||
+                            console.generation(server) != currentGeneration) {
                         metrics.inc(LuaEngineMetrics.Count.DISPATCH_REJECTED);
-                        continue;
+                        finishSlot(slot);
+                        return;
                     }
-                    LuaDispatchSlots.Ticket slot =
-                            dispatchSlots.reserve(script.id, server, script.allowStorage);
-                    if (slot == null) {
-                        metrics.inc(LuaEngineMetrics.Count.SLOT_FULL);
-                        return; // bounded, never block IRC threads
+                    LuaScriptStore.Script current = store.find(script.id);
+                    if (current == null || !current.isEnabledOn(server) ||
+                            current.allowStorage != slot.serial ||
+                            !subscriptions.accepts(current.id, server, event) ||
+                            (alreadySubmitted && !queuedAutoMod(current)) ||
+                            (query != null && (!subscriptions.usesIdentityV2(current.id, server) ||
+                             (!"c".equals(query.kind) && !current.allowUserInfo)))) {
+                        metrics.inc(LuaEngineMetrics.Count.DISPATCH_REJECTED);
+                        finishSlot(slot);
+                        return;
                     }
+                    script = current;
+                    try {
                     metrics.inc(LuaEngineMetrics.Count.PREPARED);
                     boolean legacy = !subscriptions.usesIdentityV2(script.id, server);
                     // V4 needs only exact tokens observed in this message's channel.
@@ -1094,7 +1128,7 @@ public final class LuaScriptDispatcher {
                                 console.isPaused(server)) {
                             metrics.inc(LuaEngineMetrics.Count.DISPATCH_REJECTED);
                             finishSlot(slot);
-                            continue;
+                            return;
                         }
                     } else if (legacy) {
                         if (sharedChannels == null) {
@@ -1173,15 +1207,44 @@ public final class LuaScriptDispatcher {
                     identity.slot = slot;
                     identity.epoch = currentEpoch;
                     identity.receivedNanos = receivedNanos;
-                    Runnable ready = dispatchSlots.submit(slot, () -> dispatchPrepared(request, identity));
-                    if (ready != null) ready.run();
+                    if (alreadySubmitted) dispatchPrepared(request, identity);
+                    else {
+                        Runnable ready = dispatchSlots.submit(slot, () -> dispatchPrepared(request, identity));
+                        if (ready != null) ready.run();
+                    }
+                    } catch (RuntimeException failure) {
+                        metrics.inc(LuaEngineMetrics.Count.DISPATCH_REJECTED);
+                        android.util.Log.e("TIARCA-Lua", "Event preparation failed", failure);
+                        finishSlot(slot);
+                    }
+                    }
+                }
+                Preparation shared = new Preparation();
+                for (LuaScriptStore.Script script : eligible) {
+                    boolean deferred = queuedAutoMod(script);
+                    if (deferred ? !autoMod : !admitOrdinary) continue;
+                    LuaDispatchSlots.Ticket slot = dispatchSlots.reserve(script.id, server,
+                            script.allowStorage, deferred);
+                    if (slot == null) {
+                        metrics.inc(LuaEngineMetrics.Count.SLOT_FULL);
+                        continue;
+                    }
+                    if (deferred) {
+                        Runnable ready = dispatchSlots.submit(slot,
+                                () -> new Preparation().prepare(script, slot, true));
+                        if (ready != null) ready.run();
+                    } else shared.prepare(script, slot, false);
                 }
             } finally {
                 queuedEvents.decrementAndGet();
+                if (admitOrdinary) ordinaryIngress.decrementAndGet();
+                if (autoMod) autoModIngress.decrementAndGet();
             }
         });
         if (!accepted) {
             queuedEvents.decrementAndGet();
+            if (admitOrdinary) ordinaryIngress.decrementAndGet();
+            if (autoMod) autoModIngress.decrementAndGet();
             metrics.inc(LuaEngineMetrics.Count.POST_FAILED);
         } else metrics.inc(LuaEngineMetrics.Count.ENQUEUED);
         return accepted;

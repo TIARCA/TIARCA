@@ -6,18 +6,19 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
-/** Bounded reservations, including deferred events. Work is run outside the monitor. */
+/** Ordinary reservations are bounded; AutoMod retains lightweight serial deferred work. */
 final class LuaDispatchSlots {
     static final class Ticket {
         final String script, server;
-        final boolean serial;
+        final boolean serial, autoMod;
         Runnable task;
-        Ticket(String script, String server, boolean serial) {
-            this.script = script; this.server = server; this.serial = serial;
+        Ticket(String script, String server, boolean serial, boolean autoMod) {
+            this.script = script; this.server = server; this.serial = serial; this.autoMod = autoMod;
         }
     }
 
     private final int capacity;
+    private int ordinary, autoMod, autoModPeak;
     private final Set<Ticket> live = new HashSet<>();
     private final Map<String, Ticket> active = new HashMap<>();
     private final Map<String, ArrayDeque<Ticket>> waiting = new HashMap<>();
@@ -25,16 +26,27 @@ final class LuaDispatchSlots {
     LuaDispatchSlots(int capacity) { this.capacity = capacity; }
 
     synchronized Ticket reserve(String script, String server, boolean serial) {
-        if (live.size() >= capacity) return null;
-        Ticket ticket = new Ticket(script, server, serial);
+        return reserve(script, server, serial, false);
+    }
+
+    synchronized Ticket reserve(String script, String server, boolean serial, boolean autoMod) {
+        if (autoMod && !serial) throw new IllegalArgumentException("AutoMod must be serialized");
+        if (!autoMod && ordinary >= capacity) return null;
+        Ticket ticket = new Ticket(script, server, serial, autoMod);
         live.add(ticket);
+        if (autoMod) autoModPeak = Math.max(autoModPeak, ++this.autoMod);
+        else ordinary++;
         return ticket;
     }
+
+    synchronized int ordinarySize() { return ordinary; }
+    synchronized int autoModSize() { return autoMod; }
+    synchronized int autoModPeak() { return autoModPeak; }
 
     synchronized boolean valid(Ticket ticket) { return live.contains(ticket); }
     synchronized int size() { return live.size(); }
 
-    /** Returns work ready to run now, or retains it in the bounded FIFO. */
+    /** Returns work ready to run now, or retains it in the per-script FIFO. */
     synchronized Runnable submit(Ticket ticket, Runnable task) {
         if (!live.contains(ticket)) return null;
         if (!ticket.serial) return task;
@@ -49,7 +61,9 @@ final class LuaDispatchSlots {
 
     /** Idempotent, including stale replies after reset. */
     synchronized Runnable finish(Ticket ticket) {
-        if (!live.remove(ticket) || !ticket.serial) return null;
+        if (!live.remove(ticket)) return null;
+        if (ticket.autoMod) autoMod--; else ordinary--;
+        if (!ticket.serial) return null;
         if (active.get(ticket.script) != ticket) {
             ArrayDeque<Ticket> queue = waiting.get(ticket.script);
             if (queue != null) {
@@ -81,6 +95,7 @@ final class LuaDispatchSlots {
     synchronized int clearAndCount() {
         int count = live.size();
         live.clear(); active.clear(); waiting.clear();
+        ordinary=0; autoMod=0;
         return count;
     }
 }

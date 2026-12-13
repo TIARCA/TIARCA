@@ -28,6 +28,50 @@ public class LuaDispatchSlotsTest {
         assertEquals(0, slots.size());
     }
 
+    @Test public void autoModBurstsRetainRawFifoWorkBeyondOrdinaryQuota() {
+        LuaDispatchSlots slots = new LuaDispatchSlots(32);
+        ArrayList<LuaDispatchSlots.Ticket> tickets = new ArrayList<>();
+        ArrayList<Integer> prepared = new ArrayList<>();
+        for (int i=0;i<32;i++)
+            assertNotNull(slots.reserve("other"+i,"n1",false));
+        assertNull(slots.reserve("full","n1",false));
+        for (int i=0;i<5000;i++) {
+            final int index=i;
+            LuaDispatchSlots.Ticket ticket=slots.reserve("automod",i%2==0?"n1":"n2",true,true);
+            assertNotNull(ticket);tickets.add(ticket);
+            Runnable ready=slots.submit(ticket,()->prepared.add(index));
+            if (ready!=null) ready.run();
+        }
+        assertEquals(Arrays.asList(0),prepared);
+        assertEquals(5000,slots.autoModSize());
+        assertEquals(32,slots.ordinarySize());
+        assertEquals(5000,slots.autoModPeak());
+        for (int i=0;i<tickets.size();i++) {
+            assertEquals(i+1,prepared.size());
+            assertEquals(i,prepared.get(i).intValue());
+            Runnable next=slots.finish(tickets.get(i));
+            if (next!=null) next.run();
+        }
+        assertEquals(0,slots.autoModSize());
+        assertEquals(32,slots.ordinarySize());
+        assertEquals(5032-5000,slots.clearAndCount());
+        assertEquals(0,slots.size());
+    }
+
+    @Test public void autoModCancellationDoesNotPrepareDeferredEventsOrLeakQuota() {
+        LuaDispatchSlots slots=new LuaDispatchSlots(1);
+        LuaDispatchSlots.Ticket a=slots.reserve("automod","n1",true,true);
+        LuaDispatchSlots.Ticket b=slots.reserve("automod","n2",true,true);
+        slots.submit(a,()->{});
+        assertNull(slots.submit(b,()->fail("Cancelled event prepared")));
+        assertEquals(2,slots.clearAndCount());
+        assertEquals(0,slots.autoModSize());
+        assertNull(slots.finish(a));
+        assertNull(slots.finish(b));
+        assertNotNull(slots.reserve("ordinary","n1",false));
+        assertNotNull(slots.reserve("automod","n1",true,true));
+    }
+
     @Test public void oldRepliesAndCancelledDeferredEventsCannotReleaseNewGeneration() {
         LuaDispatchSlots slots = new LuaDispatchSlots(2);
         LuaDispatchSlots.Ticket a = slots.reserve("mod", "n1", true);
