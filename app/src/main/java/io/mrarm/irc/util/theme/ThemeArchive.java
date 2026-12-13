@@ -90,25 +90,6 @@ public final class ThemeArchive {
         }
     }
 
-    /**
-     * Compatibility overload for callers that still expose a single font stream. New code should
-     * use the generic asset-map overload.
-     */
-    public static void write(ThemeInfo theme, InputStream fontStream, String fontEntryName,
-                             OutputStream output) throws IOException {
-        Map<String, InputStream> assets = new LinkedHashMap<>();
-        if (fontStream != null && fontEntryName != null) {
-            String safeName = sanitizeAssetEntry(fontEntryName);
-            if (theme.assets == null)
-                theme.assets = new HashMap<>();
-            theme.assets.put(ThemeInfo.ASSET_FONT, safeName);
-            if (theme.chat != null)
-                theme.chat.fontAsset = safeName;
-            assets.put(safeName, fontStream);
-        }
-        write(theme, assets, output);
-    }
-
     public static ImportedTheme read(InputStream input) throws IOException {
         BufferedInputStream buffered = input instanceof BufferedInputStream
                 ? (BufferedInputStream) input : new BufferedInputStream(input);
@@ -255,20 +236,9 @@ public final class ThemeArchive {
         /** Immutable map of declared archive path -> asset bytes. */
         public final Map<String, byte[]> assets;
 
-        /** @deprecated use {@link #assets}. Kept for source compatibility during the v2 window. */
-        @Deprecated
-        public final byte[] fontData;
-        /** @deprecated use {@link #assets}. Kept for source compatibility during the v2 window. */
-        @Deprecated
-        public final String fontEntryName;
-
         ImportedTheme(ThemeInfo theme, Map<String, byte[]> assets) {
             this.theme = theme;
             this.assets = Collections.unmodifiableMap(new LinkedHashMap<>(assets));
-            String fontPath = theme.chat == null ? null : theme.chat.fontAsset;
-            this.fontEntryName = fontPath != null && assets.containsKey(fontPath)
-                    ? fontPath : null;
-            this.fontData = this.fontEntryName == null ? null : assets.get(this.fontEntryName);
         }
     }
 }

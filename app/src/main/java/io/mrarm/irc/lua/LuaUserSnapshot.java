@@ -1,6 +1,5 @@
 package io.mrarm.irc.lua;
 
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -10,7 +9,6 @@ import java.util.concurrent.ExecutionException;
 
 import io.mrarm.chatlib.NoSuchChannelException;
 import io.mrarm.chatlib.irc.ChannelData;
-import io.mrarm.chatlib.irc.IrcIdentityCache;
 import io.mrarm.chatlib.irc.ServerConnectionData;
 
 /** Main-process, bounded, consent-gated IRC roster (not a WHO live request). */
@@ -37,7 +35,7 @@ final class LuaUserSnapshot {
             ChannelData target = data.getJoinedChannelData(channel);
             out.truncated = target.getMemberCount() > MAX_USERS;
             List<ChannelData.Member> members = target.getMemberSnapshot(MAX_USERS);
-            if (valid(sender, 64, 96)) {
+            if (LuaIdentityQuery.legacyToken(sender, 64, 95)) {
                 // Read only the current channel's actual member. Never synthesize
                 // privileges from an identity cache or an absent user.
                 UUID senderId = data.getUserInfoApi()
@@ -55,24 +53,12 @@ final class LuaUserSnapshot {
                     ids, null, null).get();
             List<String[]> entries = new ArrayList<>();
             for (ChannelData.Member member : members) {
-                String nick = nicks.get(member.getUserUUID());
-                if (!valid(nick, 64, 96)) continue;
-                String prefix = member.getNickPrefixes() == null ? "" :
-                        member.getNickPrefixes().toString();
-                if (!valid(prefix, 16, 32)) prefix = "";
-                IrcIdentityCache.Identity identity = data.getIdentityCache().get(nick);
-                String ident = identity == null ? "" : safe(identity.ident, 64, 96);
-                String host = identity == null ? "" : safe(identity.host, 192, 256);
-                // "*" is a confirmed logout. "" is unknown; scripts must
-                // not assume unknown accounts are safely unregistered.
-                String account = identity == null ? "" :
-                        identity.account != null ? safe(identity.account, 64, 96) :
-                        identity.accountKnown ? "*" : "";
-                entries.add(new String[]{nick, prefix, ident, host, account});
+                String[] row=LuaIdentityQuery.entry(data,member,nicks.get(member.getUserUUID()),true);
+                if(row!=null)entries.add(row);
             }
             entries.sort(Comparator.comparing(v -> v[0].toLowerCase(java.util.Locale.ROOT)));
             for (String[] entry : entries)
-                for (String value : entry) out.fields.add(value);
+                for(int i=0;i<FIELDS;i++)out.fields.add(entry[i]);
         } catch (NoSuchChannelException | ExecutionException | RuntimeException ignored) {
             // The channel parted or the local roster was temporarily unavailable.
             out.fields.clear();
@@ -85,15 +71,4 @@ final class LuaUserSnapshot {
         return out;
     }
 
-    private static boolean valid(String text, int maxChars, int maxBytes) {
-        return text != null && !text.isEmpty() && text.length() <= maxChars &&
-                text.getBytes(StandardCharsets.UTF_8).length <= maxBytes &&
-                text.indexOf('\0') < 0 && text.indexOf('\r') < 0 &&
-                text.indexOf('\n') < 0 && text.indexOf(' ') < 0 &&
-                text.indexOf(',') < 0;
-    }
-
-    private static String safe(String text, int maxChars, int maxBytes) {
-        return valid(text, maxChars, maxBytes) ? text : "";
-    }
 }

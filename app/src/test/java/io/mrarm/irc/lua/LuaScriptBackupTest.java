@@ -72,7 +72,6 @@ public class LuaScriptBackupTest {
             assertEquals("backup-example.lua", restored.name);
             assertFalse(restored.enabled);
             assertFalse(restored.allowSend);
-            assertEquals("", restored.serverId);
             assertTrue("ZIP restore must revoke every network", restored.serverIds.isEmpty());
             assertArrayEquals(source, store.sourceBytes(restored));
         } finally {
@@ -200,7 +199,7 @@ public class LuaScriptBackupTest {
             assertFalse(script.allowUserInfo);
             assertFalse(script.allowModeration);
             assertFalse(script.allowStorage);
-            assertEquals("", script.serverId);
+            assertTrue(script.serverIds.isEmpty());
             assertTrue("Device transfer must revoke every network", script.serverIds.isEmpty());
             assertEquals("23", restored.storageSnapshot(id).get(1));
             assertTrue(marker.isFile());

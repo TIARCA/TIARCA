@@ -12,9 +12,8 @@ import static org.junit.Assert.*;
 public class LuaModerationPolicyTest {
     private static final String SERVER = "2598f719-dfb6-4bad-a69c-ff78cecb9315";
     private LuaScriptStore.Script script(boolean users, boolean moderate) {
-        return new LuaScriptStore.Script(
-                "0a14a509-49e4-4d79-8884-9504e76a252f",
-                "approved.lua", "hash", SERVER, true, false, users, moderate, "");
+        return new LuaScriptStore.Script("0a14a509-49e4-4d79-8884-9504e76a252f", "approved.lua", "hash", java.util.Collections.singletonList(SERVER),
+                true, false, users, moderate, false, "");
     }
 
     @Test public void moderationNeedsSeparateConsentAndExactTarget() {
@@ -122,9 +121,8 @@ public class LuaModerationPolicyTest {
     }
 
     @Test public void v4VoiceExceptionDoesNotApplyToLegacyOrHigherPrefixes() {
-        LuaScriptStore.Script v4 = new LuaScriptStore.Script(
-                "0a14a509-49e4-4d79-8884-9504e76a252f",
-                "automod_v4.lua", "hash", SERVER, true, false, true, true, "");
+        LuaScriptStore.Script v4 = new LuaScriptStore.Script("0a14a509-49e4-4d79-8884-9504e76a252f", "automod_v4.lua", "hash", java.util.Collections.singletonList(SERVER),
+                true, false, true, true, false, "");
         NickWithPrefix voice = new NickWithPrefix("voice", new NickPrefixList("+"));
         assertTrue(LuaModerationPolicy.v4VoiceTarget(v4, voice));
         assertFalse(LuaModerationPolicy.v4VoiceTarget(script(true, true), voice));
@@ -337,9 +335,8 @@ public class LuaModerationPolicyTest {
     }
 
     @Test public void revokedPermissionDisablesExistingScriptActions() {
-        LuaScriptStore.Script disabled = new LuaScriptStore.Script(
-                "0a14a509-49e4-4d79-8884-9504e76a252f",
-                "approved.lua", "hash", SERVER, false, false, true, true, "");
+        LuaScriptStore.Script disabled = new LuaScriptStore.Script("0a14a509-49e4-4d79-8884-9504e76a252f", "approved.lua", "hash", java.util.Collections.singletonList(SERVER),
+                false, false, true, true, false, "");
         assertFalse(LuaModerationPolicy.scoped(disabled, SERVER,
                 "#room", "command", "#room", true));
     }

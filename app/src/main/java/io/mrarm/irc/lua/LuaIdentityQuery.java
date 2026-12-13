@@ -215,7 +215,7 @@ final class LuaIdentityQuery {
             r.status = "not_observed"; r.complete = false;
             return r;
         }
-        String[] row = entry(data, member, observed);
+        String[] row = entry(data, member, observed, false);
         if (row == null) return unavailable();
         addRow(r.users, row);
         r.total = 1;
@@ -251,7 +251,7 @@ final class LuaIdentityQuery {
             for (ChannelData.Member m : batch) ids.add(m.getUserUUID());
             Map<UUID, String> names = data.getUserInfoApi().getUsersNicks(ids, null, null).get();
             for (ChannelData.Member member : batch) {
-                String[] row = entry(data, member, names.get(member.getUserUUID()));
+                String[] row = entry(data, member, names.get(member.getUserUUID()), false);
                 if (row == null) { r.complete = false; continue; }
                 int match = matches(row, mapping);
                 if (match < 0) r.complete = false;
@@ -318,13 +318,28 @@ final class LuaIdentityQuery {
         users.realnames.add(row[5]);
     }
 
-    private static String[] entry(ServerConnectionData data, ChannelData.Member member, String nick) {
-        if (nick == null || nick.isEmpty() || !valid(nick, 95)) return null;
-        String prefix = member.getNickPrefixes() == null ? "" : safe(member.getNickPrefixes().toString(), 31);
-        IrcIdentityCache.Identity i = data.getIdentityCache().get(nick);
-        return new String[]{nick, prefix, i == null ? "" : safe(i.ident, 95),
-                i == null ? "" : safe(i.host, 255), account(i),
-                i != null && valid(i.realname, 256) ? "1" + i.realname : ""};
+    /** Single serializer for observed roster rows. The synchronous API retains
+     * its historical token/character constraints, but shares the IPC byte
+     * budget and account-state semantics with the paginated path. */
+    static String[] entry(ServerConnectionData data,ChannelData.Member member,String nick,boolean legacy) {
+        if(nick==null||nick.isEmpty()||!valid(nick,95)||
+                (legacy&&!legacyToken(nick,64,95)))return null;
+        String prefix=member.getNickPrefixes()==null?"":member.getNickPrefixes().toString();
+        IrcIdentityCache.Identity i=data.getIdentityCache().get(nick);
+        String ident=i==null?"":i.ident,host=i==null?"":i.host,acct=account(i);
+        String[] row={nick,rosterField(prefix,16,31,legacy),rosterField(ident,64,95,legacy),
+                rosterField(host,192,255,legacy),rosterField(acct,64,95,legacy),
+                !legacy&&i!=null&&valid(i.realname,256)?"1"+i.realname:""};
+        return row;
+    }
+
+    static boolean legacyToken(String text,int maxChars,int maxBytes) {
+        return text!=null&&!text.isEmpty()&&text.length()<=maxChars&&valid(text,maxBytes)&&
+                text.indexOf(' ')<0&&text.indexOf(',')<0;
+    }
+
+    private static String rosterField(String text,int chars,int bytes,boolean legacy) {
+        return legacy?(legacyToken(text,chars,bytes)?text:""):safe(text,bytes);
     }
 
     /**

@@ -12,8 +12,8 @@ public class MaskFinderCommandPolicyTest {
     private static final String OTHER = "00000000-0000-0000-0000-000000000222";
 
     private static LuaScriptStore.Script approved() {
-        return new LuaScriptStore.Script("mask-test", "mask finder", "hash",
-                NETWORK, false, false, "").configured(
+        return new LuaScriptStore.Script("mask-test", "mask finder", "hash", java.util.Collections.singletonList(NETWORK),
+                false, false, false, false, false, "").configured(
                 Collections.singletonList(NETWORK), true, false, true, false, false, "");
     }
 

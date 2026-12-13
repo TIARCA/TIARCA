@@ -5,7 +5,8 @@ import static org.junit.Assert.*;
 
 public class LuaHarvesterQueuePolicyTest {
     private LuaScriptStore.Script script(String name,boolean storage) {
-        return new LuaScriptStore.Script("id",name,"hash","network",true,false,true,false,storage,null);
+        return new LuaScriptStore.Script("id", name, "hash", java.util.Collections.singletonList("network"),
+                true, false, true, false, storage, null);
     }
 
     @Test public void onlyInstalledHarvesterWithStorageUsesCollectorQueue() {

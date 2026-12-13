@@ -88,6 +88,13 @@ public class LuaAppUpgradeTest {
             assertTrue(after.enabled && after.allowSend && after.allowUserInfo &&
                     after.allowModeration && after.allowStorage);
             assertArrayEquals(newCode, store.sourceBytes(after));
+            JSONArray saved=new JSONArray(new String(Files.readAllBytes(
+                    new File(directory,"index.json").toPath()),StandardCharsets.UTF_8));
+            JSONObject persisted=saved.getJSONObject(0);
+            assertFalse("No duplicate single-network field in modern metadata",persisted.has("server"));
+            assertEquals(NETWORK,persisted.getJSONArray("servers").getString(0));
+            assertEquals(SECOND_NETWORK,persisted.getJSONArray("servers").getString(1));
+            assertEquals(2,persisted.getJSONArray("servers").length());
             assertEquals("42", store.storageSnapshot(ON).get(1));
             ReflectionHelpers.setStaticField(LuaScriptStore.class, "instance", null);
             LuaScriptStore restarted = LuaScriptStore.get(app);
@@ -142,7 +149,7 @@ public class LuaAppUpgradeTest {
             assertNotNull(inactive);
             assertNotNull(multiActive);
             assertTrue(active.enabled);
-            assertEquals(NETWORK, active.serverId);
+            assertEquals(java.util.Collections.singletonList(NETWORK), active.serverIds);
             assertFalse(inactive.enabled);
             assertFalse(inactive.allowStorage);
             assertArrayEquals(onSource, afterUpdate.sourceBytes(active));

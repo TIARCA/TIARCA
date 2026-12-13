@@ -5,7 +5,8 @@ import static org.junit.Assert.*;
 
 public class LuaScriptPolicyEpochsTest {
     private LuaScriptStore.Script script(String id,String hash,boolean send) {
-        return new LuaScriptStore.Script(id,"automod_v4.lua",hash,"network",true,send,true,true,true,null);
+        return new LuaScriptStore.Script(id, "automod_v4.lua", hash, java.util.Collections.singletonList("network"),
+                true, send, true, true, true, null);
     }
 
     @Test public void changingOneScriptDoesNotInvalidateAnother() {

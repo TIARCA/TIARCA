@@ -292,34 +292,6 @@ final class ThemeAppearance {
         }
     }
 
-    /** Compatibility helper for callers/tests from the v2 single-font API. */
-    static InputStream openFontForExport(Context context, ThemeInfo theme) throws IOException {
-        if (theme.chat == null || theme.chat.fontAsset == null)
-            return null;
-        String path = ThemeArchive.sanitizeAssetEntry(theme.chat.fontAsset);
-        if (theme.uuid != null) {
-            File stored = getThemeAssetFile(context, theme, path);
-            if (stored.isFile())
-                return new FileInputStream(stored);
-        }
-        if (ListWithCustomSetting.isPrefCustomValue(theme.chat.font)) {
-            String name = ListWithCustomSetting.getPrefCustomValue(theme.chat.font);
-            File active = ListWithCustomSetting.getCustomFile(context, ChatSettings.PREF_FONT, name);
-            if (active != null && active.isFile())
-                return new FileInputStream(active);
-        }
-        return null;
-    }
-
-    /** Compatibility helper for the v2 single-font import API. */
-    static void storeImportedFont(Context context, ThemeInfo theme, byte[] data,
-                                  String archiveEntry) throws IOException {
-        if (data == null || archiveEntry == null)
-            return;
-        storeImportedAssets(context, theme,
-                Collections.singletonMap(ThemeArchive.sanitizeAssetEntry(archiveEntry), data));
-    }
-
     static void deleteAssets(Context context, ThemeInfo theme) {
         if (theme == null || theme.uuid == null)
             return;

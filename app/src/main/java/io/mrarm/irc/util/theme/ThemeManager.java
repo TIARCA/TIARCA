@@ -192,21 +192,20 @@ public class ThemeManager {
         ThemeInfo theme = imported.theme;
         ThemePresetMigrator.migrate(context, theme);
         theme.baseThemeInfo = getBaseThemeOrFallback(theme.base);
-        saveTheme(theme);
-        ThemeAppearance.storeImportedAssets(context, theme, imported.assets);
-        saveTheme(theme);
+        // Reserve the new preset's identity before copying assets, without
+        // publishing incomplete metadata or writing the same JSON twice.
+        theme.uuid=UUID.randomUUID();
+        try {
+            ThemeAppearance.storeImportedAssets(context,theme,imported.assets);
+            saveTheme(theme);
+        } catch(IOException | RuntimeException failure) {
+            getThemePath(theme.uuid).delete();
+            ThemeAppearance.deleteAssets(context,theme);
+            throw failure;
+        }
+        customThemes.put(theme.uuid,theme);
         // Importing a preset is an apply operation: restore its interface snapshot immediately.
         setTheme(theme);
-    }
-
-    /** Legacy helper kept for callers/tests that still provide the historical JSON reader. */
-    public void importTheme(BufferedReader reader) throws IOException {
-        ThemeInfo theme = SettingsHelper.getGson().fromJson(reader, ThemeInfo.class);
-        if (theme == null)
-            throw new IOException("Empty file");
-        ThemePresetMigrator.migrate(context, theme);
-        theme.baseThemeInfo = getBaseThemeOrFallback(theme.base);
-        saveTheme(theme);
     }
 
     public void deleteTheme(ThemeInfo theme) {

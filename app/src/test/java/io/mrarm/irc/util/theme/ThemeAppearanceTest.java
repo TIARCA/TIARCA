@@ -125,6 +125,41 @@ public class ThemeAppearanceTest {
     }
 
     @Test
+    public void importedPresetIsSavedOnceAndPublishedWithItsAssets() throws Exception {
+        byte[] image="portable-image".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        ChatBackgroundSettings.storeImage(context,new ByteArrayInputStream(image));
+        ThemeInfo source=new ThemeInfo();
+        source.name="Import one save";
+        source.base="default";
+        ThemeAppearance.capture(context,source);
+        String path=source.assets.get(ThemeInfo.ASSET_CHAT_BACKGROUND);
+        assertEquals("assets/background",path);
+        ByteArrayOutputStream archive=new ByteArrayOutputStream();
+        ThemeArchive.write(source,java.util.Collections.singletonMap(path,new ByteArrayInputStream(image)),archive);
+        // Count only the import's actual persistence; no separate provisional
+        // metadata save should precede the asset copy.
+        java.util.concurrent.atomic.AtomicInteger saves=new java.util.concurrent.atomic.AtomicInteger();
+        ThemeManager manager=new ThemeManager(context) {
+            @Override public void saveTheme(ThemeInfo theme) throws java.io.IOException {
+                if("Import one save".equals(theme.name))saves.incrementAndGet();
+                super.saveTheme(theme);
+            }
+        };
+        manager.importTheme(new ByteArrayInputStream(archive.toByteArray()));
+        ThemeInfo imported=null;
+        for(ThemeInfo theme:manager.getCustomThemes())
+            if("Import one save".equals(theme.name))imported=theme;
+        assertTrue(imported!=null);
+        try {
+            assertEquals(1,saves.get());
+            assertTrue(manager.getThemePath(imported.uuid).isFile());
+            assertArrayEquals(image,readFile(ChatBackgroundSettings.getImageFile(context)));
+        } finally {
+            manager.deleteTheme(imported);
+        }
+    }
+
+    @Test
     public void backgroundImageIsCopiedIntoPresetAndRestoredOnApply() throws Exception {
         byte[] image = "portable-image".getBytes(java.nio.charset.StandardCharsets.UTF_8);
         ChatBackgroundSettings.storeImage(context, new ByteArrayInputStream(image));

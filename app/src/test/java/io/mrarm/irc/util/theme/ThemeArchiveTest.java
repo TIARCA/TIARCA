@@ -104,7 +104,6 @@ public class ThemeArchiveTest {
     }
 
     @Test
-    @SuppressWarnings("deprecation")
     public void v2ArchiveStillImportsLegacyFontWithoutAssetManifest() throws Exception {
         String json = "{\"formatVersion\":2,\"name\":\"V2\","
                 + "\"base\":\"default_dark\",\"colors\":{},\"properties\":{},"
@@ -126,7 +125,7 @@ public class ThemeArchiveTest {
                 new ByteArrayInputStream(out.toByteArray()));
         assertEquals(Integer.valueOf(2), imported.theme.formatVersion);
         assertArrayEquals(font, imported.assets.get("assets/font.ttf"));
-        assertArrayEquals(font, imported.fontData);
+        assertEquals(1, imported.assets.size());
     }
 
     @Test

@@ -61,9 +61,7 @@ public final class LuaScriptStore {
         public final String id;
         public final String name;
         public final String sha256;
-        // The first entry mirrors the legacy single-server field. The full list
-        // is the explicit per-script network allowlist.
-        public final String serverId;
+        // The sole per-script network allowlist. Old JSON is normalized on read.
         public final List<String> serverIds;
         public final boolean enabled;
         public final boolean allowSend;
@@ -72,34 +70,13 @@ public final class LuaScriptStore {
         public final boolean allowStorage;
         public final String error;
 
-        Script(String id, String name, String hash, String serverId,
-               boolean enabled, boolean allowSend, String error) {
-            this(id, name, hash, serverId, enabled, allowSend, false, false, error);
-        }
-
-        Script(String id, String name, String hash, String serverId,
-               boolean enabled, boolean allowSend, boolean allowUserInfo,
-               boolean allowModeration, String error) {
-            this(id, name, hash, serverId, enabled, allowSend, allowUserInfo,
-                    allowModeration, false, error);
-        }
-
-        Script(String id, String name, String hash, String serverId,
-               boolean enabled, boolean allowSend, boolean allowUserInfo,
-               boolean allowModeration, boolean allowStorage, String error) {
-            this(id, name, hash, serverId == null || serverId.isEmpty() ?
-                            Collections.emptyList() : Collections.singletonList(serverId),
-                    enabled, allowSend, allowUserInfo, allowModeration, allowStorage, error);
-        }
-
-        private Script(String id, String name, String hash, List<String> serverIds,
+        Script(String id, String name, String hash, List<String> serverIds,
                        boolean enabled, boolean allowSend, boolean allowUserInfo,
                        boolean allowModeration, boolean allowStorage, String error) {
             this.id = id;
             this.name = name;
             this.sha256 = hash;
             this.serverIds = Collections.unmodifiableList(new ArrayList<>(serverIds));
-            this.serverId = serverIds.isEmpty() ? "" : serverIds.get(0);
             this.enabled = enabled;
             this.allowSend = allowSend;
             this.allowUserInfo = allowUserInfo;
@@ -112,25 +89,8 @@ public final class LuaScriptStore {
             return enabled && networkId != null && serverIds.contains(networkId);
         }
 
-        Script configured(String serverId, boolean enabled, boolean allowSend, String error) {
-            return configured(serverId, enabled, allowSend,
-                    enabled && allowUserInfo, enabled && allowModeration,
-                    enabled && allowStorage, error);
-        }
-
-        Script configured(String serverId, boolean enabled, boolean allowSend,
-                          boolean allowUserInfo, boolean allowModeration, String error) {
-            return configured(serverId, enabled, allowSend, allowUserInfo,
-                    allowModeration, enabled && allowStorage, error);
-        }
-
-        Script configured(String serverId, boolean enabled, boolean allowSend,
-                          boolean allowUserInfo, boolean allowModeration,
-                          boolean allowStorage, String error) {
-            return configured(serverId == null || serverId.isEmpty() ?
-                            Collections.emptyList() : Collections.singletonList(serverId),
-                    enabled, allowSend, allowUserInfo, allowModeration,
-                    allowStorage, error);
+        Script withoutApprovals() {
+            return configured(Collections.emptyList(),false,false,false,false,false,"");
         }
 
         Script configured(List<String> networks, boolean enabled, boolean allowSend,
@@ -181,7 +141,7 @@ public final class LuaScriptStore {
             // files in getNoBackupFilesDir(). Never inherit script permissions.
             ArrayList<Script> copies = new ArrayList<>();
             for (Script script : scripts)
-                copies.add(script.configured("", false, false, ""));
+                copies.add(script.withoutApprovals());
             scripts.clear();
             scripts.addAll(copies);
             try {
@@ -273,7 +233,6 @@ public final class LuaScriptStore {
         item.put("id", script.id);
         item.put("name", script.name);
         item.put("sha256", script.sha256);
-        item.put("server", script.serverId); // backward-compatible first network
         JSONArray networks = new JSONArray();
         for (String network : script.serverIds) networks.put(network);
         item.put("servers", networks);
@@ -436,7 +395,8 @@ public final class LuaScriptStore {
             if (old.sha256.equals(digest)) throw new IOException("Script already imported");
         String id = suppliedId == null ? UUID.randomUUID().toString() : suppliedId;
         if (!validId(id) || find(id) != null) throw new IOException("Duplicate/invalid script ID");
-        Script script = new Script(id, displayName, digest, "", false, false, "");
+        Script script = new Script(id, displayName, digest, Collections.emptyList(),
+                false, false, false, false, false, "");
         writeSource(id, data);
         scripts.add(script);
         try {
@@ -511,21 +471,6 @@ public final class LuaScriptStore {
         return after;
     }
 
-    public synchronized void enable(String id, String serverId, boolean send) throws IOException {
-        enable(id, serverId, send, false, false);
-    }
-
-    public synchronized void enable(String id, String serverId, boolean send,
-                                    boolean users, boolean moderation) throws IOException {
-        enable(id, serverId, send, users, moderation, false);
-    }
-
-    public synchronized void enable(String id, String serverId, boolean send,
-                                    boolean users, boolean moderation, boolean stored)
-            throws IOException {
-        enable(id, Collections.singletonList(serverId), send, users, moderation, stored);
-    }
-
     public synchronized void enable(String id, List<String> selectedNetworks,
                                     boolean send, boolean users, boolean moderation,
                                     boolean stored) throws IOException {
@@ -598,26 +543,6 @@ public final class LuaScriptStore {
         return script;
     }
 
-    synchronized LuaScriptStorage.Snapshot storageRevision(String id, String server)
-            throws IOException {
-        return storageRevision(id,server,null,System.currentTimeMillis()/1000,false);
-    }
-
-    synchronized LuaScriptStorage.Snapshot storageRevision(String id,String server,String archiveWire,
-                                                            long eventSeconds,boolean timer) throws IOException {
-        return storageRevision(id,server,archiveWire,eventSeconds,timer,null);
-    }
-
-    synchronized LuaScriptStorage.Snapshot storageRevision(String id,String server,String archiveWire,
-                                                            long eventSeconds,boolean timer,String channel) throws IOException {
-        return storageRevision(id,server,archiveWire,eventSeconds,timer,channel,null);
-    }
-
-    synchronized LuaScriptStorage.Snapshot storageRevision(String id,String server,String archiveWire,
-                                                            long eventSeconds,boolean timer,String channel,String command) throws IOException {
-        return storageRevision(id,server,archiveWire,eventSeconds,timer,channel,command,null);
-    }
-
     synchronized LuaScriptStorage.Snapshot storageRevision(String id,String server,String archiveWire,
                                                             long eventSeconds,boolean timer,String channel,String command,String account) throws IOException {
         Script script=requireStorage(id,server);
@@ -632,11 +557,6 @@ public final class LuaScriptStore {
         if(!LuaModerationPolicy.v4Script(script)||!script.allowUserInfo)
             throw new IOException("AutoMod sample permission revoked");
         return autoModStorage.prepareSamples(id,revision,channel,description);
-    }
-
-    synchronized boolean commitStorage(String id, String server, long revision, List<String> actions)
-            throws IOException {
-        return commitStorage(id,server,revision,actions,null);
     }
 
     synchronized boolean commitStorage(String id,String server,long revision,List<String> actions,String source)
@@ -751,7 +671,7 @@ public final class LuaScriptStore {
         try {
             for (Script s : scripts) {
                 // Never export approvals: backup restoration always requires new consent.
-                JSONObject data = toJson(s.configured("", false, false, ""));
+                JSONObject data = toJson(s.withoutApprovals());
                 manifest.put(data);
                 params.setFileNameInZip("lua_scripts/" + s.id + ".lua");
                 zip.addStream(new ByteArrayInputStream(sourceBytes(s)), params);
@@ -829,7 +749,7 @@ public final class LuaScriptStore {
                         LuaAutoModStatsStorage.read(null,entry.id,in);
                     }
                 }
-                restored.add(entry.configured("", false, false, ""));
+                restored.add(entry.withoutApprovals());
             }
         } catch (JSONException error) {
             throw new IOException("Invalid Lua backup metadata", error);

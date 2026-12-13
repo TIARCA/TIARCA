@@ -88,6 +88,24 @@ public final class LuaUserSnapshotTest {
                 senderFound);
     }
 
+    @Test public void sharedSerializerPreservesAccountStateAndRejectsLegacyOversizeTokens() throws Exception {
+        ServerConnectionData data=new ServerConnectionData();
+        SimpleUserInfoApi api=new SimpleUserInfoApi();
+        data.setUserInfoApi(api);
+        data.onChannelJoined("#alpha");
+        UUID id=api.resolveUser("alice",null,null,null,null).get();
+        ChannelData.Member member=new ChannelData.Member(id,new ModeList(""),new NickPrefixList("+"));
+        data.getJoinedChannelData("#alpha").setMembers(Collections.singletonList(member));
+        data.getIdentityCache().note("alice","ident","host.example","*");
+        String[] paged=LuaIdentityQuery.entry(data,member,"alice",false);
+        LuaUserSnapshot legacy=LuaUserSnapshot.capture(data,"#alpha");
+        assertEquals(java.util.Arrays.asList(paged).subList(0,5),legacy.fields);
+        assertEquals("*",legacy.fields.get(4));
+        assertNull(LuaIdentityQuery.entry(data,member,"x".repeat(65),true));
+        assertNull(LuaIdentityQuery.entry(data,member,"é".repeat(48),false));
+        assertNull(LuaIdentityQuery.entry(data,member,"bad,nick",true));
+    }
+
     @Test public void privateTabsAndUnjoinedChannelsCannotExposeUsers() {
         ServerConnectionData data = new ServerConnectionData();
         assertTrue(LuaUserSnapshot.capture(data, "Alice").fields.isEmpty());

@@ -65,8 +65,8 @@ public class LuaNetworkIsolationTest {
     }
 
     @Test public void sendWhoAndModerationCannotCrossApprovedNetwork() {
-        LuaScriptStore.Script script = new LuaScriptStore.Script(SCRIPT,
-                "one-network.lua", "digest", A, true, true, true, true, "");
+        LuaScriptStore.Script script = new LuaScriptStore.Script(SCRIPT, "one-network.lua", "digest", java.util.Collections.singletonList(A),
+                true, true, true, true, false, "");
         assertTrue(LuaActionPolicy.permitsSend(script, A, "#shared",
                 "message", "#shared", "Hello"));
         assertFalse(LuaActionPolicy.permitsSend(script, B, "#shared",

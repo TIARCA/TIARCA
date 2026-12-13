@@ -597,7 +597,7 @@ public final class LuaScriptDispatcher {
             return;
         }
         for (LuaScriptStore.Script script : store.list()) {
-            if (!script.enabled) continue;
+            if (!script.enabled || script.serverIds.isEmpty()) continue;
             byte[] source;
             try {
                 source = store.sourceBytes(script);
@@ -610,8 +610,11 @@ public final class LuaScriptDispatcher {
             data.putString(LuaDiagnosticService.EXTRA_SCRIPT_ID, script.id);
             data.putByteArray(LuaDiagnosticService.EXTRA_SOURCE, source);
             request.setData(data);
-            Pending load=new Pending(script.id, script.serverId, "", "", "", false,
-                    console.generation(script.serverId));
+            // Global VM load; use the first approved network only for
+            // routing the existing diagnostic on load failure.
+            String reportingNetwork=script.serverIds.get(0);
+            Pending load=new Pending(script.id, reportingNetwork, "", "", "", false,
+                    console.generation(reportingNetwork));
             load.epoch=identityEpoch.get();
             sendMessage(request,load);
         }
