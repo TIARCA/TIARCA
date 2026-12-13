@@ -165,3 +165,8 @@ CI #1513 verde, audit #12 246 errori/827 warning, snapshot scaricati e hash veri
 ### 4.5 — A45-03 rimozione residui verificati
 
 CI #1514 verde; audit #13 246 errori/827 warning. Ricerca sul tree completo di 1442 blob e Lint: eliminate 29 chiavi mode inutilizzate (261 dichiarazioni), unificati due layout identici, rimosso vecchio classificatore shell senza chiamanti operativi. Attesi 29 warning in meno, nuova CI non verificata. 4.5 aperta.
+
+
+### 4.5 — A45-08 sesto gruppo e A45-03 residui
+
+CI #1515 e classificazione riproducibilità #686 verdi. Audit #14: 246 errori MissingTranslation, 795/798 warning; fallback Maven Google US riuscito. Aggiunte 154 traduzioni per 22 chiavi in 7 lingue, gate strutturale esteso a 9 gruppi; eliminate 2 chiavi legacy della vecchia preferenza messaggi privilegiati (16 dichiarazioni), nessuna modifica alle migrazioni. Attesi 222 errori residui, non verificati. 4.5 resta aperta, nessuna Candidate.

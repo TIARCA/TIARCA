@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_title_monochrome_mode">MODE schwarzweiß anzeigen</string>
+    <string name="pref_summary_monochrome_mode">Neutrale Ereignisfarbe für MODE verwenden und Beteiligte fett darstellen</string>
+    <string name="pref_title_monochrome_kick">KICK schwarzweiß anzeigen</string>
+    <string name="pref_summary_monochrome_kick">Neutrale Ereignisfarbe für KICK verwenden und Beteiligte fett darstellen</string>
+    <string name="pref_title_monochrome_quit">QUIT schwarzweiß anzeigen</string>
+    <string name="pref_summary_monochrome_quit">Neutrale Ereignisfarbe für QUIT verwenden und den Beteiligten fett darstellen</string>
+    <string name="pref_title_monochrome_join_part">JOIN/PART schwarzweiß anzeigen</string>
+    <string name="pref_summary_monochrome_join_part">Neutrale Ereignisfarbe für JOIN und PART verwenden und Beteiligte fett darstellen</string>
+</resources>
