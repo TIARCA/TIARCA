@@ -245,11 +245,8 @@ public class ServerConfigManager {
     public void saveServerOrder(List<UUID> newOrder) throws IOException {
         DiagnosticLog.i(mContext, "CONFIG", () ->
                 "Saving server order requested entries=" + (newOrder == null ? 0 : newOrder.size()));
-        synchronized (this) {
-            applyServerOrder(newOrder);
-        }
         try {
-            persistServerOrder();
+            applyAndPersistServerOrder(newOrder);
         } catch (IOException e) {
             DiagnosticLog.e(mContext, "CONFIG", () -> "Persisting server order failed", e);
             throw e;
@@ -260,6 +257,14 @@ public class ServerConfigManager {
         }
         ServerConnectionManager.getInstance(mContext).reorderConnections();
         DiagnosticLog.i(mContext, "CONFIG", () -> "Server order saved successfully");
+    }
+
+    /** Restore the saved order without triggering live connection/autoconnect updates. */
+    void applyAndPersistServerOrder(List<UUID> order) throws IOException {
+        synchronized (this) {
+            applyServerOrder(order);
+        }
+        persistServerOrder();
     }
 
     public void persistServerOrder() throws IOException {

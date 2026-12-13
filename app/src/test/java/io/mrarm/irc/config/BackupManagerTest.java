@@ -563,6 +563,84 @@ public class BackupManagerTest {
     }
 
 
+    private ServerConfigData createOrderedServer(String name) throws IOException {
+        ServerConfigData data = new ServerConfigData();
+        data.uuid = UUID.randomUUID();
+        data.name = name;
+        data.address = "irc.example.org";
+        data.port = 6667;
+        ServerConfigManager.getInstance(context).saveServer(data);
+        return data;
+    }
+
+    private List<UUID> currentServerOrder() {
+        List<UUID> order = new ArrayList<>();
+        for (ServerConfigData data : ServerConfigManager.getInstance(context).getServers())
+            order.add(data.uuid);
+        return order;
+    }
+
+    @Test public void restorePreservesSavedOrderOverExistingServerOrder() throws Exception {
+        ServerConfigManager manager = ServerConfigManager.getInstance(context);
+        ServerConfigData first = createOrderedServer("first");
+        ServerConfigData second = createOrderedServer("second");
+        List<UUID> expected = java.util.Arrays.asList(second.uuid, first.uuid);
+        List<UUID> reversed = java.util.Arrays.asList(first.uuid, second.uuid);
+        manager.saveServerOrder(expected);
+        File backup = new File(temporaryFolder.getRoot(), "ordered.zip");
+        BackupManager.createBackup(context, backup, null);
+        try (ZipFile zip = new ZipFile(backup)) {
+            assertNotNull(zip.getFileHeader("server_order.json"));
+        }
+        manager.saveServerOrder(reversed);
+        BackupManager.restoreBackup(context, backup, null);
+        assertEquals(expected, currentServerOrder());
+        File orderFile = new File(context.getFilesDir(), "servers/server_order.json");
+        ServerConfigManager.ServerOrderData persisted = SettingsHelper.getGson().fromJson(
+                new String(Files.readAllBytes(orderFile.toPath()), StandardCharsets.UTF_8),
+                ServerConfigManager.ServerOrderData.class);
+        assertEquals(java.util.Arrays.asList(second.uuid.toString(), first.uuid.toString()),
+                persisted.order);
+
+        // Older backups have no explicit order; use their server-entry order.
+        try (ZipFile zip = new ZipFile(backup)) {
+            zip.removeFile("server_order.json");
+        }
+        manager.saveServerOrder(reversed);
+        BackupManager.restoreBackup(context, backup, null);
+        assertEquals(expected, currentServerOrder());
+    }
+
+    @Test public void malformedServerOrderFailsBeforeLiveChanges() throws Exception {
+        ServerConfigManager manager = ServerConfigManager.getInstance(context);
+        ServerConfigData first = createOrderedServer("first");
+        ServerConfigData second = createOrderedServer("second");
+        List<UUID> expected = java.util.Arrays.asList(first.uuid, second.uuid);
+        String key = "backup_order_preflight";
+        android.content.SharedPreferences prefs = DefaultPreferences.get(context);
+        List<List<UUID>> invalidOrders = java.util.Arrays.asList(
+                java.util.Arrays.asList(first.uuid, first.uuid),
+                java.util.Arrays.asList(first.uuid, UUID.randomUUID()),
+                java.util.Collections.singletonList(first.uuid));
+        try {
+            for (int i = 0; i < invalidOrders.size(); i++) {
+                prefs.edit().putString(key, "backup").commit();
+                File backup = malformedBackup("bad-order-" + i, "server_order.json",
+                        SettingsHelper.getGson().toJson(invalidOrders.get(i)).getBytes(StandardCharsets.UTF_8));
+                prefs.edit().putString(key, "current").commit();
+                try {
+                    BackupManager.restoreBackup(context, backup, null);
+                    fail("Invalid order accepted");
+                } catch (IOException expectedFailure) {
+                    assertEquals("current", prefs.getString(key, null));
+                    assertEquals(expected, currentServerOrder());
+                }
+            }
+        } finally {
+            prefs.edit().remove(key).commit();
+        }
+    }
+
     private File malformedBackup(String name, String entry, byte[] replacement) throws Exception {
         File backup = new File(temporaryFolder.getRoot(), name + ".zip");
         BackupManager.createBackup(context, backup, null);

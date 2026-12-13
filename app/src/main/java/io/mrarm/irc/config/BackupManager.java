@@ -60,6 +60,7 @@ public class BackupManager {
     private static final String BACKUP_PREFERENCES_PATH = "preferences.json";
     private static final String BACKUP_PREF_NUMBER_TYPES = "preference_number_types.json";
     private static final String BACKUP_PREF_VALUES_PREFIX = "pref_values/";
+    private static final String BACKUP_SERVER_ORDER_PATH = "server_order.json";
     private static final String BACKUP_SERVER_PREFIX = "servers/server-";
     private static final String BACKUP_SERVER_SUFFIX = ".json";
     private static final String BACKUP_SERVER_CERTS_PREFIX = "servers/server-certs-";
@@ -123,7 +124,10 @@ public class BackupManager {
             StringWriter writer;
 
             ServerConfigManager configManager = ServerConfigManager.getInstance(context);
-            for (ServerConfigData data : configManager.getServers()) {
+            List<ServerConfigData> servers = configManager.getServers();
+            List<String> serverOrder = new ArrayList<>();
+            for (ServerConfigData data : servers) {
+                serverOrder.add(data.uuid.toString());
                 writer = new StringWriter();
                 SettingsHelper.getGson().toJson(data, writer);
                 params.setFileNameInZip(BACKUP_SERVER_PREFIX + data.uuid + BACKUP_SERVER_SUFFIX);
@@ -138,6 +142,9 @@ public class BackupManager {
                     }
                 }
             }
+
+            params.setFileNameInZip(BACKUP_SERVER_ORDER_PATH);
+            zipFile.addStream(jsonStream(serverOrder), params);
 
             writer = new StringWriter();
             NotificationRuleManager.saveUserRuleSettings(context, writer);
@@ -258,7 +265,7 @@ public class BackupManager {
                 // have been saved. Removing a server also queues counter removal.
                 for (ServerConfigData old : oldServers)
                     if (!prepared.servers.containsKey(old.uuid)) manager.deleteServer(old, false);
-                manager.persistServerOrder();
+                manager.applyAndPersistServerOrder(prepared.serverOrder);
 
                 NotificationCountStorage storage = NotificationCountStorage.getInstance(context);
                 storage.close();
@@ -341,6 +348,7 @@ public class BackupManager {
         NotificationRuleManager.UserRuleSettings rules;
         List<CommandAliasManager.CommandAlias> aliases;
         final Map<UUID, ServerConfigData> servers = new LinkedHashMap<>();
+        List<UUID> serverOrder;
         final Map<UUID, File> certificates = new LinkedHashMap<>();
         final Map<String, File> assets = new LinkedHashMap<>();
         Set<String> presetIds = Collections.emptySet();
@@ -441,6 +449,26 @@ public class BackupManager {
             }
             if (!servers.keySet().containsAll(certificates.keySet()))
                 throw new IOException("Certificate exception store without corresponding server");
+            // New archives store the order explicitly; older exports wrote server
+            // entries in display order. Validate before changing live settings.
+            if (zip.getFileHeader(BACKUP_SERVER_ORDER_PATH) != null) {
+                try (Reader reader = openReader(zip, BACKUP_SERVER_ORDER_PATH)) {
+                    String[] ids = SettingsHelper.getGson().fromJson(reader, String[].class);
+                    if (ids == null) throw new IOException("Invalid backup server order");
+                    serverOrder = new ArrayList<>();
+                    Set<UUID> ordered = new HashSet<>();
+                    for (String id : ids) {
+                        UUID uuid = parseUuid(id);
+                        if (!ordered.add(uuid) || !servers.containsKey(uuid))
+                            throw new IOException("Invalid backup server order");
+                        serverOrder.add(uuid);
+                    }
+                    if (!ordered.equals(servers.keySet()))
+                        throw new IOException("Incomplete backup server order");
+                }
+            } else {
+                serverOrder = new ArrayList<>(servers.keySet());
+            }
             // Legacy backups may lack a custom font. Fall back, never use another
             // installation's local bytes for the incoming font reference.
             if (fontLeaf != null && !assets.containsKey(fontLeaf))

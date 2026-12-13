@@ -220,3 +220,8 @@ Audit #23 e CI #1524 verdi: 0 errori, 533 warning per flavor, NotifyDataSetChang
 ### 4.5 — A45-14 validazione e quote storage Lua
 
 Audit #24 e CI #1525 verdi: zero errori, 522 warning per flavor, UnusedResources 1 (licenza conservata). Unificata la validazione storage e mirror IPC; conteggio UTF-8 incrementale per batch generici, niente scansione senza mutazioni, quote e atomicità immutate. Tre test JUnit aggiunti; confronto locale Java 17 su 2000 batch sintetici: zero differenze, 215 accettati e 1785 respinti. Tree locale/remoto identico. Nuova CI/Lint, test Android e misure reali non verificati. Ulteriori limiti e duplicazioni, backup, sicurezza e copertura semantica restano aperti. Nessuna Candidate.
+
+
+### 4.5 — A45-15 ordine server nel backup
+
+Audit #25 e CI #1526 verdi: zero errori e 522 warning per flavor. Ripristino dell'ordine dei server tramite sezione opzionale server_order.json, validata prima di mutare i dati, fallback legacy all'ordine delle voci ZIP; nessun effetto collaterale sul riordino delle connessioni automatiche. Due test aggiunti, gate traduzioni/README/diff e corrispondenza tree tecnico locale/remoto verificati; nuova CI/Lint/test Android non verificati. A45-05 (transazione globale del restore) rimane aperto, richiede strategia di recovery e test dedicati. 4.5 aperta, nessuna Candidate.
