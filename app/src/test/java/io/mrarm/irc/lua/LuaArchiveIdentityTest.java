@@ -273,4 +273,53 @@ public class LuaArchiveIdentityTest {
         assertFalse(LuaArchiveIdentity.currentNative(context,wire));
         assertEquals("0",bridge.resolve(context,captured,"Alice",now/1000).split("\\|",-1)[4]);
     }
+
+    /** Host-side diagnostic workload, not an Android performance guarantee. */
+    @Test public void auditComponentCacheWorkload() {
+        java.util.List<IdentityRecognition.Event> events = new java.util.ArrayList<>();
+        java.util.List<IdentityRecognition.Sample> samples = new java.util.ArrayList<>();
+        for (int i=0;i<32;i++) {
+            IdentityRecognition.Sample sample=observation(NET,"AuditNick"+i,"guest","host"+i,"auditAccount");
+            samples.add(sample);
+            events.add(new IdentityRecognition.Event(sample));
+        }
+        assertTrue(archive.recordRecognitionBatch(events,IdentityArchive.generation()));
+        long[] nodes=new long[samples.size()];
+        for(int i=0;i<nodes.length;i++) {
+            nodes[i]=archive.findObservationNode(samples.get(i));
+            assertTrue(nodes[i]>0);
+        }
+        java.util.List<Long> initial=archive.moderationComponentIds(nodes[0],now);
+        assertEquals(32,initial.size());
+        for(long node:nodes)assertSame(initial,archive.moderationComponentIds(node,now));
+
+        // Force cache invalidation outside the measured query; DB and graph
+        // stay the same. Reference identity detects actual cache reuse.
+        final int coldQueries=20,warmQueries=200;
+        long coldNanos=0,warmNanos=0;
+        int coldHits=0,warmHits=0;
+        java.util.List<Long> current=initial;
+        for(int i=0;i<coldQueries;i++) {
+            IdentityArchive.invalidatePending();
+            long start=System.nanoTime();
+            java.util.List<Long> next=archive.moderationComponentIds(nodes[i%nodes.length],now);
+            coldNanos+=System.nanoTime()-start;
+            if(next==current)coldHits++;
+            assertEquals(new java.util.HashSet<>(initial),new java.util.HashSet<>(next));
+            current=next;
+        }
+        for(int i=0;i<warmQueries;i++) {
+            long start=System.nanoTime();
+            java.util.List<Long> next=archive.moderationComponentIds(nodes[i%nodes.length],now);
+            warmNanos+=System.nanoTime()-start;
+            if(next==current)warmHits++;
+            assertSame(current,next);
+        }
+        assertEquals(0,coldHits);
+        assertEquals(warmQueries,warmHits);
+        System.out.println("IDENTITY_CACHE_AUDIT nodes=32 cold_queries="+coldQueries+
+                " cold_hits="+coldHits+" cold_query_ns="+coldNanos+
+                " warm_queries="+warmQueries+" warm_hits="+warmHits+
+                " warm_query_ns="+warmNanos+" environment=robolectric_host");
+    }
 }
