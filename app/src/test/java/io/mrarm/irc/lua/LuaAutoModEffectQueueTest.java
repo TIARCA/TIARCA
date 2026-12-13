@@ -4,6 +4,31 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class LuaAutoModEffectQueueTest {
+    @Test public void independentLanesPreserveAllEffectsWithinSameDecision() {
+        LuaAutoModEffectQueue<String> q=new LuaAutoModEffectQueue<>();
+        LuaAutoModEffectQueue.Entry<String> warning=q.offer("A","warning0");
+        for(int i=1;i<5000;i++)assertNull(q.offer("A","warning"+i));
+        LuaAutoModEffectQueue.Entry<String> next=q.offerBatch("A",true,
+                java.util.Arrays.asList("associated warning","mute","remove voice"));
+        assertNotNull(next);assertTrue(next.sanction);assertTrue(q.isHead(warning));
+        assertEquals(5000,q.pendingCount("A",false));assertEquals(3,q.pendingCount("A",true));
+        assertEquals("associated warning",next.effect);
+        next=q.complete(next);assertEquals("mute",next.effect);
+        next=q.complete(next);assertEquals("remove voice",next.effect);
+        assertNull(q.complete(next));assertTrue(q.isHead(warning));
+        assertEquals(5000,q.clearServer("A"));assertEquals(0,q.size());
+    }
+
+    @Test public void bothLanesInvalidateOldHeadsWithoutAffectingOtherNetwork() {
+        LuaAutoModEffectQueue<Integer> q=new LuaAutoModEffectQueue<>();
+        LuaAutoModEffectQueue.Entry<Integer> w=q.offer("A",1);
+        LuaAutoModEffectQueue.Entry<Integer> s=q.offerBatch("A",true,java.util.Arrays.asList(2,3));
+        LuaAutoModEffectQueue.Entry<Integer> b=q.offerBatch("B",true,java.util.Collections.singletonList(4));
+        assertEquals(3,q.clearServer("A"));
+        assertFalse(q.isHead(w));assertFalse(q.isHead(s));assertTrue(q.isHead(b));
+        assertEquals(1,q.size());
+    }
+
     @Test public void burstBeyondOldLimitsIsOrderedAndOnlyHeadIsScheduled() {
         LuaAutoModEffectQueue<Integer> queue=new LuaAutoModEffectQueue<>();
         LuaAutoModEffectQueue.Entry<Integer> next=queue.offer("one",0);

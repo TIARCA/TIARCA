@@ -158,6 +158,13 @@ public class LuaAutoModReportTest {
         assertNotNull(b1);
         assertEquals("B1", b1.engine);
         assertTrue(b1.isWarning());
+        assertFalse(b1.recordSent(CHANNEL,"Other","AVVISO PVT",""));
+        assertTrue(b1.recordSent(CHANNEL,NICK,"AVVISO PVT",""));
+        assertEquals("AVVISO PVT",b1.sentText());
+        assertFalse(monitor.recordFailure(CHANNEL,NICK,"pm","non inviata"));
+        assertFalse(b1.recordFailure(CHANNEL,"Other","pm","non inviata"));
+        assertTrue(b1.recordFailure(CHANNEL,NICK,"pm","scrittura IRC fallita"));
+        assertEquals("pm: scrittura IRC fallita",b1.failureText());
     }
 
     @Test public void unrelatedOrForgedLogsAreNotInjectedIntoServerTab() {

@@ -87,7 +87,7 @@ public final class LuaScriptDispatcher {
     private final LuaDispatchSlots dispatchSlots = new LuaDispatchSlots(MAX_PENDING_EVENTS);
     private final LuaEngineMetrics metrics = new LuaEngineMetrics();
     private final LuaAutoModInbox inbox;
-    private final AtomicInteger inboxPolicy = new AtomicInteger();
+    private final LuaScriptPolicyEpochs inboxPolicies = new LuaScriptPolicyEpochs();
     private final AtomicInteger inboxDepth = new AtomicInteger();
     // Worker only. Each membership is weakly shared by all its queued messages.
     private final LuaInboxMembership inboxMembership=new LuaInboxMembership();
@@ -119,7 +119,6 @@ public final class LuaScriptDispatcher {
     private final LuaModerationPacer moderationPacer = new LuaModerationPacer();
     private final LuaAutoModEffectQueue<AutoEffect> autoEffects=new LuaAutoModEffectQueue<>();
     // Worker only: space actual automatic command execution even after a stalled looper.
-    private final Map<String,Long> lastAutoModeration=new HashMap<>();
     private final LuaConsoleState console = new LuaConsoleState();
     // Main thread only. Scoped restarts do not replace other network VMs.
     private final Map<String, RestartBatch> restarts = new HashMap<>();
@@ -194,6 +193,8 @@ public final class LuaScriptDispatcher {
         final LuaIdentityQuery identityQuery;
         LuaDispatchSlots.Ticket slot;
         int epoch;
+        int autoPolicy=-1;
+        boolean durableDecisionCommitted;
         long storageVersion = -1;
         String sourceId = "";
         long receivedNanos, sentNanos;
@@ -339,10 +340,12 @@ public final class LuaScriptDispatcher {
     public void reload() {
         main.post(() -> {
             running = true; // Allow on-demand script validation from Settings.
-            invalidateInboxPolicy();
+            refreshInboxPolicies();
             crashTracker.reset();
             crashGeneration++;
-            io.post(this::clearModerationQueues); // Invalidate queued actions on permission/script changes.
+            // Automatic decisions remain valid for unchanged scripts. Manual
+            // reservations and confirmation callbacks retain their reload guard.
+            io.post(moderationPacer::invalidateReservations);
             abortRestarts();
             reconcileBinding();
             main.removeCallbacks(timerTick);
@@ -830,14 +833,54 @@ public final class LuaScriptDispatcher {
         }
     }
 
-    /** Local server-tab audit: the command was sent, not confirmed by IRC. */
+    private void autoTransportFailed(ServerConnectionInfo connection,LuaScriptStore.Script script,
+                                     Pending request,String action) {
+        metrics.inc(LuaEngineMetrics.Count.AUTO_TRANSPORT_FAILED);
+        String line="[Lua: "+script.name+"] "+request.channel+" - "+request.nick+
+                " - "+action+": scrittura IRC fallita";
+        store.recordLog(script.id,line);
+        main.post(() -> {
+            if(!recordAutoModFailure(connection,request,action,"scrittura IRC fallita"))
+                emitConsole(connection,line);
+        });
+    }
+
+    /** Main thread: correlate failure only to the same decision. */
+    private boolean recordAutoModFailure(ServerConnectionInfo connection,Pending request,String operation,String reason) {
+        try {
+            LuaAutoModReport.Notice notice=request.ambiguousAutoModNotice?null:request.autoModNotice;
+            if(notice==null||connection==null||!(connection.getApiInstance() instanceof ServerConnectionApi))return false;
+            return notice.recordFailure(request.channel,request.nick,operation,reason)&&
+                    ((ServerConnectionApi)connection.getApiInstance()).getServerConnectionData()
+                            .getServerStatusData().notifyMessageChanged(notice);
+        } catch(RuntimeException ignored) {return false;}
+    }
+
+    /** Queue a command on the IRC transport; report success only from its write callback. */
+    private void submitModerationCommand(ServerConnectionInfo connection,IRCConnection api,
+                                         LuaScriptStore.Script script,Pending request,String verb,
+                                         boolean trailing,String[] args,String channel,String action,
+                                         String nick,String detail) {
+        boolean automatic=automaticEffect(script,request);
+        api.sendCommand(verb,trailing,args,ignored -> {
+            if(automatic)metrics.inc(LuaEngineMetrics.Count.AUTO_TRANSPORT_WRITTEN);
+            logModerationSent(connection,script,request,channel,action,nick,detail);
+        },ignored -> {
+            if(automatic)autoTransportFailed(connection,script,request,action);
+            else main.post(() -> emitConsole(connection,"[Lua: "+script.name+"] "+action+": scrittura IRC fallita"));
+        });
+        moderationPacer.dispatched(request.server,SystemClock.elapsedRealtime());
+        if(automatic)metrics.inc(LuaEngineMetrics.Count.AUTO_TRANSPORT_REQUESTED);
+    }
+
+    /** Local server-tab audit: the socket write succeeded, not confirmed by IRC. */
     private void logModerationSent(ServerConnectionInfo connection,
                                    LuaScriptStore.Script script, Pending request, String channel,
                                    String action, String nick, String detail) {
         if (script == null) return;
         String text = "[Lua: " + script.name + "] " + channel + " - " + action +
                 " " + nick + (detail.isEmpty() ? "" : " (" + detail + ")") +
-                " - comando inviato";
+                " - scritto sul trasporto IRC (non confermato)";
         main.post(() -> {
             LuaAutoModReport.Notice notice = request.ambiguousAutoModNotice ? null : request.autoModNotice;
             if (notice != null && connection.getApiInstance() instanceof ServerConnectionApi) {
@@ -888,9 +931,14 @@ public final class LuaScriptDispatcher {
                     + dispatchSlots.autoModSize() + "; picco " + dispatchSlots.autoModPeak());
             lines.add("[Lua] AutoMod azioni in attesa: "+autoEffects.size()+"; picco "+autoEffects.peak()
                     +"; accodate "+metrics.count(LuaEngineMetrics.Count.AUTO_EFFECT_QUEUED)
-                    +"; elaborate "+metrics.count(LuaEngineMetrics.Count.AUTO_EFFECT_HANDLED)
+                    +"; consegnate al trasporto "+metrics.count(LuaEngineMetrics.Count.AUTO_EFFECT_HANDLED)
+                    +"; rifiutate "+metrics.count(LuaEngineMetrics.Count.AUTO_EFFECT_REJECTED)
                     +"; invalidate "+metrics.count(LuaEngineMetrics.Count.AUTO_EFFECT_INVALIDATED)
                     +"; attese anti-flood "+metrics.count(LuaEngineMetrics.Count.AUTO_EFFECT_WAIT));
+            lines.add("[Lua] AutoMod trasporto (richieste, non conferme IRC): "
+                    +metrics.count(LuaEngineMetrics.Count.AUTO_TRANSPORT_REQUESTED)
+                    +"; scritture riuscite "+metrics.count(LuaEngineMetrics.Count.AUTO_TRANSPORT_WRITTEN)
+                    +"; fallite "+metrics.count(LuaEngineMetrics.Count.AUTO_TRANSPORT_FAILED));
             lines.add("[Lua] AutoMod coda SQLite: " + inboxDepth.get()
                     + "; salvati " + metrics.count(LuaEngineMetrics.Count.INBOX_WRITTEN)
                     + "; completati " + metrics.count(LuaEngineMetrics.Count.INBOX_COMMITTED)
@@ -1117,15 +1165,45 @@ public final class LuaScriptDispatcher {
         } catch(RuntimeException failure) {inboxError(failure);}
     }
 
-    private void invalidateInboxPolicy() {
-        inboxPolicy.incrementAndGet();
+    private int currentInboxPolicy(String id) {
+        synchronized(store) {
+            return inboxPolicies.current(id,store.find(id));
+        }
+    }
+
+    private int captureInboxPolicy(LuaScriptStore.Script snapshot) {
+        synchronized(store) {
+            LuaScriptStore.Script current=store.find(snapshot.id);
+            int epoch=inboxPolicies.current(snapshot.id,current);
+            return LuaScriptPolicyEpochs.same(snapshot,current)?epoch:-1;
+        }
+    }
+
+    private void refreshInboxPolicies() {
+        // Refresh synchronously before resetting the VM, so delayed effects
+        // cannot use consent captured before the script changed.
+        java.util.Set<String> ids=inboxPolicies.ids();
+        for(String id:ids)currentInboxPolicy(id);
         io.post(() -> {
             initializeInbox();
             if(!inboxInitialized)return;
-            int policy=inboxPolicy.get();
             try {
-                int removed=inbox.invalidatePolicy(policy);
-                metrics.add(LuaEngineMetrics.Count.INBOX_DISCARDED,removed);
+                for(String id:ids) {
+                    int removed=inbox.invalidateScriptPolicy(id,currentInboxPolicy(id));
+                    metrics.add(LuaEngineMetrics.Count.INBOX_DISCARDED,removed);
+                }
+                inboxDepth.set(inbox.count());
+            } catch(RuntimeException failure) {inboxError(failure);}
+        });
+    }
+
+    private void invalidateInboxPolicy() {
+        inboxPolicies.clear();
+        io.post(() -> {
+            initializeInbox();
+            if(!inboxInitialized)return;
+            try {
+                metrics.add(LuaEngineMetrics.Count.INBOX_DISCARDED,inbox.clearRows());
                 inboxDepth.set(inbox.count());
             } catch(RuntimeException failure) {inboxError(failure);}
         });
@@ -1143,15 +1221,16 @@ public final class LuaScriptDispatcher {
     }
 
     private void persistInbox(List<LuaScriptStore.Script> recipients,String server,String channel,
-                              String nick,String text,String source,long at,long generation,int policy,
+                              String nick,String text,String source,long at,long generation,Map<String,Integer> policies,
                               String[] sender,Object membership,long receivedNanos,long receivedAt) {
         initializeInbox();
         String anchor=null;
         long membershipId=inboxMembership.id(membership);
         for(LuaScriptStore.Script snapshot:recipients) {
             LuaScriptStore.Script script=store.find(snapshot.id);
+            int policy=policies.getOrDefault(snapshot.id,-1);
             if(!running||console.isPaused(server)||console.generation(server)!=generation||
-                    policy!=inboxPolicy.get()||script==null||!script.isEnabledOn(server)||
+                    policy<0||policy!=currentInboxPolicy(snapshot.id)||script==null||!script.isEnabledOn(server)||
                     !queuedAutoMod(script)||!script.allowUserInfo||!snapshot.sha256.equals(script.sha256)) {
                 metrics.inc(LuaEngineMetrics.Count.INBOX_DISCARDED);
                 continue;
@@ -1299,7 +1378,7 @@ public final class LuaScriptDispatcher {
             LuaScriptStore.Script script=store.find(ref.script);
             if(row==null||script==null||!script.isEnabledOn(ref.server)||!queuedAutoMod(script)||
                     !script.allowUserInfo||!script.sha256.equals(row.hash)||
-                    !observationSession.equals(row.session)||row.policy!=inboxPolicy.get()||
+                    !observationSession.equals(row.session)||row.policy!=currentInboxPolicy(row.script)||
                     !running||console.isPaused(row.server)||console.generation(row.server)!=row.generation||
                     !subscriptions.usesIdentityV2(row.script,row.server)||
                     !subscriptions.accepts(row.script,row.server,"message")) {
@@ -1339,7 +1418,7 @@ public final class LuaScriptDispatcher {
                     row.generation,"",row.text,row.at);
             request.sourceId=row.source;request.senderMembership=inboxMembership.token(row.membership);
             request.archiveCapture=row.sender;request.archiveAnchor=row.anchor;
-            request.slot=slot;request.epoch=epoch;
+            request.slot=slot;request.epoch=epoch;request.autoPolicy=row.policy;
             request.receivedNanos=row.receivedNanos==0?System.nanoTime():row.receivedNanos;
             metrics.inc(LuaEngineMetrics.Count.PREPARED);
             dispatchPrepared(message,request);
@@ -1412,9 +1491,10 @@ public final class LuaScriptDispatcher {
         }
         boolean savedToWorker=false;
         if(!durable.isEmpty()) {
-            final int policy=inboxPolicy.get();
+            final Map<String,Integer> policies=new HashMap<>();
+            for(LuaScriptStore.Script script:durable)policies.put(script.id,captureInboxPolicy(script));
             savedToWorker=io.post(() -> persistInbox(durable,server,channel,nick,text,sourceId,
-                    time,currentGeneration,policy,sender,senderMembership,receivedNanos,receivedAt));
+                    time,currentGeneration,policies,sender,senderMembership,receivedNanos,receivedAt));
             if(!savedToWorker)metrics.inc(LuaEngineMetrics.Count.POST_FAILED);
             else recipients.removeIf(s -> durableIds.contains(s.id));
         }
@@ -1674,7 +1754,8 @@ public final class LuaScriptDispatcher {
     private boolean currentEvent(Pending request) {
         return dispatchSlots.valid(request.slot) && request.epoch == identityEpoch.get() &&
                 !console.isPaused(request.server) &&
-                console.generation(request.server) == request.generation;
+                console.generation(request.server) == request.generation &&
+                (request.autoPolicy<0||request.autoPolicy==currentInboxPolicy(request.scriptId));
     }
 
     private void finishSlot(LuaDispatchSlots.Ticket slot) {
@@ -1988,8 +2069,13 @@ public final class LuaScriptDispatcher {
                 metrics.inc(LuaEngineMetrics.Count.STORAGE_TRANSACTION);
                 long begin = System.nanoTime();
                 try {
-                    boolean wrote = store.commitStorage(id, request.server, request.storageVersion, actions,
-                            request.slot.inboxId!=0?request.sourceId:null);
+                    boolean wrote;
+                    synchronized(store) {
+                        if(!currentEvent(request)) {finishSlot(request.slot);return;}
+                        wrote=store.commitStorage(id,request.server,request.storageVersion,actions,
+                                request.slot.inboxId!=0?request.sourceId:null);
+                        request.durableDecisionCommitted=request.autoPolicy>=0&&request.slot.inboxId!=0;
+                    }
                     metrics.inc(wrote ? LuaEngineMetrics.Count.STORAGE_WRITE : LuaEngineMetrics.Count.STORAGE_NOOP);
                     if(request.slot.inboxId!=0) {
                         if(removeInbox(request.slot.inboxId,id,request.sourceId,true))
@@ -2094,7 +2180,12 @@ public final class LuaScriptDispatcher {
     private void deliverCommittedActions(Pending request, ArrayList<String> actions) {
         try {
             LuaScriptStore.Script script = store.find(request.scriptId);
-            if (!currentEvent(request) || script == null || !script.isEnabledOn(request.server)) {
+            // A committed durable decision is independent of the sandbox load
+            // epoch. Unchanged consent and the live network still gate effects.
+            boolean committed=request.durableDecisionCommitted&&running&&
+                    request.autoPolicy==currentInboxPolicy(request.scriptId)&&
+                    !console.isPaused(request.server)&&console.generation(request.server)==request.generation;
+            if ((!currentEvent(request)&&!committed) || script == null || !script.isEnabledOn(request.server)) {
                 metrics.inc(LuaEngineMetrics.Count.EFFECTS_SKIPPED);
                 return;
             }
@@ -2113,6 +2204,9 @@ public final class LuaScriptDispatcher {
     private boolean applyCommittedActions(Pending request, LuaScriptStore.Script script,
                                           ArrayList<String> actions) {
         String id = script.id;
+        List<AutoEffect> automatic=new ArrayList<>();
+        int policy=automaticEffect(script,request)?
+                (request.autoPolicy>=0?request.autoPolicy:captureInboxPolicy(script)):-1;
         for (int i = 0; i < actions.size(); i += 3) {
             String kind = actions.get(i);
             String target = actions.get(i + 1);
@@ -2139,7 +2233,7 @@ public final class LuaScriptDispatcher {
                         if (connection != null && connection.getApiInstance() instanceof ServerConnectionApi) {
                             ((ServerConnectionApi) connection.getApiInstance()).getServerConnectionData()
                                     .getServerStatusData().addMessage(report);
-                            if (report.expectsDelivery()) {
+                            if (report.expectsDelivery() || report.isWarning()) {
                                 if (request.autoModNotice != null) request.ambiguousAutoModNotice = true;
                                 request.autoModNotice = report;
                             }
@@ -2160,7 +2254,7 @@ public final class LuaScriptDispatcher {
                     closeScriptPrivateTabs(script, request.server);
             } else if ("pm".equals(kind) || "notice".equals(kind)) {
                 boolean notice = "notice".equals(kind);
-                if(automaticEffect(script,request))enqueueAutoEffect(script,request,kind,target,value);
+                if(automaticEffect(script,request))automatic.add(new AutoEffect(request,script.sha256,kind,target,value,policy));
                 else io.post(() -> main.post(() ->
                         sendDirectAuthorized(script, request, target, value, notice)));
             } else if ("journal".equals(kind)) {
@@ -2316,7 +2410,7 @@ public final class LuaScriptDispatcher {
                 if ("who".equals(operation)) {
                     io.post(() -> performIrcAction(script.id, request, operation, target, value, null));
                 } else if(automaticEffect(script,request)) {
-                    enqueueAutoEffect(script,request,operation,target,value);
+                    automatic.add(new AutoEffect(request,script.sha256,operation,target,value,policy));
                 } else {
                     // Other scripts and manual moderation retain their original safeguards.
                     io.post(() -> scheduleModeration(script.id, request,
@@ -2328,6 +2422,7 @@ public final class LuaScriptDispatcher {
                 return true;
             }
         }
+        if(!automatic.isEmpty())enqueueAutoEffects(script,request,automatic);
         return true;
     }
 
@@ -2426,19 +2521,27 @@ public final class LuaScriptDispatcher {
             long delay=Math.max(SEND_INTERVAL_MS-(now-lastScriptSend.getOrDefault(scriptNetwork,-SEND_INTERVAL_MS)),
                     SERVER_INTERVAL_MS-(now-lastServerSend.getOrDefault(request.server,-SERVER_INTERVAL_MS)));
             if(delay>0)return defer?delay:-1L;
-            if (notice) {
-                api.sendNotice(target, text, null, null);
-            } else if (conn.hasOpenConversation(target)) {
-                // A manually opened PVT is never claimed by Lua.
-                api.sendMessage(target, text, null, null);
-            } else {
-                api.sendMessage(target, text, ignored -> main.post(() -> {
-                    if (conn.hasOpenConversation(target)) {
-                        privateTabs.track(request.server, snapshot.id, target);
-                        watchScriptPrivateTabs(conn, request.server);
+            boolean automatic=automaticEffect(current,request);
+            boolean opened=conn.hasOpenConversation(target);
+            io.mrarm.chatlib.ResponseCallback<Void> success=ignored -> {
+                if(automatic) {
+                    metrics.inc(LuaEngineMetrics.Count.AUTO_TRANSPORT_WRITTEN);
+                    logModerationSent(conn,current,request,request.channel,
+                            notice?"NOTICE":"AVVISO PVT",target,"");
+                }
+                if(!notice&&!opened)main.post(() -> {
+                    if(conn.hasOpenConversation(target)) {
+                        privateTabs.track(request.server,snapshot.id,target);
+                        watchScriptPrivateTabs(conn,request.server);
                     }
-                }), ignored -> { /* A failed send must not claim a tab. */ });
-            }
+                });
+            };
+            io.mrarm.chatlib.ResponseErrorCallback failure=ignored -> {
+                if(automatic)autoTransportFailed(conn,current,request,notice?"NOTICE":"AVVISO PVT");
+            };
+            if(notice)api.sendNotice(target,text,success,failure);
+            else api.sendMessage(target,text,success,failure);
+            if(automatic)metrics.inc(LuaEngineMetrics.Count.AUTO_TRANSPORT_REQUESTED);
             lastScriptSend.put(scriptNetwork, now);
             lastServerSend.put(request.server, now);
             return 0L;
@@ -2634,23 +2737,23 @@ public final class LuaScriptDispatcher {
     }
 
     private void clearModerationQueues() {
-        moderationPacer.clear();lastAutoModeration.clear();
+        moderationPacer.clear();
         metrics.add(LuaEngineMetrics.Count.AUTO_EFFECT_INVALIDATED,autoEffects.clear());
     }
 
     private void clearModerationQueues(String server) {
-        moderationPacer.clearServer(server);lastAutoModeration.remove(server);
+        moderationPacer.clearServer(server);
         metrics.add(LuaEngineMetrics.Count.AUTO_EFFECT_INVALIDATED,autoEffects.clearServer(server));
     }
 
-    private void enqueueAutoEffect(LuaScriptStore.Script script,Pending request,String kind,String target,String value) {
-        AutoEffect effect=new AutoEffect(request,script.sha256,kind,target,value,inboxPolicy.get());
+    private void enqueueAutoEffects(LuaScriptStore.Script script,Pending request,List<AutoEffect> effects) {
+        final boolean sanction=effects.stream().anyMatch(effect -> !effect.direct());
         if(!io.post(() -> {
-            LuaAutoModEffectQueue.Entry<AutoEffect> head=autoEffects.offer(request.server,effect);
-            metrics.inc(LuaEngineMetrics.Count.AUTO_EFFECT_QUEUED);
+            LuaAutoModEffectQueue.Entry<AutoEffect> head=autoEffects.offerBatch(request.server,sanction,effects);
+            metrics.add(LuaEngineMetrics.Count.AUTO_EFFECT_QUEUED,effects.size());
             if(head!=null)runAutoEffect(head);
         })) {
-            metrics.inc(LuaEngineMetrics.Count.AUTO_EFFECT_INVALIDATED);
+            metrics.add(LuaEngineMetrics.Count.AUTO_EFFECT_INVALIDATED,effects.size());
             store.recordLog(script.id,"AutoMod: moderation worker unavailable");
         }
     }
@@ -2661,17 +2764,32 @@ public final class LuaScriptDispatcher {
         Pending request=effect.request;
         LuaScriptStore.Script script=store.find(request.scriptId);
         if(!running||console.isPaused(request.server)||console.generation(request.server)!=request.generation||
-                effect.policy!=inboxPolicy.get()||!queuedAutoMod(script)||!script.allowUserInfo||
+                effect.policy<0||effect.policy!=currentInboxPolicy(request.scriptId)||!queuedAutoMod(script)||!script.allowUserInfo||
                 !script.isEnabledOn(request.server)||!effect.hash.equals(script.sha256)||
                 !LuaArchiveIdentity.currentNative(context,request.archiveWire)||
                 (effect.direct()?!script.allowSend:!script.allowModeration))return null;
         return script;
     }
 
-    private void finishAutoEffect(LuaAutoModEffectQueue.Entry<AutoEffect> head,boolean invalidated) {
+    private enum AutoEffectResult { SUBMITTED, REJECTED, INVALIDATED }
+
+    private void finishAutoEffect(LuaAutoModEffectQueue.Entry<AutoEffect> head,AutoEffectResult result) {
         if(!autoEffects.isHead(head))return;
-        metrics.inc(invalidated?LuaEngineMetrics.Count.AUTO_EFFECT_INVALIDATED:LuaEngineMetrics.Count.AUTO_EFFECT_HANDLED);
-        if(invalidated)store.recordLog(head.effect.request.scriptId,"AutoMod: queued action invalidated or rejected");
+        metrics.inc(result==AutoEffectResult.SUBMITTED?LuaEngineMetrics.Count.AUTO_EFFECT_HANDLED:
+                result==AutoEffectResult.REJECTED?LuaEngineMetrics.Count.AUTO_EFFECT_REJECTED:
+                        LuaEngineMetrics.Count.AUTO_EFFECT_INVALIDATED);
+        if(result!=AutoEffectResult.SUBMITTED) {
+            Pending request=head.effect.request;
+            String reason=result==AutoEffectResult.REJECTED?"non inviata":"invalidata";
+            store.recordLog(request.scriptId,"AutoMod: "+head.effect.kind+" "+reason);
+            main.post(() -> {
+                try {
+                    ServerConnectionInfo connection=ServerConnectionManager.getInstance(context)
+                            .getConnection(UUID.fromString(request.server));
+                    recordAutoModFailure(connection,request,head.effect.kind,reason);
+                } catch(RuntimeException ignored) { }
+            });
+        }
         LuaAutoModEffectQueue.Entry<AutoEffect> next=autoEffects.complete(head);
         if(next!=null&&!io.post(() -> runAutoEffect(next)))clearModerationQueues(head.server);
     }
@@ -2682,46 +2800,61 @@ public final class LuaScriptDispatcher {
         if(!io.postDelayed(() -> runAutoEffect(head),Math.max(1L,delay)))clearModerationQueues(head.server);
     }
 
-    /** One active head per network. The existing bounded generic pacer is a
-     * scheduling resource, never an admission limit for AutoMod. */
+    private boolean sanctionWarningHasPriority(LuaAutoModEffectQueue.Entry<AutoEffect> head) {
+        if(head.sanction)return false;
+        LuaAutoModEffectQueue.Entry<AutoEffect> priority=autoEffects.sanctionHead(head.server);
+        return priority!=null&&priority.effect.direct()&&currentAutoEffect(priority)!=null;
+    }
+
+    /** One active head per network/lane. Only the warning belonging to the
+     * sanction takes precedence over standalone warnings on the same network. */
     private void runAutoEffect(LuaAutoModEffectQueue.Entry<AutoEffect> head) {
         if(!autoEffects.isHead(head))return;
-        if(currentAutoEffect(head)==null) {finishAutoEffect(head,true);return;}
+        if(currentAutoEffect(head)==null) {finishAutoEffect(head,AutoEffectResult.INVALIDATED);return;}
         AutoEffect effect=head.effect;
         Pending request=effect.request;
         if(effect.direct()) {
+            if(sanctionWarningHasPriority(head)){waitAutoEffect(head,LuaModerationPacer.SPACING_MS);return;}
             if(!main.post(() -> {
                 LuaScriptStore.Script script=currentAutoEffect(head);
-                long delay=script==null?-1:sendDirectAuthorized(script,request,effect.target,effect.value,
+                if(script==null) {
+                    io.post(() -> finishAutoEffect(head,AutoEffectResult.INVALIDATED));return;
+                }
+                if(sanctionWarningHasPriority(head)) {
+                    io.post(() -> waitAutoEffect(head,LuaModerationPacer.SPACING_MS));return;
+                }
+                long delay=sendDirectAuthorized(script,request,effect.target,effect.value,
                         "notice".equals(effect.kind),true);
                 io.post(() -> {
                     if(delay>0)waitAutoEffect(head,delay);
-                    else finishAutoEffect(head,delay<0);
+                    else finishAutoEffect(head,delay<0?AutoEffectResult.REJECTED:AutoEffectResult.SUBMITTED);
                 });
-            }))finishAutoEffect(head,true);
+            }))finishAutoEffect(head,AutoEffectResult.INVALIDATED);
             return;
         }
         long now=SystemClock.elapsedRealtime();
-        long remaining=LuaModerationPacer.SPACING_MS-
-                (now-lastAutoModeration.getOrDefault(head.server,-LuaModerationPacer.SPACING_MS));
+        long remaining=moderationPacer.remainingDelay(head.server,now);
         if(remaining>0){waitAutoEffect(head,remaining);return;}
         LuaModerationPacer.Slot slot=moderationPacer.reserve(head.server,request.scriptId,now);
         if(slot==null){waitAutoEffect(head,LuaModerationPacer.SPACING_MS);return;}
         if(!io.postDelayed(() -> {
-            boolean retry=false,invalidated=false;
+            long retry=0;
+            AutoEffectResult result=AutoEffectResult.INVALIDATED;
             try {
                 if(!autoEffects.isHead(head))return;
-                if(currentAutoEffect(head)==null||!moderationPacer.isCurrent(slot))invalidated=true;
-                else if(moderationPacer.isExpired(slot,SystemClock.elapsedRealtime()))retry=true;
-                else {
-                    performIrcAction(request.scriptId,request,effect.kind,effect.target,effect.value,slot);
-                    lastAutoModeration.put(head.server,SystemClock.elapsedRealtime());
+                if(currentAutoEffect(head)!=null) {
+                    long due=moderationPacer.remainingDelay(head.server,SystemClock.elapsedRealtime());
+                    if(!moderationPacer.isCurrent(slot)||moderationPacer.isExpired(slot,SystemClock.elapsedRealtime()))
+                        retry=Math.max(1L,due);
+                    else if(due>0)retry=due;
+                    else result=performIrcAction(request.scriptId,request,effect.kind,effect.target,effect.value,slot)?
+                            AutoEffectResult.SUBMITTED:AutoEffectResult.REJECTED;
                 }
             } finally {moderationPacer.complete(slot);}
-            if(retry)waitAutoEffect(head,1L);
-            else finishAutoEffect(head,invalidated);
+            if(retry>0)waitAutoEffect(head,retry);
+            else finishAutoEffect(head,result);
         },slot.delayMs)) {
-            moderationPacer.complete(slot);finishAutoEffect(head,true);
+            moderationPacer.complete(slot);finishAutoEffect(head,AutoEffectResult.INVALIDATED);
         }
     }
 
@@ -2741,23 +2874,28 @@ public final class LuaScriptDispatcher {
             store.recordLog(scriptId, "Moderation queue full or too old; action not scheduled");
             return;
         }
-        boolean accepted = io.postDelayed(() -> {
-            if (!moderationPacer.isCurrent(slot) ||
-                    console.isPaused(request.server) ||
-                    console.generation(request.server) != request.generation) return;
-            try {
-                // Android may pause the worker past its scheduled time.
-                // Never punish a user for an obsolete, delayed event.
-                if (moderationPacer.isExpired(slot, SystemClock.elapsedRealtime())) {
-                    store.recordLog(scriptId, "Moderation action expired in queue");
-                    return;
-                }
-                performIrcAction(scriptId, request, kind, channel, value, slot);
-            } finally {
-                moderationPacer.complete(slot);
+        if(!io.postDelayed(() -> runScheduledModeration(scriptId,request,kind,channel,value,slot),slot.delayMs))
+            moderationPacer.complete(slot);
+    }
+
+    private void runScheduledModeration(String scriptId,Pending request,String kind,String channel,
+                                        String value,LuaModerationPacer.Slot slot) {
+        if(!moderationPacer.isCurrent(slot))return;
+        boolean deferred=false;
+        try {
+            if(console.isPaused(request.server)||console.generation(request.server)!=request.generation||
+                    request.epoch!=identityEpoch.get())return;
+            long now=SystemClock.elapsedRealtime();
+            if(moderationPacer.isExpired(slot,now)) {
+                store.recordLog(scriptId,"Moderation action expired in queue");return;
             }
-        }, slot.delayMs);
-        if (!accepted) moderationPacer.complete(slot);
+            long delay=moderationPacer.remainingDelay(request.server,now);
+            if(delay>0) {
+                deferred=io.postDelayed(() -> runScheduledModeration(scriptId,request,kind,channel,value,slot),delay);
+                return;
+            }
+            performIrcAction(scriptId,request,kind,channel,value,slot);
+        } finally {if(!deferred)moderationPacer.complete(slot);}
     }
 
     /**
@@ -2938,6 +3076,7 @@ public final class LuaScriptDispatcher {
                                 !ChannelOperatorUtils.hasOperatorPrivileges(connection, channel, false))
                             throw new IllegalStateException("connection or privileges changed");
                         api.sendCommandRaw(command, null, null).get();
+                        moderationPacer.dispatched(request.server,SystemClock.elapsedRealtime());
                         sent++;
                     }
                 } catch (Exception failure) {
@@ -3054,49 +3193,49 @@ public final class LuaScriptDispatcher {
     }
 
     /** Runs off the UI and IRC reader threads and rechecks consent at execution. */
-    private void performIrcAction(String scriptId, Pending request, String kind,
+    private boolean performIrcAction(String scriptId, Pending request, String kind,
                                   String channel, String value, LuaModerationPacer.Slot slot) {
         if (console.isPaused(request.server) ||
-                console.generation(request.server) != request.generation) return;
+                console.generation(request.server) != request.generation) return false;
         LuaScriptStore.Script script = store.find(scriptId);
         boolean who = "who".equals(kind);
         if (("eject".equals(kind) || "ejectr".equals(kind)) ?
                 !LuaModerationPolicy.scopedEject(script, request.server, request.channel,
                         request.event, channel) :
                 !LuaModerationPolicy.scoped(script, request.server, request.channel,
-                        request.event, channel, !who)) return;
+                        request.event, channel, !who)) return false;
         try {
             ServerConnectionInfo connection = ServerConnectionManager.getInstance(context)
                     .getConnection(UUID.fromString(request.server));
             if (connection == null || !connection.isConnected() ||
-                    !(connection.getApiInstance() instanceof IRCConnection)) return;
+                    !(connection.getApiInstance() instanceof IRCConnection)) return false;
             IRCConnection api = (IRCConnection) connection.getApiInstance();
             if (!api.getServerConnectionData().getSupportList()
-                    .getSupportedChannelTypes().contains(channel.charAt(0))) return;
+                    .getSupportedChannelTypes().contains(channel.charAt(0))) return false;
             try {
                 api.getServerConnectionData().getJoinedChannelData(channel);
             } catch (NoSuchChannelException ignored) {
-                return;
+                return false;
             }
 
             long now = SystemClock.elapsedRealtime();
             String scriptNetwork = script.id + ":" + request.server;
             if (who) {
-                if (!"refresh".equals(value)) return;
+                if (!"refresh".equals(value)) return false;
                 if (now - lastWho.getOrDefault(scriptNetwork, -WHO_INTERVAL_MS)
-                        < WHO_INTERVAL_MS) return;
+                        < WHO_INTERVAL_MS) return false;
                 boolean whox = api.getServerConnectionData().getSupportList().isWhoxSupported();
                 if (whox) api.getServerConnectionData().getIdentityCache().expectWhox();
                 api.sendCommand("WHO", false, whox ?
                         new String[]{channel, "%tnuhaf," + IrcIdentityCache.whoxToken()} :
                         new String[]{channel}, null, null);
                 lastWho.put(scriptNetwork, now);
-                return;
+                return true;
             }
 
             if (("eject".equals(kind) || "ejectr".equals(kind))) {
                 performEject(connection, api, script, channel, value, "ejectr".equals(kind), request, slot, true);
-                return;
+                return false;
             }
 
             String nick = "";
@@ -3105,9 +3244,9 @@ public final class LuaScriptDispatcher {
             boolean blacklistOverride = "blkmod".equals(kind);
             String claimedAccount = "";
             if (blacklistOverride) {
-                if (value == null) return;
+                if (value == null) return false;
                 String[] fields = value.split("\\t", -1);
-                if (fields.length != 4) return;
+                if (fields.length != 4) return false;
                 nick = fields[0];
                 claimedAccount = fields[1];
                 mode = fields[3];
@@ -3118,7 +3257,7 @@ public final class LuaScriptDispatcher {
                     case "tban": kind = "tban"; break;
                     case "bankick": kind = "kban"; break;
                     case "tbankick": kind = "ktban"; break;
-                    default: return;
+                    default: return false;
                 }
                 reason = "non ripetere";
             }
@@ -3127,25 +3266,25 @@ public final class LuaScriptDispatcher {
                 // Parsed and validated above; permission checked against the
                 // live account below, never against only the Lua claim.
             } else if (compound) {
-                if (value == null) return;
+                if (value == null) return false;
                 String[] fields = value.split("\\t", -1);
-                if (fields.length != ("kban".equals(kind) ? 2 : 3)) return;
+                if (fields.length != ("kban".equals(kind) ? 2 : 3)) return false;
                 nick = fields[0];
                 if ("ktban".equals(kind)) {
                     mode = fields[1];
                     reason = fields[2];
                 } else reason = fields[1];
-                if (!LuaModerationPolicy.validReason(reason)) return;
+                if (!LuaModerationPolicy.validReason(reason)) return false;
             } else if ("kick".equals(kind) || "mode".equals(kind) ||
                     "tban".equals(kind) || "tmute".equals(kind)) {
                 int tab = value == null ? -1 : value.indexOf('\t');
-                if (tab <= 0) return;
+                if (tab <= 0) return false;
                 nick = value.substring(0, tab);
                 if ("kick".equals(kind)) reason = value.substring(tab + 1);
                 else mode = value.substring(tab + 1);
             } else if ("ban".equals(kind) || "mute".equals(kind)) {
                 nick = value;
-            } else return;
+            } else return false;
             NickWithPrefix targetMember =
                     ChannelOperatorUtils.findMember(connection, channel, nick);
             if (!LuaModerationPolicy.liveTargetAllowed(
@@ -3155,14 +3294,14 @@ public final class LuaScriptDispatcher {
                     LuaModerationPolicy.isSelf(
                             api.getServerConnectionData().getSupportList().getCaseMapping(),
                             nick, connection.getUserNick()),
-                    nick)) return;
+                    nick)) return false;
             // V4 may moderate its own voiced sender. Other ordinary scripts
             // cannot moderate prefixed users. An explicit blacklist requires that
             // the target is the event sender AND a live observed IRC account
             // matches the claim, with user-info and moderation consent.
             IrcIdentityCache.Identity liveIdentity =
                     api.getServerConnectionData().getIdentityCache().get(nick);
-            if(!currentAutoModSender(script,request,connection,api,nick))return;
+            if(!currentAutoModSender(script,request,connection,api,nick))return false;
             if (blacklistOverride &&
                     !LuaModerationPolicy.blacklistOverrideAllowed(script,
                             request.server, request.event, request.nick, nick,
@@ -3170,32 +3309,32 @@ public final class LuaScriptDispatcher {
                             liveIdentity.account, liveIdentity != null &&
                             liveIdentity.accountKnown,
                             api.getServerConnectionData().getSupportList()
-                                    .getCaseMapping())) return;
+                                    .getCaseMapping())) return false;
             boolean v4Voice = LuaModerationPolicy.v4VoiceTarget(script, targetMember) &&
                     "message".equals(request.event) &&
                     LuaModerationPolicy.isSelf(
                             api.getServerConnectionData().getSupportList().getCaseMapping(),
                             nick, request.nick);
             if (!"mode".equals(kind) && !blacklistOverride && !v4Voice &&
-                    !LuaModerationPolicy.unprivilegedTarget(targetMember)) return;
+                    !LuaModerationPolicy.unprivilegedTarget(targetMember)) return false;
             if (compound) {
                 // Validate both commands while the target is still in the channel.
                 // The cached host is captured BEFORE the KICK.
                 IrcIdentityCache.Identity identity =
                         api.getServerConnectionData().getIdentityCache().get(nick);
                 if (identity == null ||
-                        !LuaModerationPolicy.validBanHost(identity.host)) return;
+                        !LuaModerationPolicy.validBanHost(identity.host)) return false;
                 String baseMask = "*!*@" + identity.host;
                 String banVerb;
                 String[] banArgs;
                 if ("ktban".equals(kind)) {
-                    if (!mode.matches("(?i)[1-9][0-9]?[hmd]")) return;
+                    if (!mode.matches("(?i)[1-9][0-9]?[hmd]")) return false;
                     OperatorCommandComposer.Dialect dialect =
                             new OperatorCommandComposer.Dialect(
                                     api.getServerConnectionData().getSupportList().getExtban(),
                                     api.getServerConnectionData().getSupportList().getAccountExtban());
                     String timed = dialect.timedCommand(channel, mode, baseMask);
-                    if (timed == null) return;
+                    if (timed == null) return false;
                     if (dialect.isInspStyle()) {
                         banVerb = "TBAN";
                         banArgs = new String[]{channel, mode, baseMask};
@@ -3203,36 +3342,31 @@ public final class LuaScriptDispatcher {
                         banVerb = "MODE";
                         banArgs = new String[]{channel, "+b",
                                 timed.substring(timed.lastIndexOf(' ') + 1)};
-                    } else return;
+                    } else return false;
                 } else {
                     banVerb = "MODE";
                     banArgs = new String[]{channel, "+b", baseMask};
                 }
                 // Send in the requested order. A second membership lookup
                 // after KICK would incorrectly suppress the BAN.
-                api.sendCommand("KICK", true,
-                        new String[]{channel, nick, reason}, null, null);
-                logModerationSent(connection, script, request, channel, "KICK", nick,
-                        "motivo: " + reason);
-                api.sendCommand(banVerb, false, banArgs, null, null);
-                logModerationSent(connection, script, request, channel,
-                        "ktban".equals(kind) ? "BAN temporaneo" : "BAN",
-                        nick, "ktban".equals(kind) ? "durata: " + mode : "");
+                submitModerationCommand(connection,api,script,request,"KICK",true,
+                        new String[]{channel,nick,reason},channel,"KICK",nick,"motivo: "+reason);
+                submitModerationCommand(connection,api,script,request,banVerb,false,banArgs,channel,
+                        "ktban".equals(kind)?"BAN temporaneo":"BAN",nick,
+                        "ktban".equals(kind)?"durata: "+mode:"");
             } else if ("kick".equals(kind)) {
-                if (!LuaModerationPolicy.validReason(reason)) return;
-                api.sendCommand("KICK", true, new String[]{channel, nick, reason},
-                        null, null);
-                logModerationSent(connection, script, request, channel, "KICK", nick,
-                        "motivo: " + reason);
+                if (!LuaModerationPolicy.validReason(reason)) return false;
+                submitModerationCommand(connection,api,script,request,"KICK",true,
+                        new String[]{channel,nick,reason},channel,"KICK",nick,"motivo: "+reason);
             } else if ("mode".equals(kind)) {
-                if (!LuaModerationPolicy.permittedMode(mode)) return;
-                api.sendCommand("MODE", false, new String[]{channel, mode, nick},
-                        null, null);
+                if (!LuaModerationPolicy.permittedMode(mode)) return false;
+                submitModerationCommand(connection,api,script,request,"MODE",false,
+                        new String[]{channel,mode,nick},channel,"MODE",nick,mode);
             } else {
                 IrcIdentityCache.Identity identity =
                         api.getServerConnectionData().getIdentityCache().get(nick);
                 if (identity == null ||
-                        !LuaModerationPolicy.validBanHost(identity.host)) return;
+                        !LuaModerationPolicy.validBanHost(identity.host)) return false;
                 String baseMask = "*!*@" + identity.host;
                 OperatorCommandComposer.Dialect dialect =
                         new OperatorCommandComposer.Dialect(
@@ -3244,51 +3378,46 @@ public final class LuaScriptDispatcher {
                         "R:" + identity.account : baseMask;
                 if ("mute".equals(kind)) {
                     String token = dialect.acting('m');
-                    if (token == null) return; // Network has no known mute extban.
-                    api.sendCommand("MODE", false,
-                            new String[]{channel, "+b", token + baseMask}, null, null);
-                    logModerationSent(connection, script, request, channel, "MUTE", nick, "");
+                    if (token == null) return false; // Network has no known mute extban.
+                    submitModerationCommand(connection,api,script,request,"MODE",false,
+                            new String[]{channel,"+b",token+baseMask},channel,"MUTE",nick,"");
                 } else if ("tmute".equals(kind)) {
                     String acting = dialect.acting('m');
-                    if (acting == null || !mode.matches("(?i)[1-9][0-9]?[hmd]")) return;
+                    if (acting == null || !mode.matches("(?i)[1-9][0-9]?[hmd]")) return false;
                     String mask = acting + timedMaskBase;
                     String timed = LuaModerationPolicy.v4Script(script) ?
                             dialect.timedCommand(channel, mode, mask) :
                             LuaModerationPolicy.timedMuteCommand(dialect, channel, mode, identity.host);
-                    if (timed == null) return;
+                    if (timed == null) return false;
                     if (dialect.isInspStyle()) {
-                        api.sendCommand("TBAN", false,
-                                new String[]{channel, mode, mask}, null, null);
+                        submitModerationCommand(connection,api,script,request,"TBAN",false,
+                                new String[]{channel,mode,mask},channel,"MUTE temporaneo",nick,"durata: "+mode);
                     } else if (dialect.isUnrealStyle()) {
-                        api.sendCommand("MODE", false,
-                                new String[]{channel, "+b",
-                                        timed.substring(timed.lastIndexOf(' ') + 1)},
-                                null, null);
-                    } else return;
-                    logModerationSent(connection, script, request, channel, "MUTE temporaneo",
-                            nick, "durata: " + mode);
+                        submitModerationCommand(connection,api,script,request,"MODE",false,
+                                new String[]{channel,"+b",timed.substring(timed.lastIndexOf(' ')+1)},
+                                channel,"MUTE temporaneo",nick,"durata: "+mode);
+                    } else return false;
                 } else if ("tban".equals(kind)) {
-                    if (!mode.matches("(?i)[1-9][0-9]?[hmd]")) return;
+                    if (!mode.matches("(?i)[1-9][0-9]?[hmd]")) return false;
                     String timed = dialect.timedCommand(channel, mode, timedMaskBase);
-                    if (timed == null) return; // Do not invent an unsupported syntax.
+                    if (timed == null) return false; // Do not invent an unsupported syntax.
                     if (dialect.isInspStyle()) {
-                        api.sendCommand("TBAN", false,
-                                new String[]{channel, mode, timedMaskBase}, null, null);
+                        submitModerationCommand(connection,api,script,request,"TBAN",false,
+                                new String[]{channel,mode,timedMaskBase},channel,"BAN temporaneo",nick,"durata: "+mode);
                     } else if (dialect.isUnrealStyle()) {
                         String timedMask = timed.substring(timed.lastIndexOf(' ') + 1);
-                        api.sendCommand("MODE", false,
-                                new String[]{channel, "+b", timedMask}, null, null);
-                    } else return;
-                    logModerationSent(connection, script, request, channel, "BAN temporaneo",
-                            nick, "durata: " + mode);
+                        submitModerationCommand(connection,api,script,request,"MODE",false,
+                                new String[]{channel,"+b",timedMask},channel,"BAN temporaneo",nick,"durata: "+mode);
+                    } else return false;
                 } else {
-                    api.sendCommand("MODE", false,
-                            new String[]{channel, "+b", baseMask}, null, null);
-                    logModerationSent(connection, script, request, channel, "BAN", nick, "");
+                    submitModerationCommand(connection,api,script,request,"MODE",false,
+                            new String[]{channel,"+b",baseMask},channel,"BAN",nick,"");
                 }
             }
+            return true;
         } catch (RuntimeException ignored) {
             // IRC callbacks, disconnects and partial rosters must never crash TIARCA.
+            return false;
         }
     }
 

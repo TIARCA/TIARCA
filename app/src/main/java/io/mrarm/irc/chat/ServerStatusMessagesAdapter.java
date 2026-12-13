@@ -265,9 +265,17 @@ public class ServerStatusMessagesAdapter extends RecyclerView.Adapter<RecyclerVi
         if (!sent.isEmpty()) {
             text.append("\n");
             start = text.length();
-            text.append("✓ Comando inviato: ").append(sent);
+            text.append("✓ Scritto su IRC (non confermato): ").append(sent);
             tint(text, start, green);
             text.setSpan(new RelativeSizeSpan(0.85f), start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        String failure=info.failureText();
+        if(!failure.isEmpty()) {
+            text.append("\n");
+            start=text.length();
+            text.append(failure);
+            tint(text,start,dark?0xffff8383:0xffb11e28);
+            text.setSpan(new RelativeSizeSpan(0.85f),start,text.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         return text;
     }

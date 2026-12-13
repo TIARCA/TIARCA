@@ -108,9 +108,11 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
         }
     }
     boolean remove(long id) {return getWritableDatabase().delete("inbox","id=?",new String[]{Long.toString(id)})!=0;}
-    int invalidatePolicy(int policy) {
-        return getWritableDatabase().delete("inbox","policy<>?",new String[]{Integer.toString(policy)});
+    int invalidateScriptPolicy(String script,int policy) {
+        return getWritableDatabase().delete("inbox","script=? AND policy<>?",
+                new String[]{script,Integer.toString(policy)});
     }
+    int clearRows() { return getWritableDatabase().delete("inbox",null,null); }
     int invalidateNetwork(String server,long generation) {
         return getWritableDatabase().delete("inbox","server=? AND generation<>?",new String[]{server,Long.toString(generation)});
     }

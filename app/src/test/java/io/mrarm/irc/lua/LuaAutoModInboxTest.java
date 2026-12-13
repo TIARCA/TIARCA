@@ -58,7 +58,10 @@ public class LuaAutoModInboxTest {
             long b=inbox.add("s","script","hash","one","#room","N","old generation","s:2",200,1,2,SENDER);
             long c=inbox.add("s","script","hash","two","#room","N","old observation","s:3",300,1,2,SENDER);
             long d=inbox.add("s","script","hash","one","#room","N","current","s:4",500,2,2,SENDER);
-            assertEquals(1,inbox.invalidatePolicy(2));assertNull(inbox.read(a));
+            long other=inbox.add("s","other","hash","two","#room","N","unrelated script","s:1",100,1,1,SENDER);
+            assertEquals(1,inbox.invalidateScriptPolicy("script",2));assertNull(inbox.read(a));
+            assertNotNull(inbox.read(other));
+            assertTrue(inbox.remove(other));
             assertEquals(1,inbox.invalidateNetwork("one",2));assertNull(inbox.read(b));
             assertEquals(2,inbox.count());
             assertEquals(c,inbox.next("script",0).id);
