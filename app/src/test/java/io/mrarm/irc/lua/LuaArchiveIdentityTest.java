@@ -177,6 +177,41 @@ public class LuaArchiveIdentityTest {
         assertTrue(archive.findAccountAnchor(NET,MAPPING,"acct").lastSeen>=now);
     }
 
+    @Test public void durableAnchorSurvivesOldEventAndNeverRebindsToReusedNickname() {
+        LuaArchiveIdentity bridge=new LuaArchiveIdentity();
+        String[] captured=capture("original","one.example","oldAccount");
+        long old=now-600_000L;
+        assertEquals("0",bridge.resolve(context,captured,"Alice",old/1000).split("\\|",-1)[4]);
+        String anchor=bridge.anchor(context,captured,"Alice",old,old/1000);
+        String node=anchor.split("\\|",-1)[4];
+        assertNotEquals("0",node);
+        String other=bridge.resolve(context,capture("different","two.example","newAccount"),
+                "Alice",now/1000);
+        assertNotEquals(node,other.split("\\|",-1)[4]);
+        String resolved=bridge.resolveQueued(context,anchor);
+        assertEquals(node,resolved.split("\\|",-1)[4]);
+        assertEquals(Long.parseLong(node),archive.findObservationNode(
+                new IdentityRecognition.Sample(NET,MAPPING,"Alice","original","one.example","oldAccount",old)));
+        assertEquals(old,archive.readIdentity(Long.parseLong(node)).lastSeen);
+        assertEquals("0",bridge.anchor(context,captured,"Alice",old,old/1000+301).split("\\|",-1)[4]);
+        archive.clear();
+        assertEquals("0",bridge.resolveQueued(context,anchor).split("\\|",-1)[4]);
+    }
+
+    @Test public void queuedAnchorRecomputesComponentAfterSuppression() {
+        LuaArchiveIdentity bridge=new LuaArchiveIdentity();
+        String[] captured=capture("abcde","same.example","acct");
+        String anchor=bridge.anchor(context,captured,"Alice",now,now/1000);
+        long first=Long.parseLong(anchor.split("\\|",-1)[4]);
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(
+                observation(NET,"Bob","abcde","same.example",""))),IdentityArchive.generation()));
+        String joined=bridge.resolveQueued(context,anchor);
+        assertEquals(2,joined.split("\\|",-1)[6].split(",").length);
+        IdentityArchive.Evidence edge=archive.related(first,now,64).evidence.get(0);
+        archive.suppressKey(first,edge.kind,edge.key,true);
+        assertEquals(Long.toString(first),bridge.resolveQueued(context,anchor).split("\\|",-1)[6]);
+    }
+
     @Test public void nativeModerationWorksWithPassiveCollectionDisabled() {
         IdentityArchiveSettings.setEnabled(context,false);
         assertFalse(IdentityArchive.exists(context));

@@ -32,48 +32,68 @@ final class LuaArchiveIdentity {
         return result;
     }
 
-    /** Coordinator worker only. A partial component may authorize only the actual observed node. */
-    String resolve(Context context, String[] captured, String nick, long eventSeconds) {
-        long generation = IdentityArchive.generation();
-        long revision = IdentityArchive.moderationRevision();
-        String missing = unavailable(generation, revision);
-        long now = System.currentTimeMillis();
-        if (captured == null ||
-                captured.length != CAPTURE_FIELDS ||
-                !Long.toString(generation).equals(captured[7]) ||
-                eventSeconds < now / 1000 - 300 || eventSeconds > now / 1000 + 300) return missing;
+    /** Unqueued live path retains its existing timestamp validation. */
+    String resolve(Context context,String[] captured,String nick,long eventSeconds) {
+        long now=System.currentTimeMillis();
+        if(eventSeconds<now/1000-300||eventSeconds>now/1000+300)
+            return unavailable(IdentityArchive.generation(),IdentityArchive.moderationRevision());
+        return resolveQueued(context,anchor(context,captured,nick,now,eventSeconds));
+    }
+
+    /** At durable admission bind the original observation to its native node.
+     * The receipt time is local, independent of server-time and queue latency.
+     * Never refresh the archive with the dispatch time of an old message. */
+    String anchor(Context context,String[] captured,String nick,long receivedAt,long eventSeconds) {
+        long generation=IdentityArchive.generation();
+        long revision=IdentityArchive.moderationRevision();
+        String missing=unavailable(generation,revision);
+        if(captured==null||captured.length!=CAPTURE_FIELDS||
+                !Long.toString(generation).equals(captured[7])||receivedAt<=0||
+                eventSeconds<=0||eventSeconds>receivedAt/1000+300)return missing;
         try {
-            IdentityRecognition.Sample observation = new IdentityRecognition.Sample(
-                    captured[5], IRCCaseMapping.valueOf(captured[6]), nick,
-                    captured[0], captured[1], captured[3], now, captured[8]);
-            if (!observation.valid() || IdentityRecognition.keys(observation).isEmpty()) return missing;
-            IdentityArchive archive = IdentityArchive.get(context);
-            synchronized (archive) {
-                if (generation != IdentityArchive.generation() ||
-                        revision != IdentityArchive.moderationRevision()) return missing;
-                // The passive writer may not have delivered this observation
-                // yet (or may be disabled). Refresh the actual alias/account
-                // without refreshing unrelated aliases or doing network I/O.
+            IdentityRecognition.Sample observation=new IdentityRecognition.Sample(
+                    captured[5],IRCCaseMapping.valueOf(captured[6]),nick,
+                    captured[0],captured[1],captured[3],receivedAt,captured[8]);
+            if(!observation.valid()||IdentityRecognition.keys(observation).isEmpty())return missing;
+            IdentityArchive archive=IdentityArchive.get(context);
+            synchronized(archive) {
+                if(generation!=IdentityArchive.generation()||revision!=IdentityArchive.moderationRevision())
+                    return missing;
                 long node=archive.ensureModerationObservation(observation,generation);
-                if(node==0)return missing;
-                IdentityArchive.Candidates component = archive.related(node, now, LIMIT);
-                if (!component.ids.contains(node)) return missing;
-                String instance = archive.archiveInstance();
-                if (instance == null) return missing;
-                // Never export a partial set as a complete component: unrelated
-                // or suppressed history must not be inherited. The actual live
-                // node remains usable even when the component cannot fit IPC.
-                String ids = component.complete ? componentIds(node, component.ids) : null;
-                int flags = ids == null ? DIRECT_ONLY : 0;
-                if (ids == null) ids = Long.toString(node);
-                if(generation!=IdentityArchive.generation()||
-                        revision!=IdentityArchive.moderationRevision()) return missing;
-                return "native|" + generation + "|" + revision + "|" + instance + "|" +
-                        node + "|" + flags + "|" + ids;
+                String instance=archive.archiveInstance();
+                if(node<=0||instance==null||generation!=IdentityArchive.generation()||
+                        revision!=IdentityArchive.moderationRevision())return missing;
+                return "native|"+generation+"|"+revision+"|"+instance+"|"+node+"|4|"+node;
             }
-        } catch (RuntimeException unavailable) {
-            return missing;
-        }
+        } catch(RuntimeException failure) {return missing;}
+    }
+
+    /** Resolve a previously bound node, not a nickname. Recompute relationships
+     * from current evidence, and never reuse a cleared archive namespace. */
+    String resolveQueued(Context context,String anchor) {
+        long generation=IdentityArchive.generation(),revision=IdentityArchive.moderationRevision();
+        String missing=unavailable(generation,revision);
+        if(anchor==null)return missing;
+        String[] f=anchor.split("\\|",-1);
+        if(f.length!=7||!"native".equals(f[0])||!Long.toString(generation).equals(f[1])||
+                !"4".equals(f[5])||!f[4].equals(f[6]))return missing;
+        try {
+            long node=Long.parseLong(f[4]);
+            if(node<=0)return missing;
+            IdentityArchive archive=IdentityArchive.get(context);
+            synchronized(archive) {
+                if(!f[3].equals(archive.archiveInstance())||generation!=IdentityArchive.generation()||
+                        revision!=IdentityArchive.moderationRevision())return missing;
+                IdentityArchive.Candidates component=archive.related(node,System.currentTimeMillis(),LIMIT);
+                if(!component.ids.contains(node))return missing;
+                String ids=component.complete?componentIds(node,component.ids):null;
+                int flags=ids==null?DIRECT_ONLY:0;
+                if(ids==null)ids=Long.toString(node);
+                if(generation!=IdentityArchive.generation()||revision!=IdentityArchive.moderationRevision())
+                    return missing;
+                return "native|"+generation+"|"+revision+"|"+f[3]+"|"+node+"|"+flags+"|"+ids;
+            }
+        } catch(RuntimeException failure) {return missing;}
     }
 
     static String unavailable(long generation, long revision) {

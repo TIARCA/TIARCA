@@ -16,6 +16,7 @@ final class LuaDispatchSlots {
         String inboxSource;
         int inboxEpoch;
         boolean preserveInbox;
+        LuaInboxBatch inboxBatch;
         Ticket(String script, String server, boolean serial, boolean autoMod) {
             this.script = script; this.server = server; this.serial = serial; this.autoMod = autoMod;
         }
@@ -61,6 +62,15 @@ final class LuaDispatchSlots {
         }
         active.put(ticket.script, ticket);
         return task;
+    }
+
+    /** Replace a completed active row with the next row of its disk batch,
+     * ahead of any later serial command. Old replies cannot affect the new ticket. */
+    synchronized Ticket continueInbox(Ticket old,String server) {
+        if(!old.autoMod||!old.serial||!live.contains(old)||active.get(old.script)!=old)return null;
+        Ticket next=new Ticket(old.script,server,true,true);
+        live.remove(old);live.add(next);active.put(old.script,next);
+        return next;
     }
 
     /** Idempotent, including stale replies after reset. */

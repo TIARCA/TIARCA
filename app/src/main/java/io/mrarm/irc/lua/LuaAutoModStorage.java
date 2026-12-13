@@ -316,13 +316,17 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         try {
             SQLiteDatabase db=migrated(script);
             if(timer) {
-                db.delete("infractions","at<=?",new String[]{Long.toString(at-TTL)});
-                db.delete("watchdogs","at<?",new String[]{Long.toString(at-LuaAutoModWatch.MAX_AGE)});
-                db.delete("watch_refs","expiry<?",new String[]{Long.toString(at-LuaAutoModWatch.MAX_AGE)});
+                // The timer is ordered with this script's inbox, not with
+                // another script's backlog. Never prune its historical state.
                 db.beginTransaction();
                 try {
-                    db.delete("samples","at<?",new String[]{Long.toString(at-LuaAutoModSamples.TTL)});
-                    db.execSQL("DELETE FROM sample_owners WHERE NOT EXISTS (SELECT 1 FROM samples WHERE samples.owner=sample_owners.id)");
+                    db.delete("infractions","script=? AND at<=?",new String[]{script,Long.toString(at-TTL)});
+                    db.delete("watchdogs","script=? AND at<?",new String[]{script,Long.toString(at-LuaAutoModWatch.MAX_AGE)});
+                    db.delete("watch_refs","expiry<? AND owner IN (SELECT id FROM watchdogs WHERE script=?)",
+                            new String[]{Long.toString(at-LuaAutoModWatch.MAX_AGE),script});
+                    db.delete("samples","at<? AND owner IN (SELECT id FROM sample_owners WHERE script=?)",
+                            new String[]{Long.toString(at-LuaAutoModSamples.TTL),script});
+                    db.execSQL("DELETE FROM sample_owners WHERE script=? AND NOT EXISTS (SELECT 1 FROM samples WHERE samples.owner=sample_owners.id)",new Object[]{script});
                     if(lastStatsPrune==0||at-lastStatsPrune>=86400||at<lastStatsPrune)
                         LuaAutoModStatsStorage.prune(db,at);
                     db.setTransactionSuccessful();

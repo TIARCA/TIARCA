@@ -58,6 +58,52 @@ public class LuaDispatchSlotsTest {
         assertEquals(0,slots.size());
     }
 
+    @Test public void fiveThousandDiskRowsUseOneSlotAndDoNotOvertakeACommand() {
+        LuaDispatchSlots slots=new LuaDispatchSlots(32);
+        LuaInboxBatch batch=new LuaInboxBatch("mod",1,0,5000,0);
+        LuaDispatchSlots.Ticket current=slots.reserve("mod","a",true,true);
+        current.inboxBatch=batch;
+        slots.submit(current,()->{}).run();
+        LuaDispatchSlots.Ticket command=slots.reserve("mod","a",true,true);
+        ArrayList<String> order=new ArrayList<>();
+        assertNull(slots.submit(command,()->order.add("command")));
+        LuaDispatchSlots.Ticket later=slots.reserve("mod","b",true,true);
+        assertNull(slots.submit(later,()->order.add("later")));
+        for(int i=1;i<=5000;i++) {
+            assertTrue(batch.contains(i));
+            batch.after=i;
+            assertEquals(3,slots.size());
+            if(i<5000) {
+                LuaDispatchSlots.Ticket old=current;
+                current=slots.continueInbox(old,"b");
+                assertNotNull(current);
+                assertFalse(slots.valid(old));
+                assertNull(slots.finish(old));
+                assertTrue(order.isEmpty());
+            }
+        }
+        assertFalse(batch.contains(5001));
+        slots.finish(current).run();
+        slots.finish(command).run();
+        assertEquals(Arrays.asList("command","later"),order);
+        slots.finish(later);
+        assertEquals(0,slots.size());assertEquals(3,slots.autoModPeak());
+    }
+
+    @Test public void inboxMembershipIsSharedAndNeverInferredFromAnId() {
+        LuaInboxMembership memberships=new LuaInboxMembership();
+        Object old=new Object(),replacement=new Object();
+        long first=memberships.id(old);
+        for(int i=0;i<5000;i++)assertEquals(first,memberships.id(old));
+        assertEquals(1,memberships.size());
+        long next=memberships.id(replacement);
+        assertNotEquals(first,next);
+        assertSame(old,memberships.token(first));assertSame(replacement,memberships.token(next));
+        assertEquals(0,memberships.id(null));
+        assertNull(memberships.token(0));assertNull(memberships.token(next+1));
+        assertEquals(2,memberships.size());
+    }
+
     @Test public void autoModCancellationDoesNotPrepareDeferredEventsOrLeakQuota() {
         LuaDispatchSlots slots=new LuaDispatchSlots(1);
         LuaDispatchSlots.Ticket a=slots.reserve("automod","n1",true,true);

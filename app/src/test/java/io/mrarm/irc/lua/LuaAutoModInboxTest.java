@@ -23,11 +23,13 @@ public class LuaAutoModInboxTest {
             long[] ids=new long[150];
             for(int i=0;i<ids.length;i++)
                 ids[i]=inbox.add("session","script","hash",i%2==0?"net1":"net2",
-                        "#room","Nick","message "+i,"session:"+i,1000+i,1,2,SENDER);
+                        "#room","Nick","message "+i,"session:"+i,1000+i,1,2,SENDER,"anchor-"+i,5,123+i);
             inbox.add("session","other","hash","net1","#room","Nick","other","session:0",1000,1,2,SENDER);
             inbox.close();inbox=new LuaAutoModInbox(context,file);
             assertEquals(0,inbox.beginSession("session"));
             assertEquals(151,inbox.count());
+            assertEquals(ids[149],inbox.last("script"));
+            assertEquals(0,inbox.last("missing"));
             long last=0;
             for(int i=0;i<ids.length;i++) {
                 LuaAutoModInbox.Ref ref=inbox.next("script",last);
@@ -37,6 +39,8 @@ public class LuaAutoModInboxTest {
                 assertEquals(i%2==0?"net1":"net2",row.server);
                 assertEquals("session:"+i,row.source);assertEquals(1000+i,row.at);
                 assertEquals(1,row.generation);assertEquals(2,row.policy);
+                assertEquals("anchor-"+i,row.anchor);assertEquals(5,row.membership);
+                assertEquals(123+i,row.receivedNanos);
                 last=ref.id;assertTrue(inbox.remove(ref.id));assertFalse(inbox.remove(ref.id));
             }
             assertNull(inbox.next("script",last));assertEquals(1,inbox.count());
@@ -45,7 +49,7 @@ public class LuaAutoModInboxTest {
         } finally {inbox.close();deleteDatabase(file);}
     }
 
-    @Test public void consentAndNetworkInvalidationAndNativeAgeAreScoped() throws Exception {
+    @Test public void consentAndNetworkInvalidationAreScopedWithoutAgeExpiry() throws Exception {
         Context context=ApplicationProvider.getApplicationContext();
         File file=new File(context.getCacheDir(),"inbox-"+UUID.randomUUID()+".sqlite");
         LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
@@ -56,8 +60,35 @@ public class LuaAutoModInboxTest {
             long d=inbox.add("s","script","hash","one","#room","N","current","s:4",500,2,2,SENDER);
             assertEquals(1,inbox.invalidatePolicy(2));assertNull(inbox.read(a));
             assertEquals(1,inbox.invalidateNetwork("one",2));assertNull(inbox.read(b));
-            assertEquals(1,inbox.expire(400));assertNull(inbox.read(c));
-            assertEquals(1,inbox.count());assertEquals("current",inbox.read(d).text);
+            assertEquals(2,inbox.count());
+            assertEquals(c,inbox.next("script",0).id);
+            assertEquals("old observation",inbox.read(c).text);
+            assertEquals("current",inbox.read(d).text);
+        } finally {inbox.close();deleteDatabase(file);}
+    }
+
+    @Test public void schemaOneRowsUpgradeWithoutInventingMembershipOrAnchors() throws Exception {
+        Context context=ApplicationProvider.getApplicationContext();
+        File file=new File(context.getCacheDir(),"inbox-"+UUID.randomUUID()+".sqlite");
+        android.database.sqlite.SQLiteDatabase old=android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(file,null);
+        old.execSQL("CREATE TABLE inbox(id INTEGER PRIMARY KEY AUTOINCREMENT,session TEXT NOT NULL,"
+                +"script TEXT NOT NULL,hash TEXT NOT NULL,server TEXT NOT NULL,channel TEXT NOT NULL,"
+                +"nick TEXT NOT NULL,text TEXT NOT NULL,source TEXT NOT NULL,at INTEGER NOT NULL,"
+                +"generation INTEGER NOT NULL,policy INTEGER NOT NULL,sender TEXT NOT NULL,UNIQUE(script,source))");
+        old.execSQL("CREATE INDEX inbox_script ON inbox(script,id)");
+        old.execSQL("CREATE INDEX inbox_age ON inbox(at)");
+        org.json.JSONArray sender=new org.json.JSONArray();
+        for(String field:SENDER)sender.put(field);
+        old.execSQL("INSERT INTO inbox(session,script,hash,server,channel,nick,text,source,at,generation,policy,sender)"
+                +" VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",new Object[]{"previous","script","hash","net","#room","Nick",
+                "old row","previous:1",100,1,2,sender.toString()});
+        old.setVersion(1);old.close();
+        LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
+        try {
+            LuaAutoModInbox.Row row=inbox.read(1);
+            assertNotNull(row);assertEquals("old row",row.text);
+            assertEquals("",row.anchor);assertEquals(0,row.membership);assertEquals(0,row.receivedNanos);
+            assertEquals(1,inbox.beginSession("new-process"));assertEquals(0,inbox.count());
         } finally {inbox.close();deleteDatabase(file);}
     }
 

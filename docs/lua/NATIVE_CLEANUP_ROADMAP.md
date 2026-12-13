@@ -5,8 +5,8 @@ Un solo branch di sviluppo: `feature/identity-engine-complete`. Nessun merge in 
 
 | Fase | Obiettivo | Stato |
 | --- | --- | --- |
-| 1 | Protocollo infrazioni diretto SQLite; rimozione shard e pulizie Lua legacy; validazione watchdog solo nativa fuori dalla migrazione | Implementata, verifiche in corso |
-| 2 | Eliminare scadenza fissa dei messaggi in coda, separare storia e autorizzazione live; lettura progressiva inbox e riduzione riferimenti RAM | Da fare |
+| 1 | Protocollo infrazioni diretto SQLite; rimozione shard e pulizie Lua legacy; validazione watchdog solo nativa fuori dalla migrazione | Verificata (CI #1476, riproducibilità #647) |
+| 2 | Eliminare scadenza fissa dei messaggi in coda, separare storia e autorizzazione live; lettura progressiva inbox e riduzione riferimenti RAM | Implementata, verifiche in corso |
 | 3 | Separare avvisi e sanzioni senza violare ordine per infrazione; unificare pacing; distinguere elaborato, inviato, rifiutato, confermato; invalidazione mirata | Da fare |
 | 4 | Eliminare perdite da quota ordinaria Harvester | Da fare |
 | 5 | Configurazioni e whitelist SQLite, migrazione e backup | Da fare |
