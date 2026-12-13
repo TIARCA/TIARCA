@@ -10,6 +10,7 @@
     <plurals name="channel_list_secure_wait">
         <item quantity="one">Devido às configurações de segurança do servidor, a lista de canais estará disponível em %1$d segundo.</item>
         <item quantity="other">Devido às configurações de segurança do servidor, a lista de canais estará disponível em %1$d segundos.</item>
+        <item quantity="many">Devido às configurações de segurança do servidor, a lista de canais estará disponível em %1$d segundos.</item>
     </plurals>
     <string name="channel_list_secure_auth_required">Devido às configurações de segurança do servidor, a lista de canais estará disponível após a autenticação.</string>
     <string name="pref_title_status_message_mode">Mensagens do canal exclusivas para operadores</string>

@@ -12,7 +12,7 @@
 
     <string name="title_activity_monitored_users">Usuários monitorados</string>
     <string name="title_activity_monitored_users_network">Usuários monitorados em %1$s</string>
-    <plurals name="monitored_users_count"><item quantity="one">%1$d usuário monitorado</item><item quantity="other">%1$d usuários monitorados</item></plurals>
+    <plurals name="monitored_users_count"><item quantity="one">%1$d usuário monitorado</item><item quantity="other">%1$d usuários monitorados</item><item quantity="many">%1$d usuários monitorados</item></plurals>
     <string name="action_monitor_user">Monitorar usuário</string>
     <string name="action_remove_monitored_user">Remover dos usuários monitorados</string>
     <string name="monitor_user_title">Monitorar %1$s</string>

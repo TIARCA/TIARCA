@@ -22,6 +22,7 @@
             android:layout_marginTop="0dp">
 
             <ImageView
+                android:contentDescription="@null"
                 app:srcCompat="@drawable/ic_server_name"
                 style="@style/EditServerIcon.TextInput" />
 
@@ -54,6 +55,7 @@
             android:visibility="gone">
 
             <ImageView
+                android:contentDescription="@null"
                 app:srcCompat="@drawable/ic_server_address"
                 style="@style/EditServerIcon.TextInput" />
 
@@ -94,6 +96,7 @@
         <RelativeLayout style="@style/EditServerItemContainer">
 
             <ImageView
+                android:contentDescription="@null"
                 android:id="@+id/server_ssl_icon"
                 app:srcCompat="@drawable/ic_server_ssl"
                 style="@style/EditServerIcon" />
@@ -151,6 +154,7 @@
             android:visibility="gone">
 
             <ImageView
+                android:contentDescription="@null"
                 app:srcCompat="@drawable/ic_server_password"
                 style="@style/EditServerIcon.TextInput" />
 
@@ -317,6 +321,7 @@
         <RelativeLayout style="@style/EditServerItemContainer">
 
             <ImageView
+                android:contentDescription="@null"
                 android:id="@+id/server_user_icon"
                 app:srcCompat="@drawable/ic_user"
                 style="@style/EditServerIcon.TextInput" />
@@ -380,6 +385,7 @@
             android:visibility="gone">
 
             <ImageView
+                android:contentDescription="@null"
                 android:id="@+id/server_channels_icon"
                 app:srcCompat="@drawable/ic_list"
                 style="@style/EditServerIcon.TextInput" />
@@ -422,6 +428,7 @@
             android:layout_marginTop="14dp">
 
             <ImageView
+                android:contentDescription="@null"
                 android:id="@+id/server_commands_icon"
                 app:srcCompat="@drawable/ic_keyboard"
                 style="@style/EditServerIcon.TextInput" />
@@ -446,6 +453,7 @@
             android:layout_marginTop="14dp">
 
             <ImageView
+                android:contentDescription="@null"
                 android:id="@+id/server_encoding_icon"
                 app:srcCompat="@drawable/ic_translate"
                 style="@style/EditServerIcon.TextInput" />

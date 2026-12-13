@@ -38,6 +38,7 @@
     <plurals name="message_mode_channel">
         <item quantity="one">\'%1$s\'</item>
         <item quantity="other">modes de canal \'%1$s\'</item>
+        <item quantity="many">modes de canal \'%1$s\'</item>
     </plurals>
     <string name="message_mode_channel_value">mode de canal \'%1$s\' à %2$s</string>
     <string name="message_mode_channel_ban">un ban sur %1$s</string>
@@ -68,10 +69,12 @@
     <plurals name="unread_message_counter" tools:ignore="ImpliedQuantity">
         <item quantity="one">1 message non lu</item>
         <item quantity="other">%1$d messages non lus</item>
+        <item quantity="many">%1$d messages non lus</item>
     </plurals>
     <plurals name="mention_counter" tools:ignore="ImpliedQuantity">
         <item quantity="one">1 mention</item>
         <item quantity="other">%1$d mentions</item>
+        <item quantity="many">%1$d mentions</item>
     </plurals>
     <string name="action_mentions">Mentions</string>
     <string name="action_mark_read">Marquer comme lu</string>
@@ -82,6 +85,7 @@
     <plurals name="message_delete_confirm" tools:ignore="ImpliedQuantity">
         <item quantity="one">Etes-vous sûr de vouloir supprimer le message sélectionné ?</item>
         <item quantity="other">Etes-vous sûr de vouloir supprimer les messages %1$d sélectionnés ?</item>
+        <item quantity="many">Etes-vous sûr de vouloir supprimer les messages %1$d sélectionnés ?</item>
     </plurals>
     <string name="message_delete_confirm_note">Les messages ne seront supprimés que sur cet appareil.</string>
 
@@ -212,18 +216,22 @@
     <plurals name="service_status_connected">
         <item quantity="one">Connecté au réseau %1$d</item>
         <item quantity="other">Connecté aux réseaux %1$d</item>
+        <item quantity="many">Connecté aux réseaux %1$d</item>
     </plurals>
     <plurals name="service_status_connecting">
         <item quantity="one">se connectant au réseau %1$d</item>
         <item quantity="other">se connectant aux réseaux %1$d</item>
+        <item quantity="many">se connectant aux réseaux %1$d</item>
     </plurals>
     <plurals name="service_status_disconnected">
         <item quantity="one">déconnecté du réseau %1$d</item>
         <item quantity="other">déconnecté des réseaux %1$d</item>
+        <item quantity="many">déconnecté des réseaux %1$d</item>
     </plurals>
     <plurals name="notify_multiple_messages">
         <item quantity="one">%1$d message non lu</item>
         <item quantity="other">%1$d messages non lus</item>
+        <item quantity="many">%1$d messages non lus</item>
     </plurals>
 
     <string name="notification_action_required">Action de l\'utilisateur requise</string>
@@ -243,6 +251,7 @@
     <plurals name="connection_error_command_dialog_content">
         <item quantity="one">Une erreur s\'est produite lors du traitement de la commande suivante pour le réseau \"%1$s\":\n\n%2$s</item>
         <item quantity="other">Une erreur s\'est produite lors du traitement des commandes suivantes pour le réseau \"%1$s\":\n\n%2$s</item>
+        <item quantity="many">Une erreur s\'est produite lors du traitement des commandes suivantes pour le réseau \"%1$s\":\n\n%2$s</item>
     </plurals>
 
     <!-- Server list -->
@@ -265,8 +274,9 @@
     <string name="server_port">Mode d\'authentification</string>
     <string name="server_ssl">Utiliser SSL/TLS</string>
     <plurals name="server_manage_custom_certs_text">
-        <item quantity="one">Certificat personnalisé %1$d enregistré</item>
-        <item quantity="other">%1$d enregistrés</item>
+        <item quantity="one">%1$d certificat personnalisé enregistré</item>
+        <item quantity="other">%1$d certificats personnalisés enregistrés</item>
+        <item quantity="many">%1$d certificats personnalisés enregistrés</item>
     </plurals>
     <string name="server_manage_custom_certs">Gérer les certificats personnalisés</string>
     <string name="server_password_unchanged">Inchangé</string>
@@ -315,6 +325,7 @@
     <plurals name="channel_list_title_with_member_count">
         <item quantity="one">%1$s (membre %2$d)</item>
         <item quantity="other">%1$s (membres %2$d)</item>
+        <item quantity="many">%1$s (membres %2$d)</item>
     </plurals>
 
     <!-- Settings -->
@@ -349,18 +360,22 @@
     <plurals name="time_seconds">
         <item quantity="one">%1$d seconde</item>
         <item quantity="other">%1$d secondes</item>
+        <item quantity="many">%1$d secondes</item>
     </plurals>
     <plurals name="time_minutes">
         <item quantity="one">%1$d minute</item>
         <item quantity="other">%1$d minutes</item>
+        <item quantity="many">%1$d minutes</item>
     </plurals>
     <plurals name="time_hours">
         <item quantity="one">%1$d heure</item>
         <item quantity="other">%1$d heures</item>
+        <item quantity="many">%1$d heures</item>
     </plurals>
     <plurals name="time_days">
         <item quantity="one">%1$d jour</item>
         <item quantity="other">%1$d jours</item>
+        <item quantity="many">%1$d jours</item>
     </plurals>
 
     <!-- User settings -->
@@ -520,6 +535,7 @@
     <plurals name="notification_in_app_more">
         <item quantity="one">et %1$d autre notification à consulter</item>
         <item quantity="other">et %1$d autres notifications à consulter</item>
+        <item quantity="many">et %1$d autres notifications à consulter</item>
     </plurals>
     <string name="pref_header_notifications">Notifications</string>
 
@@ -553,13 +569,15 @@
     <string name="notification_rule_summary_any_server">Tout serveur</string>
     <string name="notification_rule_summary_any_channel">n\'importe quelle chaîne</string>
     <plurals name="notification_rule_summary_multi_channels">
-        <item quantity="one">%1$d</item>
-        <item quantity="other">%1$d</item>
+        <item quantity="one">%1$d canal</item>
+        <item quantity="other">%1$d canaux</item>
+        <item quantity="many">%1$d canaux</item>
     </plurals>
     <string name="notification_rule_summary_any_nick">n\'importe quel pseudo</string>
     <plurals name="notification_rule_summary_multi_nicks">
-        <item quantity="one">Nicks %1$d</item>
-        <item quantity="other">Nicks %1$d</item>
+        <item quantity="one">%1$d pseudo</item>
+        <item quantity="other">%1$d pseudos</item>
+        <item quantity="many">%1$d pseudos</item>
     </plurals>
 
     <string name="notification_header_options">Son</string>
@@ -599,8 +617,9 @@
     <string name="reconnect_header_tries">essaie</string>
 
     <plurals name="reconnect_desc_tries">
-        <item quantity="one">\" (essai %1$d)\"</item>
-        <item quantity="other">\" (%1$d essaie)\"</item>
+        <item quantity="one">" (%1$d tentative)"</item>
+        <item quantity="other">" (%1$d tentatives)"</item>
+        <item quantity="many">" (%1$d tentatives)"</item>
     </plurals>
 
     <string-array name="duration_types">
@@ -759,6 +778,7 @@
     <plurals name="dcc_summary_notification_text">
         <item quantity="one">%1$d transfert en cours</item>
         <item quantity="other">%1$d transferts en cours</item>
+        <item quantity="many">%1$d transferts en cours</item>
     </plurals>
     <string name="dcc_active_upload_transfer_status">Téléchargement vers %1$s</string>
     <string name="dcc_active_download_transfer_status">Téléchargement à partir de %1$s</string>
@@ -825,8 +845,9 @@
     <string name="ban_list_cleanup_none">Aucune interdiction d\'identification ou d\'hôte éligible n\'a été trouvée entre 48 et 72 heures.</string>
     <string name="ban_list_cleanup_confirm_title">Nettoyer les interdictions temporaires ?</string>
     <plurals name="ban_list_cleanup_confirm_message">
-        <item quantity="one">L’interdiction éligible %1$d est sélectionnée. j : et R : les entrées, les dates inconnues et les autres types de masques sont exclus.</item>
-        <item quantity="other">%1$d sont sélectionnées. j : et R : les entrées, les dates inconnues et les autres types de masques sont exclus.</item>
+        <item quantity="one">%1$d bannissement admissible est sélectionné. Les entrées j: et R:, les dates inconnues et les autres types de masques sont exclus.</item>
+        <item quantity="other">%1$d bannissements admissibles sont sélectionnés. Les entrées j: et R:, les dates inconnues et les autres types de masques sont exclus.</item>
+        <item quantity="many">%1$d bannissements admissibles sont sélectionnés. Les entrées j: et R:, les dates inconnues et les autres types de masques sont exclus.</item>
     </plurals>
     <string name="ban_list_cleanup_review">Examen de la sélection</string>
     <string name="ban_list_cleanup_remove">Supprimer maintenant</string>

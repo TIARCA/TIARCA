@@ -15,6 +15,7 @@
     <plurals name="monitored_users_count">
         <item quantity="one">%1$d usuario monitorizado</item>
         <item quantity="other">%1$d usuarios monitorizados</item>
+        <item quantity="many">%1$d usuarios monitorizados</item>
     </plurals>
     <string name="action_monitor_user">Monitorizar usuario</string>
     <string name="action_remove_monitored_user">Quitar de usuarios monitorizados</string>

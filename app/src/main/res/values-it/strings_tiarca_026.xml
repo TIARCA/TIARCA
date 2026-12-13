@@ -16,6 +16,7 @@
     <plurals name="channel_list_secure_wait">
         <item quantity="one">A causa delle impostazioni di sicurezza del server, la lista dei canali sarà disponibile tra %1$d secondo.</item>
         <item quantity="other">A causa delle impostazioni di sicurezza del server, la lista dei canali sarà disponibile tra %1$d secondi.</item>
+        <item quantity="many">A causa delle impostazioni di sicurezza del server, la lista dei canali sarà disponibile tra %1$d secondi.</item>
     </plurals>
     <string name="channel_list_secure_auth_required">A causa delle impostazioni di sicurezza del server, la lista dei canali sarà disponibile dopo l\'autenticazione.</string>
 </resources>

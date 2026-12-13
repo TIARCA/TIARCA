@@ -200,3 +200,8 @@ Audit #19, CI #1520 e classificazione riproducibilità #691 verdi; zero errori L
 ### 4.5 — A45-10 normalizzazione indipendente dalla lingua
 
 Audit #20 e CI #1521 verdi: zero errori Standard, 670 warning (-126), UnusedResources 11 (-115). Corretti tutti i 19 rilievi DefaultLocale in 8 classi, mantenendo la formattazione locale dei valori visibili, protetti filtri nulli/vuoti; due test aggiunti per stato chat con locale turco. Nessun cambiamento a CASEMAPPING o database. CI/Lint nuovi non verificati. Rilievi leak, persistenza, API e accessibilità da approfondire come registrato nell'audit. 4.5 aperta, nessuna Candidate.
+
+
+### 4.5 — A45-11 plurali e prima tranche accessibilità
+
+Audit #21 e CI #1522 verdi: 0 errori, 651 warning Standard (-19), DefaultLocale azzerati. Completati tutti i 92 plurali MissingQuantity e corretti 16 gruppi di testi singolare/plurale; accessibilità: 20 immagini decorative dichiarate tali e tre FAB etichettati. 23 XML verificati localmente, gate traduzioni e README verdi, SHA blob remoti coincidenti. Nuovo Lint/CI e verifica TalkBack non eseguiti. Continuare con warning funzionali e prestazioni, strumenti legacy e revisione semantica. 4.5 aperta, nessuna Candidate.
