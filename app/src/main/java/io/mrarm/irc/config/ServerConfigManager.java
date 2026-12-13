@@ -6,8 +6,6 @@ import android.util.AtomicFile;
 
 import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashSet;
@@ -75,9 +73,18 @@ public class ServerConfigManager {
                         (externalFilesDir != null));
         if (externalFilesDir != null && mFallbackServerLogsPath.exists()) {
             DiagnosticLog.i(mContext, "CONFIG", () -> "Migrating legacy chat-log storage");
-            migrateServerLogs(mFallbackServerLogsPath, mServerLogsPath);
-            mFallbackServerLogsPath.delete();
-            DiagnosticLog.i(mContext, "CONFIG", () -> "Legacy chat-log migration completed");
+            try {
+                if (LegacyLogMigration.migrate(mFallbackServerLogsPath, mServerLogsPath)) {
+                    DiagnosticLog.i(mContext, "CONFIG", () -> "Legacy chat-log migration completed");
+                } else {
+                    Log.w(TAG, "Conflicting legacy chat logs retained in internal storage");
+                    DiagnosticLog.i(mContext, "CONFIG", () ->
+                            "Legacy chat-log migration incomplete: conflicting histories retained");
+                }
+            } catch (IOException error) {
+                Log.w(TAG, "Legacy chat-log migration incomplete; remaining source retained", error);
+                DiagnosticLog.e(mContext, "CONFIG", () -> "Legacy chat-log migration incomplete", error);
+            }
         }
 
         loadServers();
@@ -271,40 +278,6 @@ public class ServerConfigManager {
         }
         DiagnosticLog.d(mContext, "CONFIG", () ->
                 "Server order persisted entries=" + orderStr.size());
-    }
-
-    private void migrateServerLogs(File from, File to) {
-        File[] files = from.listFiles();
-        if (files == null)
-            return;
-        to.mkdir();
-        for (File file : files) {
-            if (file.isDirectory()) {
-                migrateServerLogs(file, new File(to, file.getName()));
-            } else {
-                File toFile = new File(to, file.getName());
-                File tempFile = new File(to, file.getName() + ".tmp");
-                try {
-                    FileInputStream fis = new FileInputStream(file);
-                    FileOutputStream fos = new FileOutputStream(tempFile);
-                    byte[] buf = new byte[16 * 1024];
-                    int n;
-                    while ((n = fis.read(buf)) > 0) {
-                        fos.write(buf, 0, n);
-                    }
-                    fis.close();
-                    fos.close();
-                } catch (IOException e) {
-                    DiagnosticLog.e(mContext, "CONFIG", () ->
-                            "Legacy chat-log migration failed", e);
-                    throw new RuntimeException("Migration failed", e);
-                }
-                if (toFile.exists())
-                    toFile.delete();
-                tempFile.renameTo(toFile);
-            }
-            file.delete();
-        }
     }
 
     public List<ServerConfigData> getServers() {

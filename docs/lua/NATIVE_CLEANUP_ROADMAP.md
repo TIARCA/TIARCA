@@ -155,3 +155,8 @@ CI #1511 verde, 8/8 test fallback; riproducibilità #682 doppia build e confront
 ### 4.5 — A45-08 quinto gruppo e snapshot semantico
 
 CI #1512 verde, fallback 9/9 test; audit #11 conferma 350 errori/827 warning per flavor. Localizzati mode IRC (104 chiavi, 728 traduzioni), esteso gate. Aggiunto export verificato di baseline e checkout corrente per revisione semantica, candidato risorsa insp_K da verificare su tutto il tree. Attesi 246 errori residui, non verificati. 4.5 aperta.
+
+
+### 4.5 — A45-01 trasferimento storici
+
+CI #1513 verde, audit #12 246 errori/827 warning, snapshot scaricati e hash verificati (1362/1440 blob). Eliminato rischio di cancellazione sorgente dopo rename fallita/sovrascrittura: migrazione per albero server senza merge, confronto byte-per-byte, conflitti conservati, 5 test aggiunti. Nuova CI e verifica su Android non eseguite. 4.5 aperta.
