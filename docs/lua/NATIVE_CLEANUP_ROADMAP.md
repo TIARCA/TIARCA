@@ -8,8 +8,8 @@ Concordata il 13 dicembre 2026. Sostituisce integralmente le roadmap precedenti,
 | 3.2 | Gestione RAM: finestra mobile chat, cache e richieste avatar | Verificata (CI #1491, riproducibilità #662) |
 | 3.3 | AutoMod e Identity Engine: ridurre operazioni per evento, proiezioni numeriche e riuso cache senza alterare evidenze | Verificata (CI #1492, riproducibilità #663) |
 | 3.4 | Rimozione del legacy: chiamanti reali, API, strutture duplicate e overload, temi e importazione | Verificata (CI #1493, riproducibilità #664) |
-| 3.5 | Affidabilità: quote metadati coerenti, salvataggi, migrazioni e backup | Implementata, verifiche in corso |
-| 3.6 | Nuovo audit generale: codice morto, duplicazioni, risorse, dipendenze, notifiche, DCC, limiti residui | Da fare |
+| 3.5 | Affidabilità: quote metadati coerenti, salvataggi, migrazioni e backup | Verificata (CI #1495, riproducibilità #666) |
+| 3.6 | Nuovo audit generale: codice morto, duplicazioni, risorse, dipendenze, notifiche, DCC, limiti residui | Primo passaggio positivo: interventi residui sotto; perimetro non esaustivo |
 
 ## Criterio di avanzamento
 
@@ -34,3 +34,30 @@ Verifica dei chiamanti sul ramo corrente e ricerca codice sul ramo principale: r
 ## 3.5 — metadati, salvataggi e backup
 
 Indice Lua: limite unico di 32 KiB (8 script × 4 KiB), dimensionato per UUID, 16 reti per script e caratteri JSON escaped; lettura bounded anche per il ripristino del file AtomicFile, controllo prima della scrittura e sul manifest ZIP. Errori normalizzati a 240 caratteri; approvazioni sempre revocate nei backup. Preflight del manifest, hash, storage e config/statistiche AutoMod prima di modificare le preferenze; i dati bounded già verificati vengono riusati per il ripristino. Preset: metadati UTF-8 bounded al limite già usato per il formato portabile, scrittura AtomicFile con verifica, pubblicazione dopo successo, recupero del .bak, file malformati conservati; errore di persistenza migrazione non cancella il preset. Font/asset e sfondo: staging e rename atomico senza cancellare preventivamente il file precedente. Backup generale: JSON e asset dichiarati dei preset con UUID invariati, sfondo attivo, nessuna cattura delle preferenze del preset attivo sugli altri; validazione dimensionale e staging prima delle modifiche alle preferenze, sostituzione della directory dei preset con recupero della precedente se il rename fallisce. Vecchi backup JSON senza asset rimangono leggibili; nessun riutilizzo implicito di immagini locali non presenti nel backup. Test aggiunti su indice oltre 16 KiB, salvataggio/rilettura preset e backup con sfondo distinto. Ripristino globale (server, preferenze, SQLite, Lua) non è una singola transazione: resta da approfondire la resistenza a guasti di I/O durante il ripristino globale. Test CI e misurazioni Android non ancora verificati.
+
+
+## 3.6 — esiti del nuovo audit (13 dicembre 2026)
+
+Baseline verificata `44075db`, CI #1495 e riproducibilità #666 verdi. L'inventario Git ricorsivo non è troncato: 1.523 elementi (file e directory), 721 sorgenti Java inclusi test, 430 file in app/src/main/res, 177 sorgenti Java di test. Non equivale alla revisione semantica di tutti i file. Il primo passaggio ha letto i percorsi effettivi di quota/retention, grafo, backup, DCC, notifiche, Gradle e manifest.
+
+Problemi concreti (analisi statica, non riprodotti su Android):
+- DCCManager.onClosed, entrambe le varianti: la variabile download viene assegnata anche ai candidati non corrispondenti; se nessuno corrisponde e la lista non è vuota, si scrive nello storico un download estraneo. onDownloadDestroyed aggiunge allo storico anche se remove non ha rimosso nulla. DCCReverseClient.close può notificare la chiusura sia attraverso client.close sia direttamente; finalizzazione una sola volta da verificare.
+- DCCTransferListAdapter.onHistoryEntryCreated/Removed notifica posizioni rispetto a getDownloadsStart invece di getHistoryStart. Le eliminazioni fuori dalla porzione caricata non aggiornano il contatore. La cache incrementale usa OFFSET e conserva tutte le righe già visitate. DCCNotificationManager e DCCTransferListAdapter duplicano il calcolo del progresso e non proteggono la divisione da una dimensione zero; DCCClient accetta dimensioni non positive come sconosciute. Verificare anche la chiusura di stream/socket durante setup abortito e la cancellazione UPnP fuori dal lock.
+- ChatLogStorageManager.enforceQuota ripete occupiedBytes su tutti i server prima del batch e prima di ciascuna cancellazione; ogni invocazione apre i DB giornalieri. maintainAllHistories apre sessioni separate per PVT/canali/prune; deleteQuotaSegments rifà inventario per protezioni e dopo la cancellazione. Ottimizzare le scansioni e misurare aperture/query prima e dopo, senza riutilizzare stime stale per decisioni distruttive e senza aggirare le protezioni.
+- NotificationManager.onMessage (blocco synchronized(channelManager)) chiama updateSummaryNotification che acquisisce i lock delle mappe di tutti i server e legge i manager; clearAllNotifications fa l'inverso, tenendo il lock della mappa durante cancelNotification. Inversione dell'ordine dei lock concreta; deadlock su Android non riprodotto. Anche la cache mCompiledPatterns conserva chiavi NotificationRule: verificare invalidazione su modifica/rimozione e restore delle regole. NotificationRuleManager.saveUserRuleSettings scrive direttamente il file; non atomico.
+- BackupManager.importPreferencesFromJson chiama SettingsHelper.clear prima di decodificare/validare l'intero JSON. La 3.5 ha anticipato preflight Lua e preset, ma un JSON preferenze malformato può ancora produrre modifiche irreversibili; ripristino globale con guasti I/O non atomico. Verificare anche coerenza di asset/preset durante restore interrotto.
+- IdentityArchive.moderationIds svuota tutte le componenti al cambio della revisione globale; invalidazione conservativa intenzionale. Il beneficio di un'invalidazione selettiva non è verificato: prima misurare hit/miss e costo, non indebolire la correttezza.
+- Dipendenze: CI verde include inventari Maven risolti, controllo OSV, test Standard/Fdroid e verifica APK; release usa minifyEnabled e shrinkResources. Nell'albero Git l'unico .jar/.aar/.so trovato è gradle-wrapper.jar. Non dimostra assenza di dipendenze inutilizzate, vulnerabilità non note o risorse morte. Non rimuovere CameraX, UPnP, updater o risorse dinamiche solo per assenza di riferimenti diretti. Lint UnusedResources e verifica dei riferimenti Java/XML/JNI/manifest/reflection e inventari APK ancora da eseguire.
+
+### Coda di consolidamento successiva (proposta dall'audit; Candidate sospesa)
+
+| Fase | Obiettivo | Stato |
+| --- | --- | --- |
+| 4.1 | DCC: finalizzazione idempotente, associazione corretta, storico/posizioni e progresso robusto; test diretti/reverse | Da fare |
+| 4.2 | Storage: ridurre le aperture e gli inventari duplicati, mantenere la protezione live, misurare costi per quota/retention | Da fare |
+| 4.3 | Notifiche: ordine lock, aggiornamento riepilogo, cache delle regole e persistenza atomica | Da fare |
+| 4.4 | Backup: preflight preferenze e altri dati, comportamento in caso di restore interrotto e fallimenti I/O | Da fare |
+| 4.5 | Audit mirato risorse/dipendenze/codice morto e misure cache Identity Engine | Da fare |
+| 4.6 | Ripetere audit sul nuovo HEAD; Candidate solo con esito negativo e via utente | Da fare |
+
+Non dichiarare il 3.6 esaustivo o la Candidate pronta: i problemi sopra sono sufficienti a mantenere il blocco concordato. Nessuna modifica di produzione in questo commit di audit.
