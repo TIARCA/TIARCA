@@ -34,6 +34,7 @@ import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
@@ -291,13 +292,13 @@ public class UserBottomSheetDialog {
             return;
         Set<String> targetChannels = new HashSet<>();
         for (WhoisInfo.ChannelWithNickPrefixes item : info.getChannels())
-            targetChannels.add(item.getChannel().toLowerCase());
+            targetChannels.add(item.getChannel().toLowerCase(Locale.ROOT));
         List<String> eligible = new ArrayList<>();
         if (mConnection.getApiInstance() instanceof IRCConnection) {
             ServerConnectionData data = ((IRCConnection) mConnection.getApiInstance())
                     .getServerConnectionData();
             for (String channel : data.getJoinedChannelList()) {
-                if (targetChannels.contains(channel.toLowerCase()) && hasOperatorPrivileges(channel) &&
+                if (targetChannels.contains(channel.toLowerCase(Locale.ROOT)) && hasOperatorPrivileges(channel) &&
                         isNickPresent(channel, mNick))
                     eligible.add(channel);
             }

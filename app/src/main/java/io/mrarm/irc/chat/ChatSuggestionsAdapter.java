@@ -12,6 +12,7 @@ import androidx.fragment.app.Fragment;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -186,7 +187,7 @@ public class ChatSuggestionsAdapter extends SelectableRecyclerViewAdapter<ChatSu
         @Override
         protected FilterResults performFiltering(CharSequence constraint) {
             FilterResults ret = new FilterResults();
-            String str = constraint.toString().toLowerCase();
+            String str = constraint == null ? "" : constraint.toString().toLowerCase(Locale.ROOT);
             String mstr = str;
             if (str.length() > 0 && str.charAt(0) == '@')
                 mstr = str.substring(1);
@@ -196,14 +197,14 @@ public class ChatSuggestionsAdapter extends SelectableRecyclerViewAdapter<ChatSu
                 for (NickWithPrefix member : mMembers) {
                     if (member.getNick().regionMatches(true, 0, mstr, 0, mstr.length())) {
                         list.add(member);
-                        added.add(member.getNick().toLowerCase());
+                        added.add(member.getNick().toLowerCase(Locale.ROOT));
                     }
                 }
             }
             if (mServicesEnabled) {
                 for (String service : mConnection.getServiceNicks()) {
                     if (service.regionMatches(true, 0, mstr, 0, mstr.length()) &&
-                            added.add(service.toLowerCase()))
+                            added.add(service.toLowerCase(Locale.ROOT)))
                         list.add(service);
                 }
             }

@@ -63,7 +63,7 @@ public class UserAutoRunCommandHelper implements ServerConnectionInfo.ChannelLis
                     return;
                 } else if (cmdp[0].equalsIgnoreCase("wait-for")) {
                     synchronized (mConnection) {
-                        String chan = cmdp[1].toLowerCase();
+                        String chan = cmdp[1].toLowerCase(Locale.ROOT);
                         if (mConnection.hasChannel(chan))
                             continue;
                         synchronized (mChannelRunnables) {
@@ -145,7 +145,7 @@ public class UserAutoRunCommandHelper implements ServerConnectionInfo.ChannelLis
     public void onChannelListChanged(ServerConnectionInfo connection, List<String> newChannels) {
         synchronized (mChannelRunnables) {
             for (String channel : newChannels) {
-                String lowercase = channel.toLowerCase();
+                String lowercase = channel.toLowerCase(Locale.ROOT);
                 if (!mChannelRunnables.containsKey(lowercase))
                     continue;
                 for (Runnable r : mChannelRunnables.remove(lowercase))

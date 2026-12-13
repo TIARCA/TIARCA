@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 import io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi;
@@ -634,9 +635,9 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
 
     private static String formatFileSize(long size) {
         if (size / 1024L >= 128)
-            return String.format("%.2f MB", size / 1024.0 / 1024.0);
+            return String.format(Locale.getDefault(), "%.2f MB", size / 1024.0 / 1024.0);
         else
-            return String.format("%.2f KB", size / 1024.0);
+            return String.format(Locale.getDefault(), "%.2f KB", size / 1024.0);
     }
 
 }

@@ -195,3 +195,8 @@ Audit #18: 100 MissingTranslation, 796 warning per flavor, CI #1519 e workflow r
 ### 4.5 — A45-03 blocco ampio risorse inutilizzate
 
 Audit #19, CI #1520 e classificazione riproducibilità #691 verdi; zero errori Lint Standard, 796 warning (126 UnusedResources), Lint F-Droid verde. Verificate 126 risorse: rimosse 115, conservate 11 per licenza o strumenti di traduzione. Rimosse 803 dichiarazioni XML e 20 drawable, preservati i riferimenti delle impostazioni e tutti gli elementi non interessati. Controllo strutturale traduzioni, README e diff locali superati; nuova CI/Lint non verificati. Prossimo blocco: warning funzionali e qualità del codice, poi strumenti legacy, duplicazioni, limiti e copertura semantica. 4.5 aperta, nessuna Candidate.
+
+
+### 4.5 — A45-10 normalizzazione indipendente dalla lingua
+
+Audit #20 e CI #1521 verdi: zero errori Standard, 670 warning (-126), UnusedResources 11 (-115). Corretti tutti i 19 rilievi DefaultLocale in 8 classi, mantenendo la formattazione locale dei valori visibili, protetti filtri nulli/vuoti; due test aggiunti per stato chat con locale turco. Nessun cambiamento a CASEMAPPING o database. CI/Lint nuovi non verificati. Rilievi leak, persistenza, API e accessibilità da approfondire come registrato nell'audit. 4.5 aperta, nessuna Candidate.

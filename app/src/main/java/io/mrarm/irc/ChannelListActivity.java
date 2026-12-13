@@ -30,6 +30,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -172,7 +173,7 @@ public class ChannelListActivity extends ThemedActivity {
 
             @Override
             public boolean onQueryTextChange(String newText) {
-                mFilterQuery = newText.toLowerCase();
+                mFilterQuery = newText.toLowerCase(Locale.ROOT);
                 requestListUpdate();
                 return true;
             }
@@ -283,7 +284,7 @@ public class ChannelListActivity extends ThemedActivity {
 
     private static boolean filterEntry(ChannelList.Entry entry, String query) {
         return query == null || query.length() == 0 ||
-                entry.getChannel().toLowerCase().contains(query);
+                entry.getChannel().toLowerCase(Locale.ROOT).contains(query);
     }
 
     private void requestListUpdate() {
@@ -376,7 +377,7 @@ public class ChannelListActivity extends ThemedActivity {
                 return null;
             List<ChannelList.Entry> source = mFilteredEntries == null ? mEntries : mFilteredEntries;
             String channel = source.get(position).getChannel();
-            return channel.length() >= 2 ? channel.substring(1, 2).toUpperCase() : "?";
+            return channel.length() >= 2 ? channel.substring(1, 2).toUpperCase(Locale.ROOT) : "?";
         }
 
         @Override
