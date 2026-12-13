@@ -1,6 +1,6 @@
 local api=tiarca
 local TTL,SHARDS=86400,20
-local RAPID,MAX_B,MAX_A=30,6,5
+local RAPID=30
 local ranges={similarity={50,100},minutes={1,120},credit={0,3},minwords={3,12},rapid={0,120},occ={2,6}}
 local params={somiglianza="similarity",soglia="similarity",finestra="minutes",
 minuti="minutes",credito="credit",minparole="minwords",raffica="rapid",occorrenze="occ"}
@@ -445,7 +445,7 @@ end
 -- Identity is event-local; all history and diagnostic aliases belong to the host.
 local native={revision={},ok=0,direct=0,missing=0,changes=0}
 local GI,GK=1,2
-local HS,HL,HR,HA=1,2,3,4
+local HS,HL=1,2
 local K,T,N,S,P,F=1,2,3,4,5,6
 -- Persistent references are the original source IDs, not volatile session indexes.
 local function ref(s)return s and s~="" and s or false end
@@ -457,17 +457,6 @@ end
 local function unpackR(v,ad)
 local t,n,f,k,r,p=string.unpack(fmt,v)
 return{k,t,n,r~="" and r or false,p~="" and p or false,ad and f or f==1}
-end
-local function unlist(s)
-local a,i={},1
-while s and i<=#s do
-local v;v,i=string.unpack("<s2",s,i);a[#a+1]=v
-end
-return a
-end
-local function plist(a)
-for i,v in ipairs(a)do a[i]=string.pack("<s2",v)end
-return table.concat(a)
 end
 -- C forms are classified here; all historical counts are provided by the host.
 local cForms,cNames={},{"YOUNG","MEN","WOMEN","PRIVATE"}
@@ -524,40 +513,37 @@ local function unhex(s)
 if #s%2~=0 or s:find("[^0-9a-f]")then error("V4: riferimento watchdog non valido")end
 return(s:gsub("..",function(v)return string.char(tonumber(v,16))end))
 end
-local function watchList(prefix,count)
-local rows={}
-for i=1,count do
-local raw=api.storage.get("v4.watch."..prefix..i)
-if not raw then break end
-rows[#rows+1]=unhex(raw)
-end
-return plist(rows)
-end
-local function getWatch(g,channel,now,win)
+local function getWatch(now,win)
 local meta=api.storage.get("v4.watch.meta")
 if meta then
 local score,at,talk,extra=meta:match("^(-?%d+),(%d+),(%d+),([01])$")
 at=tonumber(at)
 if not at then error("V4: stato watchdog non valido")end
 if now>=at and now-at<=win then
-return {tonumber(score),at,watchList("a",MAX_A),watchList("b",MAX_B),tonumber(talk)>0 and tonumber(talk)or nil,extra=="1"}
+return {tonumber(score),at,false,false,tonumber(talk)>0 and tonumber(talk)or nil,extra=="1"}
 end
 end
 return {0,now,false,false}
 end
-local function saveWatch(h)
-local function update(key,value)
-local old=api.storage.get(key)
-if old~=value then
-if value then api.storage.set(key,value)
-elseif old then api.storage.delete(key)end
+local function saveWatch(h,update)
+local key="v4.watch.meta"
+local value=table.concat({h[HS],h[HL],h[5]or 0,h[6]and 1 or 0},",")
+if api.storage.get(key)~=value then api.storage.set(key,value)end
+api.storage.set("v4.watch.done",update and hex(update)or "-")
 end
+local function matchedWatch(ad)
+local raw=api.storage.get("v4.watch.match")
+return raw and unpackR(unhex(raw),ad)or nil
 end
-for _,entry in ipairs({{"a",MAX_A,h[HR]},{"b",MAX_B,h[HA]}})do
-local rows=unlist(entry[3])
-for i=1,entry[2]do update("v4.watch."..entry[1]..i,rows[i]and hex(rows[i])or nil)end
+-- Four latest distinct reference groups are sufficient for the existing
+-- five-message credit rule. They are a projection, never an archive limit.
+local function recentWatch()
+local result={}
+for i=1,4 do
+local raw=api.storage.get("v4.watch.recent"..i)
+if raw then result[#result+1]=unhex(raw)end
 end
-update("v4.watch.meta",table.concat({h[HS],h[HL],h[5]or 0,h[6]and 1 or 0},","))
+return result
 end
 local function fresh(row,now,c)
 return row and row.epoch==c.epoch and now>=row.at and now-row.at<TTL
@@ -803,14 +789,25 @@ unique[#unique+1]=r[K]
 end
 return true
 end
-local function fastObserve(e,obs,now,win,raw,text,toks,kind,rule,c)
-if not c.a and not c.b then return end
+local function fastInput(e,raw,text,toks,kind,rule,c)
 local mk,needG
 if c.b and(kind=="normal" or kind=="short")then
 mk,needG=microKey(e,text,raw)
 if mk then kind,rule="ad","MICRO" end
 end
-if kind=="ignore" or kind=="short" then return end
+if kind=="ignore"or kind=="short"then return end
+local k,key="n",""
+if kind=="ad"and c.b then k,key="b",mk or adKey(rule,text,raw,toks)
+elseif kind=="normal"and c.a then
+local normalized=norm(raw)
+if #words(normalized)>=c.minwords then k,key="a",normalized end
+end
+return {kind=kind,rule=rule,mk=mk,needG=needG,which=k,key=key}
+end
+local function fastObserve(e,obs,now,win,raw,text,toks,kind,rule,c,fast)
+if not c.a and not c.b then return end
+fast=fast or fastInput(e,raw,text,toks,kind,rule,c)
+if not fast then return end
 local id,why=identify(e,obs)
 if not id then
 if why~="WHITELIST" and why~="PROTECTED" then
@@ -823,30 +820,26 @@ end
 end
 return
 end
-local h=getWatch(id,e.channel,now,win)
+if api.storage.get("v4.watch.result")~="1"then error("V4: riferimenti watchdog non disponibili")end
+kind,rule=fast.kind,fast.rule
+local mk,needG=fast.mk,fast.needG
+local h=getWatch(now,win)
 h[HL]=now
 if kind=="normal" then h[5]=now end
+local update
 local function evaluate()
 local src=ref(e.source_id)
 local hit=false
-if kind=="ad" and c.b then
+if fast.which=="b" then
 local lim=adLimit(rule,toks)
-local key=mk or adKey(rule,text,raw,toks)
-local ads=unlist(h[HA])
-local g
-for i=#ads,1,-1 do
-local a=unpackR(ads[i],true)
-if now<a[F]or now-a[F]>win then table.remove(ads,i)
-elseif adBase(a[K])==adBase(key)then g=a;table.remove(ads,i)end
-end
-if g and src and src==g[S]then table.insert(ads,1,pack(g,true));h[HA]=plist(ads);return end
+local key=fast.key
+local g=matchedWatch(true)
+if g and src and src==g[S]then return end
 if needG and not g then return end
 if not mk then h[HS]=h[HS]+1 end
 if not g then
-g={key,now,1,src,false,now}
-table.insert(ads,1,pack(g,true))
-if #ads>MAX_B then table.remove(ads)end
-h[HA]=plist(ads);return
+update=pack({key,now,1,src,false,now},true)
+return
 end
 g[N]=g[N]+1
 if mk then
@@ -862,58 +855,42 @@ hit=true
 end
 g[P],g[S]=g[S],src
 g[T]=now
-table.insert(ads,1,pack(g,true));h[HA]=plist(ads)
+update=pack(g,true)
 elseif kind=="normal" and c.a then
-local s=norm(raw)
-if #words(s)<c.minwords then h[HS]=math.max(creditFloor(h,c),h[HS]-1);return end
-local reps=unlist(h[HR])
-for i=#reps,1,-1 do
-local at=string.unpack("<I8",reps[i])
-if now<at or now-at>win then table.remove(reps,i)end
-end
-local index,pct,g
-if reps[1]then
-local a=unpackR(reps[1],false)
-pct=a[K]==s and 100 or similar(a[K],s)
-if pct>=c.similarity then index=1;g=a end
-end
-if not index then
-for i=2,#reps do
-local a=unpackR(reps[i],false)
-if a[K]==s then index=i;pct=100;g=a;break end
-end
-end
-if index then
-table.remove(reps,index)
-if src and src==g[S]then table.insert(reps,1,pack(g,false));h[HR]=plist(reps);return end
+if fast.which~="a"then h[HS]=math.max(creditFloor(h,c),h[HS]-1);return end
+local normalized=fast.key
+local g=matchedWatch(false)
+if g then
+if src and src==g[S]then return end
+local pct=g[K]==normalized and 100 or similar(g[K],normalized)
 if g[N]==1 then h[HS]=h[HS]+(g[F]and 1 or 0)+2
 else h[HS]=h[HS]+1 end
 local rapid=c.rapid>0 and now-g[T]<=c.rapid and pct>=90
 if rapid then h[HS]=h[HS]+1 end
-g[N]=g[N]+1;g[K]=s;g[T]=now;g[F]=false
+g[N]=g[N]+1;g[K]=normalized;g[T]=now;g[F]=false
 if g[N]>=3 and h[HS]>=3 then
 fastReport(e,id,"A",rapid and "RAPID_SIMILAR" or "SIMILAR",pct,h,now,c,g)
 hit=true
 end
 g[P],g[S]=g[S],src
-table.insert(reps,1,pack(g,false))
+update=pack(g,false)
 else
-table.insert(reps,1,pack({s,now,1,src,false,h[HS]>creditFloor(h,c)},false))
-if #reps>MAX_A then table.remove(reps)end
+update=pack({normalized,now,1,src,false,h[HS]>creditFloor(h,c)},false)
+local reps=recentWatch()
+table.insert(reps,1,update)
 local extra=0
 if c.b and not h[6]and c.credit>0 and c.credit<3 and fiveDistinct(reps,c.similarity)then
 h[6]=true;extra=1
 end
 h[HS]=math.max(creditFloor(h,c),h[HS]-1-extra)
 end
-h[HR]=plist(reps)
 elseif kind=="normal" then
 h[HS]=math.max(creditFloor(h,c),h[HS]-1)
 end
 return hit
 end
 local hit=evaluate()
-saveWatch(h)
+saveWatch(h,update)
 return hit
 end
 api.on("message",function(e)
@@ -929,12 +906,16 @@ local text=normB(raw)
 local toks=words(text)
 local kind,rule=classify(raw,text,toks)
 kind,rule=context(e,raw,kind,rule)
-local sample
+local sample,fast
 local result=api.storage.get("v4.sample.result")
-if kind~="ignore"and(c.c or c.b2)and native.parse(e)and identify(e,true)then
-sample=slowDescribe(e,now,raw,text,toks,kind,rule,c)
-if sample and not result then
-api.storage.set("v4.sample.request",sample.wire)
+local watchResult=api.storage.get("v4.watch.result")
+if kind~="ignore"and native.parse(e)and identify(e,true)then
+if c.c or c.b2 then sample=slowDescribe(e,now,raw,text,toks,kind,rule,c)end
+if c.a or c.b then fast=fastInput(e,raw,text,toks,kind,rule,c)end
+if (sample and not result)or(fast and not watchResult)then
+local request=sample and sample.wire or ""
+if fast then request="W1\n"..table.concat({fast.which,win,c.similarity,hex(fast.key)},",").."\n"..request end
+api.storage.set("v4.sample.request",request)
 return
 end
 end
@@ -947,7 +928,7 @@ if not ci or not result then error("V4: campioni nativi non disponibili")end
 if c.mode=="live"and(c.b2Live or c.cLive)then pending={}end
 slowDecide(e,ci,now,c,sample,result,pending)
 elseif result then error("V4: campione senza mittente verificato")end
-local hit=fastObserve(e,obs,now,win,raw,text,toks,kind,rule,c)
+local hit=fastObserve(e,obs,now,win,raw,text,toks,kind,rule,c,fast)
 if not hit and pending and pending[1]then
 local d=pending[1]
 detected(e,ci,d[1],d[2],d[3],now,c,d[4],d[5],d[4],"-")

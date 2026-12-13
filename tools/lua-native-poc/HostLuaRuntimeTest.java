@@ -1398,6 +1398,29 @@ public final class HostLuaRuntimeTest {
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"A watchdog reload");
         check(java.util.Arrays.toString(v4Event("message","Repeat",msg,t+102,"","repeat-watch"))
                 .contains("motore A"),"A retains repetition count after reload");
+        // One account alternates more than six B1 announcement families,
+        // then returns to the oldest, still inside its original rapid window.
+        long b=t+200;
+        for(int i=0;i<10;i++)
+            check(!java.util.Arrays.toString(v4Event("message","ManyAds","Una ragazza di "+(18+i)+"?",b+i,
+                    "","many-ads")).contains("motore B"),"New announcement group: "+i);
+        check(java.util.Arrays.toString(v4Event("message","ManyAds","Una ragazza di 18?",b+11,
+                "","many-ads")).contains("motore B"),"B1 retains oldest group beyond six");
+        // A also matches older similar references, not just the most recent group.
+        long a=t+300;
+        String old="alberi verdi crescono lentamente";
+        v4Event("message","ManyA",old,a,"","many-a");
+        v4Event("message","ManyA",old,a+1,"","many-a");
+        for(int i=0;i<9;i++)
+            v4Event("message","ManyA","termine"+i+" frase"+i+" esempio"+i+" prova"+i,a+2+i,"","many-a");
+        String report="";
+        for(int i=0;i<5;i++){
+            report=java.util.Arrays.toString(v4Event("message","ManyA","alberi verdi crescono bene",a+12+i,
+                    "","many-a"));
+            if(report.contains("motore A"))break;
+        }
+        check(report.contains("motore A")&&!report.contains("count 3 "),
+                "A preserves older similar group's count despite intervening groups: "+report);
         NativeLuaRuntime.unload(OTHER);automodStorage.clear();HostAutoModSamples.clear();automodActive=false;
     }
 

@@ -297,6 +297,77 @@ public class LuaAutoModStorageTest {
         } catch(IOException expected) { }
     }
 
+    private static String hex(byte[] value) {
+        StringBuilder b=new StringBuilder();
+        for(byte v:value)b.append(String.format(java.util.Locale.ROOT,"%02x",v&255));
+        return b.toString();
+    }
+    private static String reference(String key,long at,long count,long first) {
+        byte[] k=key.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        java.nio.ByteBuffer b=java.nio.ByteBuffer.allocate(30+k.length)
+                .order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        b.putLong(at).putLong(count).putLong(first).putShort((short)k.length).put(k)
+                .putShort((short)0).putShort((short)0);
+        return hex(b.array());
+    }
+    private LuaScriptStorage.Snapshot prepareWatch(String kind,String key,long at,int seconds) throws IOException {
+        LuaScriptStorage.Snapshot state=watch(1,"1",at,"#room",0);
+        return db.prepareSamples(SCRIPT,state.version,"#room","W1\n"+kind+","+seconds+",75,"
+                +hex(key.getBytes(java.nio.charset.StandardCharsets.UTF_8))+"\n");
+    }
+
+    @Test public void referencesSurviveFormerCeilingsAndReopenAndAreProjectedSparingly() throws Exception {
+        for(int i=0;i<80;i++) {
+            long at=NOW+i;
+            String a="word"+i+" unique"+i+" sample"+i+" test"+i;
+            LuaScriptStorage.Snapshot state=prepareWatch("a",a,at,900);
+            assertNull(value(state,LuaAutoModWatch.MATCH));
+            assertTrue(db.commit(SCRIPT,state.version,Arrays.asList("store",LuaAutoModWatch.META,"1,"+at+",0,0",
+                    "store",LuaAutoModWatch.DONE,reference(a,at,1,0))));
+            String b="AGE:f:"+(18+i);
+            state=prepareWatch("b",b,at,900);
+            assertNull(value(state,LuaAutoModWatch.MATCH));
+            assertTrue(db.commit(SCRIPT,state.version,Arrays.asList("store",LuaAutoModWatch.DONE,reference(b,at,1,at))));
+        }
+        db.close();db=new LuaAutoModStorage(context,directory,legacy);
+        LuaScriptStorage.Snapshot a=prepareWatch("a","word0 unique0 sample0 test0",NOW+81,900);
+        assertEquals(reference("word0 unique0 sample0 test0",NOW,1,0),value(a,LuaAutoModWatch.MATCH));
+        assertNull(value(a,"v4.watch.recent1"));
+        a=prepareWatch("a","word0 unique0 sample0 changed",NOW+82,900);
+        assertEquals(reference("word0 unique0 sample0 test0",NOW,1,0),value(a,LuaAutoModWatch.MATCH));
+        LuaScriptStorage.Snapshot b=prepareWatch("b","AGE:f:18",NOW+83,900);
+        assertEquals(reference("AGE:f:18",NOW,1,NOW),value(b,LuaAutoModWatch.MATCH));
+        assertTrue(db.commit(SCRIPT,b.version,Arrays.asList("store",LuaAutoModWatch.META,"2,"+(NOW+83)+",0,0",
+                "store",LuaAutoModWatch.DONE,reference("AGE:f:18",NOW+83,2,NOW))));
+        try(android.database.Cursor c=db.getReadableDatabase().rawQuery("SELECT count(*) FROM watch_refs",null)) {
+            assertTrue(c.moveToFirst());assertEquals(160,c.getInt(0));
+        }
+        assertNull(value(prepareWatch("b","AGE:f:18",NOW+901,900),LuaAutoModWatch.MATCH));
+        assertNull(value(prepareWatch("a","word0 unique0 sample0 test0",NOW+901,900),LuaAutoModWatch.MATCH));
+        db.snapshot(SCRIPT,SERVER,null,NOW+8000,true);
+        try(android.database.Cursor c=db.getReadableDatabase().rawQuery("SELECT count(*) FROM watch_refs",null)) {
+            assertTrue(c.moveToFirst());assertEquals(0,c.getInt(0));
+        }
+    }
+
+    @Test public void schemaFiveWatchReferencesAreMigratedWithoutDroppingMetadata() throws Exception {
+        saveWatch(watch(1,"1",NOW,"#room",0),NOW,4);
+        android.database.sqlite.SQLiteDatabase raw=db.getWritableDatabase();
+        raw.execSQL("DROP TABLE watch_refs");
+        org.json.JSONObject state=new org.json.JSONObject();
+        state.put(LuaAutoModWatch.META,"4,"+NOW+",0,0");
+        state.put("v4.watch.a1",reference("one two three four",NOW,2,0));
+        state.put("v4.watch.b1",reference("AGE:f:18",NOW,2,NOW-5));
+        raw.execSQL("UPDATE watchdogs SET state=?",new Object[]{state.toString()});
+        raw.setVersion(5);
+        db.close();db=new LuaAutoModStorage(context,directory,legacy);
+        LuaScriptStorage.Snapshot selected=prepareWatch("a","one two three four",NOW+1,900);
+        assertEquals("4,"+NOW+",0,0",value(selected,LuaAutoModWatch.META));
+        assertEquals(reference("one two three four",NOW,2,0),value(selected,LuaAutoModWatch.MATCH));
+        assertEquals(reference("AGE:f:18",NOW,2,NOW-5),
+                value(prepareWatch("b","AGE:f:18",NOW+2,900),LuaAutoModWatch.MATCH));
+    }
+
     @Test public void watchdogStateHasNoGlobalGroupCeilingAndSurvivesReopen() throws Exception {
         for(int i=1;i<=1050;i++)saveWatch(watch(i,Integer.toString(i),NOW,"#room",0),NOW,i);
         db.close();db=new LuaAutoModStorage(context,directory,legacy);

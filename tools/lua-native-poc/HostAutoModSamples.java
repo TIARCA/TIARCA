@@ -12,8 +12,9 @@ final class HostAutoModSamples {
     private static final Map<String,List<LuaAutoModSamples.Row>> rows=new HashMap<>();
     private static final Map<String,Map<Long,LuaAutoModWatch.State>> watches=new HashMap<>();
     private static final Map<String,List<LuaAutoModStats.Bucket>> stats=new HashMap<>();
+    private static final Map<Long,List<LuaAutoModWatch.Ref>> references=new HashMap<>();
     private static long next;
-    static void clear(){rows.clear();watches.clear();stats.clear();next=0;}
+    static void clear(){rows.clear();watches.clear();stats.clear();references.clear();next=0;}
     private static byte[] b(String s){return NativeLuaRuntime.utf8(s);}
     private static String s(byte[] v){return NativeLuaRuntime.decode(v);}
 
@@ -84,7 +85,7 @@ final class HostAutoModSamples {
                     if(previous!=null)watch.accept(previous,time);
                 }
                 watchState=watch.values();
-                projected=append(storage,watchState);
+                projected=append(projected,watchState);
             }
             byte[][] reply=NativeLuaRuntime.dispatchWithMetadata(script,event,server,channel,nick,text,type,time,
                     channels,counts,channelsTruncated,users,usersTruncated,canRead,projected,canStore,sender,
@@ -93,13 +94,24 @@ final class HostAutoModSamples {
             LuaAutoModSamples.Summary summary=null;
             if(reply.length==4&&"store".equals(s(reply[1]))&&LuaAutoModSamples.REQUEST.equals(s(reply[2]))) {
                 if(node<=0)throw new AssertionError("Missing native sender for sample request");
-                summary=new LuaAutoModSamples.Summary(
-                        LuaAutoModSamples.Description.parse(s(reply[3]),time),time,ch);
-                for(Long id:nodes) {
-                    List<LuaAutoModSamples.Row> history=rows.get(prefix+id);
-                    if(history!=null)for(LuaAutoModSamples.Row row:history)summary.accept(row);
+                String description=s(reply[3]);
+                String slow=LuaAutoModWatch.slowDescription(description);
+                Map<String,String> extra=new HashMap<>();
+                if(slow!=null) {
+                    summary=new LuaAutoModSamples.Summary(LuaAutoModSamples.Description.parse(slow,time),time,ch);
+                    for(Long id:nodes) {
+                        List<LuaAutoModSamples.Row> history=rows.get(prefix+id);
+                        if(history!=null)for(LuaAutoModSamples.Row row:history)summary.accept(row);
+                    }
+                    extra.put(LuaAutoModSamples.RESULT,summary.finish());
                 }
-                Map<String,String> extra=new HashMap<>();extra.put(LuaAutoModSamples.RESULT,summary.finish());
+                if(LuaAutoModWatch.combined(description)) {
+                    LuaAutoModWatch.Selection selection=watch.prepare(LuaAutoModWatch.Query.parse(description),time);
+                    if(!watch.reset)
+                        for(LuaAutoModWatch.Ref r:references.getOrDefault(watch.owner(),java.util.Collections.emptyList()))
+                            selection.accept(r);
+                    extra.putAll(selection.values());
+                }
                 reply=NativeLuaRuntime.dispatchWithMetadata(script,event,server,channel,nick,text,type,time,
                         channels,counts,channelsTruncated,users,usersTruncated,canRead,append(projected,extra),
                         canStore,sender,0,source,realnames,state);
@@ -107,7 +119,8 @@ final class HostAutoModSamples {
             }
             List<byte[]> out=new ArrayList<>();out.add(reply[0]);
             LuaAutoModSamples.Row row=null;
-            boolean changed=false;
+            boolean changed=false,watchDone=false;
+            LuaAutoModWatch.Ref update=null;
             int stat=0;
             for(int i=1;i<reply.length;i+=3) {
                 String kind=s(reply[i]),key=s(reply[i+1]),value=s(reply[i+2]);
@@ -117,6 +130,9 @@ final class HostAutoModSamples {
                 } else if("store".equals(kind)&&LuaAutoModSamples.DONE.equals(key)) {
                     if(summary==null||row!=null)throw new AssertionError("Invalid sample completion");
                     row=summary.record(value);
+                } else if("store".equals(kind)&&LuaAutoModWatch.DONE.equals(key)) {
+                    if(watch==null||watch.selection==null||watchDone)throw new AssertionError("Invalid watchdog completion");
+                    update=watch.selection.update(value);watchDone=true;
                 } else if(("store".equals(kind)||"erase".equals(kind))&&LuaAutoModWatch.key(key)) {
                     if(watchState==null)throw new AssertionError("Missing watchdog scope");
                     if("store".equals(kind))watchState.put(key,value);else watchState.remove(key);
@@ -124,11 +140,26 @@ final class HostAutoModSamples {
                 } else {out.add(reply[i]);out.add(reply[i+1]);out.add(reply[i+2]);}
             }
             if(summary!=null&&row==null)throw new AssertionError("Missing sample completion");
-            if(changed) {
+            if(watch!=null&&watch.selection!=null&&!watchDone)throw new AssertionError("Missing watchdog completion");
+            if(changed||update!=null) {
                 LuaAutoModWatch.validate(watchState,time,true);
                 Map<Long,LuaAutoModWatch.State> target=watches.computeIfAbsent(prefix+ch,ignored->new HashMap<>());
-                for(Long member:nodes)target.remove(member);
-                target.put(node,new LuaAutoModWatch.State(++next,time,watch.revision,watch.members,watchState));
+                long owner=watch.owner();
+                if(owner==0)owner=++next;
+                for(Long member:nodes) {
+                    LuaAutoModWatch.State old=target.remove(member);
+                    if(old!=null&&old.id!=owner)references.remove(old.id);
+                }
+                List<LuaAutoModWatch.Ref> groups=references.computeIfAbsent(owner,ignored->new ArrayList<>());
+                if(watch.reset)groups.clear();
+                groups.removeIf(r -> time-r.expiryAnchor()>LuaAutoModWatch.MAX_AGE);
+                if(update!=null) {
+                    final LuaAutoModWatch.Ref value=update;
+                    final long matched=watch.selection.match==null?0:watch.selection.match.id;
+                    groups.removeIf(r -> r.id==matched||(r.kind.equals(value.kind)&&r.groupKey().equals(value.groupKey())));
+                    groups.add(new LuaAutoModWatch.Ref(++next,value.kind,value.hex));
+                }
+                target.put(node,new LuaAutoModWatch.State(owner,time,watch.revision,watch.members,watchState));
             }
             if(row!=null&&row.useful())rows.computeIfAbsent(prefix+node,ignored->new ArrayList<>()).add(row);
             if(stat!=0)stats.computeIfAbsent(statsPrefix+ch,ignored->new ArrayList<>()).add(new LuaAutoModStats.Bucket(time,stat,1));

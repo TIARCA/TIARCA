@@ -1884,7 +1884,8 @@ public final class LuaScriptDispatcher {
         for (int i = 0; i < actions.size(); i += 3) {
             if ("store".equals(actions.get(i)) || "erase".equals(actions.get(i))) {
                 mutates = true;
-                if("store".equals(actions.get(i))&&LuaAutoModSamples.DONE.equals(actions.get(i+1)))
+                if("store".equals(actions.get(i))&&(LuaAutoModSamples.DONE.equals(actions.get(i+1))||
+                        LuaAutoModWatch.DONE.equals(actions.get(i+1))))
                     sampleDone=true;
             }
         }
