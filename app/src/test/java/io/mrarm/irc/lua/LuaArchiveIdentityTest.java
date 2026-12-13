@@ -76,6 +76,10 @@ public class LuaArchiveIdentityTest {
         java.util.List<Long> ids=LuaArchiveIdentity.fullInfractionNodes(context,wire);
         assertEquals(270,ids.size());
         long first=archive.findObservationNode(observation(NET,"Many0","guest","host0","largeAccount"));
+        IdentityArchive.Candidates evidence=archive.relatedComplete(first,now);
+        assertTrue(evidence.complete);
+        assertFalse(evidence.evidence.isEmpty());
+        assertEquals(new java.util.HashSet<>(evidence.ids),new java.util.HashSet<>(ids));
         long last=archive.findObservationNode(observation(NET,"Many269","guest","host269","largeAccount"));
         assertTrue(ids.contains(last));
         IdentityArchive.Evidence edge=archive.related(first,now,64).evidence.get(0);
@@ -105,6 +109,8 @@ public class LuaArchiveIdentityTest {
         assertEquals(Collections.singletonList(first),archive.moderationComponentIds(first,now+1002));
         archive.suppressKey(first,edge.kind,edge.key,false);
         assertEquals(3,archive.moderationComponentIds(first,now+1003).size());
+        assertEquals(new java.util.HashSet<>(archive.relatedComplete(first,now+1003).ids),
+                new java.util.HashSet<>(archive.moderationComponentIds(first,now+1003)));
         archive.clear();
         assertTrue(archive.moderationComponentIds(first,now+1004).isEmpty());
     }

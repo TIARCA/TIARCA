@@ -39,14 +39,49 @@ public final class IdentityArchive {
     // Membership-only cache. The full graph/evidence UI still reads the database.
     // The limit is a cache budget, never a recognition or history limit.
     private static final int COMPONENT_CACHE_NODES=4096;
-    private final Map<Long,ComponentEntry> componentCache=new HashMap<>();
+    private final ComponentCache componentCache=new ComponentCache(COMPONENT_CACHE_NODES);
     private long componentGeneration=-1,componentRevision=-1,componentLatestAt;
     private int componentDays;
-    private static final class ComponentEntry {
+    static final class ComponentEntry {
         final List<Long> ids;
         final long from,until;
         ComponentEntry(List<Long> ids,long from,long until){this.ids=ids;this.from=from;this.until=until;}
     }
+
+    /** Eviction is by complete component, with a budget measured in node
+     * references. A cache miss never limits recognition. */
+    static final class ComponentCache {
+        private final int budget;
+        private final Map<Long,ComponentEntry> members=new HashMap<>();
+        private final java.util.LinkedHashSet<ComponentEntry> lru=new java.util.LinkedHashSet<>();
+        ComponentCache(int budget){this.budget=budget;}
+        void clear(){members.clear();lru.clear();}
+        private void remove(ComponentEntry entry) {
+            lru.remove(entry);
+            for(Long id:entry.ids)if(members.get(id)==entry)members.remove(id);
+        }
+        ComponentEntry get(long id,long now) {
+            ComponentEntry entry=members.get(id);
+            if(entry==null)return null;
+            if(now<entry.from||now>entry.until){remove(entry);return null;}
+            lru.remove(entry);lru.add(entry);
+            return entry;
+        }
+        void put(ComponentEntry fresh) {
+            if(fresh.ids.size()>budget)return;
+            // Queries with older timestamps can overlap a previously cached
+            // component. Never leave a partial entry indexed by other nodes.
+            for(Long id:fresh.ids) {
+                ComponentEntry old=members.get(id);
+                if(old!=null)remove(old);
+            }
+            while(members.size()+fresh.ids.size()>budget&&!lru.isEmpty())
+                remove(lru.iterator().next());
+            for(Long id:fresh.ids)members.put(id,fresh);
+            lru.add(fresh);
+        }
+    }
+
     private void clearComponents(){componentCache.clear();componentLatestAt=0;}
     private long componentCutoff() {
         return Math.max(System.currentTimeMillis(),componentLatestAt)
@@ -447,108 +482,118 @@ public final class IdentityArchive {
             clearComponents();componentGeneration=g;componentRevision=r;componentDays=days;
         }
         if(!file.exists()){clearComponents();return Collections.emptyList();}
-        ComponentEntry entry=componentCache.get(id);
-        if(entry!=null&&now>=entry.from&&now<=entry.until) return entry.ids;
-        if(entry!=null)componentCache.values().removeIf(value->value==entry);
-        Candidates result=relatedInternal(id,now,limit,limit<0?-1:Math.min(4096,limit*16));
-        if(!result.ids.contains(id)||g!=generation()||r!=moderationRevision()
+        ComponentEntry entry=componentCache.get(id,now);
+        if(entry!=null)return entry.ids;
+        GraphWalk result=walkComponent(id,now,limit,limit<0?-1:Math.min(4096,limit*16),false);
+        if(!result.seen.contains(id)||g!=generation()||r!=moderationRevision()
                 ||days!=IdentityArchiveSettings.retentionDays(context))
             return Collections.emptyList();
         if(!result.complete)return limit<0?Collections.emptyList():null;
-        long until=Long.MAX_VALUE;
-        for(Evidence edge:result.evidence) {
-            long expires=edge.lastSeen>Long.MAX_VALUE-days*DAY_MS
-                    ?Long.MAX_VALUE:edge.lastSeen+days*DAY_MS;
-            until=Math.min(until,expires);
-        }
-        if(until>=now&&result.ids.size()<=COMPONENT_CACHE_NODES) {
-            // Evict the cache as a whole, not a component's actual membership.
-            if(componentCache.size()+result.ids.size()>COMPONENT_CACHE_NODES)clearComponents();
-            ComponentEntry fresh=new ComponentEntry(result.ids,now,until);
-            for(Long member:result.ids)componentCache.put(member,fresh);
+        long lifetime=days*DAY_MS;
+        long until=result.oldestEdge>Long.MAX_VALUE-lifetime?Long.MAX_VALUE:result.oldestEdge+lifetime;
+        List<Long> ids=Collections.unmodifiableList(new ArrayList<>(result.seen));
+        if(until>=now&&ids.size()<=COMPONENT_CACHE_NODES) {
+            componentCache.put(new ComponentEntry(ids,now,until));
             componentLatestAt=Math.max(componentLatestAt,now);
         }
-        return result.ids;
+        return ids;
+    }
+
+    /** Shared traversal with two projections. Moderation needs membership,
+     * completeness and edge expiry only; the UI also requests evidence text. */
+    private static final class GraphWalk {
+        final java.util.Set<Long> seen=new java.util.LinkedHashSet<>();
+        final List<Evidence> edges;
+        final boolean withEvidence;
+        boolean complete=true;
+        long oldestEdge=Long.MAX_VALUE;
+        long edgeCount;
+        GraphWalk(boolean withEvidence) {
+            this.withEvidence=withEvidence;
+            edges=withEvidence?new ArrayList<>():Collections.emptyList();
+        }
+        boolean accept(long from,long to,String kind,String key,long at,int limit,int edgeLimit) {
+            if((edgeLimit>=0&&edgeCount>=edgeLimit)||(limit>=0&&seen.size()>=limit&&!seen.contains(to))) {
+                complete=false;return false;
+            }
+            edgeCount++;
+            oldestEdge=Math.min(oldestEdge,at);
+            if(withEvidence)edges.add(new Evidence(from,to,kind,key,at));
+            return true;
+        }
     }
 
     private Candidates relatedInternal(long id,long now,int limit,int edgeLimit) {
-        java.util.Set<Long> seen=new java.util.LinkedHashSet<>();
-        List<Evidence> edges=new ArrayList<>();
-        if(!file.exists()) return new Candidates(seen,edges,true);
+        GraphWalk result=walkComponent(id,now,limit,edgeLimit,true);
+        return new Candidates(result.seen,result.edges,result.complete);
+    }
+
+    private GraphWalk walkComponent(long id,long now,int limit,int edgeLimit,boolean withEvidence) {
+        GraphWalk result=new GraphWalk(withEvidence);
+        if(!file.exists())return result;
         SQLiteDatabase db=store.getReadableDatabase();
-        try(Cursor c=db.rawQuery("SELECT id FROM identities WHERE id=?",new String[]{Long.toString(id)})) {
-            if(!c.moveToFirst()) return new Candidates(seen,edges,true);
-        }
-        long cutoff=now-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
-        java.util.ArrayDeque<Long> queue=new java.util.ArrayDeque<>();
-        seen.add(id);queue.add(id);
-        boolean complete=true;
-        // A shared key is a hyperedge, not a clique of independently observed
-        // pairwise edges. Expand each active key once and return a representative
-        // star of evidence. Traversal still considers every active membership.
-        java.util.Set<String> expandedKeys=new java.util.HashSet<>();
-        java.util.Set<String> expandedLinks=new java.util.HashSet<>();
         String network;
         try(Cursor c=db.rawQuery("SELECT network FROM identities WHERE id=?",
                 new String[]{Long.toString(id)})) {
-            if(!c.moveToFirst()) return new Candidates(seen,edges,true);
+            if(!c.moveToFirst())return result;
             network=c.getString(0);
         }
-        while(!queue.isEmpty() && complete) {
+        long cutoff=now-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
+        java.util.ArrayDeque<Long> queue=new java.util.ArrayDeque<>();
+        result.seen.add(id);queue.add(id);
+        // Same hyperedge traversal for both consumers. Expand each key once;
+        // the membership-only path does not join the atom dictionary.
+        java.util.Set<String> expandedKeys=new java.util.HashSet<>();
+        java.util.Set<String> expandedLinks=new java.util.HashSet<>();
+        String keySql="SELECT k.kind,k.p1,k.p2,k.p3,k.last_seen"
+                +(withEvidence?",a.value,b.value,d.value FROM recognition_keys k JOIN atoms a ON a.id=k.p1"
+                        +" JOIN atoms b ON b.id=k.p2 JOIN atoms d ON d.id=k.p3":" FROM recognition_keys k")
+                +" WHERE k.identity_id=? AND k.blocked=0 AND "+activeKey("k")+" ORDER BY k.kind,k.p1,k.p2,k.p3";
+        while(!queue.isEmpty()&&result.complete) {
             long from=queue.remove();
             String f=Long.toString(from),c=Long.toString(cutoff);
-            try(Cursor keys=db.rawQuery("SELECT k.kind,k.p1,k.p2,k.p3,k.last_seen,a.value,b.value,d.value"
-                    + " FROM recognition_keys k JOIN atoms a ON a.id=k.p1"
-                    + " JOIN atoms b ON b.id=k.p2 JOIN atoms d ON d.id=k.p3"
-                    + " WHERE k.identity_id=? AND k.blocked=0"
-                    + " AND "+activeKey("k")+" ORDER BY k.kind,k.p1,k.p2,k.p3",
-                    new String[]{f,c})) {
-                while(complete && keys.moveToNext()) {
+            try(Cursor keys=db.rawQuery(keySql,new String[]{f,c})) {
+                while(result.complete&&keys.moveToNext()) {
                     String code=keys.getString(0),p1=keys.getString(1),p2=keys.getString(2),p3=keys.getString(3);
-                    if(!expandedKeys.add(code+":"+p1+":"+p2+":"+p3)) continue;
-                    IdentityRecognition.Kind criterion=kindFromCode(keys.getInt(0));
-                    String kind=criterion.name();
-                    String value=keyArity(criterion)==2
-                            ?IdentityRecognition.pack(keys.getString(5),keys.getString(6))
-                            :IdentityRecognition.pack(keys.getString(5),keys.getString(6),keys.getString(7));
+                    if(!expandedKeys.add(code+":"+p1+":"+p2+":"+p3))continue;
+                    String kind=null,value=null;
+                    if(withEvidence) {
+                        IdentityRecognition.Kind criterion=kindFromCode(keys.getInt(0));
+                        kind=criterion.name();
+                        value=keyArity(criterion)==2
+                                ?IdentityRecognition.pack(keys.getString(5),keys.getString(6))
+                                :IdentityRecognition.pack(keys.getString(5),keys.getString(6),keys.getString(7));
+                    }
                     long lastSeen=keys.getLong(4);
                     try(Cursor members=db.rawQuery("SELECT k.identity_id,k.last_seen FROM recognition_keys k"
-                            + " JOIN identities t ON t.id=k.identity_id"
-                                    + " WHERE k.kind=? AND k.p1=? AND k.p2=? AND k.p3=? AND k.identity_id<>?"
-                            + " AND t.network=? AND k.blocked=0"
-                            + " AND "+activeKey("k")
-                            + " ORDER BY k.identity_id LIMIT ?",
+                            +" JOIN identities t ON t.id=k.identity_id"
+                            +" WHERE k.kind=? AND k.p1=? AND k.p2=? AND k.p3=? AND k.identity_id<>?"
+                            +" AND t.network=? AND k.blocked=0 AND "+activeKey("k")
+                            +" ORDER BY k.identity_id LIMIT ?",
                             new String[]{code,p1,p2,p3,f,network,c,Integer.toString(edgeLimit<0?-1:edgeLimit+1)})) {
                         while(members.moveToNext()) {
                             long to=members.getLong(0);
-                            if((edgeLimit>=0&&edges.size()>=edgeLimit) || (limit>=0&&seen.size()>=limit&&!seen.contains(to))) {
-                                complete=false;break;
-                            }
-                            edges.add(new Evidence(from,to,kind,value,Math.min(lastSeen,members.getLong(1))));
-                            if(seen.add(to))queue.add(to);
+                            if(!result.accept(from,to,kind,value,Math.min(lastSeen,members.getLong(1)),limit,edgeLimit))break;
+                            if(result.seen.add(to))queue.add(to);
                         }
                     }
                 }
             }
-            if(!complete)break;
+            if(!result.complete)break;
             try(Cursor links=db.rawQuery("SELECT left_id,right_id,kind,last_seen FROM identity_links"
-                    + " WHERE (left_id=? OR right_id=?) AND blocked=0 AND (last_seen>=? OR "+retainedLink()+")"
-                    + " ORDER BY left_id,right_id,kind",
-                    new String[]{f,f,c})) {
+                    +" WHERE (left_id=? OR right_id=?) AND blocked=0 AND (last_seen>=? OR "+retainedLink()+")"
+                    +" ORDER BY left_id,right_id,kind",new String[]{f,f,c})) {
                 while(links.moveToNext()) {
                     long left=links.getLong(0),right=links.getLong(1);
                     String kind=links.getString(2);
                     if(!expandedLinks.add(left+":"+right+":"+kind))continue;
                     long to=left==from?right:left;
-                    if((edgeLimit>=0&&edges.size()>=edgeLimit) || (limit>=0&&seen.size()>=limit&&!seen.contains(to))) {
-                        complete=false;break;
-                    }
-                    edges.add(new Evidence(from,to,kind,"",links.getLong(3)));
-                    if(seen.add(to))queue.add(to);
+                    if(!result.accept(from,to,kind,"",links.getLong(3),limit,edgeLimit))break;
+                    if(result.seen.add(to))queue.add(to);
                 }
             }
         }
-        return new Candidates(seen,edges,complete);
+        return result;
     }
 
     /** Exact active account membership for PVT ownership, independent of UI pagination. */

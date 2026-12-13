@@ -57,6 +57,9 @@ final class LuaScriptStorage {
             this.version = version;
             this.values = new LinkedHashMap<>(values);
         }
+        LinkedHashMap<String,String> copyValues() {
+            return new LinkedHashMap<>(values);
+        }
         ArrayList<String> pairs() {
             ArrayList<String> pairs = new ArrayList<>();
             for (Map.Entry<String, String> e : values.entrySet()) {
@@ -249,10 +252,10 @@ final class LuaScriptStorage {
     }
 
     /** Retry cleanup after a committed migration only if an AtomicFile remains. */
-    synchronized void deleteIfPresent(String scriptId) {
-        File base=file(scriptId);
-        if(base.exists()||new File(base.getPath()+".bak").exists()||
-                new File(base.getPath()+".new").exists())delete(scriptId);
+    synchronized boolean deleteIfPresent(String scriptId) {
+        File base=file(scriptId),bak=new File(base.getPath()+".bak"),next=new File(base.getPath()+".new");
+        if(base.exists()||bak.exists()||next.exists())delete(scriptId);
+        return !base.exists()&&!bak.exists()&&!next.exists();
     }
 
     synchronized void invalidateAll() { cached.clear(); }

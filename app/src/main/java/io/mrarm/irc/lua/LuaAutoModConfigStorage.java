@@ -59,6 +59,25 @@ final class LuaAutoModConfigStorage implements LuaAutoModConfig.Rows {
         }
     }
 
+    /** Common event path: three indexed scalar reads in one SQL statement.
+     * No preference list is loaded or retained in memory across events. */
+    long projectEvent(java.util.Map<String,String> values,String server,String channel,String account)
+            throws IOException {
+        String selected=LuaAutoModConfig.lower(channel);
+        boolean validChannel=LuaAutoModConfig.channel(selected),validAccount=LuaAutoModConfig.account(account);
+        try(Cursor c=db.rawQuery("SELECT (SELECT wire FROM mod_config WHERE script=? AND server=?),"
+                +"EXISTS(SELECT 1 FROM mod_channels WHERE script=? AND server=? AND channel=?),"
+                +"EXISTS(SELECT 1 FROM mod_whitelist WHERE script=? AND server=? AND account=?)",
+                new String[]{script,server,script,server,validChannel?selected:"",
+                        script,server,validAccount?LuaAutoModConfig.lower(account):""})) {
+            if(!c.moveToFirst())throw new IOException("Missing AutoMod preferences");
+            long epoch=LuaAutoModConfig.projectConfig(values,server,c.isNull(0)?null:c.getString(0));
+            values.put(LuaAutoModConfig.CHANNEL,validChannel&&c.getInt(1)!=0?"1":"0");
+            values.put(LuaAutoModConfig.EXEMPT,validAccount&&c.getInt(2)!=0?"1":"0");
+            return epoch;
+        }
+    }
+
     private String scalar(String sql,String...args) {
         try(Cursor c=db.rawQuery(sql,args)){return c.moveToFirst()?c.getString(0):null;}
     }

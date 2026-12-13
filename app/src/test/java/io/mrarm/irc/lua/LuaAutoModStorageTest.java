@@ -67,6 +67,58 @@ public class LuaAutoModStorageTest {
         return null;
     }
 
+    @Test public void compactEventPreferencesMatchCommandProjectionAndObserveChanges() throws Exception {
+        LuaScriptStorage.Snapshot defaults=db.snapshot(SCRIPT,SERVER,null,NOW,false,"#room",null,"ACCT");
+        assertEquals("0",value(defaults,LuaAutoModConfig.CHANNEL));
+        assertEquals("0",value(defaults,LuaAutoModConfig.EXEMPT));
+        preference(SERVER,LuaAutoModConfig.WRITE,SERVER+"\t1\t2\t1\t1\t0\t0");
+        preference(SERVER,LuaAutoModConfig.ADD,"#room");
+        preference(SERVER,LuaAutoModConfig.ALLOW,"acct\talias");
+        LuaScriptStorage.Snapshot live=db.snapshot(SCRIPT,SERVER,wire(1,"1"),NOW,false,"#ROOM",null,"ACCT");
+        LuaScriptStorage.Snapshot command=db.snapshot(SCRIPT,SERVER,wire(1,"1"),NOW,false,"#ROOM","mod stato","ACCT");
+        for(String key:Arrays.asList(LuaAutoModConfig.CONFIG,LuaAutoModConfig.CHANNEL,LuaAutoModConfig.EXEMPT,INF))
+            assertEquals(value(command,key),value(live,key));
+        assertEquals("1",value(live,LuaAutoModConfig.CHANNEL));
+        assertEquals("1",value(live,LuaAutoModConfig.EXEMPT));
+        assertEquals("0",value(db.snapshot(SCRIPT,SERVER,null,NOW,false,"#room",null,"*"),LuaAutoModConfig.EXEMPT));
+        preference(SERVER,LuaAutoModConfig.DROP,"#room");
+        preference(SERVER,LuaAutoModConfig.DISALLOW,"alias");
+        LuaScriptStorage.Snapshot changed=db.snapshot(SCRIPT,SERVER,null,NOW,false,"#room",null,"acct");
+        assertEquals("0",value(changed,LuaAutoModConfig.CHANNEL));
+        assertEquals("0",value(changed,LuaAutoModConfig.EXEMPT));
+    }
+
+    @Test public void migrationMemoIsClearedOnRemovalAndReopen() throws Exception {
+        legacy.apply(SCRIPT,"store","custom","first");
+        assertEquals("first",value(db.snapshot(SCRIPT,SERVER,null,NOW,false),"custom"));
+        assertTrue(legacy.read(SCRIPT).isEmpty());
+        db.remove(SCRIPT);
+        legacy.apply(SCRIPT,"store","custom","second");
+        assertEquals("second",value(db.snapshot(SCRIPT,SERVER,null,NOW,false),"custom"));
+        db.close();
+        // Recreate a leftover from a previously committed migration: the
+        // durable marker still prevents a stale state from being imported.
+        legacy.apply(SCRIPT,"store","custom","stale");
+        assertEquals("second",value(db.snapshot(SCRIPT,SERVER,null,NOW,false),"custom"));
+        assertTrue(legacy.read(SCRIPT).isEmpty());
+        db.clearAll();
+        legacy.apply(SCRIPT,"store","custom","third");
+        assertEquals("third",value(db.snapshot(SCRIPT,SERVER,null,NOW,false),"custom"));
+    }
+
+    @Test public void restoreInvalidatesPendingDecisionAndPreservesCurrentHistory() throws Exception {
+        save(1,2,NOW,1);
+        java.io.ByteArrayOutputStream backup=new java.io.ByteArrayOutputStream();
+        db.exportConfig(SCRIPT,backup);
+        LuaScriptStorage.Snapshot state=snap(1,"1",NOW+1);
+        db.restoreConfig(SCRIPT,new java.io.ByteArrayInputStream(backup.toByteArray()));
+        try {
+            db.commit(SCRIPT,state.version,Arrays.asList("store",RECORD,"5"));
+            fail("Pre-restore decision accepted");
+        } catch(IOException expected) { }
+        assertEquals(inf(2,NOW),value(snap(1,"1",NOW+2),INF));
+    }
+
     @Test public void inboxReceiptCommitsWithDecisionAndRejectsDuplicateAfterReopen() throws Exception {
         String source="11111111-2222-3333-4444-555555555555:1";
         LuaScriptStorage.Snapshot state=snap(1,"1",NOW);

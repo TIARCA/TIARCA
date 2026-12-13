@@ -139,10 +139,7 @@ final class LuaAutoModConfig {
 
     static long project(Rows rows,Map<String,String> values,String server,String channel,
                         String account,String command) throws IOException {
-        String wire=rows.config(server);
-        Config cfg=parse(wire==null?defaults(server):wire,false);
-        if(!server.equals(cfg.server))throw new IOException("Foreign configuration");
-        values.put(CONFIG,cfg.wire);
+        long epoch=projectConfig(values,server,rows.config(server));
         String selected=lower(channel);
         String cmd=command==null?"":command.trim();
         String[] fields=cmd.isEmpty()?new String[0]:cmd.split("\\s+");
@@ -171,6 +168,13 @@ final class LuaAutoModConfig {
                 values.put(LIST,page<=0?"Pagina non valida":rows.list(server,"whitelist".equals(fields[1]),page));
             }
         }
+        return epoch;
+    }
+
+    static long projectConfig(Map<String,String> values,String server,String wire) throws IOException {
+        Config cfg=parse(wire==null?defaults(server):wire,false);
+        if(!server.equals(cfg.server))throw new IOException("Foreign configuration");
+        values.put(CONFIG,cfg.wire);
         return cfg.epoch;
     }
 
