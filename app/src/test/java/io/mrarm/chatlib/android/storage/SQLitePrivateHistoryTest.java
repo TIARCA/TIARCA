@@ -230,6 +230,91 @@ public class SQLitePrivateHistoryTest {
         assertTrue(storage.listPrivateHistories().get().isEmpty());
     }
 
+    @Test public void migrationCompletionIsInvalidatedWhenStorageReopens() throws Exception {
+        long now=System.currentTimeMillis();
+        storage.addMessage("#room",new MessageInfo(null,new Date(now),"old",MessageInfo.MessageType.NORMAL),null,null).get();
+        assertEquals(Integer.valueOf(0),storage.resetLegacyHistories(null,null).get());
+        assertEquals(Integer.valueOf(0),storage.resetLegacyHistories(null,null).get());
+        storage.close();
+        java.text.SimpleDateFormat format=new java.text.SimpleDateFormat("'messages-'yyyy-MM-dd'.db'",java.util.Locale.getDefault());
+        File today=new File(directory,format.format(new Date(now)));
+        try(android.database.sqlite.SQLiteDatabase raw=android.database.sqlite.SQLiteDatabase.openDatabase(
+                today.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+            raw.setVersion(2);
+        }
+        storage.open();
+        assertEquals(Integer.valueOf(1),storage.resetLegacyHistories(null,null).get());
+        assertTrue(storage.getMessages("#room",10,null,null,null,null).get().getMessages().isEmpty());
+        assertEquals(Integer.valueOf(0),storage.resetLegacyHistories(null,null).get());
+    }
+
+    @Test public void scanHistoryTraversesMoreThan5000RowsAndOlderDailyFiles() throws Exception {
+        long now=System.currentTimeMillis();
+        storage.addMessage("#room",new MessageInfo(null,new Date(now),"old target",MessageInfo.MessageType.NORMAL),null,null).get();
+        storage.close();
+        java.text.SimpleDateFormat format=new java.text.SimpleDateFormat("'messages-'yyyy-MM-dd'.db'",java.util.Locale.getDefault());
+        File today=new File(directory,format.format(new Date(now)));
+        java.util.Calendar yesterday=java.util.Calendar.getInstance();
+        yesterday.add(java.util.Calendar.DAY_OF_MONTH,-1);
+        assertTrue(today.renameTo(new File(directory,format.format(yesterday.getTime()))));
+        storage.open();
+        storage.addMessage("#room",new MessageInfo(null,new Date(now),"new target",MessageInfo.MessageType.NORMAL),null,null).get();
+        storage.close();
+        // Insert a large synthetic batch in a transaction, using the actual
+        // persisted schema and serialization of the row created above.
+        try(android.database.sqlite.SQLiteDatabase raw=android.database.sqlite.SQLiteDatabase.openDatabase(
+                today.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+            raw.beginTransaction();
+            try {
+                for(int i=0;i<5200;i++)raw.execSQL("INSERT INTO 'messages_#room'(sender_data,sender_uuid,date,text,type,extra)"
+                        +" SELECT sender_data,sender_uuid,date,'ordinary',type,extra FROM 'messages_#room' WHERE _id=1");
+                raw.setTransactionSuccessful();
+            } finally {raw.endTransaction();}
+        }
+        storage.open();
+        java.util.List<String> targets=new java.util.ArrayList<>();
+        java.util.Set<String> ids=new java.util.HashSet<>();
+        java.util.concurrent.CompletableFuture<Void> done=new java.util.concurrent.CompletableFuture<>();
+        storage.scanHistory("#room",null,true,()->false,(id,message)->{
+            assertTrue(ids.add(id.toString()));
+            if(message.getMessage().contains("target"))targets.add(message.getMessage());
+            return true;
+        },()->done.complete(null),done::completeExceptionally);
+        done.get(30,java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(5202,ids.size());
+        assertEquals(java.util.Arrays.asList("new target","old target"),targets);
+        java.util.concurrent.CompletableFuture<Void> early=new java.util.concurrent.CompletableFuture<>();
+        java.util.concurrent.atomic.AtomicInteger visited=new java.util.concurrent.atomic.AtomicInteger();
+        storage.scanHistory("#room",null,true,()->false,(id,message)->{
+            visited.incrementAndGet();return !"new target".equals(message.getMessage());
+        },()->early.complete(null),early::completeExceptionally);
+        early.get(30,java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(5201,visited.get());
+    }
+
+    @Test public void scanHistoryRejectsChangingPrivateViewAndPublicLookupOfPrivateRows() throws Exception {
+        java.util.concurrent.atomic.AtomicReference<PrivateHistoryScope> owner=
+                new java.util.concurrent.atomic.AtomicReference<>(new PrivateHistoryScope("owner-a"));
+        storage.setPrivateHistoryRouter((nick,message)->owner::get);
+        storage.addMessage("peer",new MessageInfo(null,new Date(),"first owner",MessageInfo.MessageType.NORMAL),null,null).get();
+        owner.set(new PrivateHistoryScope("owner-b"));
+        storage.addMessage("peer",new MessageInfo(null,new Date(),"second owner",MessageInfo.MessageType.NORMAL),null,null).get();
+        owner.set(new PrivateHistoryScope("owner-a"));
+        java.util.concurrent.CompletableFuture<Exception> rejected=new java.util.concurrent.CompletableFuture<>();
+        java.util.List<String> observed=new java.util.ArrayList<>();
+        storage.scanHistory("peer",null,false,()->false,(id,message)->{
+            observed.add(message.getMessage());
+            owner.set(new PrivateHistoryScope("owner-b"));return true;
+        },()->rejected.completeExceptionally(new AssertionError("Changed scope accepted")),rejected::complete);
+        assertTrue(rejected.get(10,java.util.concurrent.TimeUnit.SECONDS).getMessage().contains("view changed"));
+        assertEquals(java.util.Collections.singletonList("first owner"),observed);
+        java.util.concurrent.CompletableFuture<Exception> denied=new java.util.concurrent.CompletableFuture<>();
+        storage.scanHistory("peer",null,true,()->false,(id,message)->{
+            throw new AssertionError("Private message in public scan");
+        },()->denied.completeExceptionally(new AssertionError("Private scan accepted")),denied::complete);
+        assertTrue(denied.get(10,java.util.concurrent.TimeUnit.SECONDS).getMessage().contains("Public history"));
+    }
+
     @Test public void manualAndInactiveDeletionNeverTouchOtherOwnersOrChannels() throws Exception {
         storage.setPrivateHistoryRouter((nick,message)->()->nick.startsWith("#")?null:new PrivateHistoryScope(nick));
         long now=System.currentTimeMillis();

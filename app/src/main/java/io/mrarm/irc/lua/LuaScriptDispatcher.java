@@ -1954,31 +1954,32 @@ public final class LuaScriptDispatcher {
             MessageFilterOptions filter = new MessageFilterOptions();
             filter.restrictToMessageTypes = Arrays.asList(
                     MessageInfo.MessageType.NORMAL, MessageInfo.MessageType.ME);
-            api.getMessageStorageApi().getMessages(channel, 200, filter, null,
-                    (MessageList history) -> {
-                        if (history != null && history.getMessages() != null) {
-                            List<MessageInfo> messages = history.getMessages();
-                            for (int i = messages.size() - 1; i >= 0; i--) {
-                                MessageInfo m = messages.get(i);
-                                if (m == null || m.getSender() == null ||
-                                        m.getSender().getNick() == null ||
-                                        !nick.equalsIgnoreCase(m.getSender().getNick()) ||
-                                        m.getMessage() == null || m.getDate() == null ||
-                                        m.getDate().getTime() / 1000 > cutoff) continue;
-                                String text = m.getMessage();
-                                // JNI and Binder limits: preserve a valid bounded prefix.
-                                if (text.length() > 512 ||
-                                        text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 2048)
-                                    text = text.substring(0, Math.min(512, text.length()));
-                                enqueueOnlyWithIdentity("history", server, channel, nick,
-                                        text, token, m.getDate().getTime() / 1000,
-                                        script.id, safeHistoricIdentity(m.getSender().getUser(), 96),
-                                        safeHistoricIdentity(m.getSender().getHost(), 256));
-                                return;
-                            }
-                        }
-                        respond.accept(null, 0L);
-                    }, error -> respond.accept(null, 0L));
+            if(!(api.getMessageStorageApi() instanceof io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi)) {
+                respond.accept(null,0L);return;
+            }
+            io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi storage=
+                    (io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi)api.getMessageStorageApi();
+            final MessageInfo[] found=new MessageInfo[1];
+            storage.scanHistory(channel,filter,true,()->api.getMessageStorageApi()!=storage,
+                    (id,m)->{
+                        if(m==null||m.getSender()==null||m.getSender().getNick()==null||
+                                !nick.equalsIgnoreCase(m.getSender().getNick())||m.getMessage()==null||
+                                m.getDate()==null||m.getDate().getTime()/1000>cutoff)return true;
+                        found[0]=m;return false;
+                    },()->{
+                        MessageInfo m=found[0];
+                        if(m==null){respond.accept(null,0L);return;}
+                        String text=m.getMessage();
+                        // Preserve the existing IPC text budget, without splitting
+                        // a UTF-16 surrogate pair at the boundary.
+                        int end=Math.min(512,text.length());
+                        if(end<text.length()&&end>0&&Character.isHighSurrogate(text.charAt(end-1)))end--;
+                        text=text.substring(0,end);
+                        enqueueOnlyWithIdentity("history",server,channel,nick,text,token,
+                                m.getDate().getTime()/1000,script.id,
+                                safeHistoricIdentity(m.getSender().getUser(),96),
+                                safeHistoricIdentity(m.getSender().getHost(),256));
+                    },error->respond.accept(null,0L));
         } catch (RuntimeException ignored) {
             respond.accept(null, 0L);
         }

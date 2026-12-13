@@ -333,10 +333,10 @@ public final class PrivateHistoryManager {
     public static int maintainChannels(Context ctx,UUID server) throws Exception {
         int days=retentionDays(ctx,true);
         Integer deleted=withStorage(ctx,server,storage->{
-            int count=days==0?0:storage.deleteChannelHistories(Collections.emptySet(),
+            if(days==0){storage.listChannelHistories().get();return 0;}
+            // The deletion path already inventories and reconciles protected channels.
+            return storage.deleteChannelHistories(Collections.emptySet(),
                     System.currentTimeMillis()-days*86400000L,()->protectedChannels(ctx,server)).get();
-            storage.listChannelHistories().get();
-            return count;
         });
         if(deleted==null)reconcileChannels(ctx,server,Collections.emptySet());
         return deleted==null?0:deleted;
@@ -374,9 +374,8 @@ public final class PrivateHistoryManager {
     }
     public static void clearServerHistories(Context ctx,UUID server) throws Exception {
         Integer result=withStorage(ctx,server,storage->{
+            // clearHistories reconciles both inventories, even when empty.
             storage.clearHistories().get();storage.pruneEmptyDailyFiles().get();
-            storage.listPrivateHistories().get();
-            storage.listChannelHistories().get();
             return 0;
         });
         if(result==null) {

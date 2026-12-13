@@ -431,6 +431,10 @@ public class SQLiteMessageStorageFile {
         compactFreedPages();
     }
 
+    synchronized boolean hasCurrentSchema() {
+        return requestRead()&&database.getVersion()>=CURRENT_DATABASE_VERSION;
+    }
+
     /** One-time reset of all legacy nickname/channel message tables.
      * The new identity-owned PVT table has a different namespace. */
     public synchronized int resetLegacyMessageTables() {

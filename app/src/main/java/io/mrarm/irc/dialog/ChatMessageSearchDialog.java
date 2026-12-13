@@ -24,17 +24,15 @@ import java.util.List;
 import io.mrarm.chatlib.dto.MessageFilterOptions;
 import io.mrarm.chatlib.dto.MessageId;
 import io.mrarm.chatlib.dto.MessageInfo;
-import io.mrarm.chatlib.dto.MessageList;
 import io.mrarm.irc.R;
 import io.mrarm.irc.chat.ChatFragment;
 
-/** Searches the recent persisted message history of the active channel or query. */
+/** Searches retained history of the active channel or query, off the UI thread. */
 public class ChatMessageSearchDialog {
 
     private final Activity activity;
     private final ChatFragment fragment;
     private final String channel;
-    private final List<Result> allMessages = new ArrayList<>();
     private final List<Result> matches = new ArrayList<>();
     private EditText query;
     private TextView status;
@@ -42,7 +40,9 @@ public class ChatMessageSearchDialog {
     private Button previous;
     private Button next;
     private int current = -1;
-    private int loadGeneration;
+    private volatile int loadGeneration;
+    private final android.os.Handler searchHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+    private Runnable pendingSearch;
     private boolean loading;
     private boolean loadFailed;
     private CheckBox includeEvents;
@@ -117,66 +117,64 @@ public class ChatMessageSearchDialog {
         preview.setOnClickListener(v -> openCurrentResult(dialog));
         query.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { filter(); }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { loadMessages(); }
             @Override public void afterTextChanged(Editable s) { }
         });
         includeEvents.setOnCheckedChangeListener((button, checked) -> loadMessages());
-        wholeWords.setOnCheckedChangeListener((button, checked) -> filter());
-        dialog.setOnDismissListener(ignored -> ++loadGeneration);
+        wholeWords.setOnCheckedChangeListener((button, checked) -> loadMessages());
+        dialog.setOnDismissListener(ignored -> {
+            ++loadGeneration;
+            if(pendingSearch!=null)searchHandler.removeCallbacks(pendingSearch);
+        });
         dialog.show();
         query.requestFocus();
         loadMessages();
     }
 
     private void loadMessages() {
-        final int generation = ++loadGeneration;
-        final boolean withEvents = includeEvents.isChecked();
-        loading = true;
-        loadFailed = false;
-        allMessages.clear();
-        filter();
-        MessageFilterOptions options = new MessageFilterOptions();
-        options.restrictToMessageTypes = ChatMessageSearchContent.types(withEvents);
-        fragment.getConnectionInfo().getApiInstance().getMessageStorageApi()
-                .getMessages(channel, 5000, options, null,
-                        list -> activity.runOnUiThread(() -> onMessages(list, generation)),
-                        error -> activity.runOnUiThread(() -> {
-                            if (generation != loadGeneration)
-                                return;
-                            loading = false;
-                            loadFailed = true;
-                            filter();
-                        }));
-    }
-
-    private void onMessages(MessageList list, int generation) {
-        if (generation != loadGeneration)
-            return;
-        loading = false;
-        allMessages.clear();
-        int count = Math.min(list.getMessages().size(), list.getMessageIds().size());
-        for (int i = 0; i < count; i++) {
-            MessageInfo message = list.getMessages().get(i);
-            if (ChatMessageSearchContent.isSearchable(message))
-                allMessages.add(new Result(list.getMessageIds().get(i), message));
-        }
-        filter();
-    }
-
-    private void filter() {
-        if (query == null)
-            return;
-        String value = query.getText().toString().trim();
-        boolean exact = wholeWords.isChecked();
-        matches.clear();
-        if (!value.isEmpty()) {
-            for (Result result : allMessages) {
-                if (ChatMessageSearchContent.matches(result.nick, result.body, value, exact))
-                    matches.add(result);
-            }
-        }
-        current = matches.isEmpty() ? -1 : matches.size() - 1;
+        final int generation=++loadGeneration;
+        if(pendingSearch!=null)searchHandler.removeCallbacks(pendingSearch);
+        final String needle=query.getText().toString().trim();
+        final boolean withEvents=includeEvents.isChecked(),exact=wholeWords.isChecked();
+        matches.clear();current=-1;loadFailed=false;
+        loading=!needle.isEmpty();
         updateResult();
+        if(needle.isEmpty())return;
+        pendingSearch=()->{
+            if(generation!=loadGeneration)return;
+            io.mrarm.chatlib.message.MessageStorageApi storage=
+                    fragment.getConnectionInfo().getApiInstance().getMessageStorageApi();
+            if(!(storage instanceof io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi)) {
+                loading=false;loadFailed=true;updateResult();return;
+            }
+            MessageFilterOptions options=new MessageFilterOptions();
+            options.restrictToMessageTypes=ChatMessageSearchContent.types(withEvents);
+            // Only matching rows survive a batch. All filtering is on the
+            // storage worker; the UI gets one completed, ordered result.
+            List<Result> found=new ArrayList<>();
+            ((io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi)storage).scanHistory(
+                    channel,options,false,()->generation!=loadGeneration,
+                    (id,message)->{
+                        if(ChatMessageSearchContent.isSearchable(message)&&
+                                ChatMessageSearchContent.matches(ChatMessageSearchContent.nick(message),
+                                        ChatMessageSearchContent.body(message),needle,exact))
+                            found.add(new Result(id,message));
+                        return true;
+                    },()->activity.runOnUiThread(()->{
+                        if(generation!=loadGeneration)return;
+                        if(storage!=fragment.getConnectionInfo().getApiInstance().getMessageStorageApi()||
+                                !channel.equals(fragment.getCurrentChannel())) {
+                            loading=false;loadFailed=true;updateResult();return;
+                        }
+                        java.util.Collections.reverse(found);
+                        matches.addAll(found);current=matches.isEmpty()?-1:matches.size()-1;
+                        loading=false;updateResult();
+                    }),error->activity.runOnUiThread(()->{
+                        if(generation!=loadGeneration)return;
+                        loading=false;loadFailed=true;updateResult();
+                    }));
+        };
+        searchHandler.postDelayed(pendingSearch,250);
     }
 
     private void move(int delta) {
@@ -198,7 +196,7 @@ public class ChatMessageSearchDialog {
                 status.setText(R.string.search_messages_failed);
             else
                 status.setText(query.getText().toString().trim().isEmpty()
-                        ? activity.getString(R.string.search_messages_ready, allMessages.size())
+                        ? activity.getString(R.string.search_messages_hint)
                         : activity.getString(R.string.search_messages_no_results));
             preview.setText("");
             return;

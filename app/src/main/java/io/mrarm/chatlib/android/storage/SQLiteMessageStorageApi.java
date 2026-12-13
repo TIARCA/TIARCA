@@ -43,6 +43,9 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     private final SortedSet<Long> availableFilesAsc = new TreeSet<>();
     private final SortedSet<Long> availableFilesDesc = new TreeSet<>(Collections.reverseOrder());
     private final File directory;
+    // Valid only for this open storage instance, never persisted across restore.
+    private long openEpoch;
+    private boolean legacyUpgradeComplete;
     private SQLiteMessageStorageFile currentFile;
     private volatile java.util.function.BiFunction<String,MessageInfo,java.util.function.Supplier<PrivateHistoryScope>> privateRouter;
 
@@ -105,6 +108,9 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             if (file != null && file.addReference())
                 return file;
             if (!readOnly) {
+                // A newly discovered daily file is checked before caching
+                // completion again. New writes already migrate their own file.
+                if(!availableFilesAsc.contains(dateId))legacyUpgradeComplete=false;
                 availableFilesAsc.add(dateId);
                 availableFilesDesc.add(dateId);
             }
@@ -121,6 +127,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     public void open() {
         synchronized (files) {
+            ++openEpoch;legacyUpgradeComplete=false;
             directory.mkdirs();
             availableFilesAsc.clear();
             availableFilesDesc.clear();
@@ -141,6 +148,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     public void close() {
         synchronized (files) {
+            ++openEpoch;legacyUpgradeComplete=false;
             for (SQLiteMessageStorageFile file : files.values()) {
                 file.close(false);
             }
@@ -292,6 +300,62 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         }, callback, errorCallback);
     }
 
+    /**
+     * Scan retained history newest first in bounded batches. The visitor runs
+     * on the existing storage executor; false stops at the current match.
+     * Each batch yields to queued writes. No limit on the total rows scanned.
+     * A private view that changes between batches must be searched again.
+     */
+    public void scanHistory(String channel, MessageFilterOptions options, boolean publicOnly,
+            java.util.function.BooleanSupplier cancelled,
+            java.util.function.BiPredicate<MessageId,MessageInfo> visitor,
+            Runnable completed, ResponseErrorCallback error) {
+        final class Scan implements Runnable {
+            private MessageListAfterIdentifier after;
+            private PrivateHistoryScope original;
+            private boolean started;
+            private PrivateHistoryScope scope() {
+                PrivateHistoryScope current=captureHistory(channel,null).get();
+                if(publicOnly&&current!=null)throw new IllegalStateException("Public history required");
+                if(!started){original=current;started=true;}
+                else if((original==null)!=(current==null)||
+                        (original!=null&&(!original.owner.equals(current.owner)||
+                                !original.viewToken.equals(current.viewToken))))
+                    throw new IllegalStateException("History view changed");
+                return current;
+            }
+            @Override public void run() {
+                if(cancelled.getAsBoolean())return;
+                try {
+                    PrivateHistoryScope current=scope();
+                    MessageList page=getMessagesImpl(channel,128,options,after,current);
+                    List<MessageInfo> messages=page.getMessages();
+                    List<MessageId> ids=page.getMessageIds();
+                    if(messages.size()!=ids.size())throw new IllegalStateException("Invalid history page");
+                    for(int i=messages.size()-1;i>=0;i--) {
+                        if(cancelled.getAsBoolean())return;
+                        if(!visitor.test(ids.get(i),messages.get(i))) {
+                            scope();
+                            if(!cancelled.getAsBoolean())completed.run();
+                            return;
+                        }
+                    }
+                    if(page.getOlder()==null||messages.isEmpty()) {
+                        scope();
+                        if(!cancelled.getAsBoolean())completed.run();
+                        return;
+                    }
+                    after=page.getOlder();
+                    executor.queue(this);
+                } catch(Exception failure) {
+                    if(!cancelled.getAsBoolean())error.onError(failure);
+                }
+            }
+        }
+        try {executor.queue(new Scan());}
+        catch(RuntimeException failure){if(!cancelled.getAsBoolean())error.onError(failure);}
+    }
+
     /** A local, conversation-scoped reference to an actual stored message. */
     public static final class ReplyOriginal {
         public final MessageId id;
@@ -385,46 +449,57 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     public Future<Integer> resetLegacyHistories(
             ResponseCallback<Integer> callback,ResponseErrorCallback errorCallback) {
         return executor.queue(()->{
+            final long epoch;
+            synchronized(files) {
+                if(legacyUpgradeComplete)return 0;
+                epoch=openEpoch;
+            }
             int removed=0;
             for(long id:existingDailyFiles()) {
                 SQLiteMessageStorageFile file=openFileFor(id,true);
-                try {removed+=file.resetLegacyMessageTables();}
-                finally {file.removeReference();file.close(true);}
+                try {
+                    removed+=file.resetLegacyMessageTables();
+                    if(!file.hasCurrentSchema())throw new IllegalStateException("Daily history upgrade incomplete");
+                } finally {file.removeReference();file.close(true);}
             }
+            synchronized(files) {if(openEpoch==epoch)legacyUpgradeComplete=true;}
             return removed;
         },callback,errorCallback);
     }
 
-    private Map<String,PrivateHistoryEntry> privateInventory() {
-        Map<String,PrivateHistoryEntry> result=new HashMap<>();
+    private static final class HistoryInventory {
+        final Map<String,PrivateHistoryEntry> channels=new HashMap<>();
+        final Map<String,PrivateHistoryEntry> owners=new HashMap<>();
+    }
+
+    private void reconcilePrivateInventory(Map<String,PrivateHistoryEntry> owners) {
+        if(privateInventoryListener!=null) {
+            java.util.Set<String> actualOwners=new java.util.HashSet<>();
+            for(PrivateHistoryEntry entry:owners.values())if(entry.messages>0)actualOwners.add(entry.owner);
+            privateInventoryListener.accept(actualOwners);
+        }
+    }
+
+    private HistoryInventory inventory(boolean channels,boolean owners) {
+        HistoryInventory result=new HistoryInventory();
         for(long id:existingDailyFiles()) {
             SQLiteMessageStorageFile file=openFileFor(id,true);
             try {
                 file.resetLegacyMessageTables();
-                for(PrivateHistoryEntry entry:file.privateHistoryEntries())
-                    result.merge(entry.owner,entry,PrivateHistoryEntry::combine);
+                if(owners)for(PrivateHistoryEntry entry:file.privateHistoryEntries())
+                    result.owners.merge(entry.owner,entry,PrivateHistoryEntry::combine);
+                if(channels)for(PrivateHistoryEntry entry:file.channelHistoryEntries())
+                    result.channels.merge(entry.owner,entry,PrivateHistoryEntry::combine);
             } finally {file.removeReference();}
         }
-        if(privateInventoryListener!=null) {
-            java.util.Set<String> actualOwners=new java.util.HashSet<>();
-            for(PrivateHistoryEntry entry:result.values())if(entry.messages>0)actualOwners.add(entry.owner);
-            privateInventoryListener.accept(actualOwners);
-        }
+        if(owners)reconcilePrivateInventory(result.owners);
+        if(channels&&channelInventoryListener!=null)channelInventoryListener.accept(result.channels.keySet());
         return result;
     }
 
-    private Map<String,PrivateHistoryEntry> channelInventory() {
-        Map<String,PrivateHistoryEntry> result=new HashMap<>();
-        for(long id:existingDailyFiles()) {
-            SQLiteMessageStorageFile file=openFileFor(id,true);
-            try {
-                for(PrivateHistoryEntry entry:file.channelHistoryEntries())
-                    result.merge(entry.owner,entry,PrivateHistoryEntry::combine);
-            } finally {file.removeReference();}
-        }
-        if(channelInventoryListener!=null)channelInventoryListener.accept(result.keySet());
-        return result;
-    }
+    private HistoryInventory allInventory() {return inventory(true,true);}
+    private Map<String,PrivateHistoryEntry> privateInventory() {return inventory(false,true).owners;}
+    private Map<String,PrivateHistoryEntry> channelInventory() {return inventory(true,false).channels;}
 
     public Future<Map<String,PrivateHistoryEntry>> listChannelHistories() {
         return executor.queue(this::channelInventory,null,null);
@@ -490,8 +565,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             } finally {file.removeReference();}
         }
         pruneEmptyDailyFilesNow();
-        privateInventory();
-        channelInventory();
+        allInventory();
         notifyHistoriesDeleted();
         return channels.size()+owners.size();
     }
@@ -522,19 +596,26 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             java.util.function.Function<Map<String,PrivateHistoryEntry>,List<java.util.Set<String>>> groups) {
         return executor.queue(()->{
             java.util.Set<String> channels=channelProtections.get();
-            java.util.Set<String> owners=protectedPrivateGroups(privateInventory(),privateProtections.get(),groups);
+            Map<String,PrivateHistoryEntry> aggregate=new HashMap<>();
             long today=getDateIdentifier(new Date());
             List<QuotaSegment> result=new ArrayList<>();
+            // A single traversal also includes today's private rows in the
+            // protection grouping, but never offers today's slices for deletion.
             for(long day:existingDailyFiles()) {
-                if(day>=today)continue;
                 SQLiteMessageStorageFile file=openFileFor(day,true);
                 try {
-                    for(PrivateHistoryEntry entry:file.channelHistoryEntries())
+                    file.resetLegacyMessageTables();
+                    for(PrivateHistoryEntry entry:file.privateHistoryEntries()) {
+                        aggregate.merge(entry.owner,entry,PrivateHistoryEntry::combine);
+                        if(day<today)result.add(new QuotaSegment(day,entry,false));
+                    }
+                    if(day<today)for(PrivateHistoryEntry entry:file.channelHistoryEntries())
                         if(!channels.contains(entry.owner))result.add(new QuotaSegment(day,entry,true));
-                    for(PrivateHistoryEntry entry:file.privateHistoryEntries())
-                        if(!owners.contains(entry.owner))result.add(new QuotaSegment(day,entry,false));
                 } finally {file.removeReference();}
             }
+            reconcilePrivateInventory(aggregate);
+            java.util.Set<String> owners=protectedPrivateGroups(aggregate,privateProtections.get(),groups);
+            result.removeIf(segment->!segment.channel&&owners.contains(segment.owner));
             return result;
         },null,null);
     }
@@ -576,8 +657,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             }
             if(count>0) {
                 pruneEmptyDailyFilesNow();
-                privateInventory();
-                channelInventory();
+                allInventory();
                 notifyHistoriesDeleted();
             }
             return count;
@@ -587,7 +667,10 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     /** Explicit clear is allowed to remove protected histories. Do not
      * unlink a current file behind an active connection's storage worker. */
     public Future<Integer> clearHistories() {
-        return executor.queue(()->deleteHistoriesNow(channelInventory().keySet(),privateInventory().keySet()),null,null);
+        return executor.queue(()->{
+            HistoryInventory inventory=allInventory();
+            return deleteHistoriesNow(inventory.channels.keySet(),inventory.owners.keySet());
+        },null,null);
     }
 
     /** Pages still occupied by SQLite data/indexes, excluding reusable freelist pages. */
