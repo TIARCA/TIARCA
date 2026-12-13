@@ -159,6 +159,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash tools/install_pinned_gradle.sh
 
+      - name: Test Maven fallback policy and Gradle repository wiring
+        if: matrix.flavor == 'Standard'
+        env:
+          TIARCA_TEST_GRADLE: '1'
+        run: python tools/test_ci_gradle.py
+
       - name: Inventory resolved dependencies
         shell: bash
         env:
@@ -175,12 +181,12 @@ jobs:
           if [[ "$variant" == standard ]]; then
             tasks+=(:chatlib:tiarcaTestRuntimeReport)
           fi
-          gradle -I tools/ci_dependency_inventory.init.gradle -PtiarcaInventoryFlavor="$variant" "${tasks[@]}"
+          python tools/ci_gradle.py -I tools/ci_dependency_inventory.init.gradle -PtiarcaInventoryFlavor="$variant" "${tasks[@]}"
           reports=("$variant-release-runtime.txt" "$variant-debug-runtime.txt" "$variant-unit-test-runtime.txt")
           if [[ "$variant" == standard ]]; then
             reports+=(chatlib-test-runtime.txt)
-            gradle buildEnvironment > "build/dependency-audit/buildscript-runtime.txt"
-            gradle -p app/ircSettingsPlugin dependencies --configuration runtimeClasspath > "build/dependency-audit/settings-plugin-runtime.txt"
+            python tools/ci_gradle.py buildEnvironment > "build/dependency-audit/buildscript-runtime.txt"
+            python tools/ci_gradle.py -p app/ircSettingsPlugin dependencies --configuration runtimeClasspath > "build/dependency-audit/settings-plugin-runtime.txt"
           fi
           # The audit parser requires a success marker and coordinates in every
           # file. Add the marker only after all report tasks succeeded.
@@ -193,14 +199,14 @@ jobs:
           # parsed coordinate sets with the original CLI reports. Uncertain
           # Git comparison also runs parity; never silently accept mismatch.
           if [[ ! "$PREVIOUS_HEAD" =~ ^[0-9a-fA-F]{40}$ ]] ||
-              ! git diff --quiet "$PREVIOUS_HEAD" HEAD -- .github/workflows/ci.yml tools/ci_dependency_inventory.init.gradle tools/audit_maven_osv.py; then
+              ! git diff --quiet "$PREVIOUS_HEAD" HEAD -- .github/workflows/ci.yml tools/ci_dependency_inventory.init.gradle tools/audit_maven_osv.py tools/ci_gradle.py tools/ci_maven_mirror.init.gradle; then
             baseline="$(mktemp -d)"
             trap 'rm -rf "$baseline"' EXIT
-            gradle :app:dependencies --configuration "${variant}ReleaseRuntimeClasspath" > "$baseline/$variant-release-runtime.txt"
-            gradle :app:dependencies --configuration "${variant}DebugRuntimeClasspath" > "$baseline/$variant-debug-runtime.txt"
-            gradle :app:dependencies --configuration "${variant}DebugUnitTestRuntimeClasspath" > "$baseline/$variant-unit-test-runtime.txt"
+            python tools/ci_gradle.py :app:dependencies --configuration "${variant}ReleaseRuntimeClasspath" > "$baseline/$variant-release-runtime.txt"
+            python tools/ci_gradle.py :app:dependencies --configuration "${variant}DebugRuntimeClasspath" > "$baseline/$variant-debug-runtime.txt"
+            python tools/ci_gradle.py :app:dependencies --configuration "${variant}DebugUnitTestRuntimeClasspath" > "$baseline/$variant-unit-test-runtime.txt"
             if [[ "$variant" == standard ]]; then
-              gradle :chatlib:dependencies --configuration testRuntimeClasspath > "$baseline/chatlib-test-runtime.txt"
+              python tools/ci_gradle.py :chatlib:dependencies --configuration testRuntimeClasspath > "$baseline/chatlib-test-runtime.txt"
             fi
             PYTHONPATH=tools python - "$baseline" <<'PY'
           from pathlib import Path
@@ -239,7 +245,7 @@ jobs:
           if [[ "${{ matrix.flavor }}" == Standard ]]; then
             tasks+=(:chatlib:test)
           fi
-          gradle "${tasks[@]}" :app:test${{ matrix.flavor }}DebugUnitTest :app:assemble${{ matrix.flavor }}Release
+          python tools/ci_gradle.py "${tasks[@]}" :app:test${{ matrix.flavor }}DebugUnitTest :app:assemble${{ matrix.flavor }}Release
 
       - name: Verify distribution APK
         run: python tools/verify_distribution_apk.py ${{ matrix.flavor }}

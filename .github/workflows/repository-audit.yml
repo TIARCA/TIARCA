@@ -6,6 +6,9 @@ on:
       - 'tools/test_repository_audit.py'
       - 'docs/audit/**'
       - '.github/workflows/repository-audit.yml'
+      - 'tools/ci_gradle.py'
+      - 'tools/ci_maven_mirror.init.gradle'
+      - 'tools/test_ci_gradle.py'
 
 permissions:
   contents: read
@@ -86,7 +89,7 @@ jobs:
           set -euo pipefail
           printf 'Identity cache test tree: '
           git rev-parse HEAD
-          gradle :app:testStandardDebugUnitTest --tests 'io.mrarm.irc.lua.LuaArchiveIdentityTest.auditComponentCacheWorkload'
+          python tools/ci_gradle.py :app:testStandardDebugUnitTest --tests 'io.mrarm.irc.lua.LuaArchiveIdentityTest.auditComponentCacheWorkload'
           python - <<'PY'
           import pathlib, xml.etree.ElementTree as ET
           rows=[]
@@ -104,7 +107,7 @@ jobs:
           mkdir -p build/audit-provenance
           git rev-parse HEAD > build/audit-provenance/lint-commit.txt
           git rev-parse HEAD^{tree} > build/audit-provenance/lint-tree.txt
-          gradle :app:lint${{ matrix.flavor }}Debug --continue
+          python tools/ci_gradle.py :app:lint${{ matrix.flavor }}Debug --continue
       - name: Upload lint reports including failures
         if: always()
         uses: actions/upload-artifact@v6

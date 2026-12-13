@@ -140,3 +140,8 @@ CI #1508 verde; audit #7 conferma 487 errori/819 warning per flavor. Localizzato
 ### 4.5 — A45-08 quarto gruppo e A45-09 testi obsoleti
 
 CI #1509 verde dopo retry HTTP 429; audit #8 411 errori/825 warning per flavor. Localizzati diagnostica e gestione script Lua (61 chiavi, 427 traduzioni), rimossa dicitura obsoleta sulla disponibilità script, limiti storage/reti mostrati dalle costanti reali. Attesi 350 errori residui, non verificati. 4.5 aperta.
+
+
+### 4.5 — A45-02 fallback repository Maven
+
+CI #1510 verde dopo retry HTTP 429; audit #9 conferma 350 errori/827 warning. Aggiunto fallback CI/audit Central → Google USA → Google EU su errori temporanei specifici, riuso endpoint per job, test policy e fixture Gradle offline. Build locale, Candidate, release, riproducibilità invariati. Nuova CI e funzionamento su download reali non verificati. 4.5 aperta.
