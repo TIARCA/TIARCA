@@ -124,12 +124,11 @@ public final class HostLuaStressTest {
         check("OK".equals(s(NativeLuaRuntime.load(ID, source))), "V4 failed to load");
         check((NativeLuaRuntime.eventMask(ID)&(1<<20)) != 0,"V4 did not opt in");
         byte[][] stored = configure();
-        // Seed two ordinary announcements, outside the 30s rapid window.
-        // Neither may trigger; the paced third occurrence must trigger for every member.
+        // Seed two B2 announcements; the third follows its five-minute span.
         for (int round=0;round<2;round++)
             for (int i=0;i<ACTIVE;i++)
                 check(detections(run("message",members[MEMBERS-ACTIVE+i].nick,"cerco ragazza",
-                        T+1+round*31,members[MEMBERS-ACTIVE+i].sender,stored,2),"B")==0,
+                        T+1+round*300,members[MEMBERS-ACTIVE+i].sender,stored,2),"B2")==0,
                         "Ordinary announcement triggered before third occurrence");
         ArrayBlockingQueue<Arrival> queue = new ArrayBlockingQueue<>(CAPACITY);
         AtomicInteger dropped = new AtomicInteger(), high = new AtomicInteger();
@@ -154,7 +153,7 @@ public final class HostLuaStressTest {
             if (arrival==null) continue;
             long before=System.nanoTime();
             byte[][] result=run("message",arrival.member.nick,"cerco ragazza",
-                    T+63+(arrival.due-start)/1_000_000_000L,arrival.member.sender,stored,2);
+                    T+601+(arrival.due-start)/1_000_000_000L,arrival.member.sender,stored,2);
             long end=System.nanoTime();
             latency[processed]=end-arrival.due;
             execution[processed]=end-before;
@@ -174,7 +173,7 @@ public final class HostLuaStressTest {
         double seconds=(System.nanoTime()-start)/1e9;
         check(processed+dropped.get()==ACTIVE,"Arrival accounting mismatch");
         check(detected==processed,"V4 missed a seeded announcement");
-        checkStats(T+200,detected);
+        checkStats(T+1000,0); // B2/C monitor reports are not sanction statistics
         System.out.printf(Locale.ROOT,
             "host rate=%d/s members=%d active=%d offered=%d processed=%d dropped=%d detections=%d duration=%.2fs throughput=%.2f/s queue_sample_max=%d latency_p95=%.3fms latency_p99=%.3fms JNI_p95=%.3fms lua_peak_sample=%dB%n",
             rate,MEMBERS,ACTIVE,ACTIVE,processed,dropped.get(),detected,seconds,processed/seconds,
@@ -209,70 +208,53 @@ public final class HostLuaStressTest {
         check(retained<VM_LIMIT,"Live heap exhausted in "+phase);
         allocationPeak(true);
     }
-    /** Same native sandbox, no synthetic Lua allocation model. Five distinct
-     * repetition groups, B ads, quiet joins, alias changes and eviction churn. */
+    /** Actual B2/C callbacks under churn and alias changes. */
     private static void mixed(byte[] source, Member[] members) {
-        NativeLuaRuntime.clear();
-        allocationPeak(true);
+        NativeLuaRuntime.clear();allocationPeak(true);
         check("OK".equals(s(NativeLuaRuntime.load(ID,source))),"Mixed V4 load");
         byte[][] stored=configure();
         measure("configured");
+        int first=MEMBERS-ACTIVE;
         for(int i=0;i<MEMBERS;i++)
             run("join",members[i].nick,"",T+1+i/100,members[i].sender,stored,2);
         measure("1000-joins");
-        String[] texts={"il sole illumina questa strada oggi",
-                "mentre cucino preparo delle patate",
-                "domani vado al supermercato presto",
-                "la montagna sembra lontana stasera",
-                "ho appena finito il lavoro"};
-        int first=MEMBERS-ACTIVE;
-        for(int k=0;k<texts.length;k++)
-            for(int i=first;i<MEMBERS;i++) {
-                String text=texts[k]+" numero "+i;
-                check(detections(run("message",members[i].nick,text,T+20+k,
-                        members[i].sender,stored,2),"A")==0,"First occurrence triggered");
-            }
-        measure("500-users-five-A-groups");
-        // Quiet join churn must not evict the writers' active repetition groups.
+        for(int i=first;i<MEMBERS;i++)
+            check(detections(run("message",members[i].nick,"il sole illumina questa strada numero "+i,
+                    T+20,members[i].sender,stored,2),"C")==0,"First C occurrence");
         for(int i=MEMBERS;i<MEMBERS+1000;i++) {
             Member quiet=new Member(i);
             run("join",quiet.nick,"",T+30+i/100,quiet.sender,stored,2);
         }
-        measure("1000-more-joins");
         Member[] aliases=new Member[ACTIVE];
         for(int i=first;i<MEMBERS;i++) {
-            Member changed=new Member(i,true);
-            aliases[i-first]=changed;
+            Member changed=new Member(i,true);aliases[i-first]=changed;
             run("nick",members[i].nick,s(changed.nick),T+55,members[i].sender,stored,2);
         }
         measure("500-nick-changes");
-        // Reconnect with a new account and host; the synthetic central engine returns the same node.
-        int a=0;
-        for(int round=0;round<2;round++)
-            for(int k=0;k<texts.length;k++)
-                for(int i=first;i<MEMBERS;i++) {
-                    Member m=aliases[i-first];
-                    a+=detections(run("message",m.nick,texts[k]+" numero "+i,T+60+round*10+k,
-                            m.sender,stored,2),"A");
-                }
-        check(a==ACTIVE*texts.length,"Five nonconsecutive A groups retained: "+a);
-        measure("500-aliased-users-A-detections");
+        int c=0;
+        for(int round=1;round<=3;round++)
+            for(int i=first;i<MEMBERS;i++) {
+                Member m=aliases[i-first];
+                c+=detections(run("message",m.nick,"il sole illumina questa strada numero "+i,
+                        T+20+round*300,m.sender,stored,2),"C");
+            }
+        check(c==ACTIVE,"C exact history survives aliases: "+c);
+        measure("500-aliased-users-C-detections");
         int ads=0;
-        for(int round=0;round<2;round++)
+        for(int round=0;round<3;round++)
             for(Member m:aliases)
-                ads+=detections(run("message",m.nick,round==0?"F per privato?":"una tipa per pvt?",
-                        T+90+round,m.sender,stored,2),"B");
-        check(ads==ACTIVE,"Semantic B announcements retained: "+ads);
-        checkStats(T+100,a+ads);
-        measure("A-and-B-together");
-        run("timer",b(""),"",T+1000,EMPTY,stored,2);
-        measure("after-window");
+                ads+=detections(run("message",m.nick,"Donna in privato?",
+                        T+24000+round*300,m.sender,stored,2),"B2");
+        check(ads==ACTIVE,"B2 equivalent announcements: "+ads);
+        checkStats(T+25000,0);
+        measure("B2-and-C-together");
         run("timer",b(""),"",T+90000,EMPTY,stored,2);
         measure("after-identity-ttl");
-        System.out.printf(Locale.ROOT,"mixed verified A=%d B=%d, no runtime errors%n",a,ads);
+        System.out.printf(Locale.ROOT,"mixed verified C=%d B2=%d, no runtime errors%n",c,ads);
         NativeLuaRuntime.clear();
         check(NativeLuaRuntime.allocatedBytes()==0,"Mixed VM leaked allocator bytes");
     }
+
     public static void main(String[] args) throws Exception {
         byte[] source=Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
         Member[] members=new Member[MEMBERS];

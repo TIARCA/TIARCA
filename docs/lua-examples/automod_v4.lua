@@ -1,9 +1,5 @@
 local api=tiarca
 local TTL=86400
-local ranges={similarity={50,100},minutes={1,120},credit={0,3},minwords={3,12},rapid={0,120},occ={2,6}}
-local params={somiglianza="similarity",soglia="similarity",finestra="minutes",
-minuti="minutes",credito="credit",minparole="minwords",raffica="rapid",occorrenze="occ"}
-local windows,unres={},{}
 local pend,seq={},0
 api.identity_v2()
 local function words(s)
@@ -303,20 +299,6 @@ if(micro[tail]and micro[tail]:sub(3)=="chat")or tail=="parlare" then return "~2c
 end
 end
 local function adBase(k)return k:sub(1,1)=="~" and "~"..k:sub(3)or k end
-local function similar(a,b)
-local wa,wb=words(a),words(b)
-if #wa==0 or #wb==0 then return 0 end
-local cnt,shared={},0
-for _,v in ipairs(wa)do cnt[v]=(cnt[v]or 0)+1 end
-for _,v in ipairs(wb)do if(cnt[v]or 0)>0 then
-cnt[v]=cnt[v]-1;shared=shared+1 end end
-return 200*shared/(#wa+#wb)
-end
-local function adLimit(rule,toks)
-if rule=="WHO_GEO" or(rule=="SINGLE" and not code(toks))or
-(rule=="CHAT" and not has(toks,chatTo))then return 3 end
-return 2
-end
 local function valid(s)
 if type(s)~="string" or #s<1 or #s>256 or s:find("[%s%c,;|]")then
 return "" end
@@ -329,40 +311,20 @@ if not row then return nil end
 local f={}for v in(row.."\t"):gmatch("(.-)\t")do f[#f+1]=v end
 if #f~=17 or f[1]~=server or f[11]~=""or
 (f[3]~="monitor" and f[3]~="live")then return nil end
-local c={on=f[2]=="1",mode=f[3],a=f[4]=="1",b=f[5]=="1",
-similarity=tonumber(f[6]),minutes=tonumber(f[7]),credit=tonumber(f[8]),
-minwords=tonumber(f[9]),epoch=tonumber(f[10]),rapid=tonumber(f[12]),occ=tonumber(f[13]),
+local c={on=f[2]=="1",mode=f[3],epoch=tonumber(f[10]),
 c=f[14]~="0",cLive=f[14]=="2",b2=f[15]~="0",b2Live=f[15]=="2",
 cSince=tonumber(f[16]),b2Since=tonumber(f[17])}
-for field,limits in pairs(ranges)do
-local n=c[field]
-if not n or n<limits[1]or n>limits[2]then return nil end
-end
 if not c.epoch or not c.cSince or not c.b2Since then return nil end
-windows[server]=c.minutes
 return c
 end
 local function saveCfg(server,c)
+-- Retired A/B1 positions are retained only in the host migration wire.
 return pcall(api.storage.set,"v4.config.write",table.concat({server,c.on and 1 or 0,c.mode,
-c.a and 1 or 0,c.b and 1 or 0,c.similarity,c.minutes,c.credit,c.minwords,c.epoch,"",
-c.rapid,c.occ,c.cLive and 2 or c.c and 1 or 0,c.b2Live and 2 or c.b2 and 1 or 0,
+0,0,75,15,2,3,c.epoch,"",30,3,c.cLive and 2 or c.c and 1 or 0,c.b2Live and 2 or c.b2 and 1 or 0,
 c.cSince or 0,c.b2Since or 0},"\t"))
 end
 -- Identity is event-local; all history and diagnostic aliases belong to the host.
 local native={revision={},ok=0,direct=0,missing=0,changes=0}
-local HS,HL=1,2
-local K,T,N,S,P,F=1,2,3,4,5,6
--- Persistent references are the original source IDs, not volatile session indexes.
-local function ref(s)return s and s~="" and s or false end
-local function unref(s)return s or "-" end
-local fmt="<I8I8I8s2s2s2"
-local function pack(g,ad)
-return string.pack(fmt,g[T],g[N],ad and g[F]or(g[F]and 1 or 0),g[K],g[S]or "",g[P]or "")
-end
-local function unpackR(v,ad)
-local t,n,f,k,r,p=string.unpack(fmt,v)
-return{k,t,n,r~="" and r or false,p~="" and p or false,ad and f or f==1}
-end
 -- C forms are classified here; all historical counts are provided by the host.
 local cForms,cNames={},{"YOUNG","MEN","WOMEN","PRIVATE"}
 for i,forms in ipairs({
@@ -410,43 +372,6 @@ if account~="" and account~="*" and account~="0" and
 if not g then return nil,"NO_HOST" end
 return g
 end
-local function hex(s)return(s:gsub(".",function(c)return string.format("%02x",c:byte())end))end
-local function unhex(s)
-if #s%2~=0 or s:find("[^0-9a-f]")then error("V4: riferimento watchdog non valido")end
-return(s:gsub("..",function(v)return string.char(tonumber(v,16))end))
-end
-local function getWatch(now,win)
-local meta=api.storage.get("v4.watch.meta")
-if meta then
-local score,at,talk,extra=meta:match("^(-?%d+),(%d+),(%d+),([01])$")
-at=tonumber(at)
-if not at then error("V4: stato watchdog non valido")end
-if now>=at and now-at<=win then
-return {tonumber(score),at,false,false,tonumber(talk)>0 and tonumber(talk)or nil,extra=="1"}
-end
-end
-return {0,now,false,false}
-end
-local function saveWatch(h,update)
-local key="v4.watch.meta"
-local value=table.concat({h[HS],h[HL],h[5]or 0,h[6]and 1 or 0},",")
-if api.storage.get(key)~=value then api.storage.set(key,value)end
-api.storage.set("v4.watch.done",update and hex(update)or "-")
-end
-local function matchedWatch(ad)
-local raw=api.storage.get("v4.watch.match")
-return raw and unpackR(unhex(raw),ad)or nil
-end
--- Four latest distinct reference groups are sufficient for the existing
--- five-message credit rule. They are a projection, never an archive limit.
-local function recentWatch()
-local result={}
-for i=1,4 do
-local raw=api.storage.get("v4.watch.recent"..i)
-if raw then result[#result+1]=unhex(raw)end
-end
-return result
-end
 -- Only the host can select and update the verified sender's infraction.
 function native.history(now)
 local raw=api.storage.get("v4.infraction")
@@ -473,7 +398,7 @@ if level==5 or(level==4 and needsBan(e))then return "tbankick" end
 return "tmute"
 end
 local function sanction(e,level,engine)
-local problem=(engine=="A" or engine=="C")and "messaggi ripetuti" or "annunci ripetuti"
+local problem=engine=="C"and "messaggi ripetuti" or "annunci ripetuti"
 local ch,nick=e.channel,e.nick
 if level==1 then
 api.pm(nick,"Ciao "..nick..", su "..ch.." sono stati rilevati "..
@@ -527,10 +452,6 @@ engine,e.server:sub(1,8),e.channel,e.nick,rule,score))
 if apply then sanction(e,nextLev,engine)end
 statRec(e,now,label,nextLev)
 end
-local function fastReport(e,id,engine,rule,pct,h,now,c,g,lim)
-local refs=((engine=="A" or lim==3)and(unref(g[P])..",")or "")..unref(g[S])
-detected(e,id,engine,rule,pct,now,c,h[HS],lim or c.similarity,g[N],refs)
-end
 local function slowReport(e,id,now,engine,rule,hits,total,lim,pending)
 if pending then
 -- B2 is evaluated before C. One live decision per triggering message.
@@ -541,7 +462,7 @@ local line=string.format("AutoModV4 %s/%s %s %.1f%% infrazione 0 (monitor) motor
 e.server:sub(1,8),e.channel,e.nick,100*hits/total,engine,rule,hits,lim,hits)
 api.log(line)
 end
--- B2/C keep their rule classification separate from the A/B1 watchdog.
+-- B2/C share the common classification and native sample history.
 local slowGeo={teramana="teramo",teramano="teramo",teramani="teramo",teramane="teramo"}
 local slowGeoWords=dict("chi e di da dal dalla dalle del della dei degli delle in a zona qualcuna qualcuno qualche qualke nessuna nessuno f m donna donne uomo uomini ragazza ragazze ragazzo ragazzi provincia prov")
 local slowSocial=dict("rieccomi eccomi tornato tornata ritornato ritornata caduto caduta rientrato rientrata oi ohi hey ehi we wee weee miao bau")
@@ -575,7 +496,7 @@ if kind=="ad"then return "AD:"..adKey(rule,s,raw,toks)end
 local mk=microKey(e,s,raw)
 if mk then return "MICRO:"..adBase(mk)end
 end
--- Additional whole-message B2 forms only. Do not change A/B1/C classification.
+-- Additional whole-message B2 forms only; C classification is unchanged.
 local b2Forms={
  ["chi fa 2 chiacchiere"]="MICRO:~chat",["chi fa due chiacchiere"]="MICRO:~chat",
  ["chi vuole fare una chiacchierata"]="MICRO:~chat",["chi per chattare"]="MICRO:~chat",
@@ -657,178 +578,46 @@ end
 end
 api.storage.set("v4.sample.done",bit(bReport)..","..bit(cReport))
 end
-local function creditFloor(h,c)
-if h[6]and c.credit>0 then return -math.min(3,c.credit+1)end
-return -c.credit
-end
-local function fiveDistinct(reps,pct)
-if #reps<5 then return false end
-local unique={}
-for _,v in ipairs(reps)do
-local r=unpackR(v,false)
-if r[N]~=1 then return false end
-for _,s in ipairs(unique)do
-if similar(s,r[K])>=pct then return false end
-end
-unique[#unique+1]=r[K]
-end
-return true
-end
-local function fastInput(e,raw,text,toks,kind,rule,c)
-local mk,needG
-if c.b and(kind=="normal" or kind=="short")then
-mk,needG=microKey(e,text,raw)
-if mk then kind,rule="ad","MICRO" end
-end
-if kind=="ignore"or kind=="short"then return end
-local k,key="n",""
-if kind=="ad"and c.b then k,key="b",mk or adKey(rule,text,raw,toks)
-elseif kind=="normal"and c.a then
-local normalized=norm(raw)
-if #words(normalized)>=c.minwords then k,key="a",normalized end
-end
-return {kind=kind,rule=rule,mk=mk,needG=needG,which=k,key=key}
-end
-local function fastObserve(e,obs,now,win,raw,text,toks,kind,rule,c,fast)
-if not c.a and not c.b then return end
-fast=fast or fastInput(e,raw,text,toks,kind,rule,c)
-if not fast then return end
-local id,why=identify(e,obs)
-if not id then
-if why~="WHITELIST" and why~="PROTECTED" then
-local k=e.server.."/"..e.channel:lower().."/"..e.nick:lower()
-if not unres[k]or now-unres[k]>win then
-api.log("V4: identita incerta per "..e.nick..
-" in "..e.channel.." ("..tostring(why).."); controllo sospeso")
-unres[k]=now
-end
-end
-return
-end
-if api.storage.get("v4.watch.result")~="1"then error("V4: riferimenti watchdog non disponibili")end
-kind,rule=fast.kind,fast.rule
-local mk,needG=fast.mk,fast.needG
-local h=getWatch(now,win)
-h[HL]=now
-if kind=="normal" then h[5]=now end
-local update
-local function evaluate()
-local src=ref(e.source_id)
-local hit=false
-if fast.which=="b" then
-local lim=adLimit(rule,toks)
-local key=fast.key
-local g=matchedWatch(true)
-if g and src and src==g[S]then return end
-if needG and not g then return end
-if not mk then h[HS]=h[HS]+1 end
-if not g then
-update=pack({key,now,1,src,false,now},true)
-return
-end
-g[N]=g[N]+1
-if mk then
-if key<g[K]then g[K]=key end
-lim=tonumber(g[K]:sub(2,2))
-end
-local rapid=not mk and c.rapid>0 and now-g[T]<=c.rapid
-lim=math.max(lim,c.occ)
-if rapid or(g[N]>=lim and
-((mk and now-g[F]>=60 and(not h[5]or now-h[5]>win))or(not mk and h[HS]>=lim)))then
-fastReport(e,id,"B",rapid and "RAPID_"..rule or rule,100,h,now,c,g,rapid and 2 or lim)
-hit=true
-end
-g[P],g[S]=g[S],src
-g[T]=now
-update=pack(g,true)
-elseif kind=="normal" and c.a then
-if fast.which~="a"then h[HS]=math.max(creditFloor(h,c),h[HS]-1);return end
-local normalized=fast.key
-local g=matchedWatch(false)
-if g then
-if src and src==g[S]then return end
-local pct=g[K]==normalized and 100 or similar(g[K],normalized)
-if g[N]==1 then h[HS]=h[HS]+(g[F]and 1 or 0)+2
-else h[HS]=h[HS]+1 end
-local rapid=c.rapid>0 and now-g[T]<=c.rapid and pct>=90
-if rapid then h[HS]=h[HS]+1 end
-g[N]=g[N]+1;g[K]=normalized;g[T]=now;g[F]=false
-if g[N]>=3 and h[HS]>=3 then
-fastReport(e,id,"A",rapid and "RAPID_SIMILAR" or "SIMILAR",pct,h,now,c,g)
-hit=true
-end
-g[P],g[S]=g[S],src
-update=pack(g,false)
-else
-update=pack({normalized,now,1,src,false,h[HS]>creditFloor(h,c)},false)
-local reps=recentWatch()
-table.insert(reps,1,update)
-local extra=0
-if c.b and not h[6]and c.credit>0 and c.credit<3 and fiveDistinct(reps,c.similarity)then
-h[6]=true;extra=1
-end
-h[HS]=math.max(creditFloor(h,c),h[HS]-1-extra)
-end
-elseif kind=="normal" then
-h[HS]=math.max(creditFloor(h,c),h[HS]-1)
-end
-return hit
-end
-local hit=evaluate()
-saveWatch(h,update)
-return hit
-end
 api.on("message",function(e)
 if e.message_type~="normal" or not e.channel or
 not e.channel:match("^[#&+!]")or not e.nick then return end
 local c=config(e.server)
-if not c or not c.on or api.storage.get("v4.channel")~="1"or(not c.a and not c.b and not c.c and not c.b2)then return end
+if not c or not c.on or api.storage.get("v4.channel")~="1"or(not c.c and not c.b2)then return end
 local now=tonumber(e.timestamp)or 0
 if now<=0 then return end
-local win=c.minutes*60
 local raw=e.text or ""
 local text=normB(raw)
 local toks=words(text)
 local kind,rule=classify(raw,text,toks)
 kind,rule=context(e,raw,kind,rule)
-local sample,fast
+local sample
 local result=api.storage.get("v4.sample.result")
-local watchResult=api.storage.get("v4.watch.result")
 if kind~="ignore"and native.parse(e)and identify(e,true)then
-if c.c or c.b2 then sample=slowDescribe(e,now,raw,text,toks,kind,rule,c)end
-if c.a or c.b then fast=fastInput(e,raw,text,toks,kind,rule,c)end
-if (sample and not result)or(fast and not watchResult)then
-local request=sample and sample.wire or ""
-if fast then request="W1\n"..table.concat({fast.which,win,c.similarity,hex(fast.key)},",").."\n"..request end
-api.storage.set("v4.sample.request",request)
+sample=slowDescribe(e,now,raw,text,toks,kind,rule,c)
+if sample and not result then
+api.storage.set("v4.sample.request",sample.wire)
 return
 end
 end
 local obs=native.observe(e)
 if kind=="ignore"then return end
-local pending,ci
-if sample then
-ci=identify(e,obs)
+if not sample then
+if result then error("V4: campione senza mittente verificato")end
+return
+end
+local ci=identify(e,obs)
 if not ci or not result then error("V4: campioni nativi non disponibili")end
+local pending
 if c.mode=="live"and(c.b2Live or c.cLive)then pending={}end
 slowDecide(e,ci,now,c,sample,result,pending)
-elseif result then error("V4: campione senza mittente verificato")end
-local hit=fastObserve(e,obs,now,win,raw,text,toks,kind,rule,c,fast)
-if not hit and pending and pending[1]then
+if pending and pending[1]then
 local d=pending[1]
 detected(e,ci,d[1],d[2],d[3],now,c,d[4],d[5],d[4],"-")
 end
 end)
-local function life(server)
-return 60*(windows[server]or 15)
-end
 api.on("timer",function(e)
 if not config(e.server)then api.log("V4: config non leggibile");return end
 local now=tonumber(e.timestamp)or 0
-for key,at in pairs(unres)do
-local server=key:match("^(.-)/")
-if now-at>life(server)then unres[key]=nil end
-end
 local p=pend[e.server]
 if p and now-(tonumber(p.at)or 0)>60 then pend[e.server]=nil end
 end)
@@ -841,17 +630,16 @@ end
 local function help(topic)
 if topic=="" or topic=="generale" then
 show("/lua mod stato | on | off | modo monitor|live | canali add|drop #canale | canali list [pagina] | close | reset")
-show("Guide: watchdog, whitelist, azioni, stats; /lua mod identita (motore nativo)")
+show("Guide: motori, whitelist, azioni, stats; /lua mod identita (motore nativo)")
 show("/lua mod stats [oggi|ieri|1d|7d|30d|all] [#canale] [utc]")
-elseif topic=="watchdog" or topic=="parametri" then
-show("motore ripetizioni|annunci|b1 on|off; motore b2|c live|monitor|off; parametro somiglianza|finestra|credito|minparole|raffica|occorrenze N")
-show("Annunci: minimo 3 (2-6); raffica 30s, 2 occorrenze; 0 disattiva raffica.")
-show("Credito: +1 beneficio dopo 5 messaggi normali distinti, massimo -3; entrambi i motori attivi.")
+elseif topic=="motori" then
+show("motore b2|c live|monitor|off")
+show("B2: annunci equivalenti, almeno 5 minuti, concentrazione 75%; C: ripetizioni esatte e famiglie comportamentali.")
 elseif topic=="whitelist" then
 show("/lua mod whitelist add NICK [#canale] | drop NICK | list [pagina]")
 elseif topic=="azioni" then
 show("Escalation 24h: avviso; mute 2m e 15m; 3h ban+kick per account o +v, altrimenti mute; ban+kick 24h.")
-else show("Argomenti: watchdog, parametri, whitelist, azioni")end
+else show("Argomenti: motori, whitelist, azioni")end
 end
 api.on("command",function(e)
 local raw=e.text or ""
@@ -866,9 +654,7 @@ local c=config(e.server)
 if not c then show("Archivio indisponibile; moderazione sospesa");return end
 if op=="stato" then
 local n=tonumber(api.storage.get("v4.channel.count"))or 0
-show(string.format("%s; modo %s; ripetizioni %s; annunci %s; canali %d; somiglianza %d%%; finestra %dm; credito -%d; minparole %d; raffica %ds; occorrenze %d",
-c.on and "ON" or "OFF",c.mode,c.a and "ON" or "OFF",
-c.b and "ON" or "OFF",n,c.similarity,c.minutes,c.credit,c.minwords,c.rapid,c.occ))
+show(string.format("%s; modo %s; canali %d",c.on and "ON" or "OFF",c.mode,n))
 show("Motore B2: "..slowMode(c,"b2").."; campioni SQLite")
 show("Motore C: "..slowMode(c,"c").."; campioni SQLite")
 return
@@ -899,22 +685,9 @@ if not saveCfg(e.server,c)then show("Modifica annullata: salvataggio fallito");r
 show("Motore "..group:upper()..": "..slowMode(c,group))
 return
 end
-if value~="on" and value~="off" then
-show("Uso: /lua mod motore ripetizioni|annunci on|off; motore b2|c live|monitor|off");return end
-if group=="a" or group=="ripetizioni" then c.a=value=="on"
-elseif group=="b" or group=="b1" or group=="annunci" then c.b=value=="on"
-else show("Motori: ripetizioni, annunci (B1), b2 e c (live|monitor|off)");return end
-finish()
+show("Motori disponibili: b2 e c (live|monitor|off); A e B1 rimossi")
 elseif op=="parametro" then
-local name,value=rest:match("^(%S+)%s+(%d+)$")
-local n=tonumber(value)
-local field=params[name]
-if not n or not field then help("parametri");return end
-local limits=ranges[field]
-if n<limits[1]or n>limits[2]then
-show(name..": "..limits[1]..".."..limits[2]);return end
-c[field]=n
-finish()
+show("Parametri A/B1 rimossi; /lua mod help motori")
 elseif op=="canali" then
 if rest=="list"or rest:match("^list%s+%d+$")then
 show(api.storage.get("v4.config.list")or "Elenco indisponibile");return
