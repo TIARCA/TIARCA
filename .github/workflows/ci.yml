@@ -12,7 +12,98 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  lua:
+    name: Native Lua
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+
+      - name: Test Lua stress proof classifier
+        run: python tools/test_ci_lua_stress.py
+
+      - name: Test native Lua host moderation regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/lua-native-host/classes
+          cmake -S app/src/main/cpp -B build/lua-native-host/cmake \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DTIARCA_LUA_HOST_METRICS=ON \
+            "-DCMAKE_C_FLAGS=-I${JAVA_HOME}/include -I${JAVA_HOME}/include/linux"
+          cmake --build build/lua-native-host/cmake --parallel 2
+          javac -d build/lua-native-host/classes \
+            app/src/main/java/io/mrarm/irc/lua/NativeLuaRuntime.java \
+            app/src/main/java/io/mrarm/irc/lua/LuaAutoModSamples.java \
+            app/src/main/java/io/mrarm/irc/lua/LuaAutoModConfig.java \
+            app/src/main/java/io/mrarm/irc/lua/LuaAutoModStats.java \
+            tools/lua-native-poc/HostAutoModSamples.java \
+            tools/lua-native-poc/HostLuaRuntimeTest.java \
+            tools/lua-native-poc/HostLuaStressTest.java
+          java -Djava.library.path=build/lua-native-host/cmake \
+            -cp build/lua-native-host/classes \
+            io.mrarm.irc.lua.HostLuaRuntimeTest
+
+      - name: Identify exact Lua stress inputs
+        id: stress_inputs
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: python tools/ci_lua_stress.py >> "$GITHUB_OUTPUT"
+
+      # Only reuse a successful identical host workload in this PR. No prefix
+      # matching, no cross-PR keys, and no reuse for main or release.
+      - name: Find prior successful Lua stress proof
+        id: proof
+        if: github.event_name == 'pull_request' && steps.stress_inputs.outputs.fingerprint != ''
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/tiarca-proof-lua-stress
+          key: tiarca-pr-${{ github.event.pull_request.number }}-lua-stress-v1-${{ steps.stress_inputs.outputs.fingerprint }}
+          lookup-only: true
+
+      - name: Stress native Lua at 5, 10, 25 and 50 messages per second
+        if: github.event_name != 'pull_request' || steps.proof.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          java -Djava.library.path=build/lua-native-host/cmake \
+            -cp build/lua-native-host/classes \
+            io.mrarm.irc.lua.HostLuaStressTest
+
+      - name: Record successful Lua stress proof
+        if: github.event_name == 'pull_request' && steps.stress_inputs.outputs.fingerprint != '' && steps.proof.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          FINGERPRINT: ${{ steps.stress_inputs.outputs.fingerprint }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/tiarca-proof-lua-stress"
+          printf '%s\n' "$FINGERPRINT" > "$RUNNER_TEMP/tiarca-proof-lua-stress/passed"
+
+      - name: Save Lua stress proof
+        if: github.event_name == 'pull_request' && steps.stress_inputs.outputs.fingerprint != '' && steps.proof.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/tiarca-proof-lua-stress
+          key: tiarca-pr-${{ github.event.pull_request.number }}-lua-stress-v1-${{ steps.stress_inputs.outputs.fingerprint }}
+
   test:
+    name: ${{ matrix.flavor == 'Standard' && 'Android (Standard)' || 'test (Fdroid)' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -35,46 +126,6 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: '3.x'
-
-      - name: Test native Lua host moderation regressions
-        if: matrix.flavor == 'Standard'
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p build/lua-native-host/classes
-          cmake -S app/src/main/cpp -B build/lua-native-host/cmake \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DTIARCA_LUA_HOST_METRICS=ON \
-            "-DCMAKE_C_FLAGS=-I${JAVA_HOME}/include -I${JAVA_HOME}/include/linux"
-          cmake --build build/lua-native-host/cmake --parallel 2
-          javac -d build/lua-native-host/classes \
-            app/src/main/java/io/mrarm/irc/lua/NativeLuaRuntime.java \
-            app/src/main/java/io/mrarm/irc/lua/LuaAutoModSamples.java \
-            app/src/main/java/io/mrarm/irc/lua/LuaAutoModConfig.java \
-            app/src/main/java/io/mrarm/irc/lua/LuaAutoModStats.java \
-            tools/lua-native-poc/HostAutoModSamples.java \
-            tools/lua-native-poc/HostLuaRuntimeTest.java \
-            tools/lua-native-poc/HostLuaStressTest.java
-          java -Djava.library.path=build/lua-native-host/cmake \
-            -cp build/lua-native-host/classes \
-            io.mrarm.irc.lua.HostLuaRuntimeTest
-
-      - name: Determine whether Lua stress tests are needed
-        id: lua_stress
-        if: matrix.flavor == 'Standard'
-        shell: bash
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: bash tools/ci_lua_stress_required.sh "$BASE_SHA" >> "$GITHUB_OUTPUT"
-
-      - name: Stress native Lua at 5, 10, 25 and 50 messages per second
-        if: matrix.flavor == 'Standard' && steps.lua_stress.outputs.required != 'false'
-        shell: bash
-        run: |
-          set -euo pipefail
-          java -Djava.library.path=build/lua-native-host/cmake \
-            -cp build/lua-native-host/classes \
-            io.mrarm.irc.lua.HostLuaStressTest
 
       - name: Test reproducibility audit classifier
         if: matrix.flavor == 'Standard'
@@ -110,19 +161,60 @@ jobs:
 
       - name: Inventory resolved dependencies
         shell: bash
+        env:
+          PREVIOUS_HEAD: ${{ github.event.before || github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
           variant="${{ matrix.flavor }}"
           variant="${variant,}"
           mkdir -p build/dependency-audit
-          gradle :app:dependencies --configuration "${variant}ReleaseRuntimeClasspath" > "build/dependency-audit/${variant}-release-runtime.txt"
-          gradle :app:dependencies --configuration "${variant}DebugRuntimeClasspath" > "build/dependency-audit/${variant}-debug-runtime.txt"
-          gradle :app:dependencies --configuration "${variant}DebugUnitTestRuntimeClasspath" > "build/dependency-audit/${variant}-unit-test-runtime.txt"
-          # Common configurations are audited once in the required Standard job.
+          # Same built-in DependencyReportTask and configurations, one Gradle
+          # invocation for the root reports. Retain the independent buildscript
+          # and included-plugin reports and their existing OSV validation.
+          tasks=(:app:tiarcaReleaseRuntimeReport :app:tiarcaDebugRuntimeReport :app:tiarcaUnitTestRuntimeReport)
           if [[ "$variant" == standard ]]; then
-            gradle :chatlib:dependencies --configuration testRuntimeClasspath > "build/dependency-audit/chatlib-test-runtime.txt"
+            tasks+=(:chatlib:tiarcaTestRuntimeReport)
+          fi
+          gradle -I tools/ci_dependency_inventory.init.gradle -PtiarcaInventoryFlavor="$variant" "${tasks[@]}"
+          reports=("$variant-release-runtime.txt" "$variant-debug-runtime.txt" "$variant-unit-test-runtime.txt")
+          if [[ "$variant" == standard ]]; then
+            reports+=(chatlib-test-runtime.txt)
             gradle buildEnvironment > "build/dependency-audit/buildscript-runtime.txt"
             gradle -p app/ircSettingsPlugin dependencies --configuration runtimeClasspath > "build/dependency-audit/settings-plugin-runtime.txt"
+          fi
+          # The audit parser requires a success marker and coordinates in every
+          # file. Add the marker only after all report tasks succeeded.
+          for report in "${reports[@]}"; do
+            test -s "build/dependency-audit/$report"
+            printf '\nBUILD SUCCESSFUL\n' >> "build/dependency-audit/$report"
+          done
+
+          # On rollout or any change to report generation, compare the actual
+          # parsed coordinate sets with the original CLI reports. Uncertain
+          # Git comparison also runs parity; never silently accept mismatch.
+          if [[ ! "$PREVIOUS_HEAD" =~ ^[0-9a-fA-F]{40}$ ]] ||
+              ! git diff --quiet "$PREVIOUS_HEAD" HEAD -- .github/workflows/ci.yml tools/ci_dependency_inventory.init.gradle tools/audit_maven_osv.py; then
+            baseline="$(mktemp -d)"
+            trap 'rm -rf "$baseline"' EXIT
+            gradle :app:dependencies --configuration "${variant}ReleaseRuntimeClasspath" > "$baseline/$variant-release-runtime.txt"
+            gradle :app:dependencies --configuration "${variant}DebugRuntimeClasspath" > "$baseline/$variant-debug-runtime.txt"
+            gradle :app:dependencies --configuration "${variant}DebugUnitTestRuntimeClasspath" > "$baseline/$variant-unit-test-runtime.txt"
+            if [[ "$variant" == standard ]]; then
+              gradle :chatlib:dependencies --configuration testRuntimeClasspath > "$baseline/chatlib-test-runtime.txt"
+            fi
+            PYTHONPATH=tools python - "$baseline" <<'PY'
+          from pathlib import Path
+          import sys
+          from audit_maven_osv import parse_reports
+
+          baseline = parse_reports(Path(sys.argv[1]))
+          combined = parse_reports(Path("build/dependency-audit"))
+          for name, expected in baseline.items():
+              actual = combined.get(name, set())
+              if actual != expected:
+                  raise SystemExit(f"{name}: missing={sorted(expected-actual)}, extra={sorted(actual-expected)}")
+              print(f"Inventory parity {name}: {len(actual)} resolved coordinates")
+          PY
           fi
 
       - name: Restore Robolectric framework cache
@@ -165,3 +257,20 @@ jobs:
           path: build/dependency-audit/
           retention-days: 7
 
+
+  # Preserve the exact existing required check name from the main ruleset.
+  # always() makes failed/skipped/cancelled prerequisites fail this gate,
+  # instead of reporting a successful skipped required check.
+  standard-gate:
+    name: test (Standard)
+    needs: [test, lua]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all Android and native Lua checks
+        env:
+          ANDROID_RESULT: ${{ needs.test.result }}
+          LUA_RESULT: ${{ needs.lua.result }}
+        run: |
+          set -euo pipefail
+          [[ "$ANDROID_RESULT" == success && "$LUA_RESULT" == success ]]
