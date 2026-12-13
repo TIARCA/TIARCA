@@ -104,7 +104,47 @@ def main():
         for item in base_dups:
             print("  ", item)
 
+    # The general strings closed by audit 4.5 must remain localized.
+    required_general = {("string", name) for name in (
+        "file_upload_insert_confirm", "file_upload_network_required", "file_upload_connection_required",
+        "file_upload_auth_required", "file_upload_busy", "file_upload_token_timeout",
+        "server_client_certificate_enabled", "server_client_certificate_help", "server_client_certificate_fingerprints",
+        "server_client_certificate_missing_key", "server_client_certificate_protected", "server_client_certificate_portable",
+        "server_client_certificate_help_title", "server_client_certificate_help_text", "server_client_certificate_help_fingerprint",
+        "server_client_certificate_copy_sha512", "server_client_certificate_copy_sha1", "server_client_certificate_copy_done",
+        "server_client_certificate_generate_confirm", "server_client_certificate_generate_failed", "server_client_certificate_import_mismatch",
+        "server_client_certificate_tls_required", "server_client_certificate_select_first", "server_client_certificate_backup_warning",
+        "message_format_preview_title", "message_format_message_layout", "message_format_event_layout",
+        "message_format_nickname_style", "message_format_bold", "message_format_italic",
+        "message_format_underline", "message_format_advanced", "message_format_avatars",
+        "message_format_custom_avatars", "notification_in_app_private_enabled", "notification_in_app_mentions_enabled",
+        "operator_composer_user_modes", "operator_composer_details", "operator_composer_unavailable",
+        "operator_composer_actions", "operator_composer_more_actions", "operator_composer_remove_ban",
+        "operator_composer_extban", "operator_composer_acting", "operator_composer_matching",
+        "operator_composer_mask_match", "operator_composer_preview", "operator_composer_regenerate",
+        "operator_composer_missing_extban", "operator_composer_modified", "operator_composer_manual",
+        "operator_composer_no_extras", "operator_composer_other_acting", "operator_composer_other_matching",
+        "operator_composer_others_count", "operator_composer_country", "operator_composer_unauth",
+        "operator_composer_account", "operator_composer_nonick", "operator_composer_auditorium",
+        "operator_composer_mute", "operator_composer_kick", "operator_composer_ban",
+        "operator_composer_timed", "operator_composer_nickname", "operator_composer_ident",
+        "operator_composer_host", "operator_composer_country_invalid", "lua_close_pvt_title",
+        "lua_close_pvt_empty", "lua_close_pvt_select_all", "lua_close_pvt_deselect_all",
+        "lua_close_pvt_selected", "lua_close_pvt_selected_count", "chat_target_changing",
+        "lua_close_pvt_result", "pref_reply_swipe_mode_title", "pref_reply_swipe_mode_message",
+        "pref_reply_swipe_mode_nickname", "pref_reply_swipe_mode_custom", "connection_event_attempt",
+        "connection_event_connected", "connection_event_failed", "connection_event_lost",
+        "connection_event_fallback", "connection_event_retry", "connection_event_dns",
+        "connection_event_refused", "connection_event_timeout", "connection_event_unreachable",
+        "connection_event_closed", "connection_event_reset", "connection_event_tls",
+        "connection_event_certificate", "connection_event_certificate_rejected", "connection_event_banned",
+        "connection_event_password", "connection_event_connect_failed", "connection_event_io",
+        "connection_event_unknown",
+    )}
     total_errors = 0
+    if not required_general <= base.keys():
+        print("Audit general keys missing from default resources:", sorted(required_general - base.keys()))
+        total_errors += len(required_general - base.keys())
     for locale in LOCALES:
         dirname = f"values-{locale}"
         data, dups = load_locale(dirname)
@@ -141,6 +181,11 @@ def main():
             for item in mismatches:
                 print("  ", item)
 
+        required_missing = required_general - data.keys()
+        required_empty = {key for key in required_general & data.keys() if not text_of(data[key]).strip()}
+        if required_missing or required_empty:
+            print("Audit general localization:", sorted(required_missing), sorted(required_empty))
+        total_errors += len(required_missing) + len(required_empty)
         total_errors += len(dups) + len(mismatches)
 
     # Each newly completed resource group must stay complete across all
