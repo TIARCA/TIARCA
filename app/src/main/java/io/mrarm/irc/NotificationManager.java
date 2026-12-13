@@ -171,7 +171,9 @@ public class NotificationManager {
         });
     }
 
-    private String mLastSummaryChannel = null;
+    private final Object mSummaryLock = new Object();
+    private boolean mSummaryQueued;
+    private String mLastSummaryChannel;
 
     public void processMessage(Context context, ServerConnectionInfo connection, String channel,
                                MessageInfo info, MessageId messageId) {
@@ -210,14 +212,14 @@ public class NotificationManager {
 
         if (rule == null || rule.settings.noNotification)
             return;
+        String summaryChannel = null;
         synchronized (channelManager) {
-            if (channelManager.addNotificationMessage(info, messageId)) {
-                if (rule.settings.notificationChannelId == null)
-                    ChannelNotificationManager.createChannel(context, rule);
-                updateSummaryNotification(context, rule.settings.notificationChannelId);
-                channelManager.showNotification(context, rule);
-            }
+            if (channelManager.addNotificationMessage(info, messageId))
+                summaryChannel = channelManager.showNotification(context, rule);
         }
+        // Never acquire another channel or connection map under this channel lock.
+        if (summaryChannel != null)
+            updateSummaryNotification(context, summaryChannel);
     }
 
     public boolean shouldMessageUseMentionFormatting(ServerConnectionInfo connection,
@@ -257,11 +259,13 @@ public class NotificationManager {
 
     public void clearAllNotifications(Context context, ServerConnectionInfo connection) {
         ConnectionManager connectionData = connection.getNotificationManager();
+        List<ChannelNotificationManager> removed;
         synchronized (connectionData.mChannels) {
-            for (ChannelNotificationManager mgr : connectionData.mChannels.values())
-                mgr.cancelNotification(context);
+            removed = new ArrayList<>(connectionData.mChannels.values());
             connectionData.mChannels.clear();
         }
+        for (ChannelNotificationManager mgr : removed)
+            mgr.retire(context);
         updateSummaryNotification(context, null);
     }
 
@@ -271,15 +275,15 @@ public class NotificationManager {
 
         ConnectionManager connData = connection.getNotificationManager();
         for (NotificationRule rule : NotificationRuleManager.getDefaultTopRules()) {
-            if (rule.appliesTo(connData, channel, message) && rule.settings.enabled)
+            if (rule.settings.enabled && rule.appliesTo(connData, channel, message))
                 return rule;
         }
         for (NotificationRule rule : NotificationRuleManager.getUserRules(connection.getConnectionManager().getContext())) {
-            if (rule.appliesTo(connData, channel, message) && rule.settings.enabled)
+            if (rule.settings.enabled && rule.appliesTo(connData, channel, message))
                 return rule;
         }
         for (NotificationRule rule : NotificationRuleManager.getDefaultBottomRules()) {
-            if (rule.appliesTo(connData, channel, message) && rule.settings.enabled)
+            if (rule.settings.enabled && rule.appliesTo(connData, channel, message))
                 return rule;
         }
         return null;
@@ -302,42 +306,60 @@ public class NotificationManager {
                                         String channel) {
         ChannelNotificationManager channelManager = connection.getNotificationManager()
                 .getChannelManager(channel, false);
-        if (channelManager != null)
+        if (channelManager != null) {
             channelManager.onNotificationDismissed();
+            updateSummaryNotification(context, null);
+        }
     }
 
 
     public void updateSummaryNotification(Context context, String channel) {
+        Context app = context.getApplicationContext();
+        synchronized (mSummaryLock) {
+            if (channel != null) mLastSummaryChannel = channel;
+            if (mSummaryQueued) return;
+            mSummaryQueued = true;
+        }
+        // Coalesce bursts and serialize summary posts/cancels on the main queue.
+        // The lock protects only the request, never a scan or an Android call.
+        mUiHandler.post(() -> {
+            String preferred;
+            synchronized (mSummaryLock) {
+                mSummaryQueued = false;
+                preferred = mLastSummaryChannel;
+            }
+            renderSummaryNotification(app, preferred);
+        });
+    }
+
+    private void renderSummaryNotification(Context context, String preferred) {
         ChannelNotificationManager first = null;
-        boolean isLong = false;
+        ChannelNotificationManager.SummarySnapshot firstSnapshot = null;
         int notificationCount = 0;
+        boolean preferredPresent = false;
         StringBuilder longBuilder = new StringBuilder();
-        for (ServerConnectionInfo info : ServerConnectionManager.getInstance(context).getConnections()) {
-            ConnectionManager cm = info.getNotificationManager();
-            synchronized (cm.mChannels) {
-                for (ChannelNotificationManager channelManager : cm.mChannels.values()) {
-                    if (channelManager.getNotificationMessageCount() == 0)
-                        continue;
-                    if (first == null) {
-                        first = channelManager;
-                    } else {
-                        longBuilder.append(context.getString(R.string.text_comma));
-                        isLong = true;
-                    }
-                    longBuilder.append(channelManager.getChannel());
-                    notificationCount++;
-                }
+        ServerConnectionManager manager = ServerConnectionManager.getInstance(null);
+        List<ServerConnectionInfo> connections = manager == null
+                ? java.util.Collections.emptyList() : manager.getConnections();
+        for (ServerConnectionInfo info : connections) {
+            for (ChannelNotificationManager channelManager : info.getNotificationManager().snapshotChannels()) {
+                ChannelNotificationManager.SummarySnapshot snapshot = channelManager.summarySnapshot();
+                if (snapshot == null) continue;
+                if (first == null) {
+                    first = channelManager;
+                    firstSnapshot = snapshot;
+                } else longBuilder.append(context.getString(R.string.text_comma));
+                if (snapshot.channelId.equals(preferred)) preferredPresent = true;
+                longBuilder.append(channelManager.getChannel());
+                notificationCount++;
             }
         }
-        // Remove the notification if no notification entries were found
         if (first == null) {
             NotificationManagerCompat.from(context).cancel(CHAT_SUMMARY_NOTIFICATION_ID);
             return;
         }
-        if (channel != null)
-            mLastSummaryChannel = channel;
         NotificationCompat.Builder notification = new NotificationCompat.Builder(context,
-                mLastSummaryChannel);
+                preferredPresent ? preferred : firstSnapshot.channelId);
         PendingIntent dismissIntent = PendingIntent.getBroadcast(context,
                 ChannelNotificationManager.CHAT_DISMISS_INTENT_ID_START + CHAT_SUMMARY_NOTIFICATION_ID,
                 ChannelNotificationManager.NotificationActionReceiver.getDismissIntentForSummary(context),
@@ -350,7 +372,7 @@ public class NotificationManager {
                 .setColor(ContextCompat.getColor(context, R.color.colorNotificationMention))
                 .setDeleteIntent(dismissIntent)
                 .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN);
-        if (isLong) {
+        if (notificationCount > 1) {
             PendingIntent intent = PendingIntent.getActivity(context, CHAT_SUMMARY_NOTIFICATION_ID,
                     MainActivity.getLaunchIntent(context, null, null),
                     PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -364,7 +386,7 @@ public class NotificationManager {
                     PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             notification
                     .setContentTitle(first.getChannel())
-                    .setContentText(first.getNotificationMessage(first.getNotificationMessageCount() - 1).getNotificationText(context))
+                    .setContentText(firstSnapshot.message.getNotificationText(context))
                     .setContentIntent(intent);
         }
         postNotification(context, CHAT_SUMMARY_NOTIFICATION_ID, notification.build());
@@ -385,11 +407,12 @@ public class NotificationManager {
 
     public void callUnreadMessageCountCallbacks(ServerConnectionInfo connection, String channel,
                                                 int messageCount, int oldMessageCount) {
+        List<UnreadMessageCountCallback> callbacks;
         synchronized (mGlobalUnreadCallbacks) {
-            for (UnreadMessageCountCallback cb : mGlobalUnreadCallbacks) {
-                cb.onUnreadMessageCountChanged(connection, channel, messageCount, oldMessageCount);
-            }
+            callbacks = new ArrayList<>(mGlobalUnreadCallbacks);
         }
+        for (UnreadMessageCountCallback cb : callbacks)
+            cb.onUnreadMessageCountChanged(connection, channel, messageCount, oldMessageCount);
         connection.getNotificationManager().callUnreadMessageCountCallbacks(channel, messageCount,
                 oldMessageCount);
     }
@@ -404,17 +427,16 @@ public class NotificationManager {
 
     private static boolean sChannelsCreated = false;
 
-    private static void createChannelGroups(Context ctx) {
+    private static synchronized void createChannelGroups(Context ctx) {
         if (sChannelsCreated)
             return;
-        sChannelsCreated = true;
-
         createChannelGroup(ctx, NOTIFICATION_CHANNEL_GROUP_SYSTEM,
                 ctx.getString(R.string.notification_channel_group_system));
         createChannelGroup(ctx, NOTIFICATION_CHANNEL_GROUP_DEFAULT_RULES,
                 ctx.getString(R.string.notification_channel_group_default));
         createChannelGroup(ctx, NOTIFICATION_CHANNEL_GROUP_USER_RULES,
                 ctx.getString(R.string.notification_channel_group_user));
+        sChannelsCreated = true;
     }
 
     public static String getSystemNotificationChannelGroup(Context ctx) {
@@ -444,7 +466,7 @@ public class NotificationManager {
     public static class ConnectionManager {
 
         private final ServerConnectionInfo mConnection;
-        private final Map<NotificationRule, Pattern> mCompiledPatterns = new HashMap<>();
+        private final Map<NotificationRule, Pattern> mCompiledPatterns = new java.util.WeakHashMap<>();
         private final Map<String, ChannelNotificationManager> mChannels = new HashMap<>();
         private final List<UnreadMessageCountCallback> mUnreadCallbacks = new ArrayList<>();
 
@@ -471,6 +493,10 @@ public class NotificationManager {
             }
         }
 
+        List<ChannelNotificationManager> snapshotChannels() {
+            synchronized (mChannels) { return new ArrayList<>(mChannels.values()); }
+        }
+
         /** Removes unread state left under a nickname replaced by IRC NICK. */
         public void discardRenamedChannel(String oldChannel) {
             ChannelNotificationManager old;
@@ -488,7 +514,7 @@ public class NotificationManager {
             }
             if (old != null) {
                 old.clearUnreadMessages();
-                old.cancelNotification(mConnection.getConnectionManager().getContext());
+                old.retire(mConnection.getConnectionManager().getContext());
             } else {
                 NotificationCountStorage.getInstance(mConnection.getConnectionManager().getContext())
                         .requestResetChannelCounter(mConnection.getUUID(), oldChannel);
@@ -513,12 +539,12 @@ public class NotificationManager {
 
         private void callUnreadMessageCountCallbacks(String channel, int messageCount,
                                                      int oldMessageCount) {
+            List<UnreadMessageCountCallback> callbacks;
             synchronized (mUnreadCallbacks) {
-                for (UnreadMessageCountCallback cb : mUnreadCallbacks) {
-                    cb.onUnreadMessageCountChanged(mConnection, channel, messageCount,
-                            oldMessageCount);
-                }
+                callbacks = new ArrayList<>(mUnreadCallbacks);
             }
+            for (UnreadMessageCountCallback cb : callbacks)
+                cb.onUnreadMessageCountChanged(mConnection, channel, messageCount, oldMessageCount);
         }
 
     }

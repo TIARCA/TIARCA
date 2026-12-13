@@ -3,10 +3,15 @@ package io.mrarm.irc.config;
 import android.content.Context;
 
 import java.io.BufferedReader;
-import java.io.BufferedWriter;
 import java.io.File;
-import java.io.FileReader;
-import java.io.FileWriter;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStreamReader;
+import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
+import android.util.AtomicFile;
+import android.util.Log;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
@@ -26,7 +31,7 @@ public class NotificationRuleManager {
     public static NotificationRule sZNCPlaybackRule;
     static List<NotificationRule> sDefaultTopRules;
     static List<NotificationRule> sDefaultBottomRules;
-    static List<NotificationRule> sUserRules;
+    static volatile List<NotificationRule> sUserRules;
     private static boolean sUserRulesLoaded;
 
     private static class UserRuleSettings {
@@ -66,41 +71,55 @@ public class NotificationRuleManager {
         sDefaultBottomRules.add(NotificationRuleManager.sChannelNoticeRule);
     }
 
-    public static void loadUserRuleSettings(Reader reader) {
+    public static synchronized void loadUserRuleSettings(Reader reader) {
         UserRuleSettings settings = SettingsHelper.getGson().fromJson(reader,
                 UserRuleSettings.class);
+        // Parse and validate the entire replacement before publishing any rules.
+        if (settings == null || settings.version < 0 ||
+                settings.version > UserRuleSettings.CURRENT_VERSION ||
+                settings.nickMentionRuleSettings == null || settings.directMessageRuleSettings == null ||
+                settings.directNoticeRuleSettings == null || settings.channelNoticeRuleSettings == null ||
+                settings.userRules == null)
+            throw new IllegalArgumentException("Invalid notification rule settings");
+        for (NotificationRule rule : settings.userRules) {
+            if (rule == null || rule.settings == null || rule.getAppliesTo() == null ||
+                    rule.getAppliesTo().contains(null))
+                throw new IllegalArgumentException("Invalid notification rule");
+            rule.updateRegex();
+        }
+        if (settings.version == 0) {
+            settings.directMessageRuleSettings.mentionFormatting = false;
+            settings.directNoticeRuleSettings.mentionFormatting = false;
+        }
         sZNCPlaybackRule.settings.enabled = settings.zncPlaybackRuleEnabled;
         sNickMentionRule.settings = settings.nickMentionRuleSettings;
         sDirectMessageRule.settings = settings.directMessageRuleSettings;
         sDirectNoticeRule.settings = settings.directNoticeRuleSettings;
         sChannelNoticeRule.settings = settings.channelNoticeRuleSettings;
-        if (settings.version == 0) {
-            // set the mentionFormatting to false for the direct message rules
-            sDirectMessageRule.settings.mentionFormatting = false;
-            sDirectNoticeRule.settings.mentionFormatting = false;
-        }
-        sUserRules = settings.userRules;
+        sUserRules = new CopyOnWriteArrayList<>(settings.userRules);
+        sUserRulesLoaded = true;
     }
 
-    public static boolean loadUserRuleSettings(Context context) {
-        if (sUserRulesLoaded)
-            return true;
-        sUserRulesLoaded = true;
-        try {
-            BufferedReader reader = new BufferedReader(new FileReader(
-                    new File(context.getFilesDir(), RULES_PATH)));
+    public static synchronized boolean loadUserRuleSettings(Context context) {
+        if (sUserRulesLoaded) return true;
+        AtomicFile file = new AtomicFile(new File(context.getFilesDir(), RULES_PATH));
+        try (FileInputStream input = file.openRead();
+             BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8))) {
             loadUserRuleSettings(reader);
-            reader.close();
             return true;
-        } catch (Exception ignored) {
+        } catch (java.io.FileNotFoundException ignored) {
+            // First launch: no saved rules yet.
+        } catch (Exception error) {
+            Log.w("NotificationRules", "Cannot read notification settings; preserving file", error);
         }
+        sUserRulesLoaded = true;
         return false;
     }
 
-    public static void saveUserRuleSettings(Context context, Writer writer) {
+    public static synchronized void saveUserRuleSettings(Context context, Writer writer) {
         UserRuleSettings settings = new UserRuleSettings();
         settings.version = UserRuleSettings.CURRENT_VERSION;
-        settings.userRules = getUserRules(context);
+        settings.userRules = new ArrayList<>(getUserRules(context));
         settings.zncPlaybackRuleEnabled = sZNCPlaybackRule.settings.enabled;
         settings.nickMentionRuleSettings = sNickMentionRule.settings;
         settings.directMessageRuleSettings = sDirectMessageRule.settings;
@@ -109,25 +128,41 @@ public class NotificationRuleManager {
         SettingsHelper.getGson().toJson(settings, writer);
     }
 
-    public static boolean saveUserRuleSettings(Context context) {
+    public static synchronized boolean saveUserRuleSettings(Context context) {
+        AtomicFile file = new AtomicFile(new File(context.getFilesDir(), RULES_PATH));
+        FileOutputStream stream = null;
         try {
-            BufferedWriter writer = new BufferedWriter(new FileWriter(
-                    new File(context.getFilesDir(), RULES_PATH)));
+            // Serialization must succeed before opening the replacement file.
+            StringWriter writer = new StringWriter();
             saveUserRuleSettings(context, writer);
-            writer.close();
+            byte[] data = writer.toString().getBytes(StandardCharsets.UTF_8);
+            stream = file.startWrite();
+            stream.write(data);
+            stream.getFD().sync();
+            file.finishWrite(stream);
+            stream = null;
+            // AtomicFile.finishWrite may only log rename failures on Android.
+            if (!java.util.Arrays.equals(data, file.readFully()))
+                throw new IOException("Notification settings commit verification failed");
             return true;
-        } catch (IOException ignored) {
+        } catch (IOException | RuntimeException error) {
+            if (stream != null) file.failWrite(stream);
+            Log.w("NotificationRules", "Cannot save notification settings", error);
+            return false;
         }
-        return false;
     }
 
     public static List<NotificationRule> getUserRules(Context context) {
-        if (sUserRules == null) {
-            loadUserRuleSettings(context);
-            if (sUserRules == null)
-                sUserRules = new ArrayList<>();
+        List<NotificationRule> rules = sUserRules;
+        if (rules != null) return rules;
+        synchronized (NotificationRuleManager.class) {
+            if (sUserRules == null) {
+                loadUserRuleSettings(context);
+                if (sUserRules == null)
+                    sUserRules = new CopyOnWriteArrayList<>();
+            }
+            return sUserRules;
         }
-        return sUserRules;
     }
 
     public static List<NotificationRule> getDefaultTopRules() {

@@ -15,11 +15,12 @@ public class NotificationRule {
     private int nameId = -1;
     private String regex;
     private boolean regexCaseInsensitive;
-    private List<AppliesToEntry> appliesTo = new ArrayList<>();
-    public NotificationSettings settings = new NotificationSettings();
+    private volatile List<AppliesToEntry> appliesTo = new ArrayList<>();
+    public volatile NotificationSettings settings = new NotificationSettings();
     public transient boolean notEditable = false;
 
     private transient Pattern mCompiledPattern;
+    private transient boolean mRegexPrepared;
 
     public NotificationRule() {
     }
@@ -64,7 +65,7 @@ public class NotificationRule {
         return regexCaseInsensitive;
     }
 
-    public void setRegex(String regex, boolean caseInsensitive) {
+    public synchronized void setRegex(String regex, boolean caseInsensitive) {
         this.regex = regex;
         this.regexCaseInsensitive = caseInsensitive;
         updateRegex();
@@ -85,14 +86,20 @@ public class NotificationRule {
         this.appliesTo = appliesTo;
     }
 
-    public void updateRegex() {
+    public synchronized void updateRegex() {
         // A previously static pattern must not remain active after editing this rule.
         mCompiledPattern = null;
-        if (regex == null)
+        mRegexPrepared = false;
+        if (regex == null) {
+            mRegexPrepared = true;
             return;
+        }
         Matcher matcher = CommandAliasManager.mMatchVariablesRegex.matcher(regex);
         if (!matcher.find())
             mCompiledPattern = Pattern.compile(regex, regexCaseInsensitive ? Pattern.CASE_INSENSITIVE : 0);
+        else
+            Pattern.compile(resolveSpecificRegex("nick"), regexCaseInsensitive ? Pattern.CASE_INSENSITIVE : 0);
+        mRegexPrepared = true;
     }
 
     private String resolveSpecificRegex(String currentNick) {
@@ -109,25 +116,31 @@ public class NotificationRule {
         return buf.toString();
     }
 
-    public Pattern createSpecificRegex(NotificationManager.ConnectionManager conn) {
+    public synchronized Pattern createSpecificRegex(NotificationManager.ConnectionManager conn) {
         return Pattern.compile(resolveSpecificRegex(conn.getConnection().getUserNick()),
                 regexCaseInsensitive ? Pattern.CASE_INSENSITIVE : 0);
     }
 
-    public Pattern getCompiledPattern(NotificationManager.ConnectionManager conn) {
-        if (mCompiledPattern != null)
+    public synchronized Pattern getCompiledPattern(NotificationManager.ConnectionManager conn) {
+        if (!mRegexPrepared) updateRegex();
+        if (mCompiledPattern != null) {
+            synchronized (conn.getCompiledPatterns()) { conn.getCompiledPatterns().remove(this); }
             return mCompiledPattern;
-        if (regex == null)
+        }
+        if (regex == null) {
+            synchronized (conn.getCompiledPatterns()) { conn.getCompiledPatterns().remove(this); }
             return null;
+        }
         return getCompiledPattern(conn, conn.getConnection().getUserNick());
     }
 
     /** Package-private for tests: a nickname change must invalidate a resolved ${nick} rule. */
-    Pattern getCompiledPattern(NotificationManager.ConnectionManager conn, String currentNick) {
-        if (mCompiledPattern != null)
+    synchronized Pattern getCompiledPattern(NotificationManager.ConnectionManager conn, String currentNick) {
+        if (!mRegexPrepared) updateRegex();
+        if (mCompiledPattern != null || regex == null) {
+            synchronized (conn.getCompiledPatterns()) { conn.getCompiledPatterns().remove(this); }
             return mCompiledPattern;
-        if (regex == null)
-            return null;
+        }
 
         String resolved = resolveSpecificRegex(currentNick);
         int flags = regexCaseInsensitive ? Pattern.CASE_INSENSITIVE : 0;
@@ -144,11 +157,12 @@ public class NotificationRule {
     }
 
     public boolean appliesTo(NotificationManager.ConnectionManager conn, String channel, MessageInfo message) {
-        if (regex != null && !getCompiledPattern(conn).matcher(message.getMessage()).find())
+        Pattern pattern = getCompiledPattern(conn);
+        if (pattern != null && (message.getMessage() == null || !pattern.matcher(message.getMessage()).find()))
             return false;
         boolean isNotice = message.getType() == MessageInfo.MessageType.NOTICE;
         for (AppliesToEntry entry : appliesTo) {
-            if (entry.server != null && entry.server != conn.getServerUUID())
+            if (entry.server != null && !entry.server.equals(conn.getServerUUID()))
                 continue;
             if (channel == null) {
                 if ((isNotice && !entry.matchDirectNotices) ||

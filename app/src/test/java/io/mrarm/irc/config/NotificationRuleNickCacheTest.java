@@ -72,4 +72,31 @@ public class NotificationRuleNickCacheTest {
         assertTrue(pattern.matcher("Marco[IT]: prova").find());
         assertFalse(pattern.matcher("MarcoI: prova").find());
     }
+
+    @Test
+    public void staticOrRemovedRegexReleasesDynamicCacheEntry() {
+        NotificationRule rule = nickRule();
+        NotificationManager.ConnectionManager conn = new NotificationManager.ConnectionManager(null);
+        rule.getCompiledPattern(conn, "Marco");
+        assertTrue(conn.getCompiledPatterns().containsKey(rule));
+        rule.setRegex("literal", false);
+        assertTrue(rule.getCompiledPattern(conn, "Marco").matcher("literal").find());
+        assertFalse(conn.getCompiledPatterns().containsKey(rule));
+        rule.setRegex("${nick}", false);
+        rule.getCompiledPattern(conn, "Marco");
+        rule.setRegex(null, false);
+        org.junit.Assert.assertNull(rule.getCompiledPattern(conn, "Marco"));
+        assertFalse(conn.getCompiledPatterns().containsKey(rule));
+    }
+
+    @Test
+    public void deserializedStaticRegexCompilesOnceWithoutConnectionCache() {
+        NotificationRule rule = SettingsHelper.getGson().fromJson(
+                "{\"regex\":\"literal\",\"regexCaseInsensitive\":true}", NotificationRule.class);
+        NotificationManager.ConnectionManager conn = new NotificationManager.ConnectionManager(null);
+        Pattern pattern = rule.getCompiledPattern(conn, "Marco");
+        assertTrue(pattern.matcher("LITERAL").find());
+        assertSame(pattern, rule.getCompiledPattern(conn, "Other"));
+        assertTrue(conn.getCompiledPatterns().isEmpty());
+    }
 }
