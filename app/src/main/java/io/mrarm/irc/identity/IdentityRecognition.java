@@ -19,8 +19,7 @@ public final class IdentityRecognition {
             "localhost","services.simosnap.com","bot.simosnap.com","*","0","unknown",
             "0.0.0.0","127.0.0.1","::1"));
     private static final Pattern GENERIC_NICK = Pattern.compile("(guest|utente|user|ospite)[0-9_-]*");
-    private static final Pattern CLOAK_PREFIX = Pattern.compile("simosnap-[a-z0-9]+");
-    private static final Pattern CLOAK_LABEL = Pattern.compile("[a-z0-9-]+");
+    private static final Pattern CLOAK = Pattern.compile("simosnap-[a-z0-9]+(?:\\.[a-z0-9-]+)*");
     public enum Kind {
         ACCOUNT(1,2), NICK_CHANGE(2,0), NICK_IDENT(3,3), NICK_PROVIDER(4,3), NICK_IP1(5,3), NICK_IP2(6,3),
         HOST_IDENT(7,2), IDENT_PROVIDER(8,2), IDENT_IP1(9,2), IDENT_IP2(10,2), ACCOUNT_CHANGE(11,0), CHGHOST(12,0);
@@ -81,12 +80,6 @@ public final class IdentityRecognition {
             this.at = at;
             sessionScope=clean(scope,128);
         }
-        private Sample(Sample source, String scope) {
-            network=source.network; mapping=source.mapping; nick=source.nick;
-            ident=source.ident; host=source.host; account=source.account; at=source.at;
-            sessionScope=clean(scope,128); generatedKeys=source.generatedKeys;
-        }
-        Sample withScope(String scope) { return new Sample(this,scope); }
         public boolean valid() {
             return !network.isEmpty() && !nick.isEmpty() && at > 0 &&
                     !ident.isEmpty() && !host.isEmpty();
@@ -127,9 +120,6 @@ public final class IdentityRecognition {
     static boolean authenticated(String a) { return a != null && !a.isEmpty() && !"*".equals(a) && !"0".equals(a); }
     static String fold(String s, IRCCaseMapping mapping) {
         return mapping.fold(s);
-    }
-    private static boolean goodNick(String n) {
-        return !n.isEmpty() && !GENERIC_NICK.matcher(n).matches();
     }
     private static boolean distinct(String i) {
         return i.length() >= 5 && !GENERIC_IDENT.contains(i);
@@ -173,24 +163,22 @@ public final class IdentityRecognition {
         List<Key> result=new ArrayList<>(9);
         String n=fold(s.nick,s.mapping), a=fold(s.account,s.mapping);
         String i=s.ident.toLowerCase(Locale.ROOT), h=s.host.toLowerCase(Locale.ROOT);
-        boolean nick=goodNick(n), ident=distinct(i), host=!h.isEmpty()&&!GENERIC_HOST.contains(h);
+        boolean nick=!n.isEmpty()&&!GENERIC_NICK.matcher(n).matches(), ident=distinct(i), host=!h.isEmpty()&&!GENERIC_HOST.contains(h);
         // Keep separate namespace for different server CASEMAPPING settings.
         String m=s.mapping.name();
         if(authenticated(a)) add(result,Kind.ACCOUNT,m,a);
         if(nick&&ident) add(result,Kind.NICK_IDENT,m,n,i);
         if(host&&ident) add(result,Kind.HOST_IDENT,h,i);
-        if(host&&SIMOSNAP.equals(s.network)&&h.startsWith("simosnap-")) {
+        if(host&&SIMOSNAP.equals(s.network)&&CLOAK.matcher(h).matches()) {
             String[] labels=h.split("\\.",-1);
-            boolean valid=CLOAK_PREFIX.matcher(labels[0]).matches();
-            for(int j=1;j<labels.length;j++) valid &= CLOAK_LABEL.matcher(labels[j]).matches();
-            if(valid && labels.length>=4 && labels[labels.length-1].equals("ip")) {
+            if(labels.length>=4 && labels[labels.length-1].equals("ip")) {
                 // Equality of last one/two cloak labels only. No IP decoding, no CIDR claims.
                 int end=labels.length-1;
                 String one=pack(Integer.toString(labels.length),labels[end-1]);
                 String two=pack(Integer.toString(labels.length),labels[end-2],labels[end-1]);
                 if(nick) { add(result,Kind.NICK_IP1,m,n,one); add(result,Kind.NICK_IP2,m,n,two); }
                 if(ident) { add(result,Kind.IDENT_IP1,i,one); add(result,Kind.IDENT_IP2,i,two); }
-            } else if(valid && labels.length>=3 && !h.endsWith(".ip")) {
+            } else if(labels.length>=3 && !h.endsWith(".ip")) {
                 int end=labels.length;
                 int count=h.endsWith(".co.uk")||h.endsWith(".com.au")?3:2;
                 if(end>count) {

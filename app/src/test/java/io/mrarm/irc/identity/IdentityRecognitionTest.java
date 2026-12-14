@@ -85,18 +85,14 @@ public class IdentityRecognitionTest {
                 sample("Guest1","guest","localhost",null).tuple());
     }
 
-    @Test public void transportScopeDoesNotChangeNormalizedObservationOrCriteria() {
-        IdentityRecognition.Sample raw=sample("A[ce","abcdef","SimosNap-a.b.c.IP","0");
-        IdentityRecognition.Sample scoped=raw.withScope("transport:1");
-        assertEquals(raw.tuple(),scoped.tuple());
-        assertEquals(raw.at,scoped.at);
-        assertEquals("transport:1",scoped.sessionScope);
-        assertTrue(raw.sessionScope.isEmpty());
-        assertEquals(kinds(raw),kinds(scoped));
-        for(IdentityRecognition.Key k:IdentityRecognition.keys(raw))
-            assertEquals(k.value(),key(scoped,k.kind));
-        assertFalse(sample("Alice",null,"host","acct").withScope("transport:2").valid());
-        assertTrue(raw.withScope("invalid scope").sessionScope.isEmpty());
+    @Test public void malformedCloaksNeverProduceProviderOrIpKeys() {
+        for(String host:Arrays.asList("SimosNap-.b.c.IP","SimosNap-a..c.IP",
+                "SimosNap-a.b.c.IP.","SimosNap-a_.b.c.IP","SimosNap-a.b.c!net.it")) {
+            assertEquals(new HashSet<>(Arrays.asList(NICK_IDENT,HOST_IDENT)),
+                    kinds(sample("Alice","abcdef",host,null)));
+        }
+        assertTrue(kinds(sample("Guest12","android","SimosNap-a.b.c.IP",null)).isEmpty());
+        assertTrue(kinds(sample("GuestX","abcdef","SimosNap-a.b.c.IP",null)).contains(NICK_IP1));
     }
 
     @Test public void typedKeyPartsKeepTheDurablePackedRepresentation() {

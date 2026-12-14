@@ -111,7 +111,7 @@ public final class IdentityCollector implements PassiveIdentityObserver {
             session=fresh(mapping,raw.nick,raw.ident,raw.host);scopes.put(key,session);
         }
         noteAccount(session,raw.account);
-        IdentityRecognition.Sample before=raw.withScope(session.scope);
+        IdentityRecognition.Sample before=new IdentityRecognition.Sample(network,mapping,nick,ident,host,account,receivedAt,session.scope);
         IdentityRecognition.Event event;
         if(newNick!=null&&transition!=null) {
             IdentityRecognition.Sample next=new IdentityRecognition.Sample(network,mapping,newNick,newIdent,newHost,newAccount,receivedAt);
@@ -124,7 +124,8 @@ public final class IdentityCollector implements PassiveIdentityObserver {
             afterSession.nick=next.nick;
             scopes.remove(key);
             scopes.put(nickKey(mapping,newNick),afterSession);
-            IdentityRecognition.Sample after=next.withScope(afterSession.scope);
+            IdentityRecognition.Sample after=new IdentityRecognition.Sample(network,mapping,newNick,newIdent,newHost,newAccount,
+                    receivedAt,afterSession.scope);
             event=new IdentityRecognition.Event(before,after,IdentityRecognition.Kind.valueOf(transition));
         } else {
             event=new IdentityRecognition.Event(before);
