@@ -115,7 +115,7 @@ public class LuaDispatchSlotsTest {
         LuaDispatchSlots.Ticket later=slots.reserve("mod","b",true,true);
         assertNull(slots.submit(later,()->order.add("later")));
         for(int i=1;i<=5000;i++) {
-            assertTrue(batch.contains(i));
+            assertTrue(i>batch.after&&i<=batch.through);
             batch.after=i;
             assertEquals(3,slots.size());
             if(i<5000) {
@@ -127,7 +127,7 @@ public class LuaDispatchSlotsTest {
                 assertTrue(order.isEmpty());
             }
         }
-        assertFalse(batch.contains(5001));
+        assertEquals(batch.through,batch.after);
         slots.finish(current).run();
         slots.finish(command).run();
         assertEquals(Arrays.asList("command","later"),order);

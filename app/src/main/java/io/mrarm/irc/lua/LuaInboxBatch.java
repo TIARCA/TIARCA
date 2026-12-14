@@ -11,5 +11,4 @@ final class LuaInboxBatch {
         this.script=script;this.epoch=epoch;this.after=after;this.through=through;
         this.recoveredThrough=recoveredThrough;
     }
-    boolean contains(long id){return id>after&&id<=through;}
 }

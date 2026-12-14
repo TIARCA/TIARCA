@@ -14,7 +14,6 @@ final class LuaDispatchSlots {
         Runnable task;
         long inboxId;
         String inboxSource;
-        int inboxEpoch;
         boolean preserveInbox;
         LuaInboxBatch inboxBatch;
         Ticket(String script, String server, boolean serial, boolean autoMod, boolean harvester) {

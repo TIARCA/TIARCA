@@ -141,8 +141,7 @@ public class LuaAutoModStorageTest {
         state=snap(1,"1",NOW+3);
         assertFalse(db.commit(SCRIPT,state.version,java.util.Collections.emptyList(),source+"0"));
         assertTrue(db.inboxAcked(SCRIPT,source+"0")); // No-op callbacks are acknowledged too.
-        db.forgetInboxAck(SCRIPT,source);
-        assertFalse(db.inboxAcked(SCRIPT,source));
+        assertFalse(db.inboxAcked(SCRIPT,source)); // The newer serial decision replaces the prior receipt.
         assertTrue(db.inboxAcked(SCRIPT,source+"0"));
     }
 
@@ -162,13 +161,17 @@ public class LuaAutoModStorageTest {
             inbox=new LuaAutoModInbox(context,spoolFile);
             db=new LuaAutoModStorage(context,directory,legacy);
             assertEquals(2,inbox.count());
-            LuaAutoModInbox.Ref first=inbox.next(SCRIPT,0);
+            LuaAutoModInbox.Row first=inbox.next(SCRIPT,0,Long.MAX_VALUE);
             assertEquals(committed,first.id);assertTrue(db.inboxAcked(SCRIPT,first.source));
-            assertTrue(inbox.remove(first.id));db.forgetInboxAck(SCRIPT,first.source);
-            LuaAutoModInbox.Ref second=inbox.next(SCRIPT,0);
+            assertTrue(inbox.remove(first.id));
+            LuaAutoModInbox.Row second=inbox.next(SCRIPT,0,Long.MAX_VALUE);
             assertEquals(pending,second.id);assertFalse(db.inboxAcked(SCRIPT,second.source));
-            assertEquals("second",inbox.read(second.id).text);
+            assertEquals("second",second.text);
             assertEquals(inf(1,NOW),value(snap(1,"1",NOW+2),INF));
+            state=snap(1,"1",NOW+2);
+            db.commit(SCRIPT,state.version,java.util.Collections.emptyList(),second.source);
+            assertTrue(db.inboxAcked(SCRIPT,second.source));
+            assertFalse(db.inboxAcked(SCRIPT,first.source));
         } finally {inbox.close();}
     }
 
@@ -659,5 +662,30 @@ public class LuaAutoModStorageTest {
         assertEquals("0,0",value(snap(1,"1",NOW+86405),INF));
         db.remove(SCRIPT);
         assertTrue(db.portable(SCRIPT).isEmpty());
+    }
+
+    @Test public void schemaEightRetiresPreviousSessionReceiptsButPreservesState() throws Exception {
+        LuaScriptStorage.Snapshot state=snap(1,"1",NOW);
+        assertTrue(db.commit(SCRIPT,state.version,Arrays.asList("store",RECORD,"3")));
+        android.database.sqlite.SQLiteDatabase raw=db.getWritableDatabase();
+        raw.execSQL("DROP TABLE inbox_acks");
+        raw.execSQL("CREATE TABLE inbox_acks(script TEXT NOT NULL,source TEXT NOT NULL,PRIMARY KEY(script,source)) WITHOUT ROWID");
+        raw.execSQL("INSERT INTO inbox_acks VALUES(?,?)",new Object[]{SCRIPT,"previous:1"});
+        raw.execSQL("INSERT INTO inbox_acks VALUES(?,?)",new Object[]{SCRIPT,"previous:2"});
+        raw.setVersion(8);
+        db.close();db=new LuaAutoModStorage(context,directory,legacy);
+        assertFalse(db.inboxAcked(SCRIPT,"previous:1"));
+        assertFalse(db.inboxAcked(SCRIPT,"previous:2"));
+        assertEquals(inf(3,NOW),value(snap(1,"1",NOW+1),INF));
+        state=snap(1,"1",NOW+1);
+        assertFalse(db.commit(SCRIPT,state.version,java.util.Collections.emptyList(),"new:1"));
+        state=snap(1,"1",NOW+2);
+        assertFalse(db.commit(SCRIPT,state.version,java.util.Collections.emptyList(),"new:2"));
+        try(android.database.Cursor cursor=db.getReadableDatabase().rawQuery(
+                "SELECT count(*) FROM inbox_acks WHERE script=?",new String[]{SCRIPT})) {
+            assertTrue(cursor.moveToFirst());
+            assertEquals(1,cursor.getInt(0));
+        }
+        assertTrue(db.inboxAcked(SCRIPT,"new:2"));
     }
 }

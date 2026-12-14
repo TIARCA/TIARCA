@@ -595,12 +595,6 @@ public final class LuaScriptStore {
     synchronized boolean autoModInboxAcked(String script,String source) {
         return autoModStorage.inboxAcked(script,source);
     }
-    synchronized void forgetAutoModInboxAck(String script,String source) {
-        autoModStorage.forgetInboxAck(script,source);
-    }
-    synchronized void purgeOldAutoModInboxAcks(String session) {
-        autoModStorage.purgeOldInboxAcks(session);
-    }
 
     synchronized void applyStorage(String id, String server, String operation,
                                    String key, String value) throws IOException {

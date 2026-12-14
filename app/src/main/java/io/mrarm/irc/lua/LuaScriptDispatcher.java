@@ -1188,7 +1188,6 @@ public final class LuaScriptDispatcher {
             metrics.add(LuaEngineMetrics.Count.INBOX_ABANDONED,abandoned);
             inboxDepth.set(inbox.count());
             inboxInitialized=true;
-            store.purgeOldAutoModInboxAcks(observationSession);
         } catch(RuntimeException failure) {inboxError(failure);}
     }
 
@@ -1321,7 +1320,7 @@ public final class LuaScriptDispatcher {
         // Reserve ordering before reading any row. This placeholder has no
         // network and will be replaced by a fresh row ticket when activated.
         LuaDispatchSlots.Ticket slot=dispatchSlots.reserve(scriptId,"",true,true);
-        slot.inboxBatch=batch;slot.inboxEpoch=epoch;
+        slot.inboxBatch=batch;
         inboxTails.put(scriptId,batch);
         inboxScheduled.put(scriptId,through);
         Runnable ready=dispatchSlots.submit(slot,()->startInboxBatch(slot));
@@ -1330,49 +1329,31 @@ public final class LuaScriptDispatcher {
 
     private boolean currentInboxBatch(LuaDispatchSlots.Ticket slot) {
         return slot.inboxBatch!=null&&dispatchSlots.valid(slot)&&remote!=null&&
-                slot.inboxEpoch==identityEpoch.get()&&!slot.preserveInbox;
+                slot.inboxBatch.epoch==identityEpoch.get()&&!slot.preserveInbox;
     }
 
     private void startInboxBatch(LuaDispatchSlots.Ticket slot) {
-        if(!currentInboxBatch(slot)){finishSlot(slot);return;}
-        LuaInboxBatch batch=slot.inboxBatch;
-        try {
-            LuaAutoModInbox.Ref ref=inbox.next(batch.script,batch.after);
-            if(ref==null||!batch.contains(ref.id)) {
-                if(inboxTails.get(batch.script)==batch)inboxTails.remove(batch.script);
-                slot.inboxBatch=null;finishSlot(slot);return;
-            }
-            LuaDispatchSlots.Ticket next=dispatchSlots.continueInbox(slot,ref.server);
-            if(next==null){finishSlot(slot);return;}
-            next.inboxBatch=batch;next.inboxEpoch=batch.epoch;
-            dispatchBatchRow(batch,next,ref);
-        } catch(RuntimeException failure) {
-            inboxError(failure);
-            io.postDelayed(()->startInboxBatch(slot),1000L);
-        }
-    }
-
-    private void dispatchBatchRow(LuaInboxBatch batch,LuaDispatchSlots.Ticket slot,LuaAutoModInbox.Ref ref) {
-        batch.after=ref.id;
-        slot.inboxId=ref.id;slot.inboxSource=ref.source;
-        if(ref.id<=batch.recoveredThrough)metrics.inc(LuaEngineMetrics.Count.INBOX_REPLAYED);
-        dispatchInboxMessage(ref,slot,batch.epoch);
+        if(!advanceInboxBatch(slot))finishSlot(slot);
     }
 
     /** Advance with a fresh ticket so a late reply cannot complete another row. */
-    private boolean continueInboxBatch(LuaDispatchSlots.Ticket slot) {
+    private boolean advanceInboxBatch(LuaDispatchSlots.Ticket slot) {
         if(!currentInboxBatch(slot))return false;
         LuaInboxBatch batch=slot.inboxBatch;
         try {
-            LuaAutoModInbox.Ref ref=inbox.next(batch.script,batch.after);
-            if(ref==null||!batch.contains(ref.id)) {
+            LuaAutoModInbox.Row row=inbox.next(batch.script,batch.after,batch.through);
+            if(row==null) {
                 if(inboxTails.get(batch.script)==batch)inboxTails.remove(batch.script);
+                slot.inboxBatch=null;
                 return false;
             }
-            LuaDispatchSlots.Ticket next=dispatchSlots.continueInbox(slot,ref.server);
+            LuaDispatchSlots.Ticket next=dispatchSlots.continueInbox(slot,row.server);
             if(next==null)return false;
-            next.inboxBatch=batch;next.inboxEpoch=batch.epoch;
-            dispatchBatchRow(batch,next,ref);
+            next.inboxBatch=batch;
+            batch.after=row.id;
+            next.inboxId=row.id;next.inboxSource=row.source;
+            if(row.id<=batch.recoveredThrough)metrics.inc(LuaEngineMetrics.Count.INBOX_REPLAYED);
+            dispatchInboxMessage(row,next,batch.epoch);
             return true;
         } catch(RuntimeException failure) {
             inboxError(failure);
@@ -1405,29 +1386,23 @@ public final class LuaScriptDispatcher {
         return data;
     }
 
-    private void dispatchInboxMessage(LuaAutoModInbox.Ref ref,LuaDispatchSlots.Ticket slot,int epoch) {
+    private void dispatchInboxMessage(LuaAutoModInbox.Row row,LuaDispatchSlots.Ticket slot,int epoch) {
         if(!dispatchSlots.valid(slot)||remote==null||epoch!=identityEpoch.get()) {
             finishSlot(slot);return;
         }
-        LuaAutoModInbox.Row row;
         try {
-            if(store.autoModInboxAcked(ref.script,ref.source)) {
-                if(removeInbox(ref.id,ref.script,ref.source,true))slot.inboxId=0;
+            if(store.autoModInboxAcked(row.script,row.source)) {
+                if(removeInbox(row.id,true))slot.inboxId=0;
                 finishSlot(slot);return;
             }
-            row=inbox.read(ref.id);
-        } catch(IOException invalid) {
-            // A structurally invalid row is terminal; do not loop forever.
-            inboxError(invalid);finishSlot(slot);return;
         } catch(RuntimeException failure) {
-            // Retry a transient read failure before dispatch; no callback has run.
             inboxError(failure);
-            io.postDelayed(()->dispatchInboxMessage(ref,slot,epoch),1000L);
+            io.postDelayed(()->dispatchInboxMessage(row,slot,epoch),1000L);
             return;
         }
         try {
-            LuaScriptStore.Script script=store.find(ref.script);
-            if(row==null||script==null||!script.isEnabledOn(ref.server)||!queuedAutoMod(script)||
+            LuaScriptStore.Script script=store.find(row.script);
+            if(script==null||!script.isEnabledOn(row.server)||!queuedAutoMod(script)||
                     !script.allowUserInfo||!script.sha256.equals(row.hash)||
                     !observationSession.equals(row.session)||row.policy!=currentInboxPolicy(row.script)||
                     !running||console.isPaused(row.server)||console.generation(row.server)!=row.generation||
@@ -1435,6 +1410,7 @@ public final class LuaScriptDispatcher {
                     !subscriptions.accepts(row.script,row.server,"message")) {
                 finishSlot(slot);return;
             }
+            String[] sender=row.sender();
             LuaUserSnapshot users=new LuaUserSnapshot();
             try {
                 ServerConnectionInfo connection=ServerConnectionManager.getInstance(context)
@@ -1446,31 +1422,28 @@ public final class LuaScriptDispatcher {
             } catch(RuntimeException unavailable) {users=new LuaUserSnapshot();}
             Bundle data=eventData(row.script,"message",row.server,row.channel,row.nick,row.text,
                     "normal",row.at,row.source,LuaChannelSnapshot.empty(),users,true);
-            data.putStringArray(LuaDiagnosticService.EXTRA_SENDER,Arrays.copyOf(row.sender,5));
+            data.putStringArray(LuaDiagnosticService.EXTRA_SENDER,Arrays.copyOf(sender,5));
             Message message=Message.obtain(null,LuaDiagnosticService.REQUEST_EVENT);
             message.setData(data);
             Pending request=new Pending(row.script,row.server,row.channel,row.nick,"message",true,
                     row.generation,"",row.text,row.at);
             request.sourceId=row.source;request.senderMembership=inboxMembership.token(row.membership);
-            request.archiveCapture=row.sender;request.archiveAnchor=row.anchor;
+            request.archiveCapture=sender;request.archiveAnchor=row.anchor;
             request.slot=slot;request.epoch=epoch;request.autoPolicy=row.policy;
             request.receivedNanos=row.receivedNanos==0?System.nanoTime():row.receivedNanos;
             metrics.inc(LuaEngineMetrics.Count.PREPARED);
             dispatchPrepared(message,request);
-        } catch(RuntimeException failure) {
+        } catch(IOException | RuntimeException failure) {
             inboxError(failure);finishSlot(slot);
         }
     }
 
-    private boolean removeInbox(long row,String script,String source,boolean committed) {
+    private boolean removeInbox(long row,boolean committed) {
         try {
             if(inbox.remove(row)) {
                 inboxDepth.decrementAndGet();
                 metrics.inc(committed?LuaEngineMetrics.Count.INBOX_COMMITTED:LuaEngineMetrics.Count.INBOX_DISCARDED);
             }
-            // Delete the receipt only after the spool row is gone. If this
-            // operation fails the receipt still prevents duplicate processing.
-            if(committed)store.forgetAutoModInboxAck(script,source);
             return true;
         } catch(RuntimeException failure) {inboxError(failure);return false;}
     }
@@ -1793,12 +1766,12 @@ public final class LuaScriptDispatcher {
         if (slot == null) return;
         io.post(() -> {
             if(slot.inboxId!=0&&!slot.preserveInbox&&dispatchSlots.valid(slot)&&
-                    remote!=null&&slot.inboxEpoch==identityEpoch.get()) {
+                    remote!=null&&slot.inboxBatch!=null&&slot.inboxBatch.epoch==identityEpoch.get()) {
                 // A terminal rejection is not replayed forever. An invalidated
                 // sandbox slot, in contrast, leaves its row for the replacement.
                 try {
                     boolean acked=store.autoModInboxAcked(slot.script,slot.inboxSource);
-                    if(!removeInbox(slot.inboxId,slot.script,slot.inboxSource,acked)) {
+                    if(!removeInbox(slot.inboxId,acked)) {
                         io.postDelayed(()->finishSlot(slot),1000L);return;
                     }
                     slot.inboxId=0;
@@ -1807,7 +1780,7 @@ public final class LuaScriptDispatcher {
                     io.postDelayed(()->finishSlot(slot),1000L);return;
                 }
             }
-            if(continueInboxBatch(slot))return;
+            if(advanceInboxBatch(slot))return;
             Runnable ready = dispatchSlots.finish(slot);
             if (ready != null && !slot.preserveInbox) ready.run();
         });
@@ -2110,7 +2083,7 @@ public final class LuaScriptDispatcher {
                     }
                     metrics.inc(wrote ? LuaEngineMetrics.Count.STORAGE_WRITE : LuaEngineMetrics.Count.STORAGE_NOOP);
                     if(request.slot.inboxId!=0) {
-                        if(removeInbox(request.slot.inboxId,id,request.sourceId,true))
+                        if(removeInbox(request.slot.inboxId,true))
                             request.slot.inboxId=0;
                     }
                     enrichNativeAutoModLogs(request,actions);

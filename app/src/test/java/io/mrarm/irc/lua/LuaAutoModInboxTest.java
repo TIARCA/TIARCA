@@ -28,22 +28,23 @@ public class LuaAutoModInboxTest {
             inbox.close();inbox=new LuaAutoModInbox(context,file);
             assertEquals(0,inbox.beginSession("session"));
             assertEquals(151,inbox.count());
+            assertNull(inbox.next("script",0,ids[0]-1));
+            assertEquals(ids[0],inbox.next("script",0,ids[0]).id);
             assertEquals(ids[149],inbox.last("script"));
             assertEquals(0,inbox.last("missing"));
             long last=0;
             for(int i=0;i<ids.length;i++) {
-                LuaAutoModInbox.Ref ref=inbox.next("script",last);
-                assertNotNull(ref);assertEquals(ids[i],ref.id);
-                LuaAutoModInbox.Row row=inbox.read(ref.id);
-                assertEquals("message "+i,row.text);assertArrayEquals(SENDER,row.sender);
+                LuaAutoModInbox.Row row=inbox.next("script",last,Long.MAX_VALUE);
+                assertNotNull(row);assertEquals(ids[i],row.id);
+                assertEquals("message "+i,row.text);assertArrayEquals(SENDER,row.sender());
                 assertEquals(i%2==0?"net1":"net2",row.server);
                 assertEquals("session:"+i,row.source);assertEquals(1000+i,row.at);
                 assertEquals(1,row.generation);assertEquals(2,row.policy);
                 assertEquals("anchor-"+i,row.anchor);assertEquals(5,row.membership);
                 assertEquals(123+i,row.receivedNanos);
-                last=ref.id;assertTrue(inbox.remove(ref.id));assertFalse(inbox.remove(ref.id));
+                last=row.id;assertTrue(inbox.remove(row.id));assertFalse(inbox.remove(row.id));
             }
-            assertNull(inbox.next("script",last));assertEquals(1,inbox.count());
+            assertNull(inbox.next("script",last,Long.MAX_VALUE));assertEquals(1,inbox.count());
             assertEquals(1,inbox.beginSession("new-process")); // No synthetic live membership.
             assertEquals(0,inbox.count());
         } finally {inbox.close();deleteDatabase(file);}
@@ -67,8 +68,8 @@ public class LuaAutoModInboxTest {
             assertTrue(inbox.compactFreedPages());
             assertFalse(inbox.compactFreedPages());
             assertEquals(1,inbox.count());
-            assertEquals(live,inbox.next("script",0).id);
-            assertEquals("keep",inbox.read(live).text);
+            assertEquals(live,inbox.next("script",0,Long.MAX_VALUE).id);
+            assertEquals("keep",inbox.next("script",live-1,live).text);
             assertTrue(inbox.add("s","script","hash","net","#room","N","new","s:3",102,1,1,SENDER)>live);
         } finally {inbox.close();deleteDatabase(file);}
     }
@@ -83,14 +84,14 @@ public class LuaAutoModInboxTest {
             long c=inbox.add("s","script","hash","two","#room","N","old observation","s:3",300,1,2,SENDER);
             long d=inbox.add("s","script","hash","one","#room","N","current","s:4",500,2,2,SENDER);
             long other=inbox.add("s","other","hash","two","#room","N","unrelated script","s:1",100,1,1,SENDER);
-            assertEquals(1,inbox.invalidateScriptPolicy("script",2));assertNull(inbox.read(a));
-            assertNotNull(inbox.read(other));
+            assertEquals(1,inbox.invalidateScriptPolicy("script",2));assertNull(inbox.next("script",a-1,a));
+            assertNotNull(inbox.next("other",other-1,other));
             assertTrue(inbox.remove(other));
-            assertEquals(1,inbox.invalidateNetwork("one",2));assertNull(inbox.read(b));
+            assertEquals(1,inbox.invalidateNetwork("one",2));assertNull(inbox.next("script",b-1,b));
             assertEquals(2,inbox.count());
-            assertEquals(c,inbox.next("script",0).id);
-            assertEquals("old observation",inbox.read(c).text);
-            assertEquals("current",inbox.read(d).text);
+            assertEquals(c,inbox.next("script",0,Long.MAX_VALUE).id);
+            assertEquals("old observation",inbox.next("script",c-1,c).text);
+            assertEquals("current",inbox.next("script",d-1,d).text);
         } finally {inbox.close();deleteDatabase(file);}
     }
 
@@ -112,7 +113,7 @@ public class LuaAutoModInboxTest {
         old.setVersion(1);old.close();
         LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
         try {
-            LuaAutoModInbox.Row row=inbox.read(1);
+            LuaAutoModInbox.Row row=inbox.next("script",0,1);
             assertNotNull(row);assertEquals("old row",row.text);
             assertEquals("",row.anchor);assertEquals(0,row.membership);assertEquals(0,row.receivedNanos);
             assertEquals(1,inbox.beginSession("new-process"));assertEquals(0,inbox.count());

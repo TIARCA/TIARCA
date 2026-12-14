@@ -14,26 +14,29 @@ import java.io.IOException;
  * die without losing the host's queue. A new host process cannot reconstruct
  * transport-local membership evidence; its abandoned rows are counted, never replayed. */
 final class LuaAutoModInbox extends SQLiteOpenHelper {
-    static final class Ref {
-        final long id;
-        final String script,server,source;
-        Ref(long id,String script,String server,String source) {
-            this.id=id;this.script=script;this.server=server;this.source=source;
-        }
-    }
+
 
     static final class Row {
         final long id,at,generation,membership,receivedNanos;
         final int policy;
         final String script,hash,server,channel,nick,text,source,session,anchor;
-        final String[] sender;
+        private final String senderJson;
         Row(long id,long at,long generation,int policy,String script,String hash,
-            String server,String channel,String nick,String text,String source,String session,String[] sender,
+            String server,String channel,String nick,String text,String source,String session,String senderJson,
             String anchor,long membership,long receivedNanos) {
             this.id=id;this.at=at;this.generation=generation;this.policy=policy;
             this.script=script;this.hash=hash;this.server=server;this.channel=channel;
-            this.nick=nick;this.text=text;this.source=source;this.session=session;this.sender=sender;
+            this.nick=nick;this.text=text;this.source=source;this.session=session;this.senderJson=senderJson;
             this.anchor=anchor;this.membership=membership;this.receivedNanos=receivedNanos;
+        }
+        String[] sender() throws IOException {
+            try {
+                JSONArray a=new JSONArray(senderJson);
+                if(a.length()!=LuaArchiveIdentity.CAPTURE_FIELDS)throw new JSONException("Invalid capture");
+                String[] fields=new String[a.length()];
+                for(int i=0;i<fields.length;i++)fields[i]=a.getString(i);
+                return fields;
+            } catch(JSONException invalid) {throw new IOException("Invalid AutoMod inbox row",invalid);}
         }
     }
 
@@ -97,25 +100,13 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
         try(Cursor c=getReadableDatabase().rawQuery("SELECT coalesce(max(id),0) FROM inbox WHERE script=?",
                 new String[]{script})) {c.moveToFirst();return c.getLong(0);}
     }
-    Ref next(String script,long after) {
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT id,script,server,source FROM inbox"
-                +" WHERE script=? AND id>? ORDER BY id LIMIT 1",new String[]{script,Long.toString(after)})) {
-            return c.moveToFirst()?new Ref(c.getLong(0),c.getString(1),c.getString(2),c.getString(3)):null;
-        }
-    }
-    Row read(long id) throws IOException {
+    Row next(String script,long after,long through) {
         try(Cursor c=getReadableDatabase().rawQuery("SELECT id,at,generation,policy,script,hash,server,channel,nick,text,source,session,sender,anchor,membership,received"
-                +" FROM inbox WHERE id=?",new String[]{Long.toString(id)})) {
-            if(!c.moveToFirst())return null;
-            try {
-                JSONArray a=new JSONArray(c.getString(12));
-                if(a.length()!=LuaArchiveIdentity.CAPTURE_FIELDS)throw new JSONException("Invalid capture");
-                String[] sender=new String[a.length()];
-                for(int i=0;i<sender.length;i++)sender[i]=a.getString(i);
-                return new Row(c.getLong(0),c.getLong(1),c.getLong(2),c.getInt(3),c.getString(4),
-                        c.getString(5),c.getString(6),c.getString(7),c.getString(8),c.getString(9),
-                        c.getString(10),c.getString(11),sender,c.getString(13),c.getLong(14),c.getLong(15));
-            } catch(JSONException invalid) {throw new IOException("Invalid AutoMod inbox row",invalid);}
+                +" FROM inbox WHERE script=? AND id>? AND id<=? ORDER BY id LIMIT 1",
+                new String[]{script,Long.toString(after),Long.toString(through)})) {
+            return c.moveToFirst()?new Row(c.getLong(0),c.getLong(1),c.getLong(2),c.getInt(3),c.getString(4),
+                    c.getString(5),c.getString(6),c.getString(7),c.getString(8),c.getString(9),
+                    c.getString(10),c.getString(11),c.getString(12),c.getString(13),c.getLong(14),c.getLong(15)):null;
         }
     }
     boolean remove(long id) {return getWritableDatabase().delete("inbox","id=?",new String[]{Long.toString(id)})!=0;}

@@ -127,6 +127,10 @@ jobs:
         with:
           python-version: '3.x'
 
+      - name: Check production Java byte budget
+        if: matrix.flavor == 'Standard'
+        run: python tools/check_java_budget.py
+
       - name: Test reproducibility audit classifier
         if: matrix.flavor == 'Standard'
         run: python tools/test_ci_reproducibility.py

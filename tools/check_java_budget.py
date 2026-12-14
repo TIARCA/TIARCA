@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Measure tracked production Java blobs, without tests, compression or rounding."""
+import argparse
+import subprocess
+
+FINAL_LIMIT = 3_700_000
+# Transitional ceiling: lower with each accepted reduction; never raise silently.
+REVIEW_LIMIT = 4_009_305
+
+
+def count_java(ref):
+    raw = subprocess.check_output(["git", "ls-tree", "-r", "-l", "-z", ref])
+    total = files = 0
+    for entry in raw.split(b"\0"):
+        if not entry:
+            continue
+        meta, path = entry.split(b"\t", 1)
+        mode, kind, oid, size = meta.split()
+        parts = path.split(b"/")
+        # All current app/chatlib production source sets, including flavors.
+        # New modules or nonstandard source roots must be included explicitly.
+        if (kind == b"blob" and len(parts) >= 4
+                and parts[0] in (b"app", b"chatlib") and parts[1] == b"src"
+                and not parts[2].startswith((b"test", b"androidTest"))
+                and path.endswith(b".java")):
+            total += int(size)
+            files += 1
+    return files, total
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--ref", default="HEAD")
+    parser.add_argument("--final", action="store_true", help="Require the final ceiling")
+    args = parser.parse_args()
+    files, total = count_java(args.ref)
+    limit = FINAL_LIMIT if args.final else REVIEW_LIMIT
+    print(f"Production Java: {total:,} bytes in {files} files")
+    print(f"Final ceiling: {FINAL_LIMIT:,}; remaining reduction: {max(0, total-FINAL_LIMIT):,}")
+    print(f"Active ceiling: {limit:,}")
+    if not files or total > limit:
+        raise SystemExit("Production Java budget exceeded or source inventory empty")
+
+
+if __name__ == "__main__":
+    main()

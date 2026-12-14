@@ -42,7 +42,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     LuaAutoModStorage(Context context, File directory, LuaScriptStorage legacy) {
-        super(context, new File(directory,"automod.sqlite").getAbsolutePath(), null, 8);
+        super(context, new File(directory,"automod.sqlite").getAbsolutePath(), null, 9);
         this.file = new File(directory,"automod.sqlite");
         this.context = context.getApplicationContext();
         this.legacy = legacy;
@@ -72,12 +72,12 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         db.execSQL("CREATE INDEX infraction_expiry ON infractions(at)");
         createSamples(db);
         LuaAutoModStatsStorage.create(db);
-        createInboxAcks(db);
+        createInboxReceipt(db);
         LuaAutoModConfigStorage.create(db);
     }
 
-    private static void createInboxAcks(SQLiteDatabase db) {
-        db.execSQL("CREATE TABLE inbox_acks(script TEXT NOT NULL,source TEXT NOT NULL,PRIMARY KEY(script,source)) WITHOUT ROWID");
+    private static void createInboxReceipt(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE inbox_acks(script TEXT PRIMARY KEY,source TEXT NOT NULL) WITHOUT ROWID");
     }
 
     private static void createSamples(SQLiteDatabase db) {
@@ -95,11 +95,10 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {
-        if(oldVersion<1||oldVersion>=newVersion||newVersion>8)
+        if(oldVersion<1||oldVersion>=newVersion||newVersion>9)
             throw new IllegalStateException("Unsupported AutoMod database schema");
         if(oldVersion<2&&newVersion>=2)createSamples(db);
         if(oldVersion<4&&newVersion>=4)LuaAutoModStatsStorage.create(db);
-        if(oldVersion<5&&newVersion>=5)createInboxAcks(db);
         if(oldVersion<7&&newVersion>=7) {
             LuaAutoModConfigStorage.create(db);
             try {LuaAutoModConfigStorage.migrateAll(db);}
@@ -112,6 +111,12 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
             db.delete("settings","k LIKE 'v4.watch.%'",null);
             try {LuaAutoModConfigStorage.normalizeAll(db);}
             catch(IOException failure){throw new IllegalStateException("Cannot normalize AutoMod preferences",failure);}
+        }
+        // An APK upgrade starts a new host session. Its predecessor's inbox
+        // is abandoned, not replayed; durable moderation state is unchanged.
+        if(oldVersion<9) {
+            db.execSQL("DROP TABLE IF EXISTS inbox_acks");
+            createInboxReceipt(db);
         }
     }
 
@@ -402,16 +407,10 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     synchronized boolean inboxAcked(String script,String source) {
         return inboxAcked(getReadableDatabase(),script,source);
     }
-    synchronized void forgetInboxAck(String script,String source) {
-        getWritableDatabase().delete("inbox_acks","script=? AND source=?",new String[]{script,source});
-    }
-    synchronized void purgeOldInboxAcks(String session) {
-        if(file.exists())getWritableDatabase().delete("inbox_acks","substr(source,1,?)<>?",
-                new String[]{Integer.toString(session.length()+1),session+":"});
-    }
 
-    /** The receipt is written in the same SQL transaction as the decision.
-     * A duplicate must never apply state or emit an IRC effect twice. */
+    /** One exact receipt per script, atomically replaced with its decision.
+     * The serial dispatcher removes this row before starting the next one.
+     * A sandbox restart replays from the oldest surviving row. */
     synchronized boolean commit(String script,long revision,List<String> actions,String source) throws IOException {
         Projection p=pending.remove(script);
         if(p==null||p.snapshot.version!=revision)throw new IOException("Stale AutoMod storage revision");
@@ -481,7 +480,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                         writeSample(db,script,p,completedSample);changed=true;
                     }
                 }
-                if(source!=null)db.execSQL("INSERT INTO inbox_acks(script,source) VALUES(?,?)",
+                if(source!=null)db.execSQL("INSERT OR REPLACE INTO inbox_acks(script,source) VALUES(?,?)",
                         new Object[]{script,source});
                 db.setTransactionSuccessful();
                 return changed;
