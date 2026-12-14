@@ -22,13 +22,13 @@ Follow the live repository as the source of truth; these instructions are not a 
 - Do not add dependencies, permissions, network access or build tools without a concrete justification.
 - Before merging a requested change, inspect the PR diff and ensure the required CI is green. If checks are pending or failing, report that rather than claiming success.
 
-## Active consolidation exception (PR #346)
+## Active lightweight review (PR #346)
 
-- For the active audit 4.5 / 4.6, use the existing branch `feature/identity-engine-complete` and PR #346 rather than creating a task branch for every block. Do not merge this PR without explicit authorization.
-- Read [the operational handoff and review queue](docs/audit/COORDINATION.md), the [roadmap](docs/lua/NATIVE_CLEANUP_ROADMAP.md) and [audit register](docs/audit/README.md) at the live HEAD before accepting work. The queue is a coordination aid, not a second roadmap.
-- Only one authorized writer may change the shared development branch at a time; reviewers may inspect independent modules in parallel, read-only. Verify the expected parent SHA immediately before publishing, never force-push or overwrite another worker's changes. If ownership or remote state is unclear, stop and reconcile.
-- Review a coherent group of files before publishing a commit; record the actual file/SHA evidence, including unresolved findings. Do not claim complete review based on automated candidate scans or green CI.
-- Preserve the existing workflow gates, do not cancel running jobs, and do not start a Candidate, change versions/tags/releases, or modify main without explicit user authorization. If no delegation/trigger is available, report the limitation instead of pretending that unattended execution is active.
+- The active plan is [TIARCA leggera](docs/lua/NATIVE_CLEANUP_ROADMAP.md). The previous 4.5/4.6 audit and Q1–Q8 queue are suspended; historical findings remain evidence, not automatically closed. Read the live roadmap and [coordination](docs/audit/COORDINATION.md) before work.
+- Hard acceptance ceiling: **3,700,000 bytes** of tracked production Java across app and chatlib, also respecting the historical source-directory measure defined in the roadmap. Include any new production source sets/modules. No formatting minification, language migration, generated code, assets, binary dependencies or other accounting tricks to bypass the ceiling.
+- Lightweight APK, installed/data/cache footprint, RAM, CPU, battery, I/O and responsiveness are core requirements. Measure comparable workloads. No architecture is sacrosanct; coherent redesign is allowed, but do not sacrifice security, agreed behavior, data or necessary compatibility. Ask for an explicit decision before functional trade-offs or accepting a regression.
+- Work by substantial coherent subsystem blocks R1–R6, not routine micro-commits. Prefer deletion and simplification; report whole-source byte deltas and evidence per block. Do not require per-file 100% semantic attestations or pursue every theoretical warning. Preserve useful tests and existing gates.
+- Use existing branch `feature/identity-engine-complete` and PR #346, not additional task branches. Single authorized writer; reviewers read-only. Verify expected parent SHA before fast-forward; never overwrite another writer. No merge, Candidate, version/tag/release or main changes without explicit approval. Do not cancel jobs. No unattended execution claimed without verification.
 
 ## Versions, Candidate builds, tags and releases
 - **Never change `versionName` or `versionCode` automatically** for fixes, features, tests or Candidate builds.

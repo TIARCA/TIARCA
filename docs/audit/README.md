@@ -1,4 +1,6 @@
-# Audit 4.5 — baseline e registro
+# Audit 4.5 — baseline e registro (storico)
+
+**Dal 14 dicembre 2026 questo registro è storico.** La [roadmap TIARCA leggera](../lua/NATIVE_CLEANUP_ROADMAP.md) sostituisce le condizioni di avanzamento 4.5/4.6 e la coda Q1–Q8. I riscontri restano evidenze da valutare per rischio e costo; non sono dichiarati risolti. La copertura semantica individuale al 100% non è più un gate operativo. Non riprendere il vecchio piano sulla base delle note sottostanti.
 
 Baseline immutabile: `93bb75f35eb6c97353ffa75d811831861163c8b8`. Tree: `8350526ab94703cd4084aa1341caf1ec32807f4b`. Inventario live completo (nessuna troncatura): **1362 blob, 12.265.618 byte**. CI #1501 e audit riproducibilità #672 verdi sul baseline. [PR #346](https://github.com/TIARCA/TIARCA/pull/346).
 
