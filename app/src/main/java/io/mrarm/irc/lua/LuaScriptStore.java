@@ -546,9 +546,11 @@ public final class LuaScriptStore {
 
     /** Committed state is cached in the main process, shared across network VMs. */
     synchronized ArrayList<String> storageSnapshot(String id) throws IOException {
-        return LuaModerationPolicy.v4Script(find(id))
+        Script script=find(id);
+        if(script==null)return new ArrayList<>();
+        return LuaModerationPolicy.v4Script(script)
                 ? storage.newSnapshot(autoModStorage.portable(id)).pairs()
-                : storage.snapshot(id).pairs();
+                : autoModStorage.snapshot(id).pairs();
     }
 
     private Script requireStorage(String id,String server) throws IOException {
@@ -563,7 +565,7 @@ public final class LuaScriptStore {
         Script script=requireStorage(id,server);
         return LuaModerationPolicy.v4Script(script)
                 ? autoModStorage.snapshot(id,server,archiveWire,eventSeconds,timer,channel,command,account)
-                : storage.snapshot(id);
+                : autoModStorage.snapshot(id);
     }
 
     synchronized LuaScriptStorage.Snapshot prepareAutoModSamples(String id,String server,long revision,
@@ -581,30 +583,19 @@ public final class LuaScriptStore {
             throw new IOException("Invalid AutoMod inbox receipt");
         return LuaModerationPolicy.v4Script(script)
                 ? autoModStorage.commit(id,revision,actions,source)
-                : storage.applyBatch(id,revision,actions).version != revision;
+                : autoModStorage.applyBatch(id,revision,actions).version != revision;
     }
-    synchronized void compactAutoModFreedPages() {
+    synchronized void compactStorageFreedPages() {
         autoModStorage.compactFreedPages();
     }
 
-    long autoModDiskBytes() {
+    long storageDiskBytes() {
         return io.mrarm.chatlib.android.storage.SQLiteCompactionPolicy.diskBytes(
                 new File(autoModStorage.getDatabaseName()));
     }
 
     synchronized boolean autoModInboxAcked(String script,String source) {
         return autoModStorage.inboxAcked(script,source);
-    }
-
-    synchronized void applyStorage(String id, String server, String operation,
-                                   String key, String value) throws IOException {
-        Script script = find(id);
-        if (script == null || !script.isEnabledOn(server) ||
-                !script.allowStorage) return;
-        if(LuaModerationPolicy.v4Script(script)) {
-            long revision=autoModStorage.snapshot(id,server,null,System.currentTimeMillis()/1000,false).version;
-            autoModStorage.commit(id,revision,java.util.Arrays.asList(operation,key,value));
-        } else storage.apply(id, operation, key, value);
     }
 
     public synchronized void recordOutput(String id, String title, String body,
@@ -665,7 +656,6 @@ public final class LuaScriptStore {
         ephemeralLogs.clear();
         ephemeralOutputs.clear();
         for (Script script : previous) storage.delete(script.id);
-        storage.invalidateAll();
         autoModStorage.clearAll();
         File[] files = directory.listFiles();
         if (files != null)
@@ -688,7 +678,7 @@ public final class LuaScriptStore {
                     storage.exportValues(zip,params,s.id,autoModStorage.portable(s.id));
                     exportAutoModTable(zip,params,s.id,"config",autoModStorage::exportConfig);
                     exportAutoModTable(zip,params,s.id,"stats",autoModStorage::exportStats);
-                } else storage.export(zip, params, s.id);
+                } else storage.exportValues(zip,params,s.id,autoModStorage.snapshot(s.id).copyValues());
             }
             params.setFileNameInZip(BACKUP_INDEX);
             zip.addStream(new ByteArrayInputStream(
@@ -765,9 +755,9 @@ public final class LuaScriptStore {
                         if (!hash(source).equals(safe.sha256))
                             throw new IOException("Lua backup integrity check failed");
                         writeSourceFile(new File(staged, safe.id + ".lua"), source);
-                        stagedStorage.restoreValidated(safe.id, stagedStorage.inspectBackup(zip, safe.id));
-                        if (LuaModerationPolicy.v4Script(safe)) {
-                            stagedAutoMod.initialize(safe.id);
+                        boolean autoMod=LuaModerationPolicy.v4Script(safe);
+                        stagedAutoMod.restorePortable(safe.id,stagedStorage.inspectBackup(zip,safe.id),autoMod);
+                        if (autoMod) {
                             FileHeader config = zip.getFileHeader(path + ".config.bin");
                             if (config != null) {
                                 try (InputStream in = new java.io.BufferedInputStream(zip.getInputStream(config))) {
@@ -781,7 +771,6 @@ public final class LuaScriptStore {
                                 }
                             }
                         }
-                        stagedStorage.invalidateAll();
                         prepared.scripts.add(safe);
                     }
                 } catch (JSONException error) {
@@ -822,7 +811,6 @@ public final class LuaScriptStore {
     private void installPreparedDirectory(File staged) throws IOException {
         recoverPreviousDirectory();
         autoModStorage.close();
-        storage.invalidateAll();
         Files.move(directory.toPath(), previousDirectory.toPath(),
                 StandardCopyOption.ATOMIC_MOVE);
         try {

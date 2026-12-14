@@ -44,6 +44,13 @@ public class LuaAutoModStorageTest {
         if(files!=null)for(File f:files)f.delete();
         directory.delete();
     }
+    /** Write an actual historical JSON fixture, never via the current SQL writer. */
+    private void legacyWrite(String script,String op,String key,String value) throws IOException {
+        Map<String,String> before=legacy.read(script);
+        byte[] data=LuaScriptStorage.encode(LuaStorageQuota.apply(before,Arrays.asList(op,key,value)));
+        java.nio.file.Files.write(new File(directory,script+".state.json").toPath(),data);
+    }
+
     private static String key(long node) {return SERVER+"/n:"+INSTANCE+":"+node;}
     private static String shard(long node) {
         int n=0;
@@ -91,20 +98,20 @@ public class LuaAutoModStorageTest {
     }
 
     @Test public void migrationMemoIsClearedOnRemovalAndReopen() throws Exception {
-        legacy.apply(SCRIPT,"store","custom","first");
+        legacyWrite(SCRIPT,"store","custom","first");
         assertEquals("first",value(db.snapshot(SCRIPT,SERVER,null,NOW,false),"custom"));
         assertTrue(legacy.read(SCRIPT).isEmpty());
         db.remove(SCRIPT);
-        legacy.apply(SCRIPT,"store","custom","second");
+        legacyWrite(SCRIPT,"store","custom","second");
         assertEquals("second",value(db.snapshot(SCRIPT,SERVER,null,NOW,false),"custom"));
         db.close();
         // Recreate a leftover from a previously committed migration: the
         // durable marker still prevents a stale state from being imported.
-        legacy.apply(SCRIPT,"store","custom","stale");
+        legacyWrite(SCRIPT,"store","custom","stale");
         assertEquals("second",value(db.snapshot(SCRIPT,SERVER,null,NOW,false),"custom"));
         assertTrue(legacy.read(SCRIPT).isEmpty());
         db.clearAll();
-        legacy.apply(SCRIPT,"store","custom","third");
+        legacyWrite(SCRIPT,"store","custom","third");
         assertEquals("third",value(db.snapshot(SCRIPT,SERVER,null,NOW,false),"custom"));
     }
 
@@ -370,9 +377,9 @@ public class LuaAutoModStorageTest {
     @Test public void legacyStateFileImportsStatisticsExactlyOnceAndRetainsInvalidShard() throws Exception {
         String legacyStats=SERVER+"\t#room\t"+NOW+"\t0\t1,0,0,0,0,0,0\t"
                 +String.format(java.util.Locale.ROOT,"%010x1",NOW);
-        legacy.apply(SCRIPT,"store","v4.stat0",legacyStats);
-        legacy.apply(SCRIPT,"store","v4.stat1","malformed");
-        legacy.apply(SCRIPT,"store","custom","value");
+        legacyWrite(SCRIPT,"store","v4.stat0",legacyStats);
+        legacyWrite(SCRIPT,"store","v4.stat1","malformed");
+        legacyWrite(SCRIPT,"store","custom","value");
         String all=stats("mod stats all",NOW+1);
         assertTrue(all.contains("Avvisi: 1"));
         assertTrue(all.contains("periodo parziale"));
@@ -536,14 +543,14 @@ public class LuaAutoModStorageTest {
     }
 
     @Test public void migratesNativeRowsAndKeepsSettingsWithoutPortableNodeReferences() throws Exception {
-        legacy.apply(SCRIPT,"store",shard(1),row(1,2,NOW,1));
-        legacy.apply(SCRIPT,"store","v4.allow",SERVER+"|legacyaccount\toldnick");
-        legacy.apply(SCRIPT,"store","v4.g0","obsolete links");
+        legacyWrite(SCRIPT,"store",shard(1),row(1,2,NOW,1));
+        legacyWrite(SCRIPT,"store","v4.allow",SERVER+"|legacyaccount\toldnick");
+        legacyWrite(SCRIPT,"store","v4.g0","obsolete links");
         String old=SERVER+"/a:old-account";
         int h=0;for(char c:old.toCharArray())h=(h*33+c)%20;
         String oldShard=String.format(java.util.Locale.ROOT,"v4.s%02d",h);
         Map<String,String> prior=legacy.read(SCRIPT);
-        legacy.apply(SCRIPT,"store",oldShard,prior.getOrDefault(oldShard,"")
+        legacyWrite(SCRIPT,"store",oldShard,prior.getOrDefault(oldShard,"")
                 +(prior.containsKey(oldShard)?"\n":"")+old+"\t5\t"+NOW+"\t1");
         assertEquals(inf(2,NOW),value(snap(1,"1",NOW+1),INF));
         assertTrue(legacy.read(SCRIPT).isEmpty());

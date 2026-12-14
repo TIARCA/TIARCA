@@ -953,13 +953,13 @@ public final class LuaScriptDispatcher {
             io.post(() -> {
                 try {
                     long identities=IdentityArchive.diskBytes(context);
-                    long moderation=store.autoModDiskBytes();
+                    long moderation=store.storageDiskBytes();
                     long queue=SQLiteCompactionPolicy.diskBytes(new File(inbox.getDatabaseName()));
                     Runtime runtime=Runtime.getRuntime();
                     long heap=runtime.totalMemory()-runtime.freeMemory();
                     long pss=Debug.getPss();
                     String disk="[Lua] SQLite su disco (byte, inclusi WAL/SHM/journal): identita "
-                            +identities+"; AutoMod "+moderation+"; inbox "+queue
+                            +identities+"; storage Lua "+moderation+"; inbox "+queue
                             +"; totale "+(identities+moderation+queue);
                     String memory="[Lua] Processo principale: heap Java usato "+heap
                             +" byte; PSS "+(pss>0?pss+" KiB":"n/d")
@@ -1165,7 +1165,7 @@ public final class LuaScriptDispatcher {
     /** Idle worker maintenance, never a condition for accepting a message. */
     private void maintainAutoModDatabases() {
         if(!running||inboxDepth.get()!=0||autoModIngress.get()!=0||harvesterIngress.get()!=0)return;
-        store.compactAutoModFreedPages();
+        store.compactStorageFreedPages();
         if(inboxDepth.get()==0&&autoModIngress.get()==0&&harvesterIngress.get()==0)
             inbox.compactFreedPages();
     }

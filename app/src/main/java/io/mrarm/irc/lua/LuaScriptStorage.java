@@ -1,7 +1,6 @@
 package io.mrarm.irc.lua;
 
 import android.util.AtomicFile;
-import io.mrarm.irc.util.FilePersistence;
 
 import net.lingala.zip4j.ZipFile;
 import net.lingala.zip4j.model.FileHeader;
@@ -20,17 +19,13 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
-/**
- * Per-script, private, flat text storage. Only the main app accesses files;
- * Lua sees event-scoped copied values through the isolated-service IPC.
- */
+/** Portable JSON codec, legacy local-file import and process-local revisions.
+ * The SQLite store is the sole writer of current state. */
 final class LuaScriptStorage {
     static final int MAX_KEYS = LuaStorageQuota.MAX_KEYS;
     static final int MAX_VALUE_BYTES = LuaStorageQuota.MAX_VALUE_BYTES;
@@ -42,13 +37,6 @@ final class LuaScriptStorage {
     private static final String PREFIX = "lua_scripts/";
     private final File directory;
     private long nextVersion;
-    private final LinkedHashMap<String, Snapshot> cached =
-            new LinkedHashMap<String, Snapshot>(8, 0.75f, true) {
-                @Override protected boolean removeEldestEntry(Map.Entry<String, Snapshot> entry) {
-                    return size() > LuaScriptStore.MAX_SCRIPTS;
-                }
-            };
-
     /** Immutable committed state. Versions are local to this app process. */
     static final class Snapshot {
         final long version;
@@ -129,7 +117,7 @@ final class LuaScriptStorage {
         LuaStorageQuota.checkTotal(values);
     }
 
-    private static byte[] encode(Map<String, String> values) throws IOException {
+    static byte[] encode(Map<String, String> values) throws IOException {
         checkTotal(values);
         JSONObject object = new JSONObject();
         try {
@@ -143,21 +131,14 @@ final class LuaScriptStorage {
         return data;
     }
 
-    synchronized Snapshot snapshot(String scriptId) throws IOException {
-        File base = file(scriptId);
-        Snapshot known = cached.get(scriptId);
-        if (known != null) return known;
-        AtomicFile source = new AtomicFile(base);
-        LinkedHashMap<String, String> values;
-        try (InputStream in = source.openRead()) {
-            values = decode(LuaScriptStore.readBounded(in, MAX_FILE_BYTES));
-        } catch (FileNotFoundException absent) {
-            if (base.exists() || new File(base.getPath() + ".bak").exists()) throw absent;
-            values = new LinkedHashMap<>();
+    LinkedHashMap<String,String> read(String scriptId) throws IOException {
+        File base=file(scriptId);
+        try (InputStream in=new AtomicFile(base).openRead()) {
+            return decode(LuaScriptStore.readBounded(in,MAX_FILE_BYTES));
+        } catch(FileNotFoundException absent) {
+            if(base.exists()||new File(base.getPath()+".bak").exists())throw absent;
+            return new LinkedHashMap<>();
         }
-        Snapshot loaded = new Snapshot(++nextVersion, values);
-        cached.put(scriptId, loaded);
-        return loaded;
     }
 
     synchronized Snapshot newSnapshot(Map<String,String> values) {
@@ -166,50 +147,13 @@ final class LuaScriptStorage {
 
     synchronized void exportValues(ZipFile zip, ZipParameters params, String id,
                                    Map<String,String> values) throws IOException {
-        if(!values.isEmpty())writeBackup(zip,params,id,values);
-    }
-
-    synchronized LinkedHashMap<String, String> read(String scriptId) throws IOException {
-        return snapshot(scriptId).copyValues();
-    }
-
-    private void write(String scriptId, byte[] data) throws IOException {
-        FilePersistence.writeAtomic(new AtomicFile(file(scriptId)), data);
-    }
-
-    /** Apply every storage mutation in an event as a single transaction. */
-    synchronized Snapshot applyBatch(String scriptId, long expectedVersion, List<String> actions)
-            throws IOException {
-        Snapshot before = snapshot(scriptId);
-        if (expectedVersion != before.version)
-            throw new IOException("Stale Lua storage revision");
-        if (actions == null || actions.size() > LuaDiagnosticService.MAX_ACTIONS * 3 ||
-                actions.size() % 3 != 0)
-            throw new IOException("Invalid Lua storage transaction");
-        LinkedHashMap<String, String> values = LuaStorageQuota.apply(before.values, actions);
-        if (values.equals(before.values)) return before;
-        byte[] encoded = encode(values);
-        try {
-            write(scriptId, encoded);
-        } catch (IOException failure) {
-            cached.remove(scriptId);
-            throw failure;
-        }
-        Snapshot committed = new Snapshot(++nextVersion, values);
-        cached.put(scriptId, committed);
-        return committed;
-    }
-
-    synchronized void apply(String scriptId, String operation, String key, String value)
-            throws IOException {
-        if (!"store".equals(operation) && !"erase".equals(operation))
-            throw new IOException("Unsupported Lua storage operation");
-        applyBatch(scriptId, snapshot(scriptId).version, Arrays.asList(operation, key, value));
+        if(values.isEmpty())return;
+        params.setFileNameInZip(PREFIX+id+".state.json");
+        zip.addStream(new ByteArrayInputStream(encode(values)),params);
     }
 
     synchronized void delete(String scriptId) {
         if (validId(scriptId)) {
-            cached.remove(scriptId);
             new AtomicFile(file(scriptId)).delete();
         }
     }
@@ -221,36 +165,12 @@ final class LuaScriptStorage {
         return !base.exists()&&!bak.exists()&&!next.exists();
     }
 
-    synchronized void invalidateAll() { cached.clear(); }
-
-    synchronized void export(ZipFile zip, ZipParameters params, String id) throws IOException {
-        Snapshot state = snapshot(id);
-        if (state.values.isEmpty() && !file(id).isFile()) return;
-        writeBackup(zip,params,id,state.values);
-    }
-
-    private static void writeBackup(ZipFile zip,ZipParameters params,String id,Map<String,String> values)
-            throws IOException {
-        params.setFileNameInZip(PREFIX+id+".state.json");
-        zip.addStream(new ByteArrayInputStream(encode(values)),params);
-    }
-
-    /** Prevalidate all state BEFORE the app clears existing scripts on restore. */
-    synchronized byte[] inspectBackup(ZipFile zip, String id) throws IOException {
-        FileHeader header = zip.getFileHeader(PREFIX + id + ".state.json");
-        if (header == null) return null; // Compatible with pre-C6 backups.
-        final byte[] data;
-        try (InputStream in = zip.getInputStream(header)) {
-            data = LuaScriptStore.readBounded(in, MAX_FILE_BYTES);
+    /** Decode and validate the portable state before installing a staged database. */
+    Map<String,String> inspectBackup(ZipFile zip,String id) throws IOException {
+        FileHeader header=zip.getFileHeader(PREFIX+id+".state.json");
+        if(header==null)return Collections.emptyMap();
+        try(InputStream in=zip.getInputStream(header)) {
+            return decode(LuaScriptStore.readBounded(in,MAX_FILE_BYTES));
         }
-        return encode(decode(data));
-    }
-
-    synchronized void restoreValidated(String id, byte[] encoded) throws IOException {
-        cached.remove(id);
-        if (encoded == null) { delete(id); return; }
-        LinkedHashMap<String, String> restored = decode(encoded);
-        write(id, encoded);
-        cached.put(id, new Snapshot(++nextVersion, restored));
     }
 }

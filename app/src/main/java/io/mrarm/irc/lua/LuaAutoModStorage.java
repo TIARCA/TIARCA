@@ -15,7 +15,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * AutoMod's durable state, isolated by installed script UUID. Infraction rows
+ * Shared Lua durable state, isolated by installed script UUID. AutoMod infraction rows
  * stay in SQLite. Lua receives only the strongest level and its timestamp;
  * the host binds a write to the verified sender, scope, epoch and event time.
  * Configuration/statistics and an infraction commit in the same SQL transaction.
@@ -27,6 +27,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     private final Context context;
     private final LuaScriptStorage legacy;
     private final Map<String, Projection> pending = new HashMap<>();
+    private final Map<String,LuaScriptStorage.Snapshot> generic = new HashMap<>();
     private long lastStatsPrune;
     // Only completed migrations in this open database instance. The durable
     // SQL marker is authoritative again after close/remove/restore.
@@ -34,7 +35,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     private SQLiteDatabase migrationDatabase;
 
     @Override public synchronized void close() {
-        pending.clear();stateMigrated.clear();
+        pending.clear();generic.clear();stateMigrated.clear();
         migrationDatabase=null;lastStatsPrune=0;
         super.close();
     }
@@ -193,10 +194,14 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
 
     /** Atomic, idempotent move from the previous local state file. */
     private SQLiteDatabase migrated(String script) throws IOException {
+        return migrated(script,true);
+    }
+
+    private SQLiteDatabase migrated(String script,boolean autoMod) throws IOException {
         if(!LuaScriptStorage.validId(script))throw new IOException("Invalid AutoMod script");
         SQLiteDatabase db=getWritableDatabase();
         if(migrationDatabase!=db) {
-            stateMigrated.clear();migrationDatabase=db;
+            stateMigrated.clear();generic.clear();migrationDatabase=db;
         }
         if(!stateMigrated.contains(script)) {
             boolean ready;
@@ -205,28 +210,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
             }
             if(!ready) {
                 Map<String,String> previous=legacy.read(script);
-                db.beginTransaction();
-                try {
-                    for(Map.Entry<String,String> e:previous.entrySet()) {
-                        if(shardKey(e.getKey())) {
-                            for(String line:e.getValue().split("\n")) {
-                                Row row=Row.parse(line);
-                                if(row==null)continue;
-                                if(!row.shard().equals(e.getKey()))throw new IOException("Invalid infraction shard");
-                                writeRow(db,script,row);
-                            }
-                        } else if(LuaAutoModStats.legacyKey(e.getKey())) {
-                            LuaAutoModStatsStorage.importShard(db,script,e.getKey(),e.getValue());
-                        } else if(!obsolete(e.getKey())&&!LuaAutoModSamples.reserved(e.getKey())&&!e.getKey().startsWith("v4.watch.")&&!LuaAutoModStats.reserved(e.getKey())&&
-                                !INFRACTION.equals(e.getKey())&&!RECORD_INFRACTION.equals(e.getKey())&&
-                                !LuaAutoModConfig.reserved(e.getKey())&&!LuaAutoModConfig.legacy(e.getKey()))
-                            writeSetting(db,script,e.getKey(),e.getValue());
-                    }
-                    LuaAutoModConfig.migrate(new LuaAutoModConfigStorage(db,script),
-                            previous.get("v4.cfg"),previous.get("v4.allow"));
-                    db.execSQL("INSERT INTO migrated(script) VALUES(?)",new Object[]{script});
-                    db.setTransactionSuccessful();
-                } finally { db.endTransaction(); }
+                installValues(db,script,previous,autoMod,false);
             }
             // If cleanup fails, retry on the next access. Do not query or stat
             // the old file again after confirmed cleanup in this instance.
@@ -235,6 +219,103 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         return db;
     }
 
+
+    /** Import an old local file or portable backup, within the caller's transaction. */
+    private static void importValues(SQLiteDatabase db,String script,Map<String,String> previous,
+                                     boolean autoMod) throws IOException {
+        for(Map.Entry<String,String> e:previous.entrySet()) {
+            if(!autoMod)writeSetting(db,script,e.getKey(),e.getValue());
+            else if(shardKey(e.getKey())) {
+                for(String line:e.getValue().split("\n")) {
+                    Row row=Row.parse(line);
+                    if(row==null)continue;
+                    if(!row.shard().equals(e.getKey()))throw new IOException("Invalid infraction shard");
+                    writeRow(db,script,row);
+                }
+            } else if(LuaAutoModStats.legacyKey(e.getKey())) {
+                LuaAutoModStatsStorage.importShard(db,script,e.getKey(),e.getValue());
+            } else if(!obsolete(e.getKey())&&!LuaAutoModSamples.reserved(e.getKey())&&!e.getKey().startsWith("v4.watch.")&&!LuaAutoModStats.reserved(e.getKey())&&
+                    !INFRACTION.equals(e.getKey())&&!RECORD_INFRACTION.equals(e.getKey())&&
+                    !LuaAutoModConfig.reserved(e.getKey())&&!LuaAutoModConfig.legacy(e.getKey()))
+                writeSetting(db,script,e.getKey(),e.getValue());
+        }
+        if(autoMod)LuaAutoModConfig.migrate(new LuaAutoModConfigStorage(db,script),
+                previous.get("v4.cfg"),previous.get("v4.allow"));
+    }
+
+    private static boolean writeDelta(SQLiteDatabase db,String script,Map<String,String> before,
+                                      Map<String,String> after) {
+        if(before.equals(after))return false;
+        for(String key:before.keySet())
+            if(!after.containsKey(key))db.delete("settings","script=? AND k=?",new String[]{script,key});
+        for(Map.Entry<String,String> entry:after.entrySet())
+            if(!entry.getValue().equals(before.get(entry.getKey())))
+                writeSetting(db,script,entry.getKey(),entry.getValue());
+        return true;
+    }
+
+    /** Ordinary scripts retain their unchanged revision and never rewrite a whole file. */
+    synchronized LuaScriptStorage.Snapshot snapshot(String script) throws IOException {
+        try {
+            SQLiteDatabase db=migrated(script,false);
+            LuaScriptStorage.Snapshot state=generic.get(script);
+            if(state==null) {
+                Map<String,String> values=settings(db,script);
+                LuaScriptStorage.checkTotal(values);
+                state=legacy.newSnapshot(values);
+                generic.put(script,state);
+            }
+            return state;
+        }catch(RuntimeException failure){throw new IOException("Cannot read Lua storage",failure);}
+    }
+
+    synchronized LuaScriptStorage.Snapshot applyBatch(String script,long revision,List<String> actions)
+            throws IOException {
+        LuaScriptStorage.Snapshot state=snapshot(script);
+        if(state.version!=revision)throw new IOException("Stale Lua storage revision");
+        validateActions(actions);
+        Map<String,String> before=state.copyValues(),after=LuaStorageQuota.apply(before,actions);
+        if(before.equals(after))return state;
+        try {
+            SQLiteDatabase db=migrated(script,false);
+            db.beginTransaction();
+            try {
+                writeDelta(db,script,before,after);
+                db.setTransactionSuccessful();
+            }finally{db.endTransaction();}
+            LuaScriptStorage.Snapshot committed=legacy.newSnapshot(after);
+            generic.put(script,committed);
+            return committed;
+        }catch(RuntimeException failure){
+            generic.remove(script);
+            throw new IOException("Cannot commit Lua storage",failure);
+        }
+    }
+
+    private static void validateActions(List<String> actions) throws IOException {
+        if(actions==null||actions.size()%3!=0||actions.size()>LuaDiagnosticService.MAX_ACTIONS*3)
+            throw new IOException("Invalid Lua storage transaction");
+    }
+
+    /** Only staging (or an explicit storage restore) replaces the portable state. */
+    synchronized void restorePortable(String script,Map<String,String> values,boolean autoMod) throws IOException {
+        if(!LuaScriptStorage.validId(script))throw new IOException("Invalid Lua script");
+        LuaScriptStorage.checkTotal(values);
+        pending.remove(script);generic.remove(script);stateMigrated.remove(script);
+        installValues(getWritableDatabase(),script,values,autoMod,true);
+        if(legacy.deleteIfPresent(script))stateMigrated.add(script);
+    }
+
+    private static void installValues(SQLiteDatabase db,String script,Map<String,String> values,
+                                      boolean autoMod,boolean replace) throws IOException {
+        db.beginTransaction();
+        try {
+            if(replace)deleteState(db,"script=?",new String[]{script});
+            importValues(db,script,values,autoMod);
+            db.execSQL("INSERT INTO migrated(script) VALUES(?)",new Object[]{script});
+            db.setTransactionSuccessful();
+        }finally{db.endTransaction();}
+    }
 
     private static Row best(SQLiteDatabase db,String script,String server,String instance,
                             Iterable<Long> ids,long at,long epoch) throws IOException {
@@ -412,8 +493,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     synchronized boolean commit(String script,long revision,List<String> actions,String source) throws IOException {
         Projection p=pending.remove(script);
         if(p==null||p.snapshot.version!=revision)throw new IOException("Stale AutoMod storage revision");
-        if(actions==null||actions.size()%3!=0||actions.size()>LuaDiagnosticService.MAX_ACTIONS*3)
-            throw new IOException("Invalid AutoMod storage transaction");
+        validateActions(actions);
         try {
             SQLiteDatabase db=migrated(script);
             db.beginTransaction();
@@ -423,6 +503,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                 // Sample/infraction/statistic actions cannot touch generic
                 // settings. Read them only for an actual generic mutation.
                 LuaStorageQuota.Editor editor=null;
+                Map<String,String> before=null;
                 boolean changed=false;
                 LuaAutoModSamples.Row completedSample=null;
                 boolean statRecorded=false,infractionRecorded=false;
@@ -460,14 +541,14 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                     } else if(INFRACTION.equals(key)||shardKey(key)||obsolete(key)) {
                         throw new IOException("Read-only or obsolete AutoMod infraction protocol");
                     } else {
-                        if(editor==null)editor=new LuaStorageQuota.Editor(settings(db,script));
-                        if(editor.change(key,value,size)) {
-                            if(size!=0)writeSetting(db,script,key,value);
-                            else db.delete("settings","script=? AND k=?",new String[]{script,key});
-                            changed=true;
+                        if(editor==null) {
+                            before=settings(db,script);
+                            editor=new LuaStorageQuota.Editor(before);
                         }
+                        editor.change(key,value,size);
                     }
                 }
+                if(editor!=null)changed|=writeDelta(db,script,before,editor.values);
                 if(p.sample!=null) {
                     if(completedSample==null)throw new IOException("Missing AutoMod sample completion");
                     if(completedSample.useful()) {
@@ -480,11 +561,6 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                 return changed;
             }finally{db.endTransaction();}
         }catch(RuntimeException failure){throw new IOException("Cannot commit AutoMod database",failure);}
-    }
-
-    /** Complete and validate legacy imports before publishing a staged restore. */
-    synchronized void initialize(String script) throws IOException {
-        migrated(script);
     }
 
     /** Native node references are local, not portable with script backups. */
@@ -524,7 +600,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     synchronized void remove(String script) {
-        pending.remove(script);
+        pending.remove(script);generic.remove(script);
         stateMigrated.remove(script);
         if(!file.exists())return;
         SQLiteDatabase db=getWritableDatabase();
@@ -543,7 +619,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     synchronized void clearAll() {
-        pending.clear();
+        pending.clear();generic.clear();
         stateMigrated.clear();
         lastStatsPrune=0;
         if(!file.exists())return;
