@@ -121,15 +121,11 @@ public class ChannelNotificationManager implements NotificationCountStorage.OnCh
                 return;
             int previous = mUnreadMessageCount;
             mUnreadMessageCount++;
-            if (mChannel != null) {
-                mStorage.requestIncrementChannelCounter(mConnection.getUUID(), getChannel());
-            }
-            if (mFirstUnreadMessage == null && msgId != null) {
-                mFirstUnreadMessage = msgId;
-                if (mChannel != null)
-                    mStorage.requestSetFirstMessageId(mConnection.getUUID(), getChannel(),
-                            mFirstUnreadMessage.toString());
-            }
+            boolean first = mFirstUnreadMessage == null && msgId != null;
+            if (first) mFirstUnreadMessage = msgId;
+            if (mChannel != null)
+                mStorage.requestIncrementChannelCounter(mConnection.getUUID(), getChannel(),
+                        first ? msgId.toString() : null);
             // Callbacks may synchronously acknowledge the conversation. Queue
             // the increment and marker before any such reset can be enqueued.
             NotificationManager.getInstance().callUnreadMessageCountCallbacks(mConnection, mChannel,

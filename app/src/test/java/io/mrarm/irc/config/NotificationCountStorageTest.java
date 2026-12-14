@@ -35,20 +35,25 @@ public class NotificationCountStorageTest {
         UUID server = UUID.randomUUID();
         try (SQLiteDatabase db = SQLiteDatabase.create(null)) {
             NotificationCountStorage.initializeSchema(db);
-            try (SQLiteStatement update = db.compileStatement(NotificationCountStorage.SET_FIRST_MESSAGE_ID);
+            try (SQLiteStatement update = db.compileStatement(NotificationCountStorage.UPDATE_COUNTER);
                  SQLiteStatement insert = db.compileStatement(NotificationCountStorage.INSERT_COUNTER)) {
-                NotificationCountStorage.setFirstMessageId(update, insert, server, "#room", "first");
+                NotificationCountStorage.changeCounter(update, insert, server, "#room", 0, "first");
                 db.execSQL("UPDATE notification_count SET count=5");
-                NotificationCountStorage.setFirstMessageId(update, insert, server, "#room", "later");
+                NotificationCountStorage.changeCounter(update, insert, server, "#room", 0, "later");
                 assertCounter(db, server, "#room", 5, "first");
                 db.execSQL("UPDATE notification_count SET firstMessageId=NULL");
-                NotificationCountStorage.setFirstMessageId(update, insert, server, "#room", "new");
+                NotificationCountStorage.changeCounter(update, insert, server, "#room", 0, "new");
                 assertCounter(db, server, "#room", 5, "new");
-                NotificationCountStorage.setFirstMessageId(update, insert, server, "#other", "other");
+                NotificationCountStorage.changeCounter(update, insert, server, "#other", 0, "other");
                 assertCounter(db, server, "#other", 0, "other");
                 UUID another = UUID.randomUUID();
-                NotificationCountStorage.setFirstMessageId(update, insert, another, "#room", "another");
+                NotificationCountStorage.changeCounter(update, insert, another, "#room", 0, "another");
                 assertCounter(db, another, "#room", 0, "another");
+                NotificationCountStorage.changeCounter(update, insert, server, "#room", 3, "ignored");
+                assertCounter(db, server, "#room", 8, "new");
+                NotificationCountStorage.changeCounter(update, insert, server, "#combined", 1, "first");
+                NotificationCountStorage.changeCounter(update, insert, server, "#combined", 2, null);
+                assertCounter(db, server, "#combined", 3, "first");
             }
         }
     }
@@ -194,9 +199,8 @@ public class NotificationCountStorageTest {
                 assertCounter(db, server, "#room", 1, null);
             }
             storage.requestResetChannelCounter(server, "#room");
+            storage.requestIncrementChannelCounter(server, "#room", "first-after-pause");
             storage.requestIncrementChannelCounter(server, "#room");
-            storage.requestIncrementChannelCounter(server, "#room");
-            storage.requestSetFirstMessageId(server, "#room", "first-after-pause");
             storage.requestGetChannelCounter(server, "#room", new java.lang.ref.WeakReference<>(reader));
             storage.open();
             assertTrue(result.await(10, java.util.concurrent.TimeUnit.SECONDS));
