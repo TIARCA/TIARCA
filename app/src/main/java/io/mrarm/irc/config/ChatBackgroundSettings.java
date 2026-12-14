@@ -7,7 +7,6 @@ import android.graphics.BitmapFactory;
 
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import io.mrarm.irc.util.FilePersistence;
 import java.io.InputStream;
@@ -165,7 +164,7 @@ public final class ChatBackgroundSettings {
         if (!candidate.isFile())
             throw new IOException("Missing background candidate");
         File destination = getImageFile(context);
-        ensureParent(destination);
+        FilePersistence.ensureParent(destination);
         java.nio.file.Files.move(candidate.toPath(), destination.toPath(),
                 java.nio.file.StandardCopyOption.ATOMIC_MOVE,
                 java.nio.file.StandardCopyOption.REPLACE_EXISTING);
@@ -254,28 +253,8 @@ public final class ChatBackgroundSettings {
                 .apply();
     }
 
-    private static void replaceFileFromStream(File destination, InputStream input)
-            throws IOException {
-        ensureParent(destination);
-        File parent = destination.getParentFile();
-        File temp = File.createTempFile("background-", ".tmp", parent);
-        try {
-            try (FileOutputStream out = new FileOutputStream(temp)) {
-                FilePersistence.copyLimited(input, out, MAX_IMAGE_BYTES, 16384, "Background image too large");
-                out.getFD().sync();
-            }
-            java.nio.file.Files.move(temp.toPath(), destination.toPath(),
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-        } finally {
-            temp.delete();
-        }
-    }
-
-    private static void ensureParent(File destination) throws IOException {
-        File parent = destination.getParentFile();
-        if (parent != null && !parent.exists() && !parent.mkdirs())
-            throw new IOException("Unable to create background directory");
+    private static void replaceFileFromStream(File destination, InputStream input) throws IOException {
+        FilePersistence.replaceStream(destination,input,MAX_IMAGE_BYTES,"Background image too large");
     }
 
     private static float clamp01(float value) {

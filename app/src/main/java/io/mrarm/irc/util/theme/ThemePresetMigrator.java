@@ -6,8 +6,6 @@ import java.io.IOException;
 import java.util.HashMap;
 
 import io.mrarm.irc.config.ChatBackgroundSettings;
-import io.mrarm.irc.config.SettingsHelper;
-import io.mrarm.irc.util.MessageBuilder;
 
 /**
  * Upgrades portable presets to the current schema without consulting device preferences.
@@ -18,7 +16,6 @@ import io.mrarm.irc.util.MessageBuilder;
 public final class ThemePresetMigrator {
 
     private static final String COMPAT_FONT = "default";
-    private static final int COMPAT_FONT_SIZE = 12;
     private static final String COMPAT_APPBAR_MODE = "auto";
     private static final String COMPAT_TIME_FORMAT = "[HH:mm.ss]";
 
@@ -145,50 +142,7 @@ public final class ThemePresetMigrator {
             chat.font = COMPAT_FONT;
             changed = true;
         }
-        if (chat.fontSize == null) {
-            chat.fontSize = COMPAT_FONT_SIZE;
-            changed = true;
-        }
-        if (chat.globalFontEnabled == null) {
-            chat.globalFontEnabled = false;
-            changed = true;
-        }
-        if (chat.textAutocorrectEnabled == null) {
-            chat.textAutocorrectEnabled = true;
-            changed = true;
-        }
-        if (chat.sendBoxAlwaysMultiline == null) {
-            chat.sendBoxAlwaysMultiline = false;
-            changed = true;
-        }
-        if (chat.monochromeBots == null) {
-            chat.monochromeBots = false;
-            changed = true;
-        }
-        if (chat.messageAvatars == null) {
-            chat.messageAvatars = false;
-            changed = true;
-        }
-        if (chat.customAvatars == null) {
-            chat.customAvatars = false;
-            changed = true;
-        }
-        if (chat.monochromeModeEvents == null) {
-            chat.monochromeModeEvents = false;
-            changed = true;
-        }
-        if (chat.monochromeKickEvents == null) {
-            chat.monochromeKickEvents = false;
-            changed = true;
-        }
-        if (chat.monochromeQuitEvents == null) {
-            chat.monochromeQuitEvents = false;
-            changed = true;
-        }
-        if (chat.monochromeJoinPartEvents == null) {
-            chat.monochromeJoinPartEvents = false;
-            changed = true;
-        }
+        changed|=ThemeAppearance.migrateChatPreferences(chat);
         if (!ChatBackgroundSettings.TYPE_COLOR.equals(chat.backgroundType)
                 && !ChatBackgroundSettings.TYPE_IMAGE.equals(chat.backgroundType)) {
             // v1-v3 had no chat-background setting: theme background is the frozen compatibility
@@ -231,32 +185,7 @@ public final class ThemePresetMigrator {
 
     private static boolean setMessageLayoutDefaults(Context context,
                                                      ThemeInfo.MessageLayoutSection layout) {
-        boolean changed = false;
-        if (layout.normal == null) {
-            layout.normal = serialize(MessageBuilder.buildDefaultMessageFormat(context));
-            changed = true;
-        }
-        if (layout.mention == null) {
-            layout.mention = serialize(MessageBuilder.buildDefaultMentionMessageFormat(context));
-            changed = true;
-        }
-        if (layout.action == null) {
-            layout.action = serialize(MessageBuilder.buildDefaultActionMessageFormat(context));
-            changed = true;
-        }
-        if (layout.actionMention == null) {
-            layout.actionMention = serialize(
-                    MessageBuilder.buildDefaultActionMentionMessageFormat(context));
-            changed = true;
-        }
-        if (layout.notice == null) {
-            layout.notice = serialize(MessageBuilder.buildDefaultNoticeMessageFormat(context));
-            changed = true;
-        }
-        if (layout.event == null) {
-            layout.event = serialize(MessageBuilder.buildDefaultEventMessageFormat(context));
-            changed = true;
-        }
+        boolean changed=ThemeAppearance.migrateFormats(context,layout);
         if (layout.eventHostname == null) {
             layout.eventHostname = false;
             changed = true;
@@ -277,7 +206,4 @@ public final class ThemePresetMigrator {
         return changed;
     }
 
-    private static String serialize(CharSequence value) {
-        return SettingsHelper.getGson().toJson(MessageBuilder.spannableToJson(value));
-    }
 }

@@ -26,6 +26,9 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
 import io.mrarm.irc.config.ChatBackgroundSettings;
+import io.mrarm.irc.config.AutomatedSenderSettings;
+import io.mrarm.irc.config.EventDisplaySettings;
+import io.mrarm.irc.util.MessageBuilder;
 import io.mrarm.irc.config.ChatSettings;
 import io.mrarm.irc.config.MessageFormatSettings;
 import io.mrarm.irc.config.RightClockSettings;
@@ -100,6 +103,48 @@ public class ThemeAppearanceTest {
         assertTrue(preferences.getBoolean(ChatSettings.PREF_SEND_BOX_ALWAYS_MULTILINE, false));
         assertEquals(ChatBackgroundSettings.TYPE_COLOR,
                 ChatBackgroundSettings.getType(context));
+    }
+
+    @Test
+    public void sharedBindingsPreserveAllEventOptionsAndSixIndependentFormats() {
+        String[] keys={AutomatedSenderSettings.PREF_MONOCHROME_BOTS,MessageFormatSettings.PREF_MESSAGE_AVATARS,
+                MessageFormatSettings.PREF_MESSAGE_CUSTOM_AVATARS,EventDisplaySettings.PREF_MONOCHROME_MODE,
+                EventDisplaySettings.PREF_MONOCHROME_KICK,EventDisplaySettings.PREF_MONOCHROME_QUIT,
+                EventDisplaySettings.PREF_MONOCHROME_JOIN_PART};
+        SharedPreferences.Editor editor=preferences.edit();
+        for(String key:keys) {
+            assertTrue(ThemeAppearance.isVisualPreferenceKey(key));
+            assertTrue(AppearancePresetManager.isPresetVisualPreference(key));
+            editor.putBoolean(key,true);
+        }
+        editor.commit();
+        MessageBuilder builder=MessageBuilder.getInstance(context);
+        builder.setMessageFormat(new android.text.SpannableString("normal"));
+        builder.setMentionMessageFormat(new android.text.SpannableString("mention"));
+        builder.setActionMessageFormat(new android.text.SpannableString("action"));
+        builder.setActionMentionMessageFormat(new android.text.SpannableString("actionMention"));
+        builder.setNoticeMessageFormat(new android.text.SpannableString("notice"));
+        builder.setEventMessageFormat(new android.text.SpannableString("event"));
+        builder.setMessageAvatars(true);
+        builder.setMessageCustomAvatars(true);
+        builder.saveFormats();
+        ThemeInfo theme=new ThemeInfo();
+        ThemeAppearance.capture(context,theme);
+        // Use the portable JSON rather than the in-memory object.
+        ThemeInfo restored=SettingsHelper.getGson().fromJson(
+                SettingsHelper.getGson().toJson(theme),ThemeInfo.class);
+        ThemeAppearance.apply(context,new ThemeInfo());
+        for(String key:keys)assertFalse(preferences.getBoolean(key,true));
+        ThemeAppearance.apply(context,restored);
+        for(String key:keys)assertTrue(preferences.getBoolean(key,false));
+        assertTrue(builder.getMessageAvatars());
+        assertTrue(builder.getMessageCustomAvatars());
+        assertEquals("normal",builder.getMessageFormat().toString());
+        assertEquals("mention",builder.getMentionMessageFormat().toString());
+        assertEquals("action",builder.getActionMessageFormat().toString());
+        assertEquals("actionMention",builder.getActionMentionMessageFormat().toString());
+        assertEquals("notice",builder.getNoticeMessageFormat().toString());
+        assertEquals("event",builder.getEventMessageFormat().toString());
     }
 
     @Test

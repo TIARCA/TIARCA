@@ -10,6 +10,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.StandardCopyOption;
 
 /** Shared file operations for configuration, themes and Lua persistence. */
 public final class FilePersistence {
@@ -75,6 +76,27 @@ public final class FilePersistence {
         }
         return total;
     }
+    /** Stream bounded data to a sibling file, then publish only synced bytes.
+     * Failure before rename leaves the previous destination intact. */
+    public static void replaceStream(File destination,InputStream input,long limit,String error) throws IOException {
+        ensureParent(destination);
+        File temp=File.createTempFile("asset-",".tmp",destination.getParentFile());
+        try {
+            try(FileOutputStream output=new FileOutputStream(temp)) {
+                copyLimited(input,output,limit,16384,error);
+                output.getFD().sync();
+            }
+            Files.move(temp.toPath(),destination.toPath(),StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING);
+        } finally {temp.delete();}
+    }
+
+    public static void ensureParent(File destination) throws IOException {
+        File parent=destination.getParentFile();
+        if(parent!=null&&!parent.isDirectory()&&!parent.mkdirs())
+            throw new IOException("Unable to create destination directory");
+    }
+
     public static void deleteTree(File path) throws IOException {
         if (Files.isDirectory(path.toPath(), LinkOption.NOFOLLOW_LINKS)) {
             File[] children = path.listFiles();
