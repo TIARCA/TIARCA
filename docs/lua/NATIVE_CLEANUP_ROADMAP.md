@@ -289,3 +289,7 @@ CI #1542 e audit #41 verdi. Riordino server persist-before-publish e lineare, no
 ### 4.5 — Q2 / A45-30 storage e inventari
 
 CI #1543 e audit #42 verdi. Risorse/ref lettura e subscription, snapshot date/ID, retry apertura; metadata canali schema atomico, recovery v2, worker drain e statement chiusi; fail closed inventari incompleti e path compression; default quota server corretto. Sei test, 19 aggiornamenti registro. Nessuna riduzione retention o scope. A45-05 globale e misure reali ancora aperti. Nuova CI/Lint e Android non verificati. Nessuna Candidate.
+
+### A45-30 — correzione CI #1544
+
+CI #1544 fallita in Standard e F-Droid: 838/839 test superati per variante, stesso test `SQLiteMiscStorageTest.closeDrainsQueuedWritesAndIsIdempotent`; audit #43 e workflow #715 verdi. Causa: ternario Long/null e long in ContentValues provoca unboxing implicito del null su inserimento topic senza timestamp. Sostituito con putNull esplicito, mantenuto test fallito e aggiunte verifiche SQL NULL per autore e timestamp dopo riapertura. Nessun test disattivato, nessuna modifica alle quote o agli altri percorsi. Nuova CI non verificata; A45-05 globale ancora aperto.

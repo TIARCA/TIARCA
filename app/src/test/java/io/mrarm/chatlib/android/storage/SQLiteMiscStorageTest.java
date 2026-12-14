@@ -54,6 +54,13 @@ public class SQLiteMiscStorageTest {
         try {
             assertEquals("saved", new SQLiteChannelDataStorage(reopened)
                     .getOrCreateChannelData("#room").get().getTopic());
+            try (android.database.Cursor row = reopened.getDatabase().rawQuery(
+                    "SELECT topic_set_by, topic_set_on FROM channel_data WHERE channel = ?",
+                    new String[]{"#room"})) {
+                assertTrue(row.moveToFirst());
+                assertTrue(row.isNull(0));
+                assertTrue(row.isNull(1));
+            }
         } finally {
             reopened.close();
             SQLiteDatabase.deleteDatabase(path);

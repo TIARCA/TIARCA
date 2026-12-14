@@ -90,3 +90,7 @@ HEAD iniziale `ceb26d0f62c7e6edc239c2032e7c8a0cd3631e4b`; writer Chat, Dot sola 
 ### Consegna Q2 — A45-30
 
 HEAD iniziale `fd40756ad7365c03520c0ce620498b320dd466ce`; writer Chat, Dot sola lettura. A45-29 verde CI #1543/audit #42/#714. Storage, metadati, inventari/protezioni e quota server: sei test, 19 attestazioni aggiornate. Stato attesa CI. A45-05 resta aperto; revisione globale del restore e lifecycle restante. Nessun Work/Codex.
+
+### A45-30 — correzione CI #1544
+
+CI #1544 fallita in Standard e F-Droid: 838/839 test superati per variante, stesso test `SQLiteMiscStorageTest.closeDrainsQueuedWritesAndIsIdempotent`; audit #43 e workflow #715 verdi. Causa: ternario Long/null e long in ContentValues provoca unboxing implicito del null su inserimento topic senza timestamp. Sostituito con putNull esplicito, mantenuto test fallito e aggiunte verifiche SQL NULL per autore e timestamp dopo riapertura. Nessun test disattivato, nessuna modifica alle quote o agli altri percorsi. Nuova CI non verificata; A45-05 globale ancora aperto.

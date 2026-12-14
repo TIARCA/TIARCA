@@ -84,8 +84,11 @@ public class SQLiteChannelDataStorage implements ChannelDataStorage {
                     values.put(ChannelDataContract.ChannelEntry.COLUMN_NAME_TOPIC, topic);
                     values.put(ChannelDataContract.ChannelEntry.COLUMN_NAME_TOPIC_SET_BY,
                             setBy == null ? null : MessageStorageHelper.serializeSenderInfo(setBy));
-                    values.put(ChannelDataContract.ChannelEntry.COLUMN_NAME_TOPIC_SET_ON,
-                            setOn == null ? (Long) null : setOn.getTime() / 1000L);
+                    if (setOn == null)
+                        values.putNull(ChannelDataContract.ChannelEntry.COLUMN_NAME_TOPIC_SET_ON);
+                    else
+                        values.put(ChannelDataContract.ChannelEntry.COLUMN_NAME_TOPIC_SET_ON,
+                                setOn.getTime() / 1000L);
                     db.insertOrThrow(ChannelDataContract.ChannelEntry.TABLE_NAME, null, values);
                 }
             }
