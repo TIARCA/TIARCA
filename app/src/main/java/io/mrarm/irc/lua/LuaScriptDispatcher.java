@@ -1485,7 +1485,6 @@ public final class LuaScriptDispatcher {
         long currentGeneration = console.generation(server);
         int currentEpoch = identityEpoch.get();
         // Only genuine captured channel messages, not commands, history or synthetic callbacks.
-        final java.util.Set<String> durableIds=new java.util.HashSet<>();
         final List<LuaScriptStore.Script> durable=new ArrayList<>();
         if("message".equals(event)&&"normal".equals(messageType)&&
                 sender!=null&&sender.length==LuaArchiveIdentity.CAPTURE_FIELDS&&
@@ -1493,7 +1492,7 @@ public final class LuaScriptDispatcher {
             for(LuaScriptStore.Script script:recipients) {
                 if(queuedAutoMod(script)&&script.allowUserInfo&&
                         subscriptions.mayUseIdentityV2(script.id,server)) {
-                    durable.add(script);durableIds.add(script.id);
+                    durable.add(script);
                 }
             }
         }
@@ -1504,21 +1503,22 @@ public final class LuaScriptDispatcher {
             savedToWorker=io.post(() -> persistInbox(durable,server,channel,nick,text,sourceId,
                     time,currentGeneration,policies,sender,senderMembership,receivedNanos,receivedAt));
             if(!savedToWorker)metrics.inc(LuaEngineMetrics.Count.POST_FAILED);
-            else recipients.removeIf(s -> durableIds.contains(s.id));
+            else recipients.removeIf(s -> policies.containsKey(s.id));
         }
         final boolean durableAccepted=savedToWorker;
-        final java.util.Set<String> notReady=new java.util.HashSet<>();
         if(!engineAbsent) {
-            for(LuaScriptStore.Script script:recipients)
+            for(java.util.Iterator<LuaScriptStore.Script> it=recipients.iterator();it.hasNext();) {
+                LuaScriptStore.Script script=it.next();
                 if(queuedAutoMod(script)&&script.allowUserInfo&&
-                        !Integer.valueOf(currentEpoch).equals(inboxReady.get(script.id)))notReady.add(script.id);
-            // Keep a typed command available for retry instead of applying it
-            // ahead of recovered messages while the VM is still loading.
-            if("command".equals(event)&&!notReady.isEmpty()) {
-                metrics.unavailable(false);
-                return false;
+                        !Integer.valueOf(currentEpoch).equals(inboxReady.get(script.id))) {
+                    // Commands must remain available for retry after replay.
+                    if("command".equals(event)) {
+                        metrics.unavailable(false);
+                        return false;
+                    }
+                    it.remove();
+                }
             }
-            recipients.removeIf(s -> notReady.contains(s.id));
         }
         if(engineAbsent) {
             if(!recipients.isEmpty()||!durableAccepted)metrics.unavailable(true);
@@ -1570,8 +1570,7 @@ public final class LuaScriptDispatcher {
                 }
                 List<LuaScriptStore.Script> eligible =
                         eventRecipients(server, event, onlyScriptId);
-                eligible.removeIf(s -> !LuaScriptPolicyEpochs.same(admitted.get(s.id),s)
-                        ||(durableAccepted&&durableIds.contains(s.id))||notReady.contains(s.id));
+                eligible.removeIf(s -> !LuaScriptPolicyEpochs.same(admitted.get(s.id),s));
                 if (eligible.isEmpty()) {
                     metrics.inc(LuaEngineMetrics.Count.STALE_INPUT);
                     return;
@@ -3322,44 +3321,7 @@ public final class LuaScriptDispatcher {
                             nick, request.nick);
             if (!"mode".equals(kind) && !blacklistOverride && !v4Voice &&
                     !LuaModerationPolicy.unprivilegedTarget(targetMember)) return false;
-            if (compound) {
-                // Validate both commands while the target is still in the channel.
-                // The cached host is captured BEFORE the KICK.
-                IrcIdentityCache.Identity identity =
-                        api.getServerConnectionData().getIdentityCache().get(nick);
-                if (identity == null ||
-                        !LuaModerationPolicy.validBanHost(identity.host)) return false;
-                String baseMask = "*!*@" + identity.host;
-                String banVerb;
-                String[] banArgs;
-                if ("ktban".equals(kind)) {
-                    if (!mode.matches("(?i)[1-9][0-9]?[hmd]")) return false;
-                    OperatorCommandComposer.Dialect dialect =
-                            new OperatorCommandComposer.Dialect(
-                                    api.getServerConnectionData().getSupportList().getExtban(),
-                                    api.getServerConnectionData().getSupportList().getAccountExtban());
-                    String timed = dialect.timedCommand(channel, mode, baseMask);
-                    if (timed == null) return false;
-                    if (dialect.isInspStyle()) {
-                        banVerb = "TBAN";
-                        banArgs = new String[]{channel, mode, baseMask};
-                    } else if (dialect.isUnrealStyle()) {
-                        banVerb = "MODE";
-                        banArgs = new String[]{channel, "+b",
-                                timed.substring(timed.lastIndexOf(' ') + 1)};
-                    } else return false;
-                } else {
-                    banVerb = "MODE";
-                    banArgs = new String[]{channel, "+b", baseMask};
-                }
-                // Send in the requested order. A second membership lookup
-                // after KICK would incorrectly suppress the BAN.
-                submitModerationCommand(connection,api,script,request,"KICK",true,
-                        new String[]{channel,nick,reason},channel,"KICK",nick,"motivo: "+reason);
-                submitModerationCommand(connection,api,script,request,banVerb,false,banArgs,channel,
-                        "ktban".equals(kind)?"BAN temporaneo":"BAN",nick,
-                        "ktban".equals(kind)?"durata: "+mode:"");
-            } else if ("kick".equals(kind)) {
+            if ("kick".equals(kind)) {
                 if (!LuaModerationPolicy.validReason(reason)) return false;
                 submitModerationCommand(connection,api,script,request,"KICK",true,
                         new String[]{channel,nick,reason},channel,"KICK",nick,"motivo: "+reason);
@@ -3368,56 +3330,27 @@ public final class LuaScriptDispatcher {
                 submitModerationCommand(connection,api,script,request,"MODE",false,
                         new String[]{channel,mode,nick},channel,"MODE",nick,mode);
             } else {
-                IrcIdentityCache.Identity identity =
-                        api.getServerConnectionData().getIdentityCache().get(nick);
-                if (identity == null ||
-                        !LuaModerationPolicy.validBanHost(identity.host)) return false;
-                String baseMask = "*!*@" + identity.host;
-                OperatorCommandComposer.Dialect dialect =
-                        new OperatorCommandComposer.Dialect(
-                                api.getServerConnectionData().getSupportList().getExtban(),
-                                api.getServerConnectionData().getSupportList().getAccountExtban());
-                String timedMaskBase = LuaModerationPolicy.v4Script(script) &&
-                        LuaModerationPolicy.validObservedAccount(identity.account, identity.accountKnown) &&
-                        "R:".equals(dialect.matching('R')) ?
-                        "R:" + identity.account : baseMask;
-                if ("mute".equals(kind)) {
-                    String token = dialect.acting('m');
-                    if (token == null) return false; // Network has no known mute extban.
-                    submitModerationCommand(connection,api,script,request,"MODE",false,
-                            new String[]{channel,"+b",token+baseMask},channel,"MUTE",nick,"");
-                } else if ("tmute".equals(kind)) {
-                    String acting = dialect.acting('m');
-                    if (acting == null || !mode.matches("(?i)[1-9][0-9]?[hmd]")) return false;
-                    String mask = acting + timedMaskBase;
-                    String timed = LuaModerationPolicy.v4Script(script) ?
-                            dialect.timedCommand(channel, mode, mask) :
-                            LuaModerationPolicy.timedMuteCommand(dialect, channel, mode, identity.host);
-                    if (timed == null) return false;
-                    if (dialect.isInspStyle()) {
-                        submitModerationCommand(connection,api,script,request,"TBAN",false,
-                                new String[]{channel,mode,mask},channel,"MUTE temporaneo",nick,"durata: "+mode);
-                    } else if (dialect.isUnrealStyle()) {
-                        submitModerationCommand(connection,api,script,request,"MODE",false,
-                                new String[]{channel,"+b",timed.substring(timed.lastIndexOf(' ')+1)},
-                                channel,"MUTE temporaneo",nick,"durata: "+mode);
-                    } else return false;
-                } else if ("tban".equals(kind)) {
-                    if (!mode.matches("(?i)[1-9][0-9]?[hmd]")) return false;
-                    String timed = dialect.timedCommand(channel, mode, timedMaskBase);
-                    if (timed == null) return false; // Do not invent an unsupported syntax.
-                    if (dialect.isInspStyle()) {
-                        submitModerationCommand(connection,api,script,request,"TBAN",false,
-                                new String[]{channel,mode,timedMaskBase},channel,"BAN temporaneo",nick,"durata: "+mode);
-                    } else if (dialect.isUnrealStyle()) {
-                        String timedMask = timed.substring(timed.lastIndexOf(' ') + 1);
-                        submitModerationCommand(connection,api,script,request,"MODE",false,
-                                new String[]{channel,"+b",timedMask},channel,"BAN temporaneo",nick,"durata: "+mode);
-                    } else return false;
-                } else {
-                    submitModerationCommand(connection,api,script,request,"MODE",false,
-                            new String[]{channel,"+b",baseMask},channel,"BAN",nick,"");
-                }
+                IrcIdentityCache.Identity identity=api.getServerConnectionData().getIdentityCache().get(nick);
+                if(identity==null||!LuaModerationPolicy.validBanHost(identity.host))return false;
+                OperatorCommandComposer.Dialect dialect=new OperatorCommandComposer.Dialect(
+                        api.getServerConnectionData().getSupportList().getExtban(),
+                        api.getServerConnectionData().getSupportList().getAccountExtban());
+                boolean mute="mute".equals(kind)||"tmute".equals(kind);
+                boolean timed="tban".equals(kind)||"tmute".equals(kind)||"ktban".equals(kind);
+                String mask="*!*@"+identity.host;
+                // Compound bans and permanent restrictions keep host masks.
+                if(timed&&!compound&&LuaModerationPolicy.v4Script(script)&&
+                        LuaModerationPolicy.validObservedAccount(identity.account,identity.accountKnown)&&
+                        "R:".equals(dialect.matching('R')))mask="R:"+identity.account;
+                String[] ban=LuaModerationPolicy.restrictionArguments(dialect,channel,mask,mute,timed,mode);
+                if(ban==null)return false;
+                // Validate the entire restriction before KICK removes membership.
+                if(compound)submitModerationCommand(connection,api,script,request,"KICK",true,
+                        new String[]{channel,nick,reason},channel,"KICK",nick,"motivo: "+reason);
+                String operation=mute?"MUTE":"BAN";
+                if(timed)operation+=" temporaneo";
+                submitModerationCommand(connection,api,script,request,ban[0],false,
+                        Arrays.copyOfRange(ban,1,ban.length),channel,operation,nick,timed?"durata: "+mode:"");
             }
             return true;
         } catch (RuntimeException ignored) {

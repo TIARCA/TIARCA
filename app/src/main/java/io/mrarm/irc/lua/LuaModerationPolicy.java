@@ -247,11 +247,28 @@ final class LuaModerationPolicy {
     /** A timed mute must use the server-advertised quiet extban; never a plain ban. */
     static String timedMuteCommand(OperatorCommandComposer.Dialect dialect,
                                    String channel, String duration, String host) {
-        if (dialect == null || !validBanHost(host) ||
-                !duration.matches("(?i)[1-9][0-9]?[hmd]")) return null;
-        String acting = dialect.acting('m');
-        if (acting == null) return null;
-        return dialect.timedCommand(channel, duration, acting + "*!*@" + host);
+        if(!validBanHost(host))return null;
+        String[] args=restrictionArguments(dialect,channel,"*!*@"+host,true,true,duration);
+        return args==null?null:String.join(" ",args);
+    }
+
+    /** Preflight the server's restriction syntax, before any compound kick. */
+    static String[] restrictionArguments(OperatorCommandComposer.Dialect dialect,String channel,
+                                         String mask,boolean mute,boolean timed,String duration) {
+        if(dialect==null)return null;
+        if(mute) {
+            String acting=dialect.acting('m');
+            if(acting==null)return null;
+            mask=acting+mask;
+        }
+        if(!timed)return new String[]{"MODE",channel,"+b",mask};
+        if(!duration.matches("(?i)[1-9][0-9]?[hmd]"))return null;
+        String command=dialect.timedCommand(channel,duration,mask);
+        if(command==null)return null;
+        if(dialect.isInspStyle())return new String[]{"TBAN",channel,duration,mask};
+        if(dialect.isUnrealStyle())return new String[]{"MODE",channel,"+b",
+                command.substring(command.lastIndexOf(' ')+1)};
+        return null;
     }
 
     /** Only this host suffix gets temporary no-nick and mute restrictions.

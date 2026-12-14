@@ -688,4 +688,27 @@ public class LuaAutoModStorageTest {
         }
         assertTrue(db.inboxAcked(SCRIPT,"new:2"));
     }
+
+    @Test public void sqlPruningAccumulatesLifetimeBucketsOnlyOnceAcrossRuns() throws Exception {
+        android.database.sqlite.SQLiteDatabase raw=db.getWritableDatabase();
+        long t=NOW-LuaAutoModStats.RETENTION;
+        for(int i=0;i<5;i++)LuaAutoModStatsStorage.record(raw,SCRIPT,SERVER,"#room",t+i,1);
+        LuaAutoModStatsStorage.record(raw,SCRIPT,SERVER,"#else",t+4,2);
+        raw.beginTransaction();
+        try {
+            LuaAutoModStatsStorage.prune(raw,NOW+2);
+            LuaAutoModStatsStorage.prune(raw,NOW+2);
+            LuaAutoModStatsStorage.prune(raw,NOW+5);
+            raw.setTransactionSuccessful();
+        } finally {raw.endTransaction();}
+        try(android.database.Cursor c=raw.rawQuery("SELECT channel,at,kind,n FROM stats_buckets ORDER BY channel",null)) {
+            assertTrue(c.moveToNext());assertEquals("#else",c.getString(0));assertEquals(0,c.getLong(1));
+            assertEquals(2,c.getInt(2));assertEquals(1,c.getLong(3));
+            assertTrue(c.moveToNext());assertEquals("#room",c.getString(0));assertEquals(0,c.getLong(1));
+            assertEquals(1,c.getInt(2));assertEquals(5,c.getLong(3));assertFalse(c.moveToNext());
+        }
+        try(android.database.Cursor c=raw.rawQuery("SELECT cut FROM stats_coverage WHERE channel='#room'",null)) {
+            assertTrue(c.moveToFirst());assertEquals(t+4,c.getLong(0));
+        }
+    }
 }

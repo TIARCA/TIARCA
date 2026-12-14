@@ -36,9 +36,9 @@ final class LuaAutoModStatsStorage {
                 new Object[]{first,cut,script,server,channel});
     }
     private static void bucket(SQLiteDatabase db,String script,String server,String channel,long at,int kind,long n) {
-        db.execSQL("INSERT OR IGNORE INTO stats_buckets VALUES(?,?,?,?,?,0)",new Object[]{script,server,channel,at,kind});
-        db.execSQL("UPDATE stats_buckets SET n=n+? WHERE script=? AND server=? AND channel=? AND at=? AND kind=?",
-                new Object[]{n,script,server,channel,at,kind});
+        db.execSQL("INSERT OR REPLACE INTO stats_buckets VALUES(?1,?2,?3,?4,?5,"
+                +"?6+COALESCE((SELECT n FROM stats_buckets WHERE script=?1 AND server=?2 AND channel=?3 AND at=?4 AND kind=?5),0))",
+                new Object[]{script,server,channel,at,kind,n});
     }
     static void record(SQLiteDatabase db,String script,String server,String channel,long at,int kind) throws IOException {
         if(at<=0||!LuaAutoModStats.scope(channel)||kind<1||kind>7)throw new IOException("Invalid statistic scope");
@@ -77,16 +77,18 @@ final class LuaAutoModStatsStorage {
     static void prune(SQLiteDatabase db,long now) {
         long cutoff=now-LuaAutoModStats.RETENTION;
         if(cutoff<=0)return;
-        // These grouped rows are materialized by SQLite before the writes; no Lua shard or event list.
-        try(Cursor c=db.rawQuery("SELECT script,server,channel,kind,SUM(n),MAX(at) FROM stats_buckets"
-                +" WHERE at>0 AND at<? GROUP BY script,server,channel,kind",new String[]{num(cutoff)})) {
-            while(c.moveToNext()) {
-                String script=c.getString(0),server=c.getString(1),channel=c.getString(2);
-                bucket(db,script,server,channel,0,c.getInt(3),c.getLong(4));
-                db.execSQL("UPDATE stats_coverage SET cut=MAX(cut,?) WHERE script=? AND server=? AND channel=?",
-                        new Object[]{c.getLong(5),script,server,channel});
-            }
-        }
+        // Update coverage and accumulate expired buckets in SQLite, without
+        // allocating a Java row or issuing writes per group. Include prior lifetime totals.
+        db.execSQL("UPDATE stats_coverage SET cut=MAX(cut,(SELECT MAX(at) FROM stats_buckets b"
+                +" WHERE b.script=stats_coverage.script AND b.server=stats_coverage.server"
+                +" AND b.channel=stats_coverage.channel AND at>0 AND at<?1))"
+                +" WHERE (script,server,channel) IN (SELECT script,server,channel FROM stats_buckets WHERE at>0 AND at<?1)",
+                new Object[]{cutoff});
+        db.execSQL("INSERT OR REPLACE INTO stats_buckets SELECT b.script,b.server,b.channel,0,b.kind,"
+                +"SUM(b.n)+COALESCE((SELECT n FROM stats_buckets total WHERE total.script=b.script"
+                +" AND total.server=b.server AND total.channel=b.channel AND total.at=0 AND total.kind=b.kind),0)"
+                +" FROM stats_buckets b WHERE b.at>0 AND b.at<? GROUP BY b.script,b.server,b.channel,b.kind",
+                new Object[]{cutoff});
         db.delete("stats_buckets","at>0 AND at<?",new String[]{num(cutoff)});
     }
 

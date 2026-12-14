@@ -261,13 +261,8 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
 
     private static Row bestBatch(SQLiteDatabase db,String script,String server,String instance,
                                  List<String> nodes,long at,long epoch) {
-        List<String> args=new ArrayList<>(6+nodes.size());
-        java.util.Collections.addAll(args,script,server,instance,Long.toString(epoch),
-                Long.toString(at-TTL),Long.toString(at));
-        args.addAll(nodes);
-        String marks=String.join(",",java.util.Collections.nCopies(nodes.size(),"?"));
-        try(Cursor c=db.rawQuery("SELECT node,level,at FROM infractions WHERE script=? AND server=? AND instance=? AND epoch=? AND at>? AND at<=? AND node IN ("+marks+") ORDER BY level DESC,at DESC,node ASC LIMIT 1",
-                args.toArray(new String[0]))) {
+        try(Cursor c=nodeQuery(db,"SELECT node,level,at FROM infractions WHERE script=? AND server=? AND instance=? AND epoch=? AND at>? AND at<=? AND node IN ",
+                " ORDER BY level DESC,at DESC,node ASC LIMIT 1",script,server,instance,epoch,at-TTL,at,nodes)) {
             return c.moveToFirst()?new Row(server,instance,c.getLong(0),c.getInt(1),c.getLong(2),epoch):null;
         }
     }
@@ -367,16 +362,20 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         }catch(RuntimeException failure){throw new IOException("Cannot prepare AutoMod samples",failure);}
     }
 
+    private static Cursor nodeQuery(SQLiteDatabase db,String sql,String suffix,String script,String server,
+                                    String instance,long epoch,long from,long to,List<String> nodes) {
+        List<String> args=new ArrayList<>(6+nodes.size());
+        java.util.Collections.addAll(args,script,server,instance,Long.toString(epoch),Long.toString(from),Long.toString(to));
+        args.addAll(nodes);
+        return db.rawQuery(sql+"("+String.join(",",java.util.Collections.nCopies(nodes.size(),"?"))+")"+suffix,
+                args.toArray(new String[0]));
+    }
+
     private static void readSamples(SQLiteDatabase db,String script,Projection p,
                                     List<String> nodes,LuaAutoModSamples.Summary summary) {
-        List<String> args=new ArrayList<>(6+nodes.size());
-        java.util.Collections.addAll(args,script,p.server,p.instance,Long.toString(p.epoch),
-                Long.toString(p.at-LuaAutoModSamples.TTL),Long.toString(p.at));
-        args.addAll(nodes);
-        String marks=String.join(",",java.util.Collections.nCopies(nodes.size(),"?"));
-        try(Cursor c=db.rawQuery("SELECT s.at,s.channel,s.slow,s.exact_hash,s.ad_hash,s.flags,s.family,s.form,s.c_talk,s.b_report,s.c_report "
-                +"FROM sample_owners o JOIN samples s ON s.owner=o.id WHERE o.script=? AND o.server=? AND o.instance=? AND o.epoch=? AND s.at>=? AND s.at<=? AND o.node IN ("+marks+")",
-                args.toArray(new String[0]))) {
+        try(Cursor c=nodeQuery(db,"SELECT s.at,s.channel,s.slow,s.exact_hash,s.ad_hash,s.flags,s.family,s.form,s.c_talk,s.b_report,s.c_report "
+                +"FROM sample_owners o JOIN samples s ON s.owner=o.id WHERE o.script=? AND o.server=? AND o.instance=? AND o.epoch=? AND s.at>=? AND s.at<=? AND o.node IN ",
+                "",script,p.server,p.instance,p.epoch,p.at-LuaAutoModSamples.TTL,p.at,nodes)) {
             while(c.moveToNext())summary.accept(new LuaAutoModSamples.Row(c.getLong(0),c.getString(1),
                     c.getInt(2)!=0,c.getLong(3),c.getLong(4),c.getInt(5),c.getInt(6),c.getInt(7),
                     c.getInt(8)!=0,c.getInt(9)!=0,c.getInt(10)!=0));
