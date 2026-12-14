@@ -1065,4 +1065,5 @@
         <item>Dos líneas</item>
     </string-array>
     <string name="notification_save_error">No se pudieron guardar los ajustes de notificaciones. Inténtalo de nuevo.</string>
+    <string name="backup_restore_incomplete">No se completó una restauración anterior. Es posible que algunos ajustes hayan cambiado. La limpieza automática del historial está en pausa. Restaura de nuevo una copia válida.</string>
 </resources>

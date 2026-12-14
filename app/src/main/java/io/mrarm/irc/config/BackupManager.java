@@ -216,89 +216,93 @@ public class BackupManager {
             LuaScriptStore luaStore = LuaScriptStore.get(context);
             LuaScriptStore.PreparedRestore luaRestore = luaStore.prepareRestore(zipFile);
 
-            ThemeManager themeManager = ThemeManager.getInstance(context);
-            themeManager.beginBackupRestore();
-            try {
-                ServerConnectionManager.getInstance(context).disconnectAndRemoveAllConnections(true);
-                ServerConfigManager manager = ServerConfigManager.getInstance(context);
-                List<ServerConfigData> oldServers = manager.getServers();
-                List<File> oldAssets = SettingsHelper.getInstance(context).getCustomFiles();
+            try (RestoreSafety.Session session = RestoreSafety.begin(context)) {
+                ThemeManager themeManager = ThemeManager.getInstance(context);
+                themeManager.beginBackupRestore();
+                try {
+                    ServerConnectionManager.getInstance(context).disconnectAndRemoveAllConnections(true);
+                    ServerConfigManager manager = ServerConfigManager.getInstance(context);
+                    List<ServerConfigData> oldServers = manager.getServers();
+                    List<File> oldAssets = SettingsHelper.getInstance(context).getCustomFiles();
 
-                for (Map.Entry<String, File> entry : prepared.assets.entrySet()) {
-                    File directory = ListWithCustomSetting.getCustomFilesDir(context);
-                    if (!directory.isDirectory()) throw new IOException("Custom preferences directory unavailable");
-                    replaceFile(entry.getValue(), new File(directory, entry.getKey()));
-                }
-                applyPreferences(context, prepared.preferences);
+                    for (Map.Entry<String, File> entry : prepared.assets.entrySet()) {
+                        File directory = ListWithCustomSetting.getCustomFilesDir(context);
+                        if (!directory.isDirectory()) throw new IOException("Custom preferences directory unavailable");
+                        replaceFile(entry.getValue(), new File(directory, entry.getKey()));
+                    }
+                    applyPreferences(context, prepared.preferences);
 
-                for (ServerConfigData data : prepared.servers.values()) {
-                    data.migrateLegacyProperties(ChatSettings.shouldHideJoinPartMessages());
-                    manager.saveServer(data);
-                    ServerCertificateManager helper = ServerCertificateManager.get(context, data.uuid);
-                    File cert = prepared.certificates.get(data.uuid);
-                    if (cert == null) helper.resetForRestore();
-                    else {
-                        try (InputStream input = new FileInputStream(cert)) {
-                            helper.restoreKeyStore(input);
-                        } catch (GeneralSecurityException error) {
-                            throw new IOException("Unable to restore certificate exception store", error);
+                    for (ServerConfigData data : prepared.servers.values()) {
+                        data.migrateLegacyProperties(ChatSettings.shouldHideJoinPartMessages());
+                        manager.saveServer(data);
+                        ServerCertificateManager helper = ServerCertificateManager.get(context, data.uuid);
+                        File cert = prepared.certificates.get(data.uuid);
+                        if (cert == null) helper.resetForRestore();
+                        else {
+                            try (InputStream input = new FileInputStream(cert)) {
+                                helper.restoreKeyStore(input);
+                            } catch (GeneralSecurityException error) {
+                                throw new IOException("Unable to restore certificate exception store", error);
+                            }
                         }
                     }
-                }
 
-                if (!NotificationRuleManager.restoreUserRuleSettings(context, prepared.rules))
-                    throw new IOException("Unable to save restored notification rules");
-                CommandAliasManager aliasManager = CommandAliasManager.getInstance(context);
-                if (!aliasManager.restoreUserSettings(prepared.aliases))
-                    throw new IOException("Unable to save restored command aliases");
+                    if (!NotificationRuleManager.restoreUserRuleSettings(context, prepared.rules))
+                        throw new IOException("Unable to save restored notification rules");
+                    CommandAliasManager aliasManager = CommandAliasManager.getInstance(context);
+                    if (!aliasManager.restoreUserSettings(prepared.aliases))
+                        throw new IOException("Unable to save restored command aliases");
 
-                luaStore.restorePrepared(zipFile, luaRestore);
-                LuaScriptDispatcher.get(context).reload();
-                presetRestore.install(themeManager);
-                UserPresetStore.replaceMarkedPresetIds(context, prepared.presetIds);
-                if (!UserPresetStore.snapshotMarkedPresetIds(context).equals(prepared.presetIds))
-                    throw new IOException("Unable to restore preset registry");
+                    luaStore.restorePrepared(zipFile, luaRestore);
+                    LuaScriptDispatcher.get(context).reload();
+                    presetRestore.install(themeManager);
+                    UserPresetStore.replaceMarkedPresetIds(context, prepared.presetIds);
+                    if (!UserPresetStore.snapshotMarkedPresetIds(context).equals(prepared.presetIds))
+                        throw new IOException("Unable to restore preset registry");
 
-                // Keep omitted servers and their histories until replacements
-                // have been saved. Removing a server also queues counter removal.
-                for (ServerConfigData old : oldServers)
-                    if (!prepared.servers.containsKey(old.uuid)) manager.deleteServerForRestore(old);
-                manager.applyAndPersistServerOrder(prepared.serverOrder);
+                    // Keep omitted servers and their histories until replacements
+                    // have been saved. Removing a server also queues counter removal.
+                    for (ServerConfigData old : oldServers)
+                        if (!prepared.servers.containsKey(old.uuid)) manager.deleteServerForRestore(old);
+                    manager.applyAndPersistServerOrder(prepared.serverOrder);
 
-                NotificationCountStorage storage = NotificationCountStorage.getInstance(context);
-                storage.close();
-                try {
-                    File target = NotificationCountStorage.getFile(context);
-                    for (String suffix : new String[]{"-wal", "-shm", "-journal"}) {
-                        File sidecar = new File(target.getPath() + suffix);
-                        if (sidecar.exists() && !sidecar.delete())
-                            throw new IOException("Unable to clear old notification database sidecar");
+                    NotificationCountStorage storage = NotificationCountStorage.getInstance(context);
+                    storage.close();
+                    try {
+                        File target = NotificationCountStorage.getFile(context);
+                        for (String suffix : new String[]{"-wal", "-shm", "-journal"}) {
+                            File sidecar = new File(target.getPath() + suffix);
+                            if (sidecar.exists() && !sidecar.delete())
+                                throw new IOException("Unable to clear old notification database sidecar");
+                        }
+                        // Replace the closed database without unlinking the old main file.
+                        replaceFile(prepared.counts, target);
+                    } finally {
+                        storage.open();
                     }
-                    // Replace the closed database without unlinking the old main file.
-                    replaceFile(prepared.counts, target);
+
+                    // Derived data is intentionally local-only. Clear it last.
+                    if (!io.mrarm.irc.identity.IdentityArchive.get(context).clear())
+                        throw new IOException("Unable to clear local identity archive");
+                    clearLocalProtections(context);
+                    for (ServerConfigData old : oldServers) {
+                        if (prepared.servers.containsKey(old.uuid)) continue;
+                        File directory = manager.getServerChatLogDir(old.uuid);
+                        File[] files = directory.listFiles();
+                        if (files != null) {
+                            for (File child : files)
+                                if (child.exists() && !child.delete())
+                                    Log.w("BackupManager", "Unable to remove obsolete chat log");
+                            if (!directory.delete()) Log.w("BackupManager", "Unable to remove obsolete chat log directory");
+                        }
+                    }
+                    for (File old : oldAssets)
+                        if (old != null && !prepared.assets.containsKey(old.getName()) && old.exists() && !old.delete())
+                            Log.w("BackupManager", "Unable to remove obsolete custom preference file");
                 } finally {
-                    storage.open();
+                    themeManager.endBackupRestore();
                 }
-
-                // Derived data is intentionally local-only. Clear it last.
-                if (!io.mrarm.irc.identity.IdentityArchive.get(context).clear())
-                    throw new IOException("Unable to clear local identity archive");
-                for (ServerConfigData old : oldServers) {
-                    if (prepared.servers.containsKey(old.uuid)) continue;
-                    File directory = manager.getServerChatLogDir(old.uuid);
-                    File[] files = directory.listFiles();
-                    if (files != null) {
-                        for (File child : files)
-                            if (child.exists() && !child.delete())
-                                Log.w("BackupManager", "Unable to remove obsolete chat log");
-                        if (!directory.delete()) Log.w("BackupManager", "Unable to remove obsolete chat log directory");
-                    }
-                }
-                for (File old : oldAssets)
-                    if (old != null && !prepared.assets.containsKey(old.getName()) && old.exists() && !old.delete())
-                        Log.w("BackupManager", "Unable to remove obsolete custom preference file");
-            } finally {
-                themeManager.endBackupRestore();
+                session.complete();
             }
         } catch (RuntimeException error) {
             throw new IOException("Unable to restore backup", error);
@@ -654,7 +658,10 @@ public class BackupManager {
     @SuppressWarnings("unchecked")
     private static void applyPreferences(Context context, Map<String,Object> values) throws IOException {
         SharedPreferences current = DefaultPreferences.get(context);
-        SharedPreferences.Editor prefs = current.edit().clear();
+        SharedPreferences.Editor prefs = current.edit();
+        // Keep local protection references intact until the final local-data phase.
+        for (String key : current.getAll().keySet())
+            if (!localPreference(key)) prefs.remove(key);
         for (Map.Entry<String,Object> entry : values.entrySet()) {
             String key = entry.getKey();
             Object value = entry.getValue();
@@ -667,5 +674,14 @@ public class BackupManager {
             else throw new IOException("Unsupported prepared preference");
         }
         if (!prefs.commit()) throw new IOException("Unable to persist restored preferences");
+    }
+
+    @SuppressLint("ApplySharedPref")
+    private static void clearLocalProtections(Context context) throws IOException {
+        SharedPreferences current = DefaultPreferences.get(context);
+        SharedPreferences.Editor editor = current.edit();
+        for (String key : current.getAll().keySet())
+            if (localPreference(key)) editor.remove(key);
+        if (!editor.commit()) throw new IOException("Unable to clear local history protections");
     }
 }

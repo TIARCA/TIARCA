@@ -1065,4 +1065,5 @@
         <item>Deux lignes</item>
     </string-array>
     <string name="notification_save_error">Impossible d’enregistrer les paramètres de notification. Réessayez.</string>
+    <string name="backup_restore_incomplete">Une restauration précédente ne s’est pas terminée. Certains paramètres ont pu changer. Le nettoyage automatique de l’historique est suspendu. Restaurez à nouveau une sauvegarde valide.</string>
 </resources>

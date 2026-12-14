@@ -1065,4 +1065,5 @@
         <item>Duas linhas</item>
     </string-array>
     <string name="notification_save_error">Não foi possível salvar as configurações de notificações. Tente novamente.</string>
+    <string name="backup_restore_incomplete">Uma restauração anterior não foi concluída. Algumas configurações podem ter mudado. A limpeza automática do histórico está pausada. Restaure novamente um backup válido.</string>
 </resources>

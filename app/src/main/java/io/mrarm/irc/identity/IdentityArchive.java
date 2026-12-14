@@ -1447,6 +1447,14 @@ public final class IdentityArchive {
 
     /** Run at startup and after batches, at most daily unless retention was changed. */
     public synchronized void maintain(long now, boolean force) {
+        try (io.mrarm.irc.config.RestoreSafety.Maintenance lease =
+                     io.mrarm.irc.config.RestoreSafety.tryMaintenance(context)) {
+            if (lease == null) return;
+            maintainLocked(now, force);
+        }
+    }
+
+    private void maintainLocked(long now, boolean force) {
         if (now <= 0) throw new IllegalArgumentException("Invalid timestamp");
         if (!file.exists() || (!force && lastPrune != 0 && now >= lastPrune && now-lastPrune < DAY_MS)) return;
         long cutoff = now - IdentityArchiveSettings.retentionDays(context)*DAY_MS;

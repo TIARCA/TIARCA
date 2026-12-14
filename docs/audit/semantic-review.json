@@ -328,5 +328,53 @@
     "blob_sha": "5d585a4544c634bc97e5a0eba25e3506af2eac94",
     "status": "reviewed-open",
     "notes": "Lettura integrale coda e future; lifecycle e callback globali da approfondire Q4."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/chatlib/android/storage/SQLiteChannelDataStorage.java",
+    "blob_sha": "93fb2203b68e6832b1907ac1f336ddf0455e2b0f",
+    "status": "reviewed",
+    "notes": "A45-30 metadata e null esplicito, CI #1545 verde."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/chatlib/android/storage/SQLiteMessageStorageApi.java",
+    "blob_sha": "cbd4ea13a54146117c1a73fe26c55b39fb57952d",
+    "status": "partial",
+    "notes": "A45-30 letti lifecycle, inventory/quote, riferimenti, delete, subscription. CI #1545 verde; search e autorizzazione completa da riconciliare in Q3."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/chatlib/android/storage/SQLiteMessageStorageFile.java",
+    "blob_sha": "c037f62340f754fbe78accf311ec8ea4ecd39675",
+    "status": "partial",
+    "notes": "A45-30 apertura/retry, riferimenti, query, delete e compattazione. CI #1545 verde; schema/serializzazione e concorrenza da completare."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/chatlib/android/storage/SQLiteMiscStorage.java",
+    "blob_sha": "1bfa16e225e94f01e6da8a25f41af70d1c89b47b",
+    "status": "reviewed-open",
+    "notes": "A45-30 schema, drain, close e rifiuto versione futura, CI #1545 verde. Attesa in dispositivo non misurata."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/chatlib/android/storage/SQLiteMiscStorageTest.java",
+    "blob_sha": "10cfc9de271727c48b18eb0f5738541ec2b86665",
+    "status": "reviewed",
+    "notes": "A45-30 test recovery, close, NULL e schema futuro, CI #1545 verde."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/chatlib/android/storage/SQLitePrivateHistoryTest.java",
+    "blob_sha": "9ab05ea68dea93d8db16060b82b585943396081a",
+    "status": "partial",
+    "notes": "A45-30 nuovi test retry e subscription, lettura parziale suite preesistente, CI #1545 verde."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/identity/PrivateHistoryInventorySafetyTest.java",
+    "blob_sha": "5b2f1a0b085a7455d1bc64beb1df0ca83f5700d1",
+    "status": "reviewed",
+    "notes": "A45-30 test migrazione incompleta/protezioni; CI #1545 verde."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/dialog/ServerStorageLimitDialog.java",
+    "blob_sha": "841fae543e1a657e2d5357db6ad187535e4af78b",
+    "status": "reviewed-open",
+    "notes": "A45-30 lettura integrale, default server e fallimento salvataggio; CI #1545 verde. UI manuale e salvataggio ordine separato residui."
   }
 ]

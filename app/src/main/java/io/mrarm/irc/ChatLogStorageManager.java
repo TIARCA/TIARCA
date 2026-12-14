@@ -91,6 +91,14 @@ public final class ChatLogStorageManager implements ServerConfigManager.Connecti
     }
 
     private void performUpdate(UUID only) throws Exception {
+        try (io.mrarm.irc.config.RestoreSafety.Maintenance lease =
+                     io.mrarm.irc.config.RestoreSafety.tryMaintenance(context)) {
+            if (lease == null) return;
+            performUpdateLocked(only);
+        }
+    }
+
+    private void performUpdateLocked(UUID only) throws Exception {
         readLimits();
         try {PrivateHistoryManager.initializeAccountPins(context);}
         catch(Exception e) {Log.w("ChatLogStorage","Account inventory incomplete",e);}

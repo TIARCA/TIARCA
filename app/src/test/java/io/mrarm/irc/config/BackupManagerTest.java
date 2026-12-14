@@ -795,4 +795,52 @@ public class BackupManagerTest {
             assertEquals("Invalid notification counter row", expected.getMessage());
         }
     }
+
+    @Test public void failedLiveRestoreKeepsProtectionAndDisablesMaintenanceUntilExplicitRetry() throws Exception {
+        ServerConfigData server = createOrderedServer("Restore failure");
+        String protection = io.mrarm.irc.identity.PrivateHistoryManager.PROTECTED_PREFIX + server.uuid;
+        android.content.SharedPreferences prefs = DefaultPreferences.get(context);
+        prefs.edit().putStringSet(protection, java.util.Collections.singleton("keep")).commit();
+        File backup = new File(temporaryFolder.getRoot(), "interrupted-restore.zip");
+        BackupManager.createBackup(context, backup, null);
+        File config = new File(ServerConfigManager.getInstance(context)
+                .getServerSSLCertsFile(server.uuid).getParentFile(), "server-" + server.uuid + ".json");
+        File blocked = new File(config.getPath() + ".new");
+        assertTrue(blocked.mkdir());
+        File child = new File(blocked, "keep");
+        assertTrue(child.createNewFile());
+        try {
+            try {
+                BackupManager.restoreBackup(context, backup, null);
+                fail("Expected live restore failure");
+            } catch (IOException expected) {
+                assertTrue(RestoreSafety.isIncomplete(context));
+                assertTrue(RestoreSafety.shouldWarn(context));
+                assertEquals(java.util.Collections.singleton("keep"), prefs.getStringSet(protection, null));
+                assertNull(RestoreSafety.tryMaintenance(context));
+                io.mrarm.irc.identity.PrivateHistoryManager.reconcileProtections(context,
+                        server.uuid, java.util.Collections.emptySet());
+                assertTrue(prefs.contains(protection));
+            }
+        } finally {
+            child.delete();
+            blocked.delete();
+        }
+        BackupManager.restoreBackup(context, backup, null);
+        assertFalse(RestoreSafety.isIncomplete(context));
+        assertFalse(prefs.contains(protection));
+        try (RestoreSafety.Maintenance lease = RestoreSafety.tryMaintenance(context)) {
+            assertNotNull(lease);
+        }
+    }
+
+    @Test public void invalidArchiveDoesNotStartRecoverySession() throws Exception {
+        File invalid = temporaryFolder.newFile("invalid-archive.zip");
+        try {
+            BackupManager.restoreBackup(context, invalid, null);
+            fail("Invalid backup accepted");
+        } catch (IOException expected) {
+            assertFalse(RestoreSafety.isIncomplete(context));
+        }
+    }
 }

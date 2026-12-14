@@ -1113,4 +1113,5 @@
     <string name="connection_event_io">Network I/O error</string>
     <string name="connection_event_unknown">Unexpected connection error</string>
     <string name="notification_save_error">Could not save notification settings. Try again.</string>
+    <string name="backup_restore_incomplete">A previous backup restore did not finish. Some settings may have changed. Automatic history cleanup is paused. Restore a valid backup again to complete the operation.</string>
 </resources>

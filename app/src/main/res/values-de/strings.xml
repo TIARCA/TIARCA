@@ -1045,4 +1045,5 @@
         <item>Zwei Zeilen</item>
     </string-array>
     <string name="notification_save_error">Benachrichtigungseinstellungen konnten nicht gespeichert werden. Versuche es erneut.</string>
+    <string name="backup_restore_incomplete">Eine frühere Wiederherstellung wurde nicht abgeschlossen. Einige Einstellungen wurden möglicherweise geändert. Die automatische Verlaufsbereinigung ist pausiert. Stelle eine gültige Sicherung erneut wieder her.</string>
 </resources>

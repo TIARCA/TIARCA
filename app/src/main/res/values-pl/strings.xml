@@ -1085,4 +1085,5 @@
         <item>Dwa wiersze</item>
     </string-array>
     <string name="notification_save_error">Nie udało się zapisać ustawień powiadomień. Spróbuj ponownie.</string>
+    <string name="backup_restore_incomplete">Poprzednie przywracanie kopii nie zostało zakończone. Niektóre ustawienia mogły się zmienić. Automatyczne czyszczenie historii jest wstrzymane. Przywróć ponownie prawidłową kopię.</string>
 </resources>

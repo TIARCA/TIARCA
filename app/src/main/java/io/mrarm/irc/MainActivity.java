@@ -447,10 +447,22 @@ public class MainActivity extends ThemedActivity implements IRCApplication.ExitC
         super.onDestroy();
     }
 
+    private boolean mIncompleteRestoreWarningShown;
+
     @Override
     protected void onResume() {
         super.onResume();
         WarningHelper.setActivity(this);
+        if (!io.mrarm.irc.config.RestoreSafety.isIncomplete(this)) {
+            mIncompleteRestoreWarningShown = false;
+        } else if (!mIncompleteRestoreWarningShown
+                && io.mrarm.irc.config.RestoreSafety.shouldWarn(this)) {
+            mIncompleteRestoreWarningShown = true;
+            new AlertDialog.Builder(this)
+                    .setMessage(R.string.backup_restore_incomplete)
+                    .setPositiveButton(R.string.action_ok, null)
+                    .show();
+        }
         NotificationManager.getInstance().setInAppAlertListener(mInAppAlertListener);
         // Resuming an already selected PVT is not a user acknowledgement: its
         // messages may have arrived while the app was in the background.

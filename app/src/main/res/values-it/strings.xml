@@ -1137,4 +1137,5 @@
     <string name="connection_event_io">Errore di rete I/O</string>
     <string name="connection_event_unknown">Errore di connessione imprevisto</string>
     <string name="notification_save_error">Impossibile salvare le impostazioni delle notifiche. Riprova.</string>
+    <string name="backup_restore_incomplete">Un precedente ripristino del backup non è terminato. Alcune impostazioni potrebbero essere cambiate. La pulizia automatica delle cronologie è sospesa. Ripristina nuovamente un backup valido per completare l’operazione.</string>
 </resources>

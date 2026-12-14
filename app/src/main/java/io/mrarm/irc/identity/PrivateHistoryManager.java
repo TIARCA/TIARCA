@@ -9,6 +9,7 @@ import io.mrarm.irc.ServerConnectionInfo;
 import io.mrarm.irc.ServerConnectionManager;
 import io.mrarm.irc.config.ServerConfigData;
 import io.mrarm.irc.config.ServerConfigManager;
+import io.mrarm.irc.config.RestoreSafety;
 import io.mrarm.irc.util.DefaultPreferences;
 import java.io.File;
 import java.util.*;
@@ -52,9 +53,12 @@ public final class PrivateHistoryManager {
             saveChannelProtections(ctx,row.server,current);
     }
     public static synchronized void reconcileChannels(Context ctx,UUID server,Set<String> channels) {
-        if (historyInventoryIncomplete(ctx, server)) return;
-        Set<String> current=protectedChannels(ctx,server);
-        if(current.retainAll(channels))saveChannelProtections(ctx,server,current);
+        try (RestoreSafety.Maintenance lease = RestoreSafety.tryMaintenance(ctx)) {
+            if (lease == null) return;
+            if (historyInventoryIncomplete(ctx, server)) return;
+            Set<String> current=protectedChannels(ctx,server);
+            if(current.retainAll(channels))saveChannelProtections(ctx,server,current);
+        }
     }
 
     public static int retentionDays(Context ctx) {
@@ -92,9 +96,12 @@ public final class PrivateHistoryManager {
             saveProtections(ctx,server,current);
     }
     public static synchronized void reconcileProtections(Context ctx,UUID server,Set<String> owners) {
-        if (historyInventoryIncomplete(ctx, server)) return;
-        Set<String> current=protectedOwners(ctx,server);
-        if(current.retainAll(owners))saveProtections(ctx,server,current);
+        try (RestoreSafety.Maintenance lease = RestoreSafety.tryMaintenance(ctx)) {
+            if (lease == null) return;
+            if (historyInventoryIncomplete(ctx, server)) return;
+            Set<String> current=protectedOwners(ctx,server);
+            if(current.retainAll(owners))saveProtections(ctx,server,current);
+        }
     }
 
     /**
@@ -136,9 +143,12 @@ public final class PrivateHistoryManager {
         try {return task.run(storage);} finally {storage.dispose();}
     }
     public static void reconcile(Context ctx,UUID server,Set<String> owners) {
-        if (historyInventoryIncomplete(ctx, server)) return;
-        IdentityArchive.get(ctx).reconcilePrivateOwners(server.toString(),owners);
-        reconcileProtections(ctx,server,owners);
+        try (RestoreSafety.Maintenance lease = RestoreSafety.tryMaintenance(ctx)) {
+            if (lease == null) return;
+            if (historyInventoryIncomplete(ctx, server)) return;
+            IdentityArchive.get(ctx).reconcilePrivateOwners(server.toString(),owners);
+            reconcileProtections(ctx,server,owners);
+        }
     }
 
     /** Mutual authorization for node groups; an account anchor is an exact owner.
@@ -260,25 +270,28 @@ public final class PrivateHistoryManager {
      * Bootstrap existing account IDs from real daily inventories, including
      * closed/deleted configurations with retained logs. Failed scans retry. */
     public static void initializeAccountPins(Context ctx) throws Exception {
-        IdentityArchive archive=IdentityArchive.get(ctx);
-        if(!archive.needsAccountPinInventory())return;
-        String namespace=archive.archiveInstance();
-        File root=ServerConfigManager.getInstance(ctx).getChatLogDir();
-        // An unavailable external volume is not proof that histories are absent.
-        if(ctx.getExternalFilesDir(null)==null||root.listFiles()==null)
-            throw new java.io.IOException("Chat log directory unavailable");
-        File fallback=new File(ctx.getFilesDir(),"chat-logs");
-        if(!root.equals(fallback)&&fallback.exists()) {
-            File[] remaining=fallback.listFiles();
-            if(remaining==null||remaining.length>0)
-                throw new java.io.IOException("Chat log migration incomplete");
+        try (RestoreSafety.Maintenance lease = RestoreSafety.tryMaintenance(ctx)) {
+            if (lease == null) return;
+            IdentityArchive archive=IdentityArchive.get(ctx);
+            if(!archive.needsAccountPinInventory())return;
+            String namespace=archive.archiveInstance();
+            File root=ServerConfigManager.getInstance(ctx).getChatLogDir();
+            // An unavailable external volume is not proof that histories are absent.
+            if(ctx.getExternalFilesDir(null)==null||root.listFiles()==null)
+                throw new java.io.IOException("Chat log directory unavailable");
+            File fallback=new File(ctx.getFilesDir(),"chat-logs");
+            if(!root.equals(fallback)&&fallback.exists()) {
+                File[] remaining=fallback.listFiles();
+                if(remaining==null||remaining.length>0)
+                    throw new java.io.IOException("Chat log migration incomplete");
+            }
+            for(UUID server:servers(ctx).keySet()) {
+                Map<String,PrivateHistoryEntry> entries=withStorage(ctx,server,s->s.listPrivateHistories().get());
+                if(entries==null)reconcile(ctx,server,Collections.emptySet());
+            }
+            archive.finishAccountPinInventory(namespace);
+            archive.maintain(System.currentTimeMillis(),true);
         }
-        for(UUID server:servers(ctx).keySet()) {
-            Map<String,PrivateHistoryEntry> entries=withStorage(ctx,server,s->s.listPrivateHistories().get());
-            if(entries==null)reconcile(ctx,server,Collections.emptySet());
-        }
-        archive.finishAccountPinInventory(namespace);
-        archive.maintain(System.currentTimeMillis(),true);
     }
 
     public static List<Row> list(Context ctx,boolean channel) throws Exception {
@@ -349,25 +362,31 @@ public final class PrivateHistoryManager {
         return deleted;
     }
     public static int maintain(Context ctx,UUID server) throws Exception {
-        int days=retentionDays(ctx);
-        Integer deleted=withStorage(ctx,server,storage->{
-            if(days==0){storage.listPrivateHistories().get();return 0;}
-            return storage.deleteInactivePrivateHistories(System.currentTimeMillis()-days*86400000L,
-                    ()->protectedOwners(ctx,server),entries->groups(ctx,entries)).get();
-        });
-        if(deleted==null)reconcile(ctx,server,Collections.emptySet());
-        return deleted==null?0:deleted;
+        try (RestoreSafety.Maintenance lease = RestoreSafety.tryMaintenance(ctx)) {
+            if (lease == null) return 0;
+            int days=retentionDays(ctx);
+            Integer deleted=withStorage(ctx,server,storage->{
+                if(days==0){storage.listPrivateHistories().get();return 0;}
+                return storage.deleteInactivePrivateHistories(System.currentTimeMillis()-days*86400000L,
+                        ()->protectedOwners(ctx,server),entries->groups(ctx,entries)).get();
+            });
+            if(deleted==null)reconcile(ctx,server,Collections.emptySet());
+            return deleted==null?0:deleted;
+        }
     }
     public static int maintainChannels(Context ctx,UUID server) throws Exception {
-        int days=retentionDays(ctx,true);
-        Integer deleted=withStorage(ctx,server,storage->{
-            if(days==0){storage.listChannelHistories().get();return 0;}
-            // The deletion path already inventories and reconciles protected channels.
-            return storage.deleteChannelHistories(Collections.emptySet(),
-                    System.currentTimeMillis()-days*86400000L,()->protectedChannels(ctx,server)).get();
-        });
-        if(deleted==null)reconcileChannels(ctx,server,Collections.emptySet());
-        return deleted==null?0:deleted;
+        try (RestoreSafety.Maintenance lease = RestoreSafety.tryMaintenance(ctx)) {
+            if (lease == null) return 0;
+            int days=retentionDays(ctx,true);
+            Integer deleted=withStorage(ctx,server,storage->{
+                if(days==0){storage.listChannelHistories().get();return 0;}
+                // The deletion path already inventories and reconciles protected channels.
+                return storage.deleteChannelHistories(Collections.emptySet(),
+                        System.currentTimeMillis()-days*86400000L,()->protectedChannels(ctx,server)).get();
+            });
+            if(deleted==null)reconcileChannels(ctx,server,Collections.emptySet());
+            return deleted==null?0:deleted;
+        }
     }
     public static int cleanAll(Context ctx) throws Exception {return cleanAll(ctx,false);}
     public static int cleanAll(Context ctx,boolean channel) throws Exception {
@@ -392,23 +411,29 @@ public final class PrivateHistoryManager {
         return segments;
     }
     public static int deleteQuotaSegments(Context ctx,UUID server,List<SQLiteMessageStorageApi.QuotaSegment> segments) throws Exception {
-        Integer result=withStorage(ctx,server,storage->storage.deleteQuotaSegments(segments,
-                ()->protectedChannels(ctx,server),()->protectedOwners(ctx,server),entries->groups(ctx,entries)).get());
-        return result==null?0:result;
+        try (RestoreSafety.Maintenance lease = RestoreSafety.tryMaintenance(ctx)) {
+            if (lease == null) return 0;
+            Integer result=withStorage(ctx,server,storage->storage.deleteQuotaSegments(segments,
+                    ()->protectedChannels(ctx,server),()->protectedOwners(ctx,server),entries->groups(ctx,entries)).get());
+            return result==null?0:result;
+        }
     }
     public static void maintainAllHistories(Context ctx,UUID server) throws Exception {
-        Integer result=withStorage(ctx,server,storage->{
-            long now=System.currentTimeMillis();
-            int privateDays=retentionDays(ctx),channelDays=retentionDays(ctx,true);
-            return storage.maintainHistories(
-                    channelDays==0?0:now-channelDays*86400000L,
-                    privateDays==0?0:now-privateDays*86400000L,
-                    ()->protectedChannels(ctx,server),()->protectedOwners(ctx,server),
-                    entries->groups(ctx,entries)).get();
-        });
-        if(result==null) {
-            reconcile(ctx,server,Collections.emptySet());
-            reconcileChannels(ctx,server,Collections.emptySet());
+        try (RestoreSafety.Maintenance lease = RestoreSafety.tryMaintenance(ctx)) {
+            if (lease == null) return;
+            Integer result=withStorage(ctx,server,storage->{
+                long now=System.currentTimeMillis();
+                int privateDays=retentionDays(ctx),channelDays=retentionDays(ctx,true);
+                return storage.maintainHistories(
+                        channelDays==0?0:now-channelDays*86400000L,
+                        privateDays==0?0:now-privateDays*86400000L,
+                        ()->protectedChannels(ctx,server),()->protectedOwners(ctx,server),
+                        entries->groups(ctx,entries)).get();
+            });
+            if(result==null) {
+                reconcile(ctx,server,Collections.emptySet());
+                reconcileChannels(ctx,server,Collections.emptySet());
+            }
         }
     }
     public static void clearServerHistories(Context ctx,UUID server) throws Exception {

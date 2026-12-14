@@ -1045,4 +1045,5 @@
         <item>Kaksi riviä</item>
     </string-array>
     <string name="notification_save_error">Ilmoitusasetuksia ei voitu tallentaa. Yritä uudelleen.</string>
+    <string name="backup_restore_incomplete">Aiempi varmuuskopion palautus jäi kesken. Osa asetuksista on saattanut muuttua. Historian automaattinen siivous on keskeytetty. Palauta kelvollinen varmuuskopio uudelleen.</string>
 </resources>
