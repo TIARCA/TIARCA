@@ -550,7 +550,7 @@ public class IdentityRecognitionArchiveTest {
         archive.suppressKey(node,account.kind.name(),account.value(),true);
         assertNull(archive.privateAccountAnchor(node,known));
         assertEquals(anchor.id,archive.findAccountAnchor(network,known.mapping,"acct").id);
-        archive.suppressKey(node,account.kind.name(),account.value,false);
+        archive.suppressKey(node,account.kind.name(),account.value(),false);
         assertEquals(anchor.id,archive.privateAccountAnchor(node,known).id);
     }
 
