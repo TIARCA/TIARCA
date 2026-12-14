@@ -1,42 +1,41 @@
 package io.mrarm.chatlib.irc;
 
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
+import java.util.LinkedHashSet;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 import io.mrarm.chatlib.irc.handlers.*;
 
 public class CommandHandlerList {
 
-    private HashMap<String, CommandHandler> handlers = new HashMap<>();
-    private final Object handlersLock = new Object();
-    private static CommandHandlerList defaultHandlers;
-    private ErrorCommandHandler errorCommandHandler = new ErrorCommandHandler();
+    private final Map<String, CommandHandler> handlers = new HashMap<>();
+    private final ErrorCommandHandler errorCommandHandler = new ErrorCommandHandler();
 
-    public void addDefaultHandlers() {
-        synchronized (CommandHandlerList.class) {
-            if (defaultHandlers == null) {
-                defaultHandlers = new CommandHandlerList();
-                defaultHandlers.registerHandler(new JoinCommandHandler());
-                defaultHandlers.registerHandler(new PartCommandHandler());
-                defaultHandlers.registerHandler(new QuitCommandHandler());
-                defaultHandlers.registerHandler(new ModeCommandHandler());
-                defaultHandlers.registerHandler(new WelcomeCommandHandler());
-                defaultHandlers.registerHandler(new ISupportCommandHandler());
-                defaultHandlers.registerHandler(new PingCommandHandler());
-                defaultHandlers.registerHandler(new AwayCommandHandler());
-                defaultHandlers.registerHandler(new TopicCommandHandler());
-                defaultHandlers.registerHandler(new TopicWhoTimeCommandHandler());
-                defaultHandlers.registerHandler(new KickCommandHandler());
-            }
-        }
-        synchronized (handlersLock) {
-            synchronized (defaultHandlers.handlersLock) {
-                handlers.putAll(defaultHandlers.handlers);
-            }
-        }
+    // Shared stateless handlers are published once by class initialization.
+    private static class Defaults {
+        static final CommandHandlerList LIST = create();
 
-        // per-connection handlers
+        private static CommandHandlerList create() {
+            CommandHandlerList list = new CommandHandlerList();
+            list.registerHandler(new JoinCommandHandler());
+            list.registerHandler(new PartCommandHandler());
+            list.registerHandler(new QuitCommandHandler());
+            list.registerHandler(new ModeCommandHandler());
+            list.registerHandler(new WelcomeCommandHandler());
+            list.registerHandler(new ISupportCommandHandler());
+            list.registerHandler(new PingCommandHandler());
+            list.registerHandler(new AwayCommandHandler());
+            list.registerHandler(new TopicCommandHandler());
+            list.registerHandler(new TopicWhoTimeCommandHandler());
+            list.registerHandler(new KickCommandHandler());
+            return list;
+        }
+    }
+
+    public synchronized void addDefaultHandlers() {
+        handlers.putAll(Defaults.LIST.handlers);
         registerHandler(new MessageCommandHandler());
         registerHandler(new PongCommandHandler(errorCommandHandler));
         registerHandler(new NickCommandHandler(errorCommandHandler));
@@ -47,50 +46,41 @@ public class CommandHandlerList {
         registerHandler(new ListCommandHandler());
     }
 
+    CommandHandler findHandler(String command) {
+        CommandHandler handler;
+        synchronized (this) {
+            handler = handlers.get(command);
+        }
+        return handler != null ? handler :
+                errorCommandHandler.canHandle(command) ? errorCommandHandler : null;
+    }
+
     public CommandHandler getHandlerFor(String command) throws InvalidMessageException {
-        synchronized (handlersLock) {
-            if (!handlers.containsKey(command)) {
-                if (errorCommandHandler.canHandle(command))
-                    return errorCommandHandler;
-                throw new InvalidMessageException("No such command found (" + command + ")");
-            }
-            return handlers.get(command);
-        }
+        CommandHandler handler = findHandler(command);
+        if (handler == null)
+            throw new InvalidMessageException("No such command found (" + command + ")");
+        return handler;
     }
 
-    public void registerHandler(CommandHandler handler) {
-        synchronized (handlersLock) {
-            for (Object command : handler.getHandledCommands()) {
-                String s = getCommandString(command);
-                if (handlers.containsKey(s))
-                    throw new RuntimeException("Handler registration name collision");
-                handlers.put(getCommandString(s), handler);
-            }
+    public synchronized void registerHandler(CommandHandler handler) {
+        Map<String, CommandHandler> additions = new HashMap<>();
+        for (Object command : handler.getHandledCommands()) {
+            String key = command instanceof Integer ?
+                    String.format(Locale.ROOT, "%03d", command) : command.toString();
+            if (handlers.containsKey(key) || additions.put(key, handler) != null)
+                throw new IllegalStateException("Handler registration name collision");
         }
+        handlers.putAll(additions);
     }
 
-    public void unregisterHandler(CommandHandler handler) {
-        synchronized (handlersLock) {
-            for (Object command : handler.getHandledCommands()) {
-                handlers.remove(getCommandString(command));
-            }
-        }
+    public synchronized void unregisterHandler(CommandHandler handler) {
+        handlers.values().removeIf(value -> value == handler);
     }
 
-    private String getCommandString(Object o) {
-        if (o instanceof Integer)
-            return String.format("%03d", (Integer) o);
-        return o.toString();
-    }
-
-    public <T> T getHandler(Class<? extends T> cl) {
-        synchronized (handlersLock) {
-            for (CommandHandler handler : handlers.values()) {
-                if (handler.getClass().equals(cl))
-                    return cl.cast(handler);
-            }
-            return null;
-        }
+    public synchronized <T> T getHandler(Class<? extends T> cl) {
+        for (CommandHandler handler : handlers.values())
+            if (handler.getClass().equals(cl)) return cl.cast(handler);
+        return null;
     }
 
     public ErrorCommandHandler getErrorCommandHandler() {
@@ -98,16 +88,15 @@ public class CommandHandlerList {
     }
 
     public void notifyDisconnected() {
-        final List<CommandHandler> snapshot;
-        synchronized (handlersLock) {
-            snapshot = new ArrayList<>(new java.util.LinkedHashSet<>(handlers.values()));
+        Set<CommandHandler> snapshot;
+        synchronized (this) {
+            snapshot = new LinkedHashSet<>(handlers.values());
         }
         for (CommandHandler handler : snapshot) {
             if (handler instanceof CommandDisconnectHandler) {
-                try {((CommandDisconnectHandler) handler).onDisconnected();}
-                catch(RuntimeException failure){failure.printStackTrace();}
+                try { ((CommandDisconnectHandler) handler).onDisconnected(); }
+                catch (RuntimeException failure) { failure.printStackTrace(); }
             }
         }
     }
-
 }

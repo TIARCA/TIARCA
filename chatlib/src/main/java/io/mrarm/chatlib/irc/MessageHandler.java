@@ -1,14 +1,12 @@
 package io.mrarm.chatlib.irc;
 
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 public class MessageHandler {
 
-    private ServerConnectionData connection;
-    private CommandHandlerList commandHandlerList;
+    private final ServerConnectionData connection;
+    private final CommandHandlerList commandHandlerList;
 
     public MessageHandler(ServerConnectionData connection) {
         this.connection = connection;
@@ -18,64 +16,31 @@ public class MessageHandler {
     public void handleLine(String line) throws InvalidMessageException {
         if (line.length() == 0)
             return;
-        Map<String, String> tags = new HashMap<>();
-        if (line.charAt(0) == '@') {
-            // ircv3 tags
-            int tagsEndI = line.indexOf(' ');
-            if (tagsEndI < 0)
-                throw new InvalidMessageException();
-            String[] rawTags = line.substring(1, tagsEndI).split(";");
-            line = line.substring(tagsEndI + 1);
-            int vi;
-            for (String tag : rawTags) {
-                vi = tag.indexOf('=');
-                if (vi == -1)
-                    tags.put(tag, null);
-                else
-                    tags.put(tag.substring(0, vi), unescapeMessageTag(tag.substring(vi + 1)));
-            }
-        }
-        MessagePrefix prefix = null;
-        int prefixEndI = -1;
-        if (line.startsWith(":")) {
-            prefixEndI = line.indexOf(' ');
-            if (prefixEndI == -1)
-                throw new InvalidMessageException();
-            prefix = new MessagePrefix(line.substring(1, prefixEndI));
-            if (prefix.getNick().equalsIgnoreCase(connection.getUserNick())) {
-                connection.setUserExtraInfo(prefix.getUser(), prefix.getHost());
-            }
-        }
-        int commandEndI = line.indexOf(' ', prefixEndI + 1);
-        String command;
-        List<String> params;
-        if (commandEndI == -1) {
-            command = line.substring(prefixEndI + 1);
-            params = new ArrayList<>();
-        } else {
-            command = line.substring(prefixEndI + 1, commandEndI);
-            String paramsRaw = line.substring(commandEndI + 1);
-            params = parseParams(paramsRaw);
-        }
+        IrcMessage message = new IrcMessage(line);
+        dispatch(message.prefix, message.command, message.params, message.tags);
+    }
+
+    private void dispatch(MessagePrefix prefix, String command, List<String> params,
+                          Map<String, String> tags) throws InvalidMessageException {
+        if (prefix != null && prefix.getNick().equalsIgnoreCase(connection.getUserNick()))
+            connection.setUserExtraInfo(prefix.getUser(), prefix.getHost());
         // A separately approved Mask Finder request may be collecting a
         // full WHO/WHOX result; record it even when another handler owns 354.
         connection.getWhoSnapshotCollector().noteNumeric(command, params);
         // 717/718 are informational, not another rejection. Do not consume numerics here.
         if (prefix != null && prefix.getUser() == null && prefix.getHost() == null)
             connection.getOutgoingMessages().noteNumeric(command, params);
-        CommandHandler handler;
-        try {
-            handler = commandHandlerList.getHandlerFor(command);
-        } catch (InvalidMessageException missing) {
-            // WHO 352, WHOX 354 and end-of-WHO 315 may not have a registered
-            // handler on this network. They are legitimate, passive numerics.
-            // Do not register a competing 354 handler: Simosnap already has one.
-            if ("352".equals(command) || "354".equals(command) || "315".equals(command)) {
-                connection.getIdentityCache().noteNumeric(command, params);
-                observeIdentity(prefix, command, params, tags);
-                return;
+        CommandHandler handler = commandHandlerList.findHandler(command);
+        if (handler == null) {
+            // WHO/WHOX can be passive, including on networks with their own 354 handler.
+            switch (command) {
+                case "352": case "354": case "315":
+                    connection.getIdentityCache().noteNumeric(command, params);
+                    observeIdentity(prefix, command, params, tags);
+                    return;
+                default:
+                    throw new InvalidMessageException("No such command found (" + command + ")");
             }
-            throw missing;
         }
         // Cache server-observed identity before publishing IRC events to Lua.
         IrcIdentityCache identities = connection.getIdentityCache();
@@ -191,61 +156,6 @@ public class MessageHandler {
         } catch(RuntimeException ignored) {
             // Invalid timestamp/observer input cannot interrupt the IRC reader.
         }
-    }
-
-    private List<String> parseParams(String paramsRaw) {
-        List<String> params = new ArrayList<>();
-        int i = 0;
-        while (true) {
-            if (i < paramsRaw.length() && paramsRaw.charAt(i) == ':') {
-                params.add(paramsRaw.substring(i + 1));
-                break;
-            }
-            int j = paramsRaw.indexOf(' ', i);
-            if (j == -1) {
-                params.add(paramsRaw.substring(i));
-                break;
-            } else {
-                params.add(paramsRaw.substring(i, j));
-            }
-            i = j + 1;
-        }
-        return params;
-    }
-
-    private String unescapeMessageTag(String text) {
-        StringBuilder outpBuilder = new StringBuilder(text.length());
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (c == '\\') {
-                // IRCv3: a trailing escape with no following character is ignored.
-                if (++i == text.length())
-                    break;
-                int cc = text.charAt(i);
-                switch (cc) {
-                    case ':':
-                        outpBuilder.append(';');
-                        break;
-                    case 's':
-                        outpBuilder.append(' ');
-                        break;
-                    case '\\':
-                        outpBuilder.append('\\');
-                        break;
-                    case 'r':
-                        outpBuilder.append('\r');
-                        break;
-                    case 'n':
-                        outpBuilder.append('\n');
-                        break;
-                    default:
-                        --i;
-                }
-            } else {
-                outpBuilder.append(c);
-            }
-        }
-        return outpBuilder.toString();
     }
 
 }
