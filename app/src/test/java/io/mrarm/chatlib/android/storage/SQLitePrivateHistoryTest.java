@@ -444,4 +444,24 @@ public class SQLitePrivateHistoryTest {
         java.util.Map<?,?> subscriptions = org.robolectric.util.ReflectionHelpers.getField(storage, "listeners");
         assertTrue(subscriptions.isEmpty());
     }
+
+    @Test public void inventoryReleasesDailyDatabaseHandlesImmediately() throws Exception {
+        java.text.SimpleDateFormat format=new java.text.SimpleDateFormat(
+                "'messages-'yyyy-MM-dd'.db'",java.util.Locale.getDefault());
+        java.util.Calendar date=java.util.Calendar.getInstance();
+        for(int day=1;day<=8;day++) {
+            date.add(java.util.Calendar.DAY_OF_MONTH,-1);
+            SQLiteMessageStorageFile daily=new SQLiteMessageStorageFile(storage,day,
+                    new File(directory,format.format(date.getTime())),false);
+            try {
+                daily.addMessage("#room",new MessageInfo(null,date.getTime(),"message",MessageInfo.MessageType.NORMAL));
+            } finally {daily.close(false);}
+        }
+        storage.open();
+        long before=storage.dailyFileAcquisitions();
+        assertEquals(8L,storage.listChannelHistories().get().get("#room").messages);
+        assertEquals(8L,storage.dailyFileAcquisitions()-before);
+        synchronized(storage.files) { assertTrue(storage.files.isEmpty()); }
+        assertEquals(8L,storage.listChannelHistories().get().get("#room").messages);
+    }
 }

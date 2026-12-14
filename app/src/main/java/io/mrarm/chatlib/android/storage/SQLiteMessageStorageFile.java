@@ -64,6 +64,13 @@ public class SQLiteMessageStorageFile {
         }
     }
 
+    /** Administrative scans must not leave one cached database per day.
+     * Other active references still prevent closure. */
+    void releaseAfterInventory() {
+        removeReference();
+        close(true);
+    }
+
     void close(boolean deleteFromOwner) {
         // openFileFor() always locks owner.files before calling addReference(), which
         // locks this file. The upstream implementation used the opposite order here
@@ -131,16 +138,10 @@ public class SQLiteMessageStorageFile {
                 database = SQLiteDatabase.openDatabase(file.toString(), null, SQLiteDatabase.OPEN_READONLY);
             } else {
                 database = SQLiteDatabase.openOrCreateDatabase(file, null);
-                if (database.getVersion() == 0) {
-                    createDatabaseTables();
+                if (database.getVersion() == 0)
                     database.setVersion(CURRENT_DATABASE_VERSION);
-                }
             }
         }
-    }
-
-    private void createDatabaseTables() {
-        //
     }
 
     // One daily PVT table gives related histories a common row-ID space.
@@ -162,40 +163,44 @@ public class SQLiteMessageStorageFile {
         return sql.append(')').toString();
     }
 
-    private boolean appendWhereOrAnd(StringBuilder query, boolean hasAppendedWhere) {
-        if (hasAppendedWhere)
-            query.append(" AND ");
-        else
-            query.append(" WHERE ");
-        return true;
+    private static final String MESSAGE_COLUMNS = "sender_data,sender_uuid,date,text,type,extra";
+
+    private static void appendTypeFilter(StringBuilder query,
+                                         Iterable<MessageInfo.MessageType> types, boolean exclude) {
+        if (types == null) return;
+        query.append(exclude ? " AND type NOT IN(" : " AND type IN(");
+        boolean first = true;
+        for (MessageInfo.MessageType type : types) {
+            if (!first) query.append(',');
+            query.append(type.asInt());
+            first = false;
+        }
+        query.append(')');
     }
 
-    private void appendFilterQuery(StringBuilder query, MessageFilterOptions options,
-                                   boolean hasAppendedWhere) {
-        if (options.excludeMessageTypes != null) {
-            hasAppendedWhere = appendWhereOrAnd(query, hasAppendedWhere);
-            query.append(MessagesContract.MessageEntry.COLUMN_NAME_TYPE + " NOT IN(");
-            boolean f = true;
-            for (MessageInfo.MessageType type : options.excludeMessageTypes) {
-                if (!f)
-                    query.append(',');
-                query.append(type.asInt());
-                f = false;
-            }
-            query.append(")");
+    private static MessageInfo readMessage(Cursor cursor) {
+        byte[] uuid = cursor.getBlob(2);
+        String sender = cursor.getString(1);
+        return MessageStorageHelper.deserializeMessage(
+                sender == null ? null : MessageStorageHelper.deserializeSenderInfo(
+                        sender, uuid == null ? null : MessageStorageHelper.bytesToUUID(uuid)),
+                new Date(cursor.getLong(3)), cursor.getString(4), cursor.getInt(5), cursor.getString(6));
+    }
+
+    private static void bindMessage(SQLiteStatement statement, MessageInfo message) {
+        if (message.getSender() == null) {
+            statement.bindNull(1);
+            statement.bindNull(2);
+        } else {
+            statement.bindString(1, MessageStorageHelper.serializeSenderInfo(message.getSender()));
+            if (message.getSender().getUserUUID() == null) statement.bindNull(2);
+            else statement.bindBlob(2, MessageStorageHelper.uuidToBytes(message.getSender().getUserUUID()));
         }
-        if (options.restrictToMessageTypes != null) {
-            hasAppendedWhere = appendWhereOrAnd(query, hasAppendedWhere);
-            query.append(MessagesContract.MessageEntry.COLUMN_NAME_TYPE + " IN(");
-            boolean f = true;
-            for (MessageInfo.MessageType type : options.restrictToMessageTypes) {
-                if (!f)
-                    query.append(',');
-                query.append(type.asInt());
-                f = false;
-            }
-            query.append(")");
-        }
+        statement.bindLong(3, message.getDate().getTime());
+        if (message.getMessage() == null) statement.bindNull(4);
+        else statement.bindString(4, message.getMessage());
+        statement.bindLong(5, message.getType().asInt());
+        statement.bindString(6, MessageStorageHelper.serializeExtraData(message));
     }
 
     SQLiteMessageStorageApi.ReplyOriginal findReplyOriginal(String channel, int before,
@@ -208,7 +213,7 @@ public class SQLiteMessageStorageFile {
         synchronized (this) {
             if (!requestRead())
                 return null;
-            String query = "SELECT _id,sender_data,sender_uuid,date,text,type,extra FROM "
+            String query = "SELECT _id," + MESSAGE_COLUMNS + " FROM "
                     + historyTable(channel,scope)
                     + " WHERE type IN (0,1,2) AND instr(extra,?) > 0" + ownerFilter(scope)
                     + (before >= 0 ? " AND _id < ?" : "") + " ORDER BY _id DESC";
@@ -217,12 +222,7 @@ public class SQLiteMessageStorageFile {
                     ? new String[]{needle, String.valueOf(before)} : new String[]{needle};
             try (Cursor cursor = database.rawQuery(query, args)) {
                 while (cursor.moveToNext()) {
-                    byte[] uuid = cursor.getBlob(2);
-                    MessageInfo message = MessageStorageHelper.deserializeMessage(
-                            cursor.getString(1) == null ? null : MessageStorageHelper.deserializeSenderInfo(
-                                    cursor.getString(1), uuid == null ? null : MessageStorageHelper.bytesToUUID(uuid)),
-                            new Date(cursor.getLong(3)), cursor.getString(4),
-                            cursor.getInt(5), cursor.getString(6));
+                    MessageInfo message = readMessage(cursor);
                     if (ircId.equals(message.getIrcMessageId()) && message.isStatusMessage() == statusMessage
                             && message.getSender() != null && message.getMessage() != null)
                         return new SQLiteMessageStorageApi.ReplyOriginal(
@@ -248,30 +248,15 @@ public class SQLiteMessageStorageFile {
             if (!requestRead())
                 return null;
 
-            String tableName = historyTable(channel,scope);
-            StringBuilder query = new StringBuilder();
-            query.append("SELECT " +
-                    MessagesContract.MessageEntry._ID + "," +
-                    MessagesContract.MessageEntry.COLUMN_NAME_SENDER_DATA + "," +
-                    MessagesContract.MessageEntry.COLUMN_NAME_SENDER_UUID + "," +
-                    MessagesContract.MessageEntry.COLUMN_NAME_DATE + "," +
-                    MessagesContract.MessageEntry.COLUMN_NAME_TEXT + "," +
-                    MessagesContract.MessageEntry.COLUMN_NAME_TYPE + "," +
-                    MessagesContract.MessageEntry.COLUMN_NAME_EXTRA_DATA +
-                    " FROM ");
-            query.append(tableName);
-            query.append(" WHERE " + MessagesContract.MessageEntry.COLUMN_NAME_TYPE + "!=" +
-                    MessageStorageHelper.TYPE_DELETED);
-            query.append(ownerFilter(scope));
-            if (id != -1) {
-                query.append(" AND " + MessagesContract.MessageEntry._ID);
-                query.append(newer ? '>' : '<');
-                query.append(id);
-            }
+            StringBuilder query = new StringBuilder("SELECT _id,").append(MESSAGE_COLUMNS)
+                    .append(" FROM ").append(historyTable(channel,scope))
+                    .append(" WHERE type!=").append(MessageStorageHelper.TYPE_DELETED).append(ownerFilter(scope));
+            if (id != -1) query.append(" AND _id").append(newer ? '>' : '<').append(id);
             if (filterOptions != null) {
-                appendFilterQuery(query, filterOptions, true);
+                appendTypeFilter(query, filterOptions.excludeMessageTypes, true);
+                appendTypeFilter(query, filterOptions.restrictToMessageTypes, false);
             }
-            query.append(" ORDER BY " + MessagesContract.MessageEntry._ID);
+            query.append(" ORDER BY _id");
             query.append(newer ? " ASC" : " DESC");
             query.append(" LIMIT ");
             query.append(limit);
@@ -287,14 +272,7 @@ public class SQLiteMessageStorageFile {
                     cursor.moveToNext();
                 }
                 while (newer ? cursor.moveToNext() : cursor.moveToPrevious()) {
-                    byte[] uuidBlob = cursor.getBlob(2);
-                    ret.add(MessageStorageHelper.deserializeMessage(
-                            cursor.getString(1) != null ? MessageStorageHelper.deserializeSenderInfo(cursor.getString(1), uuidBlob != null ? MessageStorageHelper.bytesToUUID(uuidBlob) : null) : null,
-                            new Date(cursor.getLong(3)),
-                            cursor.getString(4),
-                            cursor.getInt(5),
-                            cursor.getString(6)
-                    ));
+                    ret.add(readMessage(cursor));
                     retIds.add(new SQLiteMessageStorageApi.MyMessageId(key, cursor.getInt(0),scope));
                 }
                 int after = cursor.moveToLast() ? cursor.getInt(0) : -1;
@@ -318,52 +296,26 @@ public class SQLiteMessageStorageFile {
             String tableName = historyTable(channel,scope);
             SQLiteStatement statement = createMessageStatements.get(tableName);
             if (statement == null) {
-                database.execSQL(
-                        "CREATE TABLE IF NOT EXISTS " + tableName + " (" +
-                                MessagesContract.MessageEntry._ID + " INTEGER PRIMARY KEY," +
-                                MessagesContract.MessageEntry.COLUMN_NAME_SENDER_DATA + " TEXT," +
-                                MessagesContract.MessageEntry.COLUMN_NAME_SENDER_UUID + " BLOB," +
-                                MessagesContract.MessageEntry.COLUMN_NAME_DATE + " INTEGER," +
-                                MessagesContract.MessageEntry.COLUMN_NAME_TEXT + " TEXT," +
-                                MessagesContract.MessageEntry.COLUMN_NAME_TYPE + " INTEGER," +
-                                MessagesContract.MessageEntry.COLUMN_NAME_EXTRA_DATA + " TEXT" +
-                                (scope==null?"":","+OWNER_COLUMN+" TEXT NOT NULL") + ")");
-                if(scope!=null)database.execSQL("CREATE INDEX IF NOT EXISTS tiarca_private_history_owner ON "
-                        +PRIVATE_TABLE+" ("+OWNER_COLUMN+",_id)");
-                statement = database.compileStatement(
-                        "INSERT INTO " + tableName + " (" +
-                                MessagesContract.MessageEntry.COLUMN_NAME_SENDER_DATA + "," +
-                                MessagesContract.MessageEntry.COLUMN_NAME_SENDER_UUID + "," +
-                                MessagesContract.MessageEntry.COLUMN_NAME_DATE + "," +
-                                MessagesContract.MessageEntry.COLUMN_NAME_TEXT + "," +
-                                MessagesContract.MessageEntry.COLUMN_NAME_TYPE + "," +
-                                MessagesContract.MessageEntry.COLUMN_NAME_EXTRA_DATA +
-                                (scope==null?"":","+OWNER_COLUMN) +
-                                ") VALUES (?1,?2,?3,?4,?5,?6"+(scope==null?"":",?7")+")");
+                database.execSQL("CREATE TABLE IF NOT EXISTS " + tableName +
+                        " (_id INTEGER PRIMARY KEY,sender_data TEXT,sender_uuid BLOB,date INTEGER,text TEXT,type INTEGER,extra TEXT"
+                        + (scope==null?"":","+OWNER_COLUMN+" TEXT NOT NULL") + ")");
+                if(scope!=null) {
+                    database.execSQL("CREATE INDEX IF NOT EXISTS tiarca_private_history_owner ON "
+                            +PRIVATE_TABLE+" ("+OWNER_COLUMN+",_id)");
+                    database.execSQL("CREATE TABLE IF NOT EXISTS tiarca_private_peers(owner TEXT PRIMARY KEY,nick TEXT NOT NULL,at INTEGER NOT NULL)");
+                }
+                statement = database.compileStatement("INSERT INTO " + tableName + " (" + MESSAGE_COLUMNS
+                        + (scope==null?"":","+OWNER_COLUMN) + ") VALUES (?1,?2,?3,?4,?5,?6"
+                        +(scope==null?"":",?7")+")");
                 createMessageStatements.put(tableName, statement);
             }
-            if (message.getSender() != null) {
-                statement.bindString(1, MessageStorageHelper.serializeSenderInfo(message.getSender()));
-                if (message.getSender().getUserUUID() != null)
-                    statement.bindBlob(2, MessageStorageHelper.uuidToBytes(message.getSender().getUserUUID()));
-                else
-                    statement.bindNull(2);
-            } else {
-                statement.bindNull(1);
-                statement.bindNull(2);
-            }
-            statement.bindLong(3, message.getDate().getTime());
-            if (message.getMessage() == null)
-                statement.bindNull(4);
-            else
-                statement.bindString(4, message.getMessage());
-            statement.bindLong(5, message.getType().asInt());
-            statement.bindString(6, MessageStorageHelper.serializeExtraData(message));
-            if(scope!=null)statement.bindString(7,scope.owner);
-            long ret = statement.executeInsert();
-            statement.clearBindings();
+            long ret;
+            try {
+                bindMessage(statement,message);
+                if(scope!=null)statement.bindString(7,scope.owner);
+                ret = statement.executeInsert();
+            } finally { statement.clearBindings(); }
             if(scope!=null) {
-                database.execSQL("CREATE TABLE IF NOT EXISTS tiarca_private_peers(owner TEXT PRIMARY KEY,nick TEXT NOT NULL,at INTEGER NOT NULL)");
                 if(message.getType()==MessageInfo.MessageType.NORMAL||message.getType()==MessageInfo.MessageType.NOTICE
                         ||message.getType()==MessageInfo.MessageType.ME) {
                     long at=message.getDate().getTime();
@@ -389,17 +341,7 @@ public class SQLiteMessageStorageFile {
         String table = historyTable(channel,scope);
         try (SQLiteStatement statement = database.compileStatement("UPDATE " + table +
                 " SET sender_data=?,sender_uuid=?,date=?,text=?,type=?,extra=? WHERE _id=? AND type!=-1 AND extra=?"+ownerFilter(scope))) {
-            if (replacement.getSender() != null) {
-                statement.bindString(1, MessageStorageHelper.serializeSenderInfo(replacement.getSender()));
-                if (replacement.getSender().getUserUUID() != null)
-                    statement.bindBlob(2, MessageStorageHelper.uuidToBytes(replacement.getSender().getUserUUID()));
-                else statement.bindNull(2);
-            } else { statement.bindNull(1); statement.bindNull(2); }
-            statement.bindLong(3, replacement.getDate().getTime());
-            if (replacement.getMessage() == null) statement.bindNull(4);
-            else statement.bindString(4, replacement.getMessage());
-            statement.bindLong(5, replacement.getType().asInt());
-            statement.bindString(6, MessageStorageHelper.serializeExtraData(replacement));
+            bindMessage(statement,replacement);
             statement.bindLong(7, id);
             statement.bindString(8, MessageStorageHelper.serializeExtraData(previous));
             return statement.executeUpdateDelete() == 1;

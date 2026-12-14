@@ -25,7 +25,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.SortedSet;
+import java.util.NavigableSet;
 import java.util.TreeSet;
 import java.util.concurrent.Future;
 
@@ -40,8 +40,8 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     private final List<MessageListener> globalListeners = new ArrayList<>();
     private final Map<String, List<MessageListener>> listeners = new HashMap<>();
     final Map<Long, SQLiteMessageStorageFile> files = new HashMap<>();
-    private final SortedSet<Long> availableFilesAsc = new TreeSet<>();
-    private final SortedSet<Long> availableFilesDesc = new TreeSet<>(Collections.reverseOrder());
+    private final NavigableSet<Long> availableFilesAsc = new TreeSet<>();
+    private final NavigableSet<Long> availableFilesDesc = availableFilesAsc.descendingSet();
     private final File directory;
     // Valid only for this open storage instance, never persisted across restore.
     private long openEpoch;
@@ -50,7 +50,6 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     // Count reference acquisitions, not necessarily physical SQLite opens.
     long dailyFileAcquisitions() { synchronized(files) { return dailyFileAcquisitions; } }
     private boolean legacyUpgradeComplete;
-    private SQLiteMessageStorageFile currentFile;
     private volatile java.util.function.BiFunction<String,MessageInfo,java.util.function.Supplier<PrivateHistoryScope>> privateRouter;
 
     private volatile java.util.function.Consumer<PrivateHistoryScope> privateWriteListener;
@@ -117,7 +116,6 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                 // completion again. New writes already migrate their own file.
                 if(!availableFilesAsc.contains(dateId))legacyUpgradeComplete=false;
                 availableFilesAsc.add(dateId);
-                availableFilesDesc.add(dateId);
             }
             file = new SQLiteMessageStorageFile(this, dateId, getFilePathFor(dateId), readOnly);
             file.addReference();
@@ -135,7 +133,6 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             ++openEpoch;legacyUpgradeComplete=false;
             directory.mkdirs();
             availableFilesAsc.clear();
-            availableFilesDesc.clear();
             File[] children=directory.listFiles();
             if(children==null)throw new IllegalStateException("Unreadable chat log directory");
             for (File child : children) {
@@ -143,7 +140,6 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                     try {
                         long dateId = getDateIdFromFileName(child.getName());
                         availableFilesAsc.add(dateId);
-                        availableFilesDesc.add(dateId);
                     } catch (ParseException ignored) {
                     }
                 }
@@ -503,7 +499,6 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         synchronized(files) {
             // The global space limiter may have removed old files outside this executor.
             availableFilesAsc.removeIf(id->!getFilePathFor(id).isFile());
-            availableFilesDesc.retainAll(availableFilesAsc);
             return new ArrayList<>(availableFilesAsc);
         }
     }
@@ -564,7 +559,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         for(long id:existingDailyFiles()) {
             SQLiteMessageStorageFile file=openFileFor(id,true);
             try { days.put(id,readDayInventory(file)); }
-            finally { file.removeReference(); }
+            finally { file.releaseAfterInventory(); }
         }
         return days;
     }
@@ -593,7 +588,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             SQLiteMessageStorageFile file=openFileFor(id,true);
             try {
                 collectInventory(file,result,channels,owners);
-            } finally {file.removeReference();}
+            } finally {file.releaseAfterInventory();}
         }
         if(owners)reconcilePrivateInventory(result.owners);
         if(channels&&channelInventoryListener!=null)channelInventoryListener.accept(result.channels.keySet());
@@ -691,7 +686,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                 try {
                     file.deleteHistories(channels,owners);
                     day.setValue(readDayInventory(file));
-                } finally {file.removeReference();}
+                } finally {file.releaseAfterInventory();}
             }
             pruneEmptyDailyFilesNow();
             int removed=channels.size()+owners.size();
@@ -713,7 +708,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             SQLiteMessageStorageFile file=openFileFor(id,true);
             try {
                 file.deleteHistories(channels,owners);
-            } finally {file.removeReference();}
+            } finally {file.releaseAfterInventory();}
         }
         pruneEmptyDailyFilesNow();
         allInventory();
@@ -762,7 +757,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                     }
                     if(day<today)for(PrivateHistoryEntry entry:file.channelHistoryEntries())
                         if(!channels.contains(entry.owner))result.add(new QuotaSegment(day,entry,true));
-                } finally {file.removeReference();}
+                } finally {file.releaseAfterInventory();}
             }
             reconcilePrivateInventory(aggregate);
             java.util.Set<String> owners=protectedPrivateGroups(aggregate,privateProtections.get(),groups);
@@ -809,7 +804,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                     snapshot.put(day.getKey(),readDayInventory(file));
                     changedDays.add(day.getKey());
                     count+=removeChannels.size()+removePrivate.size();
-                } finally {file.removeReference();}
+                } finally {file.releaseAfterInventory();}
             }
             if(count>0) {
                 // Ordinary daily maintenance handles unrelated empty or fragmented files.
@@ -837,7 +832,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             for(long day:existingDailyFiles()) {
                 SQLiteMessageStorageFile file=openFileFor(day,true);
                 try {bytes+=file.occupiedBytes();}
-                finally {file.removeReference();}
+                finally {file.releaseAfterInventory();}
             }
             return bytes;
         },null,null);
@@ -869,7 +864,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                 if(files.containsKey(id))continue;
                 File path=getFilePathFor(id);
                 if(android.database.sqlite.SQLiteDatabase.deleteDatabase(path)||!path.exists()) {
-                    availableFilesAsc.remove(id);availableFilesDesc.remove(id);count++;
+                    availableFilesAsc.remove(id);count++;
                 }
             }
         }

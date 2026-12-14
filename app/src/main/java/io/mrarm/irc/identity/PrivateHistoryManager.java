@@ -288,15 +288,25 @@ public final class PrivateHistoryManager {
     }
 
     public static List<Row> list(Context ctx,boolean channel) throws Exception {
-        if(!channel)return list(ctx);
         List<Row> result=new ArrayList<>();
+        IdentityArchive archive=channel?null:IdentityArchive.get(ctx);
         for(Map.Entry<UUID,String> server:servers(ctx).entrySet()) {
             UUID id=server.getKey();
-            Map<String,PrivateHistoryEntry> entries=withStorage(ctx,id,storage->storage.listChannelHistories().get());
-            if(entries==null) {entries=Collections.emptyMap();reconcileChannels(ctx,id,Collections.emptySet());}
-            Set<String> protectedSet=protectedChannels(ctx,id);
-            for(PrivateHistoryEntry entry:entries.values())
-                result.add(new Row(id,server.getValue(),entry,protectedSet));
+            Map<String,PrivateHistoryEntry> entries=withStorage(ctx,id,storage->
+                    (channel?storage.listChannelHistories():storage.listPrivateHistories()).get());
+            if(entries==null) {
+                if(channel)reconcileChannels(ctx,id,Collections.emptySet());
+                else reconcile(ctx,id,Collections.emptySet());
+                continue;
+            }
+            if(channel) {
+                Set<String> protectedSet=protectedChannels(ctx,id);
+                for(PrivateHistoryEntry entry:entries.values())
+                    result.add(new Row(id,server.getValue(),entry,protectedSet));
+            } else {
+                for(Set<String> owners:groups(ctx,entries))
+                    result.add(new Row(id,server.getValue(),owners,entries,archive,protectedOwners(ctx,id)));
+            }
         }
         return result;
     }
@@ -310,18 +320,7 @@ public final class PrivateHistoryManager {
         UUID server=connection.getUUID();
         return entry==null?null:new Row(server,servers(ctx).getOrDefault(server,server.toString()),entry,protectedChannels(ctx,server));
     }
-    public static List<Row> list(Context ctx) throws Exception {
-        List<Row> result=new ArrayList<>();
-        IdentityArchive archive=IdentityArchive.get(ctx);
-        for(Map.Entry<UUID,String> server:servers(ctx).entrySet()) {
-            UUID id=server.getKey();
-            Map<String,PrivateHistoryEntry> entries=withStorage(ctx,id,storage->storage.listPrivateHistories().get());
-            if(entries==null) {reconcile(ctx,id,Collections.emptySet());continue;}
-            for(Set<String> owners:groups(ctx,entries))
-                result.add(new Row(id,server.getValue(),owners,entries,archive,protectedOwners(ctx,id)));
-        }
-        return result;
-    }
+    public static List<Row> list(Context ctx) throws Exception {return list(ctx,false);}
     public static Row current(Context ctx,ServerConnectionInfo connection,String nick) throws Exception {
         if(connection==null||connection.getApiInstance()==null
                 ||!(connection.getApiInstance().getMessageStorageApi() instanceof SQLiteMessageStorageApi))return null;
@@ -355,31 +354,33 @@ public final class PrivateHistoryManager {
         return deleted;
     }
     public static int maintain(Context ctx,UUID server) throws Exception {
+        return maintain(ctx,server,false);
+    }
+
+    private static int maintain(Context ctx,UUID server,boolean channel) throws Exception {
         try (RestoreSafety.Maintenance lease = RestoreSafety.tryMaintenance(ctx)) {
             if (lease == null) return 0;
-            int days=retentionDays(ctx);
+            int days=retentionDays(ctx,channel);
             Integer deleted=withStorage(ctx,server,storage->{
-                if(days==0){storage.listPrivateHistories().get();return 0;}
-                return storage.deleteInactivePrivateHistories(System.currentTimeMillis()-days*86400000L,
+                if(days==0) {
+                    (channel?storage.listChannelHistories():storage.listPrivateHistories()).get();
+                    return 0;
+                }
+                long cutoff=System.currentTimeMillis()-days*86400000L;
+                return channel?storage.deleteChannelHistories(Collections.emptySet(),cutoff,
+                        ()->protectedChannels(ctx,server)).get()
+                        :storage.deleteInactivePrivateHistories(cutoff,
                         ()->protectedOwners(ctx,server),entries->groups(ctx,entries)).get();
             });
-            if(deleted==null)reconcile(ctx,server,Collections.emptySet());
+            if(deleted==null) {
+                if(channel)reconcileChannels(ctx,server,Collections.emptySet());
+                else reconcile(ctx,server,Collections.emptySet());
+            }
             return deleted==null?0:deleted;
         }
     }
     public static int maintainChannels(Context ctx,UUID server) throws Exception {
-        try (RestoreSafety.Maintenance lease = RestoreSafety.tryMaintenance(ctx)) {
-            if (lease == null) return 0;
-            int days=retentionDays(ctx,true);
-            Integer deleted=withStorage(ctx,server,storage->{
-                if(days==0){storage.listChannelHistories().get();return 0;}
-                // The deletion path already inventories and reconciles protected channels.
-                return storage.deleteChannelHistories(Collections.emptySet(),
-                        System.currentTimeMillis()-days*86400000L,()->protectedChannels(ctx,server)).get();
-            });
-            if(deleted==null)reconcileChannels(ctx,server,Collections.emptySet());
-            return deleted==null?0:deleted;
-        }
+        return maintain(ctx,server,true);
     }
     public static int cleanAll(Context ctx) throws Exception {return cleanAll(ctx,false);}
     public static int cleanAll(Context ctx,boolean channel) throws Exception {

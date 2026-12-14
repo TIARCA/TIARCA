@@ -10,7 +10,7 @@ public final class PrivateHistoryEntry {
     }
     private PrivateHistoryEntry(String owner,String nick,long lastMessage,long messages,long bytes,java.util.Set<String> aliases) {
         this.owner=owner;this.nick=nick;this.lastMessage=lastMessage;
-        this.aliases=java.util.Collections.unmodifiableSet(new java.util.LinkedHashSet<>(aliases));
+        this.aliases=java.util.Collections.unmodifiableSet(aliases);
         this.messages=messages;this.bytes=bytes;
     }
     public PrivateHistoryEntry combine(PrivateHistoryEntry other) {
