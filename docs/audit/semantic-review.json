@@ -1,15 +1,15 @@
 [
   {
     "path": "app/src/main/java/io/mrarm/irc/config/NotificationCountStorage.java",
-    "blob_sha": "5469e8f101972c50bda800fb254db9f5ff63bb3b",
+    "blob_sha": "bc58d599af1bb514ee7d9c116a45a46492af60f3",
     "status": "reviewed-open",
-    "notes": "Lettura integrale A45-17/18: schema, insert/update, lock, worker e coda, lettura e chiusura. Aperto: flush non transazionale, perdita batch in caso di errore, ordine reset/incrementi e gestione worker. Test CI #1530 verdi; failure injection e ciclo di vita reale non verificati."
+    "notes": "A45-17/19/20: schema, FIFO, transazioni, reset, recupero apertura e pausa backup; CI #1533 verde. Restano timeout close, I/O permanente, morte processo e verifica Android."
   },
   {
     "path": "app/src/test/java/io/mrarm/irc/config/NotificationCountStorageTest.java",
-    "blob_sha": "efdaae7e4998062c215d818ca8d47d28649e260b",
-    "status": "reviewed",
-    "notes": "Lettura integrale: verificati assert su duplicati, conservazione marker, schema e idempotenza. Non copre la coda o il worker. CI #1530 verde."
+    "blob_sha": "50ab66d56ab41cef88e0dbec4e64f73d4d71c624",
+    "status": "partial",
+    "notes": "Test schema, duplicati, rollback, FIFO, chiavi valide; CI #1533 verde. Integrazione worker e backup da verificare."
   },
   {
     "path": "app/src/main/java/io/mrarm/irc/config/AutoconnectStore.java",
@@ -25,9 +25,9 @@
   },
   {
     "path": "app/src/main/java/io/mrarm/irc/ChannelNotificationManager.java",
-    "blob_sha": "8c2942393b65ef9e2d66671c129fa29e290cdea4",
+    "blob_sha": "3562b212056bfefb4c9eff050f4fd2926b1e098b",
     "status": "partial",
-    "notes": "A45-17: chiamanti incremento/reset/firstMessageId, non revisione completa."
+    "notes": "A45-20 contatori, marker, callback tardivi e scheda server; CI #1533 verde. Rendering, receiver e ciclo notifiche non attestati integralmente."
   },
   {
     "path": "app/src/main/java/io/mrarm/irc/config/BackupManager.java",
@@ -40,5 +40,17 @@
     "blob_sha": "9c0df839c9a3198a9d69579fb2bf95a9524ee9a4",
     "status": "partial",
     "notes": "A45-01/15: AtomicFile, migrazione log, ordine e chiamanti backup; nessuna attestazione integrale."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/ChannelNotificationSummaryTest.java",
+    "blob_sha": "8881de1a9ab791166b7d05f10696847d7fb599df",
+    "status": "partial",
+    "notes": "CI #1533 verde, test callback iniziale tardivo/doppio, scheda server e snapshot. Verifica Android non eseguita."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/NotificationSettings.java",
+    "blob_sha": "fb8f8d5f7f89c66093ab5fc938c37faeb5f9aea5",
+    "status": "reviewed",
+    "notes": "Lettura integrale: DTO 11 campi volatile, default conservati, serializzazione nelle impostazioni regole. Nessuna rimozione giustificata."
   }
 ]

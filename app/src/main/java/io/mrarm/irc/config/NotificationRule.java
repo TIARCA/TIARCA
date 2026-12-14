@@ -66,9 +66,12 @@ public class NotificationRule {
     }
 
     public synchronized void setRegex(String regex, boolean caseInsensitive) {
+        // Validate before publishing either the expression or its flags.
+        Pattern compiled = prepareRegex(regex, caseInsensitive);
         this.regex = regex;
         this.regexCaseInsensitive = caseInsensitive;
-        updateRegex();
+        mCompiledPattern = compiled;
+        mRegexPrepared = true;
     }
 
     public void setMatchText(String text, boolean matchWord, boolean caseInsensitive) {
@@ -87,23 +90,22 @@ public class NotificationRule {
     }
 
     public synchronized void updateRegex() {
-        // A previously static pattern must not remain active after editing this rule.
-        mCompiledPattern = null;
-        mRegexPrepared = false;
-        if (regex == null) {
-            mRegexPrepared = true;
-            return;
-        }
-        Matcher matcher = CommandAliasManager.mMatchVariablesRegex.matcher(regex);
-        if (!matcher.find())
-            mCompiledPattern = Pattern.compile(regex, regexCaseInsensitive ? Pattern.CASE_INSENSITIVE : 0);
-        else
-            Pattern.compile(resolveSpecificRegex("nick"), regexCaseInsensitive ? Pattern.CASE_INSENSITIVE : 0);
+        mCompiledPattern = prepareRegex(regex, regexCaseInsensitive);
         mRegexPrepared = true;
     }
 
-    private String resolveSpecificRegex(String currentNick) {
-        Matcher matcher = CommandAliasManager.mMatchVariablesRegex.matcher(regex);
+    private static Pattern prepareRegex(String expression, boolean caseInsensitive) {
+        if (expression == null)
+            return null;
+        int flags = caseInsensitive ? Pattern.CASE_INSENSITIVE : 0;
+        if (!CommandAliasManager.mMatchVariablesRegex.matcher(expression).find())
+            return Pattern.compile(expression, flags);
+        Pattern.compile(resolveSpecificRegex(expression, "nick"), flags);
+        return null;
+    }
+
+    private static String resolveSpecificRegex(String expression, String currentNick) {
+        Matcher matcher = CommandAliasManager.mMatchVariablesRegex.matcher(expression);
         StringBuffer buf = new StringBuffer();
         while (matcher.find()) {
             String type = matcher.group(1);
@@ -117,7 +119,7 @@ public class NotificationRule {
     }
 
     public synchronized Pattern createSpecificRegex(NotificationManager.ConnectionManager conn) {
-        return Pattern.compile(resolveSpecificRegex(conn.getConnection().getUserNick()),
+        return Pattern.compile(resolveSpecificRegex(regex, conn.getConnection().getUserNick()),
                 regexCaseInsensitive ? Pattern.CASE_INSENSITIVE : 0);
     }
 
@@ -142,7 +144,7 @@ public class NotificationRule {
             return mCompiledPattern;
         }
 
-        String resolved = resolveSpecificRegex(currentNick);
+        String resolved = resolveSpecificRegex(regex, currentNick);
         int flags = regexCaseInsensitive ? Pattern.CASE_INSENSITIVE : 0;
         // The cache belongs to the connection, so simultaneous servers with different
         // nicks cannot overwrite each other's matching rules.
@@ -157,9 +159,6 @@ public class NotificationRule {
     }
 
     public boolean appliesTo(NotificationManager.ConnectionManager conn, String channel, MessageInfo message) {
-        Pattern pattern = getCompiledPattern(conn);
-        if (pattern != null && (message.getMessage() == null || !pattern.matcher(message.getMessage()).find()))
-            return false;
         boolean isNotice = message.getType() == MessageInfo.MessageType.NOTICE;
         for (AppliesToEntry entry : appliesTo) {
             if (entry.server != null && !entry.server.equals(conn.getServerUUID()))
@@ -174,11 +173,13 @@ public class NotificationRule {
                         (entry.channels != null && !entry.channels.contains(channel)))
                     continue;
             }
-            if (entry.nicks != null && !entry.nicks.contains(message.getSender().getNick()))
+            if (entry.nicks != null && (message.getSender() == null || !entry.nicks.contains(message.getSender().getNick())))
                 continue;
             if (entry.messageBatches != null && (message.getBatch() == null || !entry.messageBatches.contains(message.getBatch().getType())))
                 continue;
-            return true;
+            Pattern pattern = getCompiledPattern(conn);
+            return pattern == null || (message.getMessage() != null
+                    && pattern.matcher(message.getMessage()).find());
         }
         return false;
     }
@@ -197,7 +198,11 @@ public class NotificationRule {
 
         public AppliesToEntry clone() {
             try {
-                return (AppliesToEntry) super.clone();
+                AppliesToEntry copy = (AppliesToEntry) super.clone();
+                copy.channels = channels == null ? null : new ArrayList<>(channels);
+                copy.nicks = nicks == null ? null : new ArrayList<>(nicks);
+                copy.messageBatches = messageBatches == null ? null : new ArrayList<>(messageBatches);
+                return copy;
             } catch (CloneNotSupportedException e) {
                 throw new RuntimeException(e);
             }

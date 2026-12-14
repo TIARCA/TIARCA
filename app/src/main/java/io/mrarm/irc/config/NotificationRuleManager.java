@@ -5,7 +5,6 @@ import android.content.Context;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
@@ -36,7 +35,7 @@ public class NotificationRuleManager {
 
     static class UserRuleSettings {
 
-        private static int CURRENT_VERSION = 1;
+        private static final int CURRENT_VERSION = 1;
 
         private int version;
 
@@ -137,24 +136,13 @@ public class NotificationRuleManager {
     }
 
     public static synchronized boolean saveUserRuleSettings(Context context) {
-        AtomicFile file = new AtomicFile(new File(context.getFilesDir(), RULES_PATH));
-        FileOutputStream stream = null;
         try {
-            // Serialization must succeed before opening the replacement file.
             StringWriter writer = new StringWriter();
             saveUserRuleSettings(context, writer);
-            byte[] data = writer.toString().getBytes(StandardCharsets.UTF_8);
-            stream = file.startWrite();
-            stream.write(data);
-            stream.getFD().sync();
-            file.finishWrite(stream);
-            stream = null;
-            // AtomicFile.finishWrite may only log rename failures on Android.
-            if (!java.util.Arrays.equals(data, file.readFully()))
-                throw new IOException("Notification settings commit verification failed");
+            BackupManager.writeAtomic(new File(context.getFilesDir(), RULES_PATH),
+                    writer.toString().getBytes(StandardCharsets.UTF_8));
             return true;
         } catch (IOException | RuntimeException error) {
-            if (stream != null) file.failWrite(stream);
             Log.w("NotificationRules", "Cannot save notification settings", error);
             return false;
         }

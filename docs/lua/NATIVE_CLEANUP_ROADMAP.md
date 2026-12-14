@@ -245,3 +245,7 @@ CI #1531 e audit #30 verdi; corrente 1538 file, 840 candidati. Coda ordinata sul
 ### 4.5 — A45-20 integrazione contatori e ciclo di apertura
 
 CI #1532 e audit #31 verdi; impedita riapparizione dei contatori dopo reset con callback tardivo, scheda server solo RAM, input null esclusi dalla FIFO, reset duplicato eliminato, retry apertura temporaneamente fallita senza riaprire durante backup. Tre test aggiunti. Nuova CI/Lint e comportamento Android non verificati; timeout close, I/O permanente e A45-05 ancora aperti. Nessuna Candidate.
+
+### 4.5 — A45-21 regole notifiche
+
+CI #1533 e audit #32 verdi; validazione regex prima della pubblicazione, scope prima della compilazione/match, copia indipendente delle liste, riuso scrittura atomica comune. Due test aggiunti; registro aggiornato per A45-20. Nuova CI/Lint e comportamento Android non verificati. A45-05 aperto, nessuna Candidate.

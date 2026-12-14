@@ -3,6 +3,12 @@ package io.mrarm.irc.config;
 import org.junit.Test;
 
 import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
+import java.util.ArrayList;
+import java.util.Arrays;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.fail;
 
 import io.mrarm.irc.NotificationManager;
 
@@ -98,5 +104,39 @@ public class NotificationRuleNickCacheTest {
         assertTrue(pattern.matcher("LITERAL").find());
         assertSame(pattern, rule.getCompiledPattern(conn, "Other"));
         assertTrue(conn.getCompiledPatterns().isEmpty());
+    }
+    @Test
+    public void invalidEditPreservesPreviouslyCompiledRule() {
+        NotificationRule rule = nickRule();
+        NotificationManager.ConnectionManager conn = new NotificationManager.ConnectionManager(null);
+        Pattern original = rule.getCompiledPattern(conn, "Marco");
+        String expression = rule.getRegex();
+        try {
+            rule.setRegex("[", false);
+            fail("Invalid regex accepted");
+        } catch (PatternSyntaxException expected) {}
+        assertEquals(expression, rule.getRegex());
+        assertTrue(rule.isRegexCaseInsensitive());
+        assertSame(original, rule.getCompiledPattern(conn, "Marco"));
+        try {
+            rule.setRegex("${nick}[", false);
+            fail("Invalid dynamic regex accepted");
+        } catch (PatternSyntaxException expected) {}
+        assertSame(original, rule.getCompiledPattern(conn, "Marco"));
+    }
+
+    @Test
+    public void editingScopeCopyCannotMutateOriginalLists() {
+        NotificationRule.AppliesToEntry original = NotificationRule.AppliesToEntry.any();
+        original.channels = new ArrayList<>(Arrays.asList("#one"));
+        original.nicks = new ArrayList<>(Arrays.asList("nick"));
+        original.messageBatches = new ArrayList<>(Arrays.asList("batch"));
+        NotificationRule.AppliesToEntry copy = original.clone();
+        copy.channels.clear();
+        copy.nicks.add("other");
+        copy.messageBatches.clear();
+        assertEquals(Arrays.asList("#one"), original.channels);
+        assertEquals(Arrays.asList("nick"), original.nicks);
+        assertEquals(Arrays.asList("batch"), original.messageBatches);
     }
 }
