@@ -19,7 +19,7 @@ public class IdentityRecognitionTest {
         return result;
     }
     private static String key(IdentityRecognition.Sample sample, IdentityRecognition.Kind kind) {
-        for(IdentityRecognition.Key k:IdentityRecognition.keys(sample))if(k.kind==kind)return k.value;
+        for(IdentityRecognition.Key k:IdentityRecognition.keys(sample))if(k.kind==kind)return k.value();
         return null;
     }
     @Test public void durableCriterionCodesAndAritiesRemainStable() {
@@ -83,5 +83,18 @@ public class IdentityRecognitionTest {
     @Test public void exactRawMaskIsStableEvenWithoutRecognitionKeys() {
         assertEquals(sample("Guest1","guest","localhost",null).tuple(),
                 sample("Guest1","guest","localhost",null).tuple());
+    }
+
+    @Test public void typedKeyPartsKeepTheDurablePackedRepresentation() {
+        IdentityRecognition.Sample observation=sample("A[ce","abcdef","SimosNap-a.b.c.IP","Account");
+        for(IdentityRecognition.Key k:IdentityRecognition.keys(observation)) {
+            assertEquals(k.kind.keyArity(),k.parts.length);
+            assertArrayEquals(k.parts,IdentityRecognition.unpack(k.value(),k.kind.keyArity()));
+        }
+        assertEquals(IdentityRecognition.pack("RFC1459","a{ce","abcdef"),
+                key(observation,NICK_IDENT));
+        assertEquals("a{b|~}",IRCCaseMapping.RFC1459.fold("A[B\\^]"));
+        assertEquals("a[b\\^]",IRCCaseMapping.ASCII.fold("A[B\\^]"));
+        assertEquals("a{b|^}",IRCCaseMapping.STRICT_RFC1459.fold("A[B\\^]"));
     }
 }

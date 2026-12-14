@@ -81,7 +81,7 @@ public class PrivateHistoryRouterTest {
         assertTrue(b.visibleOwners.contains(a.owner));
         long node=archive.findObservationNode(next);
         for(IdentityRecognition.Key k:IdentityRecognition.keys(next))
-            if(k.kind==IdentityRecognition.Kind.HOST_IDENT)archive.suppressKey(node,k.kind.name(),k.value,true);
+            if(k.kind==IdentityRecognition.Kind.HOST_IDENT)archive.suppressKey(node,k.kind.name(),k.value(),true);
         b=PrivateHistoryRouter.resolve(archive,next,IdentityArchive.generation());
         assertFalse(b.visibleOwners.contains(a.owner));
     }
@@ -102,7 +102,7 @@ public class PrivateHistoryRouterTest {
         assertFalse(scope.visibleOwners.contains(archive.archiveInstance()+"/node/"+foreignId));
         long firstId=archive.findObservationNode(first);
         for(IdentityRecognition.Key k:IdentityRecognition.keys(first))
-            if(k.kind==IdentityRecognition.Kind.HOST_IDENT)archive.suppressKey(firstId,k.kind.name(),k.value,true);
+            if(k.kind==IdentityRecognition.Kind.HOST_IDENT)archive.suppressKey(firstId,k.kind.name(),k.value(),true);
         assertEquals(1,PrivateHistoryRouter.resolve(archive,first,g).visibleOwners.size());
     }
 

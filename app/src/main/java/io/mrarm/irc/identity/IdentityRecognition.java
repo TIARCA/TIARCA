@@ -39,8 +39,9 @@ public final class IdentityRecognition {
     }
     public static final class Key {
         public final Kind kind;
-        public final String value;
-        Key(Kind kind, String value) { this.kind = kind; this.value = value; }
+        final String[] parts;
+        Key(Kind kind, String... parts) { this.kind = kind; this.parts = parts; }
+        public String value() { return pack(parts); }
     }
 
     /** The endpoint, not a user-editable network display label, scopes observations.
@@ -113,19 +114,9 @@ public final class IdentityRecognition {
         }
         return s;
     }
-    static boolean authenticated(String a) { return !a.isEmpty() && !"*".equals(a) && !"0".equals(a); }
+    static boolean authenticated(String a) { return a != null && !a.isEmpty() && !"*".equals(a) && !"0".equals(a); }
     static String fold(String s, IRCCaseMapping mapping) {
-        StringBuilder b = new StringBuilder(s.length());
-        for (int i=0;i<s.length();i++) {
-            char c=s.charAt(i);
-            if(c>='A'&&c<='Z') c=(char)(c+32);
-            if(mapping!=IRCCaseMapping.ASCII) {
-                if(c=='[') c='{'; else if(c==']') c='}'; else if(c=='\\') c='|';
-                else if(c=='^'&&mapping==IRCCaseMapping.RFC1459) c='~';
-            }
-            b.append(c);
-        }
-        return b.toString();
+        return mapping.fold(s);
     }
     private static boolean goodNick(String n) {
         return !n.isEmpty() && !n.matches("(guest|utente|user|ospite)[0-9_-]*");
@@ -157,7 +148,7 @@ public final class IdentityRecognition {
     }
 
     private static void add(List<Key> keys, Kind kind, String... values) {
-        keys.add(new Key(kind,pack(values)));
+        keys.add(new Key(kind,values));
     }
 
     // Passive duplicates need no recognition keys until a retained write.

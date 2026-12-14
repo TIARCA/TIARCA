@@ -193,10 +193,6 @@ public final class IdentityArchive {
         return recordRecognition(events,expectedGeneration);
     }
 
-    synchronized boolean recordPrivateRecognition(IdentityRecognition.Event event,long expectedGeneration) {
-        return recordLiveRecognition(event,expectedGeneration);
-    }
-
     /** Explicit live consumers (PVT and AutoMod) use the same archive even
      * when optional passive channel collection is off. Call only with an
      * immutable observed live sample, never with a history/replay event. */
@@ -324,7 +320,7 @@ public final class IdentityArchive {
         List<Object> args=new ArrayList<>(4+keys.size()*4);
         Collections.addAll(args,sample.at,sample.at,id);
         for(IdentityRecognition.Key key:keys)
-            for(long ref:keyRefs(db,atoms,key.kind,key.value))args.add(ref);
+            for(long ref:keyRefs(db,atoms,key))args.add(ref);
         String tuples=String.join(",",Collections.nCopies(keys.size(),"(?,?,?,?)"));
         if(!created) {
             String sql="UPDATE recognition_keys SET first_seen=min(first_seen,?),last_seen=max(last_seen,?)"
@@ -443,7 +439,7 @@ public final class IdentityArchive {
         long cutoff=sample.at-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
         boolean complete=true;
         for(IdentityRecognition.Key k:IdentityRecognition.keys(sample)) {
-            long[] refs=keyRefs(db,null,k.kind,k.value);
+            long[] refs=keyRefs(db,null,k);
             if(refs[1]==0||refs[2]==0||refs[3]==0)continue;
             try(Cursor c=db.rawQuery("SELECT k.identity_id,k.last_seen FROM recognition_keys k"
                     + " JOIN identities t ON t.id=k.identity_id"
@@ -454,7 +450,7 @@ public final class IdentityArchive {
                 int n=0;
                 while(c.moveToNext()) {
                     if(++n>limit || (ids.size()>=limit&&!ids.contains(c.getLong(0)))) {complete=false;break;}
-                    ids.add(c.getLong(0));edges.add(new Evidence(0,c.getLong(0),k.kind.name(),k.value,c.getLong(1)));
+                    ids.add(c.getLong(0));edges.add(new Evidence(0,c.getLong(0),k.kind.name(),k.value(),c.getLong(1)));
                 }
             }
         }
@@ -855,7 +851,7 @@ public final class IdentityArchive {
             if(changed) invalidateModerationEvidence();
             return changed;
         }
-        long[] k=keyRefs(db,null,IdentityRecognition.Kind.valueOf(m.kind),m.key);
+        long[] k=keyRefs(db,null,parseKey(m.kind,m.key));
         boolean changed = db.update("recognition_keys",update,"identity_id=? AND kind=? AND p1=? AND p2=? AND p3=? AND blocked=?"
                         +" AND (last_seen>=? OR (kind IN (1,7) AND "+pinned("recognition_keys.identity_id")+"))",
                 new String[]{str(m.node),str(k[0]),str(k[1]),str(k[2]),str(k[3]),previous,cutoff})==1;
@@ -889,7 +885,7 @@ public final class IdentityArchive {
     public synchronized void suppressKey(long id,String kind,String key,boolean blocked) {
         if(!file.exists())return;
         SQLiteDatabase db=store.getWritableDatabase();
-        long[] k=keyRefs(db,null,IdentityRecognition.Kind.valueOf(kind),key);
+        long[] k=keyRefs(db,null,parseKey(kind,key));
         db.execSQL("UPDATE recognition_keys SET blocked=? WHERE identity_id=? AND kind=? AND p1=? AND p2=? AND p3=?",
                 new Object[]{blocked?1:0,id,k[0],k[1],k[2],k[3]});
         invalidateModerationEvidence();
@@ -1237,16 +1233,22 @@ public final class IdentityArchive {
         }
     }
 
-    private static long[] keyRefs(SQLiteDatabase db,Map<String,Long> batch,IdentityRecognition.Kind kind,String packed) {
-        String[] parts=IdentityRecognition.unpack(packed,kind.keyArity());
+    private static IdentityRecognition.Key parseKey(String name,String packed) {
+        IdentityRecognition.Kind kind=IdentityRecognition.Kind.valueOf(name);
+        return new IdentityRecognition.Key(kind,IdentityRecognition.unpack(packed,kind.keyArity()));
+    }
+
+    private static long[] keyRefs(SQLiteDatabase db,Map<String,Long> batch,IdentityRecognition.Key key) {
+        String[] parts=key.parts;
         String third=parts.length==3?parts[2]:"";
-        if(batch!=null)return new long[]{kind.code,atom(db,batch,parts[0]),atom(db,batch,parts[1]),atom(db,batch,third)};
+        int code=key.kind.code;
+        if(batch!=null)return new long[]{code,atom(db,batch,parts[0]),atom(db,batch,parts[1]),atom(db,batch,third)};
         // Three indexed atom lookups, one cursor and no writes on a miss.
         try(Cursor c=db.rawQuery("SELECT (SELECT id FROM atoms WHERE value=?),"
                 +"(SELECT id FROM atoms WHERE value=?),(SELECT id FROM atoms WHERE value=?)",
                 new String[]{parts[0],parts[1],third})) {
             c.moveToFirst();
-            return new long[]{kind.code,c.isNull(0)?0:c.getLong(0),
+            return new long[]{code,c.isNull(0)?0:c.getLong(0),
                     c.isNull(1)?0:c.getLong(1),c.isNull(2)?0:c.getLong(2)};
         }
     }

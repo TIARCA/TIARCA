@@ -115,7 +115,7 @@ public final class PrivateHistoryRouter {
                 priorVerified.remove(key);
             }
             try {
-                IdentityArchive.get(context).recordPrivateRecognition(
+                IdentityArchive.get(context).recordLiveRecognition(
                         new IdentityRecognition.Event(before,after,IdentityRecognition.Kind.NICK_CHANGE),g);
             } catch(RuntimeException e) { Log.w("PrivateHistory","Could not record private nick change",e); }
         };
@@ -234,7 +234,7 @@ public final class PrivateHistoryRouter {
             long node=archive.findObservationNode(sample);
             if(node==0&&!recordIfMissing)return null;
             if(node==0||refreshExisting) {
-                if(!archive.recordPrivateRecognition(new IdentityRecognition.Event(sample),generation))return null;
+                if(!archive.recordLiveRecognition(new IdentityRecognition.Event(sample),generation))return null;
                 node=archive.findObservationNode(sample);
                 if(node==0)return null;
             }

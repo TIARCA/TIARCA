@@ -18,7 +18,7 @@ import java.util.Map;
 public final class IdentityCollector implements PassiveIdentityObserver {
     private static final int RECENT_LIMIT=4096, BATCH=128;
     private static final long REFRESH_MS=60_000L;
-    private static IdentityCollector instance;
+    private static Writer sharedWriter;
     private static final java.util.concurrent.ScheduledExecutorService executor =
             java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
                 Thread thread = new Thread(r, "IdentityArchive");
@@ -55,9 +55,8 @@ public final class IdentityCollector implements PassiveIdentityObserver {
     }
     private static synchronized Writer shared(Context context) {
         Context app=context.getApplicationContext();
-        if(instance==null||instance.context!=app)
-            instance=new IdentityCollector(app,"",new Writer(app),null);
-        return instance.writer;
+        if(sharedWriter==null||sharedWriter.context!=app)sharedWriter=new Writer(app);
+        return sharedWriter;
     }
     public static PassiveIdentityObserver forEndpoint(Context context,String host,int port,IrcIdentityCache cache) {
         Context app=context.getApplicationContext();
@@ -73,15 +72,12 @@ public final class IdentityCollector implements PassiveIdentityObserver {
     private Session fresh(IRCCaseMapping mapping,String nick,String ident,String host) {
         return new Session(transport+":"+(++serial),mapping,nick,ident,host);
     }
-    private boolean authenticated(String account) {
-        return account!=null&&IdentityRecognition.authenticated(account);
-    }
     private boolean conflict(Session s,String account) {
-        return authenticated(account)&&!s.authenticated.isEmpty()
+        return IdentityRecognition.authenticated(account)&&!s.authenticated.isEmpty()
                 &&!s.authenticated.equals(IdentityRecognition.fold(account,s.mapping));
     }
     private void noteAccount(Session s,String account) {
-        if(authenticated(account))s.authenticated=IdentityRecognition.fold(account,s.mapping);
+        if(IdentityRecognition.authenticated(account))s.authenticated=IdentityRecognition.fold(account,s.mapping);
     }
 
     /** Immutable token captured from the same parsed live message, not a later
@@ -100,8 +96,8 @@ public final class IdentityCollector implements PassiveIdentityObserver {
         if(scopeGeneration!=g) {scopes.clear();scopeGeneration=g;nextScopePrune=0;}
         long clock=android.os.SystemClock.elapsedRealtime();
         if(clock>=nextScopePrune) {pruneScopes();nextScopePrune=clock+REFRESH_MS;}
-        if(mapping==null)mapping=IRCCaseMapping.RFC1459;
         IdentityRecognition.Sample raw=new IdentityRecognition.Sample(network,mapping,nick,ident,host,account,receivedAt);
+        mapping=raw.mapping;
         if(!raw.valid()) {
             if(raw.accountObservation())writer.offer(new IdentityRecognition.Event(raw),g);
             return;

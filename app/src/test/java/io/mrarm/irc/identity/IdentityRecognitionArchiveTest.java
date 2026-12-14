@@ -515,7 +515,7 @@ public class IdentityRecognitionArchiveTest {
         assertTrue(node>0);
         IdentityRecognition.Key blocked=IdentityRecognition.keys(anonymous).stream()
                 .filter(k->k.kind==IdentityRecognition.Kind.NICK_IP1).findFirst().get();
-        archive.suppressKey(node,blocked.kind.name(),blocked.value,true);
+        archive.suppressKey(node,blocked.kind.name(),blocked.value(),true);
         write(known);
         assertEquals(node,archive.findObservationNode(known));
         IdentityArchive.AccountAnchor anchor=archive.privateAccountAnchor(node,known);
@@ -547,7 +547,7 @@ public class IdentityRecognitionArchiveTest {
         }
         IdentityRecognition.Key account=IdentityRecognition.keys(known).stream()
                 .filter(k->k.kind==IdentityRecognition.Kind.ACCOUNT).findFirst().get();
-        archive.suppressKey(node,account.kind.name(),account.value,true);
+        archive.suppressKey(node,account.kind.name(),account.value(),true);
         assertNull(archive.privateAccountAnchor(node,known));
         assertEquals(anchor.id,archive.findAccountAnchor(network,known.mapping,"acct").id);
         archive.suppressKey(node,account.kind.name(),account.value,false);
@@ -563,7 +563,7 @@ public class IdentityRecognitionArchiveTest {
         long ai=archive.findObservationNode(a);
         assertEquals(2,archive.related(ai,now,512).ids.size());
         String key=IdentityRecognition.keys(a).stream()
-                .filter(k->k.kind==IdentityRecognition.Kind.NICK_IDENT).findFirst().get().value;
+                .filter(k->k.kind==IdentityRecognition.Kind.NICK_IDENT).findFirst().get().value();
         assertTrue(archive.related(ai,now,512).evidence.stream()
                 .anyMatch(e->e.kind.equals("NICK_IDENT")&&e.key.equals(key)));
     }
@@ -637,7 +637,7 @@ public class IdentityRecognitionArchiveTest {
         assertNull(archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"*"));
         assertNull(archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"0"));
         long ai=archive.findObservationNode(a),bi=archive.findObservationNode(b);
-        String key=IdentityRecognition.keys(a).get(0).value;
+        String key=IdentityRecognition.keys(a).get(0).value();
         archive.suppressKey(ai,"ACCOUNT",key,true);
         write(a);
         assertEquals(Collections.singletonList(ai),archive.related(ai,now,512).ids);
