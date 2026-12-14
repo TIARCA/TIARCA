@@ -253,3 +253,7 @@ CI #1533 e audit #32 verdi; validazione regex prima della pubblicazione, scope p
 ### 4.5 — A45-22 valutazione regole notifiche
 
 CI #1534 e audit #33 verdi. Normalizzazione una volta per messaggio e match riusati per notifica/menzione/replay, precedenze e preferenze conservate. Tre test aggiunti, registro aggiornato per A45-21. Nuova CI/Lint e prestazioni Android non verificate. A45-05 aperto, nessuna Candidate.
+
+### 4.5 — Coordinamento per moduli dopo A45-22
+
+CI #1535 e audit #34 verdi; workflow #706 classificazione verde, doppia build saltata. Coda operativa [Q1–Q8](../audit/COORDINATION.md) e protocollo single-writer per coordinamento autonomo, senza duplicare la roadmap. Primo Q1, poi moduli indipendenti e riconciliazione completa; 4.6 solo dopo i criteri di copertura. Nessun task autonomo attivato o verificato. A45-05 aperto. Nessuna Candidate.

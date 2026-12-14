@@ -1,0 +1,60 @@
+# Coordinamento audit TIARCA — passaggio di consegne
+
+Questo documento è la coda operativa della roadmap esistente, non una nuova roadmap e non un'automazione attivata. Aggiornare le informazioni live prima di ogni incarico. Il coordinatore può essere Dot, Work oppure l'utente; il codice può essere revisionato da Codex o da un agente autorizzato con accesso effettivo a GitHub.
+
+## Stato iniziale verificato — 14 dicembre 2026
+
+- Repository TIARCA/TIARCA; branch unico di sviluppo feature/identity-engine-complete; PR #346 aperta.
+- Ultimo commit funzionale verificato: be77f974b44ee4f6b9ce42b3470da1d862d1e738, A45-22.
+- CI #1535 e repository audit #34 verdi. Workflow reproducible #706 verde: classificazione eseguita, doppia compilazione saltata perché non richiesta; non equivale a verifica byte-per-byte.
+- main: 820a3451768e47ed4647acff700f1f7199cfd30d; release pubblica v0.9.10 (91000). Non sono vincoli da usare al posto dello stato live.
+- Inventario audit #34: 1539 file, 841 candidati, 145 gruppi clone, 8 gruppi blob identici; 5 reviewed, 2 reviewed-open, 7 partial, 1525 pending. I candidati non sono difetti confermati. I conteggi cambiano con il tree.
+- Fase 4.5 aperta. A45-05 ripristino globale e A45-04 misure reali restano aperti. Candidate, merge e release non autorizzati.
+- Stato coordinamento iniziale: **pronto per presa in carico, nessun worker autonomo attivato o verificato**. Primo blocco Q1. Il coordinatore deve accertare la disponibilità effettiva di delega e accesso, non presumere che questa chat possa ricevere incarichi automaticamente.
+
+## Fonti autorevoli
+
+1. [AGENTS.md](../../AGENTS.md): vincoli per gli agenti.
+2. [Roadmap unica](../lua/NATIVE_CLEANUP_ROADMAP.md): obiettivi e criteri di completamento.
+3. [Registro storico audit](README.md) e [registro semantico](semantic-review.json): riscontri e attestazioni per path/SHA.
+4. [Manifest baseline](4.5-baseline.tsv), tree live e artifact repository-audit-4.5 (baseline e current/): denominatori, candidati e copertura. L'artifact repository-audit-source contiene snapshot verificati.
+5. [PR #346](https://github.com/TIARCA/TIARCA/pull/346), [Actions](https://github.com/TIARCA/TIARCA/actions) e workflow effettivi: stato e risultati.
+
+## Coda per moduli
+
+I gruppi sono perimetri di lavoro, non attestazioni. Derivare l'elenco esatto dei file dal tree corrente e dai report modules.json/coverage.tsv, includere i chiamanti e test pertinenti. Distribuire i file rimanenti una sola volta nel piano di copertura; i confini condivisi possono essere letti più volte. Ogni blocco di correzioni coerenti dovrebbe comprendere decine di file effettivamente esaminati quando le dimensioni lo consentono, senza imporre un numero minimo artificiale.
+
+| ID | Perimetro e priorità | Stato iniziale |
+| --- | --- | --- |
+| Q1 | Notifiche: editor, adapter, errori salvataggio, contatori, timeout close, ciclo worker/backup, alert in-app e receiver; relativi test/risorse | In parte revisionato; proseguire da A45-22 |
+| Q2 | Configurazione, persistenza, DB, cronologia, import/export e recovery globale A45-05; test interruzione, failure injection, scope e consensi | Aperto, priorità alta |
+| Q3 | Identity Engine, Lua, AutoMod, journal, storage e moderazione: duplicazioni, limiti motivati, cache e workload A45-04, permessi e scope | Aperto |
+| Q4 | IRC, connessioni, chatlib, rete, DCC, TLS, reconnect e ciclo di vita | Aperto |
+| Q5 | UI, chat, adapter, accessibilità, temi/preset, risorse e localizzazioni; verificare riferimenti dinamici prima di rimuovere | Aperto |
+| Q6 | Build, dipendenze, vendor, sicurezza Android, F-Droid, workflow, strumenti e documentazione; test e licenze | Aperto |
+| Q7 | Riconciliare tutto il tree e il baseline: file residui, test non assegnati, risorse/binari, file aggiunti/rimossi/stale; verificare che ogni finding confermato abbia una decisione | Aperto |
+| Q8 | Fase 4.6: nuova scansione e revisione dei delta, verifica dei gate e rapporto finale; richiedere autorizzazione Candidate | Bloccato da Q1–Q7 |
+
+Q1–Q6 possono avere revisori in parallelo su snapshot immutabili, senza scritture concorrenti. Q7/Q8 richiedono copertura effettiva, non semplicemente tutte le righe della coda segnate complete. I file baseline non più presenti devono avere motivazione documentata, quelli modificati una nuova verifica o esito stale.
+
+## Protocollo per ogni iterazione
+
+1. Leggere HEAD, PR, versioni, tag/release e workflow live; identificare gli ultimi run per lo SHA corretto, non per il semplice numero di workflow. Se è in corso un controllo richiesto sullo stesso HEAD, non iniziare un'altra scrittura. Non interrompere i job.
+2. Se un controllo fallisce, leggere il job e i log, distinguere regressione da infrastruttura. Correggere la causa o ritentare soltanto se giustificato. Non indebolire i controlli; dopo due tentativi senza progresso sul medesimo blocco fermarsi e segnalare il blocker al coordinatore.
+3. Se i gate richiesti sono verdi, scegliere il primo blocco prioritario non concluso. Il coordinatore assegna perimetro, SHA di partenza e singolo writer. Gli altri agenti sono read-only. Prima della scrittura verificare di nuovo HEAD e proprietà dell'incarico; se cambiati, riconciliare il diff e non sovrascrivere. Questo protocollo organizzativo non è un lock distribuito automatico.
+4. Leggere integralmente i file del gruppo, chiamanti, test, risorse e finding pertinenti. Documentare riscontri, ragione dei limiti e falsi positivi, impatto e prove. Rimuovere solo elementi realmente inutili; nessun refactoring fine a se stesso.
+5. Raggruppare le correzioni indipendenti ma compatibili in un commit coerente sul branch esistente. Test mirati, controlli locali disponibili e verifica diff. Non cambiare main, release, tag, versioni o Candidate. Non rimuovere protezioni e migrazioni ancora necessarie.
+6. Aggiornare insieme il registro semantico per path e blob SHA verificato, le note del registro storico e lo stato dell'incarico. Pending/partial/reviewed/reviewed-open/stale mantengono il significato definito dall'audit. I file modificati vanno attestati solo dopo lettura effettiva del nuovo contenuto; distinguere revisione dal risultato dei test. Non auto-marcare reviewed in base alla categoria, ai pattern, alla CI o al nome del file.
+7. Pubblicare con avanzamento fast-forward e confronto dell'HEAD atteso. Verificare SHA remoto. Registrare commit e run nel rapporto di consegna o stato del coordinatore; verificare gli esiti prima del successivo commit. La conclusione success di un workflow condizionale non prova l'esecuzione di ogni job.
+8. Il coordinatore riprende il ciclo alla successiva esecuzione disponibile. Notificare l'utente solo per blocchi che richiedono intervento, risultati significativi o conclusione. Non avviare un nuovo ciclo se l'incarico precedente è ancora attivo. Se l'ambiente non consente delega, monitoraggio o pubblicazione, dichiararlo; non chiedere all'utente di fare da inoltro ad ogni CI fingendo che il processo sia autonomo.
+
+### Formato di consegna di un blocco
+
+- ID gruppo, agente incaricato, stato (in corso / attesa CI / bloccato / concluso), HEAD iniziale e SHA pubblicato se presente.
+- File esaminati integralmente / parzialmente / rimanenti, evidenza e finding confermati; problemi aperti con motivazione.
+- Modifiche, test effettivamente eseguiti, run e singoli esiti. Separare esplicitamente le verifiche Android non eseguite.
+- Prossimo gruppo oppure blocker. Non presentare numeri stimati come conteggi effettivi.
+
+## Attivazione e risparmio di quota
+
+Il coordinatore deve prima dimostrare un ciclo reale: lettura GitHub -> incarico Q1 -> commit/test -> riconoscimento del risultato CI -> incarico successivo. Non assumere che la presenza del connettore in un'altra conversazione conferisca accesso a Dot. Evitare interrogazioni ripetute mentre un job è in corso, riutilizzare i report e delegare per moduli, non per singolo finding. Non avviare agenti duplicati o task concorrenti con scrittura. Nessun trigger, servizio esterno, segreto o costo API aggiunto da questo documento. Disponibilità di trigger GitHub, cadenza, delega Codex e consumo di quota devono essere verificati nell'ambiente che esegue il lavoro.
