@@ -2,177 +2,154 @@ package io.mrarm.chatlib.android.storage;
 
 import android.database.Cursor;
 import android.database.DatabaseUtils;
-import android.database.sqlite.SQLiteCantOpenDatabaseException;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteException;
 import android.database.sqlite.SQLiteStatement;
-
 import java.io.File;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Set;
-import java.util.Date;
-import java.util.List;
-
-import io.mrarm.chatlib.android.storage.contract.MessagesContract;
+import java.util.*;
 import io.mrarm.chatlib.dto.MessageFilterOptions;
 import io.mrarm.chatlib.dto.MessageId;
 import io.mrarm.chatlib.dto.MessageInfo;
 
-public class SQLiteMessageStorageFile {
-
-    private static final int AUTO_REMOVE_DELAY = 60 * 1000; // a minute
-    private static final int CURRENT_DATABASE_VERSION = 4;
-
-    private final SQLiteMessageStorageApi owner;
-    private final long key;
-
-    private int references = 0;
-    private boolean removed = false;
-
+/** One indexed history database per configured server. Day and stream are
+ * logical partitions, not files. Existing compact message IDs remain valid. */
+public final class SQLiteMessageStorageFile {
+    static final String FILE_NAME="messages-history.db";
+    private static final String HISTORY="tiarca_history", COLUMNS="sender_data,sender_uuid,date,text,type,extra";
+    private static final int VERSION=5;
     private final File file;
-    private boolean readOnly;
-    private SQLiteDatabase database;
-    private boolean triedOpen = false;
-    private SQLiteStatement insertMessage;
+    private SQLiteDatabase db;
+    private SQLiteStatement insert;
+    private long opened;
 
-    private Runnable removeRunnable = () -> close(true);
+    SQLiteMessageStorageFile(File file) {this.file=file;}
+    synchronized long openCount() {return opened;}
 
-    public SQLiteMessageStorageFile(SQLiteMessageStorageApi owner, long key, File file,
-                                    boolean readOnly) {
-        this.owner = owner;
-        this.key = key;
-        this.file = file;
-        this.readOnly = readOnly;
+    private void open() {
+        if(db!=null)return;
+        SQLiteDatabase candidate=SQLiteDatabase.openOrCreateDatabase(file,null);
+        try {
+            int version=candidate.getVersion();
+            if(version!=0&&version!=VERSION)throw new IllegalStateException("Unsupported unified history schema");
+            if(version==0) {
+                candidate.beginTransaction();
+                try {
+                    // Another offline handle may have initialized while this one waited.
+                    if(candidate.getVersion()==0) {
+                    candidate.execSQL("CREATE TABLE tiarca_history (stream TEXT COLLATE NOCASE NOT NULL,"
+                            +"day INTEGER NOT NULL,_id INTEGER NOT NULL,sender_data TEXT,sender_uuid BLOB,"
+                            +"date INTEGER,text TEXT,type INTEGER,extra TEXT,private_owner TEXT NOT NULL,"
+                            +"PRIMARY KEY(stream,day,_id)) WITHOUT ROWID");
+                    candidate.execSQL("CREATE INDEX tiarca_history_private ON tiarca_history(private_owner,day,_id)"
+                            +" WHERE stream='p' AND type<>-1");
+                    candidate.execSQL("CREATE TABLE tiarca_private_peers(day INTEGER NOT NULL,owner TEXT NOT NULL,"
+                            +"nick TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(day,owner)) WITHOUT ROWID");
+                    candidate.execSQL("CREATE TABLE history_imports(day INTEGER PRIMARY KEY,fingerprint TEXT NOT NULL)");
+                    candidate.setVersion(VERSION);
+                    }
+                    if(candidate.getVersion()!=VERSION)throw new IllegalStateException("Unsupported unified history schema");
+                    candidate.setTransactionSuccessful();
+                } finally {candidate.endTransaction();}
+            }
+            db=candidate;opened++;
+        } catch(RuntimeException failure) {candidate.close();throw failure;}
     }
 
-    public boolean addReference() {
-        synchronized (this) {
-            if (removed)
-                return false;
-            if (references == 0)
-                owner.getHandler().removeCallbacks(removeRunnable);
-            references++;
-        }
-        return true;
+    synchronized void close() {
+        if(insert!=null){insert.close();insert=null;}
+        if(db!=null){db.close();db=null;}
     }
 
-    public void removeReference() {
-        synchronized (this) {
-            references--;
-            if (references == 0)
-                owner.getHandler().postDelayed(removeRunnable, AUTO_REMOVE_DELAY);
-        }
+    private static String quote(String s){return DatabaseUtils.sqlEscapeString(s);}
+    private static String stream(String channel,PrivateHistoryScope scope){return scope==null?"c:"+channel:"p";}
+    private static String selection(String channel,PrivateHistoryScope scope){
+        String where="stream="+quote(stream(channel,scope));
+        if(scope==null)return where;
+        List<String> owners=new ArrayList<>();
+        for(String owner:scope.visibleOwners)owners.add(quote(owner));
+        return where+" AND private_owner IN ("+String.join(",",owners)+")";
     }
 
-    /** Administrative scans must not leave one cached database per day.
-     * Other active references still prevent closure. */
-    void releaseAfterInventory() {
-        removeReference();
-        close(true);
+    private static String boundary(long day,long id,boolean newer) {
+        return "(day,_id)"+(newer?">":"<")+"("+day+","+id+")";
     }
 
-    void close(boolean deleteFromOwner) {
-        // openFileFor() always locks owner.files before calling addReference(), which
-        // locks this file. The upstream implementation used the opposite order here
-        // (file -> owner.files), allowing a permanent deadlock between the main
-        // Handler and the storage executor. Keep one global lock order everywhere.
-        synchronized (owner.files) {
-            synchronized (this) {
-                // A delayed auto-close may already be queued when a new reference is
-                // acquired. In that case the file must remain open.
-                if (deleteFromOwner && references != 0)
-                    return;
-                removed = true;
-                owner.getHandler().removeCallbacks(removeRunnable);
-                closeInsert();
-                if (database != null) {
-                    database.close();
-                    database = null;
-                }
-                if (deleteFromOwner) {
-                    if (owner.files.get(key) == SQLiteMessageStorageFile.this)
-                        owner.files.remove(key);
-                }
+    /** Commit the copy and a restart marker together; remove the source
+     * only after the transaction and DETACH succeed. No SQL writes to legacy. */
+    synchronized int importDaily(File source,long day) {
+        open();
+        String fingerprint=fingerprint(source);
+        try(Cursor c=db.rawQuery("SELECT fingerprint FROM history_imports WHERE day=?",
+                new String[]{Long.toString(day)})) {
+            if(c.moveToFirst()) {
+                if(!fingerprint.equals(c.getString(0)))
+                    throw new IllegalStateException("Previously imported daily file has changed");
+                removeImported(source);
+                return 0;
             }
         }
-    }
-
-    public void requireWrite() {
-        synchronized (this) {
-            if (database != null && readOnly) {
-                database.close();
-                database = null;
+        db.disableWriteAheadLogging();
+        db.execSQL("ATTACH DATABASE ? AS legacy",new Object[]{source.getAbsolutePath()});
+        int discarded=0;
+        try {
+            long version=DatabaseUtils.longForQuery(db,"PRAGMA legacy.user_version",null);
+            if(version>4||version<0)throw new IllegalStateException("Unsupported daily history schema");
+            List<String> tables=new ArrayList<>();
+            try(Cursor c=db.rawQuery("SELECT name FROM legacy.sqlite_master WHERE type='table'",null)){
+                while(c.moveToNext())tables.add(c.getString(0));
             }
-            if (database == null) {
-                readOnly = false;
-                openDatabase();
-                triedOpen = true;
-            }
-        }
-    }
-
-    private boolean requestRead() {
-        synchronized (this) {
-            if (triedOpen)
-                return database != null;
-
+            db.beginTransaction();
             try {
-                openDatabase();
-                triedOpen = true;
-                return true;
-            } catch (SQLiteCantOpenDatabaseException error) {
-                // A missing daily file is normal. An existing unreadable file
-                // is not empty history and a transient failure must be retryable.
-                triedOpen = false;
-                if (file.exists()) throw error;
-                return false;
+                for(String table:tables) {
+                    if(table.regionMatches(true,0,"messages_",0,9)) {
+                        if(version>=3)copyRows(table,quote("c:"+table.substring(9)),"''",day);
+                        else discarded++;
+                    } else if("tiarca_private_history_v2".equals(table))
+                        copyRows(table,"'p'","private_owner",day);
+                    else if(HISTORY.equals(table)&&version==4)
+                        copyRows(table,"stream","private_owner",day);
+                    else if("tiarca_private_peers".equals(table))
+                        db.execSQL("INSERT INTO main.tiarca_private_peers(day,owner,nick,at)"
+                                +" SELECT ?,owner,nick,at FROM legacy.tiarca_private_peers",new Object[]{day});
+                    else if(!"android_metadata".equals(table)&&!"sqlite_sequence".equals(table))
+                        throw new IllegalStateException("Unknown daily history table: "+table);
+                }
+                db.execSQL("INSERT INTO history_imports VALUES(?,?)",new Object[]{day,fingerprint});
+                db.setTransactionSuccessful();
+            } finally {db.endTransaction();}
+        } finally {db.execSQL("DETACH DATABASE legacy");}
+        removeImported(source);
+        return discarded;
+    }
+
+    private void copyRows(String table,String stream,String owner,long day) {
+        db.execSQL("INSERT INTO main.tiarca_history(stream,day,_id,"+COLUMNS+",private_owner)"
+                +" SELECT "+stream+",?,_id,"+COLUMNS+","+owner+" FROM legacy."+quote(table),new Object[]{day});
+    }
+
+    // A restart may remove an already committed source only if it is still
+    // the same database, including any uncheckpointed WAL/rollback journal.
+    private static String fingerprint(File source) {
+        try {
+            java.security.MessageDigest digest=java.security.MessageDigest.getInstance("SHA-256");
+            byte[] buffer=new byte[32768];
+            for(String suffix:new String[]{"","-wal","-journal"}){
+                File part=new File(source.getPath()+suffix);
+                digest.update((suffix+":"+part.length()+":").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                if(!part.exists())continue;
+                try(java.io.InputStream in=new java.io.FileInputStream(part)){
+                    int n;while((n=in.read(buffer))!=-1)digest.update(buffer,0,n);
+                }
             }
+            return android.util.Base64.encodeToString(digest.digest(),android.util.Base64.NO_WRAP);
+        }catch(java.io.IOException|java.security.NoSuchAlgorithmException e){
+            throw new IllegalStateException("Cannot verify daily history source",e);
         }
     }
 
-    private void openDatabase() {
-        synchronized (this) {
-            if (readOnly) {
-                database = SQLiteDatabase.openDatabase(file.toString(), null, SQLiteDatabase.OPEN_READONLY);
-            } else {
-                database = SQLiteDatabase.openOrCreateDatabase(file, null);
-            }
-        }
-    }
-
-    // A logical stream retains the old row-ID namespace: one per public
-    // target, one shared by all private owners. SQLite NOCASE matches the
-    // former ASCII case-insensitive table identifiers.
-    private static final String HISTORY = "tiarca_history";
-    private static final String PRIVATE = "p";
-    private static final String MESSAGE_COLUMNS = "sender_data,sender_uuid,date,text,type,extra";
-
-    private static String stream(String channel, PrivateHistoryScope scope) {
-        return scope == null ? "c:" + channel : PRIVATE;
-    }
-
-    private static String quote(String value) { return DatabaseUtils.sqlEscapeString(value); }
-
-    private static String selection(String channel, PrivateHistoryScope scope) {
-        String where = "stream=" + quote(stream(channel,scope));
-        if (scope == null) return where;
-        List<String> owners = new ArrayList<>();
-        for (String owner : scope.visibleOwners) owners.add(quote(owner));
-        return where + " AND private_owner IN (" + String.join(",",owners) + ")";
-    }
-
-    private boolean prepareRead() {
-        if (!requestRead()) return false;
-        resetLegacyMessageTables();
-        return true;
-    }
-
-    private void closeInsert() {
-        if (insertMessage != null) {
-            insertMessage.close();
-            insertMessage = null;
-        }
+    private void removeImported(File source) {
+        SQLiteDatabase.deleteDatabase(source);
+        if(source.exists())throw new IllegalStateException("Imported history could not be removed");
     }
 
     private static void appendTypeFilter(StringBuilder query,
@@ -213,265 +190,150 @@ public class SQLiteMessageStorageFile {
         statement.bindString(6, MessageStorageHelper.serializeExtraData(message));
     }
 
-    SQLiteMessageStorageApi.ReplyOriginal findReplyOriginal(String channel, int before,
-            String ircId, boolean statusMessage) {
-        return findReplyOriginal(channel,before,ircId,statusMessage,null);
-    }
 
-    SQLiteMessageStorageApi.ReplyOriginal findReplyOriginal(String channel, int before,
-            String ircId, boolean statusMessage, PrivateHistoryScope scope) {
-        synchronized (this) {
-            if (!prepareRead()) return null;
-            String query = "SELECT _id," + MESSAGE_COLUMNS + " FROM " + HISTORY
-                    + " WHERE " + selection(channel,scope)
-                    + " AND type IN (0,1,2) AND instr(extra,?) > 0"
-                    + (before >= 0 ? " AND _id < ?" : "") + " ORDER BY _id DESC";
-            String needle = MessageStorageHelper.replyLookupNeedle(ircId);
-            String[] args = before >= 0
-                    ? new String[]{needle, String.valueOf(before)} : new String[]{needle};
-            try (Cursor cursor = database.rawQuery(query, args)) {
-                while (cursor.moveToNext()) {
-                    MessageInfo message = readMessage(cursor);
-                    if (ircId.equals(message.getIrcMessageId()) && message.isStatusMessage() == statusMessage
-                            && message.getSender() != null && message.getMessage() != null)
-                        return new SQLiteMessageStorageApi.ReplyOriginal(
-                                new SQLiteMessageStorageApi.MyMessageId(key, cursor.getInt(0),scope), message);
-                }
-            }
-            return null;
-        }
-    }
-
-    public MessageQueryResult getMessages(String channel, int id, int offset, int limit,
-                                          boolean newer,
-                                          MessageFilterOptions filterOptions) {
-        return getMessages(channel,id,offset,limit,newer,filterOptions,null);
-    }
-
-    public MessageQueryResult getMessages(String channel, int id, int offset, int limit,
-                                          boolean newer, MessageFilterOptions filterOptions,
-                                          PrivateHistoryScope scope) {
-        synchronized (this) {
-            if (!prepareRead()) return null;
-            StringBuilder query = new StringBuilder("SELECT _id,").append(MESSAGE_COLUMNS)
-                    .append(" FROM ").append(HISTORY)
-                    .append(" WHERE type!=").append(MessageStorageHelper.TYPE_DELETED)
-                    .append(" AND ").append(selection(channel,scope));
-            if (id != -1) query.append(" AND _id").append(newer ? '>' : '<').append(id);
-            if (filterOptions != null) {
-                appendTypeFilter(query, filterOptions.excludeMessageTypes, true);
-                appendTypeFilter(query, filterOptions.restrictToMessageTypes, false);
-            }
-            query.append(" ORDER BY _id");
-            query.append(newer ? " ASC" : " DESC");
-            query.append(" LIMIT ");
-            query.append(limit);
-            if (offset != 0) {
-                query.append(" OFFSET ");
-                query.append(offset);
-            }
-            try (Cursor cursor = database.rawQuery(query.toString(), null)) {
-                List<MessageInfo> ret = new ArrayList<>(cursor.getCount());
-                List<MessageId> retIds = new ArrayList<>(cursor.getCount());
-                if (!newer) {
-                    cursor.moveToLast();
-                    cursor.moveToNext();
-                }
-                while (newer ? cursor.moveToNext() : cursor.moveToPrevious()) {
-                    ret.add(readMessage(cursor));
-                    retIds.add(new SQLiteMessageStorageApi.MyMessageId(key, cursor.getInt(0),scope));
-                }
-                int after = cursor.moveToLast() ? cursor.getInt(0) : -1;
-                return new MessageQueryResult(ret, retIds, after);
-            }
-        }
-    }
-
-    public long addMessage(String channel, MessageInfo message) {
-        return addMessage(channel,message,null);
-    }
-
-    public long addMessage(String channel, MessageInfo message, PrivateHistoryScope scope) {
-        synchronized (this) {
-            requireWrite();
-            resetLegacyMessageTables();
-            String stream = stream(channel,scope);
-            if (insertMessage == null)
-                insertMessage = database.compileStatement("INSERT INTO " + HISTORY
-                        + " (" + MESSAGE_COLUMNS + ",stream,private_owner,_id)"
-                        + " SELECT ?1,?2,?3,?4,?5,?6,?7,?8,coalesce(max(_id),0)+1 FROM "
-                        + HISTORY + " WHERE stream=?7");
-            database.beginTransaction();
-            try {
-                bindMessage(insertMessage,message);
-                insertMessage.bindString(7,stream);
-                insertMessage.bindString(8,scope==null?"":scope.owner);
-                insertMessage.execute();
-                long id = DatabaseUtils.longForQuery(database,
-                        "SELECT max(_id) FROM " + HISTORY + " WHERE stream=?",new String[]{stream});
-                if (scope!=null && (message.getType()==MessageInfo.MessageType.NORMAL
-                        ||message.getType()==MessageInfo.MessageType.NOTICE
-                        ||message.getType()==MessageInfo.MessageType.ME)) {
-                    long at=message.getDate().getTime();
-                    database.execSQL("INSERT OR IGNORE INTO tiarca_private_peers(owner,nick,at) VALUES(?,?,?)",
-                            new Object[]{scope.owner,channel,at});
-                    database.execSQL("UPDATE tiarca_private_peers SET nick=?,at=? WHERE owner=? AND at<=?",
-                            new Object[]{channel,at,scope.owner,at});
-                }
-                database.setTransactionSuccessful();
-                return id;
-            } finally {
-                insertMessage.clearBindings();
-                database.endTransaction();
-            }
-        }
-    }
-
-    /** Update only the original, still-existing outgoing row (including its unique local id). */
-    public synchronized boolean updateOutgoingMessage(String channel, long id, MessageInfo previous, MessageInfo replacement) {
-        return updateOutgoingMessage(channel,id,previous,replacement,null);
-    }
-
-    public synchronized boolean updateOutgoingMessage(String channel, long id, MessageInfo previous,
-            MessageInfo replacement, PrivateHistoryScope scope) {
-        if (!prepareRead()) return false;
-        requireWrite();
-        try (SQLiteStatement statement = database.compileStatement("UPDATE " + HISTORY +
-                " SET sender_data=?,sender_uuid=?,date=?,text=?,type=?,extra=? WHERE _id=? AND type!=-1 AND extra=? AND "+selection(channel,scope))) {
-            bindMessage(statement,replacement);
-            statement.bindLong(7, id);
-            statement.bindString(8, MessageStorageHelper.serializeExtraData(previous));
-            return statement.executeUpdateDelete() == 1;
-        }
-    }
-
-    public synchronized void removeMessage(String channel,long id) {
-        removeMessageRange(channel,id,id,null);
-    }
-
-    public synchronized void removeMessageRange(String channel,long firstId,long lastId) {
-        removeMessageRange(channel,firstId,lastId,null);
-    }
-
-    public synchronized void removeMessageRange(String channel,long firstId,long lastId,PrivateHistoryScope scope) {
-        if (!prepareRead()) return;
-        requireWrite();
-        secureDelete();
-        database.beginTransaction();
+    synchronized long addMessage(long day,String channel,MessageInfo message,PrivateHistoryScope scope) {
+        open();
+        String stream=stream(channel,scope);
+        if(insert==null)insert=db.compileStatement("INSERT INTO "+HISTORY+" ("+COLUMNS+",stream,day,private_owner,_id)"
+                +" SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,coalesce(max(_id),0)+1 FROM "+HISTORY+" WHERE stream=?7 AND day=?8");
+        db.beginTransaction();
         try {
-            erase(selection(channel,scope)+" AND _id>=? AND _id<=?",new String[]{
-                    String.valueOf(firstId),String.valueOf(lastId)});
-            if(scope!=null)
-                database.execSQL("DELETE FROM tiarca_private_peers WHERE NOT EXISTS(SELECT 1 FROM "
-                        +HISTORY+" h WHERE h.stream='p' AND h.private_owner=tiarca_private_peers.owner"
-                        +" AND h.type IN(0,1,2))");
-            database.setTransactionSuccessful();
-        } finally {database.endTransaction();}
-        compactFreedPages();
-    }
-
-    private void secureDelete() {
-        try(Cursor secure=database.rawQuery("PRAGMA secure_delete=ON",null)) {secure.moveToFirst();}
-    }
-
-    // Only the highest logical row ID in each stream is retained as a blank marker.
-    // The marker is never a readable row or an owner of a private conversation.
-    private void erase(String where,String[] args) {
-        String high="(SELECT max(h._id) FROM "+HISTORY+" h WHERE h.stream="+HISTORY+".stream)";
-        database.delete(HISTORY,where+" AND _id<>"+high,args);
-        database.execSQL("UPDATE "+HISTORY+" SET sender_data=NULL,sender_uuid=NULL,date=0,"
-                +"text=NULL,type=-1,extra=NULL,private_owner='' WHERE "+where,args);
-        database.execSQL("DELETE FROM "+HISTORY+" WHERE type=-1 AND _id<>"+high);
-    }
-
-    synchronized boolean hasCurrentSchema() {
-        return requestRead()&&database.getVersion()==CURRENT_DATABASE_VERSION;
-    }
-
-    /** Atomic in-place v3 migration; retain the old daily ID and per-stream row IDs.
-     * The pre-v3 reset policy is unchanged. Unknown tables are never dropped. */
-    public synchronized int resetLegacyMessageTables() {
-        if (!requestRead()) return 0;
-        int version=database.getVersion();
-        if (version==CURRENT_DATABASE_VERSION) return 0;
-        if (version>CURRENT_DATABASE_VERSION) throw new IllegalStateException("Unsupported history schema");
-        requireWrite();
-        secureDelete();
-        closeInsert();
-        database.beginTransaction();
-        int discarded=0;
-        try {
-            database.execSQL("CREATE TABLE "+HISTORY+" (stream TEXT COLLATE NOCASE NOT NULL,"
-                    +"_id INTEGER NOT NULL,sender_data TEXT,sender_uuid BLOB,date INTEGER,text TEXT,"
-                    +"type INTEGER,extra TEXT,private_owner TEXT NOT NULL,PRIMARY KEY(stream,_id)) WITHOUT ROWID");
-            database.execSQL("CREATE INDEX tiarca_history_private ON "+HISTORY
-                    +" (private_owner,_id) WHERE stream='p' AND type<>-1");
-            database.execSQL("CREATE TABLE IF NOT EXISTS tiarca_private_peers(owner TEXT PRIMARY KEY,"
-                    +"nick TEXT NOT NULL,at INTEGER NOT NULL)");
-            String prefix=MessagesContract.MessageEntry.TABLE_NAME_PREFIX;
-            for(String table:channelTables()) {
-                if(version==3)
-                    migrateRows(table,quote("c:"+table.substring(prefix.length())),"''");
-                else discarded++;
-                database.execSQL("DROP TABLE "+quote(table));
+            bindMessage(insert,message);
+            insert.bindString(7,stream);insert.bindLong(8,day);insert.bindString(9,scope==null?"":scope.owner);
+            insert.execute();
+            long id=DatabaseUtils.longForQuery(db,"SELECT max(_id) FROM "+HISTORY+" WHERE stream=? AND day=?",
+                    new String[]{stream,Long.toString(day)});
+            if(scope!=null&&(message.getType()==MessageInfo.MessageType.NORMAL
+                    ||message.getType()==MessageInfo.MessageType.NOTICE||message.getType()==MessageInfo.MessageType.ME)){
+                long at=message.getDate().getTime();
+                db.execSQL("INSERT OR IGNORE INTO tiarca_private_peers VALUES(?,?,?,?)",new Object[]{day,scope.owner,channel,at});
+                db.execSQL("UPDATE tiarca_private_peers SET nick=?,at=? WHERE day=? AND owner=? AND at<=?",
+                        new Object[]{channel,at,day,scope.owner,at});
             }
-            if(tableExists("tiarca_private_history_v2")) {
-                migrateRows("tiarca_private_history_v2","'p'","private_owner");
-                database.execSQL("DROP TABLE tiarca_private_history_v2");
+            db.setTransactionSuccessful();
+            return id;
+        } finally {insert.clearBindings();db.endTransaction();}
+    }
+
+    /** One range query across retained days; return messages in display order. */
+    synchronized MessageQueryResult page(String channel,long day,int id,int limit,boolean newer,
+            MessageFilterOptions options,PrivateHistoryScope scope) {
+        open();
+        String order=newer?" ASC":" DESC";
+        StringBuilder q=new StringBuilder("SELECT _id,").append(COLUMNS).append(",day FROM ").append(HISTORY)
+                .append(" WHERE type<>-1 AND ").append(selection(channel,scope));
+        if(day>=0)q.append(" AND ").append(boundary(day,id,newer));
+        if(options!=null){
+            appendTypeFilter(q,options.excludeMessageTypes,true);
+            appendTypeFilter(q,options.restrictToMessageTypes,false);
+        }
+        q.append(" ORDER BY day").append(order).append(",_id").append(order).append(" LIMIT ").append(limit);
+        try(Cursor c=db.rawQuery(q.toString(),null)){
+            List<MessageInfo> messages=new ArrayList<>(c.getCount());
+            List<MessageId> ids=new ArrayList<>(c.getCount());
+            while(c.moveToNext()){
+                messages.add(readMessage(c));
+                ids.add(new SQLiteMessageStorageApi.MyMessageId(c.getLong(7),c.getInt(0),scope));
             }
-            database.setVersion(CURRENT_DATABASE_VERSION);
-            database.setTransactionSuccessful();
-        } finally {database.endTransaction();}
-        compactFreedPages();
-        return discarded;
+            if(!newer){Collections.reverse(messages);Collections.reverse(ids);}
+            return new MessageQueryResult(messages,ids,-1);
+        }
     }
 
-    private void migrateRows(String table,String stream,String owner) {
-        database.execSQL("INSERT INTO "+HISTORY+" (stream,_id,"+MESSAGE_COLUMNS+",private_owner)"
-                +" SELECT "+stream+",_id,"+MESSAGE_COLUMNS+","+owner+" FROM "+quote(table));
+    synchronized MessageInfo exact(String channel,long day,int id,PrivateHistoryScope scope) {
+        open();
+        try(Cursor c=db.rawQuery("SELECT _id,"+COLUMNS+" FROM "+HISTORY
+                +" WHERE day=? AND _id=? AND type<>-1 AND "+selection(channel,scope),
+                new String[]{Long.toString(day),Integer.toString(id)})){
+            return c.moveToFirst()?readMessage(c):null;
+        }
     }
 
-    public synchronized List<PrivateHistoryEntry> privateHistoryEntries() {
-        return inventory(true);
+    synchronized SQLiteMessageStorageApi.ReplyOriginal findReplyOriginal(String channel,long day,int before,
+            String ircId,boolean status,PrivateHistoryScope scope) {
+        open();
+        String q="SELECT _id,"+COLUMNS+",day FROM "+HISTORY+" WHERE "+selection(channel,scope)
+                +" AND type IN(0,1,2) AND instr(extra,?)>0 AND "+boundary(day,before,false)
+                +" ORDER BY day DESC,_id DESC";
+        try(Cursor c=db.rawQuery(q,new String[]{MessageStorageHelper.replyLookupNeedle(ircId)})){
+            while(c.moveToNext()){
+                MessageInfo m=readMessage(c);
+                if(ircId.equals(m.getIrcMessageId())&&m.isStatusMessage()==status&&m.getSender()!=null&&m.getMessage()!=null)
+                    return new SQLiteMessageStorageApi.ReplyOriginal(new SQLiteMessageStorageApi.MyMessageId(c.getLong(7),c.getInt(0),scope),m);
+            }
+        }
+        return null;
     }
 
-    public synchronized List<PrivateHistoryEntry> channelHistoryEntries() {
-        return inventory(false);
+    synchronized boolean updateOutgoingMessage(String channel,long day,long id,MessageInfo previous,
+            MessageInfo replacement,PrivateHistoryScope scope){
+        open();
+        try(SQLiteStatement s=db.compileStatement("UPDATE "+HISTORY+" SET sender_data=?,sender_uuid=?,date=?,text=?,type=?,extra=?"
+                +" WHERE day=? AND _id=? AND type<>-1 AND extra=? AND "+selection(channel,scope))){
+            bindMessage(s,replacement);s.bindLong(7,day);s.bindLong(8,id);
+            s.bindString(9,MessageStorageHelper.serializeExtraData(previous));
+            return s.executeUpdateDelete()==1;
+        }
     }
 
-    private List<PrivateHistoryEntry> inventory(boolean privateRows) {
-        if(!prepareRead())throw new IllegalStateException("Unreadable chat history");
-        List<PrivateHistoryEntry> rows=new ArrayList<>();
+    private void secureDelete(){
+        try(Cursor c=db.rawQuery("PRAGMA secure_delete=ON",null)){c.moveToFirst();}
+    }
+
+    private void erase(String where,String[] args){
+        String high="(SELECT max(h._id) FROM "+HISTORY+" h WHERE h.stream="+HISTORY+".stream AND h.day="+HISTORY+".day)";
+        db.delete(HISTORY,where+" AND _id<>"+high,args);
+        db.execSQL("UPDATE "+HISTORY+" SET sender_data=NULL,sender_uuid=NULL,date=0,text=NULL,type=-1,extra=NULL,private_owner='' WHERE "+where,args);
+        db.execSQL("DELETE FROM "+HISTORY+" WHERE type=-1 AND _id<>"+high);
+    }
+
+    synchronized void removeMessageRange(String channel,long day,long first,long last,PrivateHistoryScope scope){
+        open();secureDelete();db.beginTransaction();
+        try{
+            erase(selection(channel,scope)+" AND day=? AND _id>=? AND _id<=?",
+                    new String[]{Long.toString(day),Long.toString(first),Long.toString(last)});
+            if(scope!=null)db.execSQL("DELETE FROM tiarca_private_peers WHERE day=? AND NOT EXISTS(SELECT 1 FROM "
+                    +HISTORY+" h WHERE h.stream='p' AND h.day=tiarca_private_peers.day AND h.private_owner=tiarca_private_peers.owner"
+                    +" AND h.type IN(0,1,2))",new Object[]{day});
+            db.setTransactionSuccessful();
+        }finally{db.endTransaction();}
+    }
+
+    static final class Slice {
+        final long day;
+        final PrivateHistoryEntry entry;
+        Slice(long day,PrivateHistoryEntry entry){this.day=day;this.entry=entry;}
+    }
+
+    synchronized List<Slice> inventory(boolean privateRows){
+        open();
+        List<Slice> rows=new ArrayList<>();
         String owner=privateRows?"h.private_owner":"substr(h.stream,3)";
         String nick=privateRows?"coalesce(p.nick,'')":owner;
-        try(Cursor c=database.rawQuery("SELECT "+owner+","+nick+","
-                +"coalesce(max(CASE WHEN h.type IN (0,1,2) THEN h.date END),0),"
-                +"sum(CASE WHEN h.type IN (0,1,2) THEN 1 ELSE 0 END),"
+        try(Cursor c=db.rawQuery("SELECT h.day,"+owner+","+nick+","
+                +"coalesce(max(CASE WHEN h.type IN(0,1,2) THEN h.date END),0),"
+                +"sum(CASE WHEN h.type IN(0,1,2) THEN 1 ELSE 0 END),"
                 +"sum(coalesce(length(CAST(h.text AS BLOB)),0)+coalesce(length(CAST(h.sender_data AS BLOB)),0)"
-                +"+coalesce(length(h.sender_uuid),0)+coalesce(length(CAST(h.extra AS BLOB)),0)"
-                +"+length(h.private_owner)+24) FROM "+HISTORY+" h "
-                +(privateRows?"LEFT JOIN tiarca_private_peers p ON p.owner=h.private_owner ":"")
+                +"+coalesce(length(h.sender_uuid),0)+coalesce(length(CAST(h.extra AS BLOB)),0)+length(h.private_owner)+24)"
+                +" FROM "+HISTORY+" h "+(privateRows?"LEFT JOIN tiarca_private_peers p ON p.day=h.day AND p.owner=h.private_owner ":"")
                 +"WHERE h.type<>-1 AND h.stream"+(privateRows?"='p'":"<>'p'")
-                +" GROUP BY "+(privateRows?"h.private_owner":"h.stream"),null)) {
-            while(c.moveToNext())rows.add(new PrivateHistoryEntry(
-                    privateRows?c.getString(0):channelHistoryKey(c.getString(0)),c.getString(1),
-                    c.getLong(2),c.getLong(3),c.getLong(4)));
+                +" GROUP BY h.day,"+(privateRows?"h.private_owner":"h.stream")+" ORDER BY h.day",null)){
+            while(c.moveToNext())rows.add(new Slice(c.getLong(0),new PrivateHistoryEntry(
+                    privateRows?c.getString(1):channelHistoryKey(c.getString(1)),c.getString(2),
+                    c.getLong(3),c.getLong(4),c.getLong(5))));
         }
         return rows;
     }
 
-    /** Includes orphan metadata so explicit removal can scrub it on every day. */
-    synchronized List<String> privatePeerOwners() {
-        if(!prepareRead())throw new IllegalStateException("Unreadable chat history");
-        List<String> owners=new ArrayList<>();
-        try(Cursor c=database.rawQuery("SELECT owner FROM tiarca_private_peers",null)) {
-            while(c.moveToNext())owners.add(c.getString(0));
+    synchronized Map<Long,Set<String>> privatePeerOwners(){
+        open();
+        Map<Long,Set<String>> rows=new TreeMap<>();
+        try(Cursor c=db.rawQuery("SELECT day,owner FROM tiarca_private_peers",null)){
+            while(c.moveToNext())rows.computeIfAbsent(c.getLong(0),k->new HashSet<>()).add(c.getString(1));
         }
-        return owners;
+        return rows;
     }
 
-    // SQLite table identifiers compare ASCII case-insensitively. Do not fold
-    // Unicode or RFC1459 punctuation here: the actual table is authoritative.
     public static String channelHistoryKey(String channel) {
         if(channel==null)return "null";
         StringBuilder key=new StringBuilder(channel.length());
@@ -482,93 +344,51 @@ public class SQLiteMessageStorageFile {
         return key.toString();
     }
 
-    private List<String> channelTables() {
-        List<String> result=new ArrayList<>();
-        String prefix=MessagesContract.MessageEntry.TABLE_NAME_PREFIX;
-        try(Cursor c=database.rawQuery("SELECT name FROM sqlite_master WHERE type='table'",null)) {
-            while(c.moveToNext()) {
-                String name=c.getString(0);
-                if(name.regionMatches(true,0,prefix,0,prefix.length()))result.add(name);
-            }
-        }
-        return result;
-    }
 
-    public void deleteChannelHistories(Set<String> channels) {
-        deleteHistories(channels,Collections.emptySet());
-    }
-
-    public void deletePrivateOwners(Set<String> owners) {
-        deleteHistories(Collections.emptySet(),owners);
-    }
-
-    /** Both namespaces use the same physical deletion, with separate scopes. */
-    public synchronized void deleteHistories(Set<String> channels,Set<String> owners) {
+    synchronized void deleteHistories(long day,Set<String> channels,Set<String> owners){
         if(channels.isEmpty()&&owners.isEmpty())return;
-        if(!prepareRead())throw new IllegalStateException("Unreadable chat history");
-        requireWrite();
-        secureDelete();
-        database.beginTransaction();
-        try {
-            eraseOwners(channels,false);
-            eraseOwners(owners,true);
-            database.setTransactionSuccessful();
-        } finally {database.endTransaction();}
-        compactFreedPages();
+        open();secureDelete();db.beginTransaction();
+        try{
+            eraseOwners(day,channels,false);eraseOwners(day,owners,true);
+            db.setTransactionSuccessful();
+        }finally{db.endTransaction();}
     }
 
-    private void eraseOwners(Set<String> owners,boolean privateRows) {
+    private void eraseOwners(long day,Set<String> owners,boolean privateRows){
         List<String> selected=new ArrayList<>();
         for(String owner:owners)selected.add(privateRows?owner:stream(owner,null));
-        for(int i=0;i<selected.size();i+=250) {
+        for(int i=0;i<selected.size();i+=250){
             String[] args=selected.subList(i,Math.min(i+250,selected.size())).toArray(new String[0]);
             String in=" IN ("+String.join(",",Collections.nCopies(args.length,"?"))+")";
-            erase(privateRows?"stream='p' AND private_owner"+in:"stream"+in,args);
-            if(privateRows)database.delete("tiarca_private_peers","owner"+in,args);
+            String date=day<0?"":"day="+day+" AND ";
+            erase(date+(privateRows?"stream='p' AND private_owner":"stream")+in,args);
+            if(privateRows)db.delete("tiarca_private_peers",date+"owner"+in,args);
         }
     }
 
-    /** Unknown tables fail closed rather than being unlinked. */
-    public synchronized boolean isEmptyHistoryFile() {
-        if(!prepareRead())throw new IllegalStateException("Unreadable chat history");
-        try(Cursor c=database.rawQuery("SELECT 1 FROM "+HISTORY+" WHERE type<>-1 LIMIT 1",null)) {
-            if(c.moveToFirst())return false;
-        }
-        try(Cursor c=database.rawQuery("SELECT name FROM sqlite_master WHERE type='table'",null)) {
-            while(c.moveToNext()) {
-                String name=c.getString(0);
-                if(!HISTORY.equals(name)&&!"tiarca_private_peers".equals(name)
-                        &&!"android_metadata".equals(name)&&!"sqlite_sequence".equals(name))return false;
-            }
-        }
-        return true;
+    synchronized int prune(long today){
+        open();secureDelete();db.beginTransaction();
+        int days;
+        try{
+            String empty="day IN (SELECT day FROM "+HISTORY+" WHERE day<"+today+" GROUP BY day HAVING sum(type<>-1)=0)";
+            days=(int)DatabaseUtils.longForQuery(db,"SELECT count(DISTINCT day) FROM "+HISTORY+" WHERE "+empty,null);
+            db.delete("tiarca_private_peers",empty,null);
+            db.delete(HISTORY,empty,null);
+            // Remove orphan-only metadata from past days without any rows.
+            db.execSQL("DELETE FROM tiarca_private_peers WHERE day<? AND day NOT IN (SELECT day FROM "+HISTORY+")",new Object[]{today});
+            db.setTransactionSuccessful();
+        }finally{db.endTransaction();}
+        compact();
+        return days;
     }
 
-    public synchronized long occupiedBytes() {
-        if(!requestRead())throw new IllegalStateException("Unreadable chat history");
-        return SQLiteCompactionPolicy.occupiedBytes(database);
-    }
+    synchronized long occupiedBytes(){open();return SQLiteCompactionPolicy.occupiedBytes(db);}
 
-    synchronized void compactFreedPages() {
-        // Compact on the serialized storage worker, not on the IRC/UI thread.
-        try {
-            if(!requestRead()||!SQLiteCompactionPolicy.shouldCompact(database))return;
-            requireWrite();
-            closeInsert();
-            database.execSQL("VACUUM");
-        } catch(SQLiteException e) {
-            android.util.Log.w("PrivateHistory","Compaction deferred; freed pages remain reusable",e);
-        }
+    private void compact(){
+        try{
+            if(!SQLiteCompactionPolicy.shouldCompact(db))return;
+            if(insert!=null){insert.close();insert=null;}
+            db.execSQL("VACUUM");
+        }catch(SQLiteException e){android.util.Log.w("PrivateHistory","Compaction deferred",e);}
     }
-
-    private boolean tableExists(String name) {
-        // SQLite identifiers are case-insensitive, but sqlite_master.name is not.
-        // NICK spelling may differ from the original query table capitalization.
-        try (Cursor cursor = database.rawQuery(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=? COLLATE NOCASE LIMIT 1",
-                new String[] { name })) {
-            return cursor.moveToFirst();
-        }
-    }
-
 }

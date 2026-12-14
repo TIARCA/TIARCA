@@ -27,7 +27,7 @@ import static org.junit.Assert.assertTrue;
 public class SQLitePrivateHistoryTest {
 
     private SQLiteMessageStorageApi storage;
-    private SQLiteMessageStorageFile file;
+    private DailyHistoryFixture file;
     private File directory;
 
     @Before
@@ -36,7 +36,7 @@ public class SQLitePrivateHistoryTest {
         directory = new File(context.getCacheDir(), "nick-history-" + UUID.randomUUID());
         assertTrue(directory.mkdirs());
         storage = new SQLiteMessageStorageApi(directory);
-        file = new SQLiteMessageStorageFile(storage, 1L,
+        file = new DailyHistoryFixture(storage, 1L,
                 new File(directory, "messages-test.db"), false);
     }
 
@@ -97,22 +97,24 @@ public class SQLitePrivateHistoryTest {
         file.addMessage("Marylean",new MessageInfo(null,new Date(),"new private",MessageInfo.MessageType.NORMAL),owner);
         file.close(false);
         File dbFile=new File(directory,"messages-test.db");
+        DailyHistoryFixture.exportV4(dbFile);
         try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
                 dbFile.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
             legacyFixture(db,2);
         }
-        file=new SQLiteMessageStorageFile(storage,1L,dbFile,true);
-        assertEquals(6,file.resetLegacyMessageTables());
-        assertEquals(0,file.resetLegacyMessageTables());
+        File unified=new File(directory,"converted.db");
+        file=new DailyHistoryFixture(storage,1L,unified,false);
+        assertEquals(6,file.store.importDaily(dbFile,1L));
+        assertTrue(!dbFile.exists());
         assertEquals("new private",file.getMessages("Marylean",-1,0,10,false,null,owner).getMessages().get(0).getMessage());
         try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
-                dbFile.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
+                unified.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
                 android.database.Cursor c=db.rawQuery("SELECT count(*) FROM sqlite_master WHERE type='table' AND substr(lower(name),1,9)='messages_'",null)) {
             assertTrue(c.moveToFirst());
             assertEquals(0,c.getInt(0));
         }
         add("#amicizia","new channel");
-        assertEquals(0,file.resetLegacyMessageTables());
+        assertTrue(!dbFile.exists());
         assertEquals(java.util.Collections.singletonList("new channel"),messages("#amicizia"));
     }
 
@@ -152,13 +154,14 @@ public class SQLitePrivateHistoryTest {
         file.deletePrivateOwners(java.util.Collections.singleton(second.owner));
         file.close(false);
         File dbFile=new File(directory,"messages-test.db");
+        DailyHistoryFixture.exportV4(dbFile);
         try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
                 dbFile.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
             legacyFixture(db,3);
         }
-        file=new SQLiteMessageStorageFile(storage,1L,dbFile,true);
-        assertEquals(0,file.resetLegacyMessageTables());
-        assertEquals(0,file.resetLegacyMessageTables());
+        file=new DailyHistoryFixture(storage,1L,new File(directory,"converted.db"),false);
+        assertEquals(0,file.store.importDaily(dbFile,1L));
+        assertTrue(!dbFile.exists());
         assertEquals(new SQLiteMessageStorageApi.MyMessageId(1L,(int)pub),
                 file.getMessages("#ROOM",-1,0,10,false,null).getMessageIds().get(0));
         assertEquals(new SQLiteMessageStorageApi.MyMessageId(1L,(int)other),
@@ -244,9 +247,9 @@ public class SQLitePrivateHistoryTest {
             storage.addMessage(target,new MessageInfo(null,new Date(old),"old",MessageInfo.MessageType.NORMAL),null,null).get();
         storage.close();
         java.text.SimpleDateFormat format=new java.text.SimpleDateFormat("'messages-'yyyy-MM-dd'.db'",java.util.Locale.getDefault());
-        File today=new File(directory,format.format(new Date(now)));
+        File today=new File(directory,SQLiteMessageStorageFile.FILE_NAME);
         java.util.Calendar yesterday=java.util.Calendar.getInstance();yesterday.add(java.util.Calendar.DAY_OF_MONTH,-1);
-        assertTrue(today.renameTo(new File(directory,format.format(yesterday.getTime()))));
+        moveToYesterday(today,yesterday);
         storage.open();
         storage.addMessage("#active",new MessageInfo(null,new Date(now),"new",MessageInfo.MessageType.NORMAL),null,null).get();
         storage.addMessage("oldPeer",new MessageInfo(null,new Date(now),"new private",MessageInfo.MessageType.NORMAL),null,null).get();
@@ -255,12 +258,11 @@ public class SQLitePrivateHistoryTest {
         java.util.List<SQLiteMessageStorageApi.QuotaSegment> segments=storage.listQuotaSegments(
                 java.util.Collections::emptySet,java.util.Collections::emptySet,groups).get();
         assertEquals(5,segments.size());
-        long beforeQuota=storage.dailyFileAcquisitions();
+        long beforeQuota=storage.databaseOpenCount();
         assertEquals(Integer.valueOf(3),storage.deleteQuotaSegments(segments,
                 ()->java.util.Collections.singleton("#protected"),()->java.util.Collections.singleton("protectedPeer"),groups).get());
-        // Two existing DBs, one changed: one inventory each, one changed-day
-        // mutation, one changed-day prune. No second global inventory.
-        assertEquals(4L,storage.dailyFileAcquisitions()-beforeQuota);
+        // Both logical days share the already open database.
+        assertEquals(0L,storage.databaseOpenCount()-beforeQuota);
         assertEquals(2,storage.listChannelHistories().get().size());
         assertEquals(2,storage.listPrivateHistories().get().size());
         assertEquals(java.util.Collections.singletonList("new"),storage.getMessages("#active",10,null,null,null,null).get()
@@ -272,8 +274,8 @@ public class SQLitePrivateHistoryTest {
         storage.clearHistories().get();
         assertTrue(storage.listChannelHistories().get().isEmpty());
         assertTrue(storage.listPrivateHistories().get().isEmpty());
-        assertTrue(!new File(directory,format.format(yesterday.getTime())).exists());
         assertTrue(today.exists());
+        assertEquals(1,unifiedFileCount());
     }
 
     @Test public void deletingLastPrivateMessageReleasesItsInventoryReference() throws Exception {
@@ -295,11 +297,13 @@ public class SQLitePrivateHistoryTest {
         assertEquals(Integer.valueOf(0),storage.resetLegacyHistories(null,null).get());
         storage.close();
         java.text.SimpleDateFormat format=new java.text.SimpleDateFormat("'messages-'yyyy-MM-dd'.db'",java.util.Locale.getDefault());
-        File today=new File(directory,format.format(new Date(now)));
+        File today=new File(directory,SQLiteMessageStorageFile.FILE_NAME);
+        DailyHistoryFixture.exportV4(today);
         try(android.database.sqlite.SQLiteDatabase raw=android.database.sqlite.SQLiteDatabase.openDatabase(
                 today.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
             legacyFixture(raw,2);
         }
+        assertTrue(today.renameTo(new File(directory,format.format(new Date(now)))));
         storage.open();
         assertEquals(Integer.valueOf(1),storage.resetLegacyHistories(null,null).get());
         assertTrue(storage.getMessages("#room",10,null,null,null,null).get().getMessages().isEmpty());
@@ -311,10 +315,10 @@ public class SQLitePrivateHistoryTest {
         storage.addMessage("#room",new MessageInfo(null,new Date(now),"old target",MessageInfo.MessageType.NORMAL),null,null).get();
         storage.close();
         java.text.SimpleDateFormat format=new java.text.SimpleDateFormat("'messages-'yyyy-MM-dd'.db'",java.util.Locale.getDefault());
-        File today=new File(directory,format.format(new Date(now)));
+        File today=new File(directory,SQLiteMessageStorageFile.FILE_NAME);
         java.util.Calendar yesterday=java.util.Calendar.getInstance();
         yesterday.add(java.util.Calendar.DAY_OF_MONTH,-1);
-        assertTrue(today.renameTo(new File(directory,format.format(yesterday.getTime()))));
+        moveToYesterday(today,yesterday);
         storage.open();
         storage.addMessage("#room",new MessageInfo(null,new Date(now),"new target",MessageInfo.MessageType.NORMAL),null,null).get();
         storage.close();
@@ -325,9 +329,9 @@ public class SQLitePrivateHistoryTest {
             raw.beginTransaction();
             try {
                 for(int i=0;i<5200;i++)raw.execSQL("INSERT INTO tiarca_history"
-                        +"(stream,_id,sender_data,sender_uuid,date,text,type,extra,private_owner)"
-                        +" SELECT stream,?,sender_data,sender_uuid,date,'ordinary',type,extra,private_owner"
-                        +" FROM tiarca_history WHERE stream='c:#room' AND _id=1",new Object[]{i+2});
+                        +"(stream,day,_id,sender_data,sender_uuid,date,text,type,extra,private_owner)"
+                        +" SELECT stream,day,?,sender_data,sender_uuid,date,'ordinary',type,extra,private_owner"
+                        +" FROM tiarca_history WHERE stream='c:#room' AND day=(SELECT max(day) FROM tiarca_history) AND _id=1",new Object[]{i+2});
                 raw.setTransactionSuccessful();
             } finally {raw.endTransaction();}
         }
@@ -443,7 +447,7 @@ public class SQLitePrivateHistoryTest {
         for(int day=1;day<=8;day++) {
             date.add(java.util.Calendar.DAY_OF_MONTH,-1);
             File path=new File(directory,format.format(date.getTime()));
-            SQLiteMessageStorageFile daily=new SQLiteMessageStorageFile(storage,day,path,false);
+            DailyHistoryFixture daily=new DailyHistoryFixture(storage,day,path,false);
             try {
                 daily.addMessage("#keep",new MessageInfo(null,date.getTime(),"channel",MessageInfo.MessageType.NORMAL));
                 if(day==1)daily.addMessage("Nick",new MessageInfo(null,date.getTime(),"selected",
@@ -451,6 +455,7 @@ public class SQLitePrivateHistoryTest {
                 daily.addMessage("Other",new MessageInfo(null,date.getTime(),"protected",
                         MessageInfo.MessageType.NORMAL),new PrivateHistoryScope("other"));
             } finally {daily.close(false);}
+            DailyHistoryFixture.exportV4(path);
             if(day==2) {
                 orphanDay=path;
                 try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
@@ -463,17 +468,18 @@ public class SQLitePrivateHistoryTest {
         storage.open();
         java.util.Set<String> retained=new java.util.HashSet<>();
         storage.setPrivateHistoryListeners(null,owners->{retained.clear();retained.addAll(owners);});
-        long before=storage.dailyFileAcquisitions();
+        long before=storage.databaseOpenCount();
         assertEquals(Integer.valueOf(1),storage.deletePrivateHistories(java.util.Collections.singleton("selected"),
                 0,java.util.Collections.singleton("other")).get());
-        // Eight initial inventories, two affected days, two prune checks.
-        assertEquals(12L,storage.dailyFileAcquisitions()-before);
+        // Migration and all inventory operations share one database.
+        assertEquals(1L,storage.databaseOpenCount()-before);
+        assertTrue(!orphanDay.exists());
         assertEquals(java.util.Collections.singleton("other"),retained);
         assertEquals(8L,storage.listPrivateHistories().get().get("other").messages);
         assertEquals(8L,storage.listChannelHistories().get().get("#keep").messages);
         try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
-                orphanDay.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
-            android.database.Cursor c=db.rawQuery("SELECT owner FROM tiarca_private_peers ORDER BY owner",null)) {
+                new File(directory,SQLiteMessageStorageFile.FILE_NAME).getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
+            android.database.Cursor c=db.rawQuery("SELECT DISTINCT owner FROM tiarca_private_peers ORDER BY owner",null)) {
             assertTrue(c.moveToFirst());
             assertEquals("other",c.getString(0));
             assertTrue(!c.moveToNext());
@@ -498,7 +504,7 @@ public class SQLitePrivateHistoryTest {
         assertTrue(file.addMessage("Other",message,keep)>high);
     }
 
-    @Test public void combinedMaintenanceUsesOneInventoryAndPreservesProtectedGroups() throws Exception {
+    @Test public void combinedMaintenanceReusesDatabaseAndPreservesProtectedGroups() throws Exception {
         storage.setPrivateHistoryRouter((nick,message)->()->nick.startsWith("#")?null:new PrivateHistoryScope(nick));
         long now=System.currentTimeMillis(),old=now-40L*86400000L;
         for(String target:new String[]{"#old","#protected","oldPeer","protectedPeer","linkedPeer"}) {
@@ -514,38 +520,94 @@ public class SQLitePrivateHistoryTest {
                     for(String owner:entries.keySet())if(!linked.contains(owner))result.add(java.util.Collections.singleton(owner));
                     return result;
                 };
-        // One actual dated DB. Old three separate operations acquire it three times.
-        long before=storage.dailyFileAcquisitions();
+        // All maintenance reuses the already open database.
+        long before=storage.databaseOpenCount();
         storage.listPrivateHistories().get();
         storage.listChannelHistories().get();
         storage.pruneEmptyDailyFiles().get();
-        assertEquals(3L,storage.dailyFileAcquisitions()-before);
-        before=storage.dailyFileAcquisitions();
+        assertEquals(0L,storage.databaseOpenCount()-before);
+        before=storage.databaseOpenCount();
         assertEquals(Integer.valueOf(0),storage.maintainHistories(0,0,
                 java.util.Collections::emptySet,java.util.Collections::emptySet,groups).get());
-        assertEquals(2L,storage.dailyFileAcquisitions()-before);
-        before=storage.dailyFileAcquisitions();
+        assertEquals(0L,storage.databaseOpenCount()-before);
+        before=storage.databaseOpenCount();
         assertEquals(Integer.valueOf(2),storage.maintainHistories(now-30L*86400000L,now-30L*86400000L,
                 ()->java.util.Collections.singleton("#protected"),()->java.util.Collections.singleton("protectedPeer"),groups).get());
-        assertEquals(3L,storage.dailyFileAcquisitions()-before);
+        assertEquals(0L,storage.databaseOpenCount()-before);
         assertEquals(new java.util.HashSet<>(java.util.Arrays.asList("#protected","#active")),
                 storage.listChannelHistories().get().keySet());
         assertEquals(new java.util.HashSet<>(java.util.Arrays.asList("protectedPeer","linkedPeer")),
                 storage.listPrivateHistories().get().keySet());
     }
 
-    @Test public void missingDailyDatabaseCanBeOpenedWhenItAppears() throws Exception {
-        File late = new File(directory, "late.db");
-        SQLiteMessageStorageFile reader = new SQLiteMessageStorageFile(storage, 2L, late, true);
+    @Test public void newlyDiscoveredDailyDatabaseIsImportedOnReopen() throws Exception {
+        assertTrue(storage.listChannelHistories().get().isEmpty());
+        storage.close();
+        File late=new File(directory,"messages-2026-01-02.db");
+        DailyHistoryFixture writer=new DailyHistoryFixture(storage,2L,late,false);
+        writer.addMessage("#room",new MessageInfo(null,new Date(),"arrived",MessageInfo.MessageType.NORMAL));
+        writer.close(false);
+        DailyHistoryFixture.exportV4(late);
+        storage.open();
+        assertEquals("arrived",storage.getMessages("#room",10,null,null,null,null).get().getMessages().get(0).getMessage());
+        assertTrue(!late.exists());
+    }
+
+    @Test public void unknownLegacyTableRollsBackImportAndRetainsSource() throws Exception {
+        File source=new File(directory,"legacy.db");
+        DailyHistoryFixture writer=new DailyHistoryFixture(storage,3L,source,false);
+        writer.addMessage("#room",new MessageInfo(null,new Date(),"retained",MessageInfo.MessageType.NORMAL));
+        writer.close(false);
+        DailyHistoryFixture.exportV4(source);
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                source.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)){
+            db.execSQL("CREATE TABLE unknown_data(value TEXT)");
+        }
         try {
-            org.junit.Assert.assertNull(reader.getMessages("#room", -1, 0, 10, false, null));
-            SQLiteMessageStorageFile writer = new SQLiteMessageStorageFile(storage, 3L, late, false);
-            try {
-                writer.addMessage("#room", new MessageInfo(null, new Date(), "arrived", MessageInfo.MessageType.NORMAL));
-            } finally { writer.close(false); }
-            assertEquals("arrived", reader.getMessages("#room", -1, 0, 10, false, null)
-                    .getMessages().get(0).getMessage());
-        } finally { reader.close(false); }
+            file.store.importDaily(source,1L);
+            org.junit.Assert.fail("Unknown data must not be discarded");
+        } catch(IllegalStateException expected) {}
+        assertTrue(source.exists());
+        assertTrue(file.store.inventory(false).isEmpty());
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                source.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)){
+            db.execSQL("DROP TABLE unknown_data");
+        }
+        assertEquals(0,file.store.importDaily(source,1L));
+        assertTrue(!source.exists());
+        assertEquals(java.util.Collections.singletonList("retained"),messages("#room"));
+    }
+
+    @Test public void committedImportDoesNotDuplicateRowsOnRetry() throws Exception {
+        File source=new File(directory,"legacy.db"),copy=new File(directory,"legacy-copy.db");
+        DailyHistoryFixture writer=new DailyHistoryFixture(storage,3L,source,false);
+        writer.addMessage("#room",new MessageInfo(null,new Date(),"retained",MessageInfo.MessageType.NORMAL));
+        writer.close(false);
+        DailyHistoryFixture.exportV4(source);
+        long modified=source.lastModified();
+        java.nio.file.Files.copy(source.toPath(),copy.toPath());
+        assertEquals(0,file.store.importDaily(source,1L));
+        assertTrue(copy.renameTo(source));
+        assertTrue(source.setLastModified(modified));
+        file.close(false);
+        assertEquals(0,file.store.importDaily(source,1L));
+        assertTrue(!source.exists());
+        assertEquals(java.util.Collections.singletonList("retained"),messages("#room"));
+    }
+
+    private int unifiedFileCount(){
+        File[] files=directory.listFiles((dir,name)->name.matches("messages-(history|[0-9]{4}-[0-9]{2}-[0-9]{2})\\.db"));
+        return files==null?0:files.length;
+    }
+
+    private static void moveToYesterday(File path,java.util.Calendar yesterday){
+        long day=yesterday.get(java.util.Calendar.DATE)+yesterday.get(java.util.Calendar.MONTH)*32L+
+                yesterday.get(java.util.Calendar.YEAR)*384L;
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                path.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)){
+            db.execSQL("UPDATE tiarca_history SET day=?",new Object[]{day});
+            db.execSQL("UPDATE tiarca_private_peers SET day=?",new Object[]{day});
+        }
     }
 
     @Test public void unsubscribingLastListenerReleasesChannelEntry() throws Exception {
@@ -564,23 +626,24 @@ public class SQLitePrivateHistoryTest {
         assertTrue(subscriptions.isEmpty());
     }
 
-    @Test public void inventoryReleasesDailyDatabaseHandlesImmediately() throws Exception {
+    @Test public void inventoryUsesOneDatabaseAfterDailyMigration() throws Exception {
         java.text.SimpleDateFormat format=new java.text.SimpleDateFormat(
                 "'messages-'yyyy-MM-dd'.db'",java.util.Locale.getDefault());
         java.util.Calendar date=java.util.Calendar.getInstance();
         for(int day=1;day<=8;day++) {
             date.add(java.util.Calendar.DAY_OF_MONTH,-1);
-            SQLiteMessageStorageFile daily=new SQLiteMessageStorageFile(storage,day,
+            DailyHistoryFixture daily=new DailyHistoryFixture(storage,day,
                     new File(directory,format.format(date.getTime())),false);
             try {
                 daily.addMessage("#room",new MessageInfo(null,date.getTime(),"message",MessageInfo.MessageType.NORMAL));
             } finally {daily.close(false);}
+            DailyHistoryFixture.exportV4(new File(directory,format.format(date.getTime())));
         }
         storage.open();
-        long before=storage.dailyFileAcquisitions();
+        long before=storage.databaseOpenCount();
         assertEquals(8L,storage.listChannelHistories().get().get("#room").messages);
-        assertEquals(8L,storage.dailyFileAcquisitions()-before);
-        synchronized(storage.files) { assertTrue(storage.files.isEmpty()); }
+        assertEquals(1L,storage.databaseOpenCount()-before);
+        assertEquals(1,unifiedFileCount());
         assertEquals(8L,storage.listChannelHistories().get().get("#room").messages);
     }
 }

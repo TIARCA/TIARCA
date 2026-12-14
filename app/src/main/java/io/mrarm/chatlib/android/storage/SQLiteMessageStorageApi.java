@@ -1,7 +1,5 @@
 package io.mrarm.chatlib.android.storage;
 
-import android.os.Handler;
-import android.os.Looper;
 
 import io.mrarm.chatlib.ResponseCallback;
 import io.mrarm.chatlib.ResponseErrorCallback;
@@ -27,8 +25,6 @@ import java.util.Set;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.NavigableSet;
-import java.util.TreeSet;
 import java.util.concurrent.Future;
 import java.util.function.Supplier;
 import java.util.function.Function;
@@ -41,21 +37,14 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     private static final SimpleDateFormat fileNameFormat = new SimpleDateFormat("'messages-'yyyy-MM-dd'.db'", Locale.getDefault());
 
-    private final Handler handler = new Handler(Looper.getMainLooper());
     private final SimpleRequestExecutor executor = new SimpleRequestExecutor();
     private final List<MessageListener> globalListeners = new ArrayList<>();
     private final Map<String, List<MessageListener>> listeners = new HashMap<>();
-    final Map<Long, SQLiteMessageStorageFile> files = new HashMap<>();
-    private final NavigableSet<Long> availableFilesAsc = new TreeSet<>();
-    private final NavigableSet<Long> availableFilesDesc = availableFilesAsc.descendingSet();
     private final File directory;
-    // Valid only for this open storage instance, never persisted across restore.
-    private long openEpoch;
-    private long dailyFileAcquisitions;
+    private final SQLiteMessageStorageFile store;
+    private boolean imported;
 
-    // Count reference acquisitions, not necessarily physical SQLite opens.
-    long dailyFileAcquisitions() { synchronized(files) { return dailyFileAcquisitions; } }
-    private boolean legacyUpgradeComplete;
+    long databaseOpenCount(){return store.openCount();}
     private volatile BiFunction<String,MessageInfo,Supplier<PrivateHistoryScope>> privateRouter;
 
     private volatile Consumer<PrivateHistoryScope> privateWriteListener;
@@ -81,24 +70,15 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     }
 
     public SQLiteMessageStorageApi(File directory) {
-        this.directory = directory;
+        this.directory=directory;
+        this.store=new SQLiteMessageStorageFile(new File(directory,SQLiteMessageStorageFile.FILE_NAME));
         open();
-    }
-
-    Handler getHandler() {
-        return handler;
     }
 
     private long getDateIdentifier(Date date) {
         Calendar c = Calendar.getInstance();
         c.setTime(date);
         return c.get(Calendar.DATE) + c.get(Calendar.MONTH) * 32 + c.get(Calendar.YEAR) * 32 * 12;
-    }
-
-    private File getFilePathFor(long dateId) {
-        Calendar c = Calendar.getInstance();
-        c.set((int) (dateId / 32 / 12), (int) ((dateId / 32) % 12), (int) (dateId % 32));
-        synchronized(fileNameFormat) { return new File(directory, fileNameFormat.format(c.getTime())); }
     }
 
     private long getDateIdFromFileName(String fileName) throws ParseException {
@@ -111,57 +91,33 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         }
     }
 
-    private SQLiteMessageStorageFile openFileFor(long dateId, boolean readOnly) {
-        synchronized (files) {
-            dailyFileAcquisitions++;
-            SQLiteMessageStorageFile file = files.get(dateId);
-            if (file != null && file.addReference())
-                return file;
-            if (!readOnly) {
-                // A newly discovered daily file is checked before caching
-                // completion again. New writes already migrate their own file.
-                if(!availableFilesAsc.contains(dateId))legacyUpgradeComplete=false;
-                availableFilesAsc.add(dateId);
-            }
-            file = new SQLiteMessageStorageFile(this, dateId, getFilePathFor(dateId), readOnly);
-            file.addReference();
-            files.put(dateId, file);
-            return file;
-        }
-    }
-
-    private SQLiteMessageStorageFile openFileFor(Date date, boolean readOnly) {
-        return openFileFor(getDateIdentifier(date), readOnly);
-    }
-
-    public void open() {
-        synchronized (files) {
-            ++openEpoch;legacyUpgradeComplete=false;
-            directory.mkdirs();
-            availableFilesAsc.clear();
+    // Migration is lazy on the storage worker, not during connection creation.
+    // Two temporary/offline storage instances cannot migrate the same sources concurrently.
+    private synchronized int importDailyFiles() {
+        if(imported)return 0;
+        synchronized(SQLiteMessageStorageFile.class){
             File[] children=directory.listFiles();
             if(children==null)throw new IllegalStateException("Unreadable chat log directory");
-            for (File child : children) {
-                if (child.isFile()) {
-                    try {
-                        long dateId = getDateIdFromFileName(child.getName());
-                        availableFilesAsc.add(dateId);
-                    } catch (ParseException ignored) {
-                    }
-                }
+            int discarded=0;
+            for(File child:children)if(child.isFile()){
+                long day;
+                try{day=getDateIdFromFileName(child.getName());}
+                catch(ParseException ignored){continue;}
+                discarded+=store.importDaily(child,day);
             }
+            imported=true;
+            return discarded;
         }
     }
 
-    public void close() {
-        synchronized (files) {
-            ++openEpoch;legacyUpgradeComplete=false;
-            for (SQLiteMessageStorageFile file : files.values()) {
-                file.close(false);
-            }
-            files.clear();
-        }
+    private SQLiteMessageStorageFile store(){importDailyFiles();return store;}
+
+    public synchronized void open(){
+        directory.mkdirs();
+        imported=false;
     }
+
+    public synchronized void close(){store.close();imported=false;}
 
     /** Only for a temporary offline inventory/storage session, not a reconnect. */
     public void dispose() { close(); executor.shutdown(); }
@@ -175,12 +131,9 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                     &&(messageInfo.getType()==MessageInfo.MessageType.NORMAL
                     ||messageInfo.getType()==MessageInfo.MessageType.NOTICE
                     ||messageInfo.getType()==MessageInfo.MessageType.ME))privateWriteListener.accept(scope);
-            Date d = new Date();
-            SQLiteMessageStorageFile file = openFileFor(d, false);
-            long msgId;
-            try { msgId = file.addMessage(channel, messageInfo,scope); }
-            finally { file.removeReference(); }
-            MessageId mgsIdObj = new MyMessageId(getDateIdentifier(d), (int) msgId,scope);
+            long day=getDateIdentifier(new Date());
+            long msgId=store().addMessage(day,channel,messageInfo,scope);
+            MessageId mgsIdObj=new MyMessageId(day,(int)msgId,scope);
             if (messageInfo.getOutgoingId() != null) messageInfo.setStorageId(mgsIdObj);
             synchronized (listeners) {
                 for (MessageListener listener : globalListeners)
@@ -207,11 +160,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                 if(id.scope==null)return false;
                 scope=id.scope;
             } else if(scope!=null)return false;
-            if(!getFilePathFor(id.fileDateId).isFile())return false;
-            SQLiteMessageStorageFile file = openFileFor(id.fileDateId, false);
-            boolean updated;
-            try { updated = file.updateOutgoingMessage(channel, id.id, previous, replacement,scope); }
-            finally { file.removeReference(); }
+            boolean updated=store().updateOutgoingMessage(channel,id.fileDateId,id.id,previous,replacement,scope);
             if (!updated) return false;
             replacement.setStorageId(id);
             synchronized (listeners) {
@@ -225,69 +174,19 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         }, null, null);
     }
 
-    private MessageList getMessagesImpl(String channel, int count, MessageFilterOptions options, MessageListAfterIdentifier after, PrivateHistoryScope scope) {
-        MyMessageListOlderIdentifier a = (MyMessageListOlderIdentifier) after;
-        boolean isNewer = a instanceof MyMessageListNewerIdentifier;
-        MyMessageListOlderIdentifier otherId = null;
-        if (a != null) {
-            if (isNewer)
-                otherId = new MyMessageListOlderIdentifier(a.fileDateId, a.afterId, a.offset);
-            else
-                otherId = new MyMessageListNewerIdentifier(a.fileDateId, a.afterId, a.offset);
+    private MessageList getMessagesImpl(String channel,int count,MessageFilterOptions options,MessageListAfterIdentifier after,PrivateHistoryScope scope){
+        MyMessageListOlderIdentifier a=(MyMessageListOlderIdentifier)after;
+        boolean newer=a instanceof MyMessageListNewerIdentifier;
+        MessageQueryResult result=store().page(channel,a==null?-1:a.fileDateId,a==null?-1:a.afterId,count,newer,options,scope);
+        List<MessageId> ids=result.getMessageIds();
+        MyMessageListOlderIdentifier next=null,other=null;
+        if(!ids.isEmpty()&&ids.size()==count){
+            MyMessageId id=(MyMessageId)ids.get(newer?ids.size()-1:0);
+            next=newer?new MyMessageListNewerIdentifier(id.fileDateId,id.id,0):new MyMessageListOlderIdentifier(id.fileDateId,id.id,0);
         }
-        long fileDateId = (a == null ? getDateIdentifier(new Date()) : a.fileDateId);
-        SQLiteMessageStorageFile file = openFileFor(fileDateId, true);
-        MessageQueryResult result;
-        try {
-            result = file.getMessages(channel, (a == null ? -1 : a.afterId),
-                    (a == null ? 0 : a.offset), count, isNewer, options,scope);
-        } finally { file.removeReference(); }
-        List<MessageInfo> ret = new ArrayList<>();
-        List<MessageId> retIds = new ArrayList<>();
-        if (result != null) {
-            int afterId = result.getAfterId();
-            if (result.getMessages().size() == count) {
-                if (isNewer)
-                    return new MessageList(result.getMessages(), result.getMessageIds(), new MyMessageListNewerIdentifier(fileDateId, afterId, 0), otherId);
-                else
-                    return new MessageList(result.getMessages(), result.getMessageIds(), otherId, afterId == -1 ? null : new MyMessageListOlderIdentifier(fileDateId, afterId, 0));
-            }
-            ret.addAll(result.getMessages());
-            retIds.addAll(result.getMessageIds());
-        }
-
-        List<Long> dates;
-        synchronized (files) {
-            dates = new ArrayList<>(isNewer ? availableFilesAsc.tailSet(fileDateId + 1)
-                    : availableFilesDesc.tailSet(fileDateId - 1));
-        }
-        for (long i : dates) {
-            file = openFileFor(i, true);
-            try {
-                result = file.getMessages(channel, -1, 0, count - ret.size(), isNewer, options,scope);
-            } finally { file.removeReference(); }
-            if (result != null) {
-                if (isNewer) {
-                    ret.addAll(result.getMessages());
-                    retIds.addAll(result.getMessageIds());
-                } else {
-                    ret.addAll(0, result.getMessages());
-                    retIds.addAll(0, result.getMessageIds());
-                }
-                int afterId = result.getAfterId();
-                if (ret.size() == count) {
-                    if (isNewer)
-                        return new MessageList(ret, retIds, afterId == -1 ? null : new MyMessageListNewerIdentifier(i, afterId, 0), otherId);
-                    else
-                        return new MessageList(ret, retIds, otherId, afterId == -1 ? null : new MyMessageListOlderIdentifier(i, afterId, 0));
-                }
-            }
-        }
-
-        if (isNewer)
-            return new MessageList(ret, retIds, null, otherId);
-        else
-            return new MessageList(ret, retIds, otherId, null);
+        if(a!=null)other=newer?new MyMessageListOlderIdentifier(a.fileDateId,a.afterId,0):
+                new MyMessageListNewerIdentifier(a.fileDateId,a.afterId,0);
+        return new MessageList(result.getMessages(),ids,newer?next:other,newer?other:next);
     }
 
     @Override
@@ -349,16 +248,10 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             PrivateHistoryScope scope=captureHistory(channel,null).get();
             if(id.privateHistory!=(scope!=null)||!searchViewKey(scope).equals(expectedView))
                 throw new IllegalStateException("History view changed");
-            if(!getFilePathFor(id.fileDateId).isFile())return null;
-            SQLiteMessageStorageFile file=openFileFor(id.fileDateId,true);
-            try {
-                MessageQueryResult page=file.getMessages(channel,id.id-1,0,1,true,null,scope);
-                if(page==null||page.getMessageIds().isEmpty()||!id.equals(page.getMessageIds().get(0)))
-                    return null;
-                if(!searchViewKey(captureHistory(channel,null).get()).equals(expectedView))
-                    throw new IllegalStateException("History view changed");
-                return page.getMessages().get(0);
-            } finally {file.removeReference();}
+            MessageInfo message=store().exact(channel,id.fileDateId,id.id,scope);
+            if(!searchViewKey(captureHistory(channel,null).get()).equals(expectedView))
+                throw new IllegalStateException("History view changed");
+            return message;
         },callback,error);
     }
 
@@ -440,22 +333,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                 return null;
             MyMessageId anchor = (MyMessageId) before;
             if(anchor.privateHistory!=(scope!=null))return null;
-            List<Long> dates;
-            synchronized (files) {
-                dates = new ArrayList<>(availableFilesDesc.tailSet(anchor.fileDateId));
-            }
-            for (long date : dates) {
-                SQLiteMessageStorageFile file = openFileFor(date, true);
-                try {
-                    ReplyOriginal original = file.findReplyOriginal(channel,
-                            date == anchor.fileDateId ? anchor.id : -1, ircId, statusMessage,scope);
-                    if (original != null)
-                        return original;
-                } finally {
-                    file.removeReference();
-                }
-            }
-            return null;
+            return store().findReplyOriginal(channel,anchor.fileDateId,anchor.id,ircId,statusMessage,scope);
         }, callback, errorCallback);
     }
 
@@ -480,20 +358,14 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                 } else if (mmid.fileDateId == previousFileId && previousLastRowId == mmid.id - 1) {
                     previousLastRowId = mmid.id;
                 } else {
-                    if (previousFileId != -1&&getFilePathFor(previousFileId).isFile()) {
-                        SQLiteMessageStorageFile file = openFileFor(previousFileId, true);
-                        try {file.removeMessageRange(channel, previousFirstRowId, previousLastRowId,scope);}
-                        finally {file.removeReference();}
-                    }
+                    if(previousFileId!=-1)
+                        store().removeMessageRange(channel,previousFileId,previousFirstRowId,previousLastRowId,scope);
                     previousFileId = mmid.fileDateId;
                     previousFirstRowId = previousLastRowId = mmid.id;
                 }
             }
-            if (previousFileId != -1&&getFilePathFor(previousFileId).isFile()) {
-                SQLiteMessageStorageFile file = openFileFor(previousFileId, true);
-                try {file.removeMessageRange(channel, previousFirstRowId, previousLastRowId,scope);}
-                finally {file.removeReference();}
-            }
+            if(previousFileId!=-1)
+                store().removeMessageRange(channel,previousFileId,previousFirstRowId,previousLastRowId,scope);
             pruneEmptyDailyFilesNow();
             if(scope==null)channelInventory();else privateInventory();
             notifyHistoriesDeleted();
@@ -501,34 +373,8 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         }, callback, errorCallback);
     }
 
-    private List<Long> existingDailyFiles() {
-        synchronized(files) {
-            // The global space limiter may have removed old files outside this executor.
-            availableFilesAsc.removeIf(id->!getFilePathFor(id).isFile());
-            return new ArrayList<>(availableFilesAsc);
-        }
-    }
-
-    /** Serialized one-time database upgrade. Also works on disconnected servers. */
-    public Future<Integer> resetLegacyHistories(
-            ResponseCallback<Integer> callback,ResponseErrorCallback errorCallback) {
-        return executor.queue(()->{
-            final long epoch;
-            synchronized(files) {
-                if(legacyUpgradeComplete)return 0;
-                epoch=openEpoch;
-            }
-            int removed=0;
-            for(long id:existingDailyFiles()) {
-                SQLiteMessageStorageFile file=openFileFor(id,true);
-                try {
-                    removed+=file.resetLegacyMessageTables();
-                    if(!file.hasCurrentSchema())throw new IllegalStateException("Daily history upgrade incomplete");
-                } finally {file.removeReference();file.close(true);}
-            }
-            synchronized(files) {if(openEpoch==epoch)legacyUpgradeComplete=true;}
-            return removed;
-        },callback,errorCallback);
+    public Future<Integer> resetLegacyHistories(ResponseCallback<Integer> callback,ResponseErrorCallback errorCallback){
+        return executor.queue(this::importDailyFiles,callback,errorCallback);
     }
 
     private static final class HistoryInventory {
@@ -544,37 +390,19 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         }
     }
 
-    private void collectInventory(SQLiteMessageStorageFile file, HistoryInventory result,
-                                  boolean channels, boolean owners) {
-        file.resetLegacyMessageTables();
-        if(owners)for(PrivateHistoryEntry entry:file.privateHistoryEntries())
-            result.owners.merge(entry.owner,entry,PrivateHistoryEntry::combine);
-        if(channels)for(PrivateHistoryEntry entry:file.channelHistoryEntries())
-            result.channels.merge(entry.owner,entry,PrivateHistoryEntry::combine);
-    }
-
-    private HistoryInventory readDayInventory(SQLiteMessageStorageFile file) {
-        HistoryInventory day=new HistoryInventory();
-        collectInventory(file,day,true,true);
-        day.peers.addAll(file.privatePeerOwners());
-        return day;
-    }
-
-    /** Snapshot valid only inside one serialized operation; never cache across writes,
-     * reconnect, restore or changing identity relationships. */
-    private Map<Long,HistoryInventory> dailyInventory() {
+    private Map<Long,HistoryInventory> dailyInventory(){
         Map<Long,HistoryInventory> days=new java.util.TreeMap<>();
-        for(long id:existingDailyFiles()) {
-            SQLiteMessageStorageFile file=openFileFor(id,true);
-            try { days.put(id,readDayInventory(file)); }
-            finally { file.releaseAfterInventory(); }
-        }
+        for(boolean privateRows:new boolean[]{false,true})
+            for(SQLiteMessageStorageFile.Slice slice:store().inventory(privateRows)){
+                HistoryInventory day=days.computeIfAbsent(slice.day,k->new HistoryInventory());
+                (privateRows?day.owners:day.channels).put(slice.entry.owner,slice.entry);
+            }
+        for(Map.Entry<Long,Set<String>> peer:store().privatePeerOwners().entrySet())
+            days.computeIfAbsent(peer.getKey(),k->new HistoryInventory()).peers.addAll(peer.getValue());
         return days;
     }
 
     private HistoryInventory aggregateInventory(Map<Long,HistoryInventory> days) {
-        // Do not keep references to a file removed by the prune pass.
-        days.keySet().retainAll(existingDailyFiles());
         HistoryInventory result=new HistoryInventory();
         for(HistoryInventory day:days.values())result.merge(day);
         reconcilePrivateInventory(result.owners);
@@ -590,14 +418,12 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         }
     }
 
-    private HistoryInventory inventory(boolean channels,boolean owners) {
+    private HistoryInventory inventory(boolean channels,boolean owners){
         HistoryInventory result=new HistoryInventory();
-        for(long id:existingDailyFiles()) {
-            SQLiteMessageStorageFile file=openFileFor(id,true);
-            try {
-                collectInventory(file,result,channels,owners);
-            } finally {file.releaseAfterInventory();}
-        }
+        if(channels)for(SQLiteMessageStorageFile.Slice slice:store().inventory(false))
+            result.channels.merge(slice.entry.owner,slice.entry,PrivateHistoryEntry::combine);
+        if(owners)for(SQLiteMessageStorageFile.Slice slice:store().inventory(true))
+            result.owners.merge(slice.entry.owner,slice.entry,PrivateHistoryEntry::combine);
         if(owners)reconcilePrivateInventory(result.owners);
         if(channels&&channelInventoryListener!=null)channelInventoryListener.accept(result.channels.keySet());
         return result;
@@ -691,32 +517,31 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
      * The storage executor serializes this entire operation with message writes. */
     private int deleteHistoriesNow(Map<Long,HistoryInventory> days,Set<String> channels,Set<String> owners,
                                    boolean maintenance) {
-        Set<Long> changed=new HashSet<>();
-        if(!channels.isEmpty()||!owners.isEmpty())
-            for(Map.Entry<Long,HistoryInventory> day:days.entrySet())
-                if(deleteDay(day.getKey(),day.getValue(),channels,owners))changed.add(day.getKey());
-        if(maintenance)pruneEmptyDailyFilesNow();
-        else if(!changed.isEmpty())pruneEmptyDailyFilesNow(changed);
-        if(!changed.isEmpty()) {
+        boolean changed=!channels.isEmpty()||!owners.isEmpty();
+        if(changed){
+            store().deleteHistories(-1,channels,owners);
+            for(HistoryInventory day:days.values()){
+                day.channels.keySet().removeAll(channels);
+                day.owners.keySet().removeAll(owners);
+                day.peers.removeAll(owners);
+            }
+        }
+        if(maintenance||changed)pruneEmptyDailyFilesNow();
+        if(changed){
             aggregateInventory(days);
             notifyHistoriesDeleted();
         }
         return channels.size()+owners.size();
     }
 
-    private boolean deleteDay(long id,HistoryInventory day,Set<String> channels,Set<String> owners) {
-        if((Collections.disjoint(day.channels.keySet(),channels)&&Collections.disjoint(day.owners.keySet(),owners)
-                &&Collections.disjoint(day.peers,owners))||!getFilePathFor(id).isFile())return false;
-        SQLiteMessageStorageFile file=openFileFor(id,true);
-        try {
-            file.deleteHistories(channels,owners);
-            // Deletion preserves unrelated rows and only leaves invisible
-            // high-water markers. Reconcile from the same successful snapshot.
-            day.channels.keySet().removeAll(channels);
-            day.owners.keySet().removeAll(owners);
-            day.peers.removeAll(owners);
-            return true;
-        } finally {file.releaseAfterInventory();}
+    private boolean deleteDay(long id,HistoryInventory day,Set<String> channels,Set<String> owners){
+        if(Collections.disjoint(day.channels.keySet(),channels)&&Collections.disjoint(day.owners.keySet(),owners)
+                &&Collections.disjoint(day.peers,owners))return false;
+        store().deleteHistories(id,channels,owners);
+        day.channels.keySet().removeAll(channels);
+        day.owners.keySet().removeAll(owners);
+        day.peers.removeAll(owners);
+        return true;
     }
 
     /** Quotas trim old daily slices, never an entire active conversation. */
@@ -748,20 +573,14 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             Map<String,PrivateHistoryEntry> aggregate=new HashMap<>();
             long today=getDateIdentifier(new Date());
             List<QuotaSegment> result=new ArrayList<>();
-            // A single traversal also includes today's private rows in the
-            // protection grouping, but never offers today's slices for deletion.
-            for(long day:existingDailyFiles()) {
-                SQLiteMessageStorageFile file=openFileFor(day,true);
-                try {
-                    file.resetLegacyMessageTables();
-                    for(PrivateHistoryEntry entry:file.privateHistoryEntries()) {
-                        aggregate.merge(entry.owner,entry,PrivateHistoryEntry::combine);
-                        if(day<today)result.add(new QuotaSegment(day,entry,false));
-                    }
-                    if(day<today)for(PrivateHistoryEntry entry:file.channelHistoryEntries())
-                        if(!channels.contains(entry.owner))result.add(new QuotaSegment(day,entry,true));
-                } finally {file.releaseAfterInventory();}
+            for(SQLiteMessageStorageFile.Slice slice:store().inventory(true)){
+                PrivateHistoryEntry entry=slice.entry;
+                aggregate.merge(entry.owner,entry,PrivateHistoryEntry::combine);
+                if(slice.day<today)result.add(new QuotaSegment(slice.day,entry,false));
             }
+            for(SQLiteMessageStorageFile.Slice slice:store().inventory(false))
+                if(slice.day<today&&!channels.contains(slice.entry.owner))
+                    result.add(new QuotaSegment(slice.day,slice.entry,true));
             reconcilePrivateInventory(aggregate);
             Set<String> owners=protectedPrivateGroups(aggregate,privateProtections.get(),groups);
             result.removeIf(segment->!segment.channel&&owners.contains(segment.owner));
@@ -783,13 +602,12 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             long today=getDateIdentifier(new Date());
             Map<Long,List<QuotaSegment>> days=new java.util.TreeMap<>();
             for(QuotaSegment segment:requested)
-                if(segment.day<today&&getFilePathFor(segment.day).isFile())
+                if(segment.day<today)
                     days.computeIfAbsent(segment.day,k->new ArrayList<>()).add(segment);
             int count=0;
-            Set<Long> changedDays=new HashSet<>();
             for(Map.Entry<Long,List<QuotaSegment>> day:days.entrySet()) {
                 HistoryInventory actual=snapshot.get(day.getKey());
-                if(actual==null||!getFilePathFor(day.getKey()).isFile())continue;
+                if(actual==null)continue;
                 Map<String,PrivateHistoryEntry> channels=actual.channels,owners=actual.owners;
                     Set<String> removeChannels=new HashSet<>(),removePrivate=new HashSet<>();
                     for(QuotaSegment segment:day.getValue()) {
@@ -801,13 +619,12 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                         } else if(!protectedPrivate.contains(segment.owner))removePrivate.add(segment.owner);
                     }
                 if(deleteDay(day.getKey(),actual,removeChannels,removePrivate)) {
-                    changedDays.add(day.getKey());
                     count+=removeChannels.size()+removePrivate.size();
                 }
             }
             if(count>0) {
                 // Ordinary daily maintenance handles unrelated empty or fragmented files.
-                pruneEmptyDailyFilesNow(changedDays);
+                pruneEmptyDailyFilesNow();
                 aggregateInventory(snapshot);
                 notifyHistoriesDeleted();
             }
@@ -826,49 +643,16 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     }
 
     /** Pages still occupied by SQLite data/indexes, excluding reusable freelist pages. */
-    public Future<Long> occupiedBytes() {
-        return executor.queue(()->{
-            long bytes=0;
-            for(long day:existingDailyFiles()) {
-                SQLiteMessageStorageFile file=openFileFor(day,true);
-                try {bytes+=file.occupiedBytes();}
-                finally {file.releaseAfterInventory();}
-            }
-            return bytes;
-        },null,null);
+    public Future<Long> occupiedBytes(){
+        return executor.queue(()->store().occupiedBytes(),null,null);
     }
 
-    public Future<Integer> pruneEmptyDailyFiles() {
+    public Future<Integer> pruneEmptyDailyFiles(){
         return executor.queue(this::pruneEmptyDailyFilesNow,null,null);
     }
 
-    private int pruneEmptyDailyFilesNow() {
-        return pruneEmptyDailyFilesNow(existingDailyFiles());
-    }
-
-    private int pruneEmptyDailyFilesNow(java.util.Collection<Long> candidates) {
-        long today=getDateIdentifier(new Date());
-        int count=0;
-        for(long id:candidates) {
-            if(!getFilePathFor(id).isFile())continue;
-            SQLiteMessageStorageFile file=openFileFor(id,true);
-            boolean empty;
-            try {
-                // Preserve today's message high-water markers, but check
-                // fragmentation in every file, including the current day.
-                empty=id<today&&file.isEmptyHistoryFile();
-                if(!empty)file.compactFreedPages();
-            } finally {file.removeReference();file.close(true);}
-            if(!empty)continue;
-            synchronized(files) {
-                if(files.containsKey(id))continue;
-                File path=getFilePathFor(id);
-                if(android.database.sqlite.SQLiteDatabase.deleteDatabase(path)||!path.exists()) {
-                    availableFilesAsc.remove(id);count++;
-                }
-            }
-        }
-        return count;
+    private int pruneEmptyDailyFilesNow(){
+        return store().prune(getDateIdentifier(new Date()));
     }
 
     private void notifyHistoriesDeleted() {

@@ -20,7 +20,7 @@ public class SQLitePrivatePresenceTest {
                 "pvt-test-" + UUID.randomUUID());
         assertTrue(dir.mkdirs());
         SQLiteMessageStorageApi api = new SQLiteMessageStorageApi(dir);
-        SQLiteMessageStorageFile file = new SQLiteMessageStorageFile(api, 1L,
+        DailyHistoryFixture file = new DailyHistoryFixture(api, 1L,
                 new File(dir, "messages-test.db"), false);
         try {
             MessageSenderInfo sender = new MessageSenderInfo("Alice", "ident", "host", null, null);
