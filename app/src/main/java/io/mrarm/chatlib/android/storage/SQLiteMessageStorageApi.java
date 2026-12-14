@@ -22,12 +22,18 @@ import java.util.Calendar;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.NavigableSet;
 import java.util.TreeSet;
 import java.util.concurrent.Future;
+import java.util.function.Supplier;
+import java.util.function.Function;
+import java.util.function.Consumer;
+import java.util.function.BiFunction;
 
 public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
@@ -50,27 +56,27 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     // Count reference acquisitions, not necessarily physical SQLite opens.
     long dailyFileAcquisitions() { synchronized(files) { return dailyFileAcquisitions; } }
     private boolean legacyUpgradeComplete;
-    private volatile java.util.function.BiFunction<String,MessageInfo,java.util.function.Supplier<PrivateHistoryScope>> privateRouter;
+    private volatile BiFunction<String,MessageInfo,Supplier<PrivateHistoryScope>> privateRouter;
 
-    private volatile java.util.function.Consumer<PrivateHistoryScope> privateWriteListener;
-    private volatile java.util.function.Consumer<java.util.Set<String>> privateInventoryListener;
-    private volatile java.util.function.Consumer<java.util.Set<String>> channelInventoryListener;
-    public void setChannelInventoryListener(java.util.function.Consumer<java.util.Set<String>> listener) {
+    private volatile Consumer<PrivateHistoryScope> privateWriteListener;
+    private volatile Consumer<Set<String>> privateInventoryListener;
+    private volatile Consumer<Set<String>> channelInventoryListener;
+    public void setChannelInventoryListener(Consumer<Set<String>> listener) {
         channelInventoryListener=listener;
     }
-    public void setPrivateHistoryListeners(java.util.function.Consumer<PrivateHistoryScope> beforeWrite,
-            java.util.function.Consumer<java.util.Set<String>> inventory) {
+    public void setPrivateHistoryListeners(Consumer<PrivateHistoryScope> beforeWrite,
+            Consumer<Set<String>> inventory) {
         privateWriteListener=beforeWrite;privateInventoryListener=inventory;
     }
 
-    public void setPrivateHistoryRouter(java.util.function.BiFunction<String,MessageInfo,
-            java.util.function.Supplier<PrivateHistoryScope>> router) { privateRouter=router; }
+    public void setPrivateHistoryRouter(BiFunction<String,MessageInfo,
+            Supplier<PrivateHistoryScope>> router) { privateRouter=router; }
 
     public void queuePrivateTransition(Runnable task) { executor.queue(task); }
 
-    private java.util.function.Supplier<PrivateHistoryScope> captureHistory(String channel,MessageInfo message) {
-        java.util.function.BiFunction<String,MessageInfo,java.util.function.Supplier<PrivateHistoryScope>> router=privateRouter;
-        java.util.function.Supplier<PrivateHistoryScope> captured=router==null?null:router.apply(channel,message);
+    private Supplier<PrivateHistoryScope> captureHistory(String channel,MessageInfo message) {
+        BiFunction<String,MessageInfo,Supplier<PrivateHistoryScope>> router=privateRouter;
+        Supplier<PrivateHistoryScope> captured=router==null?null:router.apply(channel,message);
         return captured==null?()->null:captured;
     }
 
@@ -162,7 +168,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     @Override
     public Future<Void> addMessage(String channel, MessageInfo messageInfo, ResponseCallback<Void> callback, ResponseErrorCallback errorCallback) {
-        java.util.function.Supplier<PrivateHistoryScope> history=captureHistory(channel,messageInfo);
+        Supplier<PrivateHistoryScope> history=captureHistory(channel,messageInfo);
         return executor.queue(() -> {
             PrivateHistoryScope scope=history.get();
             if(scope!=null&&privateWriteListener!=null
@@ -190,7 +196,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     @Override
     public Future<Boolean> updateOutgoingMessage(String channel, MessageInfo previous, MessageInfo replacement) {
-        java.util.function.Supplier<PrivateHistoryScope> history=captureHistory(channel,null);
+        Supplier<PrivateHistoryScope> history=captureHistory(channel,null);
         return executor.queue(() -> {
             PrivateHistoryScope scope=history.get();
             if (!(previous.getStorageId() instanceof MyMessageId)) return false;
@@ -286,7 +292,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     @Override
     public Future<MessageList> getMessages(String channel, int count, MessageFilterOptions options, MessageListAfterIdentifier after, ResponseCallback<MessageList> callback, ResponseErrorCallback errorCallback) {
-        java.util.function.Supplier<PrivateHistoryScope> history=captureHistory(channel,null);
+        Supplier<PrivateHistoryScope> history=captureHistory(channel,null);
         return executor.queue(() -> {
             PrivateHistoryScope scope=history.get();
             if(after instanceof MyMessageListOlderIdentifier) {
@@ -300,7 +306,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     @Override
     public Future<MessageList> getMessagesNear(String s, MessageId messageId, MessageFilterOptions filter, ResponseCallback<MessageList> callback, ResponseErrorCallback errorCallback) {
-        java.util.function.Supplier<PrivateHistoryScope> history=captureHistory(s,null);
+        Supplier<PrivateHistoryScope> history=captureHistory(s,null);
         return executor.queue(() -> {
             PrivateHistoryScope scope=history.get();
             if (!(messageId instanceof MyMessageId))
@@ -427,7 +433,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     public Future<ReplyOriginal> findReplyOriginal(String channel, MessageId before, String ircId,
             boolean statusMessage, ResponseCallback<ReplyOriginal> callback,
             ResponseErrorCallback errorCallback) {
-        java.util.function.Supplier<PrivateHistoryScope> history=captureHistory(channel,null);
+        Supplier<PrivateHistoryScope> history=captureHistory(channel,null);
         return executor.queue(() -> {
             PrivateHistoryScope scope=history.get();
             if (!(before instanceof MyMessageId) || ircId == null || ircId.isEmpty())
@@ -456,7 +462,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     @Override
     public Future<Void> deleteMessages(String channel, List<MessageId> list, ResponseCallback<Void> callback, ResponseErrorCallback errorCallback) {
         List<MessageId> requested = new ArrayList<>(list);
-        java.util.function.Supplier<PrivateHistoryScope> history=captureHistory(channel,null);
+        Supplier<PrivateHistoryScope> history=captureHistory(channel,null);
         return executor.queue(() -> {
             // Validate the entire selection before the first destructive write.
             for (MessageId id : requested)
@@ -528,6 +534,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     private static final class HistoryInventory {
         final Map<String,PrivateHistoryEntry> channels=new HashMap<>();
         final Map<String,PrivateHistoryEntry> owners=new HashMap<>();
+        final Set<String> peers=new HashSet<>();
 
         void merge(HistoryInventory day) {
             for(PrivateHistoryEntry entry:day.owners.values())
@@ -549,6 +556,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     private HistoryInventory readDayInventory(SQLiteMessageStorageFile file) {
         HistoryInventory day=new HistoryInventory();
         collectInventory(file,day,true,true);
+        day.peers.addAll(file.privatePeerOwners());
         return day;
     }
 
@@ -576,7 +584,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     private void reconcilePrivateInventory(Map<String,PrivateHistoryEntry> owners) {
         if(privateInventoryListener!=null) {
-            java.util.Set<String> actualOwners=new java.util.HashSet<>();
+            Set<String> actualOwners=new HashSet<>();
             for(PrivateHistoryEntry entry:owners.values())if(entry.messages>0)actualOwners.add(entry.owner);
             privateInventoryListener.accept(actualOwners);
         }
@@ -595,7 +603,6 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         return result;
     }
 
-    private HistoryInventory allInventory() {return inventory(true,true);}
     private Map<String,PrivateHistoryEntry> privateInventory() {return inventory(false,true).owners;}
     private Map<String,PrivateHistoryEntry> channelInventory() {return inventory(true,false).channels;}
 
@@ -605,18 +612,13 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     /** All selection and expiry decisions run in the same queue as writes.
      * Presence events are included in size but never reset inactivity. */
-    public Future<Integer> deleteChannelHistories(java.util.Set<String> selected,long inactiveBefore,
-            java.util.function.Supplier<java.util.Set<String>> protections) {
-        java.util.Set<String> requested=new java.util.HashSet<>(selected);
+    public Future<Integer> deleteChannelHistories(Set<String> selected,long inactiveBefore,
+            Supplier<Set<String>> protections) {
+        Set<String> requested=new HashSet<>(selected);
         return executor.queue(()->{
-            Map<String,PrivateHistoryEntry> current=channelInventory();
-            java.util.Set<String> remove;
-            if(inactiveBefore>0)remove=inactiveChannels(current,inactiveBefore,protections.get());
-            else {
-                remove=new java.util.HashSet<>(requested);
-                remove.retainAll(current.keySet());
-            }
-            return deleteHistoriesNow(remove,java.util.Collections.emptySet());
+            Map<Long,HistoryInventory> days=dailyInventory();
+            Map<String,PrivateHistoryEntry> current=aggregateInventory(days).channels;
+            return deleteHistoriesNow(days,selectHistories(current,requested,inactiveBefore,protections),Collections.emptySet(),false);
         },null,null);
     }
 
@@ -626,32 +628,37 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     /** Re-check inactivity in the same queue as incoming and outgoing writes. */
     public Future<PrivateHistoryScope> getPrivateHistoryScope(String channel) {
-        java.util.function.Supplier<PrivateHistoryScope> captured=captureHistory(channel,null);
+        Supplier<PrivateHistoryScope> captured=captureHistory(channel,null);
         return executor.queue(captured::get,null,null);
     }
 
     public Future<Integer> deleteInactivePrivateHistories(long cutoff,
-            java.util.function.Supplier<java.util.Set<String>> protections,
-            java.util.function.Function<Map<String,PrivateHistoryEntry>,List<java.util.Set<String>>> groups) {
+            Supplier<Set<String>> protections,
+            Function<Map<String,PrivateHistoryEntry>,List<Set<String>>> groups) {
         return executor.queue(()->{
-            Map<String,PrivateHistoryEntry> current=privateInventory();
-            return deletePrivateOwnersNow(inactivePrivateOwners(current,cutoff,protections.get(),groups));
+            Map<Long,HistoryInventory> days=dailyInventory();
+            Map<String,PrivateHistoryEntry> current=aggregateInventory(days).owners;
+            return deleteHistoriesNow(days,Collections.emptySet(),inactivePrivateOwners(current,cutoff,protections.get(),groups),false);
         },null,null);
     }
 
-    private java.util.Set<String> inactiveChannels(Map<String,PrivateHistoryEntry> current,long cutoff,
-            java.util.Set<String> protections) {
-        java.util.Set<String> remove=new java.util.HashSet<>();
-        if(cutoff>0)for(PrivateHistoryEntry entry:current.values())
-            if(entry.lastMessage<cutoff&&!protections.contains(entry.owner))remove.add(entry.owner);
+    private Set<String> selectHistories(Map<String,PrivateHistoryEntry> current,Set<String> requested,
+            long cutoff,Supplier<Set<String>> protections) {
+        Set<String> remove=new HashSet<>(requested);
+        if(cutoff>0) {
+            remove.clear();
+            Set<String> keep=protections.get();
+            for(PrivateHistoryEntry entry:current.values())
+                if(entry.lastMessage<cutoff&&!keep.contains(entry.owner))remove.add(entry.owner);
+        } else remove.retainAll(current.keySet());
         return remove;
     }
 
-    private java.util.Set<String> inactivePrivateOwners(Map<String,PrivateHistoryEntry> current,long cutoff,
-            java.util.Set<String> protections,
-            java.util.function.Function<Map<String,PrivateHistoryEntry>,List<java.util.Set<String>>> groups) {
-        java.util.Set<String> remove=new java.util.HashSet<>();
-        for(java.util.Set<String> group:groups.apply(current)) {
+    private Set<String> inactivePrivateOwners(Map<String,PrivateHistoryEntry> current,long cutoff,
+            Set<String> protections,
+            Function<Map<String,PrivateHistoryEntry>,List<Set<String>>> groups) {
+        Set<String> remove=new HashSet<>();
+        for(Set<String> group:groups.apply(current)) {
             long latest=0;boolean keep=false;
             for(String owner:group) {
                 PrivateHistoryEntry row=current.get(owner);
@@ -666,54 +673,50 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     /** One queued operation for daily retention, both inventories and compaction.
      * A zero cutoff disables expiry for that history type, not reconciliation. */
     public Future<Integer> maintainHistories(long channelCutoff,long privateCutoff,
-            java.util.function.Supplier<java.util.Set<String>> channelProtections,
-            java.util.function.Supplier<java.util.Set<String>> privateProtections,
-            java.util.function.Function<Map<String,PrivateHistoryEntry>,List<java.util.Set<String>>> groups) {
+            Supplier<Set<String>> channelProtections,
+            Supplier<Set<String>> privateProtections,
+            Function<Map<String,PrivateHistoryEntry>,List<Set<String>>> groups) {
         return executor.queue(()->{
             Map<Long,HistoryInventory> days=dailyInventory();
             HistoryInventory current=aggregateInventory(days);
-            java.util.Set<String> channels=inactiveChannels(current.channels,channelCutoff,channelProtections.get());
-            java.util.Set<String> owners=privateCutoff>0
+            Set<String> channels=selectHistories(current.channels,Collections.emptySet(),channelCutoff,channelProtections);
+            Set<String> owners=privateCutoff>0
                     ?inactivePrivateOwners(current.owners,privateCutoff,privateProtections.get(),groups)
                     :Collections.emptySet();
-            // The snapshot and all changes are serialized with message writes.
-            // Re-read changed days, never re-query unaffected histories.
-            for(Map.Entry<Long,HistoryInventory> day:days.entrySet()) {
-                if(Collections.disjoint(day.getValue().channels.keySet(),channels)
-                        &&Collections.disjoint(day.getValue().owners.keySet(),owners))continue;
-                if(!getFilePathFor(day.getKey()).isFile())continue;
-                SQLiteMessageStorageFile file=openFileFor(day.getKey(),true);
-                try {
-                    file.deleteHistories(channels,owners);
-                    day.setValue(readDayInventory(file));
-                } finally {file.releaseAfterInventory();}
-            }
-            pruneEmptyDailyFilesNow();
-            int removed=channels.size()+owners.size();
-            if(removed>0) {
-                aggregateInventory(days);
-                notifyHistoriesDeleted();
-            }
-            return removed;
+            return deleteHistoriesNow(days,channels,owners,true);
         },null,null);
     }
 
-    private int deletePrivateOwnersNow(java.util.Set<String> owners) {
-        return deleteHistoriesNow(java.util.Collections.emptySet(),owners);
+    /** Apply a selection to its daily inventory, including orphan peer metadata.
+     * The storage executor serializes this entire operation with message writes. */
+    private int deleteHistoriesNow(Map<Long,HistoryInventory> days,Set<String> channels,Set<String> owners,
+                                   boolean maintenance) {
+        Set<Long> changed=new HashSet<>();
+        if(!channels.isEmpty()||!owners.isEmpty())
+            for(Map.Entry<Long,HistoryInventory> day:days.entrySet())
+                if(deleteDay(day.getKey(),day.getValue(),channels,owners))changed.add(day.getKey());
+        if(maintenance)pruneEmptyDailyFilesNow();
+        else if(!changed.isEmpty())pruneEmptyDailyFilesNow(changed);
+        if(!changed.isEmpty()) {
+            aggregateInventory(days);
+            notifyHistoriesDeleted();
+        }
+        return channels.size()+owners.size();
     }
 
-    private int deleteHistoriesNow(java.util.Set<String> channels,java.util.Set<String> owners) {
-        if(channels.isEmpty()&&owners.isEmpty())return 0;
-        for(long id:existingDailyFiles()) {
-            SQLiteMessageStorageFile file=openFileFor(id,true);
-            try {
-                file.deleteHistories(channels,owners);
-            } finally {file.releaseAfterInventory();}
-        }
-        pruneEmptyDailyFilesNow();
-        allInventory();
-        notifyHistoriesDeleted();
-        return channels.size()+owners.size();
+    private boolean deleteDay(long id,HistoryInventory day,Set<String> channels,Set<String> owners) {
+        if((Collections.disjoint(day.channels.keySet(),channels)&&Collections.disjoint(day.owners.keySet(),owners)
+                &&Collections.disjoint(day.peers,owners))||!getFilePathFor(id).isFile())return false;
+        SQLiteMessageStorageFile file=openFileFor(id,true);
+        try {
+            file.deleteHistories(channels,owners);
+            // Deletion preserves unrelated rows and only leaves invisible
+            // high-water markers. Reconcile from the same successful snapshot.
+            day.channels.keySet().removeAll(channels);
+            day.owners.keySet().removeAll(owners);
+            day.peers.removeAll(owners);
+            return true;
+        } finally {file.releaseAfterInventory();}
     }
 
     /** Quotas trim old daily slices, never an entire active conversation. */
@@ -727,21 +730,21 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         }
     }
 
-    private java.util.Set<String> protectedPrivateGroups(
-            Map<String,PrivateHistoryEntry> owners,java.util.Set<String> protections,
-            java.util.function.Function<Map<String,PrivateHistoryEntry>,List<java.util.Set<String>>> groups) {
-        java.util.Set<String> keep=new java.util.HashSet<>(protections);
-        for(java.util.Set<String> group:groups.apply(owners))
+    private Set<String> protectedPrivateGroups(
+            Map<String,PrivateHistoryEntry> owners,Set<String> protections,
+            Function<Map<String,PrivateHistoryEntry>,List<Set<String>>> groups) {
+        Set<String> keep=new HashSet<>(protections);
+        for(Set<String> group:groups.apply(owners))
             if(!Collections.disjoint(group,protections))keep.addAll(group);
         return keep;
     }
 
     public Future<List<QuotaSegment>> listQuotaSegments(
-            java.util.function.Supplier<java.util.Set<String>> channelProtections,
-            java.util.function.Supplier<java.util.Set<String>> privateProtections,
-            java.util.function.Function<Map<String,PrivateHistoryEntry>,List<java.util.Set<String>>> groups) {
+            Supplier<Set<String>> channelProtections,
+            Supplier<Set<String>> privateProtections,
+            Function<Map<String,PrivateHistoryEntry>,List<Set<String>>> groups) {
         return executor.queue(()->{
-            java.util.Set<String> channels=channelProtections.get();
+            Set<String> channels=channelProtections.get();
             Map<String,PrivateHistoryEntry> aggregate=new HashMap<>();
             long today=getDateIdentifier(new Date());
             List<QuotaSegment> result=new ArrayList<>();
@@ -760,7 +763,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                 } finally {file.releaseAfterInventory();}
             }
             reconcilePrivateInventory(aggregate);
-            java.util.Set<String> owners=protectedPrivateGroups(aggregate,privateProtections.get(),groups);
+            Set<String> owners=protectedPrivateGroups(aggregate,privateProtections.get(),groups);
             result.removeIf(segment->!segment.channel&&owners.contains(segment.owner));
             return result;
         },null,null);
@@ -768,27 +771,27 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     /** Recheck exact slices and protection on the storage queue. */
     public Future<Integer> deleteQuotaSegments(List<QuotaSegment> selected,
-            java.util.function.Supplier<java.util.Set<String>> channelProtections,
-            java.util.function.Supplier<java.util.Set<String>> privateProtections,
-            java.util.function.Function<Map<String,PrivateHistoryEntry>,List<java.util.Set<String>>> groups) {
+            Supplier<Set<String>> channelProtections,
+            Supplier<Set<String>> privateProtections,
+            Function<Map<String,PrivateHistoryEntry>,List<Set<String>>> groups) {
         List<QuotaSegment> requested=new ArrayList<>(selected);
         return executor.queue(()->{
             Map<Long,HistoryInventory> snapshot=dailyInventory();
             HistoryInventory current=aggregateInventory(snapshot);
-            java.util.Set<String> protectedChannels=channelProtections.get();
-            java.util.Set<String> protectedPrivate=protectedPrivateGroups(current.owners,privateProtections.get(),groups);
+            Set<String> protectedChannels=channelProtections.get();
+            Set<String> protectedPrivate=protectedPrivateGroups(current.owners,privateProtections.get(),groups);
             long today=getDateIdentifier(new Date());
             Map<Long,List<QuotaSegment>> days=new java.util.TreeMap<>();
             for(QuotaSegment segment:requested)
                 if(segment.day<today&&getFilePathFor(segment.day).isFile())
                     days.computeIfAbsent(segment.day,k->new ArrayList<>()).add(segment);
             int count=0;
-            java.util.Set<Long> changedDays=new java.util.HashSet<>();
+            Set<Long> changedDays=new HashSet<>();
             for(Map.Entry<Long,List<QuotaSegment>> day:days.entrySet()) {
                 HistoryInventory actual=snapshot.get(day.getKey());
                 if(actual==null||!getFilePathFor(day.getKey()).isFile())continue;
                 Map<String,PrivateHistoryEntry> channels=actual.channels,owners=actual.owners;
-                    java.util.Set<String> removeChannels=new java.util.HashSet<>(),removePrivate=new java.util.HashSet<>();
+                    Set<String> removeChannels=new HashSet<>(),removePrivate=new HashSet<>();
                     for(QuotaSegment segment:day.getValue()) {
                         PrivateHistoryEntry entry=(segment.channel?channels:owners).get(segment.owner);
                         if(entry==null||entry.lastMessage!=segment.lastMessage||entry.messages!=segment.messages
@@ -797,14 +800,10 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                             if(!protectedChannels.contains(segment.owner))removeChannels.add(segment.owner);
                         } else if(!protectedPrivate.contains(segment.owner))removePrivate.add(segment.owner);
                     }
-                if(removeChannels.isEmpty()&&removePrivate.isEmpty())continue;
-                SQLiteMessageStorageFile file=openFileFor(day.getKey(),true);
-                try {
-                    file.deleteHistories(removeChannels,removePrivate);
-                    snapshot.put(day.getKey(),readDayInventory(file));
+                if(deleteDay(day.getKey(),actual,removeChannels,removePrivate)) {
                     changedDays.add(day.getKey());
                     count+=removeChannels.size()+removePrivate.size();
-                } finally {file.releaseAfterInventory();}
+                }
             }
             if(count>0) {
                 // Ordinary daily maintenance handles unrelated empty or fragmented files.
@@ -820,8 +819,9 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
      * unlink a current file behind an active connection's storage worker. */
     public Future<Integer> clearHistories() {
         return executor.queue(()->{
-            HistoryInventory inventory=allInventory();
-            return deleteHistoriesNow(inventory.channels.keySet(),inventory.owners.keySet());
+            Map<Long,HistoryInventory> days=dailyInventory();
+            HistoryInventory inventory=aggregateInventory(days);
+            return deleteHistoriesNow(days,inventory.channels.keySet(),inventory.owners.keySet(),true);
         },null,null);
     }
 
@@ -872,7 +872,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     }
 
     private void notifyHistoriesDeleted() {
-        java.util.Set<MessageListener> notify=new java.util.HashSet<>();
+        Set<MessageListener> notify=new HashSet<>();
         synchronized(listeners) {
             notify.addAll(globalListeners);
             for(List<MessageListener> list:listeners.values())notify.addAll(list);
@@ -880,30 +880,27 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         for(MessageListener listener:notify)listener.onPrivateHistoriesDeleted();
     }
 
-    public Future<Integer> deletePrivateHistories(java.util.Set<String> selected,long inactiveBefore,
-            java.util.Set<String> protectedOwners) {
-        java.util.Set<String> requested=new java.util.HashSet<>(selected);
-        java.util.Set<String> protectedCopy=new java.util.HashSet<>(protectedOwners);
+    public Future<Integer> deletePrivateHistories(Set<String> selected,long inactiveBefore,
+            Set<String> protectedOwners) {
+        Set<String> requested=new HashSet<>(selected);
+        Set<String> protectedCopy=new HashSet<>(protectedOwners);
         return executor.queue(()->{
-            Map<String,PrivateHistoryEntry> current=privateInventory();
-            java.util.Set<String> remove=new java.util.HashSet<>();
-            for(PrivateHistoryEntry entry:current.values()) {
-                if(inactiveBefore>0) {
-                    if(entry.lastMessage<inactiveBefore&&!protectedCopy.contains(entry.owner))remove.add(entry.owner);
-                } else if(requested.contains(entry.owner))remove.add(entry.owner);
-            }
-            return deletePrivateOwnersNow(remove);
+            Map<Long,HistoryInventory> days=dailyInventory();
+            Map<String,PrivateHistoryEntry> current=aggregateInventory(days).owners;
+            return deleteHistoriesNow(days,Collections.emptySet(),
+                    selectHistories(current,requested,inactiveBefore,()->protectedCopy),false);
         },null,null);
     }
 
     public Future<Integer> deletePrivateHistory(String channel) {
-        java.util.function.Supplier<PrivateHistoryScope> capture=captureHistory(channel,null);
+        Supplier<PrivateHistoryScope> capture=captureHistory(channel,null);
         return executor.queue(()->{
             PrivateHistoryScope scope=capture.get();
             if(scope==null)return 0;
-            java.util.Set<String> remove=new java.util.HashSet<>(scope.visibleOwners);
-            remove.retainAll(privateInventory().keySet());
-            return deletePrivateOwnersNow(remove);
+            Set<String> remove=new HashSet<>(scope.visibleOwners);
+            Map<Long,HistoryInventory> days=dailyInventory();
+            remove.retainAll(aggregateInventory(days).owners.keySet());
+            return deleteHistoriesNow(days,Collections.emptySet(),remove,false);
         },null,null);
     }
 

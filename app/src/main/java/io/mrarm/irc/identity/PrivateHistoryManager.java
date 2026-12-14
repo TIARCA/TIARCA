@@ -427,7 +427,7 @@ public final class PrivateHistoryManager {
     public static void clearServerHistories(Context ctx,UUID server) throws Exception {
         Integer result=withStorage(ctx,server,storage->{
             // clearHistories reconciles both inventories, even when empty.
-            storage.clearHistories().get();storage.pruneEmptyDailyFiles().get();
+            storage.clearHistories().get();
             return 0;
         });
         if(result==null) {

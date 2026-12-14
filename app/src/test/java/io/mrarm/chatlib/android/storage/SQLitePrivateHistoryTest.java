@@ -205,7 +205,7 @@ public class SQLitePrivateHistoryTest {
         assertEquals(Integer.valueOf(3),storage.deleteQuotaSegments(segments,
                 ()->java.util.Collections.singleton("#protected"),()->java.util.Collections.singleton("protectedPeer"),groups).get());
         // Two existing DBs, one changed: one inventory each, one changed-day
-        // mutation/re-read, one changed-day prune. No second global inventory.
+        // mutation, one changed-day prune. No second global inventory.
         assertEquals(4L,storage.dailyFileAcquisitions()-beforeQuota);
         assertEquals(2,storage.listChannelHistories().get().size());
         assertEquals(2,storage.listPrivateHistories().get().size());
@@ -377,6 +377,69 @@ public class SQLitePrivateHistoryTest {
                 0,java.util.Collections.singleton("protected")).get());
         assertEquals("recent",storage.getMessages("recent",10,null,null,null,null).get().getMessages().get(0).getMessage());
         assertEquals("channel",storage.getMessages("#channel",10,null,null,null,null).get().getMessages().get(0).getMessage());
+    }
+
+    @Test public void manualDeletionTouchesOnlySelectedDaysIncludingOrphanPeerMetadata() throws Exception {
+        java.text.SimpleDateFormat format=new java.text.SimpleDateFormat(
+                "'messages-'yyyy-MM-dd'.db'",java.util.Locale.getDefault());
+        java.util.Calendar date=java.util.Calendar.getInstance();
+        File orphanDay=null;
+        for(int day=1;day<=8;day++) {
+            date.add(java.util.Calendar.DAY_OF_MONTH,-1);
+            File path=new File(directory,format.format(date.getTime()));
+            SQLiteMessageStorageFile daily=new SQLiteMessageStorageFile(storage,day,path,false);
+            try {
+                daily.addMessage("#keep",new MessageInfo(null,date.getTime(),"channel",MessageInfo.MessageType.NORMAL));
+                if(day==1)daily.addMessage("Nick",new MessageInfo(null,date.getTime(),"selected",
+                        MessageInfo.MessageType.NORMAL),new PrivateHistoryScope("selected"));
+                daily.addMessage("Other",new MessageInfo(null,date.getTime(),"protected",
+                        MessageInfo.MessageType.NORMAL),new PrivateHistoryScope("other"));
+            } finally {daily.close(false);}
+            if(day==2) {
+                orphanDay=path;
+                try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                        path.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+                    db.execSQL("INSERT INTO tiarca_private_peers(owner,nick,at) VALUES(?,?,?)",
+                            new Object[]{"selected","oldNickname",date.getTimeInMillis()});
+                }
+            }
+        }
+        storage.open();
+        java.util.Set<String> retained=new java.util.HashSet<>();
+        storage.setPrivateHistoryListeners(null,owners->{retained.clear();retained.addAll(owners);});
+        long before=storage.dailyFileAcquisitions();
+        assertEquals(Integer.valueOf(1),storage.deletePrivateHistories(java.util.Collections.singleton("selected"),
+                0,java.util.Collections.singleton("other")).get());
+        // Eight initial inventories, two affected days, two prune checks.
+        assertEquals(12L,storage.dailyFileAcquisitions()-before);
+        assertEquals(java.util.Collections.singleton("other"),retained);
+        assertEquals(8L,storage.listPrivateHistories().get().get("other").messages);
+        assertEquals(8L,storage.listChannelHistories().get().get("#keep").messages);
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                orphanDay.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
+            android.database.Cursor c=db.rawQuery("SELECT owner FROM tiarca_private_peers ORDER BY owner",null)) {
+            assertTrue(c.moveToFirst());
+            assertEquals("other",c.getString(0));
+            assertTrue(!c.moveToNext());
+        }
+    }
+
+    @Test public void batchedPrivateRemovalPreservesHighWaterIdAcrossMultipleBatches() {
+        java.util.Set<String> selected=new java.util.LinkedHashSet<>();
+        PrivateHistoryScope keep=new PrivateHistoryScope("keep");
+        MessageInfo message=new MessageInfo(null,new Date(),"message",MessageInfo.MessageType.NORMAL);
+        file.addMessage("Other",message,keep);
+        long high=0;
+        for(int i=0;i<251;i++) {
+            String owner="owner"+i;
+            selected.add(owner);
+            high=file.addMessage("Nick",message,new PrivateHistoryScope(owner));
+        }
+        file.deletePrivateOwners(selected);
+        assertEquals(1,file.privateHistoryEntries().size());
+        assertEquals("keep",file.privateHistoryEntries().get(0).owner);
+        assertEquals(java.util.Collections.singletonList("keep"),file.privatePeerOwners());
+        assertTrue(file.addMessage("Other",message,keep)>high);
     }
 
     @Test public void combinedMaintenanceUsesOneInventoryAndPreservesProtectedGroups() throws Exception {
