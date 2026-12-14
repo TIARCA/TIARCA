@@ -4,6 +4,16 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class LuaEventSubscriptionsTest {
+    @Test public void ipcEventNamesMatchNativeMaskOrder() {
+        String[] events = {"message", "connected", "disconnected", "command", "join", "part",
+                "quit", "nick", "timer", "kick", "ban", "history", "moderation_log", "identity",
+                "mode", "topic", "own_message", "account", "chghost", "journal_status"};
+        for (int i = 0; i < events.length; i++)
+            assertEquals(i, LuaEventSubscriptions.eventIndex(events[i]));
+        assertEquals(-1, LuaEventSubscriptions.eventIndex("future_event"));
+        assertEquals(-1, LuaEventSubscriptions.eventIndex(null));
+    }
+
     @Test public void commandOnlyScriptDoesNotReceiveChatOrTimer() {
         LuaEventSubscriptions routes = new LuaEventSubscriptions();
         routes.begin("mask", "", 1);

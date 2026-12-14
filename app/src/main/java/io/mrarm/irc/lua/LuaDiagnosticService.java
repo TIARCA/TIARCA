@@ -229,167 +229,125 @@ public final class LuaDiagnosticService extends Service {
                     else scopedRuntimeIds.remove(scriptId + ":" + network);
                 }
             } else {
-                String event = request.getString(EXTRA_EVENT, "");
-                String server = request.getString(EXTRA_SERVER, "");
-                String channel = request.getString(EXTRA_CHANNEL, "");
-                String nick = request.getString(EXTRA_NICK, "");
-                String text = request.getString(EXTRA_TEXT, "");
-                String messageType = request.getString(EXTRA_MESSAGE_TYPE, "");
-                java.util.ArrayList<String> names =
-                        request.getStringArrayList(EXTRA_CHANNEL_NAMES);
-                int[] memberCounts = request.getIntArray(EXTRA_CHANNEL_COUNTS);
-                java.util.ArrayList<String> members =
-                        request.getStringArrayList(EXTRA_USER_FIELDS);
-                java.util.ArrayList<String> stored =
-                        request.getStringArrayList(EXTRA_STORAGE_PAIRS);
-                boolean canStore = request.getBoolean(EXTRA_CAN_STORE, false);
-                long storageVersion = request.getLong(EXTRA_STORAGE_VERSION, -1);
-                if (server.length() != 36 || channel.length() > 64 ||
-                        nick.length() > 64 || text.length() > 1024 ||
-                        channel.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 96 ||
-                        nick.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 96 ||
-                        text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 2048 ||
-                        !("message".equals(event) || "connected".equals(event) ||
-                                "disconnected".equals(event) || "command".equals(event) ||
-                                "join".equals(event) || "part".equals(event) ||
-                                "quit".equals(event) || "nick".equals(event) ||
-                                "timer".equals(event) || "kick".equals(event) ||
-                                "ban".equals(event) || "history".equals(event) ||
-                                "moderation_log".equals(event) || "identity".equals(event) ||
-                                "mode".equals(event) || "topic".equals(event) || "own_message".equals(event) ||
-                                "account".equals(event) || "chghost".equals(event) || "journal_status".equals(event))) {
-                    status = "ERROR: invalid event";
-                } else if (names == null || memberCounts == null ||
-                        names.size() != memberCounts.length ||
-                        names.size() > LuaChannelSnapshot.MAX_CHANNELS ||
-                        members == null ||
-                        members.size() > LuaUserSnapshot.MAX_USERS * LuaUserSnapshot.FIELDS ||
-                        members.size() % LuaUserSnapshot.FIELDS != 0 ||
-                        (stored != null && (stored.size() > LuaScriptStorage.MAX_KEYS * 2 ||
-                                stored.size() % 2 != 0)) ||
-                        (!canStore && (stored == null || !stored.isEmpty()))) {
-                    status = "ERROR: invalid channel snapshot";
-                } else {
-                    byte[][] channels = new byte[names.size()][];
-                    boolean valid = true;
-                    for (int i = 0; i < names.size(); i++) {
-                        String name = names.get(i);
-                        if (name == null || name.isEmpty() || name.length() > 64 ||
-                                memberCounts[i] < 0 || name.indexOf('\0') >= 0 ||
-                                name.indexOf('\r') >= 0 || name.indexOf('\n') >= 0) {
-                            valid = false;
-                            break;
-                        }
-                        channels[i] = NativeLuaRuntime.utf8(name);
-                        if (channels[i].length > 96) {
-                            valid = false;
-                            break;
-                        }
-                    }
-                    if (!valid) {
-                        status = "ERROR: invalid channel snapshot";
-                    } else {
-                        byte[][] userFields = new byte[members.size()][];
-                        for (int i = 0; i < members.size(); i++) {
-                            String value = members.get(i);
-                            int field = i % LuaUserSnapshot.FIELDS;
-                            int limit = field == 3 ? 256 : field == 1 ? 32 : 96;
-                            if (value == null || value.indexOf('\0') >= 0 ||
-                                    value.indexOf('\r') >= 0 ||
-                                    value.indexOf('\n') >= 0 ||
-                                    NativeLuaRuntime.utf8(value).length >= limit ||
-                                    (field == 0 && value.isEmpty())) {
-                                valid = false;
-                                break;
-                            }
-                            userFields[i] = NativeLuaRuntime.utf8(value);
-                        }
-                        if (!valid) {
-                            status = "ERROR: invalid user snapshot";
-                        } else {
-                            byte[][] storagePairs = storageMirror.resolve(
-                                    scriptId, storageVersion, canStore, stored);
-                            if (storagePairs == null) {
-                                status = "ERROR: invalid or missing Lua storage revision";
-                            } else {
-                                String runtimeId = scopedRuntimeIds.getOrDefault(
-                                        scriptId + ":" + server, scriptId);
-                                byte[][] observedIdentity = new byte[0][];
-                                if (request.getBoolean(EXTRA_CAN_READ_USERS, false)) {
-                                    if ("history".equals(event)) {
-                                        observedIdentity = new byte[][] {
-                                            NativeLuaRuntime.utf8(request.getString(EXTRA_HISTORY_IDENT, "")),
-                                            NativeLuaRuntime.utf8(request.getString(EXTRA_HISTORY_HOST, ""))
-                                        };
-                                    } else {
-                                        String[] sender = request.getStringArray(EXTRA_SENDER);
-                                        if (sender != null && (sender.length == 4 || sender.length == 5 ||
-                                                (sender.length == 6 && "message".equals(event)))) {
-                                            int[] caps = {95, 255, 31, 95, 257, 1600};
-                                            observedIdentity = new byte[sender.length][];
-                                            for (int i = 0; i < sender.length; i++) {
-                                                if (!LuaIdentityQuery.valid(sender[i], caps[i])) {
-                                                    observedIdentity = new byte[0][];
-                                                    break;
-                                                }
-                                                observedIdentity[i] = NativeLuaRuntime.utf8(sender[i]);
-                                            }
-                                        }
-                                    }
-                                }
-                                java.util.ArrayList<String> namesExtra = request.getStringArrayList(EXTRA_ROSTER_REALNAMES);
-                                byte[][] rosterRealnames = new byte[0][];
-                                if (request.getBoolean(EXTRA_CAN_READ_USERS, false) && namesExtra != null &&
-                                        namesExtra.size() == members.size() / LuaUserSnapshot.FIELDS && !namesExtra.isEmpty()) {
-                                    rosterRealnames = new byte[namesExtra.size()][];
-                                    for (int i = 0; i < namesExtra.size(); i++)
-                                        rosterRealnames[i] = NativeLuaRuntime.utf8(LuaIdentityQuery.valid(namesExtra.get(i), 257) ? namesExtra.get(i) : "");
-                                }
-                                java.util.ArrayList<String> modeFields = request.getStringArrayList(EXTRA_CHANNEL_STATE);
-                                byte[][] channelState = null;
-                                if ("identity".equals(event) && request.getBoolean(EXTRA_CAN_READ_USERS, false) &&
-                                        modeFields != null && modeFields.size() <= 64 * 3 && modeFields.size() % 3 == 0) {
-                                    channelState = new byte[modeFields.size()][];
-                                    int[] caps = {8, 512, 32};
-                                    for (int i = 0; i < modeFields.size(); i++) {
-                                        if (!LuaIdentityQuery.valid(modeFields.get(i), caps[i%3])) { channelState = null; break; }
-                                        channelState[i] = NativeLuaRuntime.utf8(modeFields.get(i));
-                                    }
-                                }
-                                long nativeStart = System.nanoTime();
-                                byte[][] nativeActions = NativeLuaRuntime.dispatchWithMetadata(runtimeId, event,
-                                        NativeLuaRuntime.utf8(server), NativeLuaRuntime.utf8(channel),
-                                        NativeLuaRuntime.utf8(nick), NativeLuaRuntime.utf8(text),
-                                        NativeLuaRuntime.utf8(messageType), request.getLong(EXTRA_TIME),
-                                        channels, memberCounts,
-                                        request.getBoolean(EXTRA_CHANNELS_TRUNCATED, false),
-                                        userFields,
-                                        request.getBoolean(EXTRA_USERS_TRUNCATED, false),
-                                        request.getBoolean(EXTRA_CAN_READ_USERS, false),
-                                        storagePairs, canStore,
-                                        observedIdentity, storageVersion,
-                                        NativeLuaRuntime.utf8(request.getString(EXTRA_SOURCE_ID, "")), rosterRealnames, channelState);
-                                request.putLong(EXTRA_NATIVE_NANOS, System.nanoTime() - nativeStart);
-                        if (nativeActions == null || nativeActions.length < 1 ||
-                                (nativeActions.length - 1) % 3 != 0 ||
-                                nativeActions.length > 1 + MAX_ACTIONS * 3) {
-                            status = "ERROR: Lua script not loaded";
-                        } else {
-                            status = NativeLuaRuntime.decode(nativeActions[0]);
-                            if ("OK".equals(status))
-                                for (int i = 1; i < nativeActions.length; i++)
-                                    actions.add(NativeLuaRuntime.decode(nativeActions[i]));
-                        }
-                            }
-                        }
-                        }
-                    }
-                }
+                status = dispatchEvent(scriptId, request, actions);
+            }
         } catch (RuntimeException error) {
             status = "ERROR: Lua runtime exception";
         }
 
         returnReply(message, scriptId, status, actions);
+    }
+
+    /** Validate each IPC section before passing it to the isolated native VM. */
+    private String dispatchEvent(String scriptId, Bundle request, java.util.ArrayList<String> actions) {
+        String event = request.getString(EXTRA_EVENT, "");
+        String server = request.getString(EXTRA_SERVER, "");
+        String channel = request.getString(EXTRA_CHANNEL, "");
+        String nick = request.getString(EXTRA_NICK, "");
+        String text = request.getString(EXTRA_TEXT, "");
+        if (server.length() != 36 || channel.length() > 64 || nick.length() > 64 ||
+                text.length() > 1024 || LuaEventSubscriptions.eventIndex(event) < 0)
+            return "ERROR: invalid event";
+        byte[] channelBytes = NativeLuaRuntime.utf8(channel);
+        byte[] nickBytes = NativeLuaRuntime.utf8(nick);
+        byte[] textBytes = NativeLuaRuntime.utf8(text);
+        if (channelBytes.length > 96 || nickBytes.length > 96 || textBytes.length > 2048)
+            return "ERROR: invalid event";
+
+        java.util.ArrayList<String> names = request.getStringArrayList(EXTRA_CHANNEL_NAMES);
+        int[] counts = request.getIntArray(EXTRA_CHANNEL_COUNTS);
+        java.util.ArrayList<String> members = request.getStringArrayList(EXTRA_USER_FIELDS);
+        java.util.ArrayList<String> stored = request.getStringArrayList(EXTRA_STORAGE_PAIRS);
+        boolean canStore = request.getBoolean(EXTRA_CAN_STORE, false);
+        boolean canRead = request.getBoolean(EXTRA_CAN_READ_USERS, false);
+        long version = request.getLong(EXTRA_STORAGE_VERSION, -1);
+        if (names == null || counts == null || names.size() != counts.length ||
+                names.size() > LuaChannelSnapshot.MAX_CHANNELS || members == null ||
+                members.size() > LuaUserSnapshot.MAX_USERS * LuaUserSnapshot.FIELDS ||
+                members.size() % LuaUserSnapshot.FIELDS != 0 ||
+                (stored != null && (stored.size() > LuaScriptStorage.MAX_KEYS * 2 || stored.size() % 2 != 0)) ||
+                (!canStore && (stored == null || !stored.isEmpty())))
+            return "ERROR: invalid channel snapshot";
+
+        byte[][] channels = new byte[names.size()][];
+        for (int i = 0; i < names.size(); i++) {
+            String name = names.get(i);
+            if (!safeField(name) || name.isEmpty() || name.length() > 64 || counts[i] < 0)
+                return "ERROR: invalid channel snapshot";
+            channels[i] = NativeLuaRuntime.utf8(name);
+            if (channels[i].length > 96) return "ERROR: invalid channel snapshot";
+        }
+        byte[][] users = new byte[members.size()][];
+        for (int i = 0; i < members.size(); i++) {
+            String value = members.get(i);
+            int field = i % LuaUserSnapshot.FIELDS;
+            int limit = field == 3 ? 256 : field == 1 ? 32 : 96;
+            if (!safeField(value) || (field == 0 && value.isEmpty()))
+                return "ERROR: invalid user snapshot";
+            users[i] = NativeLuaRuntime.utf8(value);
+            if (users[i].length >= limit) return "ERROR: invalid user snapshot";
+        }
+        byte[][] storagePairs = storageMirror.resolve(scriptId, version, canStore, stored);
+        if (storagePairs == null) return "ERROR: invalid or missing Lua storage revision";
+
+        byte[][] identity = new byte[0][];
+        byte[][] realnames = new byte[0][];
+        byte[][] channelState = null;
+        if (canRead) {
+            if ("history".equals(event)) {
+                identity = new byte[][] {
+                    NativeLuaRuntime.utf8(request.getString(EXTRA_HISTORY_IDENT, "")),
+                    NativeLuaRuntime.utf8(request.getString(EXTRA_HISTORY_HOST, ""))
+                };
+            } else {
+                String[] sender = request.getStringArray(EXTRA_SENDER);
+                if (sender != null && (sender.length == 4 || sender.length == 5 ||
+                        (sender.length == 6 && "message".equals(event)))) {
+                    identity = checkedFields(java.util.Arrays.asList(sender), new int[]{95,255,31,95,257,1600});
+                    if (identity == null) identity = new byte[0][];
+                }
+            }
+            java.util.ArrayList<String> extra = request.getStringArrayList(EXTRA_ROSTER_REALNAMES);
+            if (extra != null && extra.size() == members.size() / LuaUserSnapshot.FIELDS && !extra.isEmpty()) {
+                realnames = new byte[extra.size()][];
+                for (int i = 0; i < extra.size(); i++)
+                    realnames[i] = NativeLuaRuntime.utf8(LuaIdentityQuery.valid(extra.get(i), 257) ? extra.get(i) : "");
+            }
+            java.util.ArrayList<String> modes = request.getStringArrayList(EXTRA_CHANNEL_STATE);
+            if ("identity".equals(event) && modes != null && modes.size() <= 64 * 3 && modes.size() % 3 == 0)
+                channelState = checkedFields(modes, new int[]{8,512,32});
+        }
+
+        String runtimeId = scopedRuntimeIds.getOrDefault(scriptId + ":" + server, scriptId);
+        long nativeStart = System.nanoTime();
+        byte[][] result = NativeLuaRuntime.dispatchWithMetadata(runtimeId, event,
+                NativeLuaRuntime.utf8(server), channelBytes, nickBytes, textBytes,
+                NativeLuaRuntime.utf8(request.getString(EXTRA_MESSAGE_TYPE, "")), request.getLong(EXTRA_TIME),
+                channels, counts, request.getBoolean(EXTRA_CHANNELS_TRUNCATED, false), users,
+                request.getBoolean(EXTRA_USERS_TRUNCATED, false), canRead, storagePairs, canStore,
+                identity, version, NativeLuaRuntime.utf8(request.getString(EXTRA_SOURCE_ID, "")), realnames, channelState);
+        request.putLong(EXTRA_NATIVE_NANOS, System.nanoTime() - nativeStart);
+        if (result == null || result.length < 1 || (result.length - 1) % 3 != 0 ||
+                result.length > 1 + MAX_ACTIONS * 3)
+            return "ERROR: Lua script not loaded";
+        String status = NativeLuaRuntime.decode(result[0]);
+        if ("OK".equals(status))
+            for (int i = 1; i < result.length; i++) actions.add(NativeLuaRuntime.decode(result[i]));
+        return status;
+    }
+
+    private static boolean safeField(String value) {
+        return value != null && value.indexOf('\0') < 0 && value.indexOf('\r') < 0 && value.indexOf('\n') < 0;
+    }
+
+    private static byte[][] checkedFields(java.util.List<String> values, int[] caps) {
+        byte[][] result = new byte[values.size()][];
+        for (int i = 0; i < values.size(); i++) {
+            String value = values.get(i);
+            if (!LuaIdentityQuery.valid(value, caps[i % caps.length])) return null;
+            result[i] = NativeLuaRuntime.utf8(value);
+        }
+        return result;
     }
 
     private void returnReply(Message message, String scriptId, String status,

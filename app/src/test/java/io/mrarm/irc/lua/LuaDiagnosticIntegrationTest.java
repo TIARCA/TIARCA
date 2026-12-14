@@ -85,7 +85,7 @@ public class LuaDiagnosticIntegrationTest {
         assertTrue(composer.contains("selectedChannel, draft, this);"));
         assertTrue(coordinator.contains("public boolean onCommand("));
         assertTrue(coordinator.contains("return enqueue(\"command\""));
-        assertTrue(service.contains("\"command\".equals(event)"));
+        assertTrue(service.contains("LuaEventSubscriptions.eventIndex(event) < 0"));
     }
 
     @Test public void luaDocumentImportUsesModernResultContract() throws Exception {

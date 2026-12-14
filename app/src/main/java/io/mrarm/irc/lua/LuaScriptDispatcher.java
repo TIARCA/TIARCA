@@ -217,17 +217,7 @@ public final class LuaScriptDispatcher {
 
         Pending(String id, String server, String channel, String nick,
                 String event, boolean isEvent, long generation, String commandText) {
-            this.scriptId = id;
-            this.server = server;
-            this.channel = channel;
-            this.nick = nick;
-            this.event = event;
-            this.commandText = commandText;
-            this.eventText = "";
-            this.eventTimestamp = 0L;
-            this.identityQuery = null;
-            this.isEvent = isEvent;
-            this.generation = generation;
+            this(id, server, channel, nick, event, isEvent, generation, commandText, "", 0L, null);
         }
 
         Pending(String id, String server, String channel, String nick,
@@ -1721,22 +1711,23 @@ public final class LuaScriptDispatcher {
                     } else shared.prepare(script, slot, false);
                 }
             } finally {
-                queuedEvents.decrementAndGet();
-                if (admitOrdinary) ordinaryIngress.decrementAndGet();
-                if(autoMod)autoModIngress.decrementAndGet();
-                if(harvester)harvesterIngress.decrementAndGet();
+                releaseIngress(admitOrdinary, autoMod, harvester);
             }
         };
         boolean accepted=io.post(process);
         if (!accepted) {
-            queuedEvents.decrementAndGet();
-            if (admitOrdinary) ordinaryIngress.decrementAndGet();
-            if(autoMod)autoModIngress.decrementAndGet();
-            if(harvester)harvesterIngress.decrementAndGet();
+            releaseIngress(admitOrdinary, autoMod, harvester);
             metrics.inc(LuaEngineMetrics.Count.POST_FAILED);
         }
         if(accepted||durableAccepted)metrics.inc(LuaEngineMetrics.Count.ENQUEUED);
         return accepted||durableAccepted;
+    }
+
+    private void releaseIngress(boolean ordinary, boolean autoMod, boolean harvester) {
+        queuedEvents.decrementAndGet();
+        if (ordinary) ordinaryIngress.decrementAndGet();
+        if (autoMod) autoModIngress.decrementAndGet();
+        if (harvester) harvesterIngress.decrementAndGet();
     }
 
     private ServerConnectionData liveConnectionData(String server) {

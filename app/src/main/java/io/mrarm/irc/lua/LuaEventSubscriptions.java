@@ -43,24 +43,31 @@ final class LuaEventSubscriptions {
             entry.mask = mask >= 0 && (mask & ~VALID_MASK) == 0 ? mask : UNKNOWN;
     }
 
-    synchronized boolean mayUseIdentityV2(String script, String network) {
+    private Entry entryFor(String script, String network) {
         Entry entry = entries.get(key(script, network));
-        if (entry == null) entry = entries.get(key(script, ""));
+        return entry == null ? entries.get(key(script, "")) : entry;
+    }
+
+    static int eventIndex(String event) {
+        for (int i = 0; i < EVENTS.length; i++)
+            if (EVENTS[i].equals(event)) return i;
+        return -1;
+    }
+
+    synchronized boolean mayUseIdentityV2(String script, String network) {
+        Entry entry = entryFor(script, network);
         return entry == null || entry.mask == UNKNOWN || (entry.mask & IDENTITY_V2) != 0;
     }
 
     synchronized boolean usesIdentityV2(String script, String network) {
-        Entry entry = entries.get(key(script, network));
-        if (entry == null) entry = entries.get(key(script, ""));
+        Entry entry = entryFor(script, network);
         return entry != null && entry.mask != UNKNOWN && (entry.mask & IDENTITY_V2) != 0;
     }
 
     synchronized boolean accepts(String script, String network, String event) {
-        Entry entry = entries.get(key(script, network));
-        if (entry == null) entry = entries.get(key(script, ""));
+        Entry entry = entryFor(script, network);
         if (entry == null || entry.mask == UNKNOWN) return true;
-        for (int i = 0; i < EVENTS.length; i++)
-            if (EVENTS[i].equals(event)) return (entry.mask & (1 << i)) != 0;
-        return true; // Future event kinds must not be silently suppressed.
+        int i = eventIndex(event);
+        return i < 0 || (entry.mask & (1 << i)) != 0; // Future kinds are not silently suppressed.
     }
 }
