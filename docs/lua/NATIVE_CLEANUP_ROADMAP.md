@@ -4,11 +4,21 @@ Decisione dell'utente, 14 dicembre 2026. **Ricostruzione selettiva autorizzata i
 
 Branch unico: `feature/identity-engine-complete`, [PR #346](https://github.com/TIARCA/TIARCA/pull/346), ancora draft. Snapshot di arresto: `a7153b612d699c2b71de8b8a5d7b05358c09d940`, CI #1548, audit #47 e workflow #719 conclusi con successo (esecuzione effettiva della doppia build non implicita). Main `820a3451768e47ed4647acff700f1f7199cfd30d`, release v0.9.10, versionCode 91000. Verificare sempre live prima di intervenire.
 
+## Mandato di riprogettazione strutturale — 14 dicembre 2026
+
+L'utente autorizza la sostituzione anche integrale delle implementazioni e la rinuncia alle vecchie compatibilità quando il vantaggio è concreto in termini di stabilità, risorse o semplicità. Questa decisione prevale sulle precedenti cautele relative alla sola retrocompatibilità legacy. Non conservare più un'architettura solo perché già implementata; preservare le capacità utili della TIARCA attuale.
+
+- Progettare per il modello futuro, con una sola fonte autorevole per ogni dato e un solo percorso ordinario per ciascuna responsabilità. Eliminare adattatori, doppie rappresentazioni, cache e protocolli paralleli quando realmente superflui.
+- Formati interni, protocolli Lua legacy, schemi non pubblicati e percorsi compatibili con vecchie Candidate possono essere ritirati; prima identificare i consumatori reali e aggiornare gli script integrati, la documentazione e i test interessati.
+- Preferire migrazioni una tantum, atomiche, verificabili e idempotenti dal formato della release pubblica v0.9.10; supportare formati più antichi solo se il costo è giustificato. Distinguere dati derivati ricostruibili da configurazioni, cronologie e stato utente non ricostruibile. Se non è ragionevole migrare un formato, esplicitare esattamente il dato/compatibilità interessato, il vantaggio e l'eventuale possibilità di esportazione o recupero. Nessuna cancellazione silenziosa dei dati.
+- Non interpretare il mandato come autorizzazione a ridurre sicurezza, consensi, isolamento Lua, funzionalità attuali, separazione PVT, compatibilità F-Droid, riproducibilità o supporto Android dichiarato. Perdita irreversibile di dati utente non ricostruibili o rimozione di funzionalità attuali: documentare il compromesso prima di accettarlo.
+- Il tetto di 3.700.000 byte Java rimane vincolante; la qualità e le misure effettive di utilizzo risorse restano necessarie. Non spostare semplicemente codice in un altro linguaggio.
+
 ## Requisiti vincolanti
 
 - **Massimo 3.700.000 byte complessivi di sorgenti Java di produzione** di app e chatlib. Includere eventuali nuovi source set di produzione o moduli, senza doppio conteggio. Riportare separatamente il perimetro storico (incluso il manifest di 84 byte), i sorgenti di produzione complessivi per linguaggio e le dipendenze: il tetto riguarda Java, non gli altri linguaggi. Kotlin, C/C++, Lua, SQL o altre soluzioni sono ammesse se riducono la complessità complessiva senza sacrificare funzionalità, spazio, risorse, manutenibilità, sicurezza, compatibilità Android/F-Droid e riproducibilità. Vietato il mero trasferimento contabile del codice; dimostrare i vantaggi e il costo totale prima di accettare la migrazione.
 - Leggerezza reale: minimizzare APK, installazione, dati/cache persistenti, RAM, CPU, batteria, I/O e latenza. Nessun peggioramento significativo a parità di carico e funzionalità rispetto ai riferimenti, senza decisione esplicita dell'utente. Il tetto sui sorgenti è necessario ma non sufficiente.
-- Nessuna architettura è intoccabile, incluso Identity Engine, Lua/AutoMod e storage. Preferire eliminazione, riuso, algoritmi semplici e primitive Android/SQLite a nuovi strati. Sono ammesse riprogettazioni coerenti anche ampie. Non introdurre nuove funzioni durante questa revisione. Cambiamenti funzionali, perdita di dati, riduzione di retention o rimozione di funzionalità concordate richiedono decisione esplicita dell'utente; non sacrificare sicurezza, scope, consensi, stabilità, leggibilità o compatibilità necessaria. Non comprimere artificiosamente la formattazione o rimuovere commenti utili per ottenere il numero.
+- Nessuna architettura è intoccabile, incluso Identity Engine, Lua/AutoMod e storage. Preferire eliminazione, riuso, algoritmi semplici e primitive Android/SQLite a nuovi strati. Sono ammesse riprogettazioni coerenti anche ampie. Non introdurre nuove funzioni durante questa revisione. Cambiamenti funzionali, perdita irreversibile di dati utente non ricostruibili, riduzione di retention o rimozione di funzionalità concordate richiedono decisione esplicita; il ritiro della retrocompatibilità legacy è autorizzato alle condizioni del mandato sopra. Non sacrificare sicurezza, scope, consensi, stabilità, leggibilità o compatibilità necessaria. Non comprimere artificiosamente la formattazione o rimuovere commenti utili per ottenere il numero.
 - Se i requisiti non risultano raggiungibili insieme, fermarsi e presentare alternative e compromessi misurati; non modificare il tetto e non accettare unilateralmente una regressione.
 
 ## Baseline misurate
@@ -64,6 +74,14 @@ Baseline di progetto: `42a377a7` (3.620.130 byte). Punto di ripartenza: `553c343
 | S5 Verifica | tetto 3700000 | CI, Lint, sicurezza, F-Droid, riproducibilità e misure comparabili su Android. Candidate solo previa autorizzazione |
 
 Le crescite sono misure di perimetri directory, non stime di risparmio. Non imporre budget arbitrari ai singoli moduli e non cancellare funzionalità per rispettarli. R1–R6 e le relative evidenze restano consultabili al commit `553c343`; non continuare la precedente sequenza di micro-interventi. S1 in corso; se l'architettura alternativa non raggiunge l'obiettivo, esplicitare il divario e le alternative prima di accettare qualunque compromesso.
+
+## Metodo per macro-interventi
+
+Il punto di partenza verificato è `023e89b`: CI #1562, audit #61 e riproducibilità #733 conclusi con successo; 3.998.137 byte Java in 542 file, eccedenza 298.137. L'esecuzione effettiva di ogni singola prova condizionale non si deduce dal risultato verde del workflow.
+
+Procedere per sottosistemi completi: analisi dei percorsi end-to-end e delle dipendenze, confronto con il riferimento, definizione dell'architettura sostitutiva e dei contratti da mantenere, implementazione coordinata, test di comportamento e migrazione, misura dei byte e delle risorse disponibili, rimozione dei percorsi sostituiti. Preferire macro-interventi nell'ordine delle decine di KB, senza imporre quote arbitrarie che incentivino tagli o perdita di qualità. Obiettivo operativo indicativo: 5–10 macro-interventi, non un impegno sul numero né una stima verificata di risparmio.
+
+S1: riprogettare insieme host, IPC, storage e protocollo AutoMod, distinguendo gli script integrati da quelli legacy. S2: riprogettare insieme archivio identità, indici, proiezioni e cronologie, mantenendo separazione PVT e storico. S3: formato e percorso comuni per backup/configurazioni, con migrazioni una tantum. S4: rimozione del codice sostituito e ridondante residuo, valutazione delle risorse e delle dipendenze. S5: verifica finale completa. Non tornare alla coda di piccoli accorpamenti per singolo metodo.
 
 ## Metodo
 
