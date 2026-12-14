@@ -686,26 +686,8 @@ public final class LuaScriptStore {
                 zip.addStream(new ByteArrayInputStream(sourceBytes(s)), params);
                 if(LuaModerationPolicy.v4Script(s)) {
                     storage.exportValues(zip,params,s.id,autoModStorage.portable(s.id));
-                    File config=File.createTempFile("automod-config-", ".bin", context.getCacheDir());
-                    try {
-                        try(java.io.OutputStream out=new java.io.BufferedOutputStream(new java.io.FileOutputStream(config))) {
-                            autoModStorage.exportConfig(s.id,out);
-                        }
-                        params.setFileNameInZip("lua_scripts/"+s.id+".config.bin");
-                        try(InputStream in=new java.io.BufferedInputStream(new java.io.FileInputStream(config))) {
-                            zip.addStream(in,params);
-                        }
-                    } finally {config.delete();}
-                    File stats=File.createTempFile("automod-stats-", ".bin", context.getCacheDir());
-                    try {
-                        try(java.io.OutputStream out=new java.io.BufferedOutputStream(new java.io.FileOutputStream(stats))) {
-                            autoModStorage.exportStats(s.id,out);
-                        }
-                        params.setFileNameInZip("lua_scripts/"+s.id+".stats.bin");
-                        try(InputStream in=new java.io.BufferedInputStream(new java.io.FileInputStream(stats))) {
-                            zip.addStream(in,params);
-                        }
-                    } finally {stats.delete();}
+                    exportAutoModTable(zip,params,s.id,"config",autoModStorage::exportConfig);
+                    exportAutoModTable(zip,params,s.id,"stats",autoModStorage::exportStats);
                 } else storage.export(zip, params, s.id);
             }
             params.setFileNameInZip(BACKUP_INDEX);
@@ -714,6 +696,24 @@ public final class LuaScriptStore {
         } catch (JSONException error) {
             throw new IOException(error);
         }
+    }
+
+    private interface AutoModExport {
+        void write(String script, java.io.OutputStream out) throws IOException;
+    }
+
+    private void exportAutoModTable(ZipFile zip, ZipParameters params, String script,
+                                    String type, AutoModExport export) throws IOException {
+        File file=File.createTempFile("automod-"+type+"-", ".bin", context.getCacheDir());
+        try {
+            try(java.io.OutputStream out=new java.io.BufferedOutputStream(new java.io.FileOutputStream(file))) {
+                export.write(script,out);
+            }
+            params.setFileNameInZip("lua_scripts/"+script+"."+type+".bin");
+            try(InputStream in=new java.io.BufferedInputStream(new java.io.FileInputStream(file))) {
+                zip.addStream(in,params);
+            }
+        } finally {file.delete();}
     }
 
     /** Fully validated on-disk replacement, without execution permissions. */
@@ -767,8 +767,7 @@ public final class LuaScriptStore {
                         writeSourceFile(new File(staged, safe.id + ".lua"), source);
                         stagedStorage.restoreValidated(safe.id, stagedStorage.inspectBackup(zip, safe.id));
                         if (LuaModerationPolicy.v4Script(safe)) {
-                            Map<String,String> values = stagedStorage.read(safe.id);
-                            LuaAutoModConfig.migrate(null, values.get("v4.cfg"), values.get("v4.allow"));
+                            stagedAutoMod.initialize(safe.id);
                             FileHeader config = zip.getFileHeader(path + ".config.bin");
                             if (config != null) {
                                 try (InputStream in = new java.io.BufferedInputStream(zip.getInputStream(config))) {

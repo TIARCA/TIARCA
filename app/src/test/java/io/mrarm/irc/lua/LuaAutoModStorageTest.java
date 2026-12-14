@@ -330,13 +330,28 @@ public class LuaAutoModStorageTest {
     @Test public void legacyPartialPeriodsAndTotalsSurvivePortableStatsRoundTrip() throws Exception {
         String legacyStats=SERVER+"\t#room\t"+(NOW-100)+"\t"+(NOW-10)
                 +"\t5,1,0,0,0,0,0\t"+String.format(java.util.Locale.ROOT,"%010x1%010x2",NOW-5,NOW-4);
-        LuaScriptStorage.Snapshot state=db.snapshot(SCRIPT,SERVER,null,NOW,false);
-        assertTrue(db.commit(SCRIPT,state.version,Arrays.asList("store","v4.stat0",legacyStats)));
+        // A pre-v10 database may still hold shards written by an older script.
+        db.snapshot(SCRIPT,SERVER,null,NOW,false);
+        android.database.sqlite.SQLiteDatabase raw=db.getWritableDatabase();
+        raw.execSQL("INSERT INTO settings VALUES(?,?,?)",new Object[]{SCRIPT,"v4.stat0",legacyStats});
+        raw.setVersion(9);
+        db.close();
+        db=new LuaAutoModStorage(context,directory,legacy);
         String all=stats("mod stats all",NOW+1);
         assertTrue(all.contains("Avvisi: 5"));assertTrue(all.contains("Mute 2m: 1"));
         String period=stats("mod stats 1d",NOW+1);
         assertTrue(period.contains("Avvisi: 1"));assertTrue(period.contains("periodo parziale"));
         assertFalse(db.portable(SCRIPT).containsKey("v4.stat0"));
+        db.close();
+        assertEquals(all,stats("mod stats all",NOW+1));
+        LuaScriptStorage.Snapshot current=db.snapshot(SCRIPT,SERVER,null,NOW,false);
+        try {
+            db.commit(SCRIPT,current.version,Arrays.asList("store","custom","should rollback",
+                    "store","v4.stat0",legacyStats));
+            fail("Retired shard write accepted");
+        } catch(IOException expected) { }
+        assertFalse(db.portable(SCRIPT).containsKey("custom"));
+        assertEquals(all,stats("mod stats all",NOW+1));
         java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
         db.exportStats(SCRIPT,out);
         byte[] backup=out.toByteArray();
@@ -350,6 +365,23 @@ public class LuaAutoModStorageTest {
                     java.util.Arrays.copyOf(backup,backup.length-1)));
             fail("Truncated statistics backup accepted");
         } catch(IOException expected) { }
+    }
+
+    @Test public void legacyStateFileImportsStatisticsExactlyOnceAndRetainsInvalidShard() throws Exception {
+        String legacyStats=SERVER+"\t#room\t"+NOW+"\t0\t1,0,0,0,0,0,0\t"
+                +String.format(java.util.Locale.ROOT,"%010x1",NOW);
+        legacy.apply(SCRIPT,"store","v4.stat0",legacyStats);
+        legacy.apply(SCRIPT,"store","v4.stat1","malformed");
+        legacy.apply(SCRIPT,"store","custom","value");
+        String all=stats("mod stats all",NOW+1);
+        assertTrue(all.contains("Avvisi: 1"));
+        assertTrue(all.contains("periodo parziale"));
+        assertEquals("value",db.portable(SCRIPT).get("custom"));
+        assertFalse(db.portable(SCRIPT).containsKey("v4.stat0"));
+        assertFalse(db.portable(SCRIPT).containsKey("v4.stat1"));
+        assertTrue(legacy.read(SCRIPT).isEmpty());
+        db.close();
+        assertEquals(all,stats("mod stats all",NOW+1));
     }
 
     @Test public void schemaSevenRetiresWatchdogWithoutDroppingCurrentHistory() throws Exception {

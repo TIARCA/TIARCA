@@ -106,10 +106,9 @@ public class LuaScriptBackupTest {
             }
             try(ZipFile zip=new ZipFile(initial)){store.restoreFromBackup(zip);}
             LuaAutoModStorage db=ReflectionHelpers.getField(store,"autoModStorage");
+            // Seed the current SQL format, not a retired live shard write.
+            LuaAutoModStatsStorage.record(db.getWritableDatabase(),id,server,"#room",at,1);
             LuaScriptStorage.Snapshot state=db.snapshot(id,server,null,at,false);
-            assertTrue(db.commit(id,state.version,java.util.Arrays.asList("store","v4.stat0",
-                    server+"\t#room\t"+at+"\t0\t1,0,0,0,0,0,0\t"+String.format(java.util.Locale.ROOT,"%010x1",at))));
-            state=db.snapshot(id,server,null,at,false);
             assertTrue(db.commit(id,state.version,java.util.Arrays.asList("store",LuaAutoModConfig.ADD,"#room",
                     "store",LuaAutoModConfig.ALLOW,"acct\tNick")));
             try(ZipFile zip=new ZipFile(backup)){

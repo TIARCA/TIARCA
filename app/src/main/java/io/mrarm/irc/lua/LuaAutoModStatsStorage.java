@@ -46,31 +46,25 @@ final class LuaAutoModStatsStorage {
         bucket(db,script,server,channel,at,kind,1);
     }
 
-    /** In one transaction, retire the old three capped shards. Preserve malformed raw
-     * shards separately so a damaged statistic cannot disable live moderation. */
-    static void migrate(SQLiteDatabase db,String script) {
-        List<String[]> shards=new ArrayList<>();
-        try(Cursor c=db.rawQuery("SELECT k,v FROM settings WHERE script=? AND k IN ('v4.stat0','v4.stat1','v4.stat2')",
-                new String[]{script})) {
-            while(c.moveToNext())shards.add(new String[]{c.getString(0),c.getString(1)});
-        }
-        if(shards.isEmpty())return;
-        db.beginTransaction();
+    /** Caller owns the transaction. Preserve malformed raw shards separately
+     * so damaged old statistics cannot disable live moderation. */
+    static void importShard(SQLiteDatabase db,String script,String key,String value) {
         try {
-            for(String[] shard:shards) {
-                try {
-                    List<LuaAutoModStats.Legacy> rows=LuaAutoModStats.legacy(shard[1]);
-                    for(LuaAutoModStats.Legacy row:rows) {
-                        coverage(db,script,row.server,row.channel,row.first,row.cut);
-                        for(LuaAutoModStats.Bucket b:row.buckets)bucket(db,script,row.server,row.channel,b.at,b.kind,b.count);
-                    }
-                } catch(IOException invalid) {
-                    writeInvalid(db,script,shard[0],shard[1]);
-                }
-                db.delete("settings","script=? AND k=?",new String[]{script,shard[0]});
+            for(LuaAutoModStats.Legacy row:LuaAutoModStats.legacy(value)) {
+                coverage(db,script,row.server,row.channel,row.first,row.cut);
+                for(LuaAutoModStats.Bucket b:row.buckets)bucket(db,script,row.server,row.channel,b.at,b.kind,b.count);
             }
-            db.setTransactionSuccessful();
-        } finally {db.endTransaction();}
+        } catch(IOException invalid) {
+            writeInvalid(db,script,key,value);
+        }
+    }
+
+    /** Schema upgrade only; no migration checks in the event path. */
+    static void migrateAll(SQLiteDatabase db) {
+        try(Cursor c=db.rawQuery("SELECT script,k,v FROM settings WHERE k IN ('v4.stat0','v4.stat1','v4.stat2')",null)) {
+            while(c.moveToNext())importShard(db,c.getString(0),c.getString(1),c.getString(2));
+        }
+        db.delete("settings","k IN ('v4.stat0','v4.stat1','v4.stat2')",null);
     }
 
     /** Keep precise rolling 30-day periods; older events contribute only to all-time totals. */
