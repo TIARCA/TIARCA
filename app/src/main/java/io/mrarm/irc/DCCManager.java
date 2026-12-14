@@ -51,7 +51,7 @@ import io.mrarm.chatlib.irc.dcc.DCCServer;
 import io.mrarm.chatlib.irc.dcc.DCCServerManager;
 import io.mrarm.chatlib.irc.dcc.DCCUtils;
 import io.mrarm.irc.upnp.PortMapper;
-import io.mrarm.irc.upnp.rpc.AddPortMappingCall;
+import io.mrarm.irc.upnp.rpc.UPnPRemoteCall;
 import io.mrarm.irc.util.FormatUtils;
 import io.mrarm.irc.util.AppExecutors;
 import io.mrarm.irc.util.DiagnosticLog;
@@ -472,7 +472,7 @@ public class DCCManager implements DCCServerManager.UploadListener, DCCClient.Cl
                     DiagnosticLog.d(mContext, "DCC", () ->
                             transferId + " requesting UPnP port mapping");
                     mapping = PortMapper.mapPort(new PortMapper.PortMappingRequest(
-                            AddPortMappingCall.PROTOCOL_TCP, upload.getPort(),
+                            UPnPRemoteCall.PROTOCOL_TCP, upload.getPort(),
                             upload.getPort(), "TIARCA IRC DCC transfer"));
                     synchronized (mUploads) {
                         if (!mUploads.containsKey(upload.getServer()))

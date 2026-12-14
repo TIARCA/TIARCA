@@ -11,7 +11,6 @@ import java.io.IOException;
 import java.io.StringWriter;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.security.InvalidParameterException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -27,103 +26,122 @@ import javax.xml.transform.stream.StreamResult;
 import io.mrarm.irc.upnp.UPnPHttpClient;
 import io.mrarm.irc.upnp.XMLParseHelper;
 
-public abstract class UPnPRemoteCall {
+/** The four WAN control actions share the same SOAP transport and argument encoding. */
+public final class UPnPRemoteCall {
+    private static final String NS_SOAP = "http://schemas.xmlsoap.org/soap/envelope/";
+    public static final String ADD_ANY = "AddAnyPortMapping";
+    public static final String PROTOCOL_TCP = "TCP";
 
-    public static final String NS_SOAP = "http://schemas.xmlsoap.org/soap/envelope/";
+    private UPnPRemoteCall() {}
 
+    public static String externalAddress(URL endpoint, String service)
+            throws IOException, SAXException, TransformerException, UPnPRPCError {
+        Element body = send(endpoint, service, "GetExternalIPAddress");
+        return XMLParseHelper.getChildElementValue(response(body, "GetExternalIPAddress"),
+                "NewExternalIPAddress", null);
+    }
 
-    protected Document doSend(URL serviceEndpoint) throws IOException, SAXException,
-            TransformerException, UPnPRPCError {
-        if (!validate())
-            throw new InvalidParameterException("Validation of the request failed");
-        Document doc = buildDocument();
+    public static int addMapping(URL endpoint, String service, boolean any, int externalPort,
+                                 String protocol, int internalPort, String client,
+                                 String description, int lease)
+            throws IOException, SAXException, TransformerException, UPnPRPCError {
+        if (externalPort == -1 || internalPort == -1 || protocol == null || client == null)
+            throw new IllegalArgumentException("Invalid UPnP mapping");
+        String action = any ? ADD_ANY : "AddPortMapping";
+        Element body = send(endpoint, service, action, mappingArguments(externalPort, protocol,
+                internalPort, client, description, lease));
+        return any ? Integer.parseInt(XMLParseHelper.getChildElementValue(response(body, action),
+                "NewReservedPort", "")) : externalPort;
+    }
 
-        Log.d("UPnPRemoteCall", "Request action: " + getSOAPAction());
+    public static void removeMapping(URL endpoint, String service, int port, String protocol)
+            throws IOException, SAXException, TransformerException, UPnPRPCError {
+        if (port == -1 || protocol == null)
+            throw new IllegalArgumentException("Invalid UPnP mapping");
+        send(endpoint, service, "DeletePortMapping", "NewRemoteHost", "",
+                "NewExternalPort", String.valueOf(port), "NewProtocol", protocol);
+    }
 
+    static String[] mappingArguments(int externalPort, String protocol, int internalPort,
+                                     String client, String description, int lease) {
+        return new String[] {"NewRemoteHost", "", "NewExternalPort", String.valueOf(externalPort),
+                "NewProtocol", protocol, "NewInternalPort", String.valueOf(internalPort),
+                "NewInternalClient", client, "NewEnabled", "1",
+                "NewPortMappingDescription", description != null ? description : "",
+                "NewLeaseDuration", String.valueOf(lease)};
+    }
+
+    private static Element send(URL endpoint, String service, String action, String... arguments)
+            throws IOException, SAXException, TransformerException, UPnPRPCError {
+        String soapAction = service + "#" + action;
+        Log.d("UPnPRemoteCall", "Request action: " + soapAction);
         Transformer transformer = TransformerFactory.newInstance().newTransformer();
         transformer.setOutputProperty(OutputKeys.METHOD, "xml");
         transformer.setOutputProperty(OutputKeys.ENCODING, "UTF-8");
-        StringWriter xmlWriter = new StringWriter();
-        transformer.transform(new DOMSource(doc), new StreamResult(xmlWriter));
-        String xmlBodyString = xmlWriter.toString();
-        Log.d("UPnPRemoteCall", "Request body: " + xmlBodyString);
-        byte[] xmlBodyBytes = xmlBodyString.getBytes(StandardCharsets.UTF_8);
-
+        StringWriter writer = new StringWriter();
+        transformer.transform(new DOMSource(buildDocument(service, action, arguments)),
+                new StreamResult(writer));
         Map<String, String> headers = new LinkedHashMap<>();
         headers.put("Content-Type", "text/xml; charset=\"utf-8\"");
-        headers.put("SOAPAction", "\"" + getSOAPAction() + "\"");
-        UPnPHttpClient.Response response =
-                UPnPHttpClient.post(serviceEndpoint, headers, xmlBodyBytes);
-        Log.d("UPnPRemoteCall", "Response status: " + response.getStatusCode());
+        headers.put("SOAPAction", "\"" + soapAction + "\"");
+        UPnPHttpClient.Response reply = UPnPHttpClient.post(endpoint, headers,
+                writer.toString().getBytes(StandardCharsets.UTF_8));
+        Log.d("UPnPRemoteCall", "Response status: " + reply.getStatusCode());
+        return parseBody(reply.getBody());
+    }
 
-        byte[] responseBytes = response.getBody();
-        if (responseBytes.length == 0)
+    static Element parseBody(byte[] bytes) throws IOException, SAXException, UPnPRPCError {
+        if (bytes.length == 0)
             throw new IOException("Empty UPnP RPC response");
-        Log.d("UPnPRemoteCall", "Response: " +
-                new String(responseBytes, StandardCharsets.UTF_8));
-
-        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-        factory.setNamespaceAware(true);
-        Document ret;
+        Document doc;
         try {
-            ret = factory.newDocumentBuilder().parse(new ByteArrayInputStream(responseBytes));
+            doc = factory().newDocumentBuilder().parse(new ByteArrayInputStream(bytes));
         } catch (ParserConfigurationException e) {
-            throw new RuntimeException(e);
+            throw new IOException("Cannot initialize UPnP XML parser", e);
         }
-        if (!ret.getDocumentElement().getLocalName().equals("Envelope"))
+        if (!"Envelope".equals(doc.getDocumentElement().getLocalName()))
             throw new IOException("Invalid reply");
-        Element body = XMLParseHelper.findChildElement(ret.getDocumentElement(), "Body");
+        Element body = XMLParseHelper.findChildElement(doc.getDocumentElement(), "Body");
+        if (body == null)
+            throw new IOException("Missing SOAP body");
         Element fault = XMLParseHelper.findChildElement(body, "Fault");
         if (fault != null)
             throw new UPnPRPCError(fault);
-        return ret;
+        return body;
     }
 
-    protected abstract boolean validate();
+    static Element response(Element body, String action) throws IOException {
+        Element result = XMLParseHelper.findChildElement(body, action + "Response");
+        if (result == null)
+            throw new IOException("No response element");
+        return result;
+    }
 
-    protected abstract String getSOAPAction();
-
-
-    /* XML building */
-
-    public Document buildDocument() {
+    private static DocumentBuilderFactory factory() {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setNamespaceAware(true);
+        return factory;
+    }
+
+    static Document buildDocument(String service, String action, String... arguments) {
         Document doc;
         try {
-            doc = factory.newDocumentBuilder().getDOMImplementation()
+            doc = factory().newDocumentBuilder().getDOMImplementation()
                     .createDocument(NS_SOAP, "s:Envelope", null);
         } catch (ParserConfigurationException e) {
-            throw new RuntimeException(e);
+            throw new IllegalStateException(e);
         }
-        doc.getDocumentElement().setAttribute("s:encodingStyle",
-                "http://schemas.xmlsoap.org/soap/encoding/");
-        buildEnvelope(doc.getDocumentElement());
+        Element envelope = doc.getDocumentElement();
+        envelope.setAttribute("s:encodingStyle", "http://schemas.xmlsoap.org/soap/encoding/");
+        Element body = doc.createElementNS(NS_SOAP, "s:Body");
+        envelope.appendChild(body);
+        Element request = doc.createElementNS(service, "u:" + action);
+        body.appendChild(request);
+        for (int i = 0; i < arguments.length; i += 2) {
+            Element arg = doc.createElement(arguments[i]);
+            arg.setTextContent(arguments[i + 1]);
+            request.appendChild(arg);
+        }
         return doc;
     }
-
-
-    protected void buildEnvelope(Element envelope) {
-        Document document = envelope.getOwnerDocument();
-        Element body = document.createElementNS(NS_SOAP, "s:Body");
-        envelope.appendChild(body);
-        buildBody(body);
-    }
-
-    protected void buildBody(Element body) {
-        Document document = body.getOwnerDocument();
-        Element request = createRequest(document);
-        body.appendChild(request);
-    }
-
-    protected abstract Element createRequest(Document document);
-
-
-    protected static Element addArgumentNode(Element container, String name, String value) {
-        Element ret = container.getOwnerDocument().createElement(name);
-        ret.setTextContent(value);
-        container.appendChild(ret);
-        return ret;
-    }
-
 }

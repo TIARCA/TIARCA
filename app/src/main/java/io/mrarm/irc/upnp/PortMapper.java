@@ -12,14 +12,8 @@ import java.util.Random;
 
 import javax.xml.transform.TransformerException;
 
-import io.mrarm.irc.upnp.rpc.AddAnyPortMappingCall;
-import io.mrarm.irc.upnp.rpc.AddAnyPortMappingResponse;
-import io.mrarm.irc.upnp.rpc.AddPortMappingCall;
-import io.mrarm.irc.upnp.rpc.BaseAddPortMappingCall;
-import io.mrarm.irc.upnp.rpc.DeletePortMappingCall;
-import io.mrarm.irc.upnp.rpc.GetExternalIPAddressCall;
-import io.mrarm.irc.upnp.rpc.GetExternalIPAddressResponse;
 import io.mrarm.irc.upnp.rpc.UPnPRPCError;
+import io.mrarm.irc.upnp.rpc.UPnPRemoteCall;
 import io.mrarm.irc.util.DiagnosticLog;
 
 public class PortMapper {
@@ -86,10 +80,7 @@ public class PortMapper {
                     DiagnosticLog.d("UPNP", () -> "Local gateway route resolved");
                     String externalIP;
                     try {
-                        GetExternalIPAddressCall call =
-                                new GetExternalIPAddressCall(service.getServiceType());
-                        GetExternalIPAddressResponse resp = call.send(serviceURL);
-                        externalIP = resp.getNewExternalIPAddress();
+                        externalIP = UPnPRemoteCall.externalAddress(serviceURL, serviceType);
                         DiagnosticLog.d("UPNP", () -> "External address query succeeded");
                     } catch (Exception e) {
                         Log.w("PortMapper", "Failed to send GetExternalIPAddressCall request");
@@ -99,15 +90,12 @@ public class PortMapper {
                     }
 
                     if (controlDescription != null &&
-                            controlDescription.findAction(AddAnyPortMappingCall.ACTION_NAME) !=
+                            controlDescription.findAction(UPnPRemoteCall.ADD_ANY) !=
                                     null) {
                         DiagnosticLog.d("UPNP", () -> "Trying AddAnyPortMapping");
                         try {
-                            AddAnyPortMappingCall call =
-                                    new AddAnyPortMappingCall(service.getServiceType());
-                            fillInCallData(call, request, localIP);
-                            AddAnyPortMappingResponse resp = call.send(serviceURL);
-                            final int reservedPort = resp.getNewReservedPort();
+                            final int reservedPort = addMapping(serviceURL, serviceType, request,
+                                    localIP, request.mPreferredExternalPort, true);
                             DiagnosticLog.i("UPNP", () ->
                                     "AddAnyPortMapping succeeded externalPort=" + reservedPort);
                             return new PortMappingResult(request, externalIP, reservedPort,
@@ -125,14 +113,10 @@ public class PortMapper {
                         DiagnosticLog.d("UPNP", () ->
                                 "Trying AddPortMapping attempt=" + currentAttempt);
                         try {
-                            AddPortMappingCall call =
-                                    new AddPortMappingCall(service.getServiceType());
-                            fillInCallData(call, request, localIP);
-                            if (attempt != 0)
-                                call.setNewExternalPort(1024 +
-                                        new Random().nextInt(65535 - 1024));
-                            call.send(serviceURL);
-                            final int externalPort = call.getNewExternalPort();
+                            int preferredPort = attempt == 0 ? request.mPreferredExternalPort :
+                                    1024 + new Random().nextInt(65535 - 1024);
+                            final int externalPort = addMapping(serviceURL, serviceType, request,
+                                    localIP, preferredPort, false);
                             DiagnosticLog.i("UPNP", () ->
                                     "AddPortMapping succeeded attempt=" + currentAttempt +
                                             ", externalPort=" + externalPort);
@@ -168,16 +152,12 @@ public class PortMapper {
         throw new IOException("No supported gateway found");
     }
 
-    private static void fillInCallData(BaseAddPortMappingCall call, PortMappingRequest req,
-                                       String localIP) {
-        call.setNewInternalPort(req.mInternalPort);
-        call.setNewInternalClient(localIP);
-        call.setNewExternalPort(req.mPreferredExternalPort);
-        call.setNewProtocol(req.mProtocol);
-        call.setNewPortMappingDescription(req.mDescription);
-        if (call instanceof AddAnyPortMappingCall ||
-                call.getServiceType().equals(UPnPTypes.UPNP_WAN_IP_CONNECTION_V2))
-            call.setNewLeaseDuration(3600);
+    private static int addMapping(URL url, String type, PortMappingRequest request,
+                                  String localIP, int externalPort, boolean any)
+            throws IOException, SAXException, TransformerException, UPnPRPCError {
+        int lease = any || UPnPTypes.UPNP_WAN_IP_CONNECTION_V2.equals(type) ? 3600 : 0;
+        return UPnPRemoteCall.addMapping(url, type, any, externalPort, request.mProtocol,
+                request.mInternalPort, localIP, request.mDescription, lease);
     }
 
     public static void removePortMapping(String serviceType, URL serviceURL,
@@ -185,10 +165,7 @@ public class PortMapper {
             throws IOException, TransformerException, UPnPRPCError, SAXException {
         DiagnosticLog.d("UPNP", () ->
                 "Removing port mapping protocol=" + protocol + ", externalPort=" + port);
-        DeletePortMappingCall call = new DeletePortMappingCall(serviceType);
-        call.setNewExternalPort(port);
-        call.setNewProtocol(protocol);
-        call.send(serviceURL);
+        UPnPRemoteCall.removeMapping(serviceURL, serviceType, port, protocol);
         DiagnosticLog.d("UPNP", () -> "Port mapping removed externalPort=" + port);
     }
 
