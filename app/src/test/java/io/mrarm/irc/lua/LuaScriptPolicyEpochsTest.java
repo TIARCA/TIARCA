@@ -23,4 +23,29 @@ public class LuaScriptPolicyEpochsTest {
         p.clear();
         assertNotEquals(a,p.current("a",script("a","original",true)));
     }
+    @Test public void delayedEventCannotAdoptChangedSourceNetworkOrConsent() {
+        LuaScriptStore.Script old=new LuaScriptStore.Script("id","script.lua","hash",
+                java.util.Collections.singletonList("net"),true,true,true,true,true,null);
+        assertTrue(LuaScriptDispatcher.sameEventPolicy(old,old,"net","message",null));
+        assertTrue(LuaScriptDispatcher.sameEventPolicy(old,old,"net","account",null));
+        assertFalse(LuaScriptDispatcher.sameEventPolicy(old,old,"other","message",null));
+        LuaScriptStore.Script revoked=old.configured(old.serverIds,true,true,false,true,true,null);
+        assertFalse(LuaScriptDispatcher.sameEventPolicy(old,revoked,"net","message",null));
+        assertFalse(LuaScriptDispatcher.sameEventPolicy(revoked,revoked,"net","account",null));
+        assertFalse(LuaScriptDispatcher.sameEventPolicy(revoked,revoked,"net","chghost",null));
+        assertTrue(LuaScriptDispatcher.sameEventPolicy(revoked,revoked,"net","message",null));
+        LuaScriptStore.Script noStorage=old.configured(old.serverIds,true,true,true,true,false,null);
+        assertFalse(LuaScriptDispatcher.sameEventPolicy(noStorage,noStorage,"net","journal_status",null));
+        assertFalse(LuaScriptDispatcher.sameEventPolicy(old,noStorage,"net","message",null));
+        LuaScriptStore.Script replacement=new LuaScriptStore.Script("id","script.lua","new-hash",
+                old.serverIds,true,true,true,true,true,null);
+        assertFalse(LuaScriptDispatcher.sameEventPolicy(old,replacement,"net","message",null));
+        assertFalse(LuaScriptDispatcher.sameEventPolicy(old,null,"net","message",null));
+        LuaIdentityQuery query=LuaIdentityQuery.parse("#room",
+                String.join("\t","r","token","0","100","","","","","+",""));
+        assertNotNull(query);
+        assertTrue(LuaScriptDispatcher.sameEventPolicy(old,old,"net","identity",query));
+        assertFalse(LuaScriptDispatcher.sameEventPolicy(revoked,revoked,"net","identity",query));
+    }
+
 }
