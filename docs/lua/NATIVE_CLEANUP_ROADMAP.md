@@ -277,3 +277,7 @@ CI #1539 e audit #38 verdi. DCC: guardia permessi, riepilogo aggiornato su membe
 ### 4.5 — Q1 / A45-27 editor e scope
 
 CI #1540 e audit #39 verdi. Formato letterale/word match condiviso, validazione regex produttiva, scope server mancante conservato, tre test aggiunti e otto record semantici aggiornati. Dopo gate verde avanzare operativamente a Q2; Q1 mantiene residui UI, misure RAM e verifiche Android per riconciliazione Q7. Nessun limite eliminato senza prova; nuova CI/Lint non verificata. Nessuna Candidate.
+
+### 4.5 — Q2 / A45-28 persistenza e staging del restore
+
+CI #1541 e audit #40 verdi. Passaggio operativo Q2, residui Q1 da riconciliare in Q7. Restore notifiche/alias persistono prima di installare; contatori preflighted nello schema unico, duplicati conservano prima riga, input malformato respinto. Tre test. A45-05 globale aperto: distinguere recovery locale da backup portabile e preservare dati/consensi esclusi. Nuova CI/Lint e Android non verificati. Nessuna Candidate.

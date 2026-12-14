@@ -95,7 +95,7 @@ public class CommandAliasManager {
         sDefaultAliases.add(CommandAlias.raw(name, syntax, command + " ${args}"));
     }
 
-    public static CommandAliasManager getInstance(Context context) {
+    public static synchronized CommandAliasManager getInstance(Context context) {
         if (sInstance == null)
             sInstance = new CommandAliasManager(context.getApplicationContext());
         return sInstance;
@@ -182,16 +182,30 @@ public class CommandAliasManager {
         return result;
     }
 
-    public void saveUserSettings(Writer writer) {
+    public synchronized void saveUserSettings(Writer writer) {
+        writeSettings(mUserAliases, writer);
+    }
+
+    private static void writeSettings(List<CommandAlias> aliases, Writer writer) {
         UserAliasesSettings settings = new UserAliasesSettings();
-        settings.userAliases = new ArrayList<>(mUserAliases);
+        settings.userAliases = new ArrayList<>(aliases);
         SettingsHelper.getGson().toJson(settings, writer);
     }
 
     public synchronized boolean saveUserSettings() {
+        return persist(mUserAliases);
+    }
+
+    synchronized boolean restoreUserSettings(List<CommandAlias> prepared) {
+        if (!persist(prepared)) return false;
+        installUserSettings(prepared);
+        return true;
+    }
+
+    private boolean persist(List<CommandAlias> aliases) {
         try {
             java.io.StringWriter writer = new java.io.StringWriter();
-            saveUserSettings(writer);
+            writeSettings(aliases, writer);
             BackupManager.writeAtomic(new File(mContext.getFilesDir(), ALIASES_PATH),
                     writer.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
             return true;

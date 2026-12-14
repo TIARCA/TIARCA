@@ -246,12 +246,10 @@ public class BackupManager {
                     }
                 }
 
-                NotificationRuleManager.installUserRuleSettings(prepared.rules);
-                if (!NotificationRuleManager.saveUserRuleSettings(context))
+                if (!NotificationRuleManager.restoreUserRuleSettings(context, prepared.rules))
                     throw new IOException("Unable to save restored notification rules");
                 CommandAliasManager aliasManager = CommandAliasManager.getInstance(context);
-                aliasManager.installUserSettings(prepared.aliases);
-                if (!aliasManager.saveUserSettings())
+                if (!aliasManager.restoreUserSettings(prepared.aliases))
                     throw new IOException("Unable to save restored command aliases");
 
                 luaStore.restorePrepared(zipFile, luaRestore);
@@ -523,14 +521,13 @@ public class BackupManager {
         }
     }
 
-    private static void prepareCounts(File incoming, File counts) throws IOException {
+    static void prepareCounts(File incoming, File counts) throws IOException {
         // Copy data into a fresh known schema, never publish imported triggers,
         // views or extra tables. Missing legacy counters intentionally reset.
         try (SQLiteDatabase db = SQLiteDatabase.openOrCreateDatabase(counts, null)) {
             db.disableWriteAheadLogging();
             try (Cursor mode = db.rawQuery("PRAGMA journal_mode=DELETE", null)) { mode.moveToFirst(); }
-            db.execSQL("CREATE TABLE notification_count (server TEXT, channel TEXT, count INTEGER, firstMessageId TEXT)");
-            db.setVersion(2);
+            NotificationCountStorage.initializeSchema(db);
             if (!incoming.exists()) return;
             try (SQLiteDatabase source = SQLiteDatabase.openDatabase(incoming.getPath(), null,
                     SQLiteDatabase.OPEN_READONLY)) {
@@ -541,9 +538,19 @@ public class BackupManager {
                 if (source.getVersion() > 2) throw new IOException("Unsupported notification database version");
                 if (source.getVersion() < 2) return;
                 db.beginTransaction();
-                try (Cursor rows = source.rawQuery("SELECT server, channel, count, firstMessageId FROM notification_count", null)) {
+                // Retain the first historical row for each conversation, as the
+                // live schema migration does. Never add duplicate counters together.
+                try (Cursor rows = source.rawQuery("SELECT server, channel, count, firstMessageId FROM notification_count ORDER BY rowid", null)) {
                     while (rows.moveToNext()) {
-                        db.execSQL("INSERT INTO notification_count VALUES (?, ?, ?, ?)",
+                        if (rows.getType(0) != Cursor.FIELD_TYPE_STRING
+                                || rows.getType(1) != Cursor.FIELD_TYPE_STRING
+                                || rows.getType(2) != Cursor.FIELD_TYPE_INTEGER
+                                || rows.getLong(2) < 0
+                                || (rows.getType(3) != Cursor.FIELD_TYPE_NULL
+                                && rows.getType(3) != Cursor.FIELD_TYPE_STRING))
+                            throw new IOException("Invalid notification counter row");
+                        parseUuid(rows.getString(0));
+                        db.execSQL(NotificationCountStorage.INSERT_COUNTER,
                                 new Object[]{rows.getString(0), rows.getString(1), rows.getLong(2), rows.getString(3)});
                     }
                     db.setTransactionSuccessful();

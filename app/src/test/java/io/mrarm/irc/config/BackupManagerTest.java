@@ -721,4 +721,78 @@ public class BackupManagerTest {
                     .remove("backup_whole_float").remove("backup_decimal").remove("backup_int").commit();
         }
     }
+
+    @Test public void failedRestoreSectionDoesNotPublishRulesOrAliases() throws Exception {
+        File blocked = temporaryFolder.newFile("blocked-files-directory");
+        Context failing = new android.content.ContextWrapper(context) {
+            @Override public File getFilesDir() { return blocked; }
+            @Override public Context getApplicationContext() { return this; }
+        };
+        StringWriter original = new StringWriter();
+        NotificationRuleManager.saveUserRuleSettings(context, original);
+        NotificationRuleManager.UserRuleSettings replacement = NotificationRuleManager.prepareUserRuleSettings(
+                new java.io.StringReader(original.toString()));
+        List<NotificationRule> live = NotificationRuleManager.getUserRules(context);
+        replacement.userRules.add(new NotificationRule("backup-only", NotificationRule.AppliesToEntry.any(), "hello"));
+        assertFalse(NotificationRuleManager.restoreUserRuleSettings(failing, replacement));
+        org.junit.Assert.assertSame(live, NotificationRuleManager.getUserRules(context));
+        for (NotificationRule rule : live) assertFalse("backup-only".equals(rule.getName()));
+
+        CommandAliasManager aliases = new CommandAliasManager(failing);
+        CommandAliasManager.CommandAlias current = CommandAliasManager.CommandAlias.raw("current", "<text>", "NOTICE ${text}");
+        aliases.getUserAliases().add(current);
+        List<CommandAliasManager.CommandAlias> imported = java.util.Collections.singletonList(
+                CommandAliasManager.CommandAlias.raw("incoming", "<text>", "NOTICE ${text}"));
+        assertFalse(aliases.restoreUserSettings(imported));
+        assertEquals(1, aliases.getUserAliases().size());
+        org.junit.Assert.assertSame(current, aliases.getUserAliases().get(0));
+    }
+
+    @Test public void stagedCountersUseUniqueConversationRowsBeforeInstallation() throws Exception {
+        UUID server = UUID.randomUUID();
+        File source = new File(temporaryFolder.getRoot(), "old-counts.db");
+        File target = new File(temporaryFolder.getRoot(), "staged-counts.db");
+        try (android.database.sqlite.SQLiteDatabase db =
+                     android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(source, null)) {
+            db.execSQL("CREATE TABLE notification_count (server TEXT, channel TEXT, count INTEGER, firstMessageId TEXT)");
+            db.setVersion(2);
+            db.execSQL("INSERT INTO notification_count VALUES (?, '#room', 7, 'first')", new Object[]{server.toString()});
+            db.execSQL("INSERT INTO notification_count VALUES (?, '#room', 9, 'duplicate')", new Object[]{server.toString()});
+            db.execSQL("INSERT INTO notification_count VALUES (?, '#other', 2, NULL)", new Object[]{server.toString()});
+        }
+        BackupManager.prepareCounts(source, target);
+        try (android.database.sqlite.SQLiteDatabase db =
+                     android.database.sqlite.SQLiteDatabase.openDatabase(target.getPath(), null,
+                             android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
+             android.database.Cursor rows = db.rawQuery(
+                     "SELECT channel, count, firstMessageId FROM notification_count ORDER BY channel", null)) {
+            assertEquals(2, rows.getCount());
+            assertTrue(rows.moveToFirst());
+            assertEquals("#other", rows.getString(0));
+            assertEquals(2, rows.getInt(1));
+            assertTrue(rows.isNull(2));
+            assertTrue(rows.moveToNext());
+            assertEquals("#room", rows.getString(0));
+            assertEquals(7, rows.getInt(1));
+            assertEquals("first", rows.getString(2));
+        }
+    }
+
+    @Test public void malformedCounterRowsAreRejectedDuringPreflight() throws Exception {
+        UUID server = UUID.randomUUID();
+        File source = new File(temporaryFolder.getRoot(), "bad-counts.db");
+        File target = new File(temporaryFolder.getRoot(), "rejected-counts.db");
+        try (android.database.sqlite.SQLiteDatabase db =
+                     android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(source, null)) {
+            db.execSQL("CREATE TABLE notification_count (server TEXT, channel TEXT, count INTEGER, firstMessageId TEXT)");
+            db.setVersion(2);
+            db.execSQL("INSERT INTO notification_count VALUES (?, NULL, 7, 'first')", new Object[]{server.toString()});
+        }
+        try {
+            BackupManager.prepareCounts(source, target);
+            fail("Invalid counter row accepted");
+        } catch (IOException expected) {
+            assertEquals("Invalid notification counter row", expected.getMessage());
+        }
+    }
 }

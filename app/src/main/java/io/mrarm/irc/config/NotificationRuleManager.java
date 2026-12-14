@@ -156,6 +156,14 @@ public class NotificationRuleManager {
         return persist(context, snapshot(context));
     }
 
+    /** Restore a preflighted section without replacing the active rules on write failure. */
+    static synchronized boolean restoreUserRuleSettings(Context context, UserRuleSettings prepared) {
+        prepared.version = UserRuleSettings.CURRENT_VERSION;
+        if (!persist(context, prepared)) return false;
+        installUserRuleSettings(prepared);
+        return true;
+    }
+
     /** Detached draft: edits must not mutate active rules before disk commit. */
     public static synchronized NotificationRule copyRule(NotificationRule rule) {
         NotificationRule copy = SettingsHelper.getGson().fromJson(

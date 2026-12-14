@@ -78,3 +78,7 @@ HEAD iniziale `ab742923d4cf7ba2483e9b19acf193f3af93be4d`; writer Chat, Dot sola 
 ### Consegna Q1 — A45-27
 
 HEAD iniziale `9d30d7f2945e42e6a9c27b8774e61427df067707`; writer Chat, Dot sola lettura. A45-26 verde CI #1540/audit #39/#711. Corretti riconoscimento letterale e scope server mancante; tre test. Stato attesa CI. Dopo gate verde passare operativamente a Q2 (storage/backup A45-05). Q1 rimane aperto per misurazione limiti, lifecycle UI e verifiche Android; nessuna falsa attestazione di chiusura, riconciliare in Q7. Nessun Work/Codex.
+
+### Consegna Q2 — A45-28
+
+HEAD iniziale `4346474656b1ddb0668f2988d3fbe9d98eda01f7`; writer Chat, Dot sola lettura. A45-27 verde CI #1541/audit #40/#712. Avvio Q2: restore regole/alias persist-before-publish, normalizzazione e validazione contatori nello staging, tre test. Stato attesa CI. A45-05 globale ancora aperto; prossimi: fallimenti dopo preflight, salvaguardia dati locali e cleanup differito. Q1 residuo riportato in Q7. Nessun Work/Codex.
