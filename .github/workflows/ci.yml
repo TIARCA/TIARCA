@@ -8,7 +8,8 @@ on:
 
 # Keep only the latest CI run for each pull request or branch.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # New group leaves the already-running legacy CI untouched during this rollout.
+  group: ${{ github.workflow }}-${{ github.ref }}-v2
   cancel-in-progress: true
 
 jobs:
@@ -76,6 +77,7 @@ jobs:
           lookup-only: true
 
       - name: Stress native Lua at 5, 10, 25 and 50 messages per second
+        timeout-minutes: 7
         if: github.event_name != 'pull_request' || steps.proof.outputs.cache-hit != 'true'
         shell: bash
         run: |
