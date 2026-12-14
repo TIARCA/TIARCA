@@ -235,8 +235,11 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         }
         long fileDateId = (a == null ? getDateIdentifier(new Date()) : a.fileDateId);
         SQLiteMessageStorageFile file = openFileFor(fileDateId, true);
-        MessageQueryResult result = file.getMessages(channel, (a == null ? -1 : a.afterId), (a == null ? 0 : a.offset), count, isNewer, options,scope);
-        file.removeReference();
+        MessageQueryResult result;
+        try {
+            result = file.getMessages(channel, (a == null ? -1 : a.afterId),
+                    (a == null ? 0 : a.offset), count, isNewer, options,scope);
+        } finally { file.removeReference(); }
         List<MessageInfo> ret = new ArrayList<>();
         List<MessageId> retIds = new ArrayList<>();
         if (result != null) {
@@ -251,10 +254,16 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             retIds.addAll(result.getMessageIds());
         }
 
-        for (long i : (isNewer ? availableFilesAsc.tailSet(fileDateId + 1) : availableFilesDesc.tailSet(fileDateId - 1))) {
+        List<Long> dates;
+        synchronized (files) {
+            dates = new ArrayList<>(isNewer ? availableFilesAsc.tailSet(fileDateId + 1)
+                    : availableFilesDesc.tailSet(fileDateId - 1));
+        }
+        for (long i : dates) {
             file = openFileFor(i, true);
-            result = file.getMessages(channel, -1, 0, count - ret.size(), isNewer, options,scope);
-            file.removeReference();
+            try {
+                result = file.getMessages(channel, -1, 0, count - ret.size(), isNewer, options,scope);
+            } finally { file.removeReference(); }
             if (result != null) {
                 if (isNewer) {
                     ret.addAll(result.getMessages());
@@ -450,15 +459,18 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     @Override
     public Future<Void> deleteMessages(String channel, List<MessageId> list, ResponseCallback<Void> callback, ResponseErrorCallback errorCallback) {
+        List<MessageId> requested = new ArrayList<>(list);
         java.util.function.Supplier<PrivateHistoryScope> history=captureHistory(channel,null);
         return executor.queue(() -> {
+            // Validate the entire selection before the first destructive write.
+            for (MessageId id : requested)
+                if (!(id instanceof MyMessageId))
+                    throw new IllegalArgumentException("Invalid message id type");
             PrivateHistoryScope scope=history.get();
             long previousFileId = -1;
             long previousFirstRowId = -1;
             long previousLastRowId = -1;
-            for (MessageId messageId : list) {
-                if (!(messageId instanceof MyMessageId))
-                    throw new RuntimeException("Invalid message id type");
+            for (MessageId messageId : requested) {
                 MyMessageId mmid = (MyMessageId) messageId;
                 if(mmid.privateHistory!=(scope!=null))continue;
                 if (mmid.fileDateId == previousFileId && previousFirstRowId == mmid.id + 1) {
@@ -919,8 +931,11 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     public Future<Void> unsubscribeChannelMessages(String channel, MessageListener messageListener, ResponseCallback<Void> callback, ResponseErrorCallback errorCallback) {
         synchronized (listeners) {
             if (channel != null) {
-                if (listeners.containsKey(channel))
-                    listeners.get(channel).remove(messageListener);
+                List<MessageListener> registered = listeners.get(channel);
+                if (registered != null) {
+                    registered.remove(messageListener);
+                    if (registered.isEmpty()) listeners.remove(channel);
+                }
             } else
                 globalListeners.remove(messageListener);
         }

@@ -76,6 +76,7 @@ public class SQLiteMessageStorageFile {
                 if (deleteFromOwner && references != 0)
                     return;
                 removed = true;
+                owner.getHandler().removeCallbacks(removeRunnable);
                 for (SQLiteStatement statement : createMessageStatements.values())
                     statement.close();
                 createMessageStatements.clear();
@@ -93,14 +94,14 @@ public class SQLiteMessageStorageFile {
 
     public void requireWrite() {
         synchronized (this) {
-            triedOpen = true;
+            if (database != null && readOnly) {
+                database.close();
+                database = null;
+            }
             if (database == null) {
                 readOnly = false;
                 openDatabase();
-            } else if (readOnly) {
-                database.close();
-                readOnly = false;
-                openDatabase();
+                triedOpen = true;
             }
         }
     }
@@ -110,14 +111,17 @@ public class SQLiteMessageStorageFile {
             if (triedOpen)
                 return database != null;
 
-            triedOpen = true;
             try {
                 openDatabase();
-            } catch (SQLiteCantOpenDatabaseException e) {
-                e.printStackTrace();
+                triedOpen = true;
+                return true;
+            } catch (SQLiteCantOpenDatabaseException error) {
+                // A missing daily file is normal. An existing unreadable file
+                // is not empty history and a transient failure must be retryable.
+                triedOpen = false;
+                if (file.exists()) throw error;
                 return false;
             }
-            return true;
         }
     }
 

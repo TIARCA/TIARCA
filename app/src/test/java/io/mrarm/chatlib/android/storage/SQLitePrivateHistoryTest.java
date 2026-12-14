@@ -414,4 +414,34 @@ public class SQLitePrivateHistoryTest {
         assertEquals(new java.util.HashSet<>(java.util.Arrays.asList("protectedPeer","linkedPeer")),
                 storage.listPrivateHistories().get().keySet());
     }
+
+    @Test public void missingDailyDatabaseCanBeOpenedWhenItAppears() throws Exception {
+        File late = new File(directory, "late.db");
+        SQLiteMessageStorageFile reader = new SQLiteMessageStorageFile(storage, 2L, late, true);
+        try {
+            org.junit.Assert.assertNull(reader.getMessages("#room", -1, 0, 10, false, null));
+            SQLiteMessageStorageFile writer = new SQLiteMessageStorageFile(storage, 3L, late, false);
+            try {
+                writer.addMessage("#room", new MessageInfo(null, new Date(), "arrived", MessageInfo.MessageType.NORMAL));
+            } finally { writer.close(false); }
+            assertEquals("arrived", reader.getMessages("#room", -1, 0, 10, false, null)
+                    .getMessages().get(0).getMessage());
+        } finally { reader.close(false); }
+    }
+
+    @Test public void unsubscribingLastListenerReleasesChannelEntry() throws Exception {
+        io.mrarm.chatlib.message.MessageListener listener =
+                (io.mrarm.chatlib.message.MessageListener) java.lang.reflect.Proxy.newProxyInstance(
+                        io.mrarm.chatlib.message.MessageListener.class.getClassLoader(),
+                        new Class<?>[]{io.mrarm.chatlib.message.MessageListener.class},
+                        (proxy, method, args) -> {
+                            if ("equals".equals(method.getName())) return proxy == args[0];
+                            if ("hashCode".equals(method.getName())) return System.identityHashCode(proxy);
+                            return null;
+                        });
+        storage.subscribeChannelMessages("#room", listener, null, null).get();
+        storage.unsubscribeChannelMessages("#room", listener, null, null).get();
+        java.util.Map<?,?> subscriptions = org.robolectric.util.ReflectionHelpers.getField(storage, "listeners");
+        assertTrue(subscriptions.isEmpty());
+    }
 }

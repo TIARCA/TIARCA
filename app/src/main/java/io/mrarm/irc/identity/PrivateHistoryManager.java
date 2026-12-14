@@ -52,6 +52,7 @@ public final class PrivateHistoryManager {
             saveChannelProtections(ctx,row.server,current);
     }
     public static synchronized void reconcileChannels(Context ctx,UUID server,Set<String> channels) {
+        if (historyInventoryIncomplete(ctx, server)) return;
         Set<String> current=protectedChannels(ctx,server);
         if(current.retainAll(channels))saveChannelProtections(ctx,server,current);
     }
@@ -91,12 +92,32 @@ public final class PrivateHistoryManager {
             saveProtections(ctx,server,current);
     }
     public static synchronized void reconcileProtections(Context ctx,UUID server,Set<String> owners) {
+        if (historyInventoryIncomplete(ctx, server)) return;
         Set<String> current=protectedOwners(ctx,server);
         if(current.retainAll(owners))saveProtections(ctx,server,current);
     }
 
+    /**
+     * Never treat an incomplete migration or unavailable volume as evidence
+     * that protected histories or account anchors no longer exist.
+     */
+    static boolean historyInventoryIncomplete(Context ctx, UUID server) {
+        File external = ctx.getExternalFilesDir(null);
+        if (external == null) return true;
+        File fallback = new File(ctx.getFilesDir(), "chat-logs");
+        if (fallback.equals(new File(external, "chat-logs"))) return false;
+        if (!fallback.exists()) return false;
+        File[] children = fallback.listFiles();
+        if (children == null) return true;
+        for (File child : children)
+            if (child.getName().equals(server.toString())) return true;
+        return false;
+    }
+
     private interface StorageTask<T> { T run(SQLiteMessageStorageApi storage) throws Exception; }
     private static <T> T withStorage(Context ctx,UUID server,StorageTask<T> task) throws Exception {
+        if (historyInventoryIncomplete(ctx, server))
+            throw new java.io.IOException("Chat log inventory incomplete; maintenance deferred");
         ServerConnectionManager manager=ServerConnectionManager.getInstance(null);
         ServerConnectionInfo connection=manager==null?null:manager.getConnection(server);
         if(connection!=null&&connection.getApiInstance()!=null
@@ -115,6 +136,7 @@ public final class PrivateHistoryManager {
         try {return task.run(storage);} finally {storage.dispose();}
     }
     public static void reconcile(Context ctx,UUID server,Set<String> owners) {
+        if (historyInventoryIncomplete(ctx, server)) return;
         IdentityArchive.get(ctx).reconcilePrivateOwners(server.toString(),owners);
         reconcileProtections(ctx,server,owners);
     }
@@ -149,8 +171,14 @@ public final class PrivateHistoryManager {
         return new ArrayList<>(result.values());
     }
     private static String root(Map<String,String> parent,String owner) {
-        while(!owner.equals(parent.get(owner)))owner=parent.get(owner);
-        return owner;
+        String root=owner;
+        while(!root.equals(parent.get(root)))root=parent.get(root);
+        while(!owner.equals(root)) {
+            String next=parent.get(owner);
+            parent.put(owner,root);
+            owner=next;
+        }
+        return root;
     }
 
     public static final class Row {

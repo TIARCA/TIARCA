@@ -539,8 +539,11 @@ public class ServerConnectionInfo {
             connectionData.setMessageStorageApi(new StubMessageStorageApi());
             connectionData.setChannelDataStorage(null);
         }
-        if (mSQLiteMiscStorage != null)
-            mSQLiteMiscStorage.close();
+        if (mSQLiteMiscStorage != null) {
+            SQLiteMiscStorage storage = mSQLiteMiscStorage;
+            mSQLiteMiscStorage = null;
+            storage.close();
+        }
     }
 
     public void notifyConnectivityChanged(boolean hasAnyConnectivity, boolean hasWifi) {

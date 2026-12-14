@@ -13,9 +13,7 @@ import io.mrarm.chatlib.irc.ChannelDataStorage;
 
 public class SQLiteChannelDataStorage implements ChannelDataStorage {
 
-    private SQLiteMiscStorage storage;
-    private SQLiteStatement createChannelStatement;
-    private SQLiteStatement updateTopicStatement;
+    private final SQLiteMiscStorage storage;
 
     public SQLiteChannelDataStorage(SQLiteMiscStorage storage) {
         this.storage = storage;
@@ -23,7 +21,7 @@ public class SQLiteChannelDataStorage implements ChannelDataStorage {
 
     @Override
     public Future<StoredData> getOrCreateChannelData(String channel) {
-        return storage.getExecutor().queue(() -> {
+        return storage.queue(() -> {
             SQLiteDatabase db = storage.getDatabase();
             try (Cursor cursor = db.rawQuery(
                     "SELECT " + ChannelDataContract.ChannelEntry.COLUMN_NAME_TOPIC + "," +
@@ -34,14 +32,13 @@ public class SQLiteChannelDataStorage implements ChannelDataStorage {
                             + "=?1",
                     new String[] { channel })) {
                 if (!cursor.moveToFirst()) {
-                    if (createChannelStatement == null)
-                        createChannelStatement = db.compileStatement("INSERT INTO " +
+                    try (SQLiteStatement statement = db.compileStatement("INSERT INTO " +
                                 ChannelDataContract.ChannelEntry.TABLE_NAME + " (" +
                                 ChannelDataContract.ChannelEntry.COLUMN_NAME_CHANNEL + ")" +
-                                "VALUES (?1)");
-                    createChannelStatement.bindString(1, channel);
-                    createChannelStatement.executeInsert();
-                    createChannelStatement.clearBindings();
+                                "VALUES (?1)")) {
+                        statement.bindString(1, channel);
+                        statement.executeInsert();
+                    }
                     return null;
                 }
                 int topicColumn = cursor.getColumnIndex(
@@ -56,36 +53,44 @@ public class SQLiteChannelDataStorage implements ChannelDataStorage {
                 long topicSetOn = cursor.getLong(topicSetOnColumn);
                 return new StoredData(topic, topicSetBy, new Date(topicSetOn * 1000L));
             }
-        }, null, null);
+        });
     }
 
     @Override
     public Future<Void> updateTopic(String channel, String topic, MessageSenderInfo setBy,
                                     Date setOn) {
-        return storage.getExecutor().queue(() -> {
+        return storage.queue(() -> {
             SQLiteDatabase db = storage.getDatabase();
-            if (updateTopicStatement == null)
-                updateTopicStatement = db.compileStatement(
+            try (SQLiteStatement statement = db.compileStatement(
                         "UPDATE " + ChannelDataContract.ChannelEntry.TABLE_NAME +
                         " SET " + ChannelDataContract.ChannelEntry.COLUMN_NAME_TOPIC + "=?2, " +
                         ChannelDataContract.ChannelEntry.COLUMN_NAME_TOPIC_SET_BY + "=?3, " +
                         ChannelDataContract.ChannelEntry.COLUMN_NAME_TOPIC_SET_ON + "=?4" +
-                        " WHERE " + ChannelDataContract.ChannelEntry.COLUMN_NAME_CHANNEL + "=?1");
-            updateTopicStatement.bindString(1, channel);
-            updateTopicStatement.bindString(2, topic);
-            if (setBy != null)
-                updateTopicStatement.bindString(3,
-                        MessageStorageHelper.serializeSenderInfo(setBy));
-            else
-                updateTopicStatement.bindNull(3);
-            if (setOn != null)
-                updateTopicStatement.bindLong(4, setOn.getTime() / 1000L);
-            else
-                updateTopicStatement.bindNull(4);
-            updateTopicStatement.executeUpdateDelete();
-            updateTopicStatement.clearBindings();
+                        " WHERE " + ChannelDataContract.ChannelEntry.COLUMN_NAME_CHANNEL + "=?1")) {
+                statement.bindString(1, channel);
+                if (topic != null) statement.bindString(2, topic);
+                else statement.bindNull(2);
+                if (setBy != null)
+                    statement.bindString(3, MessageStorageHelper.serializeSenderInfo(setBy));
+                else
+                    statement.bindNull(3);
+                if (setOn != null)
+                    statement.bindLong(4, setOn.getTime() / 1000L);
+                else
+                    statement.bindNull(4);
+                if (statement.executeUpdateDelete() == 0) {
+                    android.content.ContentValues values = new android.content.ContentValues();
+                    values.put(ChannelDataContract.ChannelEntry.COLUMN_NAME_CHANNEL, channel);
+                    values.put(ChannelDataContract.ChannelEntry.COLUMN_NAME_TOPIC, topic);
+                    values.put(ChannelDataContract.ChannelEntry.COLUMN_NAME_TOPIC_SET_BY,
+                            setBy == null ? null : MessageStorageHelper.serializeSenderInfo(setBy));
+                    values.put(ChannelDataContract.ChannelEntry.COLUMN_NAME_TOPIC_SET_ON,
+                            setOn == null ? (Long) null : setOn.getTime() / 1000L);
+                    db.insertOrThrow(ChannelDataContract.ChannelEntry.TABLE_NAME, null, values);
+                }
+            }
             return null;
-        }, null, null);
+        });
     }
 
 }

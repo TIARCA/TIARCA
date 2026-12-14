@@ -31,15 +31,15 @@
   },
   {
     "path": "app/src/main/java/io/mrarm/irc/config/BackupManager.java",
-    "blob_sha": "e39ed8cd6e404c5b6fee87e85358c82b8d0c8cc4",
-    "status": "partial",
-    "notes": "A45-15/17: ordine server, preflight e ricostruzione database contatori. A45-05 restore globale ancora aperto."
+    "blob_sha": "f6e2039901d6871f6243136175f7193c19fe0e54",
+    "status": "reviewed-open",
+    "notes": "A45-28/29 preflight, export, sezioni, cleanup; CI #1543 verde. A45-05 globale aperto."
   },
   {
     "path": "app/src/main/java/io/mrarm/irc/config/ServerConfigManager.java",
-    "blob_sha": "9c0df839c9a3198a9d69579fb2bf95a9524ee9a4",
-    "status": "partial",
-    "notes": "A45-01/15: AtomicFile, migrazione log, ordine e chiamanti backup; nessuna attestazione integrale."
+    "blob_sha": "24aa497468a3a5e640c1917256faeb635b5fcb48",
+    "status": "reviewed-open",
+    "notes": "A45-29 ordine, persistenza, inventario e rimozione; CI #1543 verde. Transazione tra configurazione e ordine ancora aperta."
   },
   {
     "path": "app/src/test/java/io/mrarm/irc/ChannelNotificationSummaryTest.java",
@@ -226,5 +226,107 @@
     "blob_sha": "950e72dc1fae0abad368b132a9f27ee1ebabbbc8",
     "status": "reviewed",
     "notes": "Lettura integrale: mantiene nome file storico e contesto applicativo."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/ServerCertificateManager.java",
+    "blob_sha": "d5e0165fb4cc02c0e618ad3d6db7e352b0731037",
+    "status": "reviewed-open",
+    "notes": "A45-29 commit eccezioni, cache e recovery. CI #1543 verde; TLS reale e reset su errore da verificare."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/CommandAliasManager.java",
+    "blob_sha": "a85b74f0c66c8c78e7c58a6d5e870f89bf3dbebc",
+    "status": "reviewed-open",
+    "notes": "A45-28/29 restore, parser e stack; CI #1543 verde. Editor alias e concorrenza UI residui."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/LegacyLogMigration.java",
+    "blob_sha": "22be9241996b1ba3dae0a3221dbf991c316ea66b",
+    "status": "reviewed",
+    "notes": "Lettura integrale A45-29, copie verificate e conflitti, confronto a blocchi; CI #1543 verde."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/setup/BackupProgressActivity.java",
+    "blob_sha": "0914f613d39180dc344cabb090e91dc26392525b",
+    "status": "reviewed-open",
+    "notes": "A45-29 flussi SAF e copia, cleanup; CI #1543 verde. Rotazione/morte processo e provider da verificare."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/config/CommandAliasManagerTest.java",
+    "blob_sha": "848b92e7461afd9dccf9df8a17caa08c2d5e2cea",
+    "status": "reviewed",
+    "notes": "A45-29 parser, ricorsione, errori, legacy; CI #1543 verde."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/config/LegacyLogMigrationTest.java",
+    "blob_sha": "bc038ff31968a690782b93f13047bd598251e4ff",
+    "status": "reviewed",
+    "notes": "A45-29 conflitti, recovery e buffer; CI #1543 verde."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/config/ServerCertificateManagerPersistenceTest.java",
+    "blob_sha": "244c9b470e992aeecdbf0770cee917a0992f5582",
+    "status": "reviewed",
+    "notes": "A45-29 failure injection eccezioni, CI #1543 verde."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/config/ServerConfigManagerOrderTest.java",
+    "blob_sha": "4852e77256368f21eaa492f0bc2d5b806b794ae6",
+    "status": "reviewed",
+    "notes": "A45-29 ordine, callback, restart, fallimenti; CI #1543 verde."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/setup/BackupDocumentCopyTest.java",
+    "blob_sha": "c0856c1a9d84319e73301dddaed28de0f59a341b",
+    "status": "reviewed",
+    "notes": "A45-29 copia, zero-read e errore scrittura; CI #1543 verde."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/chatlib/android/storage/PrivateHistoryEntry.java",
+    "blob_sha": "4d28646d4d5932b0e9ad878db8065eae5efbeae7",
+    "status": "reviewed",
+    "notes": "Lettura integrale: aggregati per owner, alias immutabili, conteggi e last message."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/chatlib/android/storage/PrivateHistoryScope.java",
+    "blob_sha": "5a45b4381cb26ec2012d82f49a5fed52a88fd47b",
+    "status": "reviewed",
+    "notes": "Lettura integrale: scope fisico/visibile immutabile e token; policy identità resta Q3."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/ChatLogStorageManager.java",
+    "blob_sha": "deeeaacf9b131e9464f5827b3f660f39dd2e6807",
+    "status": "reviewed-open",
+    "notes": "Lettura integrale: quote soft, pianificazione, pagine occupate e protezioni. Misure workload e scansioni residue aperte."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/StorageSettingsActivity.java",
+    "blob_sha": "6fc29175e3daa79be74d5be4fe9e1fe9f1cd8b6f",
+    "status": "reviewed",
+    "notes": "Lettura integrale: creazione adapter e navigazione, resa Android non verificata."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/setting/fragment/StorageSettingsFragment.java",
+    "blob_sha": "453db2b4bf6948e663b4c0d552c43a86a6cea310",
+    "status": "reviewed",
+    "notes": "Lettura integrale: adapter e vista; verifica lifecycle Android residua Q5."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/dialog/StorageLimitsDialog.java",
+    "blob_sha": "f6e83a4297d2343837e3dd8b47e1d148d8c0782e",
+    "status": "reviewed-open",
+    "notes": "Lettura integrale: soglie e scrittura su dismiss; UX/cancel e default da approfondire."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/chatlib/android/storage/contract/ChannelDataContract.java",
+    "blob_sha": "b868cd55dd357fa573252f5067ee90d09c0281ad",
+    "status": "reviewed",
+    "notes": "Lettura integrale schema metadata, chiave canale e topic."
+  },
+  {
+    "path": "chatlib/src/main/java/io/mrarm/chatlib/util/SimpleRequestExecutor.java",
+    "blob_sha": "5d585a4544c634bc97e5a0eba25e3506af2eac94",
+    "status": "reviewed-open",
+    "notes": "Lettura integrale coda e future; lifecycle e callback globali da approfondire Q4."
   }
 ]

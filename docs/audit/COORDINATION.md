@@ -86,3 +86,7 @@ HEAD iniziale `4346474656b1ddb0668f2988d3fbe9d98eda01f7`; writer Chat, Dot sola 
 ### Consegna Q2 — A45-29
 
 HEAD iniziale `ceb26d0f62c7e6edc239c2032e7c8a0cd3631e4b`; writer Chat, Dot sola lettura. A45-28 verde CI #1542/audit #41/#713. Blocco combinato configurazione, certificati, alias, migrazione e copia backup: dieci test, registro aggiornato. Stato attesa CI. A45-05 globale ancora aperto; prossimi: recupero locale e protezione cleanup, storage e inventari. Nessun Work/Codex.
+
+### Consegna Q2 — A45-30
+
+HEAD iniziale `fd40756ad7365c03520c0ce620498b320dd466ce`; writer Chat, Dot sola lettura. A45-29 verde CI #1543/audit #42/#714. Storage, metadati, inventari/protezioni e quota server: sei test, 19 attestazioni aggiornate. Stato attesa CI. A45-05 resta aperto; revisione globale del restore e lifecycle restante. Nessun Work/Codex.
