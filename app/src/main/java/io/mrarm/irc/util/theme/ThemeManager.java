@@ -139,9 +139,13 @@ public class ThemeManager {
 
     public void reloadThemes() {
         try {
-            ThemeBackup.recoverPreviousDirectory(themesDir);
+            ThemeBackup.recoverPending(context, themesDir);
         } catch (IOException failure) {
             Log.w("ThemeManager", "Unable to recover previous preset directory", failure);
+            // Do not migrate or publish a partially installed theme set.
+            customThemes.clear();
+            applyTheme(fallbackTheme);
+            return;
         }
         File[] themes = themesDir.listFiles();
         if (currentCustomTheme != null)

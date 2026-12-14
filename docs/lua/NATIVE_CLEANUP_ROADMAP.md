@@ -301,3 +301,7 @@ CI #1545 e audit #44 verdi. Marker persistente dopo preflight, esclusione manute
 ### 4.5 — Q2 / A45-32 staging Lua e registro preset
 
 CI #1546/audit #45 verdi. Restore Lua prepara sorgenti/stato/AutoMod e indice senza consensi in directory no-backup, chiude database e sostituisce store solo dopo preparazione completa; recupero del precedente tra rename. Commit indice con sync e cache invalidata, esito registro preset controllato. Due test, otto record aggiornati. Resta A45-05 globale e recupero coordinato temi/background, staging orfano e crash fisico da verificare. Nessuna Candidate.
+
+### 4.5 — Q2 / A45-33 recovery coordinato preset/sfondo
+
+CI #1547 e audit #46 verdi. Staging locale no-backup con registry e tipo sfondo, recovery ripetibile e completamento prima di cleanup. Nuovo restore completa precedente operazione locale prima di nuove preferenze; non replay globale. Tre test, sei record aggiornati. A45-05 globale resta aperto: sezione appearance recuperabile non equivale a transazione di tutte le sezioni; UI concorrente, morte processo e durata reale non verificati. Nessuna Candidate.

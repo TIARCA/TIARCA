@@ -102,3 +102,7 @@ HEAD iniziale `ba48310e2d797e189891be0cdc18cffe2c122d69`; writer Chat, Dot sola 
 ### Consegna Q2 — A45-32
 
 HEAD iniziale `0fba493477407fe7b193a2b9522d6b50c6941634`; writer Chat, Dot sola lettura. A45-31 verde CI #1546/audit #45/#717. Restore Lua staged e recupero directory precedente, registro preset commit esplicito; due test. Stato attesa CI. Q2 aperto per A45-05: restore globale e swap tema/background. Nessun Work/Codex.
+
+### Consegna Q2 — A45-33
+
+HEAD iniziale `bc5052b0e7f6b7dd98f2c7618d9c66b0f26b8609`; writer Chat, Dot sola lettura. A45-32 verde CI #1547/audit #46/#718. Recovery locale preset/background/registry, tre test. Stato attesa CI. A45-05 globale ancora aperto: prossimi commit valutare confine commit/cleanup delle sezioni e recupero non distruttivo, senza dichiarare rollback. Nessun Work/Codex.

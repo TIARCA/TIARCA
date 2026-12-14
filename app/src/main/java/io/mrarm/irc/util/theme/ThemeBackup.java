@@ -14,6 +14,9 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Collections;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -32,6 +35,10 @@ public final class ThemeBackup implements AutoCloseable {
     private static final String ASSETS_PREFIX = "themes/assets/";
     private static final String ACTIVE_BACKGROUND = "interface/chat-background";
     private static final String PREVIOUS_DIRECTORY = "themes-restore-previous";
+    private static final String PENDING_DIRECTORY = "themes-restore-pending";
+    private static final String COMPLETED_DIRECTORY = "themes-restore-completed";
+    private static final String REGISTRY_FILE = "preset-ids";
+    private static final String IMAGE_MARKER = "background-present";
 
     private final Context context;
     private final File staging;
@@ -95,7 +102,7 @@ public final class ThemeBackup implements AutoCloseable {
 
     /** Validate and stage every declared preset asset before any live settings are modified. */
     public static ThemeBackup prepare(Context context, ZipFile zip) throws IOException {
-        File staging = Files.createTempDirectory(context.getFilesDir().toPath(),
+        File staging = Files.createTempDirectory(context.getNoBackupFilesDir().toPath(),
                 "themes-restore-").toFile();
         try {
             ThemeBackup result = new ThemeBackup(context, staging);
@@ -183,48 +190,119 @@ public final class ThemeBackup implements AutoCloseable {
         }
     }
 
-    public void install(ThemeManager manager) throws IOException {
-        File current = manager.getThemesDir();
-        recoverPreviousDirectory(current);
-        File previous = new File(current.getParentFile(), PREVIOUS_DIRECTORY);
-        if (previous.exists()) throw new IOException("Unable to clear old preset directory");
+    private static File pendingDirectory(Context context) {
+        return new File(context.getNoBackupFilesDir(), PENDING_DIRECTORY);
+    }
 
-        // Keep the previous preset directory until the background replacement
-        // succeeds. The existing background is not removed before the swap.
-        File active = ChatBackgroundSettings.getImageFile(context);
-        if (background.isFile()) {
-            File parent = active.getParentFile();
-            if (!parent.isDirectory() && !parent.mkdirs())
-                throw new IOException("Unable to restore background directory");
+    private static void writeSynced(File target, byte[] bytes) throws IOException {
+        try (FileOutputStream output = new FileOutputStream(target)) {
+            output.write(bytes);
+            output.getFD().sync();
         }
-        if (current.exists())
-            Files.move(current.toPath(), previous.toPath(), StandardCopyOption.ATOMIC_MOVE);
-        boolean installed = false;
+    }
+
+    /** Publish the fully validated local work, not the original backup archive. */
+    void publishPending(Set<String> presetIds) throws IOException {
+        List<String> ids = new ArrayList<>(presetIds);
+        Collections.sort(ids);
+        // Keep the intended background type independently of a later retry.
+        String type = background.isFile() ? ChatBackgroundSettings.getType(context)
+                : ChatBackgroundSettings.TYPE_COLOR;
+        StringBuilder manifest = new StringBuilder(type).append('\n');
+        for (String id : ids) manifest.append(id).append('\n');
+        writeSynced(new File(staging, REGISTRY_FILE),
+                manifest.toString().getBytes(StandardCharsets.UTF_8));
+        if (background.isFile()) writeSynced(new File(staging, IMAGE_MARKER), new byte[]{1});
+        File pending = pendingDirectory(context);
+        if (pending.exists()) throw new IOException("Previous preset restore is still pending");
+        Files.move(staging.toPath(), pending.toPath(), StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    /** Finish a local, already validated preset/background installation.
+     * Each step can be retried after process termination. The old preset
+     * directory is retained until the background and registry are committed. */
+    public static synchronized void recoverPending(Context context, File current) throws IOException {
+        File pending = pendingDirectory(context);
+        if (!pending.exists()) {
+            recoverPreviousDirectory(current);
+            deleteTree(new File(context.getNoBackupFilesDir(), COMPLETED_DIRECTORY));
+            return;
+        }
+
+        List<String> manifest = Files.readAllLines(new File(pending, REGISTRY_FILE).toPath(),
+                StandardCharsets.UTF_8);
+        if (manifest.isEmpty() || (!ChatBackgroundSettings.TYPE_COLOR.equals(manifest.get(0))
+                && !ChatBackgroundSettings.TYPE_IMAGE.equals(manifest.get(0))))
+            throw new IOException("Invalid pending preset restore metadata");
+        String type = manifest.get(0);
+        Set<String> ids = new HashSet<>();
         try {
-            Files.move(themes.toPath(), current.toPath(), StandardCopyOption.ATOMIC_MOVE);
-            installed = true;
-            if (background.isFile()) {
-                Files.move(background.toPath(), active.toPath(), StandardCopyOption.ATOMIC_MOVE,
-                        StandardCopyOption.REPLACE_EXISTING);
-            } else {
-                if (ChatBackgroundSettings.TYPE_IMAGE.equals(ChatBackgroundSettings.getType(context))
-                        && !DefaultPreferences.get(context).edit().putString(ChatBackgroundSettings.PREF_TYPE,
-                        ChatBackgroundSettings.TYPE_COLOR).commit())
-                    throw new IOException("Unable to restore background preference");
-                if (active.exists() && !active.delete())
-                    throw new IOException("Unable to remove previous background");
+            for (int i = 1; i < manifest.size(); i++) {
+                String id = manifest.get(i);
+                if (!UUID.fromString(id).toString().equals(id))
+                    throw new IllegalArgumentException("Invalid preset ID");
+                ids.add(id);
             }
-        } catch (IOException failure) {
-            try {
-                if (installed) Files.move(current.toPath(), themes.toPath(), StandardCopyOption.ATOMIC_MOVE);
-                recoverPreviousDirectory(current);
-            } catch (IOException recovery) {
-                failure.addSuppressed(recovery);
-            }
-            throw failure;
+        } catch (IllegalArgumentException error) {
+            throw new IOException("Invalid pending preset registry", error);
         }
+
+        File previous = new File(current.getParentFile(), PREVIOUS_DIRECTORY);
+        File replacement = new File(pending, "themes");
+        if (replacement.isDirectory()) {
+            if (current.exists()) {
+                if (!current.isDirectory() || previous.exists())
+                    throw new IOException("Ambiguous pending preset directory");
+                Files.move(current.toPath(), previous.toPath(), StandardCopyOption.ATOMIC_MOVE);
+            }
+            Files.move(replacement.toPath(), current.toPath(), StandardCopyOption.ATOMIC_MOVE);
+        }
+        if (!current.isDirectory() || replacement.exists())
+            throw new IOException("Missing installed preset directory");
+
+        File active = ChatBackgroundSettings.getImageFile(context);
+        File stagedBackground = new File(pending, "chat-background");
+        boolean withImage = new File(pending, IMAGE_MARKER).isFile();
+        if (withImage) {
+            if (stagedBackground.isFile()) {
+                File parent = active.getParentFile();
+                if (!parent.isDirectory() && !parent.mkdirs())
+                    throw new IOException("Unable to restore background directory");
+                Files.move(stagedBackground.toPath(), active.toPath(),
+                        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            }
+            if (!active.isFile()) throw new IOException("Missing restored background");
+        } else if (ChatBackgroundSettings.TYPE_IMAGE.equals(type)) {
+            throw new IOException("Missing pending background marker");
+        }
+
+        android.content.SharedPreferences prefs = DefaultPreferences.get(context);
+        Object revision = prefs.getAll().get(ChatBackgroundSettings.PREF_IMAGE_REVISION);
+        long next = (revision instanceof Number ? ((Number) revision).longValue() : 0L) + 1;
+        if (!prefs.edit().putString(ChatBackgroundSettings.PREF_TYPE, type)
+                .putLong(ChatBackgroundSettings.PREF_IMAGE_REVISION, next).commit())
+            throw new IOException("Unable to commit restored background preferences");
+        if (!withImage) Files.deleteIfExists(active.toPath());
+        if (!UserPresetStore.replaceMarkedPresetIds(context, ids))
+            throw new IOException("Unable to restore preset registry");
         ChatBackgroundSettings.discardCandidate(context);
+
+        // A separate rename is the completion point. Cleanup can be retried
+        // without replaying an already completed appearance installation.
+        File completed = new File(context.getNoBackupFilesDir(), COMPLETED_DIRECTORY);
+        deleteTree(completed);
+        if (completed.exists()) throw new IOException("Unable to clear completed preset restore");
+        Files.move(pending.toPath(), completed.toPath(), StandardCopyOption.ATOMIC_MOVE);
         deleteTree(previous);
+        deleteTree(completed);
+    }
+
+    public void install(ThemeManager manager, Set<String> presetIds) throws IOException {
+        synchronized (ThemeBackup.class) {
+            recoverPending(context, manager.getThemesDir());
+            publishPending(presetIds);
+            recoverPending(context, manager.getThemesDir());
+        }
         manager.reloadThemes();
     }
 

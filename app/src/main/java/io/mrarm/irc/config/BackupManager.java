@@ -220,6 +220,9 @@ public class BackupManager {
                 ThemeManager themeManager = ThemeManager.getInstance(context);
                 themeManager.beginBackupRestore();
                 try {
+                    // Finish any previously published local appearance operation
+                    // before replacing preferences with a different backup.
+                    ThemeBackup.recoverPending(context, themeManager.getThemesDir());
                     ServerConnectionManager.getInstance(context).disconnectAndRemoveAllConnections(true);
                     ServerConfigManager manager = ServerConfigManager.getInstance(context);
                     List<ServerConfigData> oldServers = manager.getServers();
@@ -255,10 +258,7 @@ public class BackupManager {
 
                     luaStore.restorePrepared(zipFile, luaRestore);
                     LuaScriptDispatcher.get(context).reload();
-                    presetRestore.install(themeManager);
-                    if (!UserPresetStore.replaceMarkedPresetIds(context, prepared.presetIds)
-                            || !UserPresetStore.snapshotMarkedPresetIds(context).equals(prepared.presetIds))
-                        throw new IOException("Unable to restore preset registry");
+                    presetRestore.install(themeManager, prepared.presetIds);
 
                     // Keep omitted servers and their histories until replacements
                     // have been saved. Removing a server also queues counter removal.

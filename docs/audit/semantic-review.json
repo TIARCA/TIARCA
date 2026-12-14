@@ -418,5 +418,41 @@
     "blob_sha": "42ac549007eab312156f04e182cb4b4a04151b1f",
     "status": "partial",
     "notes": "Esaminati reload, recovery directory e save; resto UI/tema Q5."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/lua/LuaScriptStore.java",
+    "blob_sha": "6fa7b31e54a33a97022674d574261e6399e49737",
+    "status": "reviewed-open",
+    "notes": "A45-32 lettura integrale metadata, permessi, sorgenti, storage, backup e staging. CI #1547 verde; crash reale, staging orfano, callback stale e revoca in caso di I/O permanente da verificare."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/lua/LuaScriptBackupTest.java",
+    "blob_sha": "46cfc627378ce842f2541c57b2a8c2c565aeaf0f",
+    "status": "reviewed",
+    "notes": "A45-32 suite backup, revoca consensi, AutoMod, errori e recupero rename; CI #1547 verde."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/util/theme/UserPresetStore.java",
+    "blob_sha": "1d5b76e32abe08bf580ccb85560b7950831f777b",
+    "status": "reviewed-open",
+    "notes": "A45-32 lettura integrale registry, serializzazione e commit esplicito; CI #1547 verde. Chiamanti mark/unmark con apply e UI da verificare."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/util/theme/UserPresetStoreTest.java",
+    "blob_sha": "99f0d71f5fbaea006e3f055836745b53dcea27c4",
+    "status": "reviewed",
+    "notes": "Lettura integrale test registry e nomi estensioni."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/ChatBackgroundSettings.java",
+    "blob_sha": "f6ff6ed7e8b73b2dc37edc7daaef9213198b451e",
+    "status": "reviewed-open",
+    "notes": "Lettura integrale preferenze, candidate, file privato, decode e reset. Commit candidato e preferenze non transazione unica, race UI/resume da approfondire Q5."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/config/ChatBackgroundSettingsTest.java",
+    "blob_sha": "d65f615f989b89da91b0a5e863eb0e878db3321e",
+    "status": "reviewed",
+    "notes": "Lettura integrale candidate e trasformazione, verifica visuale non coperta."
   }
 ]
