@@ -249,3 +249,7 @@ CI #1532 e audit #31 verdi; impedita riapparizione dei contatori dopo reset con 
 ### 4.5 — A45-21 regole notifiche
 
 CI #1533 e audit #32 verdi; validazione regex prima della pubblicazione, scope prima della compilazione/match, copia indipendente delle liste, riuso scrittura atomica comune. Due test aggiunti; registro aggiornato per A45-20. Nuova CI/Lint e comportamento Android non verificati. A45-05 aperto, nessuna Candidate.
+
+### 4.5 — A45-22 valutazione regole notifiche
+
+CI #1534 e audit #33 verdi. Normalizzazione una volta per messaggio e match riusati per notifica/menzione/replay, precedenze e preferenze conservate. Tre test aggiunti, registro aggiornato per A45-21. Nuova CI/Lint e prestazioni Android non verificate. A45-05 aperto, nessuna Candidate.

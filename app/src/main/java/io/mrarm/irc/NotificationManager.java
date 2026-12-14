@@ -16,9 +16,12 @@ import androidx.core.content.ContextCompat;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 import io.mrarm.chatlib.ChatApi;
@@ -184,8 +187,10 @@ public class NotificationManager {
 
         boolean messageFromOtherUser = info.getMessage() != null && info.getSender() != null &&
                 !info.getSender().getNick().equals(connection.getUserNick());
-        NotificationRule rule = messageFromOtherUser ? findNotificationRule(connection, channel, info) : null;
-        boolean mention = messageFromOtherUser && isMention(connection, channel, info);
+        String normalizedChannel = messageFromOtherUser ? normalizeRuleChannel(connection, channel) : channel;
+        RuleEvaluation evaluation = messageFromOtherUser
+                ? evaluateRules(connection, normalizedChannel, info) : null;
+        NotificationRule rule = evaluation == null ? null : evaluation.notificationRule();
         if (unreadType)
             channelManager.addUnreadMessage(messageId);
 
@@ -195,10 +200,9 @@ public class NotificationManager {
         // In-app alerts do not depend on Android notification permission or a visible
         // activity. Ignore history replay to avoid a burst of old alerts after reconnecting.
         if (InAppAlertSettings.isEnabled()) {
-            String normalizedChannel = normalizeRuleChannel(connection, channel);
-            boolean playback = NotificationRuleManager.sZNCPlaybackRule.appliesTo(
-                    connection.getNotificationManager(), normalizedChannel, info);
+            boolean playback = evaluation.matches(NotificationRuleManager.sZNCPlaybackRule);
             boolean direct = normalizedChannel == null;
+            boolean mention = evaluation.isMention();
             if (InAppAlertSettings.shouldAlert(true, direct, mention, playback, info.getType(),
                     InAppAlertSettings.isPrivateMessagesEnabled(),
                     InAppAlertSettings.isMentionsEnabled())) {
@@ -227,34 +231,74 @@ public class NotificationManager {
         if (info.getMessage() == null || info.getSender() == null ||
                 info.getSender().getNick().equals(connection.getUserNick()))
             return false;
-        return isMention(connection, channel, info);
+        return evaluateRules(connection, normalizeRuleChannel(connection, channel), info).isMention();
     }
 
-    /**
-     * Mention recognition is independent from whether Android notifications are enabled.
-     * Active high-priority and custom rules keep their precedence, while the built-in nick
-     * rule remains available for in-app formatting and alerts even when its
-     * Android notification switch is off.
-     */
-    private boolean isMention(ServerConnectionInfo connection, String channel,
-                              MessageInfo message) {
-        channel = normalizeRuleChannel(connection, channel);
-        ConnectionManager connData = connection.getNotificationManager();
-        for (NotificationRule rule : NotificationRuleManager.getDefaultTopRules()) {
-            if (rule.settings.enabled && rule.appliesTo(connData, channel, message))
-                return rule.settings.mentionFormatting;
+    private RuleEvaluation evaluateRules(ServerConnectionInfo connection, String normalizedChannel,
+                                         MessageInfo message) {
+        ConnectionManager data = connection.getNotificationManager();
+        // Keep rule order and the existing lazy loading of user settings.
+        return new RuleEvaluation(NotificationRuleManager.getDefaultTopRules(),
+                () -> NotificationRuleManager.getUserRules(connection.getConnectionManager().getContext()),
+                NotificationRuleManager.getDefaultBottomRules(), NotificationRuleManager.sNickMentionRule,
+                rule -> rule.appliesTo(data, normalizedChannel, message));
+    }
+
+    /** Single-message scope only: never reuse a match across messages or connections. */
+    static final class RuleEvaluation {
+        private final List<NotificationRule> top;
+        private final Supplier<List<NotificationRule>> user;
+        private final List<NotificationRule> bottom;
+        private final NotificationRule nick;
+        private final Predicate<NotificationRule> matcher;
+        private final Map<NotificationRule, Boolean> matches = new IdentityHashMap<>();
+        private List<NotificationRule> userRules;
+
+        RuleEvaluation(List<NotificationRule> top, Supplier<List<NotificationRule>> user,
+                       List<NotificationRule> bottom, NotificationRule nick,
+                       Predicate<NotificationRule> matcher) {
+            this.top = top;
+            this.user = user;
+            this.bottom = bottom;
+            this.nick = nick;
+            this.matcher = matcher;
         }
-        // A direct TAB of our nick must still be recognized when an unrelated
-        // custom notification rule matches the message with mentionFormatting off.
-        // The in-app mention preference remains the user's opt-out control.
-        if (NotificationRuleManager.sNickMentionRule.appliesTo(connData, channel, message))
-            return true;
-        for (NotificationRule rule : NotificationRuleManager.getUserRules(
-                connection.getConnectionManager().getContext())) {
-            if (rule.settings.enabled && rule.appliesTo(connData, channel, message))
-                return rule.settings.mentionFormatting;
+
+        boolean matches(NotificationRule rule) {
+            return matches.computeIfAbsent(rule, matcher::test);
         }
-        return false;
+
+        private List<NotificationRule> userRules() {
+            if (userRules == null)
+                userRules = user.get();
+            return userRules;
+        }
+
+        private NotificationRule firstEnabled(List<NotificationRule> rules) {
+            for (NotificationRule rule : rules)
+                if (rule.settings.enabled && matches(rule))
+                    return rule;
+            return null;
+        }
+
+        NotificationRule notificationRule() {
+            NotificationRule rule = firstEnabled(top);
+            if (rule == null)
+                rule = firstEnabled(userRules());
+            return rule == null ? firstEnabled(bottom) : rule;
+        }
+
+        boolean isMention() {
+            NotificationRule rule = firstEnabled(top);
+            if (rule != null)
+                return rule.settings.mentionFormatting;
+            // Direct nick mentions remain recognized even if the built-in
+            // Android notification rule is disabled or a custom rule wins.
+            if (matches(nick))
+                return true;
+            rule = firstEnabled(userRules());
+            return rule != null && rule.settings.mentionFormatting;
+        }
     }
 
     public void clearAllNotifications(Context context, ServerConnectionInfo connection) {
@@ -267,26 +311,6 @@ public class NotificationManager {
         for (ChannelNotificationManager mgr : removed)
             mgr.retire(context);
         updateSummaryNotification(context, null);
-    }
-
-    private NotificationRule findNotificationRule(ServerConnectionInfo connection, String channel,
-                                                  MessageInfo message) {
-        channel = normalizeRuleChannel(connection, channel);
-
-        ConnectionManager connData = connection.getNotificationManager();
-        for (NotificationRule rule : NotificationRuleManager.getDefaultTopRules()) {
-            if (rule.settings.enabled && rule.appliesTo(connData, channel, message))
-                return rule;
-        }
-        for (NotificationRule rule : NotificationRuleManager.getUserRules(connection.getConnectionManager().getContext())) {
-            if (rule.settings.enabled && rule.appliesTo(connData, channel, message))
-                return rule;
-        }
-        for (NotificationRule rule : NotificationRuleManager.getDefaultBottomRules()) {
-            if (rule.settings.enabled && rule.appliesTo(connData, channel, message))
-                return rule;
-        }
-        return null;
     }
 
     private String normalizeRuleChannel(ServerConnectionInfo connection, String channel) {

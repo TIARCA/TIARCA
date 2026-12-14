@@ -52,5 +52,35 @@
     "blob_sha": "fb8f8d5f7f89c66093ab5fc938c37faeb5f9aea5",
     "status": "reviewed",
     "notes": "Lettura integrale: DTO 11 campi volatile, default conservati, serializzazione nelle impostazioni regole. Nessuna rimozione giustificata."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/NotificationRule.java",
+    "blob_sha": "0821fae811a43a88d19a23dc1abe92eae1d371ed",
+    "status": "reviewed",
+    "notes": "Lettura integrale A45-21: precedenze scope, compilazione, variabili, cache e copia filtri. CI #1534 verde. Regex definite dall'utente, costo patologico non misurato su Android."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/NotificationRuleManager.java",
+    "blob_sha": "3a283a241441b8da02a7615bdefd149e93775698",
+    "status": "reviewed-open",
+    "notes": "Lettura integrale A45-21: default, migrazione, caricamento e persistenza atomica condivisa; CI #1534 verde. UI non sempre gestisce esito negativo del salvataggio, restore globale A45-05 aperto."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/config/NotificationRuleNickCacheTest.java",
+    "blob_sha": "da8ea1034f4c9fa3790cc7e43f6430acd2003299",
+    "status": "reviewed",
+    "notes": "Test cache, separazione connessioni, cambio nick, modifica regex e isolamento filtri; CI #1534 verde."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/config/NotificationRulePersistenceTest.java",
+    "blob_sha": "83e3f008e6f2f6b7dbf52f7e6e6bb648752daa05",
+    "status": "reviewed",
+    "notes": "Lettura integrale test sostituzione malformata, rollback AtomicFile e UTF-8. CI #1534 verde."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/InAppAlertSettings.java",
+    "blob_sha": "2d2f93928524102e63fec9e6780fc64b10a72de3",
+    "status": "reviewed",
+    "notes": "Lettura integrale: quattro preferenze e filtro alert per tipo, direct/mention, replay; default e comportamento invariati. Verifica Android non eseguita."
   }
 ]
