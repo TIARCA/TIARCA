@@ -162,6 +162,18 @@ public class IdentityRecognitionArchiveTest {
         assertTrue(full.complete);
         assertEquals(520,full.ids.size());
         assertEquals(519,full.evidence.size());
+        // Complete membership uses a batched frontier; evidence and bounded
+        // projections must still return exactly the same verified component.
+        assertNull(archive.moderationProjectionIds(root,now,64));
+        assertEquals(new java.util.HashSet<>(full.ids),
+                new java.util.HashSet<>(archive.moderationComponentIds(root,now)));
+        long blocked=archive.findObservationNode(first[300]);
+        archive.suppressKey(blocked,"ACCOUNT",full.evidence.get(0).key,true);
+        java.util.List<Long> remaining=archive.moderationComponentIds(root,now);
+        assertEquals(519,remaining.size());
+        assertFalse(remaining.contains(blocked));
+        assertEquals(new java.util.HashSet<>(archive.relatedComplete(root,now).ids),
+                new java.util.HashSet<>(remaining));
     }
 
     @Test public void pinnedAliasRetentionDoesNotDiscardTheFirstOfManyRenames() {

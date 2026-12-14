@@ -106,6 +106,41 @@ public class PrivateHistoryRouterTest {
         assertEquals(1,PrivateHistoryRouter.resolve(archive,first,g).visibleOwners.size());
     }
 
+    @Test public void batchedPrivateGraphDoesNotTraverseForeignAccountOrWeakEvidence() {
+        long generation=IdentityArchive.generation();
+        java.util.List<IdentityRecognition.Event> events=new java.util.ArrayList<>();
+        IdentityRecognition.Sample[] peers=new IdentityRecognition.Sample[140];
+        for(int i=0;i<peers.length;i++) {
+            peers[i]=sample("one",RFC,"Nick"+i,"*",now);
+            events.add(new IdentityRecognition.Event(peers[i]));
+        }
+        IdentityRecognition.Sample linked=new IdentityRecognition.Sample("one",RFC,"Nick139",
+                "distinctIdent","newhost","*",now);
+        IdentityRecognition.Sample foreign=sample("one",RFC,"Foreign","otheraccount",now);
+        IdentityRecognition.Sample behindForeign=new IdentityRecognition.Sample("one",RFC,"Foreign",
+                "distinctIdent","thirdhost","*",now);
+        IdentityRecognition.Sample anotherNetwork=sample("two",RFC,"Nick0","*",now);
+        events.add(new IdentityRecognition.Event(peers[139],linked,IdentityRecognition.Kind.CHGHOST));
+        events.add(new IdentityRecognition.Event(foreign,behindForeign,IdentityRecognition.Kind.CHGHOST));
+        events.add(new IdentityRecognition.Event(anotherNetwork));
+        assertTrue(archive.recordRecognitionBatch(events,generation));
+        long root=archive.findObservationNode(peers[0]);
+        long linkedId=archive.findObservationNode(linked),foreignId=archive.findObservationNode(foreign);
+        long behindId=archive.findObservationNode(behindForeign);
+        assertTrue(root>0&&linkedId>0&&foreignId>0&&behindId>0);
+        java.util.Set<Long> pvt=archive.privateRelatedNodes(root,peers[0]);
+        assertEquals(141,pvt.size());
+        assertTrue(pvt.contains(linkedId));
+        assertFalse(pvt.contains(foreignId));
+        assertFalse(pvt.contains(behindId));
+        assertFalse(pvt.contains(archive.findObservationNode(anotherNetwork)));
+        java.util.List<Long> moderation=archive.moderationComponentIds(root,now);
+        assertTrue(moderation.contains(foreignId));
+        assertTrue(moderation.contains(behindId));
+        archive.suppressTransition(archive.findObservationNode(peers[139]),linkedId,"CHGHOST",true);
+        assertFalse(archive.privateRelatedNodes(root,peers[0]).contains(linkedId));
+    }
+
     @Test public void manyOpenUnresolvedConversationsKeepTheirOwnScopeUntilClosed() {
         io.mrarm.chatlib.irc.ServerConnectionData data=new io.mrarm.chatlib.irc.ServerConnectionData();
         PrivateHistoryRouter router=new PrivateHistoryRouter(context,data,()->"one","server");

@@ -384,25 +384,15 @@ public final class IdentityArchive {
      * coalesces repeated writes; it never limits distinct identities. */
     public synchronized long ensureModerationObservation(IdentityRecognition.Sample sample,long expectedGeneration) {
         if(expectedGeneration!=generation()||!sample.valid())return 0;
-        long node=findObservationNode(sample);
-        boolean refresh=node==0;
-        if(!refresh) {
+        long node=0;
+        boolean refresh=true;
+        if(file.exists()) {
             SQLiteDatabase db=store.getReadableDatabase();
+            checkLiveGeneration();
             MaskRef mask=maskRef(db,null,sample);
-            try(Cursor c=db.rawQuery("SELECT last_seen FROM identity_aliases WHERE identity_id=? AND mask_id=? AND nick_key=?",
-                    new String[]{str(node),str(mask.id),str(mask.nick)})) {
-                refresh=!c.moveToFirst()||c.getLong(0)<sample.at-60_000L;
-            }
-            if(!refresh&&IdentityRecognition.authenticated(sample.account)) {
-                for(IdentityRecognition.Key key:IdentityRecognition.keys(sample)) {
-                    if(key.kind!=IdentityRecognition.Kind.ACCOUNT)continue;
-                    long[] k=keyRefs(db,null,key.kind,key.value);
-                    try(Cursor c=db.rawQuery("SELECT last_seen FROM recognition_keys WHERE identity_id=? AND kind=? AND p1=? AND p2=? AND p3=?",
-                            new String[]{str(node),str(k[0]),str(k[1]),str(k[2]),str(k[3])})) {
-                        refresh=!c.moveToFirst()||c.getLong(0)<sample.at-60_000L;
-                    }
-                }
-            }
+            node=resolveNode(db,sample,mask,sample.at-IdentityArchiveSettings.retentionDays(context)*DAY_MS,0,true);
+            if(node<0)node=0;
+            if(node>0)refresh=!observationFresh(db,node,mask,sample);
         }
         if(refresh) {
             if(!recordLiveRecognition(new IdentityRecognition.Event(sample),expectedGeneration))return 0;
@@ -410,6 +400,23 @@ public final class IdentityArchive {
         }
         if(node>0&&!sample.sessionScope.isEmpty())liveScopes.put(sample.sessionScope,node);
         return node;
+    }
+
+    /** Exact alias/account freshness in one query; no key generation or
+     * repeated dictionary/mask lookups on the hot moderation path. */
+    private static boolean observationFresh(SQLiteDatabase db,long node,MaskRef mask,IdentityRecognition.Sample sample) {
+        String account=accountKey(sample);
+        String sql="SELECT last_seen"+(account.isEmpty()?"":",(SELECT last_seen FROM recognition_keys"
+                +" WHERE identity_id=? AND kind=1 AND p1=(SELECT id FROM atoms WHERE value=?)"
+                +" AND p2=(SELECT id FROM atoms WHERE value=?) AND p3=(SELECT id FROM atoms WHERE value=''))")
+                +" FROM identity_aliases WHERE identity_id=? AND mask_id=? AND nick_key=?";
+        String[] args=account.isEmpty()?new String[]{str(node),str(mask.id),str(mask.nick)}:
+                new String[]{str(node),sample.mapping.name(),account,str(node),str(mask.id),str(mask.nick)};
+        long min=sample.at-60_000L;
+        try(Cursor c=db.rawQuery(sql,args)) {
+            return c.moveToFirst()&&c.getLong(0)>=min&&
+                    (account.isEmpty()||(!c.isNull(1)&&c.getLong(1)>=min));
+        }
     }
 
     /** Direct candidates only; never choose one silently. Lookup is worker-only. */
@@ -481,7 +488,7 @@ public final class IdentityArchive {
         if(!file.exists()){clearComponents();return Collections.emptyList();}
         ComponentEntry entry=componentCache.get(id,now);
         if(entry!=null)return entry.ids;
-        GraphWalk result=walkComponent(id,now,limit,limit<0?-1:Math.min(4096,limit*16),false);
+        GraphWalk result=walkComponent(id,now,limit,limit<0?-1:Math.min(4096,limit*16),false,null);
         if(!result.seen.contains(id)||g!=generation()||r!=moderationRevision()
                 ||days!=IdentityArchiveSettings.retentionDays(context))
             return Collections.emptyList();
@@ -521,76 +528,106 @@ public final class IdentityArchive {
     }
 
     private Candidates relatedInternal(long id,long now,int limit,int edgeLimit) {
-        GraphWalk result=walkComponent(id,now,limit,edgeLimit,true);
+        GraphWalk result=walkComponent(id,now,limit,edgeLimit,true,null);
         return new Candidates(result.seen,result.edges,result.complete);
     }
 
-    private GraphWalk walkComponent(long id,long now,int limit,int edgeLimit,boolean withEvidence) {
+    /** One hyperedge traversal. A private projection is a different policy,
+     * not a filtered copy of a moderation component: incompatible nodes
+     * cannot act as intermediate bridges. */
+    private GraphWalk walkComponent(long id,long now,int limit,int edgeLimit,boolean withEvidence,
+                                    IdentityRecognition.Sample privateSample) {
         GraphWalk result=new GraphWalk(withEvidence);
         if(!file.exists())return result;
         SQLiteDatabase db=store.getReadableDatabase();
-        String network;
-        try(Cursor c=db.rawQuery("SELECT network FROM identities WHERE id=?",
-                new String[]{Long.toString(id)})) {
+        boolean pvt=privateSample!=null;
+        String network,account=pvt?accountKey(privateSample):"";
+        if(pvt)network=privateSample.network;
+        else try(Cursor c=db.rawQuery("SELECT network FROM identities WHERE id=?",new String[]{str(id)})) {
             if(!c.moveToFirst())return result;
             network=c.getString(0);
         }
-        long cutoff=now-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
+        String cutoff=str(now-IdentityArchiveSettings.retentionDays(context)*DAY_MS);
         java.util.ArrayDeque<Long> queue=new java.util.ArrayDeque<>();
         result.seen.add(id);queue.add(id);
-        // Same hyperedge traversal for both consumers. Expand each key once;
-        // the membership-only path does not join the atom dictionary.
-        java.util.Set<String> expandedKeys=new java.util.HashSet<>();
-        java.util.Set<String> expandedLinks=new java.util.HashSet<>();
-        String keySql="SELECT k.kind,k.p1,k.p2,k.p3,k.last_seen"
+        java.util.Set<String> expandedKeys=new java.util.HashSet<>(),expandedLinks=new java.util.HashSet<>();
+        String keySql="SELECT k.identity_id,k.kind,k.p1,k.p2,k.p3,k.last_seen"
                 +(withEvidence?",a.value,b.value,d.value FROM recognition_keys k JOIN atoms a ON a.id=k.p1"
-                        +" JOIN atoms b ON b.id=k.p2 JOIN atoms d ON d.id=k.p3":" FROM recognition_keys k")
-                +" WHERE k.identity_id=? AND k.blocked=0 AND "+activeKey("k")+" ORDER BY k.kind,k.p1,k.p2,k.p3";
+                        +" JOIN atoms b ON b.id=k.p2 JOIN atoms d ON d.id=k.p3":" FROM recognition_keys k");
+        String keyFilter=" AND k.blocked=0"+(pvt?" AND k.kind IN (1,7)":"")
+                +" AND "+activeKey("k")+" ORDER BY k.identity_id,k.kind,k.p1,k.p2,k.p3";
+        String membersSql="SELECT k.identity_id,k.last_seen"+(pvt?",a.value":"")
+                +" FROM recognition_keys k JOIN identities t ON t.id=k.identity_id"
+                +(pvt?" JOIN observed_nodes o ON o.identity_id=k.identity_id JOIN atoms a ON a.id=o.account":"")
+                +" WHERE k.kind=? AND k.p1=? AND k.p2=? AND k.p3=? AND k.identity_id<>?"
+                +" AND t.network=? AND k.blocked=0 AND "+activeKey("k")
+                +" ORDER BY k.identity_id LIMIT ?";
+        String linksSql=" SELECT f.id,identity_links.left_id,identity_links.right_id,identity_links.kind,identity_links.last_seen"
+                +(pvt?",a.value":"")+" FROM frontier f JOIN identity_links"
+                +" ON (identity_links.left_id=f.id OR identity_links.right_id=f.id)"
+                +(pvt?" JOIN observed_nodes o ON o.identity_id=CASE WHEN identity_links.left_id=f.id"
+                        +" THEN identity_links.right_id ELSE identity_links.left_id END"
+                        +" JOIN identities t ON t.id=o.identity_id JOIN atoms a ON a.id=o.account":"")
+                +" WHERE identity_links.blocked=0 AND (identity_links.last_seen>=? OR "+retainedLink()+")"
+                +(pvt?" AND identity_links.kind IN ('NICK_CHANGE','CHGHOST') AND t.network=?":"")
+                +" ORDER BY f.id,identity_links.left_id,identity_links.right_id,identity_links.kind";
+        // Complete membership reads can process a frontier in batches. UI
+        // evidence and bounded projections preserve the original BFS order.
+        int batchSize=!withEvidence&&limit<0?128:1;
+        String rowLimit=str(edgeLimit<0?-1:edgeLimit+1);
         while(!queue.isEmpty()&&result.complete) {
-            long from=queue.remove();
-            String f=Long.toString(from),c=Long.toString(cutoff);
-            try(Cursor keys=db.rawQuery(keySql,new String[]{f,c})) {
+            int count=Math.min(batchSize,queue.size());
+            List<String> args=new ArrayList<>(count+2);
+            for(int i=0;i<count;i++)args.add(str(queue.remove()));
+            args.add(cutoff);
+            String placeholders=String.join(",",Collections.nCopies(count,"?"));
+            try(Cursor keys=db.rawQuery(keySql+" WHERE k.identity_id IN ("+placeholders+")"+keyFilter,
+                    args.toArray(new String[0]))) {
                 while(result.complete&&keys.moveToNext()) {
-                    String code=keys.getString(0),p1=keys.getString(1),p2=keys.getString(2),p3=keys.getString(3);
+                    long from=keys.getLong(0);
+                    String f=str(from),code=keys.getString(1),p1=keys.getString(2),p2=keys.getString(3),p3=keys.getString(4);
                     if(!expandedKeys.add(code+":"+p1+":"+p2+":"+p3))continue;
                     String kind=null,value=null;
                     if(withEvidence) {
-                        IdentityRecognition.Kind criterion=kindFromCode(keys.getInt(0));
+                        IdentityRecognition.Kind criterion=kindFromCode(keys.getInt(1));
                         kind=criterion.name();
                         value=keyArity(criterion)==2
-                                ?IdentityRecognition.pack(keys.getString(5),keys.getString(6))
-                                :IdentityRecognition.pack(keys.getString(5),keys.getString(6),keys.getString(7));
+                                ?IdentityRecognition.pack(keys.getString(6),keys.getString(7))
+                                :IdentityRecognition.pack(keys.getString(6),keys.getString(7),keys.getString(8));
                     }
-                    long lastSeen=keys.getLong(4);
-                    try(Cursor members=db.rawQuery("SELECT k.identity_id,k.last_seen FROM recognition_keys k"
-                            +" JOIN identities t ON t.id=k.identity_id"
-                            +" WHERE k.kind=? AND k.p1=? AND k.p2=? AND k.p3=? AND k.identity_id<>?"
-                            +" AND t.network=? AND k.blocked=0 AND "+activeKey("k")
-                            +" ORDER BY k.identity_id LIMIT ?",
-                            new String[]{code,p1,p2,p3,f,network,c,Integer.toString(edgeLimit<0?-1:edgeLimit+1)})) {
+                    long lastSeen=keys.getLong(5);
+                    try(Cursor members=db.rawQuery(membersSql,new String[]{code,p1,p2,p3,f,network,cutoff,rowLimit})) {
                         while(members.moveToNext()) {
+                            if(pvt&&!privateCompatible(members.getString(2),privateSample,account))continue;
                             long to=members.getLong(0);
-                            if(!result.accept(from,to,kind,value,Math.min(lastSeen,members.getLong(1)),limit,edgeLimit))break;
+                            if(!pvt&&!result.accept(from,to,kind,value,Math.min(lastSeen,members.getLong(1)),limit,edgeLimit))break;
                             if(result.seen.add(to))queue.add(to);
                         }
                     }
                 }
             }
             if(!result.complete)break;
-            try(Cursor links=db.rawQuery("SELECT left_id,right_id,kind,last_seen FROM identity_links"
-                    +" WHERE (left_id=? OR right_id=?) AND blocked=0 AND (last_seen>=? OR "+retainedLink()+")"
-                    +" ORDER BY left_id,right_id,kind",new String[]{f,f,c})) {
+            if(pvt)args.add(network);
+            String frontier="WITH frontier(id) AS (VALUES "+
+                    String.join(",",Collections.nCopies(count,"(CAST(? AS INTEGER))"))+")";
+            try(Cursor links=db.rawQuery(frontier+linksSql,args.toArray(new String[0]))) {
                 while(links.moveToNext()) {
-                    long left=links.getLong(0),right=links.getLong(1);
-                    String kind=links.getString(2);
-                    if(!expandedLinks.add(left+":"+right+":"+kind))continue;
+                    if(pvt&&!privateCompatible(links.getString(5),privateSample,account))continue;
+                    long from=links.getLong(0),left=links.getLong(1),right=links.getLong(2);
+                    String kind=links.getString(3);
+                    if(!pvt&&!expandedLinks.add(left+":"+right+":"+kind))continue;
                     long to=left==from?right:left;
-                    if(!result.accept(from,to,kind,"",links.getLong(3),limit,edgeLimit))break;
+                    if(!pvt&&!result.accept(from,to,kind,"",links.getLong(4),limit,edgeLimit))break;
                     if(result.seen.add(to))queue.add(to);
                 }
             }
         }
         return result;
+    }
+
+    private static boolean privateCompatible(String observed,IdentityRecognition.Sample sample,String account) {
+        return !IdentityRecognition.authenticated(observed)
+                || IdentityRecognition.fold(observed,sample.mapping).equals(account);
     }
 
     /** Exact active account membership for PVT ownership, independent of UI pagination. */
@@ -613,63 +650,9 @@ public final class IdentityArchive {
         return null;
     }
 
-    /** PVT projection visits only strong, non-blocked evidence and compatible
-     * account observations. UI candidate limits and weak provider clusters
-     * must never make an otherwise verified PVT disappear. Each shared key
-     * is expanded once; no materialized pairwise graph is needed. */
+    /** Only strong, compatible, unsuppressed evidence; no UI limits. */
     synchronized java.util.Set<Long> privateRelatedNodes(long node, IdentityRecognition.Sample sample) {
-        java.util.Set<Long> seen = new java.util.LinkedHashSet<>();
-        if (!file.exists()) return seen;
-        SQLiteDatabase db = store.getReadableDatabase();
-        String cutoff = str(sample.at - IdentityArchiveSettings.retentionDays(context) * DAY_MS);
-        String account = IdentityRecognition.authenticated(sample.account)
-                ? IdentityRecognition.fold(sample.account, sample.mapping) : "";
-        java.util.ArrayDeque<Long> queue = new java.util.ArrayDeque<>();
-        java.util.Set<String> expanded = new java.util.HashSet<>();
-        seen.add(node);
-        queue.add(node);
-        while (!queue.isEmpty()) {
-            String from = str(queue.removeFirst());
-            try (Cursor keys = db.rawQuery("SELECT k.kind,k.p1,k.p2,k.p3 FROM recognition_keys k"
-                    + " WHERE k.identity_id=? AND k.kind IN (1,7) AND k.blocked=0 AND " + activeKey("k"),
-                    new String[]{from, cutoff})) {
-                while (keys.moveToNext()) {
-                    String kind=keys.getString(0), p1=keys.getString(1), p2=keys.getString(2), p3=keys.getString(3);
-                    if (!expanded.add(kind+":"+p1+":"+p2+":"+p3)) continue;
-                    try (Cursor candidates = db.rawQuery("SELECT k.identity_id,a.value FROM recognition_keys k"
-                            + " JOIN identities t ON t.id=k.identity_id"
-                            + " JOIN observed_nodes o ON o.identity_id=k.identity_id"
-                            + " JOIN atoms a ON a.id=o.account"
-                            + " WHERE k.kind=? AND k.p1=? AND k.p2=? AND k.p3=? AND k.blocked=0"
-                            + " AND t.network=? AND " + activeKey("k"),
-                            new String[]{kind,p1,p2,p3,sample.network,cutoff})) {
-                        while (candidates.moveToNext())
-                            enqueuePrivateCandidate(candidates, sample, account, seen, queue);
-                    }
-                }
-            }
-            try (Cursor links = db.rawQuery("SELECT o.identity_id,a.value FROM identity_links"
-                    + " JOIN observed_nodes o ON o.identity_id=CASE WHEN identity_links.left_id=?"
-                    + " THEN identity_links.right_id ELSE identity_links.left_id END"
-                    + " JOIN identities t ON t.id=o.identity_id JOIN atoms a ON a.id=o.account"
-                    + " WHERE (identity_links.left_id=? OR identity_links.right_id=?)"
-                    + " AND identity_links.kind IN ('NICK_CHANGE','CHGHOST') AND identity_links.blocked=0"
-                    + " AND (identity_links.last_seen>=? OR "+retainedLink()+") AND t.network=?",
-                    new String[]{from,from,from,cutoff,sample.network})) {
-                while (links.moveToNext())
-                    enqueuePrivateCandidate(links, sample, account, seen, queue);
-            }
-        }
-        return seen;
-    }
-
-    private static void enqueuePrivateCandidate(Cursor row, IdentityRecognition.Sample sample, String account,
-            java.util.Set<Long> seen, java.util.ArrayDeque<Long> queue) {
-        long id = row.getLong(0);
-        String observed = row.getString(1);
-        if (IdentityRecognition.authenticated(observed)
-                && !IdentityRecognition.fold(observed, sample.mapping).equals(account)) return;
-        if (seen.add(id)) queue.add(id);
+        return walkComponent(node,sample.at,-1,-1,false,sample).seen;
     }
 
     public enum SearchField { NICK, IDENT, HOST, ACCOUNT }
@@ -1289,8 +1272,16 @@ public final class IdentityArchive {
 
     private static long[] keyRefs(SQLiteDatabase db,Map<String,Long> batch,IdentityRecognition.Kind kind,String packed) {
         String[] parts=IdentityRecognition.unpack(packed,keyArity(kind));
-        return new long[]{kindCode(kind),ref(db,batch,parts[0]),ref(db,batch,parts[1]),
-                ref(db,batch,parts.length==3?parts[2]:"")};
+        String third=parts.length==3?parts[2]:"";
+        if(batch!=null)return new long[]{kindCode(kind),atom(db,batch,parts[0]),atom(db,batch,parts[1]),atom(db,batch,third)};
+        // Three indexed atom lookups, one cursor and no writes on a miss.
+        try(Cursor c=db.rawQuery("SELECT (SELECT id FROM atoms WHERE value=?),"
+                +"(SELECT id FROM atoms WHERE value=?),(SELECT id FROM atoms WHERE value=?)",
+                new String[]{parts[0],parts[1],third})) {
+            c.moveToFirst();
+            return new long[]{kindCode(kind),c.isNull(0)?0:c.getLong(0),
+                    c.isNull(1)?0:c.getLong(1),c.isNull(2)?0:c.getLong(2)};
+        }
     }
 
     private static long atom(SQLiteDatabase db, Map<String, Long> batch, String value) {
