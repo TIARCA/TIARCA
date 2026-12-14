@@ -237,3 +237,7 @@ CI #1529, audit #28 e riproducibilità #700 verdi. Corretta duplicazione delle r
 ### 4.5 — A45-18 revisione per moduli e copertura corrente
 
 CI #1530, audit #29 e riproducibilità #701 verdi. Mantenuta baseline immutabile e aggiunta scansione completa del checkout corrente; registro per path/SHA, conteggi per modulo e stati pending/partial/reviewed/reviewed-open/stale. Due letture integrali documentate e cinque parziali, nessuna falsa attestazione del resto. Test del registro aggiunti. Nuova CI/audit non verificati. Proseguire con moduli completi, iniziando da notifiche/coda contatori e backup, poi altri moduli; A45-05 aperto. Nessuna Candidate.
+
+### 4.5 — A45-19 coda contatori
+
+CI #1531 e audit #30 verdi; corrente 1538 file, 840 candidati. Coda ordinata sul worker, batch atomici, retry senza scavalcare il primo fallito, reset/letture/marker come barriere, nessun blocco in attesa del DB chiuso. Due test aggiunti. Nuova CI/Lint e comportamento Android non verificati; errore permanente e recupero dopo morte del processo restano limiti. A45-05 aperto, nessuna Candidate.

@@ -7,9 +7,11 @@ import android.database.sqlite.SQLiteDoneException;
 import android.database.sqlite.SQLiteStatement;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.util.Log;
 
 import java.io.File;
 import java.lang.ref.WeakReference;
+import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -51,7 +53,9 @@ public class NotificationCountStorage {
     private SQLiteStatement mResetFirstMessageIdStatement;
     private Handler mHandler;
     private HandlerThread mHandlerThread;
-    private Map<UUID, Map<String, Integer>> mChangeQueue;
+    private final PendingOperations mPending = new PendingOperations();
+    private boolean mDrainScheduled;
+    private boolean mRetryPending;
 
     public NotificationCountStorage(String path) {
         mPath = path;
@@ -59,7 +63,13 @@ public class NotificationCountStorage {
         mHandlerThread.start();
         mHandler = new Handler(mHandlerThread.getLooper());
 
-        mHandler.post(this::open);
+        mHandler.post(() -> {
+            try {
+                open();
+            } catch (RuntimeException error) {
+                Log.w("NotificationCountStorage", "Unable to open notification database", error);
+            }
+        });
     }
 
     public void open() {
@@ -82,6 +92,7 @@ public class NotificationCountStorage {
             }
             mDatabaseLock.notifyAll();
         }
+        mHandler.post(this::drainOrRetry);
     }
 
     // Keep schema version 2 for portable backups. The unique index is an
@@ -116,8 +127,7 @@ public class NotificationCountStorage {
         SettableFuture<RuntimeException> s = new SettableFuture<>();
         mHandler.post(() -> {
             try {
-                mHandler.removeCallbacks(mFlushQueuedChangesRunnable);
-                if (mDatabase != null) flushQueuedChanges();
+                drainPendingChanges();
                 synchronized (mDatabaseLock) {
                 if (mDatabase != null)
                     mDatabase.close();
@@ -133,6 +143,7 @@ public class NotificationCountStorage {
             } catch (RuntimeException error) {
                 // Report an I/O failure to the backup caller, not an unexplained
                 // timeout after killing the database worker.
+                scheduleDrain();
                 s.set(error);
             }
         });
@@ -156,18 +167,10 @@ public class NotificationCountStorage {
     }
 
     private void waitForDatabase() {
-        long deadline = System.currentTimeMillis() + 30000L;
-        while (mDatabase == null) {
-            try {
-                long remaining = deadline - System.currentTimeMillis();
-                if (remaining <= 0)
-                    throw new IllegalStateException("Timed out waiting for notification database");
-                mDatabaseLock.wait(remaining);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException("Interrupted while waiting for notification database", e);
-            }
-        }
+        // Operations run on the worker. Never park it while the backup caller
+        // has deliberately closed the DB; retain the head until open().
+        if (mDatabase == null)
+            throw new IllegalStateException("Notification database is not open");
     }
 
     private int getChannelCounter(UUID server, String channel) {
@@ -180,8 +183,9 @@ public class NotificationCountStorage {
                 ret = mGetNotificationCountStatement.simpleQueryForLong();
             } catch (SQLiteDoneException e) {
                 ret = 0;
+            } finally {
+                mGetNotificationCountStatement.clearBindings();
             }
-            mGetNotificationCountStatement.clearBindings();
             return (int) ret;
         }
     }
@@ -192,15 +196,22 @@ public class NotificationCountStorage {
             mIncrementNotificationCountStatement.bindString(1, server.toString());
             mIncrementNotificationCountStatement.bindString(2, channel);
             mIncrementNotificationCountStatement.bindLong(3, i);
-            int ii = mIncrementNotificationCountStatement.executeUpdateDelete();
-            mIncrementNotificationCountStatement.clearBindings();
+            int ii;
+            try {
+                ii = mIncrementNotificationCountStatement.executeUpdateDelete();
+            } finally {
+                mIncrementNotificationCountStatement.clearBindings();
+            }
             if (ii == 0) {
                 mCreateNotificationCountStatement.bindString(1, server.toString());
                 mCreateNotificationCountStatement.bindString(2, channel);
                 mCreateNotificationCountStatement.bindLong(3, i);
                 mCreateNotificationCountStatement.bindNull(4);
-                mCreateNotificationCountStatement.execute();
-                mCreateNotificationCountStatement.clearBindings();
+                try {
+                    mCreateNotificationCountStatement.execute();
+                } finally {
+                    mCreateNotificationCountStatement.clearBindings();
+                }
             }
         }
     }
@@ -231,8 +242,9 @@ public class NotificationCountStorage {
                 ret = mGetFirstMessageIdStatement.simpleQueryForString();
             } catch (SQLiteDoneException ignored) {
                 ret = null;
+            } finally {
+                mGetFirstMessageIdStatement.clearBindings();
             }
-            mGetFirstMessageIdStatement.clearBindings();
             return ret;
         }
     }
@@ -276,90 +288,158 @@ public class NotificationCountStorage {
             waitForDatabase();
             mResetFirstMessageIdStatement.bindString(1, server.toString());
             mResetFirstMessageIdStatement.bindString(2, channel);
-            mResetFirstMessageIdStatement.executeUpdateDelete();
-            mResetFirstMessageIdStatement.clearBindings();
-        }
-    }
-
-    private void flushQueuedChanges() {
-        Map<UUID, Map<String, Integer>> map;
-        synchronized (this) {
-            map = mChangeQueue;
-            mChangeQueue = null;
-        }
-        if (map == null)
-            return;
-        for (Map.Entry<UUID, Map<String, Integer>> vals : map.entrySet()) {
-            for (Map.Entry<String, Integer> v : vals.getValue().entrySet()) {
-                incrementChannelCounter(vals.getKey(), v.getKey(), v.getValue());
+            try {
+                mResetFirstMessageIdStatement.executeUpdateDelete();
+            } finally {
+                mResetFirstMessageIdStatement.clearBindings();
             }
         }
     }
 
-    public void requestGetChannelCounter(UUID server, String channel, WeakReference<OnChannelCounterResult> result) {
-        mHandler.post(() -> {
-            mHandler.removeCallbacks(mFlushQueuedChangesRunnable);
-            flushQueuedChanges();
+    // All queue mutations happen on the same HandlerThread. Adjacent increments
+    // are aggregated; a reset/read/marker update is an ordering barrier.
+    static final class PendingOperations {
+        private final ArrayDeque<Runnable> operations = new ArrayDeque<>();
 
+        void add(Runnable operation) { operations.addLast(operation); }
+        boolean isEmpty() { return operations.isEmpty(); }
+        Runnable last() { return operations.peekLast(); }
+
+        void drain() {
+            while (!operations.isEmpty()) {
+                operations.getFirst().run();
+                // Only discard the operation after successful completion.
+                operations.removeFirst();
+            }
+        }
+    }
+
+    private final class IncrementBatch implements Runnable {
+        final Map<UUID, Map<String, Integer>> changes = new HashMap<>();
+
+        void increment(UUID server, String channel) {
+            changes.computeIfAbsent(server, key -> new HashMap<>())
+                    .merge(channel, 1, (old, one) -> old == Integer.MAX_VALUE ? old : old + one);
+        }
+
+        @Override public void run() {
+            synchronized (mDatabaseLock) {
+                waitForDatabase();
+                inTransaction(mDatabase, () -> {
+                    for (Map.Entry<UUID, Map<String, Integer>> values : changes.entrySet())
+                        for (Map.Entry<String, Integer> entry : values.getValue().entrySet())
+                            incrementChannelCounter(values.getKey(), entry.getKey(), entry.getValue());
+                });
+            }
+        }
+    }
+
+    static void inTransaction(SQLiteDatabase db, Runnable work) {
+        db.beginTransaction();
+        try {
+            work.run();
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    private void drainPendingChanges() {
+        mHandler.removeCallbacks(mFlushQueuedChangesRunnable);
+        mDrainScheduled = false;
+        mPending.drain();
+        mRetryPending = false;
+    }
+
+    private void scheduleDrain() {
+        if (!mDrainScheduled) {
+            mDrainScheduled = true;
+            mHandler.postDelayed(mFlushQueuedChangesRunnable, FLUSH_DELAY);
+        }
+    }
+
+    private void drainOrRetry() {
+        synchronized (mDatabaseLock) {
+            // open() schedules another drain after a deliberate close.
+            if (mDatabase == null)
+                return;
+        }
+        try {
+            drainPendingChanges();
+        } catch (RuntimeException error) {
+            Log.w("NotificationCountStorage", "Unable to apply pending notification changes; will retry", error);
+            mRetryPending = true;
+            scheduleDrain();
+        }
+    }
+
+    private void enqueueBarrier(Runnable operation) {
+        mHandler.post(() -> {
+            boolean wasEmpty = mPending.isEmpty();
+            mPending.add(operation);
+            // Do not retry a failing head on every new request. An increment
+            // batch normally has only a delayed drain; a barrier must flush it.
+            if (wasEmpty || !mRetryPending)
+                drainOrRetry();
+            else
+                scheduleDrain();
+        });
+    }
+
+    public void requestGetChannelCounter(UUID server, String channel, WeakReference<OnChannelCounterResult> result) {
+        enqueueBarrier(() -> {
             int res = getChannelCounter(server, channel);
             String msgId = getFirstMessageId(server, channel);
             OnChannelCounterResult cb = result.get();
-            if (cb != null)
-                cb.onChannelCounterResult(server, channel, res, msgId);
+            if (cb != null) {
+                try {
+                    cb.onChannelCounterResult(server, channel, res, msgId);
+                } catch (RuntimeException error) {
+                    // A client callback is not a failed database operation.
+                    Log.w("NotificationCountStorage", "Notification counter callback failed", error);
+                }
+            }
         });
     }
 
     public void requestIncrementChannelCounter(UUID server, String channel) {
-        synchronized (this) {
-            boolean requestQueue = false;
-            if (mChangeQueue == null) {
-                mChangeQueue = new HashMap<>();
-                requestQueue = true;
+        mHandler.post(() -> {
+            Runnable last = mPending.last();
+            IncrementBatch batch;
+            if (last instanceof IncrementBatch) {
+                batch = (IncrementBatch) last;
+            } else {
+                batch = new IncrementBatch();
+                mPending.add(batch);
             }
-            if (!mChangeQueue.containsKey(server))
-                mChangeQueue.put(server, new HashMap<>());
-            Map<String, Integer> m = mChangeQueue.get(server);
-            Integer i = m.get(channel);
-            m.put(channel, (i == null ? 0 : i) + 1);
-            if (requestQueue)
-                mHandler.postDelayed(mFlushQueuedChangesRunnable, FLUSH_DELAY);
-        }
+            batch.increment(server, channel);
+            scheduleDrain();
+        });
     }
 
     public void requestResetChannelCounter(UUID server, String channel) {
-        synchronized (this) {
-            if (mChangeQueue != null && mChangeQueue.containsKey(server))
-                mChangeQueue.get(server).remove(channel);
-        }
-        mHandler.post(() -> {
-            mHandler.removeCallbacks(mFlushQueuedChangesRunnable);
-            flushQueuedChanges();
-
-            resetChannelCounter(server, channel);
-        });
+        enqueueBarrier(() -> resetChannelCounter(server, channel));
     }
 
     public void requestRemoveServerCounters(UUID server) {
-        mHandler.post(() -> {
-            mHandler.removeCallbacks(mFlushQueuedChangesRunnable);
-            flushQueuedChanges();
-
-            removeServerCounters(server);
-        });
+        enqueueBarrier(() -> removeServerCounters(server));
     }
 
     public void requestSetFirstMessageId(UUID server, String channel, String messageId) {
-        mHandler.post(() -> setFirstMessageId(server, channel, messageId));
+        enqueueBarrier(() -> setFirstMessageId(server, channel, messageId));
     }
 
     public void requestResetFirstMessageId(UUID server, String channel) {
-        mHandler.post(() -> resetFirstMessageId(server, channel));
+        enqueueBarrier(() -> resetFirstMessageId(server, channel));
     }
 
     public interface OnChannelCounterResult {
         void onChannelCounterResult(UUID server, String channel, int messages, String firstMessageId);
     }
 
-    private final Runnable mFlushQueuedChangesRunnable = this::flushQueuedChanges;
+    private final Runnable mFlushQueuedChangesRunnable = () -> {
+        mDrainScheduled = false;
+        drainOrRetry();
+    };
 
 }
