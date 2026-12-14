@@ -213,9 +213,9 @@ public class BackupManager {
     public static synchronized void restoreBackup(Context context, File file, String password) throws IOException {
         try (ZipFile zipFile = new ZipFile(file, password == null ? null : password.toCharArray());
              PreparedBackup prepared = PreparedBackup.read(context, zipFile);
-             ThemeBackup presetRestore = ThemeBackup.prepare(context, zipFile)) {
+             ThemeBackup presetRestore = ThemeBackup.prepare(context, zipFile);
+             LuaScriptStore.PreparedRestore luaRestore = LuaScriptStore.get(context).prepareRestore(zipFile)) {
             LuaScriptStore luaStore = LuaScriptStore.get(context);
-            LuaScriptStore.PreparedRestore luaRestore = luaStore.prepareRestore(zipFile);
 
             try (RestoreSafety.Session session = RestoreSafety.begin(context)) {
                 ThemeManager themeManager = ThemeManager.getInstance(context);
@@ -257,7 +257,7 @@ public class BackupManager {
                     if (!aliasManager.restoreUserSettings(prepared.aliases))
                         throw new IOException("Unable to save restored command aliases");
 
-                    luaStore.restorePrepared(zipFile, luaRestore);
+                    luaStore.restorePrepared(luaRestore);
                     LuaScriptDispatcher.get(context).reload();
                     presetRestore.install(themeManager, prepared.presetIds);
 
@@ -467,10 +467,7 @@ public class BackupManager {
         }
 
         @Override public void close() {
-            File[] files = staging.listFiles();
-            if (files != null) for (File child : files)
-                if (child.exists() && !child.delete()) Log.w("BackupManager", "Unable to remove restore staging file");
-            if (!staging.delete()) Log.w("BackupManager", "Unable to remove restore staging directory");
+            FilePersistence.cleanupTree(staging);
         }
     }
 

@@ -2,7 +2,6 @@ package io.mrarm.irc.util.theme;
 
 import android.content.Context;
 import android.util.AtomicFile;
-import android.util.Log;
 
 import net.lingala.zip4j.ZipFile;
 import net.lingala.zip4j.model.FileHeader;
@@ -110,7 +109,7 @@ public final class ThemeBackup implements AutoCloseable {
             result.read(zip);
             return result;
         } catch (IOException | RuntimeException failure) {
-            deleteTree(staging);
+            FilePersistence.cleanupTree(staging);
             throw failure;
         }
     }
@@ -184,7 +183,7 @@ public final class ThemeBackup implements AutoCloseable {
         if (!current.exists()) {
             Files.move(previous.toPath(), current.toPath(), StandardCopyOption.ATOMIC_MOVE);
         } else {
-            deleteTree(previous);
+            FilePersistence.cleanupTree(previous);
         }
     }
 
@@ -216,7 +215,7 @@ public final class ThemeBackup implements AutoCloseable {
         File pending = pendingDirectory(context);
         if (!pending.exists()) {
             recoverPreviousDirectory(current);
-            deleteTree(new File(context.getNoBackupFilesDir(), COMPLETED_DIRECTORY));
+            FilePersistence.cleanupTree(new File(context.getNoBackupFilesDir(), COMPLETED_DIRECTORY));
             return;
         }
 
@@ -281,11 +280,11 @@ public final class ThemeBackup implements AutoCloseable {
         // A separate rename is the completion point. Cleanup can be retried
         // without replaying an already completed appearance installation.
         File completed = new File(context.getNoBackupFilesDir(), COMPLETED_DIRECTORY);
-        deleteTree(completed);
+        FilePersistence.cleanupTree(completed);
         if (completed.exists()) throw new IOException("Unable to clear completed preset restore");
         Files.move(pending.toPath(), completed.toPath(), StandardCopyOption.ATOMIC_MOVE);
-        deleteTree(previous);
-        deleteTree(completed);
+        FilePersistence.cleanupTree(previous);
+        FilePersistence.cleanupTree(completed);
     }
 
     public void install(ThemeManager manager, Set<String> presetIds) throws IOException {
@@ -297,14 +296,7 @@ public final class ThemeBackup implements AutoCloseable {
         manager.reloadThemes();
     }
 
-    private static void deleteTree(File file) {
-        File[] children = file.listFiles();
-        if (children != null) for (File child : children) deleteTree(child);
-        if (file.exists() && !file.delete())
-            Log.w("ThemeBackup", "Unable to remove staged or previous preset file");
-    }
-
     @Override public void close() {
-        deleteTree(staging);
+        FilePersistence.cleanupTree(staging);
     }
 }

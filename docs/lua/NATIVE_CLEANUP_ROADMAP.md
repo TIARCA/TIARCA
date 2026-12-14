@@ -78,3 +78,7 @@ La fine è definita da R1–R6, dal tetto e dalle verifiche concordate, non dal 
 ### R1 — avvio: primitive di persistenza condivise
 
 Unificati scrittura atomica con verifica streaming, scrittura sincronizzata di file in staging e copia con limite tra backup, preset/sfondi e Lua. Mantenuti controlli, errori dimensionali, buffer di copia preesistenti e recovery specifici; nessun cambiamento di formato. Eliminata la seconda copia completa del contenuto nella verifica delle scritture, con scratch massimo di 8192 byte. Sorgenti coinvolti: 117910 → 117515 byte (saldo -395); conteggio complessivo da verificare sul tree remoto. Aggiunti test di sostituzione, limite e fallimento. R1 non concluso: restano strategia di recovery, duplicazioni architetturali e misure Android. CI non verificata al momento della scrittura.
+
+### R1 — staging Lua in un solo passaggio
+
+Staging completo prima delle modifiche live: un solo passaggio sulle sezioni binarie AutoMod, nessuna mappa di sorgenti/stati di tutti gli script mantenuta in RAM, cache del solo staging svuotata per script. Condivisione scrittura atomica stato Lua e cleanup directory, senza seguire link simbolici. Consensi esclusi; mantenuti formato, validazione, recupero della directory precedente e test di fallimento staging/pubblicazione. Saldo Java -1798 byte; verifica Android e CI ancora non eseguite al momento della scrittura. R1 resta aperto.

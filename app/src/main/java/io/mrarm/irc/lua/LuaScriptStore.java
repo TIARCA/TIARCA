@@ -34,6 +34,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import io.mrarm.irc.config.ServerConfigData;
@@ -721,73 +722,89 @@ public final class LuaScriptStore {
         }
     }
 
-    /** Validated metadata and bounded source/state snapshots, without permissions. */
-    public static final class PreparedRestore {
+    /** Fully validated on-disk replacement, without execution permissions. */
+    public static final class PreparedRestore implements AutoCloseable {
+        private final File directory;
         private final List<Script> scripts = new ArrayList<>();
-        private final Map<String, byte[]> sources = new HashMap<>();
-        private final Map<String, byte[]> stored = new HashMap<>();
-        private PreparedRestore() { }
+        private PreparedRestore(File directory) { this.directory = directory; }
+
+        @Override public void close() {
+            FilePersistence.cleanupTree(directory);
+        }
     }
 
     public synchronized PreparedRestore prepareRestore(ZipFile zip) throws IOException {
-        PreparedRestore prepared = new PreparedRestore();
-        FileHeader header = zip.getFileHeader(BACKUP_INDEX);
-        if (header == null) return prepared;
-        List<Script> restored = prepared.scripts;
-        Map<String, byte[]> data = prepared.sources;
-        Map<String, byte[]> stored = prepared.stored;
-        try (InputStream input = zip.getInputStream(header)) {
-            JSONArray manifest = new JSONArray(new String(readBounded(input, MAX_INDEX_BYTES),
-                    StandardCharsets.UTF_8));
-            if (manifest.length() > MAX_SCRIPTS) throw new IOException("Too many Lua scripts in backup");
-            for (int i = 0; i < manifest.length(); i++) {
-                Script entry = fromJson(manifest.getJSONObject(i));
-                if (data.containsKey(entry.id)) throw new IOException("Duplicate Lua script in backup");
-                FileHeader sourceHeader = zip.getFileHeader("lua_scripts/" + entry.id + ".lua");
-                if (sourceHeader == null) throw new IOException("Lua source missing from backup");
-                byte[] source;
-                try (InputStream in = zip.getInputStream(sourceHeader)) {
-                    source = readBounded(in, MAX_SOURCE_BYTES);
-                }
-                checkedSource(source);
-                if (!hash(source).equals(entry.sha256))
-                    throw new IOException("Lua backup integrity check failed");
-                data.put(entry.id, source);
-                stored.put(entry.id, storage.inspectBackup(zip, entry.id));
-                if(LuaModerationPolicy.v4Script(entry)) {
-                    byte[] previous=stored.get(entry.id);
-                    if(previous!=null) {
-                        Map<String,String> values=LuaScriptStorage.decode(previous);
-                        LuaAutoModConfig.migrate(null,values.get("v4.cfg"),values.get("v4.allow"));
-                    }
-                    FileHeader config=zip.getFileHeader("lua_scripts/"+entry.id+".config.bin");
-                    if(config!=null)try(InputStream in=new java.io.BufferedInputStream(zip.getInputStream(config))) {
-                        LuaAutoModConfigStorage.read(null,entry.id,in);
-                    }
-                    FileHeader stats=zip.getFileHeader("lua_scripts/"+entry.id+".stats.bin");
-                    if(stats!=null)try(InputStream in=new java.io.BufferedInputStream(zip.getInputStream(stats))) {
-                        LuaAutoModStatsStorage.read(null,entry.id,in);
-                    }
-                }
-                restored.add(entry.withoutApprovals());
-            }
-        } catch (JSONException error) {
-            throw new IOException("Invalid Lua backup metadata", error);
+        PreparedRestore prepared = new PreparedRestore(Files.createTempDirectory(
+                context.getNoBackupFilesDir().toPath(), "lua-restore-stage-").toFile());
+        try {
+            stageRestore(zip, prepared);
+            return prepared;
+        } catch (IOException | RuntimeException error) {
+            prepared.close();
+            throw error;
         }
-        return prepared;
+    }
+
+    private void stageRestore(ZipFile zip, PreparedRestore prepared) throws IOException {
+        File staged = prepared.directory;
+        LuaScriptStorage stagedStorage = new LuaScriptStorage(staged);
+        LuaAutoModStorage stagedAutoMod = new LuaAutoModStorage(context, staged, stagedStorage);
+        try {
+            FileHeader header = zip.getFileHeader(BACKUP_INDEX);
+            if (header != null) {
+                try (InputStream input = zip.getInputStream(header)) {
+                    JSONArray manifest = new JSONArray(new String(readBounded(input, MAX_INDEX_BYTES),
+                            StandardCharsets.UTF_8));
+                    if (manifest.length() > MAX_SCRIPTS) throw new IOException("Too many Lua scripts in backup");
+                    Set<String> ids = new java.util.HashSet<>();
+                    for (int i = 0; i < manifest.length(); i++) {
+                        Script safe = fromJson(manifest.getJSONObject(i)).withoutApprovals();
+                        if (!ids.add(safe.id)) throw new IOException("Duplicate Lua script in backup");
+                        String path = "lua_scripts/" + safe.id;
+                        FileHeader sourceHeader = zip.getFileHeader(path + ".lua");
+                        if (sourceHeader == null) throw new IOException("Lua source missing from backup");
+                        byte[] source;
+                        try (InputStream in = zip.getInputStream(sourceHeader)) {
+                            source = readBounded(in, MAX_SOURCE_BYTES);
+                        }
+                        checkedSource(source);
+                        if (!hash(source).equals(safe.sha256))
+                            throw new IOException("Lua backup integrity check failed");
+                        writeSourceFile(new File(staged, safe.id + ".lua"), source);
+                        stagedStorage.restoreValidated(safe.id, stagedStorage.inspectBackup(zip, safe.id));
+                        if (LuaModerationPolicy.v4Script(safe)) {
+                            Map<String,String> values = stagedStorage.read(safe.id);
+                            LuaAutoModConfig.migrate(null, values.get("v4.cfg"), values.get("v4.allow"));
+                            FileHeader config = zip.getFileHeader(path + ".config.bin");
+                            if (config != null) {
+                                try (InputStream in = new java.io.BufferedInputStream(zip.getInputStream(config))) {
+                                    stagedAutoMod.restoreConfig(safe.id, in);
+                                }
+                            }
+                            FileHeader stats = zip.getFileHeader(path + ".stats.bin");
+                            if (stats != null) {
+                                try (InputStream in = new java.io.BufferedInputStream(zip.getInputStream(stats))) {
+                                    stagedAutoMod.restoreStats(safe.id, in);
+                                }
+                            }
+                        }
+                        stagedStorage.invalidateAll();
+                        prepared.scripts.add(safe);
+                    }
+                } catch (JSONException error) {
+                    throw new IOException("Invalid Lua backup metadata", error);
+                }
+            }
+            writeIndex(new AtomicFile(new File(staged, "index.json")), prepared.scripts);
+        } finally {
+            stagedAutoMod.close();
+        }
     }
 
     public synchronized void restoreFromBackup(ZipFile zip) throws IOException {
-        restorePrepared(zip, prepareRestore(zip));
-    }
-
-    private static void deleteTree(File path) throws IOException {
-        if (Files.isDirectory(path.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-            File[] children = path.listFiles();
-            if (children == null) throw new IOException("Cannot list Lua recovery directory");
-            for (File child : children) deleteTree(child);
+        try (PreparedRestore prepared = prepareRestore(zip)) {
+            restorePrepared(prepared);
         }
-        Files.deleteIfExists(path.toPath());
     }
 
     private void recoverPreviousDirectory() throws IOException {
@@ -805,7 +822,7 @@ public final class LuaScriptStore {
             // is missing or the active path is not a directory.
             if (!directory.isDirectory() || !new File(directory, "index.json").isFile())
                 throw new IOException("Incomplete Lua replacement");
-            deleteTree(previousDirectory);
+            FilePersistence.deleteTree(previousDirectory);
         }
     }
 
@@ -833,60 +850,16 @@ public final class LuaScriptStore {
         }
     }
 
-    /** Stage all sources, state and AutoMod SQL data before changing the
-     * active directory. All imported metadata is stripped of approvals. */
-    public synchronized void restorePrepared(ZipFile zip, PreparedRestore prepared)
-            throws IOException {
-        File staged = Files.createTempDirectory(context.getNoBackupFilesDir().toPath(),
-                "lua-restore-stage-").toFile();
-        try {
-            LuaScriptStorage stagedStorage = new LuaScriptStorage(staged);
-            LuaAutoModStorage stagedAutoMod = new LuaAutoModStorage(context, staged, stagedStorage);
-            List<Script> replacement = new ArrayList<>();
-            try {
-                for (Script item : prepared.scripts) {
-                    Script safe = item.withoutApprovals();
-                    writeSourceFile(new File(staged, safe.id + ".lua"), prepared.sources.get(safe.id));
-                    stagedStorage.restoreValidated(safe.id, prepared.stored.get(safe.id));
-                    if (LuaModerationPolicy.v4Script(safe)) {
-                        FileHeader config = zip.getFileHeader("lua_scripts/" + safe.id + ".config.bin");
-                        if (config != null) {
-                            try (InputStream in = new java.io.BufferedInputStream(zip.getInputStream(config))) {
-                                stagedAutoMod.restoreConfig(safe.id, in);
-                            }
-                        }
-                        FileHeader stats = zip.getFileHeader("lua_scripts/" + safe.id + ".stats.bin");
-                        if (stats != null) {
-                            try (InputStream in = new java.io.BufferedInputStream(zip.getInputStream(stats))) {
-                                stagedAutoMod.restoreStats(safe.id, in);
-                            }
-                        }
-                    }
-                    replacement.add(safe);
-                }
-                writeIndex(new AtomicFile(new File(staged, "index.json")), replacement);
-            } finally {
-                stagedAutoMod.close();
-            }
-            installPreparedDirectory(staged);
-            scripts.clear();
-            scripts.addAll(replacement);
-            ephemeralLogs.clear();
-            ephemeralOutputs.clear();
-            // The replacement is committed. A cleanup error must not report
-            // that the previous scripts are still active.
-            try {
-                deleteTree(previousDirectory);
-            } catch (IOException failure) {
-                android.util.Log.w("TIARCA-Lua", "Previous Lua restore cleanup deferred", failure);
-            }
-        } finally {
-            try {
-                deleteTree(staged);
-            } catch (IOException failure) {
-                android.util.Log.w("TIARCA-Lua", "Staged Lua restore cleanup deferred", failure);
-            }
-        }
+    /** Publish only after every script and its state have been staged. */
+    public synchronized void restorePrepared(PreparedRestore prepared) throws IOException {
+        if (!new File(prepared.directory, "index.json").isFile())
+            throw new IOException("Prepared Lua restore unavailable");
+        installPreparedDirectory(prepared.directory);
+        scripts.clear();
+        scripts.addAll(prepared.scripts);
+        ephemeralLogs.clear();
+        ephemeralOutputs.clear();
+        FilePersistence.cleanupTree(previousDirectory);
     }
 
 }

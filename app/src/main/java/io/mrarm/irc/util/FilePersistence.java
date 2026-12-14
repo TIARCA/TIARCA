@@ -8,6 +8,8 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
 
 /** Shared file operations for configuration, themes and Lua persistence. */
 public final class FilePersistence {
@@ -66,5 +68,21 @@ public final class FilePersistence {
             total += count;
         }
         return total;
+    }
+    public static void deleteTree(File path) throws IOException {
+        if (Files.isDirectory(path.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+            File[] children = path.listFiles();
+            if (children == null) throw new IOException("Cannot list recovery directory");
+            for (File child : children) deleteTree(child);
+        }
+        Files.deleteIfExists(path.toPath());
+    }
+
+    public static void cleanupTree(File path) {
+        try {
+            deleteTree(path);
+        } catch (IOException failure) {
+            android.util.Log.w("FilePersistence", "Recovery cleanup deferred", failure);
+        }
     }
 }

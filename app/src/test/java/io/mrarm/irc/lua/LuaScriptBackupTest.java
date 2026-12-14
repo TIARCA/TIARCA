@@ -318,7 +318,7 @@ public class LuaScriptBackupTest {
         }
     }
 
-    @Test public void failedStagedStateWriteKeepsPreviousSourceAndState() throws Exception {
+    @Test public void failedStagingOrPublicationKeepsPreviousSourceAndState() throws Exception {
         Application app = ApplicationProvider.getApplicationContext();
         ReflectionHelpers.setStaticField(LuaScriptStore.class, "instance", null);
         LuaScriptStore store = LuaScriptStore.get(app);
@@ -332,14 +332,32 @@ public class LuaScriptBackupTest {
             try (ZipFile zip = new ZipFile(old)) { store.restoreFromBackup(zip); }
             writeArchive(incoming, id, "new.lua", "return 2".getBytes(StandardCharsets.UTF_8));
             try (ZipFile zip = new ZipFile(incoming)) {
-                LuaScriptStore.PreparedRestore prepared = store.prepareRestore(zip);
-                java.util.Map<String, byte[]> state = ReflectionHelpers.getField(prepared, "stored");
-                // Inject an error after preflight, while constructing the staged store.
-                state.put(id, "{".getBytes(StandardCharsets.UTF_8));
+                ZipParameters params = new ZipParameters();
+                params.setFileNameInZip("lua_scripts/" + id + ".state.json");
+                zip.addStream(new ByteArrayInputStream("{".getBytes(StandardCharsets.UTF_8)), params);
                 try {
-                    store.restorePrepared(zip, prepared);
-                    fail("Staging failure accepted");
+                    store.restoreFromBackup(zip);
+                    fail("Invalid staged state accepted");
                 } catch (java.io.IOException expected) {}
+            }
+            assertEquals("old.lua", store.find(id).name);
+            assertArrayEquals(oldSource, store.sourceBytes(store.find(id)));
+            assertEquals("23", store.storageSnapshot(id).get(1));
+            assertTrue(incoming.delete());
+            writeArchive(incoming, id, "new.lua", "return 2".getBytes(StandardCharsets.UTF_8));
+            try (ZipFile zip = new ZipFile(incoming);
+                 LuaScriptStore.PreparedRestore prepared = store.prepareRestore(zip)) {
+                // Fail publication after the complete replacement has been staged.
+                File previous = new File(app.getNoBackupFilesDir(), "lua-restore-previous");
+                assertTrue(previous.createNewFile());
+                try {
+                    store.restorePrepared(prepared);
+                    fail("Publication failure accepted");
+                } catch (java.io.IOException expected) {
+                    assertTrue(previous.isFile());
+                } finally {
+                    assertTrue(previous.delete());
+                }
             }
             assertEquals("old.lua", store.find(id).name);
             assertArrayEquals(oldSource, store.sourceBytes(store.find(id)));

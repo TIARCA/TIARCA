@@ -1,6 +1,7 @@
 package io.mrarm.irc.lua;
 
 import android.util.AtomicFile;
+import io.mrarm.irc.util.FilePersistence;
 
 import net.lingala.zip4j.ZipFile;
 import net.lingala.zip4j.model.FileHeader;
@@ -11,7 +12,6 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -176,20 +176,7 @@ final class LuaScriptStorage {
     }
 
     private void write(String scriptId, byte[] data) throws IOException {
-        AtomicFile target = new AtomicFile(file(scriptId));
-        FileOutputStream stream = target.startWrite();
-        try {
-            stream.write(data);
-            stream.getFD().sync();
-            target.finishWrite(stream);
-        } catch (IOException error) {
-            target.failWrite(stream);
-            throw error;
-        }
-        // AtomicFile.finishWrite may only log rename/sync failures. Verify the
-        // committed bytes before allowing any externally visible action.
-        if (!Arrays.equals(data, target.readFully()))
-            throw new IOException("Lua state commit verification failed");
+        FilePersistence.writeAtomic(new AtomicFile(file(scriptId)), data);
     }
 
     /** Apply every storage mutation in an event as a single transaction. */
