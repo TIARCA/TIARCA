@@ -20,7 +20,7 @@ public class LuaChannelSnapshotTest {
         data.onChannelJoined("PrivateNick");
         data.onChannelJoined("#alpha");
 
-        LuaChannelSnapshot snap = LuaChannelSnapshot.capture(data);
+        LuaChannelSnapshot snap = LuaChannelSnapshot.page(LuaChannelSnapshot.collect(data),0);
         assertEquals(java.util.Arrays.asList("#alpha", "#zeta"), snap.names);
         assertArrayEquals(new int[]{0, 0}, snap.counts);
         assertFalse(snap.truncated);
@@ -36,7 +36,7 @@ public class LuaChannelSnapshotTest {
         room.setMembers(Collections.singletonList(new ChannelData.Member(id,
                 new ModeList(""), new NickPrefixList(""))));
 
-        LuaChannelSnapshot snap = LuaChannelSnapshot.capture(data);
+        LuaChannelSnapshot snap = LuaChannelSnapshot.page(LuaChannelSnapshot.collect(data),0);
         assertEquals(Collections.singletonList("#room"), snap.names);
         assertArrayEquals(new int[]{1}, snap.counts);
     }
@@ -45,7 +45,7 @@ public class LuaChannelSnapshotTest {
         ServerConnectionData data = new ServerConnectionData();
         for (int i = 39; i >= 0; i--)
             data.onChannelJoined(String.format(java.util.Locale.ROOT, "#room%02d", i));
-        LuaChannelSnapshot snap = LuaChannelSnapshot.capture(data);
+        LuaChannelSnapshot snap = LuaChannelSnapshot.page(LuaChannelSnapshot.collect(data),0);
         assertEquals(LuaChannelSnapshot.MAX_CHANNELS, snap.names.size());
         assertTrue(snap.truncated);
         assertEquals("#room00", snap.names.get(0));
@@ -53,7 +53,7 @@ public class LuaChannelSnapshotTest {
     }
 
     @Test public void nullConnectionHasNoChannelData() {
-        LuaChannelSnapshot snap = LuaChannelSnapshot.capture(null);
+        LuaChannelSnapshot snap = LuaChannelSnapshot.page(LuaChannelSnapshot.collect(null),0);
         assertTrue(snap.names.isEmpty());
         assertEquals(0, snap.counts.length);
         assertFalse(snap.truncated);

@@ -6,7 +6,7 @@ PR #303 redesign, not available in published v0.9.10. Check your build.
 
 ## Compatibility and sender
 
-Legacy: synchronous snapshots up to 128 current-channel members and 32 channels. Opt-in `tiarca.identity_v2()` at initialization changes both snapshot APIs to asynchronous requests per VM. Do not add it without adapting calls. No new permission, but Identities remains required for sender and members. V2 receives no automatic roster. Use observed sender, not a query per message.
+The pre-release synchronous snapshot API has been retired. `get_channels()` without a token and `get_users(channel)` without options now fail rather than returning an empty snapshot. Use the asynchronous calls below and consume the `identity` callback; use `event.sender` for observed senders. Existing `tiarca.identity_v2()` calls remain valid at initialization but are no longer necessary. No new permission: Identities remains required for sender and members. No automatic roster is transferred.
 
 ```lua
 tiarca.identity_v2()
@@ -87,4 +87,4 @@ Private per script, shared across networks; namespace keys per network if needed
 
 `/lua perf`: global counters since start, not AutoMod statistics. Ingress and deliveries use different units; cancellations/rejections are not an exclusive sum of losses. Ingress queue and slots 32 each. Mean/max queue, IPC (includes sandbox wait), JNI, storage and effect-release latency (not IRC confirmation). Memory: latest and sampled maximum Lua allocator, not RSS. No reset or disk persistence.
 
-Test legacy and v2, unknown/logout, rosters beyond 128, missing replies and incomplete pages, two networks, restart, consents, quotas, backup. Do not run multiple AutoMods together. Host tests do not replace Android. [Plan and benchmark](../REDESIGN_PLAN.md).
+Test rejection of retired synchronous calls, asynchronous queries, unknown/logout, rosters beyond 128, missing replies and incomplete pages, two networks, restart, consents, quotas, backup. Do not run multiple AutoMods together. Host tests do not replace Android. [Plan and benchmark](../REDESIGN_PLAN.md).

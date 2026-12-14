@@ -8,7 +8,7 @@ final class LuaEngineMetrics {
         RECEIVED, FILTERED, UNAVAILABLE, ENQUEUED, INPUT_FULL, POST_FAILED,
         STALE_INPUT, PREPARED, SLOT_FULL, DISPATCH_REJECTED, CANCELLED_SLOTS,
         IPC_SENT, IPC_FAILED, REPLIED, CALLBACK_FAILED, COMPLETED, EFFECTS_SKIPPED, STALE_MODERATION_TARGET,
-        ROSTER_CAPTURE, ROSTER_ROWS, IDENTITY_QUERY, STORAGE_SNAPSHOT,
+        ROSTER_ROWS, IDENTITY_QUERY, STORAGE_SNAPSHOT,
         STORAGE_TRANSACTION, STORAGE_WRITE, STORAGE_NOOP, STORAGE_FAILURE, JOURNAL_WRITE, JOURNAL_FAILURE,
         SANDBOX_EXIT, EXIT_LOW_MEMORY, EXIT_SYSTEM, EXIT_CRASH, EXIT_UNKNOWN,
         BIND_ATTEMPT, BIND_FAILURE, RECOVERED, OUTAGE_INGRESS, OUTAGE_SLOTS,
@@ -114,7 +114,7 @@ final class LuaEngineMetrics {
                     + c(Count.BIND_FAILURE) + "; connessioni ripristinate " + c(Count.RECOVERED),
             "Latenza media/max: coda " + queue.display() + "; IPC " + ipc.display(),
             "Latenza media/max: JNI " + nativeCall.display() + "; totale " + total.display(),
-            "Roster: snapshot legacy " + c(Count.ROSTER_CAPTURE) + "; righe inviate " + c(Count.ROSTER_ROWS)
+            "Roster: righe inviate " + c(Count.ROSTER_ROWS)
                     + "; query identita " + c(Count.IDENTITY_QUERY),
             "Storage: snapshot IPC " + c(Count.STORAGE_SNAPSHOT) + "; transazioni " + c(Count.STORAGE_TRANSACTION)
                     + "; scritture riuscite " + c(Count.STORAGE_WRITE) + "; no-op " + c(Count.STORAGE_NOOP)

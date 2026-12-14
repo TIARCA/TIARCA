@@ -82,39 +82,33 @@ public final class HostLuaRuntimeTest {
     private static String[] eventAs(String id, String kind, String channel,
                                     String nick, String text, long when,
                                     String prefix, String account) {
-        byte[][] roster = "message".equals(kind) ?
-                new byte[][]{bytes(nick), bytes(prefix), bytes("ident"),
-                        bytes("host.example"), bytes(account)} :
-                new byte[0][];
-        byte[][] reply = NativeLuaRuntime.dispatch(id, kind, bytes("test-server"),
-                bytes(channel), bytes(nick), bytes(text), bytes("normal"), when,
-                new byte[0][], new int[0], false,
-                roster, false, true, automodSnapshot(), automodActive);
-        return collect(reply);
+        return fixtureEvent(id,"test-server",kind,channel,nick,text,when,prefix,account,
+                "ident","host.example",new byte[0][]);
+    }
+
+    private static String[] fixtureEvent(String id,String server,String kind,String channel,
+            String nick,String text,long when,String prefix,String account,String ident,String host,
+            byte[][] mentions) {
+        byte[][] sender = "message".equals(kind) ?
+                new byte[][]{bytes(ident),bytes(host),bytes(prefix),bytes(account)} : new byte[0][];
+        return collect(NativeLuaRuntime.dispatchWithMetadata(id,kind,bytes(server),bytes(channel),
+                bytes(nick),bytes(text),bytes("normal"),when,new byte[0][],new int[0],false,
+                mentions,false,true,automodSnapshot(),automodActive,sender,0,
+                new byte[0],new byte[0][],null));
     }
 
     private static String[] automodOn(String server, String kind, String nick,
                                        String text, long when) {
-        byte[][] roster = "message".equals(kind) ? new byte[][]{
-                bytes(nick), bytes(""), bytes("ident"), bytes("host.example"), bytes("*")
-        } : new byte[0][];
-        return collect(NativeLuaRuntime.dispatch(OTHER, kind, bytes(server),
-                bytes("#room"), bytes(nick), bytes(text), bytes("normal"), when,
-                new byte[0][], new int[0], false, roster, false, true,
-                automodSnapshot(), automodActive));
+        return fixtureEvent(OTHER,server,kind,"#room",nick,text,when,"","*",
+                "ident","host.example",new byte[0][]);
     }
 
     private static String[] twoUserMessage(String nick, String text, long when) {
-        byte[][] roster = new byte[][]{
-                bytes("Nick-1"), bytes(""), bytes("id1"), bytes("host1.example"), bytes("*"),
-                bytes("Nick-2"), bytes(""), bytes("id2"), bytes("host2.example"), bytes("*")
-        };
-        return collect(NativeLuaRuntime.dispatch(OTHER, "message", bytes("test-server"),
-                bytes("#room"), bytes(nick), bytes(text), bytes("normal"), when,
-                new byte[0][], new int[0], false,
-                roster, false, true, automodSnapshot(), automodActive));
+        boolean first = "Nick-1".equals(nick);
+        byte[][] mentions = {bytes(first?"Nick-2":"Nick-1"),bytes(""),bytes(""),bytes(""),bytes("")};
+        return fixtureEvent(OTHER,"test-server","message","#room",nick,text,when,"","*",
+                first?"id1":"id2",first?"host1.example":"host2.example",mentions);
     }
-
 
     private static String[] journalApiEvent(String event, String nick, String text,
                                            String messageType, long when) {
@@ -809,8 +803,8 @@ public final class HostLuaRuntimeTest {
                     + "tostring(e.complete)..':'..e.users[1].nick) end)";
             check("OK".equals(decode(NativeLuaRuntime.load(OTHER, bytes(identityScript)))),
                     "Identity v2 script loads");
-            check(NativeLuaRuntime.eventMask(OTHER) == ((1 << 20) | (1 << 0) | (1 << 3) | (1 << 13)),
-                    "Identity opt-in must be in real runtime metadata");
+            check(NativeLuaRuntime.eventMask(OTHER) == ((1 << 0) | (1 << 3) | (1 << 13)),
+                    "Identity callbacks must be in real runtime metadata");
             String[] direct = collect(HostAutoModSamples.dispatchWithIdentity(OTHER, "message",
                     bytes("test-server"), bytes("#room"), bytes("Alice"), bytes("hello"),
                     bytes("normal"), 0L, new byte[0][], new int[0], false,
@@ -958,66 +952,41 @@ public final class HostLuaRuntimeTest {
         check(event(OTHER, "message", "#example", "stranger", "mask pippo").length == 1,
                 "Mask Finder script must ignore remote chat input");
 
-        String channelsScript = "tiarca.on('command', function(e) "
-                + "local channels = tiarca.get_channels() "
-                + "if #channels == 0 then "
-                + "tiarca.log('empty:' .. tostring(channels.truncated)) "
-                + "else tiarca.log(#channels .. ':' .. channels[1].name .. ':' "
-                + ".. channels[1].users .. ':' .. tostring(channels.truncated)) end end)";
-        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, bytes(channelsScript)))),
-                "Channel snapshot callback should register");
-        String[] withChannels = eventWithChannels(OTHER, "command", "#example", "myNick",
-                "channels", new byte[][]{bytes("#alpha"), bytes("#beta")},
-                new int[]{4, 8}, true);
-        check(withChannels.length == 4 && "OK".equals(withChannels[0]) &&
-                        "2:#alpha:4:true".equals(withChannels[3]),
-                "Bounded channel snapshot should reach the native Lua callback");
-        String[] emptyChannels = event(OTHER, "command", "#example", "myNick", "channels");
-        check(emptyChannels.length == 4 && "empty:false".equals(emptyChannels[3]),
-                "An empty event must not leak a previous channel snapshot");
-        check(decode(NativeLuaRuntime.load(OTHER,
-                        bytes("tiarca.get_channels()"))).contains("only available in a callback"),
-                "Channel data must not be accessible during script initialization");
+        // The pre-release synchronous API is explicitly retired, not an empty
+        // roster masquerading as a successful response.
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, bytes(
+                "tiarca.on('command', function(e) tiarca.get_channels() end) "
+                + "tiarca.on('identity', function(e) end)")))), "Legacy caller loads");
+        String[] oldChannels = event(OTHER,"command","#example","self","channels");
+        check(oldChannels.length == 1 && oldChannels[0].startsWith("ERROR"), "Token is mandatory");
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER, bytes(
+                "tiarca.on('command', function(e) tiarca.get_users(e.channel) end) "
+                + "tiarca.on('identity', function(e) end)")))), "Legacy roster caller loads");
+        String[] oldUsers = eventAs(OTHER,"command","#example","self","users",0L,"","*");
+        check(oldUsers.length == 1 && oldUsers[0].startsWith("ERROR"), "Options are mandatory");
 
         String rosterScript = "tiarca.on('command', function(e) "
-                + "local users = tiarca.get_users(e.channel) "
-                + "if #users > 0 then tiarca.log(users[1].nick .. ':' "
-                + ".. tostring(users[1].mask) .. ':' .. users[1].account) "
-                + "else tiarca.log('empty:' .. tostring(users.truncated)) end "
+                + "if e.text == 'roster' then tiarca.get_users(e.channel,{token='r'}); return end "
                 + "tiarca.refresh_users(e.channel) "
                 + "tiarca.kick(e.channel, 'Target', 'Reason') "
                 + "tiarca.ban(e.channel, 'Target') "
                 + "tiarca.mute(e.channel, 'Target') "
                 + "tiarca.tban(e.channel, 'Target', '3h') "
                 + "tiarca.tmute(e.channel, 'Target', '2m') "
-                + "tiarca.mode(e.channel, 'Target', '+v') end)";
+                + "tiarca.mode(e.channel, 'Target', '+v') end) "
+                + "tiarca.on('identity', function(e) end)";
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, bytes(rosterScript)))),
                 "Advanced scripting callbacks should register");
-        byte[][] userValues = {bytes("Target"), bytes("@"), bytes("ident"),
-                bytes("host.example"), bytes("account")};
-        byte[][] rosterActions = NativeLuaRuntime.dispatch(OTHER, "command",
-                bytes("test-server"), bytes("#example"), bytes("self"), bytes("mod"),
-                bytes(""), 1794400000L, new byte[0][], new int[0], false,
-                userValues, false, true, new byte[0][], false);
-        check(rosterActions != null && rosterActions.length == 25 &&
-                        "OK".equals(decode(rosterActions[0])) &&
-                        "Target:Target!ident@host.example:account".equals(decode(rosterActions[3])) &&
-                        "who".equals(decode(rosterActions[4])) &&
-                        "kick".equals(decode(rosterActions[7])) &&
-                        "ban".equals(decode(rosterActions[10])) &&
-                        "mute".equals(decode(rosterActions[13])) &&
-                        "tban".equals(decode(rosterActions[16])) &&
-                        "tmute".equals(decode(rosterActions[19])) &&
-                        "Target\t2m".equals(decode(rosterActions[21])) &&
-                        "mode".equals(decode(rosterActions[22])),
-                "C3 roster and C5 structured actions should reach the JNI host");
-        byte[][] noUsers = NativeLuaRuntime.dispatch(OTHER, "command",
-                bytes("test-server"), bytes("#example"), bytes("self"), bytes("mod"),
-                bytes(""), 1794400001L, new byte[0][], new int[0], false,
-                new byte[0][], false, false, new byte[0][], false);
-        check(noUsers != null && noUsers.length == 1 &&
-                        decode(noUsers[0]).contains("not authorized"),
-                "C3 must reject missing user-data permission");
+        String[] moderation = eventAs(OTHER,"command","#example","self","mod",1794400000L,"","*");
+        check(moderation.length == 22 && "OK".equals(moderation[0]) &&
+                "who".equals(moderation[1]) && "kick".equals(moderation[4]) &&
+                "ban".equals(moderation[7]) && "mute".equals(moderation[10]) &&
+                "tban".equals(moderation[13]) && "tmute".equals(moderation[16]) &&
+                "Target\t2m".equals(moderation[18]) && "mode".equals(moderation[19]),
+                "Structured actions should reach the JNI host");
+        String[] noUsers = event(OTHER,"command","#example","self","roster");
+        check(noUsers.length == 1 && noUsers[0].contains("not authorized"),
+                "Roster query must reject missing user-data permission");
         byte[] announcements = Files.readAllBytes(
                 Path.of("tools/lua-native-poc/fixtures/automod_annunci.lua"));
         check(announcements.length <= 131072 &&
@@ -1532,14 +1501,8 @@ public final class HostLuaRuntimeTest {
                                 "pausa 5s"),
                 "v2 migration retains historical counters and seeds user history: " +
                         java.util.Arrays.toString(legacyStatus));
-        byte[][] migratedRoster = new byte[][]{
-                bytes("oldnick"), bytes(""), bytes("ident"),
-                bytes("host.example"), bytes("*")};
-        collect(NativeLuaRuntime.dispatch(OTHER, "message",
-                bytes("migration-server"), bytes("#room"), bytes("oldnick"),
-                bytes("unrelated three words"), bytes("normal"), 1794400135L,
-                new byte[0][], new int[0], false,
-                migratedRoster, false, true, automodSnapshot(), true));
+        fixtureEvent(OTHER,"migration-server","message","#room","oldnick",
+                "unrelated three words",1794400135L,"","*","ident","host.example",new byte[0][]);
         check(automodStorage.get("amst.migration-server").startsWith("v3;"),
                 "A v2 history is persisted in v3 after the next message");
 

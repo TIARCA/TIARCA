@@ -31,11 +31,6 @@ final class LuaChannelSnapshot {
         return new LuaChannelSnapshot(new ArrayList<>(), new int[0], false);
     }
 
-    static LuaChannelSnapshot capture(ServerConnectionData data) {
-        if (data == null) return empty();
-        return page(collect(data),0);
-    }
-
     /** Capture once for an explicitly authorized paginated query. */
     static List<ChannelEntry> collect(ServerConnectionData data) {
         List<ChannelEntry> entries = new ArrayList<>();

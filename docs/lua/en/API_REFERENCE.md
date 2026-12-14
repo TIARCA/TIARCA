@@ -13,10 +13,10 @@
 | `tiarca.pm(nick, text)` | Requests a private message to the allowed channel-message sender | Send; compatible event |
 | `tiarca.close_pms()` | Closes script-owned PVTs, not manual tabs | Local `mod close`; multi-selection not in #303 |
 | `tiarca.notice(nick, text)` | Like `pm`, using NOTICE | Send; compatible event |
-| `tiarca.identity_v2()` | Per-VM opt-in; initialization only | None |
-| `tiarca.get_channels()` / `tiarca.get_channels(token, offset?)` | Legacy snapshot max 32; v2 pages of up to 32 channels | Legacy callback; v2 local command or matching continuation |
+| `tiarca.identity_v2()` | Optional initialization marker; asynchronous identity API is always active | None |
+| `tiarca.get_channels(token, offset?)` | Asynchronous pages of up to 32 channels | Local command or matching continuation |
 | `tiarca.get_user(channel, nick, token)` | V2 asynchronous point lookup | Identities; local command or same-channel IRC event |
-| `tiarca.get_users(channel)` / `tiarca.get_users(channel, options)` | Legacy max 128; v2 filtered and paginated | Identities; legacy current channel, v2 local command or continuation |
+| `tiarca.get_users(channel, options)` | Asynchronous filtered and paginated roster | Identities; local command or matching continuation |
 | `tiarca.refresh_users(channel)` | Requests asynchronous WHO/WHOX; one request/minute/script | Identities; local command |
 | `tiarca.maskfind(channel, pattern)` | Structured WHO/WHOX search with local results; does not immediately return matches | Identities; explicit command |
 | `tiarca.show(title, text)` | Local result: 1–96 byte title, 1–512 byte text | Within callback |

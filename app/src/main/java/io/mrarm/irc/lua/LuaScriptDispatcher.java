@@ -714,8 +714,7 @@ public final class LuaScriptDispatcher {
         Object senderMembership = null;
         if (running && !console.isPaused(server)) {
             for (LuaScriptStore.Script script : eventRecipients(server, event, null)) {
-                if ((remote!=null||queuedAutoMod(script)) && script.allowUserInfo &&
-                        subscriptions.mayUseIdentityV2(script.id, server)) {
+                if ((remote!=null||queuedAutoMod(script)) && script.allowUserInfo) {
                     observed = captureSender(connection, channel, sender);
                     break;
                 }
@@ -1266,8 +1265,7 @@ public final class LuaScriptDispatcher {
         }
     }
 
-    /** Only confirmed VM loads can consume the spool. Before that, the unknown
-     * subscription mask must not turn a native message into a legacy event. */
+    /** Only confirmed VM loads can consume the spool. */
     private void readyInbox(String scriptId,int epoch) {
         if(remote==null||epoch!=identityEpoch.get())return;
         LuaScriptStore.Script script=store.find(scriptId);
@@ -1396,7 +1394,7 @@ public final class LuaScriptDispatcher {
                     !script.allowUserInfo||!script.sha256.equals(row.hash)||
                     !observationSession.equals(row.session)||row.policy!=currentInboxPolicy(row.script)||
                     !running||console.isPaused(row.server)||console.generation(row.server)!=row.generation||
-                    !subscriptions.usesIdentityV2(row.script,row.server)||
+                    !subscriptions.confirmed(row.script,row.server)||
                     !subscriptions.accepts(row.script,row.server,"message")) {
                 finishSlot(slot);return;
             }
@@ -1474,8 +1472,7 @@ public final class LuaScriptDispatcher {
                 sender!=null&&sender.length==LuaArchiveIdentity.CAPTURE_FIELDS&&
                 query==null&&LuaAutoModStats.scope(channel)) {
             for(LuaScriptStore.Script script:recipients) {
-                if(queuedAutoMod(script)&&script.allowUserInfo&&
-                        subscriptions.mayUseIdentityV2(script.id,server)) {
+                if(queuedAutoMod(script)&&script.allowUserInfo) {
                     durable.add(script);
                 }
             }
@@ -1565,8 +1562,6 @@ public final class LuaScriptDispatcher {
                 class Preparation {
                     ServerConnectionData connectionData;
                     boolean connectionChecked;
-                    LuaChannelSnapshot sharedChannels;
-                    LuaUserSnapshot roster;
                     void prepare(LuaScriptStore.Script script, LuaDispatchSlots.Ticket slot,
                                  boolean alreadySubmitted) {
                     if (!dispatchSlots.valid(slot) || remote == null || console.isPaused(server) ||
@@ -1582,7 +1577,7 @@ public final class LuaScriptDispatcher {
                             !subscriptions.accepts(current.id, server, event) ||
                             (alreadySubmitted && (!LuaScriptPolicyEpochs.same(script,current)||
                                     (slot.autoMod?!queuedAutoMod(current):!queuedHarvester(current)))) ||
-                            (query != null && (!subscriptions.usesIdentityV2(current.id, server) ||
+                            (query != null && (!subscriptions.confirmed(current.id, server) ||
                              (!"c".equals(query.kind) && !current.allowUserInfo)))) {
                         metrics.inc(LuaEngineMetrics.Count.DISPATCH_REJECTED);
                         finishSlot(slot);
@@ -1591,12 +1586,11 @@ public final class LuaScriptDispatcher {
                     script = current;
                     try {
                     metrics.inc(LuaEngineMetrics.Count.PREPARED);
-                    boolean legacy = !subscriptions.usesIdentityV2(script.id, server);
                     // V4 needs only exact tokens observed in this message's channel.
-                    boolean mentions = !legacy && script.allowUserInfo &&
+                    boolean mentions = script.allowUserInfo &&
                             LuaModerationPolicy.v4Script(script) && "message".equals(event) &&
                             "normal".equals(messageType);
-                    if ((legacy || query != null || mentions) && !connectionChecked) {
+                    if ((query != null || mentions) && !connectionChecked) {
                         connectionChecked = true;
                         if (!"disconnected".equals(event))connectionData=liveConnectionData(server);
                     }
@@ -1619,26 +1613,6 @@ public final class LuaScriptDispatcher {
                             finishSlot(slot);
                             return;
                         }
-                    } else if (legacy) {
-                        if (sharedChannels == null) {
-                            try {
-                                sharedChannels = LuaChannelSnapshot.capture(connectionData);
-                            } catch (RuntimeException ignored) {
-                                sharedChannels = LuaChannelSnapshot.empty();
-                            }
-                        }
-                        channels = sharedChannels;
-                        if (script.allowUserInfo && connectionData != null) {
-                            if (roster == null) {
-                                metrics.inc(LuaEngineMetrics.Count.ROSTER_CAPTURE);
-                                try {
-                                    roster = LuaUserSnapshot.capture(connectionData, channel, nick);
-                                } catch (RuntimeException ignored) {
-                                    roster = new LuaUserSnapshot();
-                                }
-                            }
-                            users = roster;
-                        }
                     } else if (mentions && connectionData != null) {
                         try {
                             users = LuaIdentityQuery.mentions(connectionData, channel, nick, text);
@@ -1651,8 +1625,7 @@ public final class LuaScriptDispatcher {
                     long deliveredTime=query==null?time:System.currentTimeMillis()/1000L;
                     Bundle data=eventData(script.id,event,server,channel,nick,deliveredText,messageType,
                             deliveredTime,sourceId,channels,users,script.allowUserInfo);
-                    if (sender != null && script.allowUserInfo &&
-                            subscriptions.mayUseIdentityV2(script.id, server)) {
+                    if (sender != null && script.allowUserInfo) {
                         String[] delivery = sender.length == LuaArchiveIdentity.CAPTURE_FIELDS ?
                                 Arrays.copyOf(sender, 5) : sender;
                         data.putStringArray(LuaDiagnosticService.EXTRA_SENDER, delivery);
@@ -1673,7 +1646,7 @@ public final class LuaScriptDispatcher {
                             deliveredTime, query);
                     identity.sourceId = sourceId;
                     identity.senderMembership = senderMembership;
-                    if (!legacy && script.allowUserInfo && LuaModerationPolicy.v4Script(script) &&
+                    if (script.allowUserInfo && LuaModerationPolicy.v4Script(script) &&
                             "message".equals(event) && "normal".equals(messageType) &&
                             sender != null && sender.length == LuaArchiveIdentity.CAPTURE_FIELDS)
                         identity.archiveCapture = sender;
@@ -1806,7 +1779,7 @@ public final class LuaScriptDispatcher {
             if (preparedSender != null && preparedSender.length == 5 && script.allowUserInfo &&
                     LuaModerationPolicy.v4Script(script) && "message".equals(request.event) &&
                     "normal".equals(data.getString(LuaDiagnosticService.EXTRA_MESSAGE_TYPE)) &&
-                    subscriptions.usesIdentityV2(script.id, request.server)) {
+                    subscriptions.confirmed(script.id, request.server)) {
                 request.archiveWire = request.archiveAnchor!=null?
                         archiveIdentity.resolveQueued(context,request.archiveAnchor):
                         archiveIdentity.resolve(context,request.archiveCapture,request.nick,request.eventTimestamp);
@@ -2271,7 +2244,7 @@ public final class LuaScriptDispatcher {
                 if(hours<=8760)exportJournal(script,request,kind,hours);
             } else if ("query".equals(kind)) {
                 LuaIdentityQuery query = LuaIdentityQuery.parse(target, value);
-                if (query != null && subscriptions.usesIdentityV2(id, request.server) &&
+                if (query != null && subscriptions.confirmed(id, request.server) &&
                         ("c".equals(query.kind) || script.allowUserInfo) &&
                         query.permitted(request.event, request.channel,
                                 request.eventText, request.commandText) &&

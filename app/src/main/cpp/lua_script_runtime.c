@@ -22,7 +22,6 @@
 #define MAX_STORAGE 32
 #define MAX_STORAGE_BYTES (128u * 1024u)
 #define EVENT_KINDS 20
-#define IDENTITY_V2_FLAG (1 << 20)
 #define MAX_SOURCE (128 * 1024)
 #define SCRIPT_MEMORY (2u * 1024u * 1024u)
 #define INSTRUCTION_LIMIT 200000ul
@@ -61,7 +60,6 @@ typedef struct ScriptVm {
     int count[EVENT_KINDS];
     int event_active;
     int current_kind;
-    int identity_v2;
     int query_requested;
     int action_count;
     ScriptAction actions[MAX_ACTIONS];
@@ -231,12 +229,11 @@ static int script_notice(lua_State *L) {
     return 0;
 }
 
-/* Opt in at initialization; legacy scripts retain their synchronous snapshots. */
+/* Existing asynchronous scripts may retain this initialization marker. */
 static int script_identity_v2(lua_State *L) {
     ScriptVm *s = context(L);
     if (s->event_active || lua_gettop(L) != 0)
         return luaL_error(L, "tiarca.identity_v2: initialization only");
-    s->identity_v2 = 1;
     return 0;
 }
 
@@ -251,7 +248,7 @@ static const char *query_string(lua_State *L, int index, size_t max) {
 
 static void query_allowed(lua_State *L, int needs_users, int bulk) {
     ScriptVm *s = context(L);
-    if (!s->event_active || !s->identity_v2 || (needs_users && !s->can_read_users) ||
+    if (!s->event_active || (needs_users && !s->can_read_users) ||
             s->count[13] == 0 || s->query_requested ||
             (bulk && s->current_kind != 3 && s->current_kind != 13) ||
             (!bulk && s->current_kind != 0 && s->current_kind != 3 &&
@@ -314,28 +311,21 @@ static int script_query_users(lua_State *L) {
     return 0;
 }
 
-/* No WHO request, socket or private-tab access; event-scoped cached data. */
-static void push_channels(lua_State *L);
+/* No WHO request, socket or private-tab access. */
 static int script_get_channels(lua_State *L) {
     ScriptVm *s = context(L);
-    if (!s->event_active)
-        return luaL_error(L, "tiarca.get_channels: only available in a callback");
-    if (s->identity_v2) {
-        query_allowed(L, 0, 1);
-        const char *token = query_string(L, 1, 64);
-        lua_Integer offset=luaL_optinteger(L,2,0);
-        if (!token[0] || offset<0 || offset>INT_MAX ||
-                (s->current_kind==3 && offset!=0) ||
-                (s->current_kind==13 && offset==0))
-            return luaL_error(L,"tiarca.get_channels: invalid token or continuation");
-        char value[96];
-        if(offset==0)snprintf(value,sizeof(value),"c\t%s",token);
-        else snprintf(value,sizeof(value),"c\t%s\t%lld",token,(long long)offset);
-        submit_query(L, "", value);
-        return 0;
-    }
-    push_channels(L);
-    return 1;
+    query_allowed(L, 0, 1);
+    const char *token = query_string(L, 1, 64);
+    lua_Integer offset = luaL_optinteger(L, 2, 0);
+    if (!token[0] || offset < 0 || offset > INT_MAX ||
+            (s->current_kind == 3 && offset != 0) ||
+            (s->current_kind == 13 && offset == 0))
+        return luaL_error(L, "tiarca.get_channels: invalid token or continuation");
+    char value[96];
+    if (offset == 0) snprintf(value, sizeof(value), "c\t%s", token);
+    else snprintf(value, sizeof(value), "c\t%s\t%lld", token, (long long)offset);
+    submit_query(L, "", value);
+    return 0;
 }
 
 static void push_channels(lua_State *L) {
@@ -354,19 +344,6 @@ static void push_channels(lua_State *L) {
 }
 
 static void set_field(lua_State *L, const char *name, const char *value);
-
-/* Roster is limited to the event's joined channel and a separate user consent. */
-static void push_users(lua_State *L);
-static int script_get_users(lua_State *L) {
-    ScriptVm *s = context(L);
-    if (s->identity_v2) return script_query_users(L);
-    const char *channel = luaL_checkstring(L, 1);
-    if (!s->event_active || !s->can_read_users ||
-            strcmp(channel, s->event_channel) != 0 || !channel[0])
-        return luaL_error(L, "tiarca.get_users: unavailable or not authorized");
-    push_users(L);
-    return 1;
-}
 
 static void push_users(lua_State *L) {
     ScriptVm *s = context(L);
@@ -847,7 +824,7 @@ static void install_libraries(lua_State *L) {
     lua_setfield(L, -2, "get_user");
     lua_pushcfunction(L, script_get_channels);
     lua_setfield(L, -2, "get_channels");
-    lua_pushcfunction(L, script_get_users);
+    lua_pushcfunction(L, script_query_users);
     lua_setfield(L, -2, "get_users");
     lua_pushcfunction(L, script_refresh_users);
     lua_setfield(L, -2, "refresh_users");
@@ -1011,7 +988,7 @@ Java_io_mrarm_irc_lua_NativeLuaRuntime_eventMask(JNIEnv *env, jclass unused, jst
     jint mask = 0;
     for (int kind = 0; kind < EVENT_KINDS; kind++)
         if (g_scripts[slot]->count[kind] > 0) mask |= (1 << kind);
-    return mask | (g_scripts[slot]->identity_v2 ? IDENTITY_V2_FLAG : 0);
+    return mask;
 }
 
 JNIEXPORT jlong JNICALL
@@ -1218,7 +1195,7 @@ Java_io_mrarm_irc_lua_NativeLuaRuntime_dispatchWithMetadata(JNIEnv *env, jclass 
     if (jhistoryidentity) {
         jsize histFields = (*env)->GetArrayLength(env, jhistoryidentity);
         if (histFields != 0 && histFields != 2 && histFields != 4 && histFields != 5 && histFields != 6) return NULL;
-        if (histFields == 6 && (kind != 0 || !s->identity_v2)) return NULL;
+        if (histFields == 6 && kind != 0) return NULL;
         if (histFields == 4 || histFields == 5 || histFields == 6) {
             if (jcanreadusers != JNI_TRUE || (kind != 0 && kind != 4 && kind != 5 &&
                     kind != 6 && kind != 7 && kind != 9 && kind != 10 &&
@@ -1290,7 +1267,7 @@ Java_io_mrarm_irc_lua_NativeLuaRuntime_dispatchWithMetadata(JNIEnv *env, jclass 
             lua_setfield(L, -2, "sender");
         }
         /* V2 message rows are verified raw mention tokens, not roster identities. */
-        if (kind == 0 && s->identity_v2 && s->can_read_users && s->user_count > 0) {
+        if (kind == 0 && s->can_read_users && s->user_count > 0) {
             lua_createtable(L, 0, s->user_count);
             for (int i = 0; i < s->user_count; i++) {
                 lua_pushboolean(L, 1);

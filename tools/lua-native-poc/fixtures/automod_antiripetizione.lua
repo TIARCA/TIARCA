@@ -325,27 +325,26 @@ local function ricorda(key,r,sig,n,now,c)
 end
 
 local function soggetto(e,c)
-local ok,list=pcall(tiarca.get_users,e.channel)
-if not ok or type(list)~="table" then return false,"ignoto" end
-for _,u in ipairs(list) do
-  if u.nick and u.nick:lower()==e.nick:lower() then
-    local account=u.account and u.account:lower() or nil
-    if not account or account=="" then return false,"ignoto",nil,list end
-    if account~="*" and c.blacklist[account] then
-      return true,true,account,list
-    end
-    if account~="*" and
-       (c.whitelist[account] or c.categorie.registrati) then return false,"esente" end
-    local p=u.prefix or ""
-    if (p:find("+",1,true) and c.categorie.voice) or
-       (p:find("%",1,true) and c.categorie.halfop) or
-       (p:find("@",1,true) and c.categorie.op) or
-       (p:find("&",1,true) and c.categorie.admin) or
-       (p:find("~",1,true) and c.categorie.owner) then return false,"esente" end
-    return true,p~="",account,list
-  end
+local u=e.sender
+if not u then return false,"ignoto" end
+-- This historical algorithm fixture now consumes only the verified sender and
+-- verified mentions, not an implicit full roster.
+local list={u}
+for nick in pairs(e.mentions or {}) do list[#list+1]={nick=nick} end
+local account=u.account and u.account:lower() or nil
+if not account or account=="" then return false,"ignoto",nil,list end
+if account~="*" and c.blacklist[account] then
+  return true,true,account,list
 end
-return false,"ignoto",nil,list
+if account~="*" and
+   (c.whitelist[account] or c.categorie.registrati) then return false,"esente" end
+local p=u.prefix or ""
+if (p:find("+",1,true) and c.categorie.voice) or
+   (p:find("%",1,true) and c.categorie.halfop) or
+   (p:find("@",1,true) and c.categorie.op) or
+   (p:find("&",1,true) and c.categorie.admin) or
+   (p:find("~",1,true) and c.categorie.owner) then return false,"esente" end
+return true,p~="",account,list
 end
 
 local function tipo_azione(c,livello)

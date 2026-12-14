@@ -14,8 +14,7 @@ final class LuaEventSubscriptions {
             "quit", "nick", "timer", "kick", "ban", "history", "moderation_log", "identity",
             "mode", "topic", "own_message", "account", "chghost", "journal_status"
     };
-    private static final int IDENTITY_V2 = 1 << 20;
-    private static final int VALID_MASK = ((1 << EVENTS.length) - 1) | IDENTITY_V2;
+    private static final int VALID_MASK = (1 << EVENTS.length) - 1;
     private static final int UNKNOWN = -1;
 
     private static final class Entry {
@@ -54,14 +53,9 @@ final class LuaEventSubscriptions {
         return -1;
     }
 
-    synchronized boolean mayUseIdentityV2(String script, String network) {
+    synchronized boolean confirmed(String script, String network) {
         Entry entry = entryFor(script, network);
-        return entry == null || entry.mask == UNKNOWN || (entry.mask & IDENTITY_V2) != 0;
-    }
-
-    synchronized boolean usesIdentityV2(String script, String network) {
-        Entry entry = entryFor(script, network);
-        return entry != null && entry.mask != UNKNOWN && (entry.mask & IDENTITY_V2) != 0;
+        return entry != null && entry.mask != UNKNOWN;
     }
 
     synchronized boolean accepts(String script, String network, String event) {

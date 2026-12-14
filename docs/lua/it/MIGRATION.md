@@ -6,7 +6,7 @@ Redesign PR #303, non disponibile nell'APK stabile v0.9.10. Verificare la build.
 
 ## Compatibilità e mittente
 
-Legacy: snapshot sincroni fino a 128 membri del canale corrente e 32 canali. L'opt-in `tiarca.identity_v2()` al caricamento cambia entrambe le API snapshot in asincrone, per VM. Non aggiungerlo senza adattare le chiamate. Nessun nuovo permesso, ma Identità resta necessario per sender e membri. V2 non riceve roster automatici. Usare sender osservato, non una query a ogni messaggio.
+L'API pre-release degli snapshot sincroni è stata ritirata. `get_channels()` senza token e `get_users(canale)` senza opzioni ora falliscono invece di restituire uno snapshot vuoto. Usare le chiamate asincrone seguenti e gestire la callback `identity`; per il mittente osservato usare `event.sender`. Le chiamate esistenti a `tiarca.identity_v2()` restano valide all'inizializzazione ma non sono più necessarie. Nessun nuovo permesso: Identità resta necessario per sender e membri. Nessun roster automatico viene trasferito.
 
 ```lua
 tiarca.identity_v2()
@@ -87,4 +87,4 @@ Privato per script, condiviso tra reti; separare le chiavi per rete se necessari
 
 `/lua perf`: contatori globali dall'avvio, non statistiche AutoMod. Ingressi e consegne sono unità diverse; annullamenti e rifiuti non sono una somma esclusiva di perdite. Coda ingresso e slot 32 ciascuno. Latenze media/max: coda, IPC (include attesa sandbox), JNI, storage e rilascio effetti (non conferma IRC). Memoria: ultimo campione e massimo campionato allocatore Lua, non RSS. Nessun reset o salvataggio su disco.
 
-Verificare legacy e v2, identità ignote/logout, roster oltre 128, risposte mancanti e pagine incomplete, due reti, restart, consensi, quote, backup. Non attivare più AutoMod insieme. Test host non sostituiscono Android. [Piano e benchmark](../REDESIGN_PLAN.md).
+Verificare rifiuto delle chiamate sincrone ritirate, query asincrone, identità ignote/logout, roster oltre 128, risposte mancanti e pagine incomplete, due reti, restart, consensi, quote, backup. Non attivare più AutoMod insieme. Test host non sostituiscono Android. [Piano e benchmark](../REDESIGN_PLAN.md).

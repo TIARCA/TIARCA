@@ -143,7 +143,9 @@ remains documented so equivalent test scripts can be written when needed.
 Download the `.lua` file explicitly and select it in the Android document
 picker. These examples are **not** downloaded or executed automatically.
 
-## Additional read-only API: channel snapshots (phase C2)
+## Historical read-only API: channel snapshots (phase C2, retired)
+
+**Historical record, not current API.** The synchronous channel/roster calls and example below were retired on 14 December 2026. For working scripts use [the current API reference](lua/en/API_REFERENCE.md) and [migration guide](lua/en/MIGRATION.md).
 
 \`tiarca.get_channels()\` is available **inside** Lua event callbacks. It returns
 an array of \`{ name = "#channel", users = 12 }\` entries for joined IRC channels

@@ -13,10 +13,10 @@
 | `tiarca.pm(nick, testo)` | Richiede PVT al mittente ammesso di un messaggio in canale | Invio; evento compatibile |
 | `tiarca.close_pms()` | Chiude PVT dello script, non manuali | Comando locale `mod close`; selezione multipla non inclusa #303 |
 | `tiarca.notice(nick, testo)` | Come `pm`, tramite NOTICE | Invio; evento compatibile |
-| `tiarca.identity_v2()` | Opt-in per VM; solo inizializzazione | Nessuno |
-| `tiarca.get_channels()` / `tiarca.get_channels(token, offset?)` | Legacy snapshot max 32; v2 pagine fino a 32 canali | Legacy callback; v2 comando locale o continuazione corrispondente |
+| `tiarca.identity_v2()` | Marcatore facoltativo di inizializzazione; API identità asincrona sempre attiva | Nessuno |
+| `tiarca.get_channels(token, offset?)` | Pagine asincrone fino a 32 canali | Comando locale o continuazione corrispondente |
 | `tiarca.get_user(canale, nick, token)` | V2 lookup puntuale asincrono | Identità; comando locale o evento IRC stesso canale |
-| `tiarca.get_users(canale)` / `tiarca.get_users(canale, opzioni)` | Legacy max 128; v2 filtrato e paginato | Identità; legacy canale corrente, v2 comando locale o continuazione |
+| `tiarca.get_users(canale, opzioni)` | Roster asincrono filtrato e paginato | Identità; comando locale o continuazione corrispondente |
 | `tiarca.refresh_users(canale)` | Richiede WHO/WHOX asincrono; massimo una richiesta/minuto per script | Identità; comando locale |
 | `tiarca.maskfind(canale, pattern)` | Ricerca WHO/WHOX strutturata, mostra risultati locali; non restituisce subito le corrispondenze | Identità; comando esplicito |
 | `tiarca.show(titolo, testo)` | Risultato locale: titolo 1–96 byte, testo 1–512 byte | Dentro callback |
