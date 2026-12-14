@@ -53,4 +53,21 @@ public class ChannelRosterTest {
         assertEquals(0, channel.getMemberCount());
         assertNull(channel.getMember(a));
     }
+    @Test public void rosterSnapshotCannotModifyAuthoritativeMembers() throws Exception {
+        ServerConnectionData connection = new ServerConnectionData();
+        SimpleUserInfoApi users = new SimpleUserInfoApi();
+        connection.setUserInfoApi(users);
+        UUID a = users.resolveUser("A", null, null, null, null).get();
+        UUID b = users.resolveUser("B", null, null, null, null).get();
+        connection.onChannelJoined("#test");
+        ChannelData channel = connection.getJoinedChannelData("#test");
+        ChannelData.Member first = new ChannelData.Member(a, null, null);
+        channel.addMember(first);
+        channel.addMember(new ChannelData.Member(b, null, null));
+        channel.getMembers().clear();
+        assertEquals(2, channel.getMemberCount());
+        assertSame(first, channel.getMemberSnapshot(1).get(0));
+        assertTrue(channel.getMemberSnapshot(0).isEmpty());
+        assertSame(first, channel.getMember(a));
+    }
 }

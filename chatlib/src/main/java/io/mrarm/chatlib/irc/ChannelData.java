@@ -14,8 +14,7 @@ public class ChannelData {
     private String topic;
     private MessageSenderInfo topicSetBy;
     private Date topicSetOn;
-    private List<Member> members = new ArrayList<>();
-    private Map<UUID, Member> membersMap = new HashMap<>();
+    private final Map<UUID, Member> members = new LinkedHashMap<>();
     private final Object membersLock = new Object();
     private final List<ChannelInfoListener> infoListeners = new ArrayList<>();
     private Map<Character, Set<String>> modesList;
@@ -107,7 +106,7 @@ public class ChannelData {
 
     public List<Member> getMembers() {
         synchronized (membersLock) {
-            return members;
+            return new ArrayList<>(members.values());
         }
     }
 
@@ -121,8 +120,12 @@ public class ChannelData {
     /** Bounded copy for read-only scripting snapshots, never returns live list. */
     public List<Member> getMemberSnapshot(int limit) {
         synchronized (membersLock) {
-            return new ArrayList<>(members.subList(0, Math.min(
-                    members.size(), Math.max(0, limit))));
+            List<Member> result = new ArrayList<>(Math.min(members.size(), Math.max(0, limit)));
+            for (Member member : members.values()) {
+                if (result.size() >= limit) break;
+                result.add(member);
+            }
+            return result;
         }
     }
 
@@ -130,7 +133,7 @@ public class ChannelData {
         synchronized (membersLock) {
             List<NickWithPrefix> list = new ArrayList<>();
             List<UUID> nickRequestList = new ArrayList<>();
-            for (Member member : members)
+            for (Member member : members.values())
                 nickRequestList.add(member.getUserUUID());
             Map<UUID, String> nicks;
             try {
@@ -138,7 +141,7 @@ public class ChannelData {
             } catch (InterruptedException | ExecutionException e) {
                 throw new RuntimeException("Failed to retrieve channel nick list", e);
             }
-            for (Member member : members)
+            for (Member member : members.values())
                 list.add(new NickWithPrefix(nicks.get(member.getUserUUID()), member.getNickPrefixes()));
             return list;
         }
@@ -158,27 +161,25 @@ public class ChannelData {
         synchronized (membersLock) {
             // Duplicate JOIN or a JOIN already included in NAMES must not
             // append a second row or erase the existing member's modes.
-            if (membersMap.containsKey(member.getUserUUID())) return;
+            if (members.containsKey(member.getUserUUID())) return;
             connection.getUserInfoApi().setUserChannelPresence(member.getUserUUID(), name, true, null, null);
-            members.add(member);
-            membersMap.put(member.getUserUUID(), member);
+            members.put(member.getUserUUID(), member);
             callMemberListChanged();
         }
     }
 
     public void removeMember(Member member) {
         synchronized (membersLock) {
-            Member current = membersMap.remove(member.getUserUUID());
+            Member current = members.remove(member.getUserUUID());
             if (current == null) return;
             connection.getUserInfoApi().setUserChannelPresence(member.getUserUUID(), name, false, null, null);
-            members.remove(current);
             callMemberListChanged();
         }
     }
 
     public Member getMember(UUID userUUID) {
         synchronized (membersLock) {
-            return membersMap.get(userUUID);
+            return members.get(userUUID);
         }
     }
 
@@ -189,17 +190,16 @@ public class ChannelData {
             Map<UUID, Member> unique = new LinkedHashMap<>();
             for (Member member : members)
                 unique.put(member.getUserUUID(), member);
-            for (UUID id : membersMap.keySet()) {
+            for (UUID id : this.members.keySet()) {
                 if (!unique.containsKey(id))
                     connection.getUserInfoApi().setUserChannelPresence(id, name, false, null, null);
             }
             for (UUID id : unique.keySet()) {
-                if (!membersMap.containsKey(id))
+                if (!this.members.containsKey(id))
                     connection.getUserInfoApi().setUserChannelPresence(id, name, true, null, null);
             }
-            membersMap.clear();
-            membersMap.putAll(unique);
-            this.members = new ArrayList<>(unique.values());
+            this.members.clear();
+            this.members.putAll(unique);
         }
         callMemberListChanged();
     }

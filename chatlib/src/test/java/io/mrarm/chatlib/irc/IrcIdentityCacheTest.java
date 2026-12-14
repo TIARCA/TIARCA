@@ -280,4 +280,26 @@ public class IrcIdentityCacheTest {
         data.onChannelLeft("#room");
         assertNull(data.getIdentityCache().get("Bobby"));
     }
+
+    @Test public void oneSharedRecordKeepsSeparateAuthorizationAndPrivateContinuity() {
+        IrcIdentityCache cache = new IrcIdentityCache();
+        cache.memberJoined("#one", "Alice");
+        cache.memberJoined("#two", "Alice");
+        cache.note("Alice", "ident", "host", "account");
+        IrcIdentityCache.Identity observed = cache.get("Alice");
+        Object auth = cache.membershipToken("Alice");
+        Object session = cache.privateSessionToken("Alice");
+        cache.note("Alice", "ident", "host", "account");
+        assertSame(observed, cache.get("Alice"));
+        cache.rename("Alice", "NewAlice");
+        assertEquals(2, cache.sharedChannelCount("NewAlice"));
+        assertEquals("NewAlice", cache.sharedMemberNick("#one", "newalice"));
+        assertNotSame(auth, cache.membershipToken("NewAlice"));
+        assertSame(session, cache.privateSessionToken("NewAlice"));
+        cache.channelLeft("#one");
+        assertSame(session, cache.privateSessionToken("NewAlice"));
+        cache.channelLeft("#two");
+        assertNull(cache.get("NewAlice"));
+        assertNull(cache.privateSessionToken("NewAlice"));
+    }
 }
