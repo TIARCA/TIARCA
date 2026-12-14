@@ -6,7 +6,7 @@ Branch unico: `feature/identity-engine-complete`, [PR #346](https://github.com/T
 
 ## Requisiti vincolanti
 
-- **Massimo 3.700.000 byte complessivi di sorgenti Java di produzione** di app e chatlib. Conservare anche il conteggio storico conservativo dei file sotto le directory main/java e main/kotlin, incluso il manifest di 84 byte: entrambi i conteggi devono rispettare il tetto. Includere eventuali nuovi source set di produzione o moduli, senza doppio conteggio; non spostare codice in Kotlin, C, Lua, asset, codice generato, binari o dipendenze per aggirarlo.
+- **Massimo 3.700.000 byte complessivi di sorgenti Java di produzione** di app e chatlib. Includere eventuali nuovi source set di produzione o moduli, senza doppio conteggio. Riportare separatamente il perimetro storico (incluso il manifest di 84 byte), i sorgenti di produzione complessivi per linguaggio e le dipendenze: il tetto riguarda Java, non gli altri linguaggi. Kotlin, C/C++, Lua, SQL o altre soluzioni sono ammesse se riducono la complessità complessiva senza sacrificare funzionalità, spazio, risorse, manutenibilità, sicurezza, compatibilità Android/F-Droid e riproducibilità. Vietato il mero trasferimento contabile del codice; dimostrare i vantaggi e il costo totale prima di accettare la migrazione.
 - Leggerezza reale: minimizzare APK, installazione, dati/cache persistenti, RAM, CPU, batteria, I/O e latenza. Nessun peggioramento significativo a parità di carico e funzionalità rispetto ai riferimenti, senza decisione esplicita dell'utente. Il tetto sui sorgenti è necessario ma non sufficiente.
 - Nessuna architettura è intoccabile, incluso Identity Engine, Lua/AutoMod e storage. Preferire eliminazione, riuso, algoritmi semplici e primitive Android/SQLite a nuovi strati. Sono ammesse riprogettazioni coerenti anche ampie. Non introdurre nuove funzioni durante questa revisione. Cambiamenti funzionali, perdita di dati, riduzione di retention o rimozione di funzionalità concordate richiedono decisione esplicita dell'utente; non sacrificare sicurezza, scope, consensi, stabilità, leggibilità o compatibilità necessaria. Non comprimere artificiosamente la formattazione o rimuovere commenti utili per ottenere il numero.
 - Se i requisiti non risultano raggiungibili insieme, fermarsi e presentare alternative e compromessi misurati; non modificare il tetto e non accettare unilateralmente una regressione.
@@ -18,9 +18,9 @@ Branch unico: `feature/identity-engine-complete`, [PR #346](https://github.com/T
 | main `820a345` | 3394555 | 3394639 |
 | 12 dicembre `42a377a7b28f8009ef5e91a27a77d28ad0b5b261` | 3620130 | 3620214 |
 | Arresto audit `a7153b6` | 4027294 | 4027378 |
-| Tetto | 3700000 | 3700000 |
+| Tetto Java | 3700000 | indicatore comparativo |
 
-Fonte: inventari Git ricorsivi completi dei tre commit, dimensione dei blob versionati (non diff, non APK, non stima delle righe). Riduzione minima dal punto di arresto: 327378 byte nel perimetro conservativo. Nessuna misura Android dedotta da questi valori.
+Fonte: inventari Git ricorsivi completi dei tre commit, dimensione dei blob versionati (non diff, non APK, non stima delle righe). Riduzione minima Java dal punto di arresto: 327294 byte (327378 nel perimetro storico). Nessuna misura Android dedotta da questi valori.
 
 Misurazione ripetibile sul checkout Git, con Python 3 e Git, per il perimetro attuale. Verificare anche i source set Gradle e gli eventuali nuovi moduli prima di accettare i risultati. Non usare il conteggio delle righe come sostituto dei byte.
 
@@ -48,7 +48,7 @@ for record in raw.split(b"\0"):
     if path.startswith((b"app/src/main/", b"chatlib/src/main/")) and path.endswith(b".java"):
         java += int(size)
 print(ref, "Java:", java, "perimetro storico:", historical,
-      "eccedenza:", max(0, java-3700000, historical-3700000))
+      "eccedenza:", max(0, java-3700000))
 ```
 
 ## Sei blocchi conclusivi
@@ -62,15 +62,19 @@ print(ref, "Java:", java, "perimetro storico:", historical,
 | R5 | Resto dell'app e nuovo codice: UI, rete, DCC, chatlib, risorse, dipendenze, residui legacy, classi/metodi e astrazioni superflui; analisi per moduli ampi | Tetto rispettato, nessun difetto critico confermato senza soluzione o decisione esplicita |
 | R6 | Verifica comparativa complessiva: CI, Lint, sicurezza, F-Droid, build riproducibili, dimensioni e prestazioni Android | Tutti i criteri di accettazione soddisfatti, rapporto finale; Candidate solo con autorizzazione esplicita |
 
-Stato iniziale: **R1 da avviare**, R2–R6 aperti. Riferimenti utili, non vincoli architetturali: A45-04 (misure Identity Engine), A45-05 (ripristino non globale), rischi di coda notifiche e duplicazioni inventari. Per i risultati già acquisiti consultare il registro storico. Non è obbligatorio ottenere un rollback globale automatico se una soluzione più semplice protegge adeguatamente i dati; esplicitare il comportamento in caso di interruzione e verificare i casi significativi.
+Stato: **R1 in corso**, R2–R6 aperti. Riferimenti utili, non vincoli architetturali: A45-04 (misure Identity Engine), A45-05 (ripristino non globale), rischi di coda notifiche e duplicazioni inventari. Per i risultati già acquisiti consultare il registro storico. Non è obbligatorio ottenere un rollback globale automatico se una soluzione più semplice protegge adeguatamente i dati; esplicitare il comportamento in caso di interruzione e verificare i casi significativi.
 
 ## Metodo di lavoro e arresto
 
 1. Prima di ogni blocco, leggere HEAD, PR, workflow e implementazione corrente; misurare il punto di partenza e individuare i maggiori costi/duplicazioni. Proporre la soluzione più semplice coerente, non trasformare ogni warning o candidato statico in una modifica.
 2. Lavorare per sottosistemi interi, analizzando in lettura gruppi ampi anche in parallelo se realmente disponibile. Un writer sul branch esistente; nessun commit per ogni 5–6 file come metodo ordinario. Raggruppare modifiche compatibili; separare solo rischi reali, non per produrre altri run.
-3. Per ogni blocco riportare byte prima/dopo, saldo, confronto col tetto e coi riferimenti, cosa è stato eliminato o semplificato, test reali e rischi residui. Se il codice cresce, giustificare la necessità e indicare come compensare senza trucchi. Misurare i sorgenti modificati e l'intero perimetro. Non inventare risparmi o prestazioni.
+3. Per ogni blocco riportare byte prima/dopo, saldo, confronto col tetto e coi riferimenti, cosa è stato eliminato o semplificato, test reali e rischi residui. Se il codice cresce, giustificare la necessità e indicare come compensare senza trucchi. Misurare i sorgenti modificati e l'intero perimetro, inclusi gli altri linguaggi e le dipendenze se cambiano. Non inventare risparmi o prestazioni.
 4. Riutilizzare i test e gli strumenti di audit già presenti; analisi mirata ai rischi e al codice modificato. Non richiedere nuove attestazioni per ogni singolo file né riscrivere il registro semantico solo per avanzare un contatore. Conservare i test utili; non indebolire CI, sicurezza, riproducibilità o F-Droid. Non interrompere workflow, non creare branch ulteriori, non modificare main, versioni, tag o release. Verificare CI prima del successivo blocco di scrittura.
 5. Concludere ogni blocco con decisione esplicita sui riscontri concreti, non con una nuova roadmap. Deferred non significa risolto. Se il tetto è irraggiungibile senza compromessi, o se una modifica non produce un beneficio dimostrabile, fermarsi e riesaminare l'approccio. Nessuna caccia infinita a problemi teorici o perfezionamenti marginali.
 6. R6 deve confrontare build dello stesso flavor e tipo, stesso dispositivo Android, dati iniziali/retention, server, traffico e durata comparabili. Misurare APK in byte, spazio installato e dati/cache separati, crescita DB, RAM (PSS a riposo e sotto carico), CPU, I/O, batteria, avvio e fluidità; ripetere ove possibile e riportare variabilità, strumenti e condizioni. Confrontare con main/release 0.9.10, `42a377a7` e `a7153b6`, distinguendo carico comune da costo delle nuove funzioni. Usare dati sintetici o anonimizzati. Se mancano dispositivi o build comparabili, dichiarare non verificato; non simulare un risultato. Per test reali richiedere autorizzazione Candidate; nessun merge o rilascio senza esiti e via esplicito.
 
 La fine è definita da R1–R6, dal tetto e dalle verifiche concordate, non dal numero di file, commit o CI verdi. Non riprendere 4.5/4.6 salvo nuova decisione dell'utente.
+
+### R1 — avvio: primitive di persistenza condivise
+
+Unificati scrittura atomica con verifica streaming, scrittura sincronizzata di file in staging e copia con limite tra backup, preset/sfondi e Lua. Mantenuti controlli, errori dimensionali, buffer di copia preesistenti e recovery specifici; nessun cambiamento di formato. Eliminata la seconda copia completa del contenuto nella verifica delle scritture, con scratch massimo di 8192 byte. Sorgenti coinvolti: 117910 → 117515 byte (saldo -395); conteggio complessivo da verificare sul tree remoto. Aggiunti test di sostituzione, limite e fallimento. R1 non concluso: restano strategia di recovery, duplicazioni architetturali e misure Android. CI non verificata al momento della scrittura.

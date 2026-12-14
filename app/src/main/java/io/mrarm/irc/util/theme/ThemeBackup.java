@@ -12,6 +12,7 @@ import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import io.mrarm.irc.util.FilePersistence;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.charset.StandardCharsets;
@@ -138,10 +139,7 @@ public final class ThemeBackup implements AutoCloseable {
                 ThemeInfo info = ThemeArchive.readMetadata(new ByteArrayInputStream(json));
                 metadata.put(uuid, info);
                 File target = new File(staging, metadataPath(uuid));
-                try (FileOutputStream out = new FileOutputStream(target)) {
-                    out.write(json);
-                    out.getFD().sync();
-                }
+                FilePersistence.writeSynced(target, json);
             } else if (name.startsWith(ASSETS_PREFIX) || ACTIVE_BACKGROUND.equals(name)) {
                 if (!seen.add(name)) throw new IOException("Duplicate preset asset");
             }
@@ -194,13 +192,6 @@ public final class ThemeBackup implements AutoCloseable {
         return new File(context.getNoBackupFilesDir(), PENDING_DIRECTORY);
     }
 
-    private static void writeSynced(File target, byte[] bytes) throws IOException {
-        try (FileOutputStream output = new FileOutputStream(target)) {
-            output.write(bytes);
-            output.getFD().sync();
-        }
-    }
-
     /** Publish the fully validated local work, not the original backup archive. */
     void publishPending(Set<String> presetIds) throws IOException {
         List<String> ids = new ArrayList<>(presetIds);
@@ -210,9 +201,9 @@ public final class ThemeBackup implements AutoCloseable {
                 : ChatBackgroundSettings.TYPE_COLOR;
         StringBuilder manifest = new StringBuilder(type).append('\n');
         for (String id : ids) manifest.append(id).append('\n');
-        writeSynced(new File(staging, REGISTRY_FILE),
+        FilePersistence.writeSynced(new File(staging, REGISTRY_FILE),
                 manifest.toString().getBytes(StandardCharsets.UTF_8));
-        if (background.isFile()) writeSynced(new File(staging, IMAGE_MARKER), new byte[]{1});
+        if (background.isFile()) FilePersistence.writeSynced(new File(staging, IMAGE_MARKER), new byte[]{1});
         File pending = pendingDirectory(context);
         if (pending.exists()) throw new IOException("Previous preset restore is still pending");
         Files.move(staging.toPath(), pending.toPath(), StandardCopyOption.ATOMIC_MOVE);

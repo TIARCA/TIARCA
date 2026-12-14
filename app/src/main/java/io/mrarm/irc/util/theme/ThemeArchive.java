@@ -2,12 +2,11 @@ package io.mrarm.irc.util.theme;
 
 import com.google.gson.Gson;
 import android.util.AtomicFile;
-import java.io.FileOutputStream;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import io.mrarm.irc.util.FilePersistence;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -114,21 +113,7 @@ public final class ThemeArchive {
     }
 
     static void writeMetadata(AtomicFile file, ThemeInfo theme) throws IOException {
-        byte[] bytes = encodeMetadata(theme);
-        FileOutputStream output = file.startWrite();
-        try {
-            output.write(bytes);
-            output.getFD().sync();
-            file.finishWrite(output);
-        } catch (IOException | RuntimeException failure) {
-            file.failWrite(output);
-            throw failure;
-        }
-        // AtomicFile may only log a rename failure.
-        try (InputStream input = file.openRead()) {
-            if (!java.util.Arrays.equals(bytes, readLimited(input, MAX_JSON_BYTES)))
-                throw new IOException("Preset metadata write verification failed");
-        }
+        FilePersistence.writeAtomic(file, encodeMetadata(theme));
     }
 
     private static ImportedTheme readLegacyJson(InputStream input) throws IOException {
@@ -239,23 +224,12 @@ public final class ThemeArchive {
     }
 
     static byte[] readLimited(InputStream input, int maxBytes) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        copyLimited(input, out, maxBytes);
-        return out.toByteArray();
+        return FilePersistence.readLimited(input, maxBytes, 16384, "Theme entry too large");
     }
 
     static int copyLimited(InputStream input, OutputStream output, int maxBytes)
             throws IOException {
-        byte[] buffer = new byte[16 * 1024];
-        int total = 0;
-        int count;
-        while ((count = input.read(buffer)) != -1) {
-            total += count;
-            if (total > maxBytes)
-                throw new IOException("Theme entry too large");
-            output.write(buffer, 0, count);
-        }
-        return total;
+        return (int) FilePersistence.copyLimited(input, output, maxBytes, 16384, "Theme entry too large");
     }
 
     public static final class ImportedTheme {

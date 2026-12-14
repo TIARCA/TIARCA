@@ -15,10 +15,9 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
+import io.mrarm.irc.util.FilePersistence;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
@@ -289,21 +288,7 @@ public final class LuaScriptStore {
         } catch (JSONException error) {
             throw new IOException("Cannot encode Lua metadata", error);
         }
-        byte[] bytes = encodeIndex(array);
-        FileOutputStream stream = target.startWrite();
-        try {
-            stream.write(bytes);
-            stream.getFD().sync();
-            target.finishWrite(stream);
-        } catch (IOException | RuntimeException error) {
-            target.failWrite(stream);
-            throw error;
-        }
-        // AtomicFile can report a failed rename only through logging.
-        try (InputStream input = target.openRead()) {
-            if (!java.util.Arrays.equals(bytes, readBounded(input, MAX_INDEX_BYTES)))
-                throw new IOException("Lua index write verification failed");
-        }
+        FilePersistence.writeAtomic(target, encodeIndex(array));
     }
 
     private static boolean validId(String id) {
@@ -322,15 +307,7 @@ public final class LuaScriptStore {
 
     static byte[] readBounded(InputStream input, int maxBytes) throws IOException {
         if (input == null) throw new IOException("No script input");
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buffer = new byte[1024];
-        int count;
-        while ((count = input.read(buffer)) != -1) {
-            if (out.size() + count > maxBytes)
-                throw new IOException("Lua script is too large");
-            out.write(buffer, 0, count);
-        }
-        return out.toByteArray();
+        return FilePersistence.readLimited(input, maxBytes, 1024, "Lua script is too large");
     }
 
     static String checkedSource(byte[] bytes) throws IOException {
@@ -418,10 +395,7 @@ public final class LuaScriptStore {
     }
 
     private static void writeSourceFile(File file, byte[] data) throws IOException {
-        try (FileOutputStream output = new FileOutputStream(file)) {
-            output.write(data);
-            output.getFD().sync();
-        }
+        FilePersistence.writeSynced(file, data);
     }
 
     private Script importData(String displayName, byte[] data, String suppliedId)

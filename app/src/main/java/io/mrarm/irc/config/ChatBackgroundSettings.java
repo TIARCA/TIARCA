@@ -9,8 +9,8 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import io.mrarm.irc.util.FilePersistence;
 import java.io.InputStream;
-import java.io.OutputStream;
 
 import io.mrarm.irc.util.DefaultPreferences;
 
@@ -261,7 +261,7 @@ public final class ChatBackgroundSettings {
         File temp = File.createTempFile("background-", ".tmp", parent);
         try {
             try (FileOutputStream out = new FileOutputStream(temp)) {
-                copyLimited(input, out, MAX_IMAGE_BYTES);
+                FilePersistence.copyLimited(input, out, MAX_IMAGE_BYTES, 16384, "Background image too large");
                 out.getFD().sync();
             }
             java.nio.file.Files.move(temp.toPath(), destination.toPath(),
@@ -284,18 +284,5 @@ public final class ChatBackgroundSettings {
 
     private static float clamp(float value, float min, float max) {
         return Math.max(min, Math.min(max, value));
-    }
-
-    private static void copyLimited(InputStream input, OutputStream output, int maxBytes)
-            throws IOException {
-        byte[] buffer = new byte[16 * 1024];
-        int total = 0;
-        int count;
-        while ((count = input.read(buffer)) != -1) {
-            total += count;
-            if (total > maxBytes)
-                throw new IOException("Background image too large");
-            output.write(buffer, 0, count);
-        }
     }
 }

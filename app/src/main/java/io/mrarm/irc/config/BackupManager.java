@@ -23,6 +23,7 @@ import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
+import io.mrarm.irc.util.FilePersistence;
 import java.io.FileOutputStream;
 import java.io.FileInputStream;
 import java.nio.charset.StandardCharsets;
@@ -328,20 +329,7 @@ public class BackupManager {
     }
 
     static void writeAtomic(File target, byte[] data) throws IOException {
-        AtomicFile file = new AtomicFile(target);
-        FileOutputStream out = null;
-        try {
-            out = file.startWrite();
-            out.write(data);
-            out.getFD().sync();
-            file.finishWrite(out);
-            out = null;
-            if (!java.util.Arrays.equals(data, file.readFully()))
-                throw new IOException("Atomic replacement verification failed");
-        } catch (IOException | RuntimeException error) {
-            if (out != null) file.failWrite(out);
-            throw error;
-        }
+        FilePersistence.writeAtomic(new AtomicFile(target), data);
     }
 
     private static final class PreparedBackup implements AutoCloseable {
@@ -510,17 +498,11 @@ public class BackupManager {
     }
 
     private static void copyEntry(ZipFile zip, FileHeader header, File target) throws IOException {
-        long count = 0;
         try (InputStream input = zip.getInputStream(header);
              FileOutputStream output = new FileOutputStream(target)) {
-            byte[] buffer = new byte[16384];
-            int n;
-            while ((n = input.read(buffer)) != -1) {
-                count += n;
-                if (count > header.getUncompressedSize()) throw new IOException("Incorrect backup entry size");
-                output.write(buffer, 0, n);
-            }
-            if (count != header.getUncompressedSize()) throw new IOException("Incomplete backup entry");
+            long expected = header.getUncompressedSize();
+            if (FilePersistence.copyLimited(input, output, expected, 16384, "Incorrect backup entry size") != expected)
+                throw new IOException("Incomplete backup entry");
             output.getFD().sync();
         }
     }

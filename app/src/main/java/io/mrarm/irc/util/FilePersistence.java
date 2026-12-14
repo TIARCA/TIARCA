@@ -1,0 +1,70 @@
+package io.mrarm.irc.util;
+
+import android.util.AtomicFile;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+
+/** Shared file operations for configuration, themes and Lua persistence. */
+public final class FilePersistence {
+    private FilePersistence() {}
+
+    public static void writeAtomic(AtomicFile file, byte[] data) throws IOException {
+        FileOutputStream out = file.startWrite();
+        try {
+            out.write(data);
+            out.getFD().sync();
+            file.finishWrite(out);
+        } catch (IOException | RuntimeException error) {
+            file.failWrite(out);
+            throw error;
+        }
+        // AtomicFile can log a failed rename without throwing. Compare the
+        // committed bytes with bounded scratch memory, including trailing bytes.
+        try (DataInputStream input = new DataInputStream(file.openRead())) {
+            byte[] buffer = new byte[Math.min(8192, data.length)];
+            for (int offset = 0; offset < data.length;) {
+                int count = Math.min(buffer.length, data.length - offset);
+                input.readFully(buffer, 0, count);
+                for (int i = 0; i < count; i++)
+                    if (buffer[i] != data[offset + i])
+                        throw new IOException("Atomic replacement verification failed");
+                offset += count;
+            }
+            if (input.read() != -1) throw new IOException("Atomic replacement verification failed");
+        }
+    }
+
+    /** For files not yet published by the caller's staging operation. */
+    public static void writeSynced(File file, byte[] data) throws IOException {
+        try (FileOutputStream out = new FileOutputStream(file)) {
+            out.write(data);
+            out.getFD().sync();
+        }
+    }
+
+    public static byte[] readLimited(InputStream input, int limit, int bufferSize, String error)
+            throws IOException {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        copyLimited(input, output, limit, bufferSize, error);
+        return output.toByteArray();
+    }
+
+    public static long copyLimited(InputStream input, OutputStream output, long limit,
+                                   int bufferSize, String error) throws IOException {
+        if (limit < 0) throw new IOException(error);
+        byte[] buffer = new byte[bufferSize];
+        long total = 0;
+        int count;
+        while ((count = input.read(buffer)) != -1) {
+            if (count > limit - total) throw new IOException(error);
+            output.write(buffer, 0, count);
+            total += count;
+        }
+        return total;
+    }
+}
