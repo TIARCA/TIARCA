@@ -24,27 +24,27 @@ public final class PrivateHistoryManager {
     private PrivateHistoryManager() {}
 
     public static int retentionDays(Context ctx,boolean channel) {
-        if(!channel)return retentionDays(ctx);
+        int fallback=channel?30:0;
         try {
-            int days=DefaultPreferences.get(ctx).getInt(CHANNEL_RETENTION,30);
-            return validDays(days)?days:30;
-        } catch(ClassCastException e) {return 30;}
+            int days=DefaultPreferences.get(ctx).getInt(channel?CHANNEL_RETENTION:RETENTION,fallback);
+            return validDays(days)?days:fallback;
+        } catch(ClassCastException e) {return fallback;}
     }
     public static void setRetentionDays(Context ctx,boolean channel,int days) {
-        if(!channel){setRetentionDays(ctx,days);return;}
-        if(!validDays(days))throw new IllegalArgumentException("Invalid channel retention");
-        DefaultPreferences.get(ctx).edit().putInt(CHANNEL_RETENTION,days).apply();
+        if(!validDays(days))throw new IllegalArgumentException("Invalid history retention");
+        DefaultPreferences.get(ctx).edit().putInt(channel?CHANNEL_RETENTION:RETENTION,days).apply();
     }
     public static synchronized Set<String> protectedChannels(Context ctx,UUID server) {
+        return protections(ctx,CHANNEL_PROTECTED_PREFIX+server);
+    }
+
+    private static Set<String> protections(Context ctx,String key) {
         try {
-            return new HashSet<>(DefaultPreferences.get(ctx).getStringSet(CHANNEL_PROTECTED_PREFIX+server,Collections.emptySet()));
+            return new HashSet<>(DefaultPreferences.get(ctx).getStringSet(key,Collections.emptySet()));
         } catch(ClassCastException e) {return new HashSet<>();}
     }
     private static void saveChannelProtections(Context ctx,UUID server,Set<String> channels) {
-        SharedPreferences.Editor editor=DefaultPreferences.get(ctx).edit();
-        if(channels.isEmpty())editor.remove(CHANNEL_PROTECTED_PREFIX+server);
-        else editor.putStringSet(CHANNEL_PROTECTED_PREFIX+server,channels);
-        editor.apply();
+        saveProtections(ctx,CHANNEL_PROTECTED_PREFIX+server,channels);
     }
     public static synchronized void setProtected(Context ctx,Row row,boolean protect) {
         if(!row.channelHistory){setProtected(ctx,row.server,row.owners,protect);return;}
@@ -53,31 +53,16 @@ public final class PrivateHistoryManager {
             saveChannelProtections(ctx,row.server,current);
     }
     public static synchronized void reconcileChannels(Context ctx,UUID server,Set<String> channels) {
-        try (RestoreSafety.Maintenance lease = RestoreSafety.tryMaintenance(ctx)) {
-            if (lease == null) return;
-            if (historyInventoryIncomplete(ctx, server)) return;
-            Set<String> current=protectedChannels(ctx,server);
-            if(current.retainAll(channels))saveChannelProtections(ctx,server,current);
-        }
+        reconcileProtectionSet(ctx,server,CHANNEL_PROTECTED_PREFIX,channels);
     }
 
-    public static int retentionDays(Context ctx) {
-        try {
-            int days=DefaultPreferences.get(ctx).getInt(RETENTION,0);
-            return validDays(days)?days:0;
-        } catch(ClassCastException e) {return 0;}
-    }
+    public static int retentionDays(Context ctx) {return retentionDays(ctx,false);}
     private static boolean validDays(int days) {
         return days==0||days==30||days==60||days==90||days==180||days==365;
     }
-    public static void setRetentionDays(Context ctx,int days) {
-        if(!validDays(days))throw new IllegalArgumentException("Invalid private retention");
-        DefaultPreferences.get(ctx).edit().putInt(RETENTION,days).apply();
-    }
+    public static void setRetentionDays(Context ctx,int days) {setRetentionDays(ctx,false,days);}
     public static synchronized Set<String> protectedOwners(Context ctx,UUID server) {
-        try {
-            return new HashSet<>(DefaultPreferences.get(ctx).getStringSet(PROTECTED_PREFIX+server,Collections.emptySet()));
-        } catch(ClassCastException e) {return new HashSet<>();}
+        return protections(ctx,PROTECTED_PREFIX+server);
     }
     public static synchronized void setProtected(Context ctx,UUID server,Collection<String> owners,boolean protect) {
         Set<String> current=protectedOwners(ctx,server);
@@ -85,9 +70,13 @@ public final class PrivateHistoryManager {
         if(changed)saveProtections(ctx,server,current);
     }
     private static void saveProtections(Context ctx,UUID server,Set<String> owners) {
+        saveProtections(ctx,PROTECTED_PREFIX+server,owners);
+    }
+
+    private static void saveProtections(Context ctx,String key,Set<String> owners) {
         SharedPreferences.Editor editor=DefaultPreferences.get(ctx).edit();
-        if(owners.isEmpty())editor.remove(PROTECTED_PREFIX+server);
-        else editor.putStringSet(PROTECTED_PREFIX+server,owners);
+        if(owners.isEmpty())editor.remove(key);
+        else editor.putStringSet(key,owners);
         editor.apply();
     }
     public static synchronized void propagateProtection(Context ctx,UUID server,PrivateHistoryScope scope) {
@@ -96,11 +85,15 @@ public final class PrivateHistoryManager {
             saveProtections(ctx,server,current);
     }
     public static synchronized void reconcileProtections(Context ctx,UUID server,Set<String> owners) {
+        reconcileProtectionSet(ctx,server,PROTECTED_PREFIX,owners);
+    }
+
+    private static void reconcileProtectionSet(Context ctx,UUID server,String prefix,Set<String> actual) {
         try (RestoreSafety.Maintenance lease = RestoreSafety.tryMaintenance(ctx)) {
-            if (lease == null) return;
-            if (historyInventoryIncomplete(ctx, server)) return;
-            Set<String> current=protectedOwners(ctx,server);
-            if(current.retainAll(owners))saveProtections(ctx,server,current);
+            if (lease == null || historyInventoryIncomplete(ctx, server)) return;
+            String key=prefix+server;
+            Set<String> current=protections(ctx,key);
+            if(current.retainAll(actual))saveProtections(ctx,key,current);
         }
     }
 

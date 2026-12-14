@@ -542,11 +542,18 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         }
     }
 
-    private HistoryInventory readDayInventory(SQLiteMessageStorageFile file,boolean channels,boolean owners) {
+    private void collectInventory(SQLiteMessageStorageFile file, HistoryInventory result,
+                                  boolean channels, boolean owners) {
         file.resetLegacyMessageTables();
+        if(owners)for(PrivateHistoryEntry entry:file.privateHistoryEntries())
+            result.owners.merge(entry.owner,entry,PrivateHistoryEntry::combine);
+        if(channels)for(PrivateHistoryEntry entry:file.channelHistoryEntries())
+            result.channels.merge(entry.owner,entry,PrivateHistoryEntry::combine);
+    }
+
+    private HistoryInventory readDayInventory(SQLiteMessageStorageFile file) {
         HistoryInventory day=new HistoryInventory();
-        if(owners)for(PrivateHistoryEntry entry:file.privateHistoryEntries())day.owners.put(entry.owner,entry);
-        if(channels)for(PrivateHistoryEntry entry:file.channelHistoryEntries())day.channels.put(entry.owner,entry);
+        collectInventory(file,day,true,true);
         return day;
     }
 
@@ -556,7 +563,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         Map<Long,HistoryInventory> days=new java.util.TreeMap<>();
         for(long id:existingDailyFiles()) {
             SQLiteMessageStorageFile file=openFileFor(id,true);
-            try { days.put(id,readDayInventory(file,true,true)); }
+            try { days.put(id,readDayInventory(file)); }
             finally { file.removeReference(); }
         }
         return days;
@@ -585,13 +592,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         for(long id:existingDailyFiles()) {
             SQLiteMessageStorageFile file=openFileFor(id,true);
             try {
-                // Merge directly in one traversal; the maintenance snapshot is
-                // only retained by operations that need day-by-day changes.
-                file.resetLegacyMessageTables();
-                if(owners)for(PrivateHistoryEntry entry:file.privateHistoryEntries())
-                    result.owners.merge(entry.owner,entry,PrivateHistoryEntry::combine);
-                if(channels)for(PrivateHistoryEntry entry:file.channelHistoryEntries())
-                    result.channels.merge(entry.owner,entry,PrivateHistoryEntry::combine);
+                collectInventory(file,result,channels,owners);
             } finally {file.removeReference();}
         }
         if(owners)reconcilePrivateInventory(result.owners);
@@ -688,9 +689,8 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                 if(!getFilePathFor(day.getKey()).isFile())continue;
                 SQLiteMessageStorageFile file=openFileFor(day.getKey(),true);
                 try {
-                    file.deleteChannelHistories(channels);
-                    file.deletePrivateOwners(owners);
-                    day.setValue(readDayInventory(file,true,true));
+                    file.deleteHistories(channels,owners);
+                    day.setValue(readDayInventory(file));
                 } finally {file.removeReference();}
             }
             pruneEmptyDailyFilesNow();
@@ -712,8 +712,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         for(long id:existingDailyFiles()) {
             SQLiteMessageStorageFile file=openFileFor(id,true);
             try {
-                file.deleteChannelHistories(channels);
-                file.deletePrivateOwners(owners);
+                file.deleteHistories(channels,owners);
             } finally {file.removeReference();}
         }
         pruneEmptyDailyFilesNow();
@@ -806,9 +805,8 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                 if(removeChannels.isEmpty()&&removePrivate.isEmpty())continue;
                 SQLiteMessageStorageFile file=openFileFor(day.getKey(),true);
                 try {
-                    file.deleteChannelHistories(removeChannels);
-                    file.deletePrivateOwners(removePrivate);
-                    snapshot.put(day.getKey(),readDayInventory(file,true,true));
+                    file.deleteHistories(removeChannels,removePrivate);
+                    snapshot.put(day.getKey(),readDayInventory(file));
                     changedDays.add(day.getKey());
                     count+=removeChannels.size()+removePrivate.size();
                 } finally {file.removeReference();}

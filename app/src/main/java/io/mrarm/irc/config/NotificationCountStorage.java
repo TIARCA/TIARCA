@@ -337,14 +337,11 @@ public class NotificationCountStorage {
 
     private void enqueueBarrier(Runnable operation) {
         mHandler.post(() -> {
-            boolean wasEmpty = mPending.isEmpty();
             mPending.add(operation);
-            // Do not retry a failing head on every new request. An increment
-            // batch normally has only a delayed drain; a barrier must flush it.
-            if (wasEmpty || !mRetryPending)
-                drainOrRetry();
-            else
-                scheduleDrain();
+            // A failed open/write already has a scheduled retry. Do not retry
+            // early just because another request arrived.
+            if (mRetryPending) scheduleDrain();
+            else drainOrRetry();
         });
     }
 
@@ -353,7 +350,7 @@ public class NotificationCountStorage {
     }
 
     public void requestGetChannelCounter(UUID server, String channel, WeakReference<OnChannelCounterResult> result) {
-        if (!isPersistentConversation(server, channel) || result == null)
+        if (!isPersistentConversation(server, channel) || result == null || result.get() == null)
             return;
         enqueueBarrier(() -> {
             OnChannelCounterResult cb = result.get();

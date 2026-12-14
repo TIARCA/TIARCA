@@ -177,7 +177,7 @@ public class SQLitePrivateHistoryTest {
 
     @Test public void publicDeletionDoesNotReuseLiveRowIdentifiers() {
         long first=file.addMessage("#room",new MessageInfo(null,new Date(),"old",MessageInfo.MessageType.NORMAL));
-        file.deleteChannelHistories(java.util.Collections.singleton("#room"));
+        file.deleteHistories(java.util.Collections.singleton("#room"),java.util.Collections.emptySet());
         long next=file.addMessage("#room",new MessageInfo(null,new Date(),"new",MessageInfo.MessageType.NORMAL));
         assertTrue(next>first);
         assertEquals(java.util.Collections.singletonList("new"),messages("#room"));

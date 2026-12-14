@@ -443,14 +443,7 @@ public class SQLiteMessageStorageFile {
      * The new identity-owned PVT table has a different namespace. */
     public synchronized int resetLegacyMessageTables() {
         if(!requestRead()||database.getVersion()>=CURRENT_DATABASE_VERSION)return 0;
-        List<String> obsolete=new ArrayList<>();
-        String prefix=MessagesContract.MessageEntry.TABLE_NAME_PREFIX;
-        try(Cursor c=database.rawQuery("SELECT name FROM sqlite_master WHERE type='table'",null)) {
-            while(c.moveToNext()) {
-                String name=c.getString(0);
-                if(name.regionMatches(true,0,prefix,0,prefix.length()))obsolete.add(name);
-            }
-        }
+        List<String> obsolete=channelTables();
         requireWrite();
         try(Cursor secure=database.rawQuery("PRAGMA secure_delete=ON",null)) {secure.moveToFirst();}
         for(SQLiteStatement statement:createMessageStatements.values())statement.close();
@@ -535,14 +528,28 @@ public class SQLiteMessageStorageFile {
 
     /** Preserve high-water row IDs in the current file, just as PVT deletion
      * does. Never delete or rename a table from the private owner namespace. */
-    public synchronized void deleteChannelHistories(java.util.Set<String> channels) {
-        if(channels.isEmpty()||!requestRead())return;
-        resetLegacyMessageTables();
+    public void deleteChannelHistories(java.util.Set<String> channels) {
+        deleteHistories(channels,java.util.Collections.emptySet());
+    }
+
+    /** Physical deletion, never a nickname-table operation. Keep row IDs monotonic by
+     * retaining a deleted high-water row without its contents if required. */
+    public void deletePrivateOwners(java.util.Set<String> owners) {
+        deleteHistories(java.util.Collections.emptySet(),owners);
+    }
+
+    /** Delete both namespaces in one transaction and compact at most once. */
+    public synchronized void deleteHistories(java.util.Set<String> channels,java.util.Set<String> owners) {
+        if(channels.isEmpty()&&owners.isEmpty()||!requestRead())return;
+        if(!channels.isEmpty())resetLegacyMessageTables();
         List<String> tables=new ArrayList<>();
-        int prefix=MessagesContract.MessageEntry.TABLE_NAME_PREFIX.length();
-        for(String table:channelTables())
-            if(channels.contains(channelHistoryKey(table.substring(prefix))))tables.add(table);
-        if(tables.isEmpty())return;
+        if(!channels.isEmpty()) {
+            int prefix=MessagesContract.MessageEntry.TABLE_NAME_PREFIX.length();
+            for(String table:channelTables())
+                if(channels.contains(channelHistoryKey(table.substring(prefix))))tables.add(table);
+        }
+        boolean privateRows=!owners.isEmpty()&&tableExists("tiarca_private_history_v2");
+        if(tables.isEmpty()&&!privateRows)return;
         requireWrite();
         try(Cursor secure=database.rawQuery("PRAGMA secure_delete=ON",null)) {secure.moveToFirst();}
         database.beginTransaction();
@@ -553,26 +560,15 @@ public class SQLiteMessageStorageFile {
                         +" WHERE _id=(SELECT max(_id) FROM "+table+")");
                 database.execSQL("DELETE FROM "+table+" WHERE _id<>(SELECT max(_id) FROM "+table+")");
             }
-            database.setTransactionSuccessful();
-        } finally {database.endTransaction();}
-        compactFreedPages();
-    }
-
-    /** Physical deletion, never a nickname-table operation. Keep row IDs monotonic by
-     * retaining a deleted high-water row without its contents if required. */
-    public synchronized void deletePrivateOwners(java.util.Set<String> owners) {
-        if(owners.isEmpty()||!requestRead()||!tableExists("tiarca_private_history_v2"))return;
-        requireWrite();
-        try(Cursor secure=database.rawQuery("PRAGMA secure_delete=ON",null)) { secure.moveToFirst(); }
-        database.beginTransaction();
-        try {
-            for(String owner:owners) {
-                database.execSQL("UPDATE tiarca_private_history_v2 SET sender_data=NULL,sender_uuid=NULL,date=0,"
-                        +"text=NULL,type=-1,extra=NULL,private_owner='' WHERE private_owner=? "
-                        +"AND _id=(SELECT max(_id) FROM tiarca_private_history_v2)",new Object[]{owner});
-                database.delete("tiarca_private_history_v2","private_owner=?",new String[]{owner});
-                if(tableExists("tiarca_private_peers"))
-                    database.delete("tiarca_private_peers","owner=?",new String[]{owner});
+            if(privateRows) {
+                boolean peers=tableExists("tiarca_private_peers");
+                for(String owner:owners) {
+                    database.execSQL("UPDATE tiarca_private_history_v2 SET sender_data=NULL,sender_uuid=NULL,date=0,"
+                            +"text=NULL,type=-1,extra=NULL,private_owner='' WHERE private_owner=? "
+                            +"AND _id=(SELECT max(_id) FROM tiarca_private_history_v2)",new Object[]{owner});
+                    database.delete("tiarca_private_history_v2","private_owner=?",new String[]{owner});
+                    if(peers)database.delete("tiarca_private_peers","owner=?",new String[]{owner});
+                }
             }
             database.setTransactionSuccessful();
         } finally {database.endTransaction();}
