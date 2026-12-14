@@ -229,3 +229,7 @@ Audit #25 e CI #1526 verdi: zero errori e 522 warning per flavor. Ripristino del
 ### 4.5 — A45-16 riconnessione automatica e riordino
 
 CI #1528, audit #27 e workflow riproducibilità #699 verdi; A45-15 verificato automaticamente. Stato riconnessione atomico con recupero, lettura chiusa, snapshot/scritture serializzati, filtro righe invalide e duplicati, formato esistente conservato. Riordino con mappa UUID-posizione; tre test aggiunti. Nuova CI/Lint e comportamento Android non verificati, nessuna garanzia di flush al termine del processo. A45-05 e copertura semantica aperti, nessuna Candidate.
+
+### 4.5 — A45-17 contatori notifiche
+
+CI #1529, audit #28 e riproducibilità #700 verdi. Corretta duplicazione delle righe contatori al secondo setFirstMessageId, indice univoco e recupero transazionale della riga originale senza sommare duplicati, DB/backup versione 2 invariata. Due test aggiunti, CI/Lint e DB reale non verificati. A45-05 e copertura semantica aperti, nessuna Candidate.

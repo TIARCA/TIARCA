@@ -1,6 +1,7 @@
 package io.mrarm.irc.config;
 
 import android.content.Context;
+import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteDoneException;
 import android.database.sqlite.SQLiteStatement;
@@ -26,8 +27,10 @@ public class NotificationCountStorage {
 
     private static final int DB_VERSION = 2;
     private static final long CLOSE_TIMEOUT_SECONDS = 30;
+    static final String INSERT_COUNTER = "INSERT OR IGNORE INTO notification_count (server, channel, count, firstMessageId) VALUES (?1, ?2, ?3, ?4)";
+    static final String SET_FIRST_MESSAGE_ID = "UPDATE notification_count SET firstMessageId=?3 WHERE server=?1 AND channel=?2 AND firstMessageId IS NULL";
 
-    public static NotificationCountStorage getInstance(Context ctx) {
+    public static synchronized NotificationCountStorage getInstance(Context ctx) {
         if (sInstance == null)
             sInstance = new NotificationCountStorage(getFile(ctx).getAbsolutePath());
         return sInstance;
@@ -64,18 +67,48 @@ public class NotificationCountStorage {
             if (mDatabase != null)
                 return;
             mDatabase = SQLiteDatabase.openOrCreateDatabase(mPath, null);
-            if (mDatabase.getVersion() < DB_VERSION) {
-                mDatabase.execSQL("DROP TABLE IF EXISTS 'notification_count'");
+            try {
+                initializeSchema(mDatabase);
+                mGetNotificationCountStatement = mDatabase.compileStatement("SELECT count FROM 'notification_count' WHERE server=?1 AND channel=?2");
+                mIncrementNotificationCountStatement = mDatabase.compileStatement("UPDATE 'notification_count' SET count=count+?3 WHERE server=?1 AND channel=?2");
+                mCreateNotificationCountStatement = mDatabase.compileStatement(INSERT_COUNTER);
+                mGetFirstMessageIdStatement = mDatabase.compileStatement("SELECT firstMessageId FROM 'notification_count' WHERE server=?1 AND channel=?2");
+                mSetFirstMessageIdStatement = mDatabase.compileStatement(SET_FIRST_MESSAGE_ID);
+                mResetFirstMessageIdStatement = mDatabase.compileStatement("UPDATE 'notification_count' SET firstMessageId=NULL WHERE server=?1 AND channel=?2");
+            } catch (RuntimeException error) {
+                mDatabase.close();
+                mDatabase = null;
+                throw error;
             }
-            mDatabase.execSQL("CREATE TABLE IF NOT EXISTS 'notification_count' (server TEXT, channel TEXT, count INTEGER, firstMessageId TEXT)");
-            mGetNotificationCountStatement = mDatabase.compileStatement("SELECT count FROM 'notification_count' WHERE server=?1 AND channel=?2");
-            mIncrementNotificationCountStatement = mDatabase.compileStatement("UPDATE 'notification_count' SET count=count+?3 WHERE server=?1 AND channel=?2");
-            mCreateNotificationCountStatement = mDatabase.compileStatement("INSERT INTO 'notification_count' (server, channel, count, firstMessageId) VALUES (?1, ?2, ?3, ?4)");
-            mGetFirstMessageIdStatement = mDatabase.compileStatement("SELECT firstMessageId FROM 'notification_count' WHERE server=?1 AND channel=?2");
-            mSetFirstMessageIdStatement = mDatabase.compileStatement("UPDATE 'notification_count' SET firstMessageId=?3 WHERE server=?1 AND channel=?2 AND firstMessageId IS NULL");
-            mResetFirstMessageIdStatement = mDatabase.compileStatement("UPDATE 'notification_count' SET firstMessageId=NULL WHERE server=?1 AND channel=?2");
-            mDatabase.setVersion(DB_VERSION);
             mDatabaseLock.notifyAll();
+        }
+    }
+
+    // Keep schema version 2 for portable backups. The unique index is an
+    // additive invariant; older restored databases are repaired on first open.
+    static void initializeSchema(SQLiteDatabase db) {
+        db.beginTransaction();
+        try {
+            if (db.getVersion() < DB_VERSION)
+                db.execSQL("DROP TABLE IF EXISTS notification_count");
+            db.execSQL("CREATE TABLE IF NOT EXISTS notification_count (server TEXT, channel TEXT, count INTEGER, firstMessageId TEXT)");
+            boolean indexed;
+            try (Cursor cursor = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='index' AND name='notification_count_conversation'", null)) {
+                indexed = cursor.moveToFirst();
+            }
+            if (!indexed) {
+                // Older code inserted another row whenever firstMessageId
+                // was already set. All subsequent increments updated every
+                // duplicate, so summing would inflate the unread counter.
+                // Keep the original row, including its first unread marker.
+                db.execSQL("DELETE FROM notification_count WHERE rowid NOT IN "
+                        + "(SELECT MIN(rowid) FROM notification_count GROUP BY server, channel)");
+                db.execSQL("CREATE UNIQUE INDEX notification_count_conversation ON notification_count(server, channel)");
+            }
+            db.setVersion(DB_VERSION);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
         }
     }
 
@@ -207,18 +240,33 @@ public class NotificationCountStorage {
     private void setFirstMessageId(UUID server, String channel, String messageId) {
         synchronized (mDatabaseLock) {
             waitForDatabase();
-            mSetFirstMessageIdStatement.bindString(1, server.toString());
-            mSetFirstMessageIdStatement.bindString(2, channel);
-            mSetFirstMessageIdStatement.bindString(3, messageId);
-            int ii = mSetFirstMessageIdStatement.executeUpdateDelete();
-            mSetFirstMessageIdStatement.clearBindings();
-            if (ii == 0) {
-                mCreateNotificationCountStatement.bindString(1, server.toString());
-                mCreateNotificationCountStatement.bindString(2, channel);
-                mCreateNotificationCountStatement.bindLong(3, 0);
-                mCreateNotificationCountStatement.bindString(4, messageId);
-                mCreateNotificationCountStatement.execute();
-                mCreateNotificationCountStatement.clearBindings();
+            setFirstMessageId(mSetFirstMessageIdStatement, mCreateNotificationCountStatement,
+                    server, channel, messageId);
+        }
+    }
+
+    static void setFirstMessageId(SQLiteStatement update, SQLiteStatement insert,
+                                  UUID server, String channel, String messageId) {
+        int changed;
+        try {
+            update.bindString(1, server.toString());
+            update.bindString(2, channel);
+            update.bindString(3, messageId);
+            changed = update.executeUpdateDelete();
+        } finally {
+            update.clearBindings();
+        }
+        if (changed == 0) {
+            // An existing non-null first ID also produces zero updated rows.
+            // INSERT OR IGNORE preserves that original row and its count.
+            try {
+                insert.bindString(1, server.toString());
+                insert.bindString(2, channel);
+                insert.bindLong(3, 0);
+                insert.bindString(4, messageId);
+                insert.executeInsert();
+            } finally {
+                insert.clearBindings();
             }
         }
     }
