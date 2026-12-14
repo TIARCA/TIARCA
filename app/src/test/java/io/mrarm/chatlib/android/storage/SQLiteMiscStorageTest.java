@@ -67,6 +67,36 @@ public class SQLiteMiscStorageTest {
         }
     }
 
+    @Test public void topicMetadataRoundTripsOnInsertAndUpdate() throws Exception {
+        File path = path();
+        SQLiteMiscStorage storage = new SQLiteMiscStorage(path);
+        try {
+            SQLiteChannelDataStorage channels = new SQLiteChannelDataStorage(storage);
+            assertNull(channels.getOrCreateChannelData("#empty").get());
+            assertNull(channels.getOrCreateChannelData("#empty").get().getTopic());
+            io.mrarm.chatlib.dto.MessageSenderInfo sender =
+                    new io.mrarm.chatlib.dto.MessageSenderInfo("Alice", "ident", "host", null, null);
+            for (String channel : new String[]{"#empty", "#new"}) {
+                channels.updateTopic(channel, "topic 'quoted'", sender, new Date(123456)).get();
+                io.mrarm.chatlib.irc.ChannelDataStorage.StoredData data =
+                        channels.getOrCreateChannelData(channel).get();
+                assertEquals("topic 'quoted'", data.getTopic());
+                assertEquals("Alice", data.getTopicSetBy().getNick());
+                assertEquals("ident", data.getTopicSetBy().getUser());
+                assertEquals("host", data.getTopicSetBy().getHost());
+                assertEquals(new Date(123000), data.getTopicSetOn());
+                channels.updateTopic(channel, null, null, null).get();
+                data = channels.getOrCreateChannelData(channel).get();
+                assertNull(data.getTopic());
+                assertNull(data.getTopicSetBy());
+                assertEquals(new Date(0), data.getTopicSetOn());
+            }
+        } finally {
+            storage.close();
+            SQLiteDatabase.deleteDatabase(path);
+        }
+    }
+
     @Test public void newerSchemaIsNotDropped() throws Exception {
         File path = path();
         try (SQLiteDatabase db = SQLiteDatabase.openOrCreateDatabase(path, null)) {
