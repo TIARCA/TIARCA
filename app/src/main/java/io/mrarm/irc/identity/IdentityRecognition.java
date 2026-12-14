@@ -42,9 +42,8 @@ public final class IdentityRecognition {
         public final String network, nick, ident, host, account;
         public final IRCCaseMapping mapping;
         public final long at;
-        private final String rawTuple;
         final String sessionScope;
-        private final List<Key> generatedKeys;
+        private volatile List<Key> generatedKeys;
         public Sample(String network, IRCCaseMapping mapping, String nick, String ident,
                       String host, String account, long at) {
             this(network,mapping,nick,ident,host,account,at,"");
@@ -59,9 +58,7 @@ public final class IdentityRecognition {
             this.host = clean(host,192);
             this.account = "0".equals(account) ? "*" : clean(account,64);
             this.at = at;
-            generatedKeys=generateKeys(this);
             sessionScope=clean(scope,128);
-            rawTuple=pack(this.network,this.mapping.name(),this.nick,this.ident,this.host,this.account);
         }
         public boolean valid() {
             return !network.isEmpty() && !nick.isEmpty() && at > 0 &&
@@ -72,7 +69,7 @@ public final class IdentityRecognition {
             return !network.isEmpty() && !nick.isEmpty() && at > 0 && authenticated(account);
         }
         // Only a deduplication key for raw observations, never a recognition rule.
-        String tuple() { return rawTuple; }
+        String tuple() { return pack(network,mapping.name(),nick,ident,host,account); }
     }
 
     public static final class Event {
@@ -147,7 +144,12 @@ public final class IdentityRecognition {
         keys.add(new Key(kind,pack(values)));
     }
 
-    public static List<Key> keys(Sample s) { return s.generatedKeys; }
+    // Passive duplicates need no recognition keys until a retained write.
+    public static List<Key> keys(Sample s) {
+        List<Key> keys=s.generatedKeys;
+        if(keys==null)s.generatedKeys=keys=generateKeys(s);
+        return keys;
+    }
 
     private static List<Key> generateKeys(Sample s) {
         if (!s.valid()) return Collections.emptyList();

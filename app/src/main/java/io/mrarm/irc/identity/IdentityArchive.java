@@ -25,7 +25,6 @@ import java.util.Map;
 public final class IdentityArchive {
     public static final int CACHE_IDENTITIES = 4096;
     static final int CACHE_BYTES = 2 * 1024 * 1024; // conservative estimated payload budget
-    static final int SNAPSHOT_LIMIT = 128;
     static final int BATCH_LIMIT = 512;
     private static final long DAY_MS = 86_400_000L;
     private static final String FILE_NAME = "irc-identities.db";
@@ -159,14 +158,12 @@ public final class IdentityArchive {
     public static final class Snapshot {
         public final long id, firstSeen, lastSeen;
         public final String network;
-        /** Raw observations only. Larger identities must be read with readMasks(). */
+        /** One current mask per technical node. Historical aliases remain in identity_aliases. */
         public final List<Mask> masks;
-        public final boolean complete;
-        Snapshot(long id, String network, long firstSeen, long lastSeen, List<Mask> masks) {
-            this.id = id; this.network = network; this.firstSeen = firstSeen; this.lastSeen = lastSeen;
-            complete = masks.size() <= SNAPSHOT_LIMIT;
-            this.masks = Collections.unmodifiableList(new ArrayList<>(
-                    masks.subList(0, Math.min(masks.size(), SNAPSHOT_LIMIT))));
+        public final boolean complete = true;
+        Snapshot(long id, Cursor c) {
+            this.id=id;network=c.getString(6);firstSeen=c.getLong(4);lastSeen=c.getLong(7);
+            masks=c.isNull(8)?Collections.emptyList():Collections.singletonList(new Mask(c));
         }
         int estimatedBytes() {
             int size = 256 + 2 * network.length();
@@ -1366,25 +1363,34 @@ public final class IdentityArchive {
     }
 
     public synchronized Snapshot readIdentity(long id) {
-        Snapshot hit = cache.get(id);
-        if (hit != null) return hit;
-        if (!file.exists()) return null;
-        SQLiteDatabase db = store.getReadableDatabase();
-        try (Cursor c = db.rawQuery("SELECT network,first_seen,last_seen FROM identities WHERE id=?",
-                new String[]{Long.toString(id)})) {
-            if (!c.moveToFirst()) return null;
-            Snapshot snapshot = new Snapshot(id,c.getString(0),c.getLong(1),c.getLong(2),
-                    readMasksInternal(db,id,0,SNAPSHOT_LIMIT+1));
-            if (snapshot.complete && snapshot.estimatedBytes() <= CACHE_BYTES) {
-                cache.put(id,snapshot);
-                cacheBytes += snapshot.estimatedBytes();
-                Iterator<Map.Entry<Long, Snapshot>> it = cache.entrySet().iterator();
-                while ((cache.size() > CACHE_IDENTITIES || cacheBytes > CACHE_BYTES) && it.hasNext()) {
-                    cacheBytes -= it.next().getValue().estimatedBytes();
-                    it.remove();
-                }
+        Snapshot hit=cache.get(id);
+        if(hit!=null)return hit;
+        Snapshot snapshot=readSnapshot(id);
+        if(snapshot==null)return null;
+        int bytes=snapshot.estimatedBytes();
+        if(bytes<=CACHE_BYTES) {
+            cache.put(id,snapshot);
+            cacheBytes+=bytes;
+            Iterator<Map.Entry<Long, Snapshot>> it=cache.entrySet().iterator();
+            while((cache.size()>CACHE_IDENTITIES||cacheBytes>CACHE_BYTES)&&it.hasNext()) {
+                cacheBytes-=it.next().getValue().estimatedBytes();
+                it.remove();
             }
-            return snapshot;
+        }
+        return snapshot;
+    }
+
+    private Snapshot readSnapshot(long id) {
+        if(!file.exists())return null;
+        // observed_nodes.identity_id is a primary key: no pagination or second
+        // query is needed. A retained link-only identity can have no mask.
+        try(Cursor c=store.getReadableDatabase().rawQuery(
+                "SELECT n.value,i.value,h.value,a.value,t.first_seen,m.last_seen,t.network,t.last_seen,m.identity_id"
+                +" FROM identities t LEFT JOIN observed_nodes m ON m.identity_id=t.id"
+                +" LEFT JOIN atoms n ON n.id=m.nick LEFT JOIN atoms i ON i.id=m.ident"
+                +" LEFT JOIN atoms h ON h.id=m.host LEFT JOIN atoms a ON a.id=m.account WHERE t.id=?",
+                new String[]{str(id)})) {
+            return c.moveToFirst()?new Snapshot(id,c):null;
         }
     }
 
@@ -1419,20 +1425,8 @@ public final class IdentityArchive {
 
     public synchronized List<Mask> readMasks(long id, int offset, int limit) {
         if (offset < 0 || limit < 1 || limit > BATCH_LIMIT) throw new IllegalArgumentException("Invalid page");
-        if (!file.exists()) return Collections.emptyList();
-        return Collections.unmodifiableList(readMasksInternal(store.getReadableDatabase(),id,offset,limit));
-    }
-
-    private List<Mask> readMasksInternal(SQLiteDatabase db, long id, int offset, int limit) {
-        List<Mask> rows = new ArrayList<>();
-        try (Cursor c = db.rawQuery("SELECT n.value,i.value,h.value,a.value,t.first_seen,m.last_seen"
-                + " FROM observed_nodes m JOIN identities t ON t.id=m.identity_id JOIN atoms n ON n.id=m.nick JOIN atoms i ON i.id=m.ident"
-                + " JOIN atoms h ON h.id=m.host JOIN atoms a ON a.id=m.account"
-                + " WHERE m.identity_id=? ORDER BY m.last_seen DESC,m.nick,m.ident,m.host,m.account LIMIT ? OFFSET ?",
-                new String[]{Long.toString(id),Integer.toString(limit),Integer.toString(offset)})) {
-            while (c.moveToNext()) rows.add(new Mask(c));
-        }
-        return rows;
+        Snapshot snapshot=offset==0?readSnapshot(id):null;
+        return snapshot==null?Collections.emptyList():snapshot.masks;
     }
 
     private void invalidate(long id) {

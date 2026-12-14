@@ -137,14 +137,10 @@ public final class IdentityCollector implements PassiveIdentityObserver {
         }
         writer.offer(event,g);
     }
-    private static final class Pending {
-        final IdentityRecognition.Event event;
-        final long generation;
-        Pending(IdentityRecognition.Event event,long generation) {this.event=event;this.generation=generation;}
-    }
+
     static final class Writer {
         private final Context context;
-        private final ArrayDeque<Pending> queue=new ArrayDeque<>();
+        private final ArrayDeque<IdentityRecognition.Event> queue=new ArrayDeque<>();
         private final LinkedHashMap<String,Long> recent=new LinkedHashMap<String,Long>(64,.75f,true) {
             @Override protected boolean removeEldestEntry(Map.Entry<String,Long> eldest) {
                 return size()>RECENT_LIMIT;
@@ -185,7 +181,7 @@ public final class IdentityCollector implements PassiveIdentityObserver {
             // suppresses repeated traffic without evicting unique events.
             recent.put(key,event.before.at);
             if(event.after!=null)recent.put(event.after.tuple()+"/"+event.after.sessionScope,event.after.at);
-            queue.addLast(new Pending(event,g));
+            queue.addLast(event);
             accepted++;
             queuePeak=Math.max(queuePeak,queue.size());
             if(!running) {
@@ -200,9 +196,9 @@ public final class IdentityCollector implements PassiveIdentityObserver {
                 long g;
                 synchronized(this) {
                     if(queue.isEmpty()) {running=false;return;}
-                    g=queue.peekFirst().generation;
-                    while(batch.size()<BATCH&&!queue.isEmpty()&&queue.peekFirst().generation==g)
-                        batch.add(queue.removeFirst().event);
+                    // offer() clears the queue when its generation changes.
+                    g=generation;
+                    while(batch.size()<BATCH&&!queue.isEmpty())batch.add(queue.removeFirst());
                 }
                 long start=android.os.SystemClock.elapsedRealtimeNanos();
                 int outcome=0;
@@ -230,7 +226,7 @@ public final class IdentityCollector implements PassiveIdentityObserver {
                         // Restore the exact ordering, including both sides of
                         // transitions, ahead of arrivals during the failed write.
                         for(int i=batch.size()-1;i>=0;i--)
-                            queue.addFirst(new Pending(batch.get(i),g));
+                            queue.addFirst(batch.get(i));
                         scheduler.accept(this::drain,retryDelay);
                         retryDelay=Math.min(30_000L,retryDelay*2);
                         return;

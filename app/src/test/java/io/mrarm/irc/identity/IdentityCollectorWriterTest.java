@@ -86,4 +86,26 @@ public class IdentityCollectorWriterTest {
         assertEquals(3,saved.size());
         assertEquals("Nick3",saved.get(2).before.nick);
     }
+
+    @Test public void failedOldGenerationCannotRequeueAheadOfNewGeneration() {
+        Context context=ApplicationProvider.getApplicationContext();
+        ArrayDeque<Runnable> jobs=new ArrayDeque<>();
+        List<IdentityRecognition.Event> saved=new ArrayList<>();
+        long g=IdentityArchive.generation(),now=System.currentTimeMillis();
+        IdentityCollector.Writer[] holder=new IdentityCollector.Writer[1];
+        holder[0]=new IdentityCollector.Writer(context,(job,delay)->jobs.add(job),(events,epoch)->{
+            if(epoch==g) {
+                IdentityArchive.invalidatePending();
+                holder[0].offer(event(1,now),IdentityArchive.generation());
+                throw new IllegalStateException("obsolete transaction");
+            }
+            saved.addAll(events);
+            return true;
+        });
+        holder[0].offer(event(0,now),g);
+        jobs.remove().run();
+        assertEquals(1,saved.size());
+        assertEquals("Nick1",saved.get(0).before.nick);
+        assertTrue(jobs.isEmpty());
+    }
 }

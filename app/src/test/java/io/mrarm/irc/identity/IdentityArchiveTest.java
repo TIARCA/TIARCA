@@ -87,4 +87,17 @@ public class IdentityArchiveTest {
         assertTrue(archive.clear());
         assertNull(archive.readIdentity(id));
     }
+
+    @Test public void currentMaskIsSingletonAndPagingNeverInventsMoreRows() {
+        IdentityRecognition.Sample s=sample("Nick",now);
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(s)),
+                IdentityArchive.generation()));
+        long id=archive.findObservationNode(s);
+        IdentityArchive.Snapshot snapshot=archive.readIdentity(id);
+        assertTrue(snapshot.complete);
+        assertEquals(1,snapshot.masks.size());
+        assertEquals("Nick",snapshot.masks.get(0).nick);
+        assertEquals(snapshot.masks.get(0).nick,archive.readMasks(id,0,1).get(0).nick);
+        assertTrue(archive.readMasks(id,1,1).isEmpty());
+    }
 }
