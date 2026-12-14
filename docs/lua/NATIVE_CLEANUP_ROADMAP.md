@@ -269,3 +269,7 @@ CI #1537 e audit #36 verdi. Richiesta close abbandonata non lascia il DB in paus
 ### 4.5 — Q1 / A45-25 callback e notifiche attive
 
 CI #1538 e audit #37 verdi. Accodamento contatori prima dei callback, dismiss riepilogo separato da rimozione connessione, serializzazione reset/retire, sessione listener distinta dopo pausa. Tre test aggiunti. Nuova CI/Lint e comportamento Android non verificati. Q1 aperto, nessuna Candidate.
+
+### 4.5 — Q1 / A45-26 notifiche specializzate
+
+CI #1539 e audit #38 verdi. DCC: guardia permessi, riepilogo aggiornato su membership, niente refresh periodico offerte pendenti, azioni obsolete respinte. MONITOR: tag/intent distinti, transizioni ritardate annullate a disconnessione. Tre test aggiunti, registro aggiornato. Nuova CI/Lint e Android non verificati; Q1 non ancora chiuso. Nessuna Candidate.

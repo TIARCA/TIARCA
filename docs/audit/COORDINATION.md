@@ -70,3 +70,7 @@ HEAD iniziale `14f003b513f1c790eb3ac89e8ab70aaeb35cc70d`; writer Chat, Dot sola 
 ### Consegna Q1 — A45-25
 
 HEAD iniziale `dc139786b18f68d237bc9147c9b3719fdcca71f0`; writer Chat, Dot sola lettura. A45-24 verde CI #1538/audit #37/#709. Corrette callback rientranti, dismiss riepilogo e sessione alert; tre test. Stato attesa CI. Q1 ancora aperto: review notifiche specializzate, misure RAM e verifica Android. Nessun Work/Codex.
+
+### Consegna Q1 — A45-26
+
+HEAD iniziale `ab742923d4cf7ba2483e9b19acf193f3af93be4d`; writer Chat, Dot sola lettura. A45-25 verde CI #1539/audit #38/#710. DCC e MONITOR corretti, LuaFailureNotifications letto integralmente; tre test. Stato attesa CI. Q1: residui editor/limiti preview/queue da verificare, poi passare Q2 senza dichiarare verifiche Android ineseguite. Nessun Work/Codex.

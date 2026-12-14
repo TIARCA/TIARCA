@@ -52,11 +52,16 @@ public class NotificationManager {
 
     @SuppressLint("MissingPermission")
     static boolean postNotification(Context context, int id, Notification notification) {
+        return postNotification(context, null, id, notification);
+    }
+
+    @SuppressLint("MissingPermission")
+    static boolean postNotification(Context context, String tag, int id, Notification notification) {
         if (!canPostNotifications(context)) {
             return false;
         }
         try {
-            NotificationManagerCompat.from(context).notify(id, notification);
+            NotificationManagerCompat.from(context).notify(tag, id, notification);
             return true;
         } catch (SecurityException ignored) {
             return false;

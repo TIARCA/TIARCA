@@ -25,9 +25,9 @@
   },
   {
     "path": "app/src/main/java/io/mrarm/irc/ChannelNotificationManager.java",
-    "blob_sha": "3562b212056bfefb4c9eff050f4fd2926b1e098b",
-    "status": "partial",
-    "notes": "A45-20 contatori, marker, callback tardivi e scheda server; CI #1533 verde. Rendering, receiver e ciclo notifiche non attestati integralmente."
+    "blob_sha": "a6bcfc51fbacfaace16e2f5d6e0b667cb94b022d",
+    "status": "reviewed-open",
+    "notes": "A45-24/25 lettura integrale, callback/marker/dismiss/receiver; CI #1539 verde. Rendering reale e limiti preview da verificare."
   },
   {
     "path": "app/src/main/java/io/mrarm/irc/config/BackupManager.java",
@@ -43,9 +43,9 @@
   },
   {
     "path": "app/src/test/java/io/mrarm/irc/ChannelNotificationSummaryTest.java",
-    "blob_sha": "8881de1a9ab791166b7d05f10696847d7fb599df",
-    "status": "partial",
-    "notes": "CI #1533 verde, test callback iniziale tardivo/doppio, scheda server e snapshot. Verifica Android non eseguita."
+    "blob_sha": "d432e7b85675e08afb9ebe9c42ec9a3973fb19f9",
+    "status": "reviewed",
+    "notes": "A45-25 test completi: contatori iniziali, dismiss, callback rientrante e intent; CI #1539 verde."
   },
   {
     "path": "app/src/main/java/io/mrarm/irc/config/NotificationSettings.java",
@@ -130,5 +130,17 @@
     "blob_sha": "4b0fbaf7ecbeaa38c1b74c7a334c567bdbe3c4cb",
     "status": "reviewed",
     "notes": "Lettura integrale: FIFO, identità, categorie, PVT, caller ID, rename e cap. CI #1537 verde; comportamento UI non verificato."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/InAppAlertDeliveryTest.java",
+    "blob_sha": "16f7a939940dd0014eae2cc741bc4237dd2f796a",
+    "status": "reviewed",
+    "notes": "A45-25 lettura integrale: sessioni, filtri, visibilità, caller ID, ordine. CI #1539 verde."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/lua/LuaFailureNotifications.java",
+    "blob_sha": "b1e3838a57ca82fbc35ad97b18b4d11f33f38cd4",
+    "status": "reviewed",
+    "notes": "Lettura integrale: opt-in, permessi, notifica tagged per script, errore best-effort; nessun difetto concreto. Dispositivo non verificato."
   }
 ]

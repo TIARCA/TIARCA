@@ -30,8 +30,8 @@ public class DCCNotificationManager implements DCCServerManager.UploadListener,
     public static final int DCC_NOTIFICATION_ID_START = 30000000;
     public static final int DCC_SECOND_INTENT_ID_START = 40000000;
 
-    private Context mContext;
-    private NotificationManager mNotificationManager;
+    private final Context mContext;
+    private final NotificationManager mNotificationManager;
     private int mNextNotificationId = DCC_NOTIFICATION_ID_START;
     private final Map<DCCServer, List<DCCServer.UploadSession>> mUploadSessions = new HashMap<>();
     private final Map<DCCServer, Integer> mUploadNotificationIds = new HashMap<>();
@@ -41,17 +41,19 @@ public class DCCNotificationManager implements DCCServerManager.UploadListener,
     private boolean mNotificationUpdateQueued = false;
     private final Runnable mNotificationUpdateRunnable = this::updateNotifications;
     private PendingIntent mOpenTransfersIntent;
+    private boolean mSummaryUpdateQueued;
 
     private final Handler mHandler = new Handler(Looper.getMainLooper());
 
     public DCCNotificationManager(Context context) {
-        mContext = context;
+        mContext = context.getApplicationContext();
         mNotificationManager = (NotificationManager)
-                context.getSystemService(Context.NOTIFICATION_SERVICE);
+                mContext.getSystemService(Context.NOTIFICATION_SERVICE);
     }
 
     @Override
     public synchronized void onUploadCreated(DCCServerManager.UploadEntry uploadEntry) {
+        if (mUploadSessions.containsKey(uploadEntry.getServer())) return;
         mUploadSessions.put(uploadEntry.getServer(), new ArrayList<>());
         mUploadNotificationIds.put(uploadEntry.getServer(), mNextNotificationId++);
         mHandler.post(() -> createUploadNotification(uploadEntry));
@@ -79,7 +81,10 @@ public class DCCNotificationManager implements DCCServerManager.UploadListener,
         mSessionNotificationIds.put(uploadSession, mNextNotificationId++);
         sessions.add(uploadSession);
         mHandler.post(() -> {
-            Integer nid = mUploadNotificationIds.get(uploadSession.getServer());
+            Integer nid;
+            synchronized (this) {
+                nid = mUploadNotificationIds.get(uploadSession.getServer());
+            }
             if (nid != null)
                 cancelNotification(nid);
             createUploadNotification(uploadSession);
@@ -108,10 +113,10 @@ public class DCCNotificationManager implements DCCServerManager.UploadListener,
 
     @Override
     public synchronized void onDownloadCreated(DCCManager.DownloadInfo download) {
+        if (mDownloadNotificationIds.containsKey(download)) return;
         mDownloadNotificationIds.put(download, mNextNotificationId++);
         mHandler.post(() -> {
             createDownloadNotification(download);
-            postNotificationUpdate();
         });
     }
 
@@ -151,7 +156,8 @@ public class DCCNotificationManager implements DCCServerManager.UploadListener,
         for (DCCServer.UploadSession session : sessions)
             createUploadNotification(session);
         for (DCCManager.DownloadInfo download : DCCManager.getInstance(mContext).getDownloads()) {
-            createDownloadNotification(download);
+            if (!download.isPending())
+                createDownloadNotification(download);
         }
         postNotificationUpdate();
     }
@@ -168,10 +174,6 @@ public class DCCNotificationManager implements DCCServerManager.UploadListener,
             mHandler.removeCallbacks(mNotificationUpdateRunnable);
             mNotificationUpdateQueued = false;
         }
-    }
-
-    private boolean isNotificationGroupingEnabled() {
-        return true;
     }
 
     private PendingIntent getOpenTransfersIntent() {
@@ -201,8 +203,10 @@ public class DCCNotificationManager implements DCCServerManager.UploadListener,
     }
 
     private void createSummaryNotification() {
-        if (!isNotificationGroupingEnabled())
+        if (mDisplayedNotificationIds.isEmpty()) {
+            mNotificationManager.cancel(DCC_SUMMARY_NOTIFICATION_ID);
             return;
+        }
         NotificationCompat.Builder builder = new NotificationCompat.Builder(mContext,
                 NOTIFICATION_CHANNEL)
                 .setContentTitle(mContext.getString(R.string.dcc_summary_notification_title))
@@ -214,14 +218,33 @@ public class DCCNotificationManager implements DCCServerManager.UploadListener,
                 .setGroup(NOTIFICATION_GROUP_DCC)
                 .setGroupSummary(true)
                 .setOnlyAlertOnce(true);
-        mNotificationManager.notify(DCC_SUMMARY_NOTIFICATION_ID, builder.build());
+        io.mrarm.irc.NotificationManager.postNotification(mContext,
+                DCC_SUMMARY_NOTIFICATION_ID, builder.build());
+    }
+
+    private void requestSummaryUpdate() {
+        if (mSummaryUpdateQueued) return;
+        mSummaryUpdateQueued = true;
+        mHandler.post(() -> {
+            mSummaryUpdateQueued = false;
+            createSummaryNotification();
+        });
+    }
+
+    private void publishNotification(int id, Object data, NotificationCompat.Builder builder) {
+        if (io.mrarm.irc.NotificationManager.postNotification(mContext, id, builder.build())) {
+            if (mDisplayedNotificationIds.put(id, data) == null)
+                requestSummaryUpdate();
+        } else if (mDisplayedNotificationIds.remove(id) != null) {
+            mNotificationManager.cancel(id);
+            requestSummaryUpdate();
+        }
     }
 
     private void cancelNotification(Integer notificationId) {
         if (mDisplayedNotificationIds.remove(notificationId) != null) {
-            if (mDisplayedNotificationIds.size() == 0)
-                mNotificationManager.cancel(DCC_SUMMARY_NOTIFICATION_ID);
             mNotificationManager.cancel(notificationId);
+            requestSummaryUpdate();
         }
         if (mNotificationUpdateQueued && !shouldUpdateNotifications())
             cancelNotificationUpdate();
@@ -234,6 +257,10 @@ public class DCCNotificationManager implements DCCServerManager.UploadListener,
         }
         if (id == null)
             return;
+        synchronized (this) {
+            List<DCCServer.UploadSession> sessions = mUploadSessions.get(uploadEntry.getServer());
+            if (sessions == null || !sessions.isEmpty()) return;
+        }
         createNotificationChannel();
         NotificationCompat.Builder builder = new NotificationCompat.Builder(mContext,
                 NOTIFICATION_CHANNEL)
@@ -243,11 +270,8 @@ public class DCCNotificationManager implements DCCServerManager.UploadListener,
                 .setSmallIcon(R.drawable.ic_notification_upload)
                 .setOngoing(true)
                 .addAction(createCancelAction(id));
-        if (isNotificationGroupingEnabled())
-            builder.setGroup(NOTIFICATION_GROUP_DCC);
-        mDisplayedNotificationIds.put(id, uploadEntry);
-        mNotificationManager.notify(id, builder.build());
-        createSummaryNotification();
+        builder.setGroup(NOTIFICATION_GROUP_DCC);
+        publishNotification(id, uploadEntry, builder);
     }
 
     private void createUploadNotification(DCCServer.UploadSession uploadSession) {
@@ -279,11 +303,8 @@ public class DCCNotificationManager implements DCCServerManager.UploadListener,
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .addAction(createCancelAction(id));
-        if (isNotificationGroupingEnabled())
-            builder.setGroup(NOTIFICATION_GROUP_DCC);
-        mDisplayedNotificationIds.put(id, uploadSession);
-        mNotificationManager.notify(id, builder.build());
-        createSummaryNotification();
+        builder.setGroup(NOTIFICATION_GROUP_DCC);
+        publishNotification(id, uploadSession, builder);
         postNotificationUpdate();
     }
 
@@ -330,13 +351,21 @@ public class DCCNotificationManager implements DCCServerManager.UploadListener,
                     .setProgress(0, 0, true)
                     .addAction(createCancelAction(id));
         }
-        if (isNotificationGroupingEnabled())
-            builder.setGroup(NOTIFICATION_GROUP_DCC);
-        mDisplayedNotificationIds.put(id, download);
-        mNotificationManager.notify(id, builder.build());
-        createSummaryNotification();
+        builder.setGroup(NOTIFICATION_GROUP_DCC);
+        publishNotification(id, download, builder);
         if (!download.isPending())
             postNotificationUpdate();
+    }
+
+    private synchronized boolean isCurrentNotification(int id, Object data) {
+        Integer current = null;
+        if (data instanceof DCCManager.DownloadInfo)
+            current = mDownloadNotificationIds.get(data);
+        else if (data instanceof DCCServer.UploadSession)
+            current = mSessionNotificationIds.get(data);
+        else if (data instanceof DCCServerManager.UploadEntry)
+            current = mUploadNotificationIds.get(((DCCServerManager.UploadEntry) data).getServer());
+        return current != null && current == id;
     }
 
     public static class ActionReceiver extends BroadcastReceiver {
@@ -365,20 +394,23 @@ public class DCCNotificationManager implements DCCServerManager.UploadListener,
 
         @Override
         public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
             String type = intent.getStringExtra(ARG_TYPE);
-            if (type == null)
+            if (!TYPE_CANCEL.equals(type) && !TYPE_APPROVE.equals(type) && !TYPE_REJECT.equals(type))
                 return;
 
             DCCManager dccManager = DCCManager.getInstance(context);
             DCCNotificationManager manager = dccManager.getNotificationManager();
             int notId = intent.getIntExtra(ARG_NOT_ID, -1);
             Object notData = manager.mDisplayedNotificationIds.get(notId);
-            if (notData == null)
+            if (notData == null || !manager.isCurrentNotification(notId, notData))
                 return;
 
             if (type.equals(TYPE_APPROVE) && notData instanceof DCCManager.DownloadInfo) {
+                if (!((DCCManager.DownloadInfo) notData).isPending()) return;
                 if (dccManager.needsAskSystemDownloadsPermission())
-                    context.startActivity(new Intent(context, DCCActivity.class));
+                    context.startActivity(new Intent(context, DCCActivity.class)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 else
                     ((DCCManager.DownloadInfo) notData).approve();
             } else if (type.equals(TYPE_REJECT) && notData instanceof DCCManager.DownloadInfo) {
@@ -386,9 +418,11 @@ public class DCCNotificationManager implements DCCServerManager.UploadListener,
             } else if (type.equals(TYPE_CANCEL)) {
                 if (notData instanceof DCCManager.DownloadInfo)
                     ((DCCManager.DownloadInfo) notData).cancel();
-                else if (notData instanceof DCCServer.UploadSession)
-                    dccManager.getServer().cancelUpload(dccManager.getUploadEntry(
-                            ((DCCServer.UploadSession) notData).getServer()));
+                else if (notData instanceof DCCServer.UploadSession) {
+                    DCCServerManager.UploadEntry entry = dccManager.getUploadEntry(
+                            ((DCCServer.UploadSession) notData).getServer());
+                    if (entry != null) dccManager.getServer().cancelUpload(entry);
+                }
                 else if (notData instanceof DCCServerManager.UploadEntry)
                     dccManager.getServer().cancelUpload((DCCServerManager.UploadEntry) notData);
             }
