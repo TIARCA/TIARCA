@@ -80,6 +80,12 @@ public final class IdentityRecognition {
             this.at = at;
             sessionScope=clean(scope,128);
         }
+        private Sample(Sample sample,String scope) {
+            network=sample.network;mapping=sample.mapping;nick=sample.nick;
+            ident=sample.ident;host=sample.host;account=sample.account;at=sample.at;
+            sessionScope=clean(scope,128);generatedKeys=sample.generatedKeys;
+        }
+        Sample withScope(String scope) {return new Sample(this,scope);}
         public boolean valid() {
             return !network.isEmpty() && !nick.isEmpty() && at > 0 &&
                     !ident.isEmpty() && !host.isEmpty();

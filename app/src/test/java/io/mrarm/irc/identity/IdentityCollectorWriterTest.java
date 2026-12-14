@@ -46,6 +46,48 @@ public class IdentityCollectorWriterTest {
         } finally {IdentityArchiveSettings.setEnabled(context,false);}
     }
 
+    @Test public void incompleteTransitionPreservesValidSourceAndIsolatesSession() {
+        Context context=ApplicationProvider.getApplicationContext();
+        IdentityArchiveSettings.setEnabled(context,true);
+        try {
+            ArrayDeque<Runnable> jobs=new ArrayDeque<>();
+            List<IdentityRecognition.Event> saved=new ArrayList<>();
+            IdentityCollector.Writer writer=new IdentityCollector.Writer(context,(job,delay)->jobs.add(job),
+                    (events,g)->{saved.addAll(events);return true;});
+            IdentityCollector collector=new IdentityCollector(context,"one",writer,null);
+            long now=System.currentTimeMillis();
+            IRCCaseMapping m=IRCCaseMapping.RFC1459;
+            collector.observe(m,"Alice","ident","host",null,"Bob",null,null,"verified",
+                    "CHGHOST",now);
+            assertNull(collector.liveScope(m,"Alice","ident","host",null));
+            jobs.remove().run();
+            assertEquals(2,saved.size());
+            assertEquals("Alice",saved.get(0).before.nick);
+            assertTrue(saved.get(0).before.valid());
+            assertNull(saved.get(0).after);
+            assertEquals("verified",saved.get(1).before.account);
+            assertTrue(saved.get(1).before.accountObservation());
+            assertFalse(saved.get(1).before.valid());
+            assertNull(saved.get(1).after);
+            collector.observe(m,"Bob","ident","host","verified",null,null,null,null,null,now+1);
+            jobs.remove().run();
+            assertNotEquals(saved.get(0).before.sessionScope,saved.get(2).before.sessionScope);
+        } finally {IdentityArchiveSettings.setEnabled(context,false);}
+    }
+
+    @Test public void scopedSamplePreservesNormalizedFieldsAndKeys() {
+        IdentityRecognition.Sample raw=new IdentityRecognition.Sample("one",null,"Alice","abcdef","host","0",1234);
+        IdentityRecognition.Sample scoped=raw.withScope("session");
+        assertEquals(raw.tuple(),scoped.tuple());
+        assertEquals(raw.at,scoped.at);
+        assertEquals("session",scoped.sessionScope);
+        assertEquals("",raw.sessionScope);
+        assertEquals(raw.mapping,scoped.mapping);
+        assertEquals(raw.account,scoped.account);
+        assertEquals(raw.valid(),scoped.valid());
+        assertEquals(IdentityRecognition.keys(raw).size(),IdentityRecognition.keys(scoped).size());
+    }
+
     @Test public void burstBeyondOldQueueLimitPreservesEveryDistinctObservation() {
         Context context=ApplicationProvider.getApplicationContext();
         ArrayDeque<Runnable> jobs=new ArrayDeque<>();

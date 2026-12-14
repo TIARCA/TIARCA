@@ -111,11 +111,17 @@ public final class IdentityCollector implements PassiveIdentityObserver {
             session=fresh(mapping,raw.nick,raw.ident,raw.host);scopes.put(key,session);
         }
         noteAccount(session,raw.account);
-        IdentityRecognition.Sample before=new IdentityRecognition.Sample(network,mapping,nick,ident,host,account,receivedAt,session.scope);
+        IdentityRecognition.Sample before=raw.withScope(session.scope);
         IdentityRecognition.Event event;
         if(newNick!=null&&transition!=null) {
             IdentityRecognition.Sample next=new IdentityRecognition.Sample(network,mapping,newNick,newIdent,newHost,newAccount,receivedAt);
-            if(!next.valid())return;
+            if(!next.valid()) {
+                // Preserve the valid source observation without asserting a transition.
+                writer.offer(new IdentityRecognition.Event(before),g);
+                if(next.accountObservation())writer.offer(new IdentityRecognition.Event(next),g);
+                scopes.remove(key);
+                return;
+            }
             Session afterSession=session;
             if(!session.matches(mapping,next.ident,next.host)||conflict(session,next.account)) {
                 afterSession=fresh(mapping,next.nick,next.ident,next.host);
@@ -124,8 +130,7 @@ public final class IdentityCollector implements PassiveIdentityObserver {
             afterSession.nick=next.nick;
             scopes.remove(key);
             scopes.put(nickKey(mapping,newNick),afterSession);
-            IdentityRecognition.Sample after=new IdentityRecognition.Sample(network,mapping,newNick,newIdent,newHost,newAccount,
-                    receivedAt,afterSession.scope);
+            IdentityRecognition.Sample after=next.withScope(afterSession.scope);
             event=new IdentityRecognition.Event(before,after,IdentityRecognition.Kind.valueOf(transition));
         } else {
             event=new IdentityRecognition.Event(before);
