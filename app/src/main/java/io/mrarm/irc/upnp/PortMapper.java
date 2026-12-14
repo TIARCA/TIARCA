@@ -45,37 +45,34 @@ public class PortMapper {
                             "SSDP response received index=" + currentDevice);
                     Log.d("PortMapper", "Found device using SSDP: " +
                             response.getDescriptionLocation());
-                    UPnPDeviceDescription.Service service = getWANService(response);
+                    UPnPDescription.Service service = getWANService(response);
                     if (service == null) {
                         Log.d("PortMapper", "Skipping device");
                         DiagnosticLog.d("UPNP", () ->
                                 "Gateway candidate skipped: no supported WAN service");
                         continue;
                     }
-                    final String serviceType = service.getServiceType();
+                    final String serviceType = service.type;
                     DiagnosticLog.d("UPNP", () ->
                             "Supported WAN service found type=" + serviceType);
-                    Log.d("DCCManager", "Found a valid service: " + service.getControlURL());
+                    Log.d("DCCManager", "Found a valid service: " + service.controlURL);
 
-                    URL controlDescURL = new URL(new URL(response.getDescriptionLocation()),
-                            service.getSCPDURL());
-                    UPnPServiceControlDescription controlDescription =
-                            new UPnPServiceControlDescription();
-                    try {
-                        controlDescription.loadFromUrl(controlDescURL.toString());
-                        DiagnosticLog.d("UPNP", () ->
-                                "Service control description loaded");
-                    } catch (IOException | SAXException e) {
-                        Log.w("PortMapper", "Failed to fetch service control description");
-                        e.printStackTrace();
-                        DiagnosticLog.w("UPNP", () ->
-                                "Service control description unavailable; continuing with fallback mapping",
-                                e);
-                        controlDescription = null;
+                    boolean supportsAddAny = false;
+                    if (service.scpdURL != null && !service.scpdURL.isEmpty()) {
+                        try {
+                            URL descriptionURL = new URL(new URL(response.getDescriptionLocation()),
+                                    service.scpdURL);
+                            supportsAddAny = UPnPDescription.supports(descriptionURL, UPnPRemoteCall.ADD_ANY);
+                            DiagnosticLog.d("UPNP", () -> "Service control description loaded");
+                        } catch (IOException | SAXException e) {
+                            DiagnosticLog.w("UPNP", () ->
+                                    "Service control description unavailable; continuing with fallback mapping",
+                                    e);
+                        }
                     }
 
                     URL serviceURL = new URL(new URL(response.getDescriptionLocation()),
-                            service.getControlURL());
+                            service.controlURL);
                     String localIP = resolveLocalIP(serviceURL);
                     DiagnosticLog.d("UPNP", () -> "Local gateway route resolved");
                     String externalIP;
@@ -89,9 +86,7 @@ public class PortMapper {
                         continue;
                     }
 
-                    if (controlDescription != null &&
-                            controlDescription.findAction(UPnPRemoteCall.ADD_ANY) !=
-                                    null) {
+                    if (supportsAddAny) {
                         DiagnosticLog.d("UPNP", () -> "Trying AddAnyPortMapping");
                         try {
                             final int reservedPort = addMapping(serviceURL, serviceType, request,
@@ -99,7 +94,7 @@ public class PortMapper {
                             DiagnosticLog.i("UPNP", () ->
                                     "AddAnyPortMapping succeeded externalPort=" + reservedPort);
                             return new PortMappingResult(request, externalIP, reservedPort,
-                                    service.getServiceType(), serviceURL);
+                                    service.type, serviceURL);
                         } catch (Exception e) {
                             Log.w("PortMapper", "Failed to send AddAnyPortMapping request");
                             e.printStackTrace();
@@ -121,7 +116,7 @@ public class PortMapper {
                                     "AddPortMapping succeeded attempt=" + currentAttempt +
                                             ", externalPort=" + externalPort);
                             return new PortMappingResult(request, externalIP, externalPort,
-                                    service.getServiceType(), serviceURL);
+                                    service.type, serviceURL);
                         } catch (Exception e) {
                             if (e instanceof UPnPRPCError) {
                                 int errorCode = ((UPnPRPCError) e).getErrorCode();
@@ -175,38 +170,16 @@ public class PortMapper {
                 result.getRequest().mProtocol);
     }
 
-    private static UPnPDeviceDescription.Service getWANService(
-            SSDPDiscovery.Response ssdpResponese) {
-        UPnPDeviceDescription description = new UPnPDeviceDescription();
+    private static UPnPDescription.Service getWANService(SSDPDiscovery.Response response) {
         try {
-            description.loadFromUrl(ssdpResponese.getDescriptionLocation());
-        } catch (Exception ex) {
-            Log.w("PortMapper", "Failed to fetch description");
-            ex.printStackTrace();
-            DiagnosticLog.w("UPNP", () -> "Gateway description fetch failed", ex);
-            return null;
+            UPnPDescription.Service service = UPnPDescription.gateway(
+                    new URL(response.getDescriptionLocation()));
+            if (service != null && service.controlURL != null && !service.controlURL.isEmpty())
+                return service;
+            DiagnosticLog.d("UPNP", () -> "Gateway has no supported WAN IP/PPP service");
+        } catch (IOException | SAXException e) {
+            DiagnosticLog.w("UPNP", () -> "Gateway description fetch failed", e);
         }
-        UPnPDeviceDescription wanDevice = description
-                .findDeviceByType(UPnPTypes.UPNP_WAN_CONNECTION_DEVICE_V2);
-        if (wanDevice == null)
-            wanDevice = description.findDeviceByType(
-                    UPnPTypes.UPNP_WAN_CONNECTION_DEVICE_V1);
-        if (wanDevice == null) {
-            Log.d("PortMapper", "Root device has no WAN connection device");
-            DiagnosticLog.d("UPNP", () -> "Gateway has no WAN connection device");
-            return null;
-        }
-        UPnPDeviceDescription.Service serviceIP =
-                wanDevice.getServiceByType(UPnPTypes.UPNP_WAN_IP_CONNECTION_V2);
-        if (serviceIP != null)
-            return serviceIP;
-        serviceIP = wanDevice.getServiceByType(UPnPTypes.UPNP_WAN_IP_CONNECTION_V1);
-        UPnPDeviceDescription.Service servicePPP =
-                wanDevice.getServiceByType(UPnPTypes.UPNP_WAN_PPP_CONNECTION_V1);
-        if (serviceIP != null || servicePPP != null)
-            return (servicePPP != null ? servicePPP : serviceIP);
-        Log.d("PortMapper", "Device has no WAN IP or PPP connection service");
-        DiagnosticLog.d("UPNP", () -> "Gateway has no supported WAN IP/PPP service");
         return null;
     }
 
