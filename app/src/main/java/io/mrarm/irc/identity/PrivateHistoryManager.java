@@ -43,14 +43,8 @@ public final class PrivateHistoryManager {
             return new HashSet<>(DefaultPreferences.get(ctx).getStringSet(key,Collections.emptySet()));
         } catch(ClassCastException e) {return new HashSet<>();}
     }
-    private static void saveChannelProtections(Context ctx,UUID server,Set<String> channels) {
-        saveProtections(ctx,CHANNEL_PROTECTED_PREFIX+server,channels);
-    }
     public static synchronized void setProtected(Context ctx,Row row,boolean protect) {
-        if(!row.channelHistory){setProtected(ctx,row.server,row.owners,protect);return;}
-        Set<String> current=protectedChannels(ctx,row.server);
-        if(protect?current.addAll(row.owners):current.removeAll(row.owners))
-            saveChannelProtections(ctx,row.server,current);
+        setProtected(ctx,(row.channelHistory?CHANNEL_PROTECTED_PREFIX:PROTECTED_PREFIX)+row.server,row.owners,protect);
     }
     public static synchronized void reconcileChannels(Context ctx,UUID server,Set<String> channels) {
         reconcileProtectionSet(ctx,server,CHANNEL_PROTECTED_PREFIX,channels);
@@ -65,12 +59,11 @@ public final class PrivateHistoryManager {
         return protections(ctx,PROTECTED_PREFIX+server);
     }
     public static synchronized void setProtected(Context ctx,UUID server,Collection<String> owners,boolean protect) {
-        Set<String> current=protectedOwners(ctx,server);
-        boolean changed=protect?current.addAll(owners):current.removeAll(owners);
-        if(changed)saveProtections(ctx,server,current);
+        setProtected(ctx,PROTECTED_PREFIX+server,owners,protect);
     }
-    private static void saveProtections(Context ctx,UUID server,Set<String> owners) {
-        saveProtections(ctx,PROTECTED_PREFIX+server,owners);
+    private static void setProtected(Context ctx,String key,Collection<String> owners,boolean protect) {
+        Set<String> current=protections(ctx,key);
+        if(protect?current.addAll(owners):current.removeAll(owners))saveProtections(ctx,key,current);
     }
 
     private static void saveProtections(Context ctx,String key,Set<String> owners) {
@@ -82,7 +75,7 @@ public final class PrivateHistoryManager {
     public static synchronized void propagateProtection(Context ctx,UUID server,PrivateHistoryScope scope) {
         Set<String> current=protectedOwners(ctx,server);
         if(!Collections.disjoint(current,scope.visibleOwners)&&current.add(scope.owner))
-            saveProtections(ctx,server,current);
+            saveProtections(ctx,PROTECTED_PREFIX+server,current);
     }
     public static synchronized void reconcileProtections(Context ctx,UUID server,Set<String> owners) {
         reconcileProtectionSet(ctx,server,PROTECTED_PREFIX,owners);
@@ -304,8 +297,9 @@ public final class PrivateHistoryManager {
                 for(PrivateHistoryEntry entry:entries.values())
                     result.add(new Row(id,server.getValue(),entry,protectedSet));
             } else {
-                for(Set<String> owners:groups(ctx,entries))
-                    result.add(new Row(id,server.getValue(),owners,entries,archive,protectedOwners(ctx,id)));
+                Set<String> protectedSet=protectedOwners(ctx,id);
+                for(Set<String> owners:groups(archive,entries,System.currentTimeMillis()))
+                    result.add(new Row(id,server.getValue(),owners,entries,archive,protectedSet));
             }
         }
         return result;

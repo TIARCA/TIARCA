@@ -18,8 +18,24 @@ public final class IdentityRecognition {
             "localhost","services.simosnap.com","bot.simosnap.com","*","0","unknown",
             "0.0.0.0","127.0.0.1","::1"));
     public enum Kind {
-        ACCOUNT, NICK_CHANGE, NICK_IDENT, NICK_PROVIDER, NICK_IP1, NICK_IP2,
-        HOST_IDENT, IDENT_PROVIDER, IDENT_IP1, IDENT_IP2, ACCOUNT_CHANGE, CHGHOST
+        ACCOUNT(1,2), NICK_CHANGE(2,0), NICK_IDENT(3,3), NICK_PROVIDER(4,3), NICK_IP1(5,3), NICK_IP2(6,3),
+        HOST_IDENT(7,2), IDENT_PROVIDER(8,2), IDENT_IP1(9,2), IDENT_IP2(10,2), ACCOUNT_CHANGE(11,0), CHGHOST(12,0);
+
+        // Database codes are explicit, independent of enum declaration order.
+        final int code;
+        private final int arity;
+        Kind(int code,int arity){this.code=code;this.arity=arity;}
+        private static final Kind[] CODES=new Kind[13];
+        static {for(Kind kind:values())CODES[kind.code]=kind;}
+        static Kind fromCode(int code) {
+            if(code<=0||code>=CODES.length||CODES[code]==null)
+                throw new IllegalArgumentException("Unknown identity criterion code");
+            return CODES[code];
+        }
+        int keyArity() {
+            if(arity==0)throw new IllegalArgumentException("Transition is not a recognition key");
+            return arity;
+        }
     }
     public static final class Key {
         public final Kind kind;

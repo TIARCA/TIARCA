@@ -275,7 +275,8 @@ public final class IdentityArchive {
         long n=atom(db,atoms,s.nick),i=atom(db,atoms,s.ident),h=atom(db,atoms,s.host);
         long rawAccount=atom(db,atoms,s.account),foldedAccount=atom(db,atoms,accountKey);
         long unknown=atom(db,atoms,"");
-        if(id==0) {
+        boolean created=id==0;
+        if(created) {
             ContentValues row=new ContentValues();
             row.put("network",s.network);row.put("first_seen",s.at);row.put("last_seen",s.at);
             id=db.insertOrThrow("identities",null,row);
@@ -295,35 +296,48 @@ public final class IdentityArchive {
                     + " WHERE identity_id=? AND last_seen<=?",
                     new Object[]{n,i,h,unknown,foldedAccount,unknown,rawAccount,s.at,id,s.at});
         }
-        long ownerAccount;
-        try(Cursor row=db.rawQuery("SELECT account_key FROM observed_nodes WHERE identity_id=?",new String[]{str(id)})) {
+        long ownerAccount=foldedAccount;
+        if(!created)try(Cursor row=db.rawQuery("SELECT account_key FROM observed_nodes WHERE identity_id=?",new String[]{str(id)})) {
             if(!row.moveToFirst())throw new IllegalStateException("Missing technical identity");
             ownerAccount=row.getLong(0);
         }
-        // Update a known alias, otherwise insert its association to the shared mask.
-        if(updateRows(db,"UPDATE identity_aliases SET nick=CASE WHEN last_seen<=? THEN ? ELSE nick END,"
+        // New nodes have no aliases or dates to update yet.
+        if(created||updateRows(db,"UPDATE identity_aliases SET nick=CASE WHEN last_seen<=? THEN ? ELSE nick END,"
                 + "first_seen=min(first_seen,?),last_seen=max(last_seen,?) WHERE identity_id=? AND mask_id=? AND nick_key=? AND account_key=?",
                 s.at,n,s.at,s.at,id,mask.id,mask.nick,ownerAccount)==0)
             db.execSQL("INSERT INTO identity_aliases(identity_id,nick,mask_id,nick_key,account_key,first_seen,last_seen)"
                     + " VALUES(?,?,?,?,?,?,?)",new Object[]{id,n,mask.id,mask.nick,ownerAccount,s.at,s.at});
-        db.execSQL("UPDATE identities SET first_seen=min(first_seen,?),last_seen=max(last_seen,?) WHERE id=?",
+        if(!created)db.execSQL("UPDATE identities SET first_seen=min(first_seen,?),last_seen=max(last_seen,?) WHERE id=?",
                 new Object[]{s.at,s.at,id});
-        for(IdentityRecognition.Key key:IdentityRecognition.keys(s)) {
-            long[] k=keyRefs(db,atoms,key.kind,key.value);
-            if(key.kind==IdentityRecognition.Kind.ACCOUNT)
-                rememberAccount(db,s.network,mappingCode(s.mapping),k[2],s.at,s.at);
-            String sql="UPDATE recognition_keys SET first_seen=min(first_seen,?),last_seen=max(last_seen,?)"
-                    + " WHERE identity_id=? AND kind=? AND p1=? AND p2=? AND p3=?";
-            if(updateRows(db,sql+" AND last_seen>=?",s.at,s.at,id,k[0],k[1],k[2],k[3],componentCutoff())==0) {
-                // Insertion or revival can affect even a previously cached singleton.
-                clearComponents();
-                if(updateRows(db,sql,s.at,s.at,id,k[0],k[1],k[2],k[3])==0)
-                    db.execSQL("INSERT INTO recognition_keys(identity_id,kind,p1,p2,p3,first_seen,last_seen)"
-                            + " VALUES(?,?,?,?,?,?,?)",new Object[]{id,k[0],k[1],k[2],k[3],s.at,s.at});
-            }
-        }
+        if(!accountKey.isEmpty())rememberAccount(db,s.network,mappingCode(s.mapping),foldedAccount,s.at,s.at);
+        recordKeys(db,atoms,s,id,created);
         if(!s.sessionScope.isEmpty())liveScopes.put(s.sessionScope,id);
         return id;
+    }
+
+    /** Set-based updates preserve existing blocks and invalidate cached
+     * membership only when a key is inserted or revived. */
+    private void recordKeys(SQLiteDatabase db,Map<String,Long> atoms,IdentityRecognition.Sample sample,
+                            long id,boolean created) {
+        List<IdentityRecognition.Key> keys=IdentityRecognition.keys(sample);
+        if(keys.isEmpty())return;
+        List<Object> args=new ArrayList<>(4+keys.size()*4);
+        Collections.addAll(args,sample.at,sample.at,id);
+        for(IdentityRecognition.Key key:keys)
+            for(long ref:keyRefs(db,atoms,key.kind,key.value))args.add(ref);
+        String tuples=String.join(",",Collections.nCopies(keys.size(),"(?,?,?,?)"));
+        if(!created) {
+            String sql="UPDATE recognition_keys SET first_seen=min(first_seen,?),last_seen=max(last_seen,?)"
+                    +" WHERE identity_id=? AND (kind,p1,p2,p3) IN (VALUES "+tuples+") AND last_seen";
+            args.add(componentCutoff());
+            if(updateRows(db,sql+">=?",args.toArray())==keys.size())return;
+            updateRows(db,sql+"<?",args.toArray());
+            args.remove(args.size()-1);
+        }
+        clearComponents();
+        // Reuse the tuple arguments; OR IGNORE keeps existing dates and blocks.
+        db.execSQL("INSERT OR IGNORE INTO recognition_keys(identity_id,kind,p1,p2,p3,first_seen,last_seen)"
+                +" SELECT ?3,column1,column2,column3,column4,?1,?2 FROM (VALUES "+tuples+")",args.toArray());
     }
 
     public static final class Evidence {
@@ -589,9 +603,9 @@ public final class IdentityArchive {
                     if(!expandedKeys.add(code+":"+p1+":"+p2+":"+p3))continue;
                     String kind=null,value=null;
                     if(withEvidence) {
-                        IdentityRecognition.Kind criterion=kindFromCode(keys.getInt(1));
+                        IdentityRecognition.Kind criterion=IdentityRecognition.Kind.fromCode(keys.getInt(1));
                         kind=criterion.name();
-                        value=keyArity(criterion)==2
+                        value=criterion.keyArity()==2
                                 ?IdentityRecognition.pack(keys.getString(6),keys.getString(7))
                                 :IdentityRecognition.pack(keys.getString(6),keys.getString(7),keys.getString(8));
                     }
@@ -630,24 +644,18 @@ public final class IdentityArchive {
                 || IdentityRecognition.fold(observed,sample.mapping).equals(account);
     }
 
-    /** Exact active account membership for PVT ownership, independent of UI pagination. */
+    /** Exact active account evidence and its anchor, in one indexed lookup. */
     synchronized AccountAnchor privateAccountAnchor(long node, IdentityRecognition.Sample sample) {
-        if (!file.exists() || !IdentityRecognition.authenticated(sample.account)) return null;
-        SQLiteDatabase db = store.getReadableDatabase();
-        long cutoff = sample.at - IdentityArchiveSettings.retentionDays(context) * DAY_MS;
-        for (IdentityRecognition.Key key : IdentityRecognition.keys(sample)) {
-            if (key.kind != IdentityRecognition.Kind.ACCOUNT) continue;
-            long[] k = keyRefs(db, null, key.kind, key.value);
-            if (k[1] == 0 || k[2] == 0 || k[3] == 0) continue;
-            try (Cursor c = db.rawQuery("SELECT 1 FROM recognition_keys k"
-                    + " JOIN identities t ON t.id=k.identity_id"
-                    + " WHERE k.identity_id=? AND t.network=? AND k.kind=?"
-                    + " AND k.p1=? AND k.p2=? AND k.p3=? AND k.blocked=0 AND " + activeKey("k"),
-                    new String[]{str(node), sample.network, str(k[0]), str(k[1]), str(k[2]), str(k[3]), str(cutoff)})) {
-                if (c.moveToFirst()) return lookupAccountAnchor(db, sample.network, sample.mapping, sample.account);
-            }
+        if(!sample.valid()||!file.exists()||!IdentityRecognition.authenticated(sample.account))return null;
+        try(Cursor c=store.getReadableDatabase().rawQuery(ACCOUNT_ANCHOR_SELECT
+                +" WHERE x.network=? AND x.mapping=? AND a.value=? AND EXISTS(SELECT 1 FROM recognition_keys k"
+                +" JOIN identities t ON t.id=k.identity_id WHERE t.network=x.network AND k.identity_id=?"
+                +" AND k.kind=1 AND k.p1=(SELECT id FROM atoms WHERE value=?) AND k.p2=x.account"
+                +" AND k.p3=(SELECT id FROM atoms WHERE value='') AND k.blocked=0 AND "+activeKey("k")+")",
+                new String[]{sample.network,str(mappingCode(sample.mapping)),accountKey(sample),str(node),
+                        sample.mapping.name(),str(sample.at-IdentityArchiveSettings.retentionDays(context)*DAY_MS)})) {
+            return c.moveToFirst()?new AccountAnchor(c):null;
         }
-        return null;
     }
 
     /** Only strong, compatible, unsuppressed evidence; no UI limits. */
@@ -809,8 +817,8 @@ public final class IdentityArchive {
                 +" WHERE k.identity_id=? AND "+activeKey("k")+" ORDER BY k.kind,k.p1,k.p2,k.p3 LIMIT ? OFFSET ?",
                 new String[]{str(id),cutoff,str(limit+1),str(offset)})) {
             while(c.moveToNext()) {
-                IdentityRecognition.Kind kind=kindFromCode(c.getInt(0));
-                String packed=keyArity(kind)==2?IdentityRecognition.pack(c.getString(1),c.getString(2))
+                IdentityRecognition.Kind kind=IdentityRecognition.Kind.fromCode(c.getInt(0));
+                String packed=kind.keyArity()==2?IdentityRecognition.pack(c.getString(1),c.getString(2))
                         :IdentityRecognition.pack(c.getString(1),c.getString(2),c.getString(3));
                 rows.add(new Membership(id,0,c.getLong(4),kind.name(),packed,c.getInt(5)!=0));
             }
@@ -860,7 +868,7 @@ public final class IdentityArchive {
     public static String describeKey(String kindName,String key) {
         IdentityRecognition.Kind kind=IdentityRecognition.Kind.valueOf(kindName);
         if(key.isEmpty())return "";
-        String[] parts=IdentityRecognition.unpack(key,keyArity(kind));
+        String[] parts=IdentityRecognition.unpack(key,kind.keyArity());
         int start=(kind==IdentityRecognition.Kind.ACCOUNT||kind==IdentityRecognition.Kind.NICK_IDENT
                 ||kind==IdentityRecognition.Kind.NICK_PROVIDER||kind==IdentityRecognition.Kind.NICK_IP1
                 ||kind==IdentityRecognition.Kind.NICK_IP2)?1:0;
@@ -891,39 +899,6 @@ public final class IdentityArchive {
         store.getWritableDatabase().execSQL("UPDATE identity_links SET blocked=? WHERE left_id=? AND right_id=? AND kind=?",
                 new Object[]{blocked?1:0,Math.min(from,to),Math.max(from,to),kind});
         invalidateModerationEvidence();
-    }
-
-    // Persistent codes are explicit: enum declaration order may change.
-    private static int kindCode(IdentityRecognition.Kind kind) {
-        switch(kind) {
-            case ACCOUNT:return 1;
-            case NICK_CHANGE:return 2;
-            case NICK_IDENT:return 3;
-            case NICK_PROVIDER:return 4;
-            case NICK_IP1:return 5;
-            case NICK_IP2:return 6;
-            case HOST_IDENT:return 7;
-            case IDENT_PROVIDER:return 8;
-            case IDENT_IP1:return 9;
-            case IDENT_IP2:return 10;
-            case ACCOUNT_CHANGE:return 11;
-            case CHGHOST:return 12;
-            default:throw new IllegalArgumentException("Unknown identity criterion");
-        }
-    }
-
-    private static IdentityRecognition.Kind kindFromCode(int code) {
-        for(IdentityRecognition.Kind k:IdentityRecognition.Kind.values())
-            if(kindCode(k)==code)return k;
-        throw new IllegalArgumentException("Unknown identity criterion code");
-    }
-
-    private static int keyArity(IdentityRecognition.Kind kind) {
-        switch(kind) {
-            case NICK_IDENT:case NICK_PROVIDER:case NICK_IP1:case NICK_IP2:return 3;
-            case ACCOUNT:case HOST_IDENT:case IDENT_PROVIDER:case IDENT_IP1:case IDENT_IP2:return 2;
-            default:throw new IllegalArgumentException("Transition is not a recognition key");
-        }
     }
 
     private static int mappingCode(io.mrarm.chatlib.irc.IRCCaseMapping mapping) {
@@ -1116,10 +1091,12 @@ public final class IdentityArchive {
                 +" AND "+pinned("identity_links.right_id")+")";
     }
 
+    private static final String ACCOUNT_ANCHOR_SELECT="SELECT x.id,x.network,x.mapping,a.value,x.first_seen,x.last_seen"
+            +" FROM account_anchors x JOIN atoms a ON a.id=x.account";
+
     public synchronized AccountAnchor readAccountAnchor(long id) {
         if(id<=0||!file.exists())return null;
-        try(Cursor c=store.getReadableDatabase().rawQuery("SELECT x.id,x.network,x.mapping,a.value,x.first_seen,x.last_seen"
-                + " FROM account_anchors x JOIN atoms a ON a.id=x.account WHERE x.id=?",
+        try(Cursor c=store.getReadableDatabase().rawQuery(ACCOUNT_ANCHOR_SELECT+" WHERE x.id=?",
                 new String[]{str(id)})) {
             return c.moveToFirst()?new AccountAnchor(c):null;
         }
@@ -1131,19 +1108,9 @@ public final class IdentityArchive {
         account=IdentityRecognition.clean(account,64);
         if(mapping==null||network.isEmpty()||!IdentityRecognition.authenticated(account))return null;
         account=IdentityRecognition.fold(account,mapping);
-        try(Cursor c=db.rawQuery("SELECT x.id,x.network,x.mapping,a.value,x.first_seen,x.last_seen"
-                + " FROM account_anchors x JOIN atoms a ON a.id=x.account"
-                + " WHERE x.network=? AND x.mapping=? AND a.value=?",
+        try(Cursor c=db.rawQuery(ACCOUNT_ANCHOR_SELECT+" WHERE x.network=? AND x.mapping=? AND a.value=?",
                 new String[]{network,str(mappingCode(mapping)),account})) {
             return c.moveToFirst()?new AccountAnchor(c):null;
-        }
-    }
-
-    /** Null batch means read-only lookup: no atom is created by a query. */
-    private static long ref(SQLiteDatabase db, Map<String,Long> batch,String value) {
-        if(batch!=null)return atom(db,batch,value);
-        try(Cursor c=db.rawQuery("SELECT id FROM atoms WHERE value=?",new String[]{value})) {
-            return c.moveToFirst()?c.getLong(0):0;
         }
     }
 
@@ -1271,15 +1238,15 @@ public final class IdentityArchive {
     }
 
     private static long[] keyRefs(SQLiteDatabase db,Map<String,Long> batch,IdentityRecognition.Kind kind,String packed) {
-        String[] parts=IdentityRecognition.unpack(packed,keyArity(kind));
+        String[] parts=IdentityRecognition.unpack(packed,kind.keyArity());
         String third=parts.length==3?parts[2]:"";
-        if(batch!=null)return new long[]{kindCode(kind),atom(db,batch,parts[0]),atom(db,batch,parts[1]),atom(db,batch,third)};
+        if(batch!=null)return new long[]{kind.code,atom(db,batch,parts[0]),atom(db,batch,parts[1]),atom(db,batch,third)};
         // Three indexed atom lookups, one cursor and no writes on a miss.
         try(Cursor c=db.rawQuery("SELECT (SELECT id FROM atoms WHERE value=?),"
                 +"(SELECT id FROM atoms WHERE value=?),(SELECT id FROM atoms WHERE value=?)",
                 new String[]{parts[0],parts[1],third})) {
             c.moveToFirst();
-            return new long[]{kindCode(kind),c.isNull(0)?0:c.getLong(0),
+            return new long[]{kind.code,c.isNull(0)?0:c.getLong(0),
                     c.isNull(1)?0:c.getLong(1),c.isNull(2)?0:c.getLong(2)};
         }
     }
@@ -1287,7 +1254,10 @@ public final class IdentityArchive {
     private static long atom(SQLiteDatabase db, Map<String, Long> batch, String value) {
         Long found = batch.get(value);
         if (found != null) return found;
-        long id=ref(db,null,value);
+        long id;
+        try(Cursor c=db.rawQuery("SELECT id FROM atoms WHERE value=?",new String[]{value})) {
+            id=c.moveToFirst()?c.getLong(0):0;
+        }
         if(id==0) {
             ContentValues row=new ContentValues();
             row.put("value",value);

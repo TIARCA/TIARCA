@@ -22,6 +22,20 @@ public class IdentityRecognitionTest {
         for(IdentityRecognition.Key k:IdentityRecognition.keys(sample))if(k.kind==kind)return k.value;
         return null;
     }
+    @Test public void durableCriterionCodesAndAritiesRemainStable() {
+        IdentityRecognition.Kind[] expected={ACCOUNT,NICK_CHANGE,NICK_IDENT,NICK_PROVIDER,NICK_IP1,NICK_IP2,
+                HOST_IDENT,IDENT_PROVIDER,IDENT_IP1,IDENT_IP2,ACCOUNT_CHANGE,CHGHOST};
+        int[] arities={2,0,3,3,3,3,2,2,2,2,0,0};
+        for(int i=0;i<expected.length;i++) {
+            IdentityRecognition.Kind kind=expected[i];
+            assertEquals(i+1,kind.code);
+            assertSame(kind,IdentityRecognition.Kind.fromCode(i+1));
+            if(arities[i]>0)assertEquals(arities[i],kind.keyArity());
+            else try {kind.keyArity();fail("Transition accepted as key");}
+                catch(IllegalArgumentException expectedError) {}
+        }
+    }
+
     @Test public void domainAndCloakCriteriaAreDistinct() {
         assertEquals(new HashSet<>(Arrays.asList(ACCOUNT,NICK_IDENT,NICK_PROVIDER,HOST_IDENT,IDENT_PROVIDER)),
                 kinds(sample("Alice","abcdef","SimosNap-aaa.retail.telecomitalia.it","Account")));

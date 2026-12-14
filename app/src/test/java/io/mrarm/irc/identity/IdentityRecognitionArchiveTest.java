@@ -506,6 +506,54 @@ public class IdentityRecognitionArchiveTest {
         assertNull(candidates.accountAnchor);
     }
 
+    @Test public void batchedKeyWritesPreserveDatesBlocksAndExactAccountOwnership() {
+        String network=IdentityRecognition.SIMOSNAP, host="SimosNap-a.b.c.IP";
+        IdentityRecognition.Sample anonymous=s(network,"Alice","abcdef",host,"*",now);
+        IdentityRecognition.Sample known=s(network,"Alice","abcdef",host,"acct",now+1000);
+        write(anonymous);
+        long node=archive.findObservationNode(anonymous);
+        assertTrue(node>0);
+        IdentityRecognition.Key blocked=IdentityRecognition.keys(anonymous).stream()
+                .filter(k->k.kind==IdentityRecognition.Kind.NICK_IP1).findFirst().get();
+        archive.suppressKey(node,blocked.kind.name(),blocked.value,true);
+        write(known);
+        assertEquals(node,archive.findObservationNode(known));
+        IdentityArchive.AccountAnchor anchor=archive.privateAccountAnchor(node,known);
+        assertNotNull(anchor);
+        assertEquals("acct",anchor.account);
+        assertEquals(7,archive.inspectMemberships(node,now+1000,32).rows.size());
+        for(IdentityArchive.Membership row:archive.inspectMemberships(node,now+1000,32).rows) {
+            assertEquals(now+1000,row.lastSeen);
+            assertEquals(row.kind.equals(blocked.kind.name()),row.blocked);
+        }
+        // An older anonymous observation only extends the observed keys'
+        // first_seen. It cannot change the current account or clear a block.
+        write(s(network,"Alice","abcdef",host,"*",now-1000));
+        archive.close();
+        java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
+            android.database.Cursor c=db.rawQuery("SELECT kind,first_seen,last_seen,blocked FROM recognition_keys WHERE identity_id=?",
+                    new String[]{Long.toString(node)})) {
+            int count=0;
+            while(c.moveToNext()) {
+                int kind=c.getInt(0);
+                assertEquals(kind==1?now+1000:now-1000,c.getLong(1));
+                assertEquals(now+1000,c.getLong(2));
+                assertEquals(kind==5?1:0,c.getInt(3));
+                count++;
+            }
+            assertEquals(7,count);
+        }
+        IdentityRecognition.Key account=IdentityRecognition.keys(known).stream()
+                .filter(k->k.kind==IdentityRecognition.Kind.ACCOUNT).findFirst().get();
+        archive.suppressKey(node,account.kind.name(),account.value,true);
+        assertNull(archive.privateAccountAnchor(node,known));
+        assertEquals(anchor.id,archive.findAccountAnchor(network,known.mapping,"acct").id);
+        archive.suppressKey(node,account.kind.name(),account.value,false);
+        assertEquals(anchor.id,archive.privateAccountAnchor(node,known).id);
+    }
+
     @Test public void compactKeysRetainExactPackingIncludingSupplementaryCharacters() {
         String[] parts={"RFC1459","Nick\uD83D\uDE00:[]","3:abc"};
         assertArrayEquals(parts,IdentityRecognition.unpack(IdentityRecognition.pack(parts),parts.length));
