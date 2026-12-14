@@ -52,4 +52,74 @@ public class NotificationRulePersistenceTest {
             file.delete();
         }
     }
+
+    @Test public void failedDraftAndListWriteLeaveActiveRulesAndDiskUnchanged() throws Exception {
+        Context context = ApplicationProvider.getApplicationContext();
+        StringWriter original = new StringWriter();
+        NotificationRuleManager.saveUserRuleSettings(context, original);
+        AtomicFile file = new AtomicFile(new File(context.getFilesDir(), NotificationRuleManager.RULES_PATH));
+        File blocked = File.createTempFile("notification-blocked", ".tmp", context.getCacheDir());
+        Context failure = new android.content.ContextWrapper(context) {
+            @Override public File getFilesDir() { return blocked; }
+        };
+        try {
+            NotificationRuleManager.getUserRules(context).clear();
+            NotificationRule initial = new NotificationRule("old", NotificationRule.AppliesToEntry.any(), "hello");
+            initial.settings.notificationChannelId = "old-channel";
+            NotificationRuleManager.getUserRules(context).add(initial);
+            assertTrue(NotificationRuleManager.saveUserRuleSettings(context));
+            byte[] committed = file.readFully();
+            NotificationRule draft = NotificationRuleManager.copyRule(initial);
+            draft.setName("new");
+            draft.settings.notificationChannelId = null;
+            assertFalse(NotificationRuleManager.saveEditedRule(failure, initial, draft));
+            assertSame(initial, NotificationRuleManager.getUserRules(context).get(0));
+            assertEquals("old-channel", initial.settings.notificationChannelId);
+            assertFalse(NotificationRuleManager.saveUserRuleList(failure,
+                    java.util.Collections.singletonList(initial), java.util.Collections.emptyList()));
+            assertSame(initial, NotificationRuleManager.getUserRules(context).get(0));
+            assertArrayEquals(committed, file.readFully());
+            assertTrue(NotificationRuleManager.saveEditedRule(context, initial, draft));
+            assertSame(draft, NotificationRuleManager.getUserRules(context).get(0));
+            assertFalse(NotificationRuleManager.saveEditedRule(context, initial, draft));
+            NotificationRuleManager.loadUserRuleSettings(new StringReader(
+                    new String(file.readFully(), StandardCharsets.UTF_8)));
+            assertEquals("new", NotificationRuleManager.getUserRules(context).get(0).getName());
+            assertNull(NotificationRuleManager.getUserRules(context).get(0).settings.notificationChannelId);
+        } finally {
+            NotificationRuleManager.loadUserRuleSettings(new StringReader(original.toString()));
+            file.delete();
+            blocked.delete();
+        }
+    }
+
+    @Test public void failedDefaultEditKeepsLiveSettingsAndStaleListIsRejected() throws Exception {
+        Context context = ApplicationProvider.getApplicationContext();
+        StringWriter original = new StringWriter();
+        NotificationRuleManager.saveUserRuleSettings(context, original);
+        AtomicFile file = new AtomicFile(new File(context.getFilesDir(), NotificationRuleManager.RULES_PATH));
+        File blocked = File.createTempFile("notification-blocked", ".tmp", context.getCacheDir());
+        Context failure = new android.content.ContextWrapper(context) {
+            @Override public File getFilesDir() { return blocked; }
+        };
+        try {
+            NotificationRule rule = NotificationRuleManager.sNickMentionRule;
+            boolean enabled = rule.settings.enabled;
+            NotificationRule draft = NotificationRuleManager.copyRule(rule);
+            draft.settings.enabled = !enabled;
+            assertFalse(NotificationRuleManager.saveEditedRule(failure, rule, draft));
+            assertEquals(enabled, rule.settings.enabled);
+            assertTrue(NotificationRuleManager.saveEditedRule(context, rule, draft));
+            assertEquals(!enabled, rule.settings.enabled);
+            java.util.List<NotificationRule> old = new java.util.ArrayList<>(NotificationRuleManager.getUserRules(context));
+            NotificationRule added = new NotificationRule("added", NotificationRule.AppliesToEntry.any(), "test");
+            assertTrue(NotificationRuleManager.saveEditedRule(context, null, added));
+            assertFalse(NotificationRuleManager.saveUserRuleList(context, old, old));
+            assertTrue(NotificationRuleManager.getUserRules(context).contains(added));
+        } finally {
+            NotificationRuleManager.loadUserRuleSettings(new StringReader(original.toString()));
+            file.delete();
+            blocked.delete();
+        }
+    }
 }

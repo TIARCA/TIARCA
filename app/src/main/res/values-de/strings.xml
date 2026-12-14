@@ -1044,4 +1044,5 @@
         <item>Kompakt, eine Zeile</item>
         <item>Zwei Zeilen</item>
     </string-array>
+    <string name="notification_save_error">Benachrichtigungseinstellungen konnten nicht gespeichert werden. Versuche es erneut.</string>
 </resources>

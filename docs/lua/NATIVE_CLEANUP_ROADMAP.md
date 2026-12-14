@@ -257,3 +257,7 @@ CI #1534 e audit #33 verdi. Normalizzazione una volta per messaggio e match rius
 ### 4.5 — Coordinamento per moduli dopo A45-22
 
 CI #1535 e audit #34 verdi; workflow #706 classificazione verde, doppia build saltata. Coda operativa [Q1–Q8](../audit/COORDINATION.md) e protocollo single-writer per coordinamento autonomo, senza duplicare la roadmap. Primo Q1, poi moduli indipendenti e riconciliazione completa; 4.6 solo dopo i criteri di copertura. Nessun task autonomo attivato o verificato. A45-05 aperto. Nessuna Candidate.
+
+### 4.5 — Q1 / A45-23 persistenza regole notifiche
+
+CI #1536 e audit #35 verdi. Riscontro Dot confermato: editor ignorava esito salvataggio; commit del draft prima di pubblicazione, lista con controllo snapshot e persist immediato per toggle/swipe/undo/fine drag, messaggio errore in nove lingue, vecchio canale non cancellato prima del commit. Due test aggiunti. Nuova CI/Lint, verifica Android e atomicità globale dei backup non verificate. Q1 aperto, nessuna Candidate.

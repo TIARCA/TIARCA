@@ -26,6 +26,7 @@ import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.Spinner;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -100,10 +101,21 @@ public class EditNotificationSettingsActivity extends ThemedActivity
                 });
 
         if (getIntent().hasExtra(ARG_USER_RULE_INDEX)) {
-            mEditingRule = NotificationRuleManager.getUserRules(this).get(getIntent().getIntExtra(ARG_USER_RULE_INDEX, -1));
+            List<NotificationRule> rules = NotificationRuleManager.getUserRules(this);
+            int index = getIntent().getIntExtra(ARG_USER_RULE_INDEX, -1);
+            if (index < 0 || index >= rules.size()) {
+                finish();
+                return;
+            }
+            mEditingRule = rules.get(index);
         } else if (getIntent().hasExtra(ARG_DEFAULT_RULE_INDEX)) {
             NotificationRuleManager.loadUserRuleSettings(this);
             int ruleIndex = getIntent().getIntExtra(ARG_DEFAULT_RULE_INDEX, -1);
+            if (ruleIndex < 0 || ruleIndex >= NotificationRuleManager.getDefaultTopRules().size()
+                    + NotificationRuleManager.getDefaultBottomRules().size()) {
+                finish();
+                return;
+            }
             if (ruleIndex >= NotificationRuleManager.getDefaultTopRules().size())
                 mEditingRule = NotificationRuleManager.getDefaultBottomRules().get(ruleIndex - NotificationRuleManager.getDefaultTopRules().size());
             else
@@ -188,6 +200,10 @@ public class EditNotificationSettingsActivity extends ThemedActivity
                     .setOnClickListener((View v) -> {
                         if (mEditingRule.settings.notificationChannelId == null)
                             ChannelNotificationManager.createChannel(this, mEditingRule);
+                        if (mEditingRule.settings.notificationChannelId == null) {
+                            Toast.makeText(this, R.string.error_generic, Toast.LENGTH_LONG).show();
+                            return;
+                        }
 
                         Intent intent = new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS);
                         intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
@@ -242,18 +258,19 @@ public class EditNotificationSettingsActivity extends ThemedActivity
     }
 
     private void loadOptions() {
-        loadNotificationRuleSettings();
+        NotificationRule draft = NotificationRuleManager.copyRule(mEditingRule);
+        loadNotificationRuleSettings(draft);
 
-        if (mEditingRule.settings.soundEnabled)
-            mSoundEntry.setValue((mEditingRule.settings.soundUri == null
+        if (draft.settings.soundEnabled)
+            mSoundEntry.setValue((draft.settings.soundUri == null
                     ? RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                    : Uri.parse(mEditingRule.settings.soundUri)));
+                    : Uri.parse(draft.settings.soundUri)));
         else
             mSoundEntry.setValue(null);
         int vibrationOption;
-        if (mEditingRule.settings.vibrationEnabled)
-            vibrationOption = (mEditingRule.settings.vibrationDuration == 0
-                    ? -1 : mEditingRule.settings.vibrationDuration);
+        if (draft.settings.vibrationEnabled)
+            vibrationOption = (draft.settings.vibrationDuration == 0
+                    ? -1 : draft.settings.vibrationDuration);
         else
             vibrationOption = 0;
         int vibrationOptionIndex = 0;
@@ -264,39 +281,38 @@ public class EditNotificationSettingsActivity extends ThemedActivity
             }
         }
         mVibrationEntry.setSelectedOption(vibrationOptionIndex);
-        mPriorityEntry.setSelectedOption(mEditingRule.settings.priority + 1);
-        if (mEditingRule.settings.lightEnabled)
-            mColorEntry.setSelectedColor(mEditingRule.settings.light);
+        mPriorityEntry.setSelectedOption(draft.settings.priority + 1);
+        if (draft.settings.lightEnabled)
+            mColorEntry.setSelectedColor(draft.settings.light);
         else
             mColorEntry.setSelectedColorIndex(0);
     }
 
-    private void loadNotificationRuleSettings() {
-        if (mEditingRule == null || mEditingRule.settings == null ||
-                mEditingRule.settings.notificationChannelId == null)
+    private void loadNotificationRuleSettings(NotificationRule draft) {
+        if (draft.settings == null || draft.settings.notificationChannelId == null)
             return;
         android.app.NotificationManager mgr = (android.app.NotificationManager)
                 getSystemService(NOTIFICATION_SERVICE);
         NotificationChannel channel =
-                mgr.getNotificationChannel(mEditingRule.settings.notificationChannelId);
+                mgr.getNotificationChannel(draft.settings.notificationChannelId);
         if (channel == null)
             return;
 
-        mEditingRule.settings.soundEnabled = channel.getSound() != null;
-        mEditingRule.settings.soundUri = null;
+        draft.settings.soundEnabled = channel.getSound() != null;
+        draft.settings.soundUri = null;
         if (channel.getSound() != null && !channel.getSound().equals(
                 RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)))
-            mEditingRule.settings.soundUri = channel.getSound().toString();
+            draft.settings.soundUri = channel.getSound().toString();
 
-        mEditingRule.settings.vibrationEnabled = channel.shouldVibrate();
+        draft.settings.vibrationEnabled = channel.shouldVibrate();
         if (channel.shouldVibrate())
-            mEditingRule.settings.vibrationDuration = channel.getVibrationPattern() == null ||
+            draft.settings.vibrationDuration = channel.getVibrationPattern() == null ||
                     channel.getVibrationPattern().length != 2
                     ? 0 : (int) channel.getVibrationPattern()[1];
 
-        mEditingRule.settings.lightEnabled = channel.shouldShowLights();
+        draft.settings.lightEnabled = channel.shouldShowLights();
         if (channel.shouldShowLights())
-            mEditingRule.settings.light = channel.getLightColor();
+            draft.settings.light = channel.getLightColor();
     }
 
     private static String unescapeRegex(String regex) {
@@ -348,7 +364,7 @@ public class EditNotificationSettingsActivity extends ThemedActivity
         return super.onOptionsItemSelected(item);
     }
 
-    public boolean save(NotificationRule rule) {
+    private boolean populateDraft(NotificationRule rule) {
         // "unbind" all the items - this will in fact save their state instead
         for (int i = mRecyclerView.getChildCount() - 1; i >= 0; i--) {
             RecyclerView.ViewHolder holder = mRecyclerView.getChildViewHolder(mRecyclerView.getChildAt(i));
@@ -359,7 +375,7 @@ public class EditNotificationSettingsActivity extends ThemedActivity
         if (!mEditingDefaultRule) {
             // validate
             for (NotificationRule other : NotificationRuleManager.getUserRules(this)) {
-                if (other != rule && other.getName().equals(mBasicEntry.mName)) {
+                if (other != mEditingRule && java.util.Objects.equals(other.getName(), mBasicEntry.mName)) {
                     mBasicEntry.setHasDuplicateError();
                     mRecyclerView.scrollToPosition(mAdapter.getEntries().indexOf(mBasicEntry));
                     return false;
@@ -382,21 +398,17 @@ public class EditNotificationSettingsActivity extends ThemedActivity
             List<NotificationRule.AppliesToEntry> appliesTo = new ArrayList<>();
             for (EntryRecyclerViewAdapter.Entry entry : mAdapter.getEntries()) {
                 if (entry instanceof RuleEntry)
-                    appliesTo.add(((RuleEntry) entry).mEntry);
+                    appliesTo.add(((RuleEntry) entry).mEntry.clone());
             }
             rule.setAppliesTo(appliesTo);
         }
 
-        if (hasNotificationRuleChanges() && mEditingRule.settings.notificationChannelId != null) {
-            android.app.NotificationManager mgr = (android.app.NotificationManager)
-                    getSystemService(NOTIFICATION_SERVICE);
-            mgr.deleteNotificationChannel(mEditingRule.settings.notificationChannelId);
-            mEditingRule.settings.notificationChannelId = null;
-        }
+        if (hasNotificationRuleChanges())
+            rule.settings.notificationChannelId = null;
 
         // options
-        mEditingRule.settings.mentionFormatting = mUseMentionFormattingEntry.isChecked();
-        mEditingRule.settings.noNotification = !mShowNotificationEntry.isChecked();
+        rule.settings.mentionFormatting = mUseMentionFormattingEntry.isChecked();
+        rule.settings.noNotification = !mShowNotificationEntry.isChecked();
         rule.settings.lightEnabled = (mColorEntry.getSelectedColorIndex() != 0);
         if (rule.settings.lightEnabled)
             rule.settings.light = (mColorEntry.getSelectedColorIndex() == -1 ? 0 : mColorEntry.getSelectedColor());
@@ -408,27 +420,32 @@ public class EditNotificationSettingsActivity extends ThemedActivity
         Uri soundUri = mSoundEntry.getValue();
         rule.settings.soundEnabled = (soundUri != null);
         rule.settings.soundUri = null;
-        if (soundUri != null && soundUri != RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))
+        if (soundUri != null && !soundUri.equals(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)))
             rule.settings.soundUri = soundUri.toString();
 
-        ChannelNotificationManager.createChannel(this, mEditingRule);
         return true;
     }
 
     public boolean save() {
-        if (mEditingRule != null) {
-            if (!save(mEditingRule))
-                return false;
-        } else {
-            mEditingRule = new NotificationRule();
-            if (!save(mEditingRule)) {
-                mEditingRule = null;
-                return false;
-            }
-            NotificationRuleManager.getUserRules(this).add(mEditingRule);
+        NotificationRule original = mEditingRule;
+        NotificationRule draft = original == null ? new NotificationRule()
+                : NotificationRuleManager.copyRule(original);
+        if (!populateDraft(draft)) return false;
+        String oldChannel = original == null ? null : original.settings.notificationChannelId;
+        if (!NotificationRuleManager.saveEditedRule(this, original, draft)) {
+            Toast.makeText(this, R.string.notification_save_error, Toast.LENGTH_LONG).show();
+            return false;
         }
-
-        NotificationRuleManager.saveUserRuleSettings(this);
+        mEditingRule = mEditingDefaultRule ? original : draft;
+        // Only touch Android channels after the rule itself is committed.
+        ChannelNotificationManager.createChannel(this, mEditingRule);
+        String newChannel = mEditingRule.settings.notificationChannelId;
+        if (oldChannel != null && !oldChannel.equals(newChannel)
+                && (newChannel != null || mEditingRule.settings.noNotification)) {
+            android.app.NotificationManager mgr = (android.app.NotificationManager)
+                    getSystemService(NOTIFICATION_SERVICE);
+            mgr.deleteNotificationChannel(oldChannel);
+        }
         return true;
     }
 

@@ -1044,4 +1044,5 @@
         <item>Tiivis, yksi rivi</item>
         <item>Kaksi riviä</item>
     </string-array>
+    <string name="notification_save_error">Ilmoitusasetuksia ei voitu tallentaa. Yritä uudelleen.</string>
 </resources>

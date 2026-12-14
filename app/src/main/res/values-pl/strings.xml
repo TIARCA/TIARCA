@@ -1084,4 +1084,5 @@
         <item>Kompaktowy, jeden wiersz</item>
         <item>Dwa wiersze</item>
     </string-array>
+    <string name="notification_save_error">Nie udało się zapisać ustawień powiadomień. Spróbuj ponownie.</string>
 </resources>

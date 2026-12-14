@@ -1064,4 +1064,5 @@
         <item>Compacto, uma linha</item>
         <item>Duas linhas</item>
     </string-array>
+    <string name="notification_save_error">Não foi possível salvar as configurações de notificações. Tente novamente.</string>
 </resources>

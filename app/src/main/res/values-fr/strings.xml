@@ -1064,4 +1064,5 @@
         <item>Compact, une ligne</item>
         <item>Deux lignes</item>
     </string-array>
+    <string name="notification_save_error">Impossible d’enregistrer les paramètres de notification. Réessayez.</string>
 </resources>

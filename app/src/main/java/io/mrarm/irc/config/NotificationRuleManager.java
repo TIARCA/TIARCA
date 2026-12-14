@@ -123,7 +123,7 @@ public class NotificationRuleManager {
         return false;
     }
 
-    public static synchronized void saveUserRuleSettings(Context context, Writer writer) {
+    private static UserRuleSettings snapshot(Context context) {
         UserRuleSettings settings = new UserRuleSettings();
         settings.version = UserRuleSettings.CURRENT_VERSION;
         settings.userRules = new ArrayList<>(getUserRules(context));
@@ -132,13 +132,17 @@ public class NotificationRuleManager {
         settings.directMessageRuleSettings = sDirectMessageRule.settings;
         settings.directNoticeRuleSettings = sDirectNoticeRule.settings;
         settings.channelNoticeRuleSettings = sChannelNoticeRule.settings;
-        SettingsHelper.getGson().toJson(settings, writer);
+        return settings;
     }
 
-    public static synchronized boolean saveUserRuleSettings(Context context) {
+    public static synchronized void saveUserRuleSettings(Context context, Writer writer) {
+        SettingsHelper.getGson().toJson(snapshot(context), writer);
+    }
+
+    private static boolean persist(Context context, UserRuleSettings settings) {
         try {
             StringWriter writer = new StringWriter();
-            saveUserRuleSettings(context, writer);
+            SettingsHelper.getGson().toJson(settings, writer);
             BackupManager.writeAtomic(new File(context.getFilesDir(), RULES_PATH),
                     writer.toString().getBytes(StandardCharsets.UTF_8));
             return true;
@@ -146,6 +150,65 @@ public class NotificationRuleManager {
             Log.w("NotificationRules", "Cannot save notification settings", error);
             return false;
         }
+    }
+
+    public static synchronized boolean saveUserRuleSettings(Context context) {
+        return persist(context, snapshot(context));
+    }
+
+    /** Detached draft: edits must not mutate active rules before disk commit. */
+    public static synchronized NotificationRule copyRule(NotificationRule rule) {
+        NotificationRule copy = SettingsHelper.getGson().fromJson(
+                SettingsHelper.getGson().toJson(rule), NotificationRule.class);
+        copy.notEditable = rule.notEditable;
+        copy.updateRegex();
+        return copy;
+    }
+
+    /** Commit a new or edited rule before exposing it to message processing. */
+    public static synchronized boolean saveEditedRule(Context context, NotificationRule original,
+                                                       NotificationRule draft) {
+        UserRuleSettings settings = snapshot(context);
+        boolean builtin = original != null && (sDefaultTopRules.contains(original)
+                || sDefaultBottomRules.contains(original));
+        if (original == null) {
+            settings.userRules.add(draft);
+        } else if (original == sZNCPlaybackRule) {
+            settings.zncPlaybackRuleEnabled = draft.settings.enabled;
+        } else if (original == sNickMentionRule) {
+            settings.nickMentionRuleSettings = draft.settings;
+        } else if (original == sDirectMessageRule) {
+            settings.directMessageRuleSettings = draft.settings;
+        } else if (original == sDirectNoticeRule) {
+            settings.directNoticeRuleSettings = draft.settings;
+        } else if (original == sChannelNoticeRule) {
+            settings.channelNoticeRuleSettings = draft.settings;
+        } else {
+            int index = settings.userRules.indexOf(original);
+            if (index < 0) return false; // rule removed or replaced while editing
+            settings.userRules.set(index, draft);
+        }
+        if (!persist(context, settings)) return false;
+        if (builtin) {
+            if (original == sZNCPlaybackRule)
+                original.settings.enabled = draft.settings.enabled;
+            else
+                original.settings = draft.settings;
+        } else {
+            sUserRules = new CopyOnWriteArrayList<>(settings.userRules);
+        }
+        return true;
+    }
+
+    /** Atomic list replacement, rejecting a stale editor/drag snapshot. */
+    public static synchronized boolean saveUserRuleList(Context context,
+            List<NotificationRule> expected, List<NotificationRule> replacement) {
+        UserRuleSettings settings = snapshot(context);
+        if (!settings.userRules.equals(expected)) return false;
+        settings.userRules = new ArrayList<>(replacement);
+        if (!persist(context, settings)) return false;
+        sUserRules = new CopyOnWriteArrayList<>(settings.userRules);
+        return true;
     }
 
     public static List<NotificationRule> getUserRules(Context context) {

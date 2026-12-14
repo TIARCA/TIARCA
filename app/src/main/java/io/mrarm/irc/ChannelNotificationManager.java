@@ -264,15 +264,28 @@ public class ChannelNotificationManager implements NotificationCountStorage.OnCh
         if (rule.settings.noNotification)
             return;
         NotificationRuleManager.loadUserRuleSettings(context);
-        String id;
         synchronized (NotificationRuleManager.class) {
-            id = rule.settings.notificationChannelId;
-            if (id == null) {
-                id = UUID.randomUUID().toString();
-                rule.settings.notificationChannelId = id;
-                NotificationRuleManager.saveUserRuleSettings(context);
+            String previous = rule.settings.notificationChannelId;
+            String id = previous == null ? UUID.randomUUID().toString() : previous;
+            try {
+                createAndroidChannel(context, rule, id);
+                if (previous == null) {
+                    rule.settings.notificationChannelId = id;
+                    if (!NotificationRuleManager.saveUserRuleSettings(context)) {
+                        rule.settings.notificationChannelId = null;
+                        android.app.NotificationManager mgr = (android.app.NotificationManager)
+                                context.getSystemService(Context.NOTIFICATION_SERVICE);
+                        mgr.deleteNotificationChannel(id);
+                    }
+                }
+            } catch (RuntimeException error) {
+                rule.settings.notificationChannelId = previous;
+                android.util.Log.w("ChannelNotification", "Unable to create notification channel", error);
             }
         }
+    }
+
+    private static void createAndroidChannel(Context context, NotificationRule rule, String id) {
         String name = rule.getName();
         if (name == null)
             name = context.getString(rule.getNameId());

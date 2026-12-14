@@ -1136,4 +1136,5 @@
     <string name="connection_event_connect_failed">Impossibile stabilire la connessione</string>
     <string name="connection_event_io">Errore di rete I/O</string>
     <string name="connection_event_unknown">Errore di connessione imprevisto</string>
+    <string name="notification_save_error">Impossibile salvare le impostazioni delle notifiche. Riprova.</string>
 </resources>

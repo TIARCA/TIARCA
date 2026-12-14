@@ -1064,4 +1064,5 @@
         <item>Compact, un rând</item>
         <item>Două rânduri</item>
     </string-array>
+    <string name="notification_save_error">Setările de notificare nu au putut fi salvate. Încercați din nou.</string>
 </resources>

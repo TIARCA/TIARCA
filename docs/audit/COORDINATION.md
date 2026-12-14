@@ -58,3 +58,7 @@ Q1–Q6 possono avere revisori in parallelo su snapshot immutabili, senza scritt
 ## Attivazione e risparmio di quota
 
 Il coordinatore deve prima dimostrare un ciclo reale: lettura GitHub -> incarico Q1 -> commit/test -> riconoscimento del risultato CI -> incarico successivo. Non assumere che la presenza del connettore in un'altra conversazione conferisca accesso a Dot. Evitare interrogazioni ripetute mentre un job è in corso, riutilizzare i report e delegare per moduli, non per singolo finding. Non avviare agenti duplicati o task concorrenti con scrittura. Nessun trigger, servizio esterno, segreto o costo API aggiunto da questo documento. Disponibilità di trigger GitHub, cadenza, delega Codex e consumo di quota devono essere verificati nell'ambiente che esegue il lavoro.
+
+### Consegna Q1 — A45-23
+
+HEAD iniziale `62698988ebbed7e647a581e78cdd53fd0b5a30ad`; writer Chat, Dot sola lettura (nessun Work/Codex). Confermato falso salvataggio editor, mutazione e cancellazione canale anticipate, salvataggio lista differito e non controllato. Correzioni in NotificationRuleManager, EditNotificationSettingsActivity, NotificationRulesAdapter, NotificationSettingsFragment e ChannelNotificationManager; due test e nove localizzazioni. Stato: attesa CI sul commit che contiene questa consegna. Q1 aperto: lifecycle worker, timeout close, alert/receiver e verifiche effettive Android.
