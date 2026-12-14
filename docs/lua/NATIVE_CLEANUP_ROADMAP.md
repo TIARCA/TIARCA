@@ -281,3 +281,7 @@ CI #1540 e audit #39 verdi. Formato letterale/word match condiviso, validazione 
 ### 4.5 — Q2 / A45-28 persistenza e staging del restore
 
 CI #1541 e audit #40 verdi. Passaggio operativo Q2, residui Q1 da riconciliare in Q7. Restore notifiche/alias persistono prima di installare; contatori preflighted nello schema unico, duplicati conservano prima riga, input malformato respinto. Tre test. A45-05 globale aperto: distinguere recovery locale da backup portabile e preservare dati/consensi esclusi. Nuova CI/Lint e Android non verificati. Nessuna Candidate.
+
+### 4.5 — Q2 / A45-29 blocco configurazioni, certificati, alias, backup e migrazione
+
+CI #1542 e audit #41 verdi. Riordino server persist-before-publish e lineare, no scritture ordine per update; verifica rimozioni in restore; eccezioni TLS commit prima di pubblicare; stack alias locale, parser invalidato; confronto log a blocchi; copia backup con temp univoci e chiusura stream. Dieci test e aggiornamento registro. A45-05 non chiuso; recupero globale, Activity lifecycle, provider SAF e Android non verificati. Nessuna Candidate.

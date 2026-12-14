@@ -265,17 +265,22 @@ public class CommandAliasManager {
         return buf.toString();
     }
 
-    private List<CommandAlias> mAliasesStack = new ArrayList<>();
-
     public ProcessCommandResult processCommand(ServerConnectionData connectionData,
                                                String command, SimpleTextVariableList vars) {
+        return processCommand(connectionData, command, vars, new ArrayList<>());
+    }
+
+    private ProcessCommandResult processCommand(ServerConnectionData connectionData,
+                                               String command, SimpleTextVariableList vars,
+                                               List<CommandAlias> aliasesStack) {
+        if (command == null || command.trim().isEmpty()) return null;
         String[] args = command.split(" ");
         CommandAlias alias = findCommandAlias(connectionData, args);
         if (alias == null)
             return null;
         SimpleTextVariableList varsCopy = null;
         if (alias.mode == CommandAlias.MODE_CLIENT) {
-            if (mAliasesStack.contains(alias))
+            if (aliasesStack.contains(alias))
                 throw new RuntimeException("Commands cannot be recursive");
             varsCopy = new SimpleTextVariableList(vars);
         }
@@ -290,9 +295,13 @@ public class CommandAliasManager {
         } else if (alias.mode == CommandAlias.MODE_CLIENT) {
             if (processedText.startsWith("/"))
                 processedText = processedText.substring(1);
-            mAliasesStack.add(alias);
-            ProcessCommandResult ret = processCommand(connectionData, processedText, varsCopy);
-            mAliasesStack.remove(mAliasesStack.size() - 1);
+            aliasesStack.add(alias);
+            ProcessCommandResult ret;
+            try {
+                ret = processCommand(connectionData, processedText, varsCopy, aliasesStack);
+            } finally {
+                aliasesStack.remove(aliasesStack.size() - 1);
+            }
             if (ret == null)
                 throw new RuntimeException("Failed to process subcommand");
             return ret;
@@ -319,12 +328,15 @@ public class CommandAliasManager {
         public CommandAlias() {
         }
 
-        public CommandAliasSyntaxParser getSyntaxParser() {
+        public synchronized CommandAliasSyntaxParser getSyntaxParser() {
             if (syntaxParser != null && syntaxParser.getSyntax().equals(syntax))
                 return syntaxParser;
+            syntaxParser = null;
+            if (syntax == null) return null;
             try {
                 syntaxParser = new CommandAliasSyntaxParser(syntax);
             } catch (ParseException ignored) {
+                // Invalid edits cannot fall back to a parser for the old syntax.
             }
             return syntaxParser;
         }

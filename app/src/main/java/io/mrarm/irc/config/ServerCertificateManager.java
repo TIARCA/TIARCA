@@ -108,6 +108,28 @@ public class ServerCertificateManager {
         }
     }
 
+    private KeyStore copyKeyStore() throws GeneralSecurityException, IOException {
+        KeyStore copy = KeyStore.getInstance(KeyStore.getDefaultType());
+        if (mKeyStore == null) {
+            copy.load(null, null);
+        } else {
+            java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+            mKeyStore.store(bytes, null);
+            copy.load(new java.io.ByteArrayInputStream(bytes.toByteArray()), null);
+        }
+        return copy;
+    }
+
+    private void commitKeyStore(KeyStore replacement) throws GeneralSecurityException, IOException {
+        if (mKeyStoreFile != null) {
+            java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+            replacement.store(output, null);
+            BackupManager.writeAtomic(mKeyStoreFile, output.toByteArray());
+        }
+        mKeyStore = replacement;
+        mKeyStoreTrustManager = null;
+    }
+
     private void createKeyStoreIfNull() throws KeyStoreException, IOException, CertificateException,
             NoSuchAlgorithmException {
         synchronized (this) {
@@ -141,11 +163,7 @@ public class ServerCertificateManager {
     synchronized void restoreKeyStore(InputStream input) throws GeneralSecurityException, IOException {
         KeyStore replacement = KeyStore.getInstance(KeyStore.getDefaultType());
         replacement.load(input, null);
-        java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
-        replacement.store(output, null);
-        BackupManager.writeAtomic(mKeyStoreFile, output.toByteArray());
-        mKeyStore = replacement;
-        mKeyStoreTrustManager = null;
+        commitKeyStore(replacement);
     }
 
     synchronized void resetForRestore() throws IOException {
@@ -160,10 +178,9 @@ public class ServerCertificateManager {
     public void addCertificateException(X509Certificate certificate) {
         synchronized (this) {
             try {
-                createKeyStoreIfNull();
-                mKeyStore.setCertificateEntry("cert-" + UUID.randomUUID(), certificate);
-                if (mKeyStoreFile != null)
-                    saveKeyStore();
+                KeyStore replacement = copyKeyStore();
+                replacement.setCertificateEntry("cert-" + UUID.randomUUID(), certificate);
+                commitKeyStore(replacement);
                 DiagnosticLog.i("TLS", () -> "Certificate exception added");
             } catch (Exception e) {
                 Log.e(TAG, "Failed to add certificate exception");
@@ -178,9 +195,9 @@ public class ServerCertificateManager {
             if (mKeyStore == null)
                 return;
             try {
-                mKeyStore.deleteEntry(alias);
-                if (mKeyStoreFile != null)
-                    saveKeyStore();
+                KeyStore replacement = copyKeyStore();
+                replacement.deleteEntry(alias);
+                commitKeyStore(replacement);
                 DiagnosticLog.i("TLS", () -> "Certificate exception removed");
             } catch (Exception e) {
                 Log.e(TAG, "Failed to remove certificate");
@@ -209,7 +226,9 @@ public class ServerCertificateManager {
     public X509Certificate getCertificate(String alias) {
         synchronized (this) {
             try {
-                return (X509Certificate) mKeyStore.getCertificate(alias);
+                if (mKeyStore == null) return null;
+                Certificate certificate = mKeyStore.getCertificate(alias);
+                return certificate instanceof X509Certificate ? (X509Certificate) certificate : null;
             } catch (KeyStoreException e) {
                 DiagnosticLog.w("TLS", () -> "Reading certificate exception failed", e);
                 return null;
@@ -219,7 +238,7 @@ public class ServerCertificateManager {
 
     public boolean hasCertificate(Certificate certificate) throws KeyStoreException {
         synchronized (this) {
-            return mKeyStore.getCertificateAlias(certificate) != null;
+            return mKeyStore != null && mKeyStore.getCertificateAlias(certificate) != null;
         }
     }
 

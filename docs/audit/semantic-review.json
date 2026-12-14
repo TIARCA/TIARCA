@@ -14,8 +14,8 @@
   {
     "path": "app/src/main/java/io/mrarm/irc/config/AutoconnectStore.java",
     "blob_sha": "725aa496f4cf2f8904cc3bb7b33ff496a7144b60",
-    "status": "partial",
-    "notes": "A45-16: formato JSON, recovery AtomicFile, filtro duplicati; CI #1529 verde. Verifiche integrate di lifecycle e concorrenza ancora aperte."
+    "status": "reviewed",
+    "notes": "Lettura integrale read/write, UTF-8, atomicità, filtro righe invalide; lifecycle chiamanti resta distinto in ServerConnectionManager."
   },
   {
     "path": "app/src/main/java/io/mrarm/irc/ServerConnectionManager.java",
@@ -61,9 +61,9 @@
   },
   {
     "path": "app/src/main/java/io/mrarm/irc/config/NotificationRuleManager.java",
-    "blob_sha": "3f034f8b611212ef94cec41f5eaefd61a999be06",
+    "blob_sha": "7a10962e3af05ff13a608143c7d3e05f33d98c46",
     "status": "reviewed-open",
-    "notes": "A45-23: draft e lista persistiti prima di pubblicazione; CI #1537 verde. Concorrenza con restore e canali Android da verificare."
+    "notes": "A45-28: restore persist-before-publish, CI #1542 verde; interazione restore globale e canali Android ancora aperta."
   },
   {
     "path": "app/src/test/java/io/mrarm/irc/config/NotificationRuleNickCacheTest.java",
@@ -190,5 +190,41 @@
     "blob_sha": "3ba069387b6e9d73c90e6d4db4cd25b3de9b22e1",
     "status": "reviewed",
     "notes": "A45-27 test scope UUID mancante ed esplicita scelta Any; CI #1541 verde."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/config/BackupManagerTest.java",
+    "blob_sha": "b8b69f50471a9f516a86580bf9ce5c920f290cf6",
+    "status": "partial",
+    "notes": "Esaminati setup e test preflight, ordine, sezioni fallite e staging contatori A45-28; CI #1542 verde. Non attestati tutti i test legacy."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/config/AutoconnectStoreTest.java",
+    "blob_sha": "0127737b787f37105453893a010ecb273c3d9a90",
+    "status": "reviewed",
+    "notes": "Lettura integrale: round-trip, recovery .bak, .new, righe invalide e deduplicazione."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/ClientCertificateManager.java",
+    "blob_sha": "ccb465d7584be0096f07b401f21aa37799a6df76",
+    "status": "reviewed-open",
+    "notes": "Lettura integrale: AndroidKeyStore, chiavi non esportabili, verifica coppia, fingerprint, cleanup; compatibilità TLS reale e cleanup eccezioni runtime da verificare su dispositivo."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/config/ClientCertificateManagerTest.java",
+    "blob_sha": "02be351bedc6fe64e054921fb807301fb082e10a",
+    "status": "reviewed",
+    "notes": "Lettura integrale: legacy SASL EXTERNAL, serializzazione alias, fixture fingerprint e chiave non corrispondente; hardware Android non coperto."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/SettingsHelper.java",
+    "blob_sha": "1db2e0654c075346ffe8edec9ed90aa9981aee1c",
+    "status": "reviewed-open",
+    "notes": "Lettura integrale: singleton, default, callback, cache reflection, custom font e clear. Reset/restore globale e concorrenza dei callback rimangono da approfondire."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/util/DefaultPreferences.java",
+    "blob_sha": "950e72dc1fae0abad368b132a9f27ee1ebabbbc8",
+    "status": "reviewed",
+    "notes": "Lettura integrale: mantiene nome file storico e contesto applicativo."
   }
 ]

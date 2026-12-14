@@ -1,6 +1,7 @@
 package io.mrarm.irc.config;
 
 import java.io.BufferedInputStream;
+import java.io.DataInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -97,12 +98,20 @@ final class LegacyLogMigration {
             return true;
         }
         if (!source.isFile() || !target.isFile() || source.length() != target.length()) return false;
-        try (InputStream first = new BufferedInputStream(new FileInputStream(source));
-             InputStream second = new BufferedInputStream(new FileInputStream(target))) {
-            int value;
-            while ((value = first.read()) != -1)
-                if (value != second.read()) return false;
-            return second.read() == -1;
+        try (DataInputStream first = new DataInputStream(new BufferedInputStream(new FileInputStream(source)));
+             DataInputStream second = new DataInputStream(new BufferedInputStream(new FileInputStream(target)))) {
+            byte[] a = new byte[16384];
+            byte[] b = new byte[a.length];
+            long remaining = source.length();
+            while (remaining > 0) {
+                int count = (int) Math.min(remaining, a.length);
+                first.readFully(a, 0, count);
+                second.readFully(b, 0, count);
+                for (int i = 0; i < count; i++)
+                    if (a[i] != b[i]) return false;
+                remaining -= count;
+            }
+            return first.read() == -1 && second.read() == -1;
         }
     }
 

@@ -82,3 +82,7 @@ HEAD iniziale `9d30d7f2945e42e6a9c27b8774e61427df067707`; writer Chat, Dot sola 
 ### Consegna Q2 — A45-28
 
 HEAD iniziale `4346474656b1ddb0668f2988d3fbe9d98eda01f7`; writer Chat, Dot sola lettura. A45-27 verde CI #1541/audit #40/#712. Avvio Q2: restore regole/alias persist-before-publish, normalizzazione e validazione contatori nello staging, tre test. Stato attesa CI. A45-05 globale ancora aperto; prossimi: fallimenti dopo preflight, salvaguardia dati locali e cleanup differito. Q1 residuo riportato in Q7. Nessun Work/Codex.
+
+### Consegna Q2 — A45-29
+
+HEAD iniziale `ceb26d0f62c7e6edc239c2032e7c8a0cd3631e4b`; writer Chat, Dot sola lettura. A45-28 verde CI #1542/audit #41/#713. Blocco combinato configurazione, certificati, alias, migrazione e copia backup: dieci test, registro aggiornato. Stato attesa CI. A45-05 globale ancora aperto; prossimi: recupero locale e protezione cleanup, storage e inventari. Nessun Work/Codex.

@@ -77,4 +77,20 @@ public class LegacyLogMigrationTest {
         assertTrue(LegacyLogMigration.migrate(source, source));
         assertTrue(original.isFile());
     }
+
+    @Test public void conflictAfterBufferBoundaryPreservesSource() throws Exception {
+        File source = temp.newFolder("large-internal");
+        File target = temp.newFolder("large-external");
+        byte[] original = new byte[32777];
+        byte[] changed = original.clone();
+        changed[32776] = 1;
+        File first = write(source, "server/day.db", original);
+        File second = write(target, "server/day.db", changed);
+        assertFalse(LegacyLogMigration.migrate(source, target));
+        assertArrayEquals(original, Files.readAllBytes(first.toPath()));
+        assertArrayEquals(changed, Files.readAllBytes(second.toPath()));
+        Files.write(second.toPath(), original);
+        assertTrue(LegacyLogMigration.migrate(source, target));
+        assertFalse(source.exists());
+    }
 }

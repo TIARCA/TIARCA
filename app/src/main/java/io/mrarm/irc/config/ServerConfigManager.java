@@ -38,7 +38,7 @@ public class ServerConfigManager {
     private static final String BUNDLED_SERVERS_PREFS = "bundled_servers";
     private static final String BUNDLED_SERVERS_INITIALIZED = "initialized_v1";
 
-    public static ServerConfigManager getInstance(Context context) {
+    public static synchronized ServerConfigManager getInstance(Context context) {
         if (mInstance == null)
             mInstance = new ServerConfigManager(context.getApplicationContext());
         return mInstance;
@@ -207,6 +207,10 @@ public class ServerConfigManager {
                 int invalid = 0;
                 for (String idStr : orderData.order) {
                     try {
+                        if (idStr == null) {
+                            invalid++;
+                            continue;
+                        }
                         uuids.add(UUID.fromString(idStr));
                     } catch (IllegalArgumentException ignored) {
                         invalid++;
@@ -225,19 +229,23 @@ public class ServerConfigManager {
         return null;
     }
 
-    private void applyServerOrder(List<UUID> order) {
+    private List<ServerConfigData> orderedServers(List<UUID> order) {
         List<ServerConfigData> ordered = new ArrayList<>();
+        Set<UUID> seen = new LinkedHashSet<>();
         for (UUID uuid : order) {
             ServerConfigData data = mServersMap.get(uuid);
-            if (data != null && !ordered.contains(data)) {
+            if (data != null && seen.add(uuid))
                 ordered.add(data);
-            }
         }
         for (ServerConfigData data : mServers) {
-            if (!ordered.contains(data)) {
+            if (seen.add(data.uuid))
                 ordered.add(data);
-            }
         }
+        return ordered;
+    }
+
+    private void applyServerOrder(List<UUID> order) {
+        List<ServerConfigData> ordered = orderedServers(order);
         mServers.clear();
         mServers.addAll(ordered);
     }
@@ -260,20 +268,21 @@ public class ServerConfigManager {
     }
 
     /** Restore the saved order without triggering live connection/autoconnect updates. */
-    void applyAndPersistServerOrder(List<UUID> order) throws IOException {
-        synchronized (this) {
-            applyServerOrder(order);
-        }
-        persistServerOrder();
+    synchronized void applyAndPersistServerOrder(List<UUID> order) throws IOException {
+        List<ServerConfigData> replacement = orderedServers(order);
+        persistServerOrder(replacement);
+        mServers.clear();
+        mServers.addAll(replacement);
     }
 
-    public void persistServerOrder() throws IOException {
+    public synchronized void persistServerOrder() throws IOException {
+        persistServerOrder(mServers);
+    }
+
+    private void persistServerOrder(List<ServerConfigData> ordered) throws IOException {
         List<String> orderStr = new ArrayList<>();
-        synchronized (this) {
-            for (ServerConfigData data : mServers) {
-                orderStr.add(data.uuid.toString());
-            }
-        }
+        for (ServerConfigData data : ordered)
+            orderStr.add(data.uuid.toString());
         synchronized (mIOLock) {
             mServersPath.mkdirs();
             ServerOrderData orderData = new ServerOrderData();
@@ -344,7 +353,9 @@ public class ServerConfigManager {
         }
         try {
             File orderFile = new File(mServersPath, SERVER_ORDER_FILENAME);
-            if (BackupManager.hasCommittedFile(orderFile)) {
+            // Updating an existing configuration (including frequent MONITOR
+            // changes) does not change order and must not rewrite this file.
+            if (!existed && BackupManager.hasCommittedFile(orderFile)) {
                 persistServerOrder();
             }
          } catch (IOException e) {
@@ -432,6 +443,20 @@ public class ServerConfigManager {
         }
         NotificationCountStorage.getInstance(mContext).requestRemoveServerCounters(data.uuid);
         DiagnosticLog.i(mContext, "CONFIG", () -> serverId + " delete completed");
+    }
+
+    /** A restore must not report success or delete histories if removal failed. */
+    void deleteServerForRestore(ServerConfigData data) throws IOException {
+        deleteServer(data, false);
+        File config = new File(mServersPath, SERVER_FILE_PREFIX + data.uuid + SERVER_FILE_SUFFIX);
+        File cert = getServerSSLCertsFile(data.uuid);
+        if (hasRemainingAtomicFiles(config) || hasRemainingAtomicFiles(cert))
+            throw new IOException("Unable to remove obsolete server configuration");
+    }
+
+    private static boolean hasRemainingAtomicFiles(File file) {
+        return file.exists() || new File(file.getPath() + ".bak").exists()
+                || new File(file.getPath() + ".new").exists();
     }
 
     public void deleteServer(ServerConfigData data) {

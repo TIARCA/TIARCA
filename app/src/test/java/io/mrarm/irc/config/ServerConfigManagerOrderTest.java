@@ -322,4 +322,49 @@ public class ServerConfigManagerOrderTest {
         assertFalse(new File(file.getPath() + ".new").exists());
         assertEquals(null, helper.getCertificateAliases());
     }
+
+    @Test public void failedOrderWriteLeavesLiveOrderUnchanged() throws Exception {
+        ServerConfigManager manager = ServerConfigManager.getInstance(context);
+        ServerConfigData first = createServer("First"), second = createServer("Second");
+        manager.saveServer(first);
+        manager.saveServer(second);
+        File order = new File(manager.getServerSSLCertsFile(first.uuid).getParentFile(), "server_order.json");
+        // Block the AtomicFile staging path rather than relying on Unix permissions.
+        File blocked = new File(order.getPath() + ".new");
+        assertTrue(blocked.mkdir());
+        File child = new File(blocked, "keep");
+        assertTrue(child.createNewFile());
+        try {
+            manager.applyAndPersistServerOrder(Arrays.asList(second.uuid, first.uuid));
+            org.junit.Assert.fail("Expected order persistence failure");
+        } catch (java.io.IOException expected) {
+            assertEquals(first.uuid, manager.getServers().get(0).uuid);
+            assertEquals(second.uuid, manager.getServers().get(1).uuid);
+        } finally {
+            child.delete();
+            blocked.delete();
+        }
+    }
+
+    @Test public void existingServerSaveDoesNotRewriteOrderFile() throws Exception {
+        ServerConfigManager manager = ServerConfigManager.getInstance(context);
+        ServerConfigData first = createServer("First"), second = createServer("Second");
+        manager.saveServer(first);
+        manager.saveServer(second);
+        manager.saveServerOrder(Arrays.asList(second.uuid, first.uuid));
+        File order = new File(manager.getServerSSLCertsFile(first.uuid).getParentFile(), "server_order.json");
+        File blocked = new File(order.getPath() + ".new");
+        assertTrue(blocked.mkdir());
+        File child = new File(blocked, "keep");
+        assertTrue(child.createNewFile());
+        try {
+            first.name = "Renamed";
+            manager.saveServerConfiguration(first);
+            assertEquals(second.uuid, manager.getServers().get(0).uuid);
+            assertEquals("Renamed", manager.findServer(first.uuid).name);
+        } finally {
+            child.delete();
+            blocked.delete();
+        }
+    }
 }

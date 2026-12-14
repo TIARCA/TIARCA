@@ -262,7 +262,7 @@ public class BackupManager {
                 // Keep omitted servers and their histories until replacements
                 // have been saved. Removing a server also queues counter removal.
                 for (ServerConfigData old : oldServers)
-                    if (!prepared.servers.containsKey(old.uuid)) manager.deleteServer(old, false);
+                    if (!prepared.servers.containsKey(old.uuid)) manager.deleteServerForRestore(old);
                 manager.applyAndPersistServerOrder(prepared.serverOrder);
 
                 NotificationCountStorage storage = NotificationCountStorage.getInstance(context);
