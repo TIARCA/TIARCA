@@ -99,7 +99,7 @@ public class SQLitePrivateHistoryTest {
         File dbFile=new File(directory,"messages-test.db");
         try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
                 dbFile.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
-            db.setVersion(2);
+            legacyFixture(db,2);
         }
         file=new SQLiteMessageStorageFile(storage,1L,dbFile,true);
         assertEquals(6,file.resetLegacyMessageTables());
@@ -114,6 +114,60 @@ public class SQLitePrivateHistoryTest {
         add("#amicizia","new channel");
         assertEquals(0,file.resetLegacyMessageTables());
         assertEquals(java.util.Collections.singletonList("new channel"),messages("#amicizia"));
+    }
+
+    /** Build the actual previous layout, not merely a current DB with an old version number. */
+    private static void legacyFixture(android.database.sqlite.SQLiteDatabase db,int version) {
+        String columns="_id,sender_data,sender_uuid,date,text,type,extra";
+        String definition=" (_id INTEGER PRIMARY KEY,sender_data TEXT,sender_uuid BLOB,date INTEGER,"
+                +"text TEXT,type INTEGER,extra TEXT";
+        db.beginTransaction();
+        try {
+            try(android.database.Cursor streams=db.rawQuery(
+                    "SELECT DISTINCT stream FROM tiarca_history WHERE stream<>'p'",null)) {
+                while(streams.moveToNext()) {
+                    String stream=streams.getString(0);
+                    String table=android.database.DatabaseUtils.sqlEscapeString("messages_"+stream.substring(2));
+                    db.execSQL("CREATE TABLE "+table+definition+")");
+                    db.execSQL("INSERT INTO "+table+" ("+columns+") SELECT "+columns+
+                            " FROM tiarca_history WHERE stream=?",new Object[]{stream});
+                }
+            }
+            db.execSQL("CREATE TABLE tiarca_private_history_v2"+definition+",private_owner TEXT NOT NULL)");
+            db.execSQL("INSERT INTO tiarca_private_history_v2 ("+columns+",private_owner) SELECT "
+                    +columns+",private_owner FROM tiarca_history WHERE stream='p'");
+            db.execSQL("DROP TABLE tiarca_history");
+            db.setVersion(version);
+            db.setTransactionSuccessful();
+        } finally {db.endTransaction();}
+    }
+
+    @Test public void v3MigrationPreservesIdsNamespacesAndHighWaterMarks() {
+        PrivateHistoryScope first=new PrivateHistoryScope("owner-a"),second=new PrivateHistoryScope("owner-b");
+        MessageInfo m=new MessageInfo(null,new Date(),"message",MessageInfo.MessageType.NORMAL);
+        long pub=file.addMessage("#Room",m);
+        long other=file.addMessage("#other",m);
+        long pvt=file.addMessage("peer",m,first);
+        long high=file.addMessage("peer",m,second);
+        file.deletePrivateOwners(java.util.Collections.singleton(second.owner));
+        file.close(false);
+        File dbFile=new File(directory,"messages-test.db");
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                dbFile.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+            legacyFixture(db,3);
+        }
+        file=new SQLiteMessageStorageFile(storage,1L,dbFile,true);
+        assertEquals(0,file.resetLegacyMessageTables());
+        assertEquals(0,file.resetLegacyMessageTables());
+        assertEquals(new SQLiteMessageStorageApi.MyMessageId(1L,(int)pub),
+                file.getMessages("#ROOM",-1,0,10,false,null).getMessageIds().get(0));
+        assertEquals(new SQLiteMessageStorageApi.MyMessageId(1L,(int)other),
+                file.getMessages("#other",-1,0,10,false,null).getMessageIds().get(0));
+        assertEquals(new SQLiteMessageStorageApi.MyMessageId(1L,(int)pvt,first),
+                file.getMessages("renamed",-1,0,10,false,null,first).getMessageIds().get(0));
+        assertTrue(file.getMessages("peer",-1,0,10,false,null,second).getMessages().isEmpty());
+        assertTrue(file.addMessage("peer",m,first)>high);
+        assertTrue(file.addMessage("#room",m)>pub);
     }
 
     @Test public void privateRowsAreOwnedByIdentityNotNickname() throws Exception {
@@ -244,7 +298,7 @@ public class SQLitePrivateHistoryTest {
         File today=new File(directory,format.format(new Date(now)));
         try(android.database.sqlite.SQLiteDatabase raw=android.database.sqlite.SQLiteDatabase.openDatabase(
                 today.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
-            raw.setVersion(2);
+            legacyFixture(raw,2);
         }
         storage.open();
         assertEquals(Integer.valueOf(1),storage.resetLegacyHistories(null,null).get());
@@ -270,8 +324,10 @@ public class SQLitePrivateHistoryTest {
                 today.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
             raw.beginTransaction();
             try {
-                for(int i=0;i<5200;i++)raw.execSQL("INSERT INTO 'messages_#room'(sender_data,sender_uuid,date,text,type,extra)"
-                        +" SELECT sender_data,sender_uuid,date,'ordinary',type,extra FROM 'messages_#room' WHERE _id=1");
+                for(int i=0;i<5200;i++)raw.execSQL("INSERT INTO tiarca_history"
+                        +"(stream,_id,sender_data,sender_uuid,date,text,type,extra,private_owner)"
+                        +" SELECT stream,?,sender_data,sender_uuid,date,'ordinary',type,extra,private_owner"
+                        +" FROM tiarca_history WHERE stream='c:#room' AND _id=1",new Object[]{i+2});
                 raw.setTransactionSuccessful();
             } finally {raw.endTransaction();}
         }
