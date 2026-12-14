@@ -124,7 +124,10 @@ public final class HostLuaStressTest {
         NativeLuaRuntime.clear();
         allocationPeak(true);
         check("OK".equals(s(NativeLuaRuntime.load(ID, source))), "V4 failed to load");
-        check((NativeLuaRuntime.eventMask(ID)&(1<<20)) != 0,"V4 did not opt in");
+        int requiredEvents = (1 << 0) | (1 << 3) | (1 << 8) | (1 << 13);
+        int mask = NativeLuaRuntime.eventMask(ID);
+        check(mask >= 0 && (mask & requiredEvents) == requiredEvents,
+                "V4 must register message, command, timer and identity callbacks");
         byte[][] stored = configure();
         // Seed two B2 announcements; the third follows its five-minute span.
         for (int round=0;round<2;round++)
