@@ -9,6 +9,10 @@ import androidx.annotation.NonNull;
 import androidx.core.content.FileProvider;
 import androidx.documentfile.provider.DocumentFile;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.recyclerview.widget.DiffUtil;
+import android.os.Handler;
+import android.os.Looper;
+import java.util.concurrent.atomic.AtomicBoolean;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -37,9 +41,10 @@ public class DCCTransferListAdapter extends RecyclerView.Adapter implements
 
     private final Activity mActivity;
     private DCCManager mDCCManager;
-    private List<DCCServer.UploadSession> mUploadSessions;
-    private List<DCCManager.DownloadInfo> mDownloads;
-    private List<DCCServerManager.UploadEntry> mPendingUploads;
+    private List<Object> rows;
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private final AtomicBoolean refreshQueued=new AtomicBoolean();
+    private volatile boolean closed;
     private int mHistoryCount;
     private static final int HISTORY_PAGE_SIZE = 32;
     private List<DCCHistory.Entry> mHistoryPage = java.util.Collections.emptyList();
@@ -50,20 +55,13 @@ public class DCCTransferListAdapter extends RecyclerView.Adapter implements
         mDCCManager = DCCManager.getInstance(activity);
         mDCCManager.getServer().addUploadListener(this);
         mDCCManager.addDownloadListener(this);
-        mUploadSessions = mDCCManager.getUploadSessions();
-        mDownloads = mDCCManager.getDownloads();
-        mPendingUploads = mDCCManager.getUploads();
-        for (DCCServer.UploadSession session : mUploadSessions) {
-            DCCServerManager.UploadEntry ent = mDCCManager.getUploadEntry(session.getServer());
-            if (ent == null)
-                continue;
-            mPendingUploads.remove(ent);
-        }
+        rows=mDCCManager.transferRows();
         mHistoryCount = mDCCManager.getHistory().getEntryCount();
         mDCCManager.getHistory().addListener(this);
     }
 
     public void unregisterListeners() {
+        closed=true;
         mDCCManager.getServer().removeUploadListener(this);
         mDCCManager.removeDownloadListener(this);
         mDCCManager.getHistory().removeListener(this);
@@ -94,36 +92,21 @@ public class DCCTransferListAdapter extends RecyclerView.Adapter implements
 
     @Override
     public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
-        if (position >= 0 && position < mUploadSessions.size())
-            ((ActiveTransferHolder) holder).bind(mUploadSessions.get(position));
-        else if (position >= getDownloadsStart() &&
-                position < getDownloadsStart() + mDownloads.size())
-            ((ActiveTransferHolder) holder).bind(mDownloads.get(position - getDownloadsStart()));
-        else if (position >= getPendingUploadsStart() &&
-                position < getPendingUploadsStart() + mPendingUploads.size())
-            ((PendingTransferHolder) holder).bind(
-                    mPendingUploads.get(position - getPendingUploadsStart()));
-        else if (position >= getHistoryStart())
-            ((HistoryEntryHolder) holder).bind(getHistoryEntry(position - getHistoryStart()));
-
+        if(position>=rows.size()){
+            ((HistoryEntryHolder)holder).bind(getHistoryEntry(position-rows.size()));
+            return;
+        }
+        Object row=rows.get(position);
+        if(row instanceof DCCServer.UploadSession)
+            ((ActiveTransferHolder)holder).bind((DCCServer.UploadSession)row);
+        else if(row instanceof DCCManager.DownloadInfo)
+            ((ActiveTransferHolder)holder).bind((DCCManager.DownloadInfo)row);
+        else ((PendingTransferHolder)holder).bind((DCCServerManager.UploadEntry)row);
     }
 
-    @Override
-    public int getItemCount() {
-        return mUploadSessions.size() + mDownloads.size() + mPendingUploads.size() + mHistoryCount;
-    }
+    @Override public int getItemCount(){return rows.size()+mHistoryCount;}
 
-    private int getDownloadsStart() {
-        return mUploadSessions.size();
-    }
-
-    private int getPendingUploadsStart() {
-        return mUploadSessions.size() + mDownloads.size();
-    }
-
-    public int getHistoryStart() {
-        return mUploadSessions.size() + mDownloads.size() + mPendingUploads.size();
-    }
+    public int getHistoryStart(){return rows.size();}
 
     private DCCHistory.Entry getHistoryEntry(int index) {
         int start = index / HISTORY_PAGE_SIZE * HISTORY_PAGE_SIZE;
@@ -135,14 +118,9 @@ public class DCCTransferListAdapter extends RecyclerView.Adapter implements
         return relative >= 0 && relative < mHistoryPage.size() ? mHistoryPage.get(relative) : null;
     }
 
-    @Override
-    public int getItemViewType(int position) {
-        if (position >= getPendingUploadsStart() &&
-                position < getPendingUploadsStart() + mPendingUploads.size())
-            return TYPE_TRANSFER_PENDING;
-        if (position >= getHistoryStart())
-            return TYPE_HISTORY_ENTRY;
-        return TYPE_TRANSFER_ACTIVE;
+    @Override public int getItemViewType(int position){
+        if(position>=rows.size())return TYPE_HISTORY_ENTRY;
+        return rows.get(position) instanceof DCCServerManager.UploadEntry?TYPE_TRANSFER_PENDING:TYPE_TRANSFER_ACTIVE;
     }
 
     public void updateActiveProgress(RecyclerView recyclerView) {
@@ -155,94 +133,37 @@ public class DCCTransferListAdapter extends RecyclerView.Adapter implements
         }
     }
 
-    private void addPendingUpload(DCCServerManager.UploadEntry entry) {
-        if (entry == null || mPendingUploads.contains(entry))
-            return;
-        mPendingUploads.add(entry);
-        notifyItemInserted(getPendingUploadsStart() + mPendingUploads.size() - 1);
+    // Reconcile from the authoritative state, not from possibly stale queued callbacks.
+    private void requestRefresh(){
+        if(!closed&&refreshQueued.compareAndSet(false,true))
+            main.post(()->{
+                refreshQueued.set(false);
+                if(closed)return;
+                List<Object> old=rows,next=mDCCManager.transferRows();
+                DiffUtil.DiffResult diff=DiffUtil.calculateDiff(new DiffUtil.Callback(){
+                    @Override public int getOldListSize(){return old.size();}
+                    @Override public int getNewListSize(){return next.size();}
+                    @Override public boolean areItemsTheSame(int i,int j){return old.get(i)==next.get(j);}
+                    @Override public boolean areContentsTheSame(int i,int j){
+                        return !(next.get(j) instanceof DCCManager.DownloadInfo);
+                    }
+                });
+                rows=next;
+                diff.dispatchUpdatesTo(this);
+            });
     }
 
-    public void removePendingUpload(DCCServerManager.UploadEntry entry) {
-        int idx = mPendingUploads.indexOf(entry);
-        if (idx == -1)
-            return;
-        mPendingUploads.remove(idx);
-        notifyItemRemoved(getPendingUploadsStart() + idx);
-    }
-
-    @Override
-    public void onUploadCreated(DCCServerManager.UploadEntry uploadEntry) {
-        mActivity.runOnUiThread(() -> {
-            addPendingUpload(uploadEntry);
-        });
-    }
-
-    @Override
-    public void onUploadDestroyed(DCCServerManager.UploadEntry uploadEntry) {
-        mActivity.runOnUiThread(() -> {
-            removePendingUpload(uploadEntry);
-        });
-    }
-
-    @Override
-    public void onSessionCreated(DCCServer dccServer, DCCServer.UploadSession uploadSession) {
-        mActivity.runOnUiThread(() -> {
-            if (!mUploadSessions.contains(uploadSession)) {
-                mUploadSessions.add(uploadSession);
-                notifyItemInserted(mUploadSessions.size() - 1);
-            }
-            removePendingUpload(mDCCManager.getUploadEntry(uploadSession.getServer()));
-        });
-    }
-
-    @Override
-    public void onSessionDestroyed(DCCServer dccServer, DCCServer.UploadSession uploadSession) {
-        mActivity.runOnUiThread(() -> {
-            int idx = mUploadSessions.indexOf(uploadSession);
-            if (idx == -1)
-                return;
-            mUploadSessions.remove(idx);
-            notifyItemRemoved(idx);
-            for (DCCServer.UploadSession ent : mUploadSessions) {
-                if (ent.getServer() == uploadSession.getServer())
-                    return;
-            }
-            addPendingUpload(mDCCManager.getUploadEntry(uploadSession.getServer()));
-        });
-    }
-
-    @Override
-    public void onDownloadCreated(DCCManager.DownloadInfo download) {
-        mActivity.runOnUiThread(() -> {
-            if (!mDownloads.contains(download)) {
-                mDownloads.add(download);
-                notifyItemInserted(getDownloadsStart() + mDownloads.size() - 1);
-            }
-        });
-    }
-
-    @Override
-    public void onDownloadDestroyed(DCCManager.DownloadInfo download) {
-        mActivity.runOnUiThread(() -> {
-            int idx = mDownloads.indexOf(download);
-            if (idx == -1)
-                return;
-            mDownloads.remove(idx);
-            notifyItemRemoved(getDownloadsStart() + idx);
-        });
-    }
-
-    @Override
-    public void onDownloadUpdated(DCCManager.DownloadInfo download) {
-        mActivity.runOnUiThread(() -> {
-            int idx = mDownloads.indexOf(download);
-            if (idx != -1)
-                notifyItemChanged(getDownloadsStart() + idx);
-        });
-    }
+    @Override public void onUploadCreated(DCCServerManager.UploadEntry entry){requestRefresh();}
+    @Override public void onUploadDestroyed(DCCServerManager.UploadEntry entry){requestRefresh();}
+    @Override public void onSessionCreated(DCCServer server,DCCServer.UploadSession session){requestRefresh();}
+    @Override public void onSessionDestroyed(DCCServer server,DCCServer.UploadSession session){requestRefresh();}
+    @Override public void onDownloadCreated(DCCManager.DownloadInfo download){requestRefresh();}
+    @Override public void onDownloadDestroyed(DCCManager.DownloadInfo download){requestRefresh();}
+    @Override public void onDownloadUpdated(DCCManager.DownloadInfo download){requestRefresh();}
 
     private void refreshHistory() {
-        mActivity.runOnUiThread(() -> {
+        main.post(() -> {
+            if(closed)return;
             // Database order (date, id) also handles same-millisecond inserts and
             // deletions outside the loaded page. Never retain all visited entries.
             mHistoryPageStart = -1;

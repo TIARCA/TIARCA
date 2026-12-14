@@ -422,6 +422,34 @@ public class DCCManager implements DCCServerManager.UploadListener, DCCClient.Cl
         }
     }
 
+    /** Shared presentation projection. Never invoke UI or router code under these locks. */
+    List<Object> transferRows() {
+        List<DCCServerManager.UploadEntry> uploads;
+        List<DCCServer.UploadSession> sessions;
+        synchronized (mUploads) {
+            synchronized (mSessions) {
+                uploads=new ArrayList<>(mUploads.values());
+                sessions=new ArrayList<>(mSessions);
+            }
+        }
+        return transferRows(uploads,sessions,getDownloads());
+    }
+
+    static List<Object> transferRows(List<DCCServerManager.UploadEntry> uploads,
+                                     List<DCCServer.UploadSession> sessions,List<DownloadInfo> downloads) {
+        java.util.Set<DCCServer> active=new java.util.HashSet<>(),registered=new java.util.HashSet<>();
+        for(DCCServerManager.UploadEntry entry:uploads)registered.add(entry.getServer());
+        List<Object> rows=new ArrayList<>();
+        for(DCCServer.UploadSession session:sessions)
+            if(registered.contains(session.getServer())){
+                rows.add(session);active.add(session.getServer());
+            }
+        rows.addAll(downloads);
+        for(DCCServerManager.UploadEntry entry:uploads)
+            if(!active.contains(entry.getServer()))rows.add(entry);
+        return rows;
+    }
+
     public boolean hasAnyDownloads() {
         synchronized (mDownloads) {
             return !mDownloads.isEmpty();
