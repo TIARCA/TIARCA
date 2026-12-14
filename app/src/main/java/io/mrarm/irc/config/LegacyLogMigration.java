@@ -10,6 +10,7 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import io.mrarm.irc.util.FilePersistence;
 
 /** Startup-only migration; never merge different SQLite trees or overwrite existing logs. */
 final class LegacyLogMigration {
@@ -80,9 +81,7 @@ final class LegacyLogMigration {
             if (!source.isFile()) throw new IOException("Unexpected chat-log file type");
             try (InputStream input = new FileInputStream(source);
                  FileOutputStream output = new FileOutputStream(target)) {
-                byte[] buffer = new byte[16384];
-                int count;
-                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                FilePersistence.copyLimited(input, output, Long.MAX_VALUE, 16384, "Chat-log size overflow");
                 output.getFD().sync();
             }
         }

@@ -82,3 +82,7 @@ Unificati scrittura atomica con verifica streaming, scrittura sincronizzata di f
 ### R1 — staging Lua in un solo passaggio
 
 Staging completo prima delle modifiche live: un solo passaggio sulle sezioni binarie AutoMod, nessuna mappa di sorgenti/stati di tutti gli script mantenuta in RAM, cache del solo staging svuotata per script. Condivisione scrittura atomica stato Lua e cleanup directory, senza seguire link simbolici. Consensi esclusi; mantenuti formato, validazione, recupero della directory precedente e test di fallimento staging/pubblicazione. Saldo Java -1798 byte; verifica Android e CI ancora non eseguite al momento della scrittura. R1 resta aperto.
+
+### R1 — preset e persistenza configurazioni
+
+Preparazione dei preset uno alla volta, senza mantenere in RAM tutti gli oggetti ThemeInfo. Conservati nomi, asset, controlli di duplicazione, limiti e protocollo di recovery. Condivisa copia streaming anche per SAF e migrazione log, mantenendo flush, gestione letture a zero e confronto dei log prima della cancellazione. Unificata serializzazione JSON per server, ordine, alias, notifiche e autoconnect. Test multi-preset e test esistenti conservati. Saldo Java -1202 byte. Il recovery globale resta non atomico: non introdurre un secondo journal globale solo per chiudere A45-05; verificare i casi di guasto reali in R6. La fase R1 può passare alla revisione notifiche R2 dopo CI verde, con questi rischi registrati; nessuna attestazione di verifica Android.

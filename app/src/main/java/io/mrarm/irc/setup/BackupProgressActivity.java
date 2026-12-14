@@ -30,6 +30,7 @@ import io.mrarm.irc.config.BackupManager;
 import io.mrarm.irc.R;
 import io.mrarm.irc.util.AppExecutors;
 import io.mrarm.irc.util.DiagnosticLog;
+import io.mrarm.irc.util.FilePersistence;
 
 public class BackupProgressActivity extends SetupProgressActivity {
 
@@ -414,20 +415,7 @@ public class BackupProgressActivity extends SetupProgressActivity {
     }
 
     static long copyArchive(InputStream input, OutputStream output) throws IOException {
-        long total = 0;
-        byte[] buffer = new byte[16384];
-        int count;
-        while ((count = input.read(buffer)) != -1) {
-            if (count == 0) {
-                int value = input.read();
-                if (value == -1) break;
-                output.write(value);
-                total++;
-            } else {
-                output.write(buffer, 0, count);
-                total += count;
-            }
-        }
+        long total = FilePersistence.copyLimited(input, output, Long.MAX_VALUE, 16384, "Backup size overflow");
         output.flush();
         return total;
     }

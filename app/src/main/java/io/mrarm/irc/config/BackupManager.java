@@ -129,10 +129,8 @@ public class BackupManager {
             List<String> serverOrder = new ArrayList<>();
             for (ServerConfigData data : servers) {
                 serverOrder.add(data.uuid.toString());
-                writer = new StringWriter();
-                SettingsHelper.getGson().toJson(data, writer);
                 params.setFileNameInZip(BACKUP_SERVER_PREFIX + data.uuid + BACKUP_SERVER_SUFFIX);
-                zipFile.addStream(new ByteArrayInputStream(writer.toString().getBytes(StandardCharsets.UTF_8)), params);
+                zipFile.addStream(jsonStream(data), params);
                 File sslCertsFile = configManager.getServerSSLCertsFile(data.uuid);
                 synchronized (ServerCertificateManager.get(sslCertsFile)) {
                     if (hasCommittedFile(sslCertsFile)) {
@@ -174,10 +172,7 @@ public class BackupManager {
             ThemeBackup.export(context, themeManager, zipFile, params);
 
             params.setFileNameInZip(BACKUP_USER_PRESETS_PATH);
-            String[] importedPresetIds = UserPresetStore.snapshotMarkedPresetIds(context)
-                    .toArray(new String[0]);
-            zipFile.addStream(new ByteArrayInputStream(
-                    SettingsHelper.getGson().toJson(importedPresetIds).getBytes(StandardCharsets.UTF_8)), params);
+            zipFile.addStream(jsonStream(UserPresetStore.snapshotMarkedPresetIds(context).toArray(new String[0])), params);
             // User-imported Lua sources are backed up, but activation and
             // send permissions are ALWAYS excluded and must be granted again.
             LuaScriptStore.get(context).exportToBackup(zipFile, params);
@@ -544,8 +539,16 @@ public class BackupManager {
         }
     }
 
+    private static byte[] jsonBytes(Object value) {
+        return SettingsHelper.getGson().toJson(value).getBytes(StandardCharsets.UTF_8);
+    }
+
     private static InputStream jsonStream(Object value) {
-        return new ByteArrayInputStream(SettingsHelper.getGson().toJson(value).getBytes(StandardCharsets.UTF_8));
+        return new ByteArrayInputStream(jsonBytes(value));
+    }
+
+    static void writeJson(File target, Object value) throws IOException {
+        writeAtomic(target, jsonBytes(value));
     }
 
     private static boolean localPreference(String key) {

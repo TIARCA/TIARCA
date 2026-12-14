@@ -63,6 +63,12 @@ public final class FilePersistence {
         long total = 0;
         int count;
         while ((count = input.read(buffer)) != -1) {
+            if (count == 0) {
+                int value = input.read();
+                if (value == -1) break;
+                buffer[0] = (byte) value;
+                count = 1;
+            }
             if (count > limit - total) throw new IOException(error);
             output.write(buffer, 0, count);
             total += count;

@@ -6,7 +6,6 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStreamReader;
-import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import android.util.AtomicFile;
 import android.util.Log;
@@ -141,10 +140,7 @@ public class NotificationRuleManager {
 
     private static boolean persist(Context context, UserRuleSettings settings) {
         try {
-            StringWriter writer = new StringWriter();
-            SettingsHelper.getGson().toJson(settings, writer);
-            BackupManager.writeAtomic(new File(context.getFilesDir(), RULES_PATH),
-                    writer.toString().getBytes(StandardCharsets.UTF_8));
+            BackupManager.writeJson(new File(context.getFilesDir(), RULES_PATH), settings);
             return true;
         } catch (IOException | RuntimeException error) {
             Log.w("NotificationRules", "Cannot save notification settings", error);

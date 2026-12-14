@@ -287,8 +287,7 @@ public class ServerConfigManager {
             mServersPath.mkdirs();
             ServerOrderData orderData = new ServerOrderData();
             orderData.order = orderStr;
-            BackupManager.writeAtomic(new File(mServersPath, SERVER_ORDER_FILENAME),
-                    SettingsHelper.getGson().toJson(orderData).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            BackupManager.writeJson(new File(mServersPath, SERVER_ORDER_FILENAME), orderData);
         }
         DiagnosticLog.d(mContext, "CONFIG", () ->
                 "Server order persisted entries=" + orderStr.size());
@@ -334,9 +333,8 @@ public class ServerConfigManager {
             synchronized (mIOLock) {
                 if (!mServersPath.isDirectory() && !mServersPath.mkdirs())
                     throw new IOException("Unable to create server configuration directory");
-                BackupManager.writeAtomic(new File(mServersPath, SERVER_FILE_PREFIX + data.uuid +
-                        SERVER_FILE_SUFFIX), SettingsHelper.getGson().toJson(data)
-                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                BackupManager.writeJson(new File(mServersPath, SERVER_FILE_PREFIX + data.uuid +
+                        SERVER_FILE_SUFFIX), data);
             }
             if (mServersMap.containsKey(data.uuid)) {
                 existed = true;

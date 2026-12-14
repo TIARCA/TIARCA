@@ -19,9 +19,7 @@ import java.util.List;
 import java.util.Collections;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -115,12 +113,12 @@ public final class ThemeBackup implements AutoCloseable {
     }
 
     private void read(ZipFile zip) throws IOException {
-        Map<UUID, ThemeInfo> metadata = new HashMap<>();
         Set<String> seen = new HashSet<>();
         for (FileHeader header : zip.getFileHeaders()) {
             String name = header.getFileName();
             if (header.isDirectory()) continue;
             if (name.startsWith(METADATA_PREFIX) && name.endsWith(METADATA_SUFFIX)) {
+                if (!seen.add(name)) throw new IOException("Duplicate preset UUID");
                 String id = name.substring(METADATA_PREFIX.length(),
                         name.length() - METADATA_SUFFIX.length());
                 UUID uuid;
@@ -130,31 +128,26 @@ public final class ThemeBackup implements AutoCloseable {
                 } catch (IllegalArgumentException failure) {
                     throw new IOException("Invalid preset UUID", failure);
                 }
-                if (metadata.containsKey(uuid)) throw new IOException("Duplicate preset UUID");
                 byte[] json;
                 try (InputStream input = zip.getInputStream(header)) {
                     json = ThemeArchive.readLimited(input, ThemeArchive.MAX_JSON_BYTES);
                 }
                 ThemeInfo info = ThemeArchive.readMetadata(new ByteArrayInputStream(json));
-                metadata.put(uuid, info);
-                File target = new File(staging, metadataPath(uuid));
-                FilePersistence.writeSynced(target, json);
+                FilePersistence.writeSynced(new File(staging, metadataPath(uuid)), json);
+                int total = 0;
+                List<String> paths = ThemeArchive.getDeclaredAssetPaths(info);
+                if (paths.size() + 1 > ThemeArchive.MAX_ENTRIES)
+                    throw new IOException("Too many preset assets");
+                for (String declared : paths) {
+                    String path = assetPath(uuid, declared);
+                    FileHeader asset = zip.getFileHeader(path);
+                    if (asset != null)
+                        total += copy(zip, asset, new File(staging, path),
+                                Math.min(ThemeArchive.MAX_ASSET_BYTES,
+                                        ThemeArchive.MAX_TOTAL_ASSET_BYTES - total));
+                }
             } else if (name.startsWith(ASSETS_PREFIX) || ACTIVE_BACKGROUND.equals(name)) {
                 if (!seen.add(name)) throw new IOException("Duplicate preset asset");
-            }
-        }
-        for (Map.Entry<UUID, ThemeInfo> entry : metadata.entrySet()) {
-            int total = 0;
-            java.util.List<String> paths = ThemeArchive.getDeclaredAssetPaths(entry.getValue());
-            if (paths.size() + 1 > ThemeArchive.MAX_ENTRIES)
-                throw new IOException("Too many preset assets");
-            for (String declared : paths) {
-                String path = assetPath(entry.getKey(), declared);
-                FileHeader header = zip.getFileHeader(path);
-                if (header == null) continue;
-                total += copy(zip, header, new File(staging, path),
-                        Math.min(ThemeArchive.MAX_ASSET_BYTES,
-                                ThemeArchive.MAX_TOTAL_ASSET_BYTES - total));
             }
         }
         FileHeader active = zip.getFileHeader(ACTIVE_BACKGROUND);

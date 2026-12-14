@@ -57,7 +57,6 @@ public final class AutoconnectStore {
     public static void write(File file, List<Entry> entries) throws IOException {
         Snapshot snapshot = new Snapshot();
         snapshot.servers = entries;
-        BackupManager.writeAtomic(file, SettingsHelper.getGson().toJson(snapshot)
-                .getBytes(StandardCharsets.UTF_8));
+        BackupManager.writeJson(file, snapshot);
     }
 }

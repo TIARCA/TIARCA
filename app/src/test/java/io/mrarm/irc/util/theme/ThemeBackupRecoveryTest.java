@@ -120,4 +120,34 @@ public class ThemeBackupRecoveryTest {
             assertEquals(Collections.singleton(id.toString()), UserPresetStore.snapshotMarkedPresetIds(context));
         } finally { archive.delete(); }
     }
+
+    @Test public void stagesMultiplePresetsAndTheirOwnAssets() throws Exception {
+        Context context = ApplicationProvider.getApplicationContext();
+        UUID first = UUID.randomUUID(), second = UUID.randomUUID();
+        File file = File.createTempFile("multiple-presets-", ".zip", context.getCacheDir());
+        try {
+            try (ZipFile zip = new ZipFile(file)) {
+                ZipParameters params = new ZipParameters();
+                String metadata = "{\"name\":\"Preset\",\"base\":\"default\",\"formatVersion\":"
+                        + ThemeArchive.FORMAT_VERSION + ",\"assets\":{\""
+                        + ThemeInfo.ASSET_CHAT_BACKGROUND + "\":\"assets/background\"}}";
+                for (UUID id : java.util.Arrays.asList(first, second)) {
+                    // Deliberately put the asset before its metadata.
+                    params.setFileNameInZip("themes/assets/" + id + "/background");
+                    zip.addStream(new ByteArrayInputStream(new byte[]{(byte) (id.equals(first) ? 1 : 2)}), params);
+                    params.setFileNameInZip("themes/theme-" + id + ".json");
+                    zip.addStream(new ByteArrayInputStream(metadata.getBytes(StandardCharsets.UTF_8)), params);
+                }
+            }
+            try (ZipFile zip = new ZipFile(file); ThemeBackup prepared = ThemeBackup.prepare(context, zip)) {
+                prepared.publishPending(new java.util.HashSet<>(java.util.Arrays.asList(first.toString(), second.toString())));
+                File current = new File(context.getFilesDir(), "themes");
+                ThemeBackup.recoverPending(context, current);
+                assertTrue(new File(current, "theme-" + first + ".json").isFile());
+                assertTrue(new File(current, "theme-" + second + ".json").isFile());
+                assertArrayEquals(new byte[]{1}, Files.readAllBytes(new File(current, "assets/" + first + "/background").toPath()));
+                assertArrayEquals(new byte[]{2}, Files.readAllBytes(new File(current, "assets/" + second + "/background").toPath()));
+            }
+        } finally { file.delete(); }
+    }
 }

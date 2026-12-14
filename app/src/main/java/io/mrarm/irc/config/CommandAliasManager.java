@@ -183,13 +183,13 @@ public class CommandAliasManager {
     }
 
     public synchronized void saveUserSettings(Writer writer) {
-        writeSettings(mUserAliases, writer);
+        SettingsHelper.getGson().toJson(snapshot(mUserAliases), writer);
     }
 
-    private static void writeSettings(List<CommandAlias> aliases, Writer writer) {
+    private static UserAliasesSettings snapshot(List<CommandAlias> aliases) {
         UserAliasesSettings settings = new UserAliasesSettings();
         settings.userAliases = new ArrayList<>(aliases);
-        SettingsHelper.getGson().toJson(settings, writer);
+        return settings;
     }
 
     public synchronized boolean saveUserSettings() {
@@ -204,10 +204,7 @@ public class CommandAliasManager {
 
     private boolean persist(List<CommandAlias> aliases) {
         try {
-            java.io.StringWriter writer = new java.io.StringWriter();
-            writeSettings(aliases, writer);
-            BackupManager.writeAtomic(new File(mContext.getFilesDir(), ALIASES_PATH),
-                    writer.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            BackupManager.writeJson(new File(mContext.getFilesDir(), ALIASES_PATH), snapshot(aliases));
             return true;
         } catch (IOException | RuntimeException error) {
             android.util.Log.w("CommandAliases", "Unable to save aliases", error);
