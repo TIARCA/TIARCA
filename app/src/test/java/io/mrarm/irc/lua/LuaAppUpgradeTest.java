@@ -204,8 +204,12 @@ public class LuaAppUpgradeTest {
             ReflectionHelpers.setStaticField(LuaScriptStore.class, "instance", null);
             store = LuaScriptStore.get(app);
             assertEquals(LuaScriptStore.MAX_SCRIPTS, store.list().size());
+            try (java.io.OutputStream output = new java.io.FileOutputStream(backup);
+                 io.mrarm.irc.util.BackupArchive.Writer archive =
+                         new io.mrarm.irc.util.BackupArchive.Writer(output, null)) {
+                store.exportToBackup(archive);
+            }
             try (net.lingala.zip4j.ZipFile zip = new net.lingala.zip4j.ZipFile(backup)) {
-                store.exportToBackup(zip, new net.lingala.zip4j.model.ZipParameters());
                 store.restoreFromBackup(zip);
             }
             assertEquals(LuaScriptStore.MAX_SCRIPTS, store.list().size());
