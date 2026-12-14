@@ -166,13 +166,11 @@ final class LuaScriptStorage {
 
     synchronized void exportValues(ZipFile zip, ZipParameters params, String id,
                                    Map<String,String> values) throws IOException {
-        if(values.isEmpty())return;
-        params.setFileNameInZip(PREFIX + id + ".state.json");
-        zip.addStream(new ByteArrayInputStream(encode(values)),params);
+        if(!values.isEmpty())writeBackup(zip,params,id,values);
     }
 
     synchronized LinkedHashMap<String, String> read(String scriptId) throws IOException {
-        return new LinkedHashMap<>(snapshot(scriptId).values);
+        return snapshot(scriptId).copyValues();
     }
 
     private void write(String scriptId, byte[] data) throws IOException {
@@ -228,9 +226,13 @@ final class LuaScriptStorage {
     synchronized void export(ZipFile zip, ZipParameters params, String id) throws IOException {
         Snapshot state = snapshot(id);
         if (state.values.isEmpty() && !file(id).isFile()) return;
-        byte[] bytes = encode(state.values);
-        params.setFileNameInZip(PREFIX + id + ".state.json");
-        zip.addStream(new ByteArrayInputStream(bytes), params);
+        writeBackup(zip,params,id,state.values);
+    }
+
+    private static void writeBackup(ZipFile zip,ZipParameters params,String id,Map<String,String> values)
+            throws IOException {
+        params.setFileNameInZip(PREFIX+id+".state.json");
+        zip.addStream(new ByteArrayInputStream(encode(values)),params);
     }
 
     /** Prevalidate all state BEFORE the app clears existing scripts on restore. */

@@ -1412,14 +1412,8 @@ public final class LuaScriptDispatcher {
             }
             String[] sender=row.sender();
             LuaUserSnapshot users=new LuaUserSnapshot();
-            try {
-                ServerConnectionInfo connection=ServerConnectionManager.getInstance(context)
-                        .getConnection(UUID.fromString(row.server));
-                if(connection!=null&&connection.isConnected()&&connection.getApiInstance() instanceof ServerConnectionApi) {
-                    ServerConnectionData live=((ServerConnectionApi)connection.getApiInstance()).getServerConnectionData();
-                    users=LuaIdentityQuery.mentions(live,row.channel,row.nick,row.text);
-                }
-            } catch(RuntimeException unavailable) {users=new LuaUserSnapshot();}
+            try {users=LuaIdentityQuery.mentions(liveConnectionData(row.server),row.channel,row.nick,row.text);}
+            catch(RuntimeException unavailable) {users=new LuaUserSnapshot();}
             Bundle data=eventData(row.script,"message",row.server,row.channel,row.nick,row.text,
                     "normal",row.at,row.source,LuaChannelSnapshot.empty(),users,true);
             data.putStringArray(LuaDiagnosticService.EXTRA_SENDER,Arrays.copyOf(sender,5));
@@ -1614,16 +1608,7 @@ public final class LuaScriptDispatcher {
                             "normal".equals(messageType);
                     if ((legacy || query != null || mentions) && !connectionChecked) {
                         connectionChecked = true;
-                        if (!"disconnected".equals(event)) {
-                            try {
-                                ServerConnectionInfo conn = ServerConnectionManager.getInstance(context)
-                                        .getConnection(UUID.fromString(server));
-                                if (conn != null && conn.isConnected() &&
-                                        conn.getApiInstance() instanceof ServerConnectionApi)
-                                    connectionData = ((ServerConnectionApi) conn.getApiInstance())
-                                            .getServerConnectionData();
-                            } catch (RuntimeException ignored) { }
-                        }
+                        if (!"disconnected".equals(event))connectionData=liveConnectionData(server);
                     }
                     LuaChannelSnapshot channels = LuaChannelSnapshot.empty();
                     LuaUserSnapshot users = new LuaUserSnapshot();
@@ -1754,6 +1739,15 @@ public final class LuaScriptDispatcher {
         return accepted||durableAccepted;
     }
 
+    private ServerConnectionData liveConnectionData(String server) {
+        try {
+            ServerConnectionInfo conn=ServerConnectionManager.getInstance(context).getConnection(UUID.fromString(server));
+            if(conn!=null&&conn.isConnected()&&conn.getApiInstance() instanceof ServerConnectionApi)
+                return ((ServerConnectionApi)conn.getApiInstance()).getServerConnectionData();
+        } catch(RuntimeException ignored) { }
+        return null;
+    }
+
     private boolean currentEvent(Pending request) {
         return dispatchSlots.valid(request.slot) && request.epoch == identityEpoch.get() &&
                 !console.isPaused(request.server) &&
@@ -1848,26 +1842,7 @@ public final class LuaScriptDispatcher {
             if(script.allowStorage&&script.allowUserInfo&&LuaModerationPolicy.v4Script(script)&&
                     request.archiveWire!=null&&"message".equals(request.event))
                 request.sampleReplay=new Bundle(data);
-            request.sentNanos = System.nanoTime();
-            metrics.queue(request.sentNanos - request.receivedNanos);
-            // Messenger may recycle the Message after send; inspect Bundle first.
-            ArrayList<String> rows = data.getStringArrayList(LuaDiagnosticService.EXTRA_USER_FIELDS);
-            int rowCount = rows == null ? 0 : rows.size() / LuaUserSnapshot.FIELDS;
-            boolean fullStorage = script.allowStorage &&
-                    data.containsKey(LuaDiagnosticService.EXTRA_STORAGE_PAIRS);
-            Messenger destination=remote;
-            if (!sendMessage(message, request)) {
-                metrics.inc(LuaEngineMetrics.Count.IPC_FAILED);
-                sentStorageVersions.remove(script.id);
-                preserveInboxOnIpcFailure(request,destination);
-                finishSlot(request.slot);
-            } else {
-                metrics.inc(LuaEngineMetrics.Count.IPC_SENT);
-                metrics.add(LuaEngineMetrics.Count.ROSTER_ROWS, rowCount);
-                if (fullStorage) metrics.inc(LuaEngineMetrics.Count.STORAGE_SNAPSHOT);
-                if (script.allowStorage)
-                    sentStorageVersions.put(script.id, request.storageVersion);
-            }
+            sendEvent(message,request,script.allowStorage,false);
         } catch (IOException failure) {
             metrics.inc(LuaEngineMetrics.Count.STORAGE_FAILURE);
             sentStorageVersions.remove(script.id);
@@ -1877,6 +1852,28 @@ public final class LuaScriptDispatcher {
             }
             finishSlot(request.slot);
         }
+    }
+
+    private void sendEvent(Message message,Pending request,boolean canStore,boolean replay) {
+        request.sentNanos=System.nanoTime();
+        if(!replay)metrics.queue(request.sentNanos-request.receivedNanos);
+        // Inspect before Messenger can recycle the Message.
+        Bundle data=message.getData();
+        ArrayList<String> rows=replay?null:data.getStringArrayList(LuaDiagnosticService.EXTRA_USER_FIELDS);
+        int rowCount=rows==null?0:rows.size()/LuaUserSnapshot.FIELDS;
+        boolean fullStorage=canStore&&data.containsKey(LuaDiagnosticService.EXTRA_STORAGE_PAIRS);
+        Messenger destination=remote;
+        if(!sendMessage(message,request)) {
+            metrics.inc(LuaEngineMetrics.Count.IPC_FAILED);
+            sentStorageVersions.remove(request.scriptId);
+            preserveInboxOnIpcFailure(request,destination);
+            finishSlot(request.slot);
+            return;
+        }
+        metrics.inc(LuaEngineMetrics.Count.IPC_SENT);
+        if(!replay)metrics.add(LuaEngineMetrics.Count.ROSTER_ROWS,rowCount);
+        if(fullStorage)metrics.inc(LuaEngineMetrics.Count.STORAGE_SNAPSHOT);
+        if(canStore)sentStorageVersions.put(request.scriptId,request.storageVersion);
     }
 
     private static String safeHistoricIdentity(String value, int limit) {
@@ -2158,18 +2155,7 @@ public final class LuaScriptDispatcher {
             data.putStringArrayList(LuaDiagnosticService.EXTRA_STORAGE_PAIRS,revision.pairs());
             Message message=Message.obtain(null,LuaDiagnosticService.REQUEST_EVENT);
             message.setData(data);
-            request.sentNanos=System.nanoTime();
-            Messenger destination=remote;
-            if(sendMessage(message,request)) {
-                metrics.inc(LuaEngineMetrics.Count.IPC_SENT);
-                metrics.inc(LuaEngineMetrics.Count.STORAGE_SNAPSHOT);
-                sentStorageVersions.put(id,revision.version);
-            } else {
-                metrics.inc(LuaEngineMetrics.Count.IPC_FAILED);
-                sentStorageVersions.remove(id);
-                preserveInboxOnIpcFailure(request,destination);
-                finishSlot(request.slot);
-            }
+            sendEvent(message,request,true,true);
         } catch(IOException failure) {
             metrics.inc(LuaEngineMetrics.Count.STORAGE_FAILURE);
             sentStorageVersions.remove(id);
@@ -2286,76 +2272,12 @@ public final class LuaScriptDispatcher {
                     enqueueOnly("journal_status", request.server, "", "", result, "stats",
                             System.currentTimeMillis()/1000, script.id);
                 });
-            } else if ("export".equals(kind)) {
-                if (!script.allowStorage || !"command".equals(request.event) ||
-                        !target.isEmpty() || !("1".equals(value) || value.matches("hours:[1-9][0-9]{0,3}"))) continue;
-                final int hours = "1".equals(value) ? 0 : Integer.parseInt(value.substring(6));
-                if (hours > 8760) continue;
-                final long exportTime = request.eventTimestamp > 0 ? request.eventTimestamp : System.currentTimeMillis()/1000L;
-                final String networkName = journalNetworkName(request.server);
-                io.post(() -> {
-                    try {
-                        java.io.File snapshot = journal.snapshot(script.id, request.server, script.name,
-                                networkName, hours, exportTime);
-                        main.post(() -> {
-                            try { journal.share(snapshot); }
-                            catch (RuntimeException error) {
-                                console.log(request.server, script.name,
-                                        "Lua journal export unavailable");
-                            }
-                        });
-                    } catch (IOException error) {
-                        console.log(request.server, script.name,
-                                "Lua journal export failed: " + error.getMessage());
-                    }
-                });
-            } else if ("rotate".equals(kind) || "archive".equals(kind)) {
-                // Explicit, script-controlled local command; no Collector-specific
-                // moderation or collection logic runs in the Android host.
-                if (!script.allowStorage || !"command".equals(request.event) ||
-                        !target.isEmpty() || !"1".equals(value)) continue;
-                // The old script already emits rotate/archive actions for these
-                // commands. Only an explicit local Harvester command can opt into
-                // the native verified save-and-confirm UI; no Lua deletion API.
-                final boolean verifiedSave = "harvester.lua".equals(script.name) &&
-                        (("rotate".equals(kind) && "harvester exportreset confirm".equals(
-                                request.commandText.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " "))) ||
-                         ("archive".equals(kind) && "harvester archive confirm".equals(
-                                request.commandText.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " "))));
-                io.post(() -> {
-                    try {
-                        if (verifiedSave) {
-                            java.io.File archive = "rotate".equals(kind)
-                                    ? journal.rotateArchive(script.id, request.server)
-                                    : journal.latestArchive(script.id, request.server);
-                            String filename = LuaScriptJournal.archiveExportName(script.name,
-                                    journalNetworkName(request.server), archive);
-                            main.post(() -> {
-                                try {
-                                    LuaJournalExportActivity.open(context, script.id, request.server,
-                                            archive.getName(), filename);
-                                } catch (RuntimeException error) {
-                                    console.log(request.server, script.name,
-                                            "Lua journal save unavailable; archive retained");
-                                }
-                            });
-                            return;
-                        }
-                        java.io.File snapshot = "rotate".equals(kind)
-                                ? journal.rotate(script.id, request.server, script.name, journalNetworkName(request.server))
-                                : journal.snapshotLastArchive(script.id, request.server, script.name, journalNetworkName(request.server));
-                        main.post(() -> {
-                            try { journal.share(snapshot); }
-                            catch (RuntimeException error) {
-                                console.log(request.server, script.name,
-                                        "Lua archived journal share unavailable; archive retained");
-                            }
-                        });
-                    } catch (IOException error) {
-                        console.log(request.server, script.name,
-                                "Lua archived journal operation failed: " + error.getMessage());
-                    }
-                });
+            } else if ("export".equals(kind)||"rotate".equals(kind)||"archive".equals(kind)) {
+                if(!script.allowStorage||!"command".equals(request.event)||!target.isEmpty())continue;
+                boolean export="export".equals(kind);
+                if(!("1".equals(value)||(export&&value.matches("hours:[1-9][0-9]{0,3}"))))continue;
+                int hours="1".equals(value)?0:Integer.parseInt(value.substring(6));
+                if(hours<=8760)exportJournal(script,request,kind,hours);
             } else if ("query".equals(kind)) {
                 LuaIdentityQuery query = LuaIdentityQuery.parse(target, value);
                 if (query != null && subscriptions.usesIdentityV2(id, request.server) &&
@@ -2428,6 +2350,42 @@ public final class LuaScriptDispatcher {
         }
         if(!automatic.isEmpty())enqueueAutoEffects(script,request,automatic);
         return true;
+    }
+
+    private void exportJournal(LuaScriptStore.Script script,Pending request,String kind,int hours) {
+        boolean export="export".equals(kind),rotate="rotate".equals(kind);
+        String command=request.commandText.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+"," ");
+        boolean verified=!export&&"harvester.lua".equals(script.name)&&
+                (rotate?"harvester exportreset confirm":"harvester archive confirm").equals(command);
+        long time=request.eventTimestamp>0?request.eventTimestamp:System.currentTimeMillis()/1000L;
+        String network=export?journalNetworkName(request.server):null;
+        io.post(()->{
+            try {
+                String name=export?network:journalNetworkName(request.server);
+                if(verified) {
+                    File archive=rotate?journal.rotateArchive(script.id,request.server):
+                            journal.latestArchive(script.id,request.server);
+                    String filename=LuaScriptJournal.archiveExportName(script.name,name,archive);
+                    main.post(()->{
+                        try {LuaJournalExportActivity.open(context,script.id,request.server,archive.getName(),filename);}
+                        catch(RuntimeException error) {console.log(request.server,script.name,
+                                "Lua journal save unavailable; archive retained");}
+                    });
+                    return;
+                }
+                File snapshot=export?journal.snapshot(script.id,request.server,script.name,name,hours,time):
+                        rotate?journal.rotate(script.id,request.server,script.name,name):
+                                journal.snapshotLastArchive(script.id,request.server,script.name,name);
+                main.post(()->{
+                    try {journal.share(snapshot);}
+                    catch(RuntimeException error) {console.log(request.server,script.name,export?
+                            "Lua journal export unavailable":"Lua archived journal share unavailable; archive retained");}
+                });
+            } catch(IOException error) {
+                console.log(request.server,script.name,(export?"Lua journal export failed: ":
+                        "Lua archived journal operation failed: ")+error.getMessage());
+            }
+        });
     }
 
     private String journalNetworkName(String server) {

@@ -13,7 +13,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 
 /**
  * AutoMod's durable state, isolated by installed script UUID. Infraction rows
@@ -423,16 +422,14 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                     throw new IOException("AutoMod event already committed or invalid receipt");
                 // Sample/infraction/statistic actions cannot touch generic
                 // settings. Read them only for an actual generic mutation.
-                Map<String,String> values=null;
+                LuaStorageQuota.Editor editor=null;
                 boolean changed=false;
                 LuaAutoModSamples.Row completedSample=null;
                 boolean statRecorded=false,infractionRecorded=false;
                 for(int i=0;i<actions.size();i+=3) {
                     String op=actions.get(i),key=actions.get(i+1),value=actions.get(i+2);
                     if(!"store".equals(op)&&!"erase".equals(op))continue;
-                    if(!LuaScriptStorage.validKey(key))throw new IOException("Invalid AutoMod storage key");
-                    if("store".equals(op)&&!LuaScriptStorage.validValue(value))throw new IOException("Invalid AutoMod storage value");
-                    if("erase".equals(op)&&!"1".equals(value))throw new IOException("Invalid AutoMod erase value");
+                    int size=LuaStorageQuota.mutationBytes(op,key,value);
                     if(LuaAutoModConfig.reserved(key)) {
                         if(p.node>0)throw new IOException("AutoMod preferences cannot change during a moderation decision");
                         LuaAutoModConfig.apply(new LuaAutoModConfigStorage(db,script),p.server,op,key,value);
@@ -461,17 +458,14 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                     } else if(INFRACTION.equals(key)||shardKey(key)||obsolete(key)) {
                         throw new IOException("Read-only or obsolete AutoMod infraction protocol");
                     } else {
-                        if(values==null)values=settings(db,script);
+                        if(editor==null)editor=new LuaStorageQuota.Editor(settings(db,script));
                         if(LuaAutoModStats.legacyKey(key))statsMigrated.remove(script);
-                        if("store".equals(op)) {
-                            if(!Objects.equals(values.put(key,value),value)) {
-                                writeSetting(db,script,key,value);changed=true;
-                            }
-                        } else if(values.remove(key)!=null) {
-                            db.delete("settings","script=? AND k=?",new String[]{script,key});changed=true;
+                        if(editor.change(key,value,size)) {
+                            if(size!=0)writeSetting(db,script,key,value);
+                            else db.delete("settings","script=? AND k=?",new String[]{script,key});
+                            changed=true;
                         }
                     }
-                    if(values!=null)LuaScriptStorage.checkTotal(values);
                 }
                 if(p.sample!=null) {
                     if(completedSample==null)throw new IOException("Missing AutoMod sample completion");

@@ -55,4 +55,15 @@ public class LuaStorageQuotaTest {
         assertEquals(32, next.size());
         assertEquals("new", new java.util.ArrayList<>(next.keySet()).get(31));
     }
+
+    @Test public void sharedEditorTracksNoopReplacementAndErase() throws Exception {
+        LuaStorageQuota.Editor editor=new LuaStorageQuota.Editor(java.util.Collections.emptyMap());
+        int bytes=LuaStorageQuota.mutationBytes("store","k","é");
+        assertEquals(3,bytes);
+        assertTrue(editor.change("k","é",bytes));
+        assertFalse(editor.change("k","é",bytes));
+        assertTrue(editor.change("k","1",LuaStorageQuota.mutationBytes("erase","k","1")));
+        assertFalse(editor.change("k","1",0));
+        assertTrue(editor.values.isEmpty());
+    }
 }

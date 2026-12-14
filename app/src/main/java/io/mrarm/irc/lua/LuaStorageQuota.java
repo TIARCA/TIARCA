@@ -47,43 +47,47 @@ final class LuaStorageQuota {
         checkLimits(values.size(), total);
     }
 
+    static int mutationBytes(String op,String key,String value) throws IOException {
+        if(!validKey(key))throw new IOException("Invalid Lua storage key");
+        if("store".equals(op))return entryBytes(key,value);
+        if(!"erase".equals(op)||!"1".equals(value))throw new IOException("Invalid Lua erase value");
+        return 0;
+    }
+
+    static final class Editor {
+        final LinkedHashMap<String,String> values;
+        private final Map<String,Integer> sizes=new HashMap<>();
+        private int total;
+        Editor(Map<String,String> before) throws IOException {
+            values=new LinkedHashMap<>(before);
+            checkLimits(values.size(),0);
+            for(Map.Entry<String,String> entry:values.entrySet()) {
+                int size=entryBytes(entry.getKey(),entry.getValue());
+                sizes.put(entry.getKey(),size);
+                total+=size;
+            }
+            checkLimits(values.size(),total);
+        }
+        boolean change(String key,String value,int size) throws IOException {
+            Integer previous=size==0?sizes.remove(key):sizes.put(key,size);
+            total+=size-(previous==null?0:previous);
+            String old=size==0?values.remove(key):values.put(key,value);
+            checkLimits(values.size(),total);
+            return !java.util.Objects.equals(old,size==0?null:value);
+        }
+    }
+
     /** Account for each existing entry once, then only for changed entries.
      * Enforce quotas after every mutation, not just at the end of the batch. */
     static LinkedHashMap<String, String> apply(Map<String, String> before, List<String> actions)
             throws IOException {
-        LinkedHashMap<String, String> values = new LinkedHashMap<>(before);
-        Map<String, Integer> sizes = null;
-        int total = 0;
-        for (int i = 0; i < actions.size(); i += 3) {
-            String op = actions.get(i), key = actions.get(i + 1), value = actions.get(i + 2);
-            if (!"store".equals(op) && !"erase".equals(op)) continue;
-            if (sizes == null) {
-                // Events without storage mutations must not scan existing values.
-                sizes = new HashMap<>();
-                checkLimits(values.size(), 0);
-                for (Map.Entry<String, String> entry : values.entrySet()) {
-                    int size = entryBytes(entry.getKey(), entry.getValue());
-                    sizes.put(entry.getKey(), size);
-                    total += size;
-                }
-                checkLimits(values.size(), total);
-            }
-            if (!validKey(key)) throw new IOException("Invalid Lua storage key");
-            if ("store".equals(op)) {
-                byte[] bytes = encodeValue(value);
-                if (bytes == null) throw new IOException("Invalid Lua storage value");
-                int size = key.length() + bytes.length;
-                Integer old = sizes.put(key, size);
-                total += size - (old == null ? 0 : old);
-                values.put(key, value);
-            } else {
-                if (!"1".equals(value)) throw new IOException("Invalid Lua erase value");
-                Integer old = sizes.remove(key);
-                if (old != null) total -= old;
-                values.remove(key);
-            }
-            checkLimits(values.size(), total);
+        Editor editor=null;
+        for(int i=0;i<actions.size();i+=3) {
+            String op=actions.get(i),key=actions.get(i+1),value=actions.get(i+2);
+            if(!"store".equals(op)&&!"erase".equals(op))continue;
+            if(editor==null)editor=new Editor(before);
+            editor.change(key,value,mutationBytes(op,key,value));
         }
-        return values;
+        return editor==null?new LinkedHashMap<>(before):editor.values;
     }
 }

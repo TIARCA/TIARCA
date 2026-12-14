@@ -10,7 +10,9 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import static org.junit.Assert.*;
@@ -710,5 +712,24 @@ public class LuaAutoModStorageTest {
         try(android.database.Cursor c=raw.rawQuery("SELECT cut FROM stats_coverage WHERE channel='#room'",null)) {
             assertTrue(c.moveToFirst());assertEquals(t+4,c.getLong(0));
         }
+    }
+
+    @Test public void genericMutationQuotaIsAtomicAndNoopRemainsNoop() throws Exception {
+        LuaScriptStorage.Snapshot state=db.snapshot(SCRIPT,SERVER,null,NOW,false);
+        assertTrue(db.commit(SCRIPT,state.version,Arrays.asList("store","custom","é","store","other","x")));
+        state=db.snapshot(SCRIPT,SERVER,null,NOW+1,false);
+        assertFalse(db.commit(SCRIPT,state.version,Arrays.asList("store","custom","é")));
+        state=db.snapshot(SCRIPT,SERVER,null,NOW+2,false);
+        List<String> actions=new ArrayList<>();
+        for(int i=0;i<LuaStorageQuota.MAX_KEYS-1;i++)
+            java.util.Collections.addAll(actions,"store","key"+i,"x");
+        java.util.Collections.addAll(actions,"erase","custom","1");
+        assertEquals(LuaDiagnosticService.MAX_ACTIONS*3,actions.size());
+        try {db.commit(SCRIPT,state.version,actions);fail("Intermediate quota accepted");}
+        catch(IOException expected) {assertEquals("Too many Lua storage keys",expected.getMessage());}
+        Map<String,String> retained=db.portable(SCRIPT);
+        assertEquals(2,retained.size());
+        assertEquals("é",retained.get("custom"));
+        assertEquals("x",retained.get("other"));
     }
 }
