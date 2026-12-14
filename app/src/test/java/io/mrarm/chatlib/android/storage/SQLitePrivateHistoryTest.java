@@ -99,6 +99,26 @@ public class SQLitePrivateHistoryTest {
         }
     }
 
+    @Test public void privatePeerMetadataTracksLatestMessageWithoutChangingHistoryIds() {
+        PrivateHistoryScope owner=new PrivateHistoryScope("owner");
+        long first=file.addMessage("Alice",new MessageInfo(null,new Date(2000),"first",
+                MessageInfo.MessageType.NORMAL),owner);
+        long second=file.addMessage("Bob",new MessageInfo(null,new Date(3000),"second",
+                MessageInfo.MessageType.NORMAL),owner);
+        long third=file.addMessage("OldNick",new MessageInfo(null,new Date(1000),"older",
+                MessageInfo.MessageType.NORMAL),owner);
+        assertEquals(first+1,second);
+        assertEquals(second+1,third);
+        assertEquals("Bob",file.privateHistoryEntries().get(0).nick);
+        assertEquals(3,file.getMessages("Bob",-1,0,10,false,null,owner).getMessages().size());
+        file.addMessage("NewNick",new MessageInfo(null,new Date(3000),"same timestamp",
+                MessageInfo.MessageType.NORMAL),owner);
+        assertEquals("NewNick",file.privateHistoryEntries().get(0).nick);
+        file.close(false);
+        assertEquals(third+2,file.addMessage("NewNick",new MessageInfo(null,new Date(4000),"reopen",
+                MessageInfo.MessageType.NORMAL),owner));
+    }
+
     @Test public void outgoingUpdateReplacesRowAndDoesNotResurrectDeletedMessage() {
         MessageInfo local = new MessageInfo(null, new Date(), "hello", MessageInfo.MessageType.NORMAL)
                 .withDelivery(MessageInfo.DeliveryState.PENDING, "local-id", null);

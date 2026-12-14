@@ -195,20 +195,25 @@ public final class SQLiteMessageStorageFile {
         open();
         String stream=stream(channel,scope);
         if(insert==null)insert=db.compileStatement("INSERT INTO "+HISTORY+" ("+COLUMNS+",stream,day,private_owner,_id)"
-                +" SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,coalesce(max(_id),0)+1 FROM "+HISTORY+" WHERE stream=?7 AND day=?8");
+                +" VALUES(?,?,?,?,?,?,?,?,?,?)");
         db.beginTransaction();
         try {
+            long id=DatabaseUtils.longForQuery(db,"SELECT coalesce(max(_id),0)+1 FROM "+HISTORY+" WHERE stream=? AND day=?",
+                    new String[]{stream,Long.toString(day)});
             bindMessage(insert,message);
             insert.bindString(7,stream);insert.bindLong(8,day);insert.bindString(9,scope==null?"":scope.owner);
-            insert.execute();
-            long id=DatabaseUtils.longForQuery(db,"SELECT max(_id) FROM "+HISTORY+" WHERE stream=? AND day=?",
-                    new String[]{stream,Long.toString(day)});
+            insert.bindLong(10,id);insert.execute();
             if(scope!=null&&(message.getType()==MessageInfo.MessageType.NORMAL
                     ||message.getType()==MessageInfo.MessageType.NOTICE||message.getType()==MessageInfo.MessageType.ME)){
                 long at=message.getDate().getTime();
-                db.execSQL("INSERT OR IGNORE INTO tiarca_private_peers VALUES(?,?,?,?)",new Object[]{day,scope.owner,channel,at});
-                db.execSQL("UPDATE tiarca_private_peers SET nick=?,at=? WHERE day=? AND owner=? AND at<=?",
-                        new Object[]{channel,at,day,scope.owner,at});
+                try(SQLiteStatement peer=db.compileStatement(
+                        "UPDATE tiarca_private_peers SET nick=?,at=? WHERE day=? AND owner=? AND at<=?")){
+                    peer.bindString(1,channel);peer.bindLong(2,at);peer.bindLong(3,day);
+                    peer.bindString(4,scope.owner);peer.bindLong(5,at);
+                    if(peer.executeUpdateDelete()==0)
+                        db.execSQL("INSERT OR IGNORE INTO tiarca_private_peers VALUES(?,?,?,?)",
+                                new Object[]{day,scope.owner,channel,at});
+                }
             }
             db.setTransactionSuccessful();
             return id;
