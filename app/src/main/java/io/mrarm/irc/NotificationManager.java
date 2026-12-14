@@ -22,7 +22,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
-import java.util.regex.Pattern;
 
 import io.mrarm.chatlib.ChatApi;
 import io.mrarm.chatlib.dto.MessageId;
@@ -507,7 +506,7 @@ public class NotificationManager {
     public static class ConnectionManager {
 
         private final ServerConnectionInfo mConnection;
-        private final Map<NotificationRule, Pattern> mCompiledPatterns = new java.util.WeakHashMap<>();
+        private final Map<NotificationRule, NotificationRule.ResolvedPattern> mCompiledPatterns = new java.util.WeakHashMap<>();
         private final Map<String, ChannelNotificationManager> mChannels = new HashMap<>();
         private final List<UnreadMessageCountCallback> mUnreadCallbacks = new ArrayList<>();
 
@@ -519,7 +518,7 @@ public class NotificationManager {
             return mConnection;
         }
 
-        public Map<NotificationRule, Pattern> getCompiledPatterns() {
+        public Map<NotificationRule, NotificationRule.ResolvedPattern> getCompiledPatterns() {
             return mCompiledPatterns;
         }
 

@@ -3,7 +3,6 @@ package io.mrarm.irc.config;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
-import android.database.sqlite.SQLiteDoneException;
 import android.database.sqlite.SQLiteStatement;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -46,12 +45,9 @@ public class NotificationCountStorage {
     private final String mPath;
     private final Object mDatabaseLock = new Object();
     private SQLiteDatabase mDatabase;
-    private SQLiteStatement mGetNotificationCountStatement;
     private SQLiteStatement mIncrementNotificationCountStatement;
     private SQLiteStatement mCreateNotificationCountStatement;
-    private SQLiteStatement mGetFirstMessageIdStatement;
     private SQLiteStatement mSetFirstMessageIdStatement;
-    private SQLiteStatement mResetFirstMessageIdStatement;
     private final Handler mHandler;
     private final HandlerThread mHandlerThread;
     private final PendingOperations mPending = new PendingOperations();
@@ -91,12 +87,9 @@ public class NotificationCountStorage {
         mDatabase = SQLiteDatabase.openOrCreateDatabase(mPath, null);
         try {
             initializeSchema(mDatabase);
-            mGetNotificationCountStatement = mDatabase.compileStatement("SELECT count FROM 'notification_count' WHERE server=?1 AND channel=?2");
             mIncrementNotificationCountStatement = mDatabase.compileStatement("UPDATE 'notification_count' SET count=count+?3 WHERE server=?1 AND channel=?2");
             mCreateNotificationCountStatement = mDatabase.compileStatement(INSERT_COUNTER);
-            mGetFirstMessageIdStatement = mDatabase.compileStatement("SELECT firstMessageId FROM 'notification_count' WHERE server=?1 AND channel=?2");
             mSetFirstMessageIdStatement = mDatabase.compileStatement(SET_FIRST_MESSAGE_ID);
-            mResetFirstMessageIdStatement = mDatabase.compileStatement("UPDATE 'notification_count' SET firstMessageId=NULL WHERE server=?1 AND channel=?2");
         } catch (RuntimeException error) {
             try {
                 closeDatabaseLocked();
@@ -109,15 +102,11 @@ public class NotificationCountStorage {
 
     /** SQLite statements retain database references; release them before exporting the file. */
     private void closeDatabaseLocked() {
-        SQLiteStatement[] statements = {mGetNotificationCountStatement,
-                mIncrementNotificationCountStatement, mCreateNotificationCountStatement,
-                mGetFirstMessageIdStatement, mSetFirstMessageIdStatement, mResetFirstMessageIdStatement};
-        mGetNotificationCountStatement = null;
+        SQLiteStatement[] statements = {mIncrementNotificationCountStatement,
+                mCreateNotificationCountStatement, mSetFirstMessageIdStatement};
         mIncrementNotificationCountStatement = null;
         mCreateNotificationCountStatement = null;
-        mGetFirstMessageIdStatement = null;
         mSetFirstMessageIdStatement = null;
-        mResetFirstMessageIdStatement = null;
         SQLiteDatabase database = mDatabase;
         mDatabase = null;
         RuntimeException failure = null;
@@ -237,23 +226,6 @@ public class NotificationCountStorage {
             throw new IllegalStateException("Notification database is not open");
     }
 
-    private int getChannelCounter(UUID server, String channel) {
-        synchronized (mDatabaseLock) {
-            waitForDatabase();
-            mGetNotificationCountStatement.bindString(1, server.toString());
-            mGetNotificationCountStatement.bindString(2, channel);
-            long ret;
-            try {
-                ret = mGetNotificationCountStatement.simpleQueryForLong();
-            } catch (SQLiteDoneException e) {
-                ret = 0;
-            } finally {
-                mGetNotificationCountStatement.clearBindings();
-            }
-            return (int) ret;
-        }
-    }
-
     private void incrementChannelCounter(UUID server, String channel, long i) {
         synchronized (mDatabaseLock) {
             waitForDatabase();
@@ -296,23 +268,6 @@ public class NotificationCountStorage {
         }
     }
 
-    private String getFirstMessageId(UUID server, String channel) {
-        synchronized (mDatabaseLock) {
-            waitForDatabase();
-            mGetFirstMessageIdStatement.bindString(1, server.toString());
-            mGetFirstMessageIdStatement.bindString(2, channel);
-            String ret;
-            try {
-                ret = mGetFirstMessageIdStatement.simpleQueryForString();
-            } catch (SQLiteDoneException ignored) {
-                ret = null;
-            } finally {
-                mGetFirstMessageIdStatement.clearBindings();
-            }
-            return ret;
-        }
-    }
-
     private void setFirstMessageId(UUID server, String channel, String messageId) {
         synchronized (mDatabaseLock) {
             waitForDatabase();
@@ -350,13 +305,8 @@ public class NotificationCountStorage {
     private void resetFirstMessageId(UUID server, String channel) {
         synchronized (mDatabaseLock) {
             waitForDatabase();
-            mResetFirstMessageIdStatement.bindString(1, server.toString());
-            mResetFirstMessageIdStatement.bindString(2, channel);
-            try {
-                mResetFirstMessageIdStatement.executeUpdateDelete();
-            } finally {
-                mResetFirstMessageIdStatement.clearBindings();
-            }
+            mDatabase.execSQL("UPDATE notification_count SET firstMessageId=NULL WHERE server=? AND channel=?",
+                    new Object[]{server.toString(), channel});
         }
     }
 
@@ -460,16 +410,26 @@ public class NotificationCountStorage {
         if (!isPersistentConversation(server, channel) || result == null)
             return;
         enqueueBarrier(() -> {
-            int res = getChannelCounter(server, channel);
-            String msgId = getFirstMessageId(server, channel);
             OnChannelCounterResult cb = result.get();
-            if (cb != null) {
-                try {
-                    cb.onChannelCounterResult(server, channel, res, msgId);
-                } catch (RuntimeException error) {
-                    // A client callback is not a failed database operation.
-                    Log.w("NotificationCountStorage", "Notification counter callback failed", error);
+            if (cb == null) return;
+            int count = 0;
+            String first = null;
+            synchronized (mDatabaseLock) {
+                waitForDatabase();
+                try (Cursor cursor = mDatabase.rawQuery(
+                        "SELECT count, firstMessageId FROM notification_count WHERE server=? AND channel=?",
+                        new String[]{server.toString(), channel})) {
+                    if (cursor.moveToFirst()) {
+                        count = cursor.getInt(0);
+                        first = cursor.getString(1);
+                    }
                 }
+            }
+            try {
+                cb.onChannelCounterResult(server, channel, count, first);
+            } catch (RuntimeException error) {
+                // A client callback is not a failed database operation.
+                Log.w("NotificationCountStorage", "Notification counter callback failed", error);
             }
         });
     }

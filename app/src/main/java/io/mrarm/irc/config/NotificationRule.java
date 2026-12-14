@@ -25,6 +25,7 @@ public class NotificationRule {
 
     private transient Pattern mCompiledPattern;
     private transient boolean mRegexPrepared;
+    private transient long regexRevision;
 
     public NotificationRule() {
     }
@@ -76,6 +77,7 @@ public class NotificationRule {
         this.regexCaseInsensitive = caseInsensitive;
         mCompiledPattern = compiled;
         mRegexPrepared = true;
+        regexRevision++;
     }
 
     public void setMatchText(String text, boolean matchWord, boolean caseInsensitive) {
@@ -127,6 +129,7 @@ public class NotificationRule {
     public synchronized void updateRegex() {
         mCompiledPattern = prepareRegex(regex, regexCaseInsensitive);
         mRegexPrepared = true;
+        regexRevision++;
     }
 
     private static Pattern prepareRegex(String expression, boolean caseInsensitive) {
@@ -159,37 +162,39 @@ public class NotificationRule {
     }
 
     public synchronized Pattern getCompiledPattern(NotificationManager.ConnectionManager conn) {
-        if (!mRegexPrepared) updateRegex();
-        if (mCompiledPattern != null) {
-            synchronized (conn.getCompiledPatterns()) { conn.getCompiledPatterns().remove(this); }
-            return mCompiledPattern;
-        }
-        if (regex == null) {
-            synchronized (conn.getCompiledPatterns()) { conn.getCompiledPatterns().remove(this); }
-            return null;
-        }
-        return getCompiledPattern(conn, conn.getConnection().getUserNick());
+        return getCompiledPattern(conn, conn.getConnection() == null ? null : conn.getConnection().getUserNick());
     }
 
     /** Package-private for tests: a nickname change must invalidate a resolved ${nick} rule. */
     synchronized Pattern getCompiledPattern(NotificationManager.ConnectionManager conn, String currentNick) {
         if (!mRegexPrepared) updateRegex();
-        if (mCompiledPattern != null || regex == null) {
-            synchronized (conn.getCompiledPatterns()) { conn.getCompiledPatterns().remove(this); }
-            return mCompiledPattern;
-        }
-
-        String resolved = resolveSpecificRegex(regex, currentNick);
-        int flags = regexCaseInsensitive ? Pattern.CASE_INSENSITIVE : 0;
-        // The cache belongs to the connection, so simultaneous servers with different
-        // nicks cannot overwrite each other's matching rules.
-        synchronized (conn.getCompiledPatterns()) {
-            Pattern cached = conn.getCompiledPatterns().get(this);
-            if (cached == null || !cached.pattern().equals(resolved) || cached.flags() != flags) {
-                cached = Pattern.compile(resolved, flags);
-                conn.getCompiledPatterns().put(this, cached);
+        java.util.Map<NotificationRule, ResolvedPattern> cache = conn.getCompiledPatterns();
+        synchronized (cache) {
+            if (mCompiledPattern != null || regex == null) {
+                cache.remove(this);
+                return mCompiledPattern;
             }
-            return cached;
+            ResolvedPattern cached = cache.get(this);
+            if (cached == null || cached.revision != regexRevision ||
+                    !java.util.Objects.equals(cached.nick, currentNick)) {
+                cached = new ResolvedPattern(regexRevision, currentNick,
+                        Pattern.compile(resolveSpecificRegex(regex, currentNick),
+                                regexCaseInsensitive ? Pattern.CASE_INSENSITIVE : 0));
+                cache.put(this, cached);
+            }
+            return cached.pattern;
+        }
+    }
+
+    /** Per-connection cache value; never holds a strong reference to its weak rule key. */
+    public static final class ResolvedPattern {
+        final long revision;
+        final String nick;
+        final Pattern pattern;
+        ResolvedPattern(long revision, String nick, Pattern pattern) {
+            this.revision = revision;
+            this.nick = nick;
+            this.pattern = pattern;
         }
     }
 

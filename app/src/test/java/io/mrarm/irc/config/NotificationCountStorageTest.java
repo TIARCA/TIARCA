@@ -180,8 +180,10 @@ public class NotificationCountStorageTest {
         UUID server = UUID.randomUUID();
         java.util.concurrent.CountDownLatch result = new java.util.concurrent.CountDownLatch(1);
         int[] count = {-1};
+        String[] marker = {null};
         NotificationCountStorage.OnChannelCounterResult reader = (id, name, n, first) -> {
             count[0] = n;
+            marker[0] = first;
             result.countDown();
         };
         try {
@@ -194,10 +196,12 @@ public class NotificationCountStorageTest {
             storage.requestResetChannelCounter(server, "#room");
             storage.requestIncrementChannelCounter(server, "#room");
             storage.requestIncrementChannelCounter(server, "#room");
+            storage.requestSetFirstMessageId(server, "#room", "first-after-pause");
             storage.requestGetChannelCounter(server, "#room", new java.lang.ref.WeakReference<>(reader));
             storage.open();
             assertTrue(result.await(10, java.util.concurrent.TimeUnit.SECONDS));
             assertEquals(2, count[0]);
+            assertEquals("first-after-pause", marker[0]);
         } finally {
             try {
                 storage.open();

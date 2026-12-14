@@ -165,4 +165,17 @@ public class NotificationRuleNickCacheTest {
         assertFalse(NotificationRule.isValidRegex("${nick}[", false));
         assertFalse(NotificationRule.isValidRegex("[", true));
     }
+
+    @Test
+    public void dynamicCacheInvalidatesWhenOnlyCaseSensitivityChanges() {
+        NotificationRule rule = nickRule();
+        NotificationManager.ConnectionManager conn = new NotificationManager.ConnectionManager(null);
+        Pattern insensitive = rule.getCompiledPattern(conn, "Marco");
+        assertTrue(insensitive.matcher("MARCO: prova").find());
+        rule.setRegex(rule.getRegex(), false);
+        Pattern sensitive = rule.getCompiledPattern(conn, "Marco");
+        assertFalse(sensitive.matcher("MARCO: prova").find());
+        assertTrue(sensitive.matcher("Marco: prova").find());
+        assertSame(sensitive, rule.getCompiledPattern(conn, "Marco"));
+    }
 }
