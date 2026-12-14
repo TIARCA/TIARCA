@@ -38,7 +38,10 @@ jobs:
             echo "Upstream download unavailable; vendor comparison will be marked not verified."
             args=()
           fi
-          python tools/repository_audit.py --manifest docs/audit/4.5-baseline.tsv --output build/repository-audit "${args[@]}"
+          status=0
+          python tools/repository_audit.py --manifest docs/audit/4.5-baseline.tsv --output build/repository-audit "${args[@]}" || status=1
+          python tools/repository_audit.py --manifest docs/audit/4.5-baseline.tsv --current --semantic-register docs/audit/semantic-review.json --output build/repository-audit/current "${args[@]}" || status=1
+          exit "$status"
       - name: Upload full per-file coverage and candidates
         if: always()
         uses: actions/upload-artifact@v6

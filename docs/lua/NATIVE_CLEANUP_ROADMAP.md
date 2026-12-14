@@ -233,3 +233,7 @@ CI #1528, audit #27 e workflow riproducibilità #699 verdi; A45-15 verificato au
 ### 4.5 — A45-17 contatori notifiche
 
 CI #1529, audit #28 e riproducibilità #700 verdi. Corretta duplicazione delle righe contatori al secondo setFirstMessageId, indice univoco e recupero transazionale della riga originale senza sommare duplicati, DB/backup versione 2 invariata. Due test aggiunti, CI/Lint e DB reale non verificati. A45-05 e copertura semantica aperti, nessuna Candidate.
+
+### 4.5 — A45-18 revisione per moduli e copertura corrente
+
+CI #1530, audit #29 e riproducibilità #701 verdi. Mantenuta baseline immutabile e aggiunta scansione completa del checkout corrente; registro per path/SHA, conteggi per modulo e stati pending/partial/reviewed/reviewed-open/stale. Due letture integrali documentate e cinque parziali, nessuna falsa attestazione del resto. Test del registro aggiunti. Nuova CI/audit non verificati. Proseguire con moduli completi, iniziando da notifiche/coda contatori e backup, poi altri moduli; A45-05 aperto. Nessuna Candidate.

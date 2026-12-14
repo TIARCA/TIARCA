@@ -1,0 +1,44 @@
+[
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/NotificationCountStorage.java",
+    "blob_sha": "5469e8f101972c50bda800fb254db9f5ff63bb3b",
+    "status": "reviewed-open",
+    "notes": "Lettura integrale A45-17/18: schema, insert/update, lock, worker e coda, lettura e chiusura. Aperto: flush non transazionale, perdita batch in caso di errore, ordine reset/incrementi e gestione worker. Test CI #1530 verdi; failure injection e ciclo di vita reale non verificati."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/config/NotificationCountStorageTest.java",
+    "blob_sha": "efdaae7e4998062c215d818ca8d47d28649e260b",
+    "status": "reviewed",
+    "notes": "Lettura integrale: verificati assert su duplicati, conservazione marker, schema e idempotenza. Non copre la coda o il worker. CI #1530 verde."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/AutoconnectStore.java",
+    "blob_sha": "725aa496f4cf2f8904cc3bb7b33ff496a7144b60",
+    "status": "partial",
+    "notes": "A45-16: formato JSON, recovery AtomicFile, filtro duplicati; CI #1529 verde. Verifiche integrate di lifecycle e concorrenza ancora aperte."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/ServerConnectionManager.java",
+    "blob_sha": "f75bc55c86389910db01cba452d37af1ed384836",
+    "status": "partial",
+    "notes": "A45-16: percorsi snapshot e riordino, lettura/scrittura e distruzione manager. Non attestata revisione integrale di connessioni, callback e rete."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/ChannelNotificationManager.java",
+    "blob_sha": "8c2942393b65ef9e2d66671c129fa29e290cdea4",
+    "status": "partial",
+    "notes": "A45-17: chiamanti incremento/reset/firstMessageId, non revisione completa."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/BackupManager.java",
+    "blob_sha": "e39ed8cd6e404c5b6fee87e85358c82b8d0c8cc4",
+    "status": "partial",
+    "notes": "A45-15/17: ordine server, preflight e ricostruzione database contatori. A45-05 restore globale ancora aperto."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/ServerConfigManager.java",
+    "blob_sha": "9c0df839c9a3198a9d69579fb2bf95a9524ee9a4",
+    "status": "partial",
+    "notes": "A45-01/15: AtomicFile, migrazione log, ordine e chiamanti backup; nessuna attestazione integrale."
+  }
+]

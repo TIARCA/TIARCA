@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read every tracked blob at an immutable audit baseline; never claim semantic review.
+"""Read every tracked blob at a pinned baseline or exact current revision.
 
 No checkout mutation and no execution of code being inspected. Findings are
 candidates for human review, except verifiable format/integrity errors.
@@ -151,7 +151,49 @@ def read_all(rows):
         if proc.poll() is None: proc.kill();proc.wait()
         proc.stdout.close()
 
-def inspect(rows, output, vendor_archive):
+def module(path):
+    if path.startswith("app/src/main/java/io/mrarm/irc/"):
+        tail = path.removeprefix("app/src/main/java/io/mrarm/irc/")
+        return "app/" + (tail.split("/")[0] if "/" in tail else "core")
+    if path.startswith("app/src/test/java/io/mrarm/irc/"):
+        tail = path.removeprefix("app/src/test/java/io/mrarm/irc/")
+        return "test/" + (tail.split("/")[0] if "/" in tail else "core")
+    return category(path)
+
+def load_reviews(path):
+    if path is None:
+        return {}
+    data = strict_json(path.read_text(encoding="utf-8"))
+    if not isinstance(data, list):
+        raise ValueError("Semantic register must be a list")
+    reviews = {}
+    for entry in data:
+        if not isinstance(entry, dict) or set(entry) != {"path", "blob_sha", "status", "notes"}:
+            raise ValueError("Invalid semantic register entry")
+        name, sha, status, notes = (entry[key] for key in ("path", "blob_sha", "status", "notes"))
+        if (not isinstance(name, str) or not name or name in reviews
+                or not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha)
+                or status not in ("partial", "reviewed", "reviewed-open")
+                or not isinstance(notes, str) or not notes.strip()):
+            raise ValueError("Invalid or duplicate semantic register entry: " + str(name))
+        reviews[name] = entry
+    return reviews
+
+def apply_reviews(rows, reviews):
+    for row in rows:
+        row["module"] = module(row["path"])
+        review = reviews.get(row["path"])
+        row["semantic"] = "pending"
+        row["semantic_notes"] = ""
+        if review:
+            row["semantic"] = (review["status"] if review["blob_sha"] == row["blob_sha"] else "stale")
+            row["semantic_notes"] = review["notes"]
+    totals = collections.defaultdict(collections.Counter)
+    for row in rows:
+        totals[row["module"]][row["semantic"]] += 1
+    return {name: dict(counts, total=sum(counts.values())) for name, counts in sorted(totals.items())}
+
+def inspect(rows, output, vendor_archive, revision=BASELINE, reviews=None):
     findings=[]; texts={}; resources=collections.defaultdict(set)
     refs=collections.defaultdict(set); duplicates=collections.defaultdict(list)
     fingerprint=collections.defaultdict(list)
@@ -274,24 +316,34 @@ def inspect(rows, output, vendor_archive):
     clones=[dict(hash=key,locations=loc) for key,loc in fingerprint.items()
             if len({path for path,_ in loc})>1]
     duplicate_files=[paths for paths in duplicates.values() if len(paths)>1]
+    by_path=collections.defaultdict(list)
+    for f in findings:
+        by_path[f["path"]].append(f)
     for row in rows:
-        own=[f for f in findings if f["path"]==row["path"]]
+        own=by_path[row["path"]]
         row["findings"]=len(own)
         row["automated"]="error" if any(f["severity"]=="error" for f in own) else "examined"
+    modules=apply_reviews(rows, reviews or {})
     output.mkdir(parents=True,exist_ok=True)
+    (output/"modules.json").write_text(json.dumps(modules,ensure_ascii=False,indent=2),encoding="utf-8")
+    removed_reviews=sorted(set(reviews or {})-{row["path"] for row in rows})
+    (output/"removed-review-paths.json").write_text(json.dumps(removed_reviews,indent=2),encoding="utf-8")
     (output/"coverage.json").write_text(json.dumps(rows,ensure_ascii=False,indent=2),encoding="utf-8")
     (output/"findings.json").write_text(json.dumps(findings,ensure_ascii=False,indent=2),encoding="utf-8")
     (output/"clones.json").write_text(json.dumps(clones,ensure_ascii=False,indent=2),encoding="utf-8")
     (output/"identical-files.json").write_text(json.dumps(duplicate_files,ensure_ascii=False,indent=2),encoding="utf-8")
     with (output/"coverage.tsv").open("w",encoding="utf-8",newline="") as stream:
         writer=csv.writer(stream,delimiter="\t")
-        writer.writerow(["path","blob_sha","mode","bytes","category","automated","checks","findings","semantic"])
+        writer.writerow(["path","blob_sha","mode","bytes","category","automated","checks","findings","semantic","module","semantic_notes"])
         for row in rows:
             writer.writerow([row[k] for k in ("path","blob_sha","mode","bytes","category","automated")]+
-                            [",".join(row["checks"]),row["findings"],row["semantic"]])
-    summary=dict(baseline=BASELINE,files=len(rows),bytes=sum(r["bytes"] for r in rows),
+                            [",".join(row["checks"]),row["findings"],row["semantic"],row["module"],row["semantic_notes"]])
+    summary=dict(baseline=BASELINE,revision=revision,files=len(rows),bytes=sum(r["bytes"] for r in rows),
                  categories=dict(collections.Counter(r["category"] for r in rows)),
-                 automated_examined=len(rows),semantic_reviewed=0,
+                 automated_examined=len(rows),
+                 semantic_reviewed=sum(r["semantic"] in ("reviewed","reviewed-open") for r in rows),
+                 semantic_statuses=dict(collections.Counter(r["semantic"] for r in rows)),
+                 removed_review_paths=len(removed_reviews),
                  findings=dict(collections.Counter(f["kind"] for f in findings)),
                  severities=dict(collections.Counter(f["severity"] for f in findings)),
                  duplicate_blob_groups=len(duplicate_files),clone_block_groups=len(clones))
@@ -308,6 +360,8 @@ def main():
     parser.add_argument("--manifest",type=Path,required=True)
     parser.add_argument("--output",type=Path,required=True)
     parser.add_argument("--vendor-archive")
+    parser.add_argument("--current",action="store_true",help="Scan exact HEAD instead of baseline")
+    parser.add_argument("--semantic-register",type=Path)
     args=parser.parse_args()
     if args.baseline!=BASELINE:raise ValueError("Audit baseline changed; create a new inventory explicitly")
     rows=inventory(args.baseline)
@@ -315,6 +369,12 @@ def main():
         expected=list(csv.DictReader(stream,delimiter="\t"))
     actual=[{k:str(v) for k,v in row.items()} for row in rows]
     if actual!=expected:raise ValueError("Tracked-file inventory differs from pinned manifest")
+    if args.current:
+        revision=git("rev-parse","HEAD").decode("ascii").strip()
+        return inspect(inventory(revision),args.output,args.vendor_archive,revision,
+                       load_reviews(args.semantic_register))
+    if args.semantic_register:
+        parser.error("--semantic-register requires --current")
     return inspect(rows,args.output,args.vendor_archive)
 
 if __name__=="__main__":
