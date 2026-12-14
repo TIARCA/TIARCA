@@ -272,7 +272,14 @@ public final class IdentityArchive {
         db.delete("identity_aliases","mask_id=? AND nick_key=? AND last_seen<? AND NOT "+pinned("identity_aliases.identity_id"),
                 new String[]{str(mask.id),str(mask.nick),str(cutoff)});
         long id=resolveNode(db,s,mask,cutoff,hint,false);
-        if(id==AMBIGUOUS)return 0;
+        if(id==AMBIGUOUS){
+            // Preserve evidence without granting ownership to any candidate.
+            if(updateRows(db,"UPDATE unassigned_observations SET first_seen=min(first_seen,?),last_seen=max(last_seen,?)"
+                    +" WHERE mask_id=? AND nick=? AND account=?",s.at,s.at,mask.id,s.nick,s.account)==0)
+                db.execSQL("INSERT INTO unassigned_observations VALUES(?,?,?,?,?)",
+                        new Object[]{mask.id,s.nick,s.account,s.at,s.at});
+            return 0;
+        }
         long n=atom(db,atoms,s.nick),i=atom(db,atoms,s.ident),h=atom(db,atoms,s.host);
         long rawAccount=atom(db,atoms,s.account),foldedAccount=atom(db,atoms,accountKey);
         long unknown=atom(db,atoms,"");
@@ -1448,7 +1455,8 @@ public final class IdentityArchive {
                         +" WHERE t.network=account_anchors.network AND o.mapping=account_anchors.mapping"
                         +" AND k.p2=account_anchors.account)",new Object[]{cutoff});
             }
-            db.execSQL("DELETE FROM technical_masks WHERE id NOT IN (SELECT mask_id FROM identity_aliases)");
+            db.delete("unassigned_observations","last_seen<?",new String[]{str(cutoff)});
+            db.execSQL("DELETE FROM technical_masks WHERE id NOT IN (SELECT mask_id FROM identity_aliases UNION SELECT mask_id FROM unassigned_observations)");
             db.execSQL("DELETE FROM atoms WHERE id NOT IN (SELECT nick FROM observed_nodes UNION SELECT ident FROM observed_nodes"
                     + " UNION SELECT host FROM observed_nodes UNION SELECT account FROM observed_nodes"
                     + " UNION SELECT account_key FROM observed_nodes UNION SELECT p1 FROM recognition_keys"
@@ -1506,7 +1514,7 @@ public final class IdentityArchive {
     }
 
     private static final class Store extends SQLiteOpenHelper {
-        Store(Context context, String path) { super(context,path,null,18); }
+        Store(Context context, String path) { super(context,path,null,19); }
         @Override public void onConfigure(SQLiteDatabase db) {
             db.setForeignKeyConstraintsEnabled(true);
         }
@@ -1518,6 +1526,12 @@ public final class IdentityArchive {
             createPrivatePins(db);
             createAccountPins(db);
             createSessionLinks(db);
+            createUnassigned(db);
+        }
+        private void createUnassigned(SQLiteDatabase db) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS unassigned_observations(mask_id INTEGER NOT NULL REFERENCES technical_masks(id),"
+                    +"nick TEXT NOT NULL,account TEXT NOT NULL,first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,"
+                    +"PRIMARY KEY(mask_id,nick,account)) WITHOUT ROWID");
         }
         private void createSessionLinks(SQLiteDatabase db) {
             db.execSQL("CREATE TABLE IF NOT EXISTS private_session_links(server TEXT NOT NULL,session TEXT PRIMARY KEY,owner TEXT NOT NULL) WITHOUT ROWID");
@@ -1633,8 +1647,14 @@ public final class IdentityArchive {
         }
 
         @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {
-            if(newVersion!=18||oldVersion<1||oldVersion>17)
+            if(newVersion!=19||oldVersion<1||oldVersion>18)
                 throw new IllegalStateException("Unsupported identity archive schema");
+            if(oldVersion==18){createUnassigned(db);return;}
+            db.execSQL("DROP TABLE IF EXISTS unassigned_observations");
+            upgradeLegacy(db,oldVersion);
+            createUnassigned(db);
+        }
+        private void upgradeLegacy(SQLiteDatabase db,int oldVersion) {
             createSessionLinks(db);
             if(oldVersion>=16){normalizeMasks(db);return;}
             // A single destructive cleanup of unused Candidate structures. The

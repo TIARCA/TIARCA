@@ -289,6 +289,7 @@ public class IdentityRecognitionArchiveTest {
                                 c.getLong(5),c.getLong(6),c.getLong(7)});
             }
             db.execSQL("DROP TABLE normalized_aliases");
+            db.execSQL("DROP TABLE unassigned_observations");
             db.execSQL("DROP TABLE technical_masks");
             db.execSQL("CREATE INDEX identity_alias_expiry ON identity_aliases(last_seen)");
             db.execSQL("ALTER TABLE identity_session_events RENAME TO normalized_events");
@@ -313,7 +314,7 @@ public class IdentityRecognitionArchiveTest {
         archive.close();
         try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
                 file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY)) {
-            assertEquals(18,db.getVersion());
+            assertEquals(19,db.getVersion());
             try(android.database.Cursor c=db.rawQuery("SELECT count(*) FROM technical_masks",null)) {
                 assertTrue(c.moveToFirst());assertEquals(1,c.getInt(0));
             }
@@ -459,6 +460,45 @@ public class IdentityRecognitionArchiveTest {
         assertTrue(bi>0);assertNotEquals(ai,bi);
         assertEquals(0,archive.findObservationNode(unknown));
         assertEquals(2,archive.searchLocal("one",IdentityArchive.SearchField.NICK,"Alice",now,0,50).observations.size());
+    }
+
+    @Test public void ambiguousEvidenceSurvivesReopenWithoutCreatingAnOwner() {
+        IdentityRecognition.Sample a=s("one","Alice","abcdef","host","acct",now-1000);
+        IdentityRecognition.Sample b=s("one","Alice","abcdef","host","other",now-900);
+        write(a,b);
+        long ai=archive.findObservationNode(a),bi=archive.findObservationNode(b);
+        archive.close();
+        java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
+        // Exercise the non-destructive v18 upgrade.
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+            db.execSQL("DROP TABLE unassigned_observations");
+            db.setVersion(18);
+        }
+        IdentityRecognition.Sample unknown=s("one","Alice","abcdef","host",null,now);
+        write(unknown,s("one","Alice","abcdef","host",null,now+1000),
+                s("one","Alice","abcdef","host",null,now-500));
+        assertEquals(0,archive.findObservationNode(unknown));
+        assertEquals(ai,archive.findObservationNode(a));
+        assertEquals(bi,archive.findObservationNode(b));
+        assertEquals(a.at,archive.readIdentity(ai).lastSeen);
+        assertEquals(b.at,archive.readIdentity(bi).lastSeen);
+        archive.close();
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
+            android.database.Cursor c=db.rawQuery("SELECT nick,account,first_seen,last_seen FROM unassigned_observations",null)) {
+            assertTrue(c.moveToFirst());
+            assertEquals("Alice",c.getString(0));assertEquals("",c.getString(1));
+            assertEquals(now-500,c.getLong(2));assertEquals(now+1000,c.getLong(3));
+            assertFalse(c.moveToNext());
+        }
+        archive.maintain(now+31L*86400000L,true);
+        archive.close();
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
+            android.database.Cursor c=db.rawQuery("SELECT count(*) FROM unassigned_observations",null)) {
+            assertTrue(c.moveToFirst());assertEquals(0,c.getInt(0));
+        }
     }
 
     @Test public void thousandMessagesTwentyNickChangesTenReconnectsAndLogoutsStayOneNode() {
