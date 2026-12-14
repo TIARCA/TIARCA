@@ -2,7 +2,6 @@ package io.mrarm.irc.util.theme.live;
 
 import android.app.Activity;
 import android.graphics.drawable.ColorDrawable;
-import android.os.Build;
 import androidx.appcompat.app.AppCompatActivity;
 
 import java.util.ArrayList;
@@ -11,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 import io.mrarm.irc.R;
+import io.mrarm.irc.util.StyledAttributesHelper;
 
 public class LiveThemeManager {
 
@@ -23,8 +23,8 @@ public class LiveThemeManager {
 
         if (activity instanceof AppCompatActivity)
             addColorProperty(R.attr.colorPrimary, (c) -> {
-                ((AppCompatActivity) activity).getSupportActionBar().setBackgroundDrawable(
-                        new ColorDrawable(c));
+                androidx.appcompat.app.ActionBar bar=((AppCompatActivity)activity).getSupportActionBar();
+                if(bar!=null)bar.setBackgroundDrawable(new ColorDrawable(c));
                 if (activity.findViewById(R.id.action_bar_container) != null)
                     activity.findViewById(R.id.action_bar_container).invalidateOutline();
             });
@@ -43,14 +43,16 @@ public class LiveThemeManager {
 
     public int getColor(int res) {
         res = mapKnownProperty(res);
-        return mColors.get(res);
+        Integer color=mColors.get(res);
+        return color!=null?color:StyledAttributesHelper.getColor(mActivity,res,0);
     }
 
     public void setColorProperty(int res, int value) {
-        mColors.put(res, value);
+        res=mapKnownProperty(res);
+        mColors.put(res,value);
         List<ColorPropertyApplier> appliers = mColorAppliers.get(res);
         if (appliers != null) {
-            for (ColorPropertyApplier applier : appliers)
+            for (ColorPropertyApplier applier : new ArrayList<>(appliers))
                 applier.onApplyColor(value);
         }
     }
@@ -66,6 +68,15 @@ public class LiveThemeManager {
         Integer color = mColors.get(res);
         if (color != null)
             applier.onApplyColor(color);
+    }
+
+    void removeColorProperty(int res,ColorPropertyApplier applier) {
+        res=mapKnownProperty(res);
+        List<ColorPropertyApplier> list=mColorAppliers.get(res);
+        if(list!=null) {
+            list.remove(applier);
+            if(list.isEmpty())mColorAppliers.remove(res);
+        }
     }
 
     private int mapKnownProperty(int res) {

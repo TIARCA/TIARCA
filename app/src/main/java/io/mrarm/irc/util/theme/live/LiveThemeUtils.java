@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.res.Resources;
 import android.content.res.TypedArray;
+import android.content.res.XmlResourceParser;
 import android.graphics.drawable.Drawable;
 import android.util.Log;
 import android.util.TypedValue;
@@ -50,8 +51,10 @@ public class LiveThemeUtils {
     private static ThemedColorStateList getAppCompatDrawableTintList(Resources r, int d,
                                                                      Resources.Theme t)
             throws IOException, XmlPullParserException {
-        if (d == R.drawable.abc_edit_text_material)
-            return ThemedColorStateList.createFromXml(r, r.getXml(R.color.abc_tint_edittext), t);
+        if(d==R.drawable.abc_edit_text_material)
+            try(XmlResourceParser parser=r.getXml(R.color.abc_tint_edittext)) {
+                return ThemedColorStateList.createFromXml(r,parser,t);
+            }
         return null;
     }
 
@@ -65,13 +68,13 @@ public class LiveThemeUtils {
             try {
                 sMethodGetThemeResId = Context.class.getDeclaredMethod("getThemeResId");
             } catch (NoSuchMethodException e) {
-                throw new RuntimeException(e);
+                return 0;
             }
         }
         try {
             return (int) sMethodGetThemeResId.invoke(wrapper);
         } catch (Exception e) {
-            throw new RuntimeException(e);
+            return 0;
         }
     }
 

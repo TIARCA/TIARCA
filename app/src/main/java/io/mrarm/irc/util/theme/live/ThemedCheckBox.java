@@ -7,45 +7,16 @@ import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.widget.CompoundButtonCompat;
-import androidx.appcompat.widget.AppCompatCheckBox;
 import android.util.AttributeSet;
 import android.widget.CompoundButton;
 
 import io.mrarm.irc.R;
 import io.mrarm.irc.util.StyledAttributesHelper;
 
-public class ThemedCheckBox extends AppCompatCheckBox {
+final class ThemedCheckBox {
 
     private static final int[] THEME_ATTRS = { R.attr.colorControlActivated,
             R.attr.colorControlNormal };
-
-    protected LiveThemeComponent mThemeComponent;
-
-    public ThemedCheckBox(Context context) {
-        this(context, null);
-    }
-
-    public ThemedCheckBox(Context context, AttributeSet attrs) {
-        this(context, attrs, R.attr.checkboxStyle);
-    }
-
-    public ThemedCheckBox(Context context, AttributeSet attrs, int defStyleAttr) {
-        super(context, attrs, defStyleAttr);
-        mThemeComponent = new LiveThemeComponent(context);
-        ThemedView.setupTheming(this, mThemeComponent, attrs, defStyleAttr);
-        ThemedTextView.setupTheming(this, mThemeComponent, attrs, defStyleAttr);
-        setupTheming(this, mThemeComponent, attrs, defStyleAttr);
-    }
-
-    public ThemedCheckBox(Context context, AttributeSet attrs, LiveThemeManager liveThemeManager) {
-        this(context, attrs);
-        setLiveThemeManager(liveThemeManager);
-    }
-
-    public void setLiveThemeManager(LiveThemeManager manager) {
-        mThemeComponent.setLiveThemeManager(manager);
-    }
-
 
     public static void setupTheming(CompoundButton checkBox, LiveThemeComponent component, AttributeSet attrs, int defStyleAttr) {
         Resources.Theme t = component.getTheme();
