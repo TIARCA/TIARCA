@@ -69,12 +69,14 @@ public class ChannelNotificationManager implements NotificationCountStorage.OnCh
     private boolean mAtBottom = false;
     private int mUnreadMessageCount;
     private MessageId mFirstUnreadMessage;
+    private boolean mInitialCounterPending;
 
     public ChannelNotificationManager(ServerConnectionInfo connection, String channel) {
         mConnection = connection;
         mChannel = channel;
         mStorage = NotificationCountStorage.getInstance(connection.getConnectionManager().getContext());
-        if (mChannel != null) {
+        mInitialCounterPending = mChannel != null;
+        if (mInitialCounterPending) {
             mStorage.requestGetChannelCounter(connection.getUUID(), channel, new WeakReference<>(this));
         }
     }
@@ -125,8 +127,9 @@ public class ChannelNotificationManager implements NotificationCountStorage.OnCh
             }
             if (mFirstUnreadMessage == null && msgId != null) {
                 mFirstUnreadMessage = msgId;
-                mStorage.requestSetFirstMessageId(mConnection.getUUID(), getChannel(),
-                        mFirstUnreadMessage.toString());
+                if (mChannel != null)
+                    mStorage.requestSetFirstMessageId(mConnection.getUUID(), getChannel(),
+                            mFirstUnreadMessage.toString());
             }
         }
     }
@@ -141,7 +144,7 @@ public class ChannelNotificationManager implements NotificationCountStorage.OnCh
         return getUnreadMessageCount() > 0;
     }
 
-    public MessageId getFirstUnreadMessage() {
+    public synchronized MessageId getFirstUnreadMessage() {
         return mFirstUnreadMessage;
     }
 
@@ -166,11 +169,13 @@ public class ChannelNotificationManager implements NotificationCountStorage.OnCh
         synchronized (this) {
             int prevCount = mUnreadMessageCount;
             mUnreadMessageCount = 0;
+            mInitialCounterPending = false;
+            mFirstUnreadMessage = null;
+            // Deleting the counter row already clears its first message ID.
+            if (mChannel != null)
+                mStorage.requestResetChannelCounter(mConnection.getUUID(), getChannel());
             NotificationManager.getInstance().callUnreadMessageCountCallbacks(mConnection,
                     mChannel, 0, prevCount);
-            mStorage.requestResetChannelCounter(mConnection.getUUID(), getChannel());
-            mFirstUnreadMessage = null;
-            mStorage.requestResetFirstMessageId(mConnection.getUUID(), getChannel());
         }
     }
 
@@ -363,7 +368,8 @@ public class ChannelNotificationManager implements NotificationCountStorage.OnCh
     @Override
     public void onChannelCounterResult(UUID server, String channel, int result, String msgId) {
         synchronized (this) {
-            if (mRetired) return;
+            if (mRetired || !mInitialCounterPending) return;
+            mInitialCounterPending = false;
             mUnreadMessageCount += result;
             if (msgId != null)
                 mFirstUnreadMessage = mConnection.getMessageIdParser().parse(msgId);

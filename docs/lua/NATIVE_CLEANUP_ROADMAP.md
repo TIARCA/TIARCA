@@ -241,3 +241,7 @@ CI #1530, audit #29 e riproducibilità #701 verdi. Mantenuta baseline immutabile
 ### 4.5 — A45-19 coda contatori
 
 CI #1531 e audit #30 verdi; corrente 1538 file, 840 candidati. Coda ordinata sul worker, batch atomici, retry senza scavalcare il primo fallito, reset/letture/marker come barriere, nessun blocco in attesa del DB chiuso. Due test aggiunti. Nuova CI/Lint e comportamento Android non verificati; errore permanente e recupero dopo morte del processo restano limiti. A45-05 aperto, nessuna Candidate.
+
+### 4.5 — A45-20 integrazione contatori e ciclo di apertura
+
+CI #1532 e audit #31 verdi; impedita riapparizione dei contatori dopo reset con callback tardivo, scheda server solo RAM, input null esclusi dalla FIFO, reset duplicato eliminato, retry apertura temporaneamente fallita senza riaprire durante backup. Tre test aggiunti. Nuova CI/Lint e comportamento Android non verificati; timeout close, I/O permanente e A45-05 ancora aperti. Nessuna Candidate.

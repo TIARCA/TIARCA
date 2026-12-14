@@ -18,6 +18,52 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 33)
 public class ChannelNotificationSummaryTest {
+    @Test public void lateInitialCounterCannotUndoReadAndServerTabIsMemoryOnly() {
+        Context context = ApplicationProvider.getApplicationContext();
+        ServerConnectionManager connections = new ServerConnectionManager(context);
+        ServerConfigData config = new ServerConfigData();
+        config.uuid = UUID.randomUUID();
+        config.name = "counter-test";
+        ServerConnectionInfo connection = new ServerConnectionInfo(connections, config, null, null,
+                new ArrayList<>());
+        ChannelNotificationManager channel = new ChannelNotificationManager(connection, "#room");
+        synchronized (channel) {
+            // Force the pending-load state to exercise the exact race regardless
+            // of whether the real background read has already completed.
+            ReflectionHelpers.setField(channel, "mInitialCounterPending", true);
+            channel.clearUnreadMessages();
+            channel.addUnreadMessage(null);
+            channel.onChannelCounterResult(config.uuid, "#room", 9, null);
+            assertEquals(1, channel.getUnreadMessageCount());
+            assertNull(channel.getFirstUnreadMessage());
+        }
+
+        ChannelNotificationManager server = new ChannelNotificationManager(connection, null);
+        server.addUnreadMessage(null);
+        assertEquals(1, server.getUnreadMessageCount());
+        server.clearUnreadMessages();
+        server.onChannelCounterResult(config.uuid, null, 7, null);
+        assertEquals(0, server.getUnreadMessageCount());
+    }
+
+    @Test public void initialCounterAppliedOnlyOnce() {
+        Context context = ApplicationProvider.getApplicationContext();
+        ServerConnectionManager connections = new ServerConnectionManager(context);
+        ServerConfigData config = new ServerConfigData();
+        config.uuid = UUID.randomUUID();
+        config.name = "initial-counter-test";
+        ServerConnectionInfo connection = new ServerConnectionInfo(connections, config, null, null,
+                new ArrayList<>());
+        ChannelNotificationManager channel = new ChannelNotificationManager(connection, "#room");
+        synchronized (channel) {
+            ReflectionHelpers.setField(channel, "mInitialCounterPending", true);
+            ReflectionHelpers.setField(channel, "mUnreadMessageCount", 2);
+            channel.onChannelCounterResult(config.uuid, "#room", 4, null);
+            channel.onChannelCounterResult(config.uuid, "#room", 4, null);
+            assertEquals(6, channel.getUnreadMessageCount());
+        }
+    }
+
     @Test public void summaryUsesPostedMessageAndCannotBeRevivedAfterRetirement() {
         Context context = ApplicationProvider.getApplicationContext();
         ServerConnectionManager connections = new ServerConnectionManager(context);

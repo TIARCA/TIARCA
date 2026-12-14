@@ -24,6 +24,13 @@ import java.util.List;
 @Config(sdk = 33)
 public class NotificationCountStorageTest {
 
+    @Test public void serverTabAndInvalidServerAreNotPersistentConversations() {
+        UUID server = UUID.randomUUID();
+        assertFalse(NotificationCountStorage.isPersistentConversation(server, null));
+        assertFalse(NotificationCountStorage.isPersistentConversation(null, "#room"));
+        assertTrue(NotificationCountStorage.isPersistentConversation(server, "#room"));
+    }
+
     @Test public void repeatedFirstMessageIdDoesNotDuplicateOrResetCounter() {
         UUID server = UUID.randomUUID();
         try (SQLiteDatabase db = SQLiteDatabase.create(null)) {

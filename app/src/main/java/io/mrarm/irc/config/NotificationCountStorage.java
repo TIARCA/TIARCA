@@ -56,6 +56,8 @@ public class NotificationCountStorage {
     private final PendingOperations mPending = new PendingOperations();
     private boolean mDrainScheduled;
     private boolean mRetryPending;
+    // Guarded by mDatabaseLock. A deliberate backup close must never trigger auto-open.
+    private boolean mPausedForBackup;
 
     public NotificationCountStorage(String path) {
         mPath = path;
@@ -63,17 +65,12 @@ public class NotificationCountStorage {
         mHandlerThread.start();
         mHandler = new Handler(mHandlerThread.getLooper());
 
-        mHandler.post(() -> {
-            try {
-                open();
-            } catch (RuntimeException error) {
-                Log.w("NotificationCountStorage", "Unable to open notification database", error);
-            }
-        });
+        mHandler.post(this::drainOrRetry);
     }
 
     public void open() {
         synchronized (mDatabaseLock) {
+            mPausedForBackup = false;
             if (mDatabase != null)
                 return;
             mDatabase = SQLiteDatabase.openOrCreateDatabase(mPath, null);
@@ -129,20 +126,22 @@ public class NotificationCountStorage {
             try {
                 drainPendingChanges();
                 synchronized (mDatabaseLock) {
-                if (mDatabase != null)
-                    mDatabase.close();
-                mDatabase = null;
-                mGetNotificationCountStatement = null;
-                mIncrementNotificationCountStatement = null;
-                mCreateNotificationCountStatement = null;
-                mGetFirstMessageIdStatement = null;
-                mSetFirstMessageIdStatement = null;
+                    if (mDatabase != null)
+                        mDatabase.close();
+                    mDatabase = null;
+                    mPausedForBackup = true;
+                    mGetNotificationCountStatement = null;
+                    mIncrementNotificationCountStatement = null;
+                    mCreateNotificationCountStatement = null;
+                    mGetFirstMessageIdStatement = null;
+                    mSetFirstMessageIdStatement = null;
                     mResetFirstMessageIdStatement = null;
                 }
                 s.set(null);
             } catch (RuntimeException error) {
                 // Report an I/O failure to the backup caller, not an unexplained
                 // timeout after killing the database worker.
+                mRetryPending = true;
                 scheduleDrain();
                 s.set(error);
             }
@@ -359,12 +358,15 @@ public class NotificationCountStorage {
     }
 
     private void drainOrRetry() {
-        synchronized (mDatabaseLock) {
-            // open() schedules another drain after a deliberate close.
-            if (mDatabase == null)
-                return;
-        }
         try {
+            synchronized (mDatabaseLock) {
+                if (mPausedForBackup)
+                    return;
+                // Recover a transient initial open failure on the worker.
+                // Explicit open() resumes a database paused for backup.
+                if (mDatabase == null)
+                    open();
+            }
             drainPendingChanges();
         } catch (RuntimeException error) {
             Log.w("NotificationCountStorage", "Unable to apply pending notification changes; will retry", error);
@@ -386,7 +388,13 @@ public class NotificationCountStorage {
         });
     }
 
+    static boolean isPersistentConversation(UUID server, String channel) {
+        return server != null && channel != null;
+    }
+
     public void requestGetChannelCounter(UUID server, String channel, WeakReference<OnChannelCounterResult> result) {
+        if (!isPersistentConversation(server, channel) || result == null)
+            return;
         enqueueBarrier(() -> {
             int res = getChannelCounter(server, channel);
             String msgId = getFirstMessageId(server, channel);
@@ -403,6 +411,8 @@ public class NotificationCountStorage {
     }
 
     public void requestIncrementChannelCounter(UUID server, String channel) {
+        if (!isPersistentConversation(server, channel))
+            return;
         mHandler.post(() -> {
             Runnable last = mPending.last();
             IncrementBatch batch;
@@ -418,18 +428,26 @@ public class NotificationCountStorage {
     }
 
     public void requestResetChannelCounter(UUID server, String channel) {
+        if (!isPersistentConversation(server, channel))
+            return;
         enqueueBarrier(() -> resetChannelCounter(server, channel));
     }
 
     public void requestRemoveServerCounters(UUID server) {
+        if (server == null)
+            return;
         enqueueBarrier(() -> removeServerCounters(server));
     }
 
     public void requestSetFirstMessageId(UUID server, String channel, String messageId) {
+        if (!isPersistentConversation(server, channel) || messageId == null)
+            return;
         enqueueBarrier(() -> setFirstMessageId(server, channel, messageId));
     }
 
     public void requestResetFirstMessageId(UUID server, String channel) {
+        if (!isPersistentConversation(server, channel))
+            return;
         enqueueBarrier(() -> resetFirstMessageId(server, channel));
     }
 
