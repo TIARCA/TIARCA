@@ -13,8 +13,6 @@ import io.mrarm.chatlib.irc.CommandHandler;
 import io.mrarm.chatlib.irc.InvalidMessageException;
 import io.mrarm.chatlib.irc.MessagePrefix;
 import io.mrarm.chatlib.irc.ServerConnectionData;
-import io.mrarm.chatlib.user.UserInfo;
-import io.mrarm.chatlib.user.WritableUserInfoApi;
 
 /** Fixes chatlib's self-KICK ordering and clears stale channel presences. */
 public final class SelfKickCommandHandler implements CommandHandler {
@@ -55,14 +53,7 @@ public final class SelfKickCommandHandler implements CommandHandler {
             ChannelData channelData = connection.getJoinedChannelData(channel);
             channelData.addMessage(new KickMessageInfo.Builder(senderInfo, kicked, reason), tags);
 
-            WritableUserInfoApi users = connection.getUserInfoApi();
-            for (String nick : users.findUsers("", null, null).get()) {
-                UserInfo info = users.getUser(nick, null, null, null, null).get();
-                if (info != null && containsChannel(info, channel))
-                    users.setUserChannelPresence(info.getUUID(), channel, false, null, null).get();
-            }
-
-            // Notify listeners only after the channel state and presences are coherent.
+            // The joined roster is authoritative; removing it retires all presences.
             connection.onChannelLeft(channel);
         } catch (NoSuchChannelException e) {
             // A duplicate/late KICK for an already removed channel is safe to ignore.
@@ -74,11 +65,4 @@ public final class SelfKickCommandHandler implements CommandHandler {
         }
     }
 
-    private boolean containsChannel(UserInfo info, String channel) {
-        for (String item : info.getChannels()) {
-            if (item.equalsIgnoreCase(channel))
-                return true;
-        }
-        return false;
-    }
 }

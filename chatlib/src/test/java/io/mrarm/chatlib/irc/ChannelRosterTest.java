@@ -70,4 +70,24 @@ public class ChannelRosterTest {
         assertTrue(channel.getMemberSnapshot(0).isEmpty());
         assertSame(first, channel.getMember(a));
     }
+
+    @Test public void userPresenceIsProjectedFromCurrentJoinedRoster() throws Exception {
+        ServerConnectionData connection = new ServerConnectionData();
+        SimpleUserInfoApi users = new SimpleUserInfoApi();
+        connection.setUserInfoApi(users);
+        UUID id = users.resolveUser("Alice", null, null, null, null).get();
+        connection.onChannelJoined("#one");
+        connection.onChannelJoined("#two");
+        ChannelData.Member member = new ChannelData.Member(id, null, null);
+        connection.getJoinedChannelData("#one").addMember(member);
+        connection.getJoinedChannelData("#two").addMember(member);
+        io.mrarm.chatlib.user.UserInfo before = users.getUser(id, null, null).get();
+        assertEquals(2, before.getChannels().size());
+        connection.onChannelLeft("#one");
+        assertEquals(java.util.Collections.singleton("#two"), users.getUser(id, null, null).get().getChannels());
+        assertEquals(2, before.getChannels().size());
+        connection.getJoinedChannelData("#two").setMembers(java.util.Collections.emptyList());
+        assertTrue(users.getUser(id, null, null).get().getChannels().isEmpty());
+        assertNull(connection.getIdentityCache().membershipToken("Alice"));
+    }
 }

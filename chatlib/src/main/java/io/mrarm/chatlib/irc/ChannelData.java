@@ -162,19 +162,17 @@ public class ChannelData {
             // Duplicate JOIN or a JOIN already included in NAMES must not
             // append a second row or erase the existing member's modes.
             if (members.containsKey(member.getUserUUID())) return;
-            connection.getUserInfoApi().setUserChannelPresence(member.getUserUUID(), name, true, null, null);
             members.put(member.getUserUUID(), member);
-            callMemberListChanged();
         }
+        callMemberListChanged();
     }
 
     public void removeMember(Member member) {
         synchronized (membersLock) {
             Member current = members.remove(member.getUserUUID());
             if (current == null) return;
-            connection.getUserInfoApi().setUserChannelPresence(member.getUserUUID(), name, false, null, null);
-            callMemberListChanged();
         }
+        callMemberListChanged();
     }
 
     public Member getMember(UUID userUUID) {
@@ -190,14 +188,6 @@ public class ChannelData {
             Map<UUID, Member> unique = new LinkedHashMap<>();
             for (Member member : members)
                 unique.put(member.getUserUUID(), member);
-            for (UUID id : this.members.keySet()) {
-                if (!unique.containsKey(id))
-                    connection.getUserInfoApi().setUserChannelPresence(id, name, false, null, null);
-            }
-            for (UUID id : unique.keySet()) {
-                if (!this.members.containsKey(id))
-                    connection.getUserInfoApi().setUserChannelPresence(id, name, true, null, null);
-            }
             this.members.clear();
             this.members.putAll(unique);
         }
@@ -213,8 +203,8 @@ public class ChannelData {
     public void setMemberNickPrefixes(Member member, NickPrefixList prefixes) {
         synchronized (membersLock) {
             member.nickPrefixes = prefixes;
-            callMemberListChanged();
         }
+        callMemberListChanged();
     }
 
     public ModeList getFlagModes() {

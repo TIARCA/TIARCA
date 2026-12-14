@@ -5,7 +5,7 @@ import subprocess
 
 FINAL_LIMIT = 3_700_000
 # Guard against uncontrolled growth of the complete production source inventory.
-REVIEW_LIMIT = 3_926_977
+REVIEW_LIMIT = 3_924_894
 
 
 def count_java(ref):
