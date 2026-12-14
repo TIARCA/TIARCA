@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /** Pure candidate-key generation. Keys are observations, not proof of personal identity. */
 public final class IdentityRecognition {
@@ -17,6 +18,9 @@ public final class IdentityRecognition {
     private static final Set<String> GENERIC_HOST = new HashSet<>(Arrays.asList(
             "localhost","services.simosnap.com","bot.simosnap.com","*","0","unknown",
             "0.0.0.0","127.0.0.1","::1"));
+    private static final Pattern GENERIC_NICK = Pattern.compile("(guest|utente|user|ospite)[0-9_-]*");
+    private static final Pattern CLOAK_PREFIX = Pattern.compile("simosnap-[a-z0-9]+");
+    private static final Pattern CLOAK_LABEL = Pattern.compile("[a-z0-9-]+");
     public enum Kind {
         ACCOUNT(1,2), NICK_CHANGE(2,0), NICK_IDENT(3,3), NICK_PROVIDER(4,3), NICK_IP1(5,3), NICK_IP2(6,3),
         HOST_IDENT(7,2), IDENT_PROVIDER(8,2), IDENT_IP1(9,2), IDENT_IP2(10,2), ACCOUNT_CHANGE(11,0), CHGHOST(12,0);
@@ -77,6 +81,12 @@ public final class IdentityRecognition {
             this.at = at;
             sessionScope=clean(scope,128);
         }
+        private Sample(Sample source, String scope) {
+            network=source.network; mapping=source.mapping; nick=source.nick;
+            ident=source.ident; host=source.host; account=source.account; at=source.at;
+            sessionScope=clean(scope,128); generatedKeys=source.generatedKeys;
+        }
+        Sample withScope(String scope) { return new Sample(this,scope); }
         public boolean valid() {
             return !network.isEmpty() && !nick.isEmpty() && at > 0 &&
                     !ident.isEmpty() && !host.isEmpty();
@@ -119,7 +129,7 @@ public final class IdentityRecognition {
         return mapping.fold(s);
     }
     private static boolean goodNick(String n) {
-        return !n.isEmpty() && !n.matches("(guest|utente|user|ospite)[0-9_-]*");
+        return !n.isEmpty() && !GENERIC_NICK.matcher(n).matches();
     }
     private static boolean distinct(String i) {
         return i.length() >= 5 && !GENERIC_IDENT.contains(i);
@@ -171,8 +181,8 @@ public final class IdentityRecognition {
         if(host&&ident) add(result,Kind.HOST_IDENT,h,i);
         if(host&&SIMOSNAP.equals(s.network)&&h.startsWith("simosnap-")) {
             String[] labels=h.split("\\.",-1);
-            boolean valid=labels[0].matches("simosnap-[a-z0-9]+");
-            for(int j=1;j<labels.length;j++) valid &= labels[j].matches("[a-z0-9-]+");
+            boolean valid=CLOAK_PREFIX.matcher(labels[0]).matches();
+            for(int j=1;j<labels.length;j++) valid &= CLOAK_LABEL.matcher(labels[j]).matches();
             if(valid && labels.length>=4 && labels[labels.length-1].equals("ip")) {
                 // Equality of last one/two cloak labels only. No IP decoding, no CIDR claims.
                 int end=labels.length-1;

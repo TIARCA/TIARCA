@@ -85,6 +85,20 @@ public class IdentityRecognitionTest {
                 sample("Guest1","guest","localhost",null).tuple());
     }
 
+    @Test public void transportScopeDoesNotChangeNormalizedObservationOrCriteria() {
+        IdentityRecognition.Sample raw=sample("A[ce","abcdef","SimosNap-a.b.c.IP","0");
+        IdentityRecognition.Sample scoped=raw.withScope("transport:1");
+        assertEquals(raw.tuple(),scoped.tuple());
+        assertEquals(raw.at,scoped.at);
+        assertEquals("transport:1",scoped.sessionScope);
+        assertTrue(raw.sessionScope.isEmpty());
+        assertEquals(kinds(raw),kinds(scoped));
+        for(IdentityRecognition.Key k:IdentityRecognition.keys(raw))
+            assertEquals(k.value(),key(scoped,k.kind));
+        assertFalse(sample("Alice",null,"host","acct").withScope("transport:2").valid());
+        assertTrue(raw.withScope("invalid scope").sessionScope.isEmpty());
+    }
+
     @Test public void typedKeyPartsKeepTheDurablePackedRepresentation() {
         IdentityRecognition.Sample observation=sample("A[ce","abcdef","SimosNap-a.b.c.IP","Account");
         for(IdentityRecognition.Key k:IdentityRecognition.keys(observation)) {
