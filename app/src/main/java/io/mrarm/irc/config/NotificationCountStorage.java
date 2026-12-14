@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDoneException;
 import android.database.sqlite.SQLiteStatement;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.Looper;
 import android.util.Log;
 
 import java.io.File;
@@ -51,13 +52,18 @@ public class NotificationCountStorage {
     private SQLiteStatement mGetFirstMessageIdStatement;
     private SQLiteStatement mSetFirstMessageIdStatement;
     private SQLiteStatement mResetFirstMessageIdStatement;
-    private Handler mHandler;
-    private HandlerThread mHandlerThread;
+    private final Handler mHandler;
+    private final HandlerThread mHandlerThread;
     private final PendingOperations mPending = new PendingOperations();
     private boolean mDrainScheduled;
     private boolean mRetryPending;
     // Guarded by mDatabaseLock. A deliberate backup close must never trigger auto-open.
-    private boolean mPausedForBackup;
+    private CloseRequest mBackupPause;
+
+    private static final class CloseRequest {
+        final SettableFuture<RuntimeException> completion = new SettableFuture<>();
+        volatile boolean abandoned;
+    }
 
     public NotificationCountStorage(String path) {
         mPath = path;
@@ -69,27 +75,68 @@ public class NotificationCountStorage {
     }
 
     public void open() {
-        synchronized (mDatabaseLock) {
-            mPausedForBackup = false;
-            if (mDatabase != null)
-                return;
-            mDatabase = SQLiteDatabase.openOrCreateDatabase(mPath, null);
-            try {
-                initializeSchema(mDatabase);
-                mGetNotificationCountStatement = mDatabase.compileStatement("SELECT count FROM 'notification_count' WHERE server=?1 AND channel=?2");
-                mIncrementNotificationCountStatement = mDatabase.compileStatement("UPDATE 'notification_count' SET count=count+?3 WHERE server=?1 AND channel=?2");
-                mCreateNotificationCountStatement = mDatabase.compileStatement(INSERT_COUNTER);
-                mGetFirstMessageIdStatement = mDatabase.compileStatement("SELECT firstMessageId FROM 'notification_count' WHERE server=?1 AND channel=?2");
-                mSetFirstMessageIdStatement = mDatabase.compileStatement(SET_FIRST_MESSAGE_ID);
-                mResetFirstMessageIdStatement = mDatabase.compileStatement("UPDATE 'notification_count' SET firstMessageId=NULL WHERE server=?1 AND channel=?2");
-            } catch (RuntimeException error) {
-                mDatabase.close();
-                mDatabase = null;
-                throw error;
+        try {
+            synchronized (mDatabaseLock) {
+                mBackupPause = null;
+                openDatabaseLocked();
             }
-            mDatabaseLock.notifyAll();
+        } finally {
+            // Resume pending work even when reopening failed transiently.
+            mHandler.post(this::drainOrRetry);
         }
-        mHandler.post(this::drainOrRetry);
+    }
+
+    private void openDatabaseLocked() {
+        if (mDatabase != null) return;
+        mDatabase = SQLiteDatabase.openOrCreateDatabase(mPath, null);
+        try {
+            initializeSchema(mDatabase);
+            mGetNotificationCountStatement = mDatabase.compileStatement("SELECT count FROM 'notification_count' WHERE server=?1 AND channel=?2");
+            mIncrementNotificationCountStatement = mDatabase.compileStatement("UPDATE 'notification_count' SET count=count+?3 WHERE server=?1 AND channel=?2");
+            mCreateNotificationCountStatement = mDatabase.compileStatement(INSERT_COUNTER);
+            mGetFirstMessageIdStatement = mDatabase.compileStatement("SELECT firstMessageId FROM 'notification_count' WHERE server=?1 AND channel=?2");
+            mSetFirstMessageIdStatement = mDatabase.compileStatement(SET_FIRST_MESSAGE_ID);
+            mResetFirstMessageIdStatement = mDatabase.compileStatement("UPDATE 'notification_count' SET firstMessageId=NULL WHERE server=?1 AND channel=?2");
+        } catch (RuntimeException error) {
+            try {
+                closeDatabaseLocked();
+            } catch (RuntimeException closeError) {
+                error.addSuppressed(closeError);
+            }
+            throw error;
+        }
+    }
+
+    /** SQLite statements retain database references; release them before exporting the file. */
+    private void closeDatabaseLocked() {
+        SQLiteStatement[] statements = {mGetNotificationCountStatement,
+                mIncrementNotificationCountStatement, mCreateNotificationCountStatement,
+                mGetFirstMessageIdStatement, mSetFirstMessageIdStatement, mResetFirstMessageIdStatement};
+        mGetNotificationCountStatement = null;
+        mIncrementNotificationCountStatement = null;
+        mCreateNotificationCountStatement = null;
+        mGetFirstMessageIdStatement = null;
+        mSetFirstMessageIdStatement = null;
+        mResetFirstMessageIdStatement = null;
+        SQLiteDatabase database = mDatabase;
+        mDatabase = null;
+        RuntimeException failure = null;
+        for (SQLiteStatement statement : statements) {
+            if (statement == null) continue;
+            try {
+                statement.close();
+            } catch (RuntimeException error) {
+                if (failure == null) failure = error;
+                else failure.addSuppressed(error);
+            }
+        }
+        try {
+            if (database != null) database.close();
+        } catch (RuntimeException error) {
+            if (failure == null) failure = error;
+            else failure.addSuppressed(error);
+        }
+        if (failure != null) throw failure;
     }
 
     // Keep schema version 2 for portable backups. The unique index is an
@@ -121,39 +168,57 @@ public class NotificationCountStorage {
     }
 
     public void close() {
-        SettableFuture<RuntimeException> s = new SettableFuture<>();
-        mHandler.post(() -> {
-            try {
-                drainPendingChanges();
-                synchronized (mDatabaseLock) {
-                    if (mDatabase != null)
-                        mDatabase.close();
-                    mDatabase = null;
-                    mPausedForBackup = true;
-                    mGetNotificationCountStatement = null;
-                    mIncrementNotificationCountStatement = null;
-                    mCreateNotificationCountStatement = null;
-                    mGetFirstMessageIdStatement = null;
-                    mSetFirstMessageIdStatement = null;
-                    mResetFirstMessageIdStatement = null;
-                }
-                s.set(null);
-            } catch (RuntimeException error) {
-                // Report an I/O failure to the backup caller, not an unexplained
-                // timeout after killing the database worker.
-                mRetryPending = true;
-                scheduleDrain();
-                s.set(error);
-            }
-        });
+        close(CLOSE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    }
+
+    void close(long timeout, TimeUnit unit) {
+        if (Looper.myLooper() == mHandler.getLooper())
+            throw new IllegalStateException("Cannot wait for notification worker from its callback");
+        CloseRequest request = new CloseRequest();
+        if (!mHandler.post(() -> closeOnWorker(request)))
+            throw new IllegalStateException("Notification worker is stopped");
         try {
-            RuntimeException failure = s.get(CLOSE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            RuntimeException failure = request.completion.get(timeout, unit);
             if (failure != null) throw failure;
-        } catch (InterruptedException | ExecutionException | TimeoutException e) {
-            if (e instanceof InterruptedException)
+        } catch (InterruptedException | ExecutionException | TimeoutException error) {
+            request.abandoned = true;
+            // A request can time out before it starts, during its drain, or
+            // just after closing. Resume only this request's own pause.
+            mHandler.post(() -> resumeAbandonedClose(request));
+            if (error instanceof InterruptedException)
                 Thread.currentThread().interrupt();
-            throw new RuntimeException(e);
+            throw new RuntimeException(error);
         }
+    }
+
+    private void closeOnWorker(CloseRequest request) {
+        if (request.abandoned) return;
+        try {
+            synchronized (mDatabaseLock) {
+                if (mBackupPause != null)
+                    throw new IllegalStateException("Notification database already paused");
+                openDatabaseLocked();
+            }
+            drainPendingChanges();
+            synchronized (mDatabaseLock) {
+                if (request.abandoned) return;
+                closeDatabaseLocked();
+                mBackupPause = request;
+            }
+            request.completion.set(null);
+        } catch (RuntimeException error) {
+            mRetryPending = true;
+            scheduleDrain();
+            request.completion.set(error);
+        }
+    }
+
+    private void resumeAbandonedClose(CloseRequest request) {
+        synchronized (mDatabaseLock) {
+            if (mBackupPause != request) return;
+            mBackupPause = null;
+        }
+        drainOrRetry();
     }
 
     @Override
@@ -189,7 +254,7 @@ public class NotificationCountStorage {
         }
     }
 
-    private void incrementChannelCounter(UUID server, String channel, int i) {
+    private void incrementChannelCounter(UUID server, String channel, long i) {
         synchronized (mDatabaseLock) {
             waitForDatabase();
             mIncrementNotificationCountStatement.bindString(1, server.toString());
@@ -314,19 +379,19 @@ public class NotificationCountStorage {
     }
 
     private final class IncrementBatch implements Runnable {
-        final Map<UUID, Map<String, Integer>> changes = new HashMap<>();
+        final Map<UUID, Map<String, Long>> changes = new HashMap<>();
 
         void increment(UUID server, String channel) {
             changes.computeIfAbsent(server, key -> new HashMap<>())
-                    .merge(channel, 1, (old, one) -> old == Integer.MAX_VALUE ? old : old + one);
+                    .merge(channel, 1L, Long::sum);
         }
 
         @Override public void run() {
             synchronized (mDatabaseLock) {
                 waitForDatabase();
                 inTransaction(mDatabase, () -> {
-                    for (Map.Entry<UUID, Map<String, Integer>> values : changes.entrySet())
-                        for (Map.Entry<String, Integer> entry : values.getValue().entrySet())
+                    for (Map.Entry<UUID, Map<String, Long>> values : changes.entrySet())
+                        for (Map.Entry<String, Long> entry : values.getValue().entrySet())
                             incrementChannelCounter(values.getKey(), entry.getKey(), entry.getValue());
                 });
             }
@@ -360,12 +425,11 @@ public class NotificationCountStorage {
     private void drainOrRetry() {
         try {
             synchronized (mDatabaseLock) {
-                if (mPausedForBackup)
+                if (mBackupPause != null)
                     return;
                 // Recover a transient initial open failure on the worker.
                 // Explicit open() resumes a database paused for backup.
-                if (mDatabase == null)
-                    open();
+                openDatabaseLocked();
             }
             drainPendingChanges();
         } catch (RuntimeException error) {

@@ -469,29 +469,41 @@ public class ChannelNotificationManager implements NotificationCountStorage.OnCh
 
         @Override
         public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
+            String action = intent.getStringExtra(ARG_ACTION);
+            if (!ACTION_DISMISS.equals(action) && !ACTION_REPLY.equals(action)) return;
             if (intent.getBooleanExtra(ARG_SERVER_ALL, false)) {
+                if (!ACTION_DISMISS.equals(action)) return;
                 ServerConnectionManager mgr = ServerConnectionManager.getInstance(context);
                 for (ServerConnectionInfo conn : mgr.getConnections())
                     NotificationManager.getInstance().clearAllNotifications(context, conn);
                 return;
             }
-            UUID uuid = UUID.fromString(intent.getStringExtra(ARG_SERVER_UUID));
+            UUID uuid;
+            try {
+                String value = intent.getStringExtra(ARG_SERVER_UUID);
+                if (value == null) return;
+                uuid = UUID.fromString(value);
+            } catch (IllegalArgumentException invalid) {
+                return;
+            }
             ServerConnectionInfo conn = ServerConnectionManager.getInstance(context).getConnection(uuid);
             if (conn == null)
                 return;
             String channel = intent.getStringExtra(ARG_CHANNEL);
-            String action = intent.getStringExtra(ARG_ACTION);
             if (ACTION_DISMISS.equals(action)) {
                 NotificationManager.getInstance().onNotificationDismissed(context, conn, channel);
             } else if (ACTION_REPLY.equals(action)) {
                 Bundle inputData = RemoteInput.getResultsFromIntent(intent);
-                if (inputData == null || !(inputData.containsKey(KEY_REPLY_TEXT)))
+                CharSequence reply = inputData == null ? null : inputData.getCharSequence(KEY_REPLY_TEXT);
+                int notificationId = intent.getIntExtra(ARG_NOTIFICATION_ID, -1);
+                if (reply == null || reply.length() == 0 || channel == null
+                        || channel.isEmpty() || notificationId < CHAT_NOTIFICATION_ID_START)
                     return;
 
                 SendMessageHelper.sendMessage(context, conn, channel,
-                        new SpannableString(inputData.getCharSequence(KEY_REPLY_TEXT)),
-                        new NotificationSendMessageCallback(context, conn, channel,
-                                intent.getIntExtra(ARG_NOTIFICATION_ID, -1)));
+                        new SpannableString(reply),
+                        new NotificationSendMessageCallback(context, conn, channel, notificationId));
             }
         }
 

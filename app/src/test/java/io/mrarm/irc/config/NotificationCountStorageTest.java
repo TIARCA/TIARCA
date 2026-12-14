@@ -124,4 +124,89 @@ public class NotificationCountStorageTest {
             assertFalse(cursor.moveToNext());
         }
     }
+
+    @Test public void timedOutCloseCannotPauseDatabaseLater() throws Exception {
+        java.io.File file = java.io.File.createTempFile("notification-worker", ".db",
+                androidx.test.core.app.ApplicationProvider.getApplicationContext().getCacheDir());
+        NotificationCountStorage storage = new NotificationCountStorage(file.getAbsolutePath());
+        UUID server = UUID.randomUUID();
+        java.util.concurrent.CountDownLatch entered = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch result = new java.util.concurrent.CountDownLatch(1);
+        int[] count = {-1};
+        NotificationCountStorage.OnChannelCounterResult blocker = (id, name, n, first) -> {
+            entered.countDown();
+            try {
+                release.await(10, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        NotificationCountStorage.OnChannelCounterResult reader = (id, name, n, first) -> {
+            count[0] = n;
+            result.countDown();
+        };
+        try {
+            storage.requestGetChannelCounter(server, "#room", new java.lang.ref.WeakReference<>(blocker));
+            assertTrue(entered.await(10, java.util.concurrent.TimeUnit.SECONDS));
+            try {
+                storage.close(0, java.util.concurrent.TimeUnit.MILLISECONDS);
+                fail("Expected close timeout");
+            } catch (RuntimeException expected) {
+                assertTrue(expected.getCause() instanceof java.util.concurrent.TimeoutException);
+            }
+            storage.requestIncrementChannelCounter(server, "#room");
+            storage.requestGetChannelCounter(server, "#room", new java.lang.ref.WeakReference<>(reader));
+            release.countDown();
+            assertTrue(result.await(10, java.util.concurrent.TimeUnit.SECONDS));
+            assertEquals(1, count[0]);
+        } finally {
+            release.countDown();
+            try {
+                storage.open();
+                storage.close();
+            } finally {
+                android.os.HandlerThread thread = org.robolectric.util.ReflectionHelpers.getField(storage, "mHandlerThread");
+                thread.quit();
+                file.delete();
+            }
+        }
+    }
+
+    @Test public void backupPausePreservesQueuedResetAndLaterIncrement() throws Exception {
+        java.io.File file = java.io.File.createTempFile("notification-pause", ".db",
+                androidx.test.core.app.ApplicationProvider.getApplicationContext().getCacheDir());
+        NotificationCountStorage storage = new NotificationCountStorage(file.getAbsolutePath());
+        UUID server = UUID.randomUUID();
+        java.util.concurrent.CountDownLatch result = new java.util.concurrent.CountDownLatch(1);
+        int[] count = {-1};
+        NotificationCountStorage.OnChannelCounterResult reader = (id, name, n, first) -> {
+            count[0] = n;
+            result.countDown();
+        };
+        try {
+            storage.requestIncrementChannelCounter(server, "#room");
+            storage.close();
+            try (SQLiteDatabase db = SQLiteDatabase.openDatabase(file.getAbsolutePath(), null,
+                    SQLiteDatabase.OPEN_READONLY)) {
+                assertCounter(db, server, "#room", 1, null);
+            }
+            storage.requestResetChannelCounter(server, "#room");
+            storage.requestIncrementChannelCounter(server, "#room");
+            storage.requestIncrementChannelCounter(server, "#room");
+            storage.requestGetChannelCounter(server, "#room", new java.lang.ref.WeakReference<>(reader));
+            storage.open();
+            assertTrue(result.await(10, java.util.concurrent.TimeUnit.SECONDS));
+            assertEquals(2, count[0]);
+        } finally {
+            try {
+                storage.open();
+                storage.close();
+            } finally {
+                android.os.HandlerThread thread = org.robolectric.util.ReflectionHelpers.getField(storage, "mHandlerThread");
+                thread.quit();
+                file.delete();
+            }
+        }
+    }
 }

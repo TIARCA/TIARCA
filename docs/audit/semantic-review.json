@@ -61,9 +61,9 @@
   },
   {
     "path": "app/src/main/java/io/mrarm/irc/config/NotificationRuleManager.java",
-    "blob_sha": "3a283a241441b8da02a7615bdefd149e93775698",
+    "blob_sha": "3f034f8b611212ef94cec41f5eaefd61a999be06",
     "status": "reviewed-open",
-    "notes": "Lettura integrale A45-21: default, migrazione, caricamento e persistenza atomica condivisa; CI #1534 verde. UI non sempre gestisce esito negativo del salvataggio, restore globale A45-05 aperto."
+    "notes": "A45-23: draft e lista persistiti prima di pubblicazione; CI #1537 verde. Concorrenza con restore e canali Android da verificare."
   },
   {
     "path": "app/src/test/java/io/mrarm/irc/config/NotificationRuleNickCacheTest.java",
@@ -73,9 +73,9 @@
   },
   {
     "path": "app/src/test/java/io/mrarm/irc/config/NotificationRulePersistenceTest.java",
-    "blob_sha": "83e3f008e6f2f6b7dbf52f7e6e6bb648752daa05",
+    "blob_sha": "fbf0182e3b29a3f6d7159f32aee32117346f0b25",
     "status": "reviewed",
-    "notes": "Lettura integrale test sostituzione malformata, rollback AtomicFile e UTF-8. CI #1534 verde."
+    "notes": "A45-23 test scrittura fallita per draft/lista/default e snapshot obsoleto; CI #1537 verde."
   },
   {
     "path": "app/src/main/java/io/mrarm/irc/config/InAppAlertSettings.java",
@@ -94,5 +94,41 @@
     "blob_sha": "a7fac86e4741fe019bdcd33841b2e9a1d3f10440",
     "status": "reviewed",
     "notes": "Tre test A45-22 per precedenze, nick indipendente da notifiche e conteggio dei match per messaggio. CI #1535 verde; benchmark reale non eseguito."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/EditNotificationSettingsActivity.java",
+    "blob_sha": "e118ef8fe3a46aef74e5ad9f16fe7767d51efc19",
+    "status": "partial",
+    "notes": "A45-23: lettura percorsi editor, caricamento, commit ed effetto canali; CI #1537 verde. Holder, lifecycle e UX non attestati integralmente."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/NotificationRulesAdapter.java",
+    "blob_sha": "abb0eef5e5f6ae049534e8e255cc17ea770f19d1",
+    "status": "reviewed-open",
+    "notes": "A45-23 lettura adapter, toggle, drag, swipe, undo, refresh; CI #1537 verde. UX e lifecycle RecyclerView su Android non verificati."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/setting/fragment/NotificationSettingsFragment.java",
+    "blob_sha": "c1541c31b6e83f6e88526de4b59e6c59a213f446",
+    "status": "reviewed",
+    "notes": "Lettura integrale A45-23: preferenze alert, lista, onResume/onDestroyView; CI #1537 verde, UI manuale non verificata."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/InAppAlertQueue.java",
+    "blob_sha": "03183750442c2408cb6726b1854046482b9ed77d",
+    "status": "reviewed-open",
+    "notes": "Lettura integrale: FIFO, scarto esplicito a 128, contenuti solo RAM, dismiss, rename, categorie. Limite esistente da valutare con workload e UX, non rimosso arbitrariamente."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/InAppAlertVisibility.java",
+    "blob_sha": "7c0d07f5b915c42cc411d9ad9317619831db92ba",
+    "status": "reviewed",
+    "notes": "Lettura integrale: confronto UUID, target e case mapping IRC con guardie null."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/InAppAlertQueueTest.java",
+    "blob_sha": "4b0fbaf7ecbeaa38c1b74c7a334c567bdbe3c4cb",
+    "status": "reviewed",
+    "notes": "Lettura integrale: FIFO, identità, categorie, PVT, caller ID, rename e cap. CI #1537 verde; comportamento UI non verificato."
   }
 ]

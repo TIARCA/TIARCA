@@ -261,3 +261,7 @@ CI #1535 e audit #34 verdi; workflow #706 classificazione verde, doppia build sa
 ### 4.5 — Q1 / A45-23 persistenza regole notifiche
 
 CI #1536 e audit #35 verdi. Riscontro Dot confermato: editor ignorava esito salvataggio; commit del draft prima di pubblicazione, lista con controllo snapshot e persist immediato per toggle/swipe/undo/fine drag, messaggio errore in nove lingue, vecchio canale non cancellato prima del commit. Due test aggiunti. Nuova CI/Lint, verifica Android e atomicità globale dei backup non verificate. Q1 aperto, nessuna Candidate.
+
+### 4.5 — Q1 / A45-24 ciclo worker e receiver
+
+CI #1537 e audit #36 verdi. Richiesta close abbandonata non lascia il DB in pausa, statement chiusi prima del backup, ripresa/retry espliciti, batch long, controllo self-wait e intent malformati. Tre test aggiunti, registro semantico aggiornato. Nuova CI/Lint, worker su dispositivo e recovery globale non verificati. Q1 aperto, nessuna Candidate.

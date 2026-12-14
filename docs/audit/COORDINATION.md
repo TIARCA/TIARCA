@@ -62,3 +62,7 @@ Il coordinatore deve prima dimostrare un ciclo reale: lettura GitHub -> incarico
 ### Consegna Q1 — A45-23
 
 HEAD iniziale `62698988ebbed7e647a581e78cdd53fd0b5a30ad`; writer Chat, Dot sola lettura (nessun Work/Codex). Confermato falso salvataggio editor, mutazione e cancellazione canale anticipate, salvataggio lista differito e non controllato. Correzioni in NotificationRuleManager, EditNotificationSettingsActivity, NotificationRulesAdapter, NotificationSettingsFragment e ChannelNotificationManager; due test e nove localizzazioni. Stato: attesa CI sul commit che contiene questa consegna. Q1 aperto: lifecycle worker, timeout close, alert/receiver e verifiche effettive Android.
+
+### Consegna Q1 — A45-24
+
+HEAD iniziale `14f003b513f1c790eb3ac89e8ab70aaeb35cc70d`; writer Chat, Dot sola lettura. A45-23 verificato CI #1537/audit #36/#708. Corretto close tardivo, rilascio risorse e receiver; 3 test aggiunti, registro aggiornato. Stato attesa CI. Q1 aperto per verifica alert/lifecycle e Android; A45-05 resta Q2. Nessun Work/Codex.

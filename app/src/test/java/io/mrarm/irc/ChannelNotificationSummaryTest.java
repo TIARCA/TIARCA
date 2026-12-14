@@ -93,4 +93,17 @@ public class ChannelNotificationSummaryTest {
         assertFalse(channel.addNotificationMessage(next, null));
         assertNull(channel.summarySnapshot());
     }
+
+    @Test public void malformedNotificationActionsAreIgnored() {
+        Context context = ApplicationProvider.getApplicationContext();
+        ChannelNotificationManager.NotificationActionReceiver receiver =
+                new ChannelNotificationManager.NotificationActionReceiver();
+        receiver.onReceive(context, null);
+        receiver.onReceive(context, new android.content.Intent());
+        receiver.onReceive(context, new android.content.Intent().putExtra("action", "reply"));
+        receiver.onReceive(context, new android.content.Intent().putExtra("action", "dismiss")
+                .putExtra("server_uuid", "invalid"));
+        receiver.onReceive(context, new android.content.Intent().putExtra("action", "reply")
+                .putExtra("all_servers", true));
+    }
 }
