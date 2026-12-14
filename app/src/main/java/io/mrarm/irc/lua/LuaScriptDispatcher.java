@@ -582,6 +582,16 @@ public final class LuaScriptDispatcher {
     }
 
     /** Runs only on the coordinator worker; ordered before all subsequent events. */
+    private static Message loadRequest(String script, String server, byte[] source) {
+        Message request = Message.obtain(null, LuaDiagnosticService.REQUEST_LOAD);
+        Bundle data = new Bundle();
+        data.putString(LuaDiagnosticService.EXTRA_SCRIPT_ID, script);
+        if (server != null) data.putString(LuaDiagnosticService.EXTRA_SERVER, server);
+        data.putByteArray(LuaDiagnosticService.EXTRA_SOURCE, source);
+        request.setData(data);
+        return request;
+    }
+
     private void loadAll() {
         Messenger target = remote;
         if (target == null) return;
@@ -605,11 +615,7 @@ public final class LuaScriptDispatcher {
                 store.fail(script.id, "Lua source changed or unavailable");
                 continue;
             }
-            Message request = Message.obtain(null, LuaDiagnosticService.REQUEST_LOAD);
-            Bundle data = new Bundle();
-            data.putString(LuaDiagnosticService.EXTRA_SCRIPT_ID, script.id);
-            data.putByteArray(LuaDiagnosticService.EXTRA_SOURCE, source);
-            request.setData(data);
+            Message request = loadRequest(script.id, null, source);
             // Global VM load; use the first approved network only for
             // routing the existing diagnostic on load failure.
             String reportingNetwork=script.serverIds.get(0);
@@ -1039,12 +1045,7 @@ public final class LuaScriptDispatcher {
                 if (!console.isPaused(server) || console.generation(server) != generation)
                     return;
                 try {
-                    Message load = Message.obtain(null, LuaDiagnosticService.REQUEST_LOAD);
-                    Bundle data = new Bundle();
-                    data.putString(LuaDiagnosticService.EXTRA_SCRIPT_ID, script.id);
-                    data.putString(LuaDiagnosticService.EXTRA_SERVER, server);
-                    data.putByteArray(LuaDiagnosticService.EXTRA_SOURCE, store.sourceBytes(script));
-                    load.setData(data);
+                    Message load = loadRequest(script.id, server, store.sourceBytes(script));
                     if (!sendMessage(load, new Pending(script.id, server, "", "",
                             "restart", false, generation)))
                         main.post(() -> restartResult(connection, server, generation,
@@ -1380,6 +1381,30 @@ public final class LuaScriptDispatcher {
         }
     }
 
+    /** Common event envelope; sender details are supplied only by the consent-checked caller. */
+    private static Bundle eventData(String script,String event,String server,String channel,String nick,
+                                    String text,String messageType,long time,String source,
+                                    LuaChannelSnapshot channels,LuaUserSnapshot users,boolean canReadUsers) {
+        Bundle data=new Bundle();
+        data.putString(LuaDiagnosticService.EXTRA_SCRIPT_ID,script);
+        data.putString(LuaDiagnosticService.EXTRA_EVENT,event);
+        data.putString(LuaDiagnosticService.EXTRA_SERVER,server);
+        data.putString(LuaDiagnosticService.EXTRA_CHANNEL,channel);
+        data.putString(LuaDiagnosticService.EXTRA_NICK,nick);
+        data.putString(LuaDiagnosticService.EXTRA_TEXT,text);
+        data.putString(LuaDiagnosticService.EXTRA_MESSAGE_TYPE,messageType);
+        data.putLong(LuaDiagnosticService.EXTRA_TIME,time);
+        data.putString(LuaDiagnosticService.EXTRA_SOURCE_ID,source);
+        data.putStringArrayList(LuaDiagnosticService.EXTRA_CHANNEL_NAMES,channels.names);
+        data.putIntArray(LuaDiagnosticService.EXTRA_CHANNEL_COUNTS,channels.counts);
+        data.putBoolean(LuaDiagnosticService.EXTRA_CHANNELS_TRUNCATED,channels.truncated);
+        data.putStringArrayList(LuaDiagnosticService.EXTRA_USER_FIELDS,users.fields);
+        data.putStringArrayList(LuaDiagnosticService.EXTRA_ROSTER_REALNAMES,users.realnames);
+        data.putBoolean(LuaDiagnosticService.EXTRA_USERS_TRUNCATED,users.truncated);
+        data.putBoolean(LuaDiagnosticService.EXTRA_CAN_READ_USERS,canReadUsers);
+        return data;
+    }
+
     private void dispatchInboxMessage(LuaAutoModInbox.Ref ref,LuaDispatchSlots.Ticket slot,int epoch) {
         if(!dispatchSlots.valid(slot)||remote==null||epoch!=identityEpoch.get()) {
             finishSlot(slot);return;
@@ -1419,25 +1444,9 @@ public final class LuaScriptDispatcher {
                     users=LuaIdentityQuery.mentions(live,row.channel,row.nick,row.text);
                 }
             } catch(RuntimeException unavailable) {users=new LuaUserSnapshot();}
-            LuaChannelSnapshot channels=LuaChannelSnapshot.empty();
-            Bundle data=new Bundle();
-            data.putString(LuaDiagnosticService.EXTRA_SCRIPT_ID,row.script);
-            data.putString(LuaDiagnosticService.EXTRA_EVENT,"message");
-            data.putString(LuaDiagnosticService.EXTRA_SERVER,row.server);
-            data.putString(LuaDiagnosticService.EXTRA_CHANNEL,row.channel);
-            data.putString(LuaDiagnosticService.EXTRA_NICK,row.nick);
-            data.putString(LuaDiagnosticService.EXTRA_TEXT,row.text);
+            Bundle data=eventData(row.script,"message",row.server,row.channel,row.nick,row.text,
+                    "normal",row.at,row.source,LuaChannelSnapshot.empty(),users,true);
             data.putStringArray(LuaDiagnosticService.EXTRA_SENDER,Arrays.copyOf(row.sender,5));
-            data.putString(LuaDiagnosticService.EXTRA_MESSAGE_TYPE,"normal");
-            data.putLong(LuaDiagnosticService.EXTRA_TIME,row.at);
-            data.putString(LuaDiagnosticService.EXTRA_SOURCE_ID,row.source);
-            data.putStringArrayList(LuaDiagnosticService.EXTRA_CHANNEL_NAMES,channels.names);
-            data.putIntArray(LuaDiagnosticService.EXTRA_CHANNEL_COUNTS,channels.counts);
-            data.putBoolean(LuaDiagnosticService.EXTRA_CHANNELS_TRUNCATED,channels.truncated);
-            data.putStringArrayList(LuaDiagnosticService.EXTRA_USER_FIELDS,users.fields);
-            data.putStringArrayList(LuaDiagnosticService.EXTRA_ROSTER_REALNAMES,users.realnames);
-            data.putBoolean(LuaDiagnosticService.EXTRA_USERS_TRUNCATED,users.truncated);
-            data.putBoolean(LuaDiagnosticService.EXTRA_CAN_READ_USERS,true);
             Message message=Message.obtain(null,LuaDiagnosticService.REQUEST_EVENT);
             message.setData(data);
             Pending request=new Pending(row.script,row.server,row.channel,row.nick,"message",true,
@@ -1691,44 +1700,24 @@ public final class LuaScriptDispatcher {
                         }
                     }
                     Message request = Message.obtain(null, LuaDiagnosticService.REQUEST_EVENT);
-                    Bundle data = new Bundle();
-                    data.putString(LuaDiagnosticService.EXTRA_SCRIPT_ID, script.id);
-                    data.putString(LuaDiagnosticService.EXTRA_EVENT, event);
-                    data.putString(LuaDiagnosticService.EXTRA_SERVER, server);
-                    data.putString(LuaDiagnosticService.EXTRA_CHANNEL, channel);
-                    data.putString(LuaDiagnosticService.EXTRA_NICK, nick);
-                    data.putString(LuaDiagnosticService.EXTRA_TEXT, deliveredText);
+                    // Identity continuations carry the time of the current observation.
+                    long deliveredTime=query==null?time:System.currentTimeMillis()/1000L;
+                    Bundle data=eventData(script.id,event,server,channel,nick,deliveredText,messageType,
+                            deliveredTime,sourceId,channels,users,script.allowUserInfo);
                     if (sender != null && script.allowUserInfo &&
                             subscriptions.mayUseIdentityV2(script.id, server)) {
                         String[] delivery = sender.length == LuaArchiveIdentity.CAPTURE_FIELDS ?
                                 Arrays.copyOf(sender, 5) : sender;
                         data.putStringArray(LuaDiagnosticService.EXTRA_SENDER, delivery);
                     }
-                    data.putString(LuaDiagnosticService.EXTRA_MESSAGE_TYPE, messageType);
                     if ("history".equals(event)) {
                         data.putString(LuaDiagnosticService.EXTRA_HISTORY_IDENT,
                                 historyIdent == null ? "" : historyIdent);
                         data.putString(LuaDiagnosticService.EXTRA_HISTORY_HOST,
                                 historyHost == null ? "" : historyHost);
                     }
-                    // Identity pages are observations delivered now; a continuation
-                    // must not carry the original command's stale activity time.
-                    long deliveredTime=query==null?time:System.currentTimeMillis()/1000L;
-                    data.putLong(LuaDiagnosticService.EXTRA_TIME, deliveredTime);
-                    data.putString(LuaDiagnosticService.EXTRA_SOURCE_ID, sourceId);
-                    data.putStringArrayList(LuaDiagnosticService.EXTRA_CHANNEL_NAMES,
-                            channels.names);
-                    data.putIntArray(LuaDiagnosticService.EXTRA_CHANNEL_COUNTS, channels.counts);
-                    data.putBoolean(LuaDiagnosticService.EXTRA_CHANNELS_TRUNCATED,
-                            channels.truncated);
-                    data.putStringArrayList(LuaDiagnosticService.EXTRA_USER_FIELDS,
-                            users.fields);
-                    data.putStringArrayList(LuaDiagnosticService.EXTRA_ROSTER_REALNAMES, users.realnames);
-                    if (channelState != null) data.putStringArrayList(LuaDiagnosticService.EXTRA_CHANNEL_STATE, channelState);
-                    data.putBoolean(LuaDiagnosticService.EXTRA_USERS_TRUNCATED,
-                            users.truncated);
-                    data.putBoolean(LuaDiagnosticService.EXTRA_CAN_READ_USERS,
-                            script.allowUserInfo);
+                    if (channelState != null)
+                        data.putStringArrayList(LuaDiagnosticService.EXTRA_CHANNEL_STATE,channelState);
                     request.setData(data);
                     Pending identity = new Pending(script.id, server, channel, nick, event, true,
                             currentGeneration, "command".equals(event) ? text :

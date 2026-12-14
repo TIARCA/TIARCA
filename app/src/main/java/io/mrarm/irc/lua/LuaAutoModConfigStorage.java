@@ -141,8 +141,8 @@ final class LuaAutoModConfigStorage implements LuaAutoModConfig.Rows {
         };
         for(int i=0;i<queries.length;i++)try(Cursor c=db.rawQuery(queries[i],new String[]{script})) {
             while(c.moveToNext()) {
-                out.writeByte(i+1);out.writeUTF(c.getString(0));out.writeUTF(c.getString(1));
-                if(i==2)out.writeUTF(c.getString(2));
+                out.writeByte(i+1);
+                for(int column=0;column<c.getColumnCount();column++)out.writeUTF(c.getString(column));
             }
         }
         out.writeByte(0);out.flush();

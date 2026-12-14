@@ -1,6 +1,5 @@
 package io.mrarm.irc.lua;
 
-import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
@@ -170,15 +169,13 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     private static void writeRow(SQLiteDatabase db,String script,Row row) {
-        ContentValues v=new ContentValues();
-        v.put("script",script);v.put("server",row.server);v.put("instance",row.instance);
-        v.put("node",row.node);v.put("level",row.level);v.put("at",row.at);v.put("epoch",row.epoch);
-        db.insertWithOnConflict("infractions",null,v,SQLiteDatabase.CONFLICT_REPLACE);
+        db.execSQL("INSERT OR REPLACE INTO infractions(script,server,instance,node,level,at,epoch) VALUES(?,?,?,?,?,?,?)",
+                new Object[]{script,row.server,row.instance,row.node,row.level,row.at,row.epoch});
     }
 
     private static void writeSetting(SQLiteDatabase db,String script,String key,String value) {
-        ContentValues v=new ContentValues();v.put("script",script);v.put("k",key);v.put("v",value);
-        db.insertWithOnConflict("settings",null,v,SQLiteDatabase.CONFLICT_REPLACE);
+        db.execSQL("INSERT OR REPLACE INTO settings(script,k,v) VALUES(?,?,?)",
+                new Object[]{script,key,value});
     }
 
     private static Map<String,String> settings(SQLiteDatabase db,String script) {
@@ -385,18 +382,12 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         if(!row.useful())return;
         db.execSQL("INSERT OR IGNORE INTO sample_owners(script,server,instance,node,epoch) VALUES(?,?,?,?,?)",
                 new Object[]{script,p.server,p.instance,p.node,p.epoch});
-        long owner;
-        try(Cursor c=db.rawQuery("SELECT id FROM sample_owners WHERE script=? AND server=? AND instance=? AND node=? AND epoch=?",
-                new String[]{script,p.server,p.instance,Long.toString(p.node),Long.toString(p.epoch)})) {
-            if(!c.moveToFirst())throw new IllegalStateException("Missing AutoMod sample owner");
-            owner=c.getLong(0);
-        }
-        ContentValues v=new ContentValues();
-        v.put("owner",owner);v.put("at",row.at);v.put("channel",row.channel);
-        v.put("slow",row.slow?1:0);v.put("exact_hash",row.exact);v.put("ad_hash",row.ad);
-        v.put("flags",row.flags);v.put("family",row.family);v.put("form",row.form);
-        v.put("c_talk",row.cTalk?1:0);v.put("b_report",row.bReport?1:0);v.put("c_report",row.cReport?1:0);
-        db.insertOrThrow("samples",null,v);
+        // The scalar subquery must resolve an owner: the NOT NULL foreign key
+        // rejects a missing owner, rolling back the enclosing event transaction.
+        db.execSQL("INSERT INTO samples(owner,at,channel,slow,exact_hash,ad_hash,flags,family,form,c_talk,b_report,c_report)"
+                +" VALUES((SELECT id FROM sample_owners WHERE script=? AND server=? AND instance=? AND node=? AND epoch=?),?,?,?,?,?,?,?,?,?,?,?)",
+                new Object[]{script,p.server,p.instance,p.node,p.epoch,row.at,row.channel,row.slow?1:0,
+                        row.exact,row.ad,row.flags,row.family,row.form,row.cTalk?1:0,row.bReport?1:0,row.cReport?1:0});
     }
 
     synchronized boolean commit(String script,long revision,List<String> actions) throws IOException {
@@ -541,15 +532,16 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         SQLiteDatabase db=getWritableDatabase();
         db.beginTransaction();
         try {
-            for(String table:new String[]{"sample_owners","infractions","settings","migrated"})
-                db.delete(table,"script=?",new String[]{script});
-            for(String table:LuaAutoModConfigStorage.TABLES)
-                db.delete(table,"script=?",new String[]{script});
-            for(String table:LuaAutoModStatsStorage.TABLES)
-                db.delete(table,"script=?",new String[]{script});
-            db.delete("inbox_acks","script=?",new String[]{script});
+            deleteState(db,"script=?",new String[]{script});
             db.setTransactionSuccessful();
         }finally{db.endTransaction();}
+    }
+
+    private static void deleteState(SQLiteDatabase db,String where,String[] args) {
+        for(String table:new String[]{"sample_owners","infractions","settings","migrated","inbox_acks"})
+            db.delete(table,where,args);
+        for(String table:LuaAutoModConfigStorage.TABLES)db.delete(table,where,args);
+        for(String table:LuaAutoModStatsStorage.TABLES)db.delete(table,where,args);
     }
 
     synchronized void clearAll() {
@@ -560,10 +552,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         SQLiteDatabase db=getWritableDatabase();
         db.beginTransaction();
         try {
-            for(String table:new String[]{"sample_owners","infractions","settings","migrated"})db.delete(table,null,null);
-            for(String table:LuaAutoModConfigStorage.TABLES)db.delete(table,null,null);
-            for(String table:LuaAutoModStatsStorage.TABLES)db.delete(table,null,null);
-            db.delete("inbox_acks",null,null);
+            deleteState(db,null,null);
             db.setTransactionSuccessful();
         }finally{db.endTransaction();}
     }

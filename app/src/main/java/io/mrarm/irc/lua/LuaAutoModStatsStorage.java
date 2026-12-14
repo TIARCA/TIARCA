@@ -1,6 +1,5 @@
 package io.mrarm.irc.lua;
 
-import android.content.ContentValues;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import java.io.DataInputStream;
@@ -28,6 +27,9 @@ final class LuaAutoModStatsStorage {
                 +"PRIMARY KEY(script,k)) WITHOUT ROWID");
     }
     private static String num(long n){return Long.toString(n);}
+    private static void writeInvalid(SQLiteDatabase db,String script,String key,String value) {
+        db.execSQL("INSERT OR REPLACE INTO stats_invalid VALUES(?,?,?)",new Object[]{script,key,value});
+    }
     private static void coverage(SQLiteDatabase db,String script,String server,String channel,long first,long cut) {
         db.execSQL("INSERT OR IGNORE INTO stats_coverage VALUES(?,?,?,?,?)",new Object[]{script,server,channel,first,cut});
         db.execSQL("UPDATE stats_coverage SET first=MIN(first,?),cut=MAX(cut,?) WHERE script=? AND server=? AND channel=?",
@@ -63,9 +65,7 @@ final class LuaAutoModStatsStorage {
                         for(LuaAutoModStats.Bucket b:row.buckets)bucket(db,script,row.server,row.channel,b.at,b.kind,b.count);
                     }
                 } catch(IOException invalid) {
-                    ContentValues v=new ContentValues();
-                    v.put("script",script);v.put("k",shard[0]);v.put("v",shard[1]);
-                    db.insertWithOnConflict("stats_invalid",null,v,SQLiteDatabase.CONFLICT_REPLACE);
+                    writeInvalid(db,script,shard[0],shard[1]);
                 }
                 db.delete("settings","script=? AND k=?",new String[]{script,shard[0]});
             }
@@ -149,7 +149,7 @@ final class LuaAutoModStatsStorage {
                 String key=in.readUTF(),value=in.readUTF();
                 if(!LuaAutoModStats.legacyKey(key)||!LuaScriptStorage.validValue(value))
                     throw new IOException("Invalid legacy statistic backup");
-                if(db!=null)db.execSQL("INSERT OR REPLACE INTO stats_invalid VALUES(?,?,?)",new Object[]{script,key,value});
+                if(db!=null)writeInvalid(db,script,key,value);
                 continue;
             }
             if(type!=1&&type!=2)throw new IOException("Invalid statistic backup row");
