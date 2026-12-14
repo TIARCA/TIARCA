@@ -72,11 +72,13 @@ public class NotificationManager {
     private final List<UnreadMessageCountCallback> mGlobalUnreadCallbacks = new ArrayList<>();
     private final Handler mUiHandler = new Handler(Looper.getMainLooper());
     private volatile InAppAlertListener mInAppAlertListener;
+    private volatile Object mAlertListenerSession = new Object();
     // Access to the queue is confined to the main/UI thread.
     private final InAppAlertQueue mInAppAlerts = new InAppAlertQueue();
 
     /** Only a resumed MainActivity receives UI callbacks; the queue survives recreation. */
     public void setInAppAlertListener(InAppAlertListener listener) {
+        mAlertListenerSession = new Object();
         mInAppAlertListener = listener;
         if (listener != null) {
             if (!InAppAlertSettings.isEnabled())
@@ -157,6 +159,7 @@ public class NotificationManager {
      * from being mistaken for a message that was already visible to the user.
      */
     void enqueueInAppAlert(ServerConnectionInfo connection, InAppAlertQueue.Alert alert) {
+        Object sessionAtArrival = mAlertListenerSession;
         InAppAlertListener listenerAtArrival = mInAppAlertListener;
         mUiHandler.post(() -> {
             if (!InAppAlertSettings.isEnabled() ||
@@ -165,12 +168,14 @@ public class NotificationManager {
                 return;
 
             InAppAlertListener listener = mInAppAlertListener;
-            if (!alert.callerId && listener != null && listener == listenerAtArrival &&
+            boolean sameSession = listener != null && listener == listenerAtArrival
+                    && sessionAtArrival == mAlertListenerSession;
+            if (!alert.callerId && sameSession &&
                     listener.isConversationVisible(connection, alert.target))
                 return;
 
             if (mInAppAlerts.add(alert) && listener != null)
-                listener.onInAppAlertsChanged(listener == listenerAtArrival);
+                listener.onInAppAlertsChanged(sameSession);
         });
     }
 
@@ -299,6 +304,13 @@ public class NotificationManager {
             rule = firstEnabled(userRules());
             return rule != null && rule.settings.mentionFormatting;
         }
+    }
+
+    /** Dismissing Android notifications is not a disconnect or a read acknowledgement. */
+    void dismissAllNotifications(Context context, ServerConnectionInfo connection) {
+        for (ChannelNotificationManager channel : connection.getNotificationManager().snapshotChannels())
+            channel.cancelNotification(context);
+        updateSummaryNotification(context, null);
     }
 
     public void clearAllNotifications(Context context, ServerConnectionInfo connection) {
@@ -537,8 +549,10 @@ public class NotificationManager {
                 }
             }
             if (old != null) {
-                old.clearUnreadMessages();
-                old.retire(mConnection.getConnectionManager().getContext());
+                synchronized (old) {
+                    old.clearUnreadMessages();
+                    old.retire(mConnection.getConnectionManager().getContext());
+                }
             } else {
                 NotificationCountStorage.getInstance(mConnection.getConnectionManager().getContext())
                         .requestResetChannelCounter(mConnection.getUUID(), oldChannel);

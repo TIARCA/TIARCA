@@ -265,3 +265,7 @@ CI #1536 e audit #35 verdi. Riscontro Dot confermato: editor ignorava esito salv
 ### 4.5 — Q1 / A45-24 ciclo worker e receiver
 
 CI #1537 e audit #36 verdi. Richiesta close abbandonata non lascia il DB in pausa, statement chiusi prima del backup, ripresa/retry espliciti, batch long, controllo self-wait e intent malformati. Tre test aggiunti, registro semantico aggiornato. Nuova CI/Lint, worker su dispositivo e recovery globale non verificati. Q1 aperto, nessuna Candidate.
+
+### 4.5 — Q1 / A45-25 callback e notifiche attive
+
+CI #1538 e audit #37 verdi. Accodamento contatori prima dei callback, dismiss riepilogo separato da rimozione connessione, serializzazione reset/retire, sessione listener distinta dopo pausa. Tre test aggiunti. Nuova CI/Lint e comportamento Android non verificati. Q1 aperto, nessuna Candidate.

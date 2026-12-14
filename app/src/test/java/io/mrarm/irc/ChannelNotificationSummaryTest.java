@@ -106,4 +106,57 @@ public class ChannelNotificationSummaryTest {
         receiver.onReceive(context, new android.content.Intent().putExtra("action", "reply")
                 .putExtra("all_servers", true));
     }
+
+    @Test public void dismissingSummaryKeepsConversationManagerAndUnreadState() {
+        Context context = ApplicationProvider.getApplicationContext();
+        ServerConnectionManager connections = new ServerConnectionManager(context);
+        ServerConfigData config = new ServerConfigData();
+        config.uuid = UUID.randomUUID();
+        config.name = "dismiss-summary-test";
+        ServerConnectionInfo connection = new ServerConnectionInfo(connections, config, null, null,
+                new ArrayList<>());
+        ChannelNotificationManager channel = connection.getNotificationManager().getChannelManager(null, true);
+        channel.addUnreadMessage(null);
+        NotificationManager.getInstance().dismissAllNotifications(context, connection);
+        assertSame(channel, connection.getNotificationManager().getChannelManager(null, true));
+        assertEquals(1, channel.getUnreadMessageCount());
+        channel.addUnreadMessage(null);
+        assertEquals(2, channel.getUnreadMessageCount());
+        NotificationManager.getInstance().clearAllNotifications(context, connection);
+        assertNull(connection.getNotificationManager().getChannelManager(null, false));
+        channel.addUnreadMessage(null);
+        assertEquals(2, channel.getUnreadMessageCount());
+    }
+
+    @Test public void synchronousReadCallbackCannotRevivePersistentUnreadCounter() throws Exception {
+        Context context = ApplicationProvider.getApplicationContext();
+        ServerConnectionManager connections = new ServerConnectionManager(context);
+        ServerConfigData config = new ServerConfigData();
+        config.uuid = UUID.randomUUID();
+        config.name = "read-callback-test";
+        ServerConnectionInfo connection = new ServerConnectionInfo(connections, config, null, null,
+                new ArrayList<>());
+        ChannelNotificationManager channel = connection.getNotificationManager().getChannelManager("#room", true);
+        NotificationManager.UnreadMessageCountCallback callback = (info, name, count, previous) -> {
+            if (info == connection && count == 1) channel.clearUnreadMessages();
+        };
+        NotificationManager.getInstance().addGlobalUnreadMessageCountCallback(callback);
+        java.util.concurrent.CountDownLatch result = new java.util.concurrent.CountDownLatch(1);
+        int[] count = {-1};
+        io.mrarm.irc.config.NotificationCountStorage.OnChannelCounterResult reader =
+                (id, name, n, first) -> { count[0] = n; result.countDown(); };
+        try {
+            synchronized (channel) {
+                channel.clearUnreadMessages();
+                channel.addUnreadMessage(null);
+                assertEquals(0, channel.getUnreadMessageCount());
+            }
+            io.mrarm.irc.config.NotificationCountStorage.getInstance(context)
+                    .requestGetChannelCounter(config.uuid, "#room", new java.lang.ref.WeakReference<>(reader));
+            assertTrue(result.await(10, java.util.concurrent.TimeUnit.SECONDS));
+            assertEquals(0, count[0]);
+        } finally {
+            NotificationManager.getInstance().removeGlobalUnreadMessageCountCallback(callback);
+        }
+    }
 }

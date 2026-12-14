@@ -66,3 +66,7 @@ HEAD iniziale `62698988ebbed7e647a581e78cdd53fd0b5a30ad`; writer Chat, Dot sola 
 ### Consegna Q1 — A45-24
 
 HEAD iniziale `14f003b513f1c790eb3ac89e8ab70aaeb35cc70d`; writer Chat, Dot sola lettura. A45-23 verificato CI #1537/audit #36/#708. Corretto close tardivo, rilascio risorse e receiver; 3 test aggiunti, registro aggiornato. Stato attesa CI. Q1 aperto per verifica alert/lifecycle e Android; A45-05 resta Q2. Nessun Work/Codex.
+
+### Consegna Q1 — A45-25
+
+HEAD iniziale `dc139786b18f68d237bc9147c9b3719fdcca71f0`; writer Chat, Dot sola lettura. A45-24 verde CI #1538/audit #37/#709. Corrette callback rientranti, dismiss riepilogo e sessione alert; tre test. Stato attesa CI. Q1 ancora aperto: review notifiche specializzate, misure RAM e verifica Android. Nessun Work/Codex.

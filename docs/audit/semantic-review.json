@@ -1,15 +1,15 @@
 [
   {
     "path": "app/src/main/java/io/mrarm/irc/config/NotificationCountStorage.java",
-    "blob_sha": "bc58d599af1bb514ee7d9c116a45a46492af60f3",
+    "blob_sha": "56587696cdfe6c49c412e1cd1a39c2984f8f30e2",
     "status": "reviewed-open",
-    "notes": "A45-17/19/20: schema, FIFO, transazioni, reset, recupero apertura e pausa backup; CI #1533 verde. Restano timeout close, I/O permanente, morte processo e verifica Android."
+    "notes": "A45-24: close abbandonato, statement, apertura, retry e pausa backup; CI #1538 verde, test worker inclusi. I/O permanente, morte processo e recovery globale non risolti."
   },
   {
     "path": "app/src/test/java/io/mrarm/irc/config/NotificationCountStorageTest.java",
-    "blob_sha": "50ab66d56ab41cef88e0dbec4e64f73d4d71c624",
-    "status": "partial",
-    "notes": "Test schema, duplicati, rollback, FIFO, chiavi valide; CI #1533 verde. Integrazione worker e backup da verificare."
+    "blob_sha": "68bb726a86ded74f73529aa6399dc3c2337a08d6",
+    "status": "reviewed",
+    "notes": "A45-24: test FIFO, rollback, timeout, pausa, riapertura, chiavi/schema; CI #1538 verde. Crash fisico non verificato."
   },
   {
     "path": "app/src/main/java/io/mrarm/irc/config/AutoconnectStore.java",

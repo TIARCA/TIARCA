@@ -119,9 +119,8 @@ public class ChannelNotificationManager implements NotificationCountStorage.OnCh
             boolean immediatelyRead = mOpened && mAtBottom && mUnreadMessageCount == 0;
             if (immediatelyRead)
                 return;
+            int previous = mUnreadMessageCount;
             mUnreadMessageCount++;
-            NotificationManager.getInstance().callUnreadMessageCountCallbacks(mConnection, mChannel,
-                    mUnreadMessageCount, mUnreadMessageCount - 1);
             if (mChannel != null) {
                 mStorage.requestIncrementChannelCounter(mConnection.getUUID(), getChannel());
             }
@@ -131,6 +130,10 @@ public class ChannelNotificationManager implements NotificationCountStorage.OnCh
                     mStorage.requestSetFirstMessageId(mConnection.getUUID(), getChannel(),
                             mFirstUnreadMessage.toString());
             }
+            // Callbacks may synchronously acknowledge the conversation. Queue
+            // the increment and marker before any such reset can be enqueued.
+            NotificationManager.getInstance().callUnreadMessageCountCallbacks(mConnection, mChannel,
+                    mUnreadMessageCount, previous);
         }
     }
 
@@ -167,6 +170,7 @@ public class ChannelNotificationManager implements NotificationCountStorage.OnCh
 
     public void clearUnreadMessages() {
         synchronized (this) {
+            if (mRetired) return;
             int prevCount = mUnreadMessageCount;
             mUnreadMessageCount = 0;
             mInitialCounterPending = false;
@@ -476,7 +480,7 @@ public class ChannelNotificationManager implements NotificationCountStorage.OnCh
                 if (!ACTION_DISMISS.equals(action)) return;
                 ServerConnectionManager mgr = ServerConnectionManager.getInstance(context);
                 for (ServerConnectionInfo conn : mgr.getConnections())
-                    NotificationManager.getInstance().clearAllNotifications(context, conn);
+                    NotificationManager.getInstance().dismissAllNotifications(context, conn);
                 return;
             }
             UUID uuid;
