@@ -115,6 +115,33 @@ public class LuaAutoModStorageTest {
         assertEquals("third",value(db.snapshot(SCRIPT,SERVER,null,NOW,false),"custom"));
     }
 
+    @Test public void identicalPayloadNeverReusesDecisionRevisionAndSettingsFollowCommit() throws Exception {
+        LuaScriptStorage.Snapshot first=db.snapshot(SCRIPT,SERVER,null,NOW,false);
+        LuaScriptStorage.Snapshot next=db.snapshot(SCRIPT,SERVER,null,NOW+1,false);
+        assertTrue(next.version>first.version);
+        assertSame(first,next.payload(first));
+        try {
+            db.commit(SCRIPT,first.version,Arrays.asList("store","custom","stale"));
+            fail("Transport revision authorized an obsolete decision");
+        } catch(IOException expected) { }
+        next=db.snapshot(SCRIPT,SERVER,null,NOW+2,false);
+        assertTrue(db.commit(SCRIPT,next.version,Arrays.asList("store","custom","new")));
+        LuaScriptStorage.Snapshot changed=db.snapshot(SCRIPT,SERVER,null,NOW+3,false);
+        assertEquals("new",value(changed,"custom"));
+        assertSame(changed,changed.payload(first));
+        try {
+            db.commit(SCRIPT,changed.version,Arrays.asList("store","custom","rollback","store",RECORD,"5"));
+            fail("Unverified infraction accepted");
+        } catch(IOException expected) { }
+        LuaScriptStorage.Snapshot retained=db.snapshot(SCRIPT,SERVER,null,NOW+4,false);
+        assertEquals("new",value(retained,"custom"));
+        assertSame(changed,retained.payload(changed));
+        db.commit(SCRIPT,retained.version,Arrays.asList("erase","custom","1"));
+        assertFalse(db.portable(SCRIPT).containsKey("custom"));
+        db.close();db=new LuaAutoModStorage(context,directory,legacy);
+        assertFalse(db.portable(SCRIPT).containsKey("custom"));
+    }
+
     @Test public void restoreInvalidatesPendingDecisionAndPreservesCurrentHistory() throws Exception {
         save(1,2,NOW,1);
         java.io.ByteArrayOutputStream backup=new java.io.ByteArrayOutputStream();

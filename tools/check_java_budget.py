@@ -5,7 +5,7 @@ import subprocess
 
 FINAL_LIMIT = 3_700_000
 # Transitional ceiling: lower with each accepted reduction; never raise silently.
-REVIEW_LIMIT = 3_933_491
+REVIEW_LIMIT = 3_933_251
 
 
 def count_java(ref):

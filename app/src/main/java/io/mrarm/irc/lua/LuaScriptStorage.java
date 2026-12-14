@@ -45,6 +45,13 @@ final class LuaScriptStorage {
             this.version = version;
             this.values = new LinkedHashMap<>(values);
         }
+        /** Transport identity is independent of the unique decision revision.
+         * Identical content can keep the earlier mirror without authorizing
+         * a second commit of an earlier event. */
+        Snapshot payload(Snapshot previous) {
+            return previous!=null&&values.equals(previous.values)?previous:this;
+        }
+
         LinkedHashMap<String,String> copyValues() {
             return new LinkedHashMap<>(values);
         }

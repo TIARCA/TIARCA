@@ -109,7 +109,7 @@ public final class LuaScriptDispatcher {
     // Coordinator worker only; live identity resolution never delays the IRC parser.
     private final LuaArchiveIdentity archiveIdentity = new LuaArchiveIdentity();
     // Coordinator worker only; the sandbox caches the last full committed revision.
-    private final Map<String, Long> sentStorageVersions = new HashMap<>();
+    private final Map<String,LuaScriptStorage.Snapshot> sentStorage = new HashMap<>();
     private final AtomicInteger queuedEvents = new AtomicInteger();
     private final AtomicInteger ordinaryIngress = new AtomicInteger();
     private final AtomicInteger autoModIngress = new AtomicInteger();
@@ -610,7 +610,7 @@ public final class LuaScriptDispatcher {
             return true;
         } catch (RemoteException error) {
             pending.remove(id);
-            if (identity.isEvent) sentStorageVersions.remove(identity.scriptId);
+            if (identity.isEvent) sentStorage.remove(identity.scriptId);
             return false;
         }
     }
@@ -632,7 +632,7 @@ public final class LuaScriptDispatcher {
         subscriptions.clear();
         identityEpoch.incrementAndGet();
         inboxCursors.clear();
-        sentStorageVersions.clear();
+        sentStorage.clear();
         try {
             target.send(Message.obtain(null, LuaDiagnosticService.REQUEST_RESET));
         } catch (RemoteException error) {
@@ -1739,12 +1739,6 @@ public final class LuaScriptDispatcher {
         Bundle data = message.getData();
         data.putBoolean(LuaDiagnosticService.EXTRA_CAN_STORE, script.allowStorage);
         try {
-            if (!currentEvent(request)) {
-                metrics.inc(LuaEngineMetrics.Count.DISPATCH_REJECTED);
-                sentStorageVersions.remove(script.id);
-                finishSlot(request.slot);
-                return;
-            }
             // Resolve at dispatch, after previous callbacks and storage commits,
             // not at enqueue. Missing native evidence never falls back to the old graph.
             String[] preparedSender = data.getStringArray(LuaDiagnosticService.EXTRA_SENDER);
@@ -1759,20 +1753,11 @@ public final class LuaScriptDispatcher {
                 delivery[5] = request.archiveWire;
                 data.putStringArray(LuaDiagnosticService.EXTRA_SENDER, delivery);
             }
-            if (script.allowStorage) {
-                LuaScriptStorage.Snapshot revision = store.storageRevision(script.id, request.server,
-                        request.archiveWire, request.eventTimestamp, "timer".equals(request.event),
-                        request.channel,
-                        "command".equals(request.event)?request.commandText:null,
-                        preparedSender!=null&&preparedSender.length>=5&&script.allowUserInfo?preparedSender[3]:null);
-                request.storageVersion = revision.version;
-                data.putLong(LuaDiagnosticService.EXTRA_STORAGE_VERSION, revision.version);
-                if (!Long.valueOf(revision.version).equals(sentStorageVersions.get(script.id)))
-                    data.putStringArrayList(LuaDiagnosticService.EXTRA_STORAGE_PAIRS, revision.pairs());
-            } else {
-                sentStorageVersions.remove(script.id);
-                data.putStringArrayList(LuaDiagnosticService.EXTRA_STORAGE_PAIRS, new ArrayList<>());
-            }
+            LuaScriptStorage.Snapshot revision=script.allowStorage?
+                    store.storageRevision(script.id,request.server,request.archiveWire,
+                            request.eventTimestamp,"timer".equals(request.event),request.channel,
+                            "command".equals(request.event)?request.commandText:null,
+                            preparedSender!=null&&preparedSender.length>=5&&script.allowUserInfo?preparedSender[3]:null):null;
             // Only a verified AutoMod message can request a second, read-only
             // sample projection. Retain the exact delivered event, not a new IRC read.
             if(script.allowStorage&&script.allowUserInfo&&LuaModerationPolicy.v4Script(script)&&
@@ -1782,30 +1767,43 @@ public final class LuaScriptDispatcher {
             // built under consent that changed during preparation.
             if(!currentEvent(request)||remote==null){
                 metrics.inc(LuaEngineMetrics.Count.DISPATCH_REJECTED);
-                sentStorageVersions.remove(script.id);
+                sentStorage.remove(script.id);
                 finishSlot(request.slot);
                 return;
             }
-            sendEvent(message,request,script.allowStorage,false);
+            sendEvent(message,request,revision,false);
         } catch (IOException failure) {
             metrics.inc(LuaEngineMetrics.Count.STORAGE_FAILURE);
-            sentStorageVersions.remove(script.id);
+            sentStorage.remove(script.id);
             failEvent(request,"Lua persistent data unavailable");
         }
     }
 
-    private void sendEvent(Message message,Pending request,boolean canStore,boolean replay) {
+    private void sendEvent(Message message,Pending request,LuaScriptStorage.Snapshot revision,boolean replay) {
         request.sentNanos=System.nanoTime();
         if(!replay)metrics.queue(request.sentNanos-request.receivedNanos);
         // Inspect before Messenger can recycle the Message.
         Bundle data=message.getData();
         ArrayList<String> rows=replay?null:data.getStringArrayList(LuaDiagnosticService.EXTRA_USER_FIELDS);
         int rowCount=rows==null?0:rows.size()/LuaUserSnapshot.FIELDS;
-        boolean fullStorage=canStore&&data.containsKey(LuaDiagnosticService.EXTRA_STORAGE_PAIRS);
+        // A commit still uses the event's unique revision, never the older
+        // revision of identical content already mirrored by the sandbox.
+        LuaScriptStorage.Snapshot previous=sentStorage.get(request.scriptId);
+        LuaScriptStorage.Snapshot payload=revision==null?null:revision.payload(previous);
+        boolean fullStorage=payload!=null&&payload!=previous;
+        if(payload==null){
+            sentStorage.remove(request.scriptId);
+            data.putStringArrayList(LuaDiagnosticService.EXTRA_STORAGE_PAIRS,new ArrayList<>());
+        }else{
+            request.storageVersion=revision.version;
+            data.putLong(LuaDiagnosticService.EXTRA_STORAGE_VERSION,payload.version);
+            if(fullStorage)data.putStringArrayList(LuaDiagnosticService.EXTRA_STORAGE_PAIRS,payload.pairs());
+            else data.remove(LuaDiagnosticService.EXTRA_STORAGE_PAIRS);
+        }
         Messenger destination=remote;
         if(!sendMessage(message,request)) {
             metrics.inc(LuaEngineMetrics.Count.IPC_FAILED);
-            sentStorageVersions.remove(request.scriptId);
+            sentStorage.remove(request.scriptId);
             preserveInboxOnIpcFailure(request,destination);
             finishSlot(request.slot);
             return;
@@ -1813,7 +1811,7 @@ public final class LuaScriptDispatcher {
         metrics.inc(LuaEngineMetrics.Count.IPC_SENT);
         if(!replay)metrics.add(LuaEngineMetrics.Count.ROSTER_ROWS,rowCount);
         if(fullStorage)metrics.inc(LuaEngineMetrics.Count.STORAGE_SNAPSHOT);
-        if(canStore)sentStorageVersions.put(request.scriptId,request.storageVersion);
+        if(payload!=null)sentStorage.put(request.scriptId,payload);
     }
 
     private static String safeHistoricIdentity(String value, int limit) {
@@ -2083,15 +2081,12 @@ public final class LuaScriptDispatcher {
             }
             Bundle data=request.sampleReplay;
             request.sampleReplay=null;
-            request.storageVersion=revision.version;
-            data.putLong(LuaDiagnosticService.EXTRA_STORAGE_VERSION,revision.version);
-            data.putStringArrayList(LuaDiagnosticService.EXTRA_STORAGE_PAIRS,revision.pairs());
             Message message=Message.obtain(null,LuaDiagnosticService.REQUEST_EVENT);
             message.setData(data);
-            sendEvent(message,request,true,true);
+            sendEvent(message,request,revision,true);
         } catch(IOException failure) {
             metrics.inc(LuaEngineMetrics.Count.STORAGE_FAILURE);
-            sentStorageVersions.remove(id);
+            sentStorage.remove(id);
             failEvent(request,"AutoMod samples unavailable: "+failure.getMessage());
         }
     }

@@ -27,7 +27,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     private final Context context;
     private final LuaScriptStorage legacy;
     private final Map<String, Projection> pending = new HashMap<>();
-    private final Map<String,LuaScriptStorage.Snapshot> generic = new HashMap<>();
+    private final Map<String,LuaScriptStorage.Snapshot> baseStates = new HashMap<>();
     private long lastStatsPrune;
     // Only completed migrations in this open database instance. The durable
     // SQL marker is authoritative again after close/remove/restore.
@@ -35,7 +35,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     private SQLiteDatabase migrationDatabase;
 
     @Override public synchronized void close() {
-        pending.clear();generic.clear();stateMigrated.clear();
+        pending.clear();baseStates.clear();stateMigrated.clear();
         migrationDatabase=null;lastStatsPrune=0;
         super.close();
     }
@@ -201,7 +201,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         if(!LuaScriptStorage.validId(script))throw new IOException("Invalid AutoMod script");
         SQLiteDatabase db=getWritableDatabase();
         if(migrationDatabase!=db) {
-            stateMigrated.clear();generic.clear();migrationDatabase=db;
+            stateMigrated.clear();baseStates.clear();migrationDatabase=db;
         }
         if(!stateMigrated.contains(script)) {
             boolean ready;
@@ -243,9 +243,10 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                 previous.get("v4.cfg"),previous.get("v4.allow"));
     }
 
-    private static boolean writeDelta(SQLiteDatabase db,String script,Map<String,String> before,
+    private boolean writeDelta(SQLiteDatabase db,String script,Map<String,String> before,
                                       Map<String,String> after) {
         if(before.equals(after))return false;
+        baseStates.remove(script);
         for(String key:before.keySet())
             if(!after.containsKey(key))db.delete("settings","script=? AND k=?",new String[]{script,key});
         for(Map.Entry<String,String> entry:after.entrySet())
@@ -258,15 +259,18 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     synchronized LuaScriptStorage.Snapshot snapshot(String script) throws IOException {
         try {
             SQLiteDatabase db=migrated(script,false);
-            LuaScriptStorage.Snapshot state=generic.get(script);
-            if(state==null) {
-                Map<String,String> values=settings(db,script);
-                LuaScriptStorage.checkTotal(values);
-                state=legacy.newSnapshot(values);
-                generic.put(script,state);
-            }
-            return state;
+            return baseState(db,script);
         }catch(RuntimeException failure){throw new IOException("Cannot read Lua storage",failure);}
+    }
+
+    private LuaScriptStorage.Snapshot baseState(SQLiteDatabase db,String script) throws IOException {
+        LuaScriptStorage.Snapshot state=baseStates.get(script);
+        if(state==null){
+            Map<String,String> values=settings(db,script);
+            LuaScriptStorage.checkTotal(values);
+            baseStates.put(script,state=legacy.newSnapshot(values));
+        }
+        return state;
     }
 
     synchronized LuaScriptStorage.Snapshot applyBatch(String script,long revision,List<String> actions)
@@ -284,10 +288,10 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                 db.setTransactionSuccessful();
             }finally{db.endTransaction();}
             LuaScriptStorage.Snapshot committed=legacy.newSnapshot(after);
-            generic.put(script,committed);
+            baseStates.put(script,committed);
             return committed;
         }catch(RuntimeException failure){
-            generic.remove(script);
+            baseStates.remove(script);
             throw new IOException("Cannot commit Lua storage",failure);
         }
     }
@@ -301,7 +305,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     synchronized void restorePortable(String script,Map<String,String> values,boolean autoMod) throws IOException {
         if(!LuaScriptStorage.validId(script))throw new IOException("Invalid Lua script");
         LuaScriptStorage.checkTotal(values);
-        pending.remove(script);generic.remove(script);stateMigrated.remove(script);
+        pending.remove(script);baseStates.remove(script);stateMigrated.remove(script);
         installValues(getWritableDatabase(),script,values,autoMod,true);
         if(legacy.deleteIfPresent(script))stateMigrated.add(script);
     }
@@ -317,34 +321,23 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         }finally{db.endTransaction();}
     }
 
+    /** Batch size bounds SQL arguments, not the related identity component. */
+    private static final int NODE_BATCH=250;
+
     private static Row best(SQLiteDatabase db,String script,String server,String instance,
-                            Iterable<Long> ids,long at,long epoch) throws IOException {
+                            List<Long> nodes,long at,long epoch) throws IOException {
         Row best=null;
-        // Batch primary-key lookups; the batch size only bounds SQL parameters,
-        // never the number of related nodes evaluated.
-        List<String> batch=new ArrayList<>(250);
-        for(Long node:ids) {
-            if(node==null||node<=0)throw new IOException("Invalid identity node");
-            batch.add(Long.toString(node));
-            if(batch.size()==250) {
-                best=better(best,bestBatch(db,script,server,instance,batch,at,epoch));
-                batch.clear();
+        for(int offset=0;offset<nodes.size();offset+=NODE_BATCH)
+            try(Cursor c=nodeQuery(db,"SELECT node,level,at FROM infractions WHERE script=? AND server=? AND instance=? AND epoch=? AND at>? AND at<=? AND node IN ",
+                    " ORDER BY level DESC,at DESC,node ASC LIMIT 1",script,server,instance,epoch,at-TTL,at,nodes,offset)){
+                if(c.moveToFirst()){
+                    int level=c.getInt(1);
+                    long date=c.getLong(2);
+                    if(best==null||level>best.level||(level==best.level&&date>best.at))
+                        best=new Row(server,instance,c.getLong(0),level,date,epoch);
+                }
             }
-        }
-        if(!batch.isEmpty())best=better(best,bestBatch(db,script,server,instance,batch,at,epoch));
         return best;
-    }
-
-    private static Row better(Row a,Row b) {
-        return b!=null&&(a==null||b.level>a.level||(b.level==a.level&&b.at>a.at))?b:a;
-    }
-
-    private static Row bestBatch(SQLiteDatabase db,String script,String server,String instance,
-                                 List<String> nodes,long at,long epoch) {
-        try(Cursor c=nodeQuery(db,"SELECT node,level,at FROM infractions WHERE script=? AND server=? AND instance=? AND epoch=? AND at>? AND at<=? AND node IN ",
-                " ORDER BY level DESC,at DESC,node ASC LIMIT 1",script,server,instance,epoch,at-TTL,at,nodes)) {
-            return c.moveToFirst()?new Row(server,instance,c.getLong(0),c.getInt(1),c.getLong(2),epoch):null;
-        }
     }
 
     synchronized LuaScriptStorage.Snapshot snapshot(String script,String server,String wire,long at,boolean timer) throws IOException {
@@ -380,7 +373,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                 } finally {db.endTransaction();}
                 if(lastStatsPrune==0||at-lastStatsPrune>=86400||at<lastStatsPrune)lastStatsPrune=at;
             }
-            Map<String,String> values=settings(db,script);
+            Map<String,String> values=baseState(db,script).copyValues();
             LuaAutoModStats.Request stats=LuaAutoModStats.request(command,at);
             if(stats!=null)values.put(LuaAutoModStats.RESULT,LuaAutoModStatsStorage.report(db,script,server,stats));
             LuaAutoModConfigStorage preferences=new LuaAutoModConfigStorage(db,script);
@@ -424,14 +417,8 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
             SQLiteDatabase db=migrated(script);
             LuaAutoModSamples.Description d=LuaAutoModSamples.Description.parse(description,p.at);
             LuaAutoModSamples.Summary summary=new LuaAutoModSamples.Summary(d,p.at,p.channel);
-            List<String> batch=new ArrayList<>(250);
-            for(Long node:p.nodes) {
-                batch.add(Long.toString(node));
-                if(batch.size()==250) {
-                    readSamples(db,script,p,batch,summary);batch.clear();
-                }
-            }
-            if(!batch.isEmpty())readSamples(db,script,p,batch,summary);
+            for(int offset=0;offset<p.nodes.size();offset+=NODE_BATCH)
+                readSamples(db,script,p,offset,summary);
             Map<String,String> values=p.snapshot.copyValues();
             values.put(LuaAutoModSamples.RESULT,summary.finish());
             LuaScriptStorage.checkTotal(values);
@@ -443,19 +430,24 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     private static Cursor nodeQuery(SQLiteDatabase db,String sql,String suffix,String script,String server,
-                                    String instance,long epoch,long from,long to,List<String> nodes) {
-        List<String> args=new ArrayList<>(6+nodes.size());
-        java.util.Collections.addAll(args,script,server,instance,Long.toString(epoch),Long.toString(from),Long.toString(to));
-        args.addAll(nodes);
-        return db.rawQuery(sql+"("+String.join(",",java.util.Collections.nCopies(nodes.size(),"?"))+")"+suffix,
-                args.toArray(new String[0]));
+                                    String instance,long epoch,long from,long to,List<Long> nodes,int offset) throws IOException {
+        int count=Math.min(NODE_BATCH,nodes.size()-offset);
+        String[] args=new String[6+count];
+        args[0]=script;args[1]=server;args[2]=instance;
+        args[3]=Long.toString(epoch);args[4]=Long.toString(from);args[5]=Long.toString(to);
+        for(int i=0;i<count;i++){
+            Long node=nodes.get(offset+i);
+            if(node==null||node<=0)throw new IOException("Invalid identity node");
+            args[i+6]=Long.toString(node);
+        }
+        return db.rawQuery(sql+"("+String.join(",",java.util.Collections.nCopies(count,"?"))+")"+suffix,args);
     }
 
     private static void readSamples(SQLiteDatabase db,String script,Projection p,
-                                    List<String> nodes,LuaAutoModSamples.Summary summary) {
+                                    int offset,LuaAutoModSamples.Summary summary) throws IOException {
         try(Cursor c=nodeQuery(db,"SELECT s.at,s.channel,s.slow,s.exact_hash,s.ad_hash,s.flags,s.family,s.form,s.c_talk,s.b_report,s.c_report "
                 +"FROM sample_owners o JOIN samples s ON s.owner=o.id WHERE o.script=? AND o.server=? AND o.instance=? AND o.epoch=? AND s.at>=? AND s.at<=? AND o.node IN ",
-                "",script,p.server,p.instance,p.epoch,p.at-LuaAutoModSamples.TTL,p.at,nodes)) {
+                "",script,p.server,p.instance,p.epoch,p.at-LuaAutoModSamples.TTL,p.at,p.nodes,offset)) {
             while(c.moveToNext())summary.accept(new LuaAutoModSamples.Row(c.getLong(0),c.getString(1),
                     c.getInt(2)!=0,c.getLong(3),c.getLong(4),c.getInt(5),c.getInt(6),c.getInt(7),
                     c.getInt(8)!=0,c.getInt(9)!=0,c.getInt(10)!=0));
@@ -542,7 +534,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                         throw new IOException("Read-only or obsolete AutoMod infraction protocol");
                     } else {
                         if(editor==null) {
-                            before=settings(db,script);
+                            before=baseState(db,script).copyValues();
                             editor=new LuaStorageQuota.Editor(before);
                         }
                         editor.change(key,value,size);
@@ -565,7 +557,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
 
     /** Native node references are local, not portable with script backups. */
     synchronized Map<String,String> portable(String script) throws IOException {
-        try{return settings(migrated(script),script);}
+        try{return baseState(migrated(script),script).copyValues();}
         catch(RuntimeException failure){throw new IOException("Cannot export AutoMod settings",failure);}
     }
 
@@ -600,7 +592,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     synchronized void remove(String script) {
-        pending.remove(script);generic.remove(script);
+        pending.remove(script);baseStates.remove(script);
         stateMigrated.remove(script);
         if(!file.exists())return;
         SQLiteDatabase db=getWritableDatabase();
@@ -619,7 +611,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     synchronized void clearAll() {
-        pending.clear();generic.clear();
+        pending.clear();baseStates.clear();
         stateMigrated.clear();
         lastStatsPrune=0;
         if(!file.exists())return;
