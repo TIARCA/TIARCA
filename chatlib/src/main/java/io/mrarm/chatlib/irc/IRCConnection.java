@@ -15,34 +15,43 @@ import io.mrarm.chatlib.user.SimpleUserInfoApi;
 import io.mrarm.chatlib.util.SettableFuture;
 import io.mrarm.chatlib.util.SimpleRequestExecutor;
 
-import javax.net.ssl.*;
 import java.io.IOException;
-import java.io.EOFException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.Socket;
-import java.nio.charset.Charset;
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.Future;
+import java.util.concurrent.Callable;
+import java.net.SocketTimeoutException;
 
 public class IRCConnection extends ServerConnectionApi {
 
-    private static final MessageCommandHandler selfMessageHandler = new MessageCommandHandler();
+    private final MessageCommandHandler selfMessageHandler = new MessageCommandHandler();
 
-    private static final String[] AUTH_COMMAND_PREFIXES = new String[] { "PASS ", "OPER", "PRIVMSG NickServ :IDENTIFY ",
-            "NICKSERV IDENTIFY " };
-
-    private Charset charset;
-    private Socket socket;
-    private InputStream socketInputStream;
-    private OutputStream socketOutputStream;
-    private MessageHandler inputHandler;
-    private ResponseCallback<Void> connectCallback;
-    private ResponseErrorCallback connectErrorCallback;
+    private volatile Attempt active;
+    private boolean disposed;
+    private final MessageHandler inputHandler;
     private final List<DisconnectListener> disconnectListeners = new ArrayList<>();
+    private final SimpleRequestExecutor executor = new SimpleRequestExecutor();
 
-    private SimpleRequestExecutor executor = new SimpleRequestExecutor();
+    private static final class Attempt {
+        final IRCConnectionRequest request;
+        final IrcTransport transport;
+        final SettableFuture<Void> result = new SettableFuture<>();
+        final ResponseCallback<Void> connected;
+        final ResponseErrorCallback failed;
+        boolean registered;
+
+        Attempt(IRCConnectionRequest request,ResponseCallback<Void> connected,ResponseErrorCallback failed) {
+            this.request=request;
+            transport=new IrcTransport(request.getCharset());
+            this.connected=connected;
+            this.failed=failed;
+        }
+    }
+
+    private Attempt requireAttempt() throws IOException {
+        Attempt attempt=active;
+        if(attempt==null||attempt.transport.cancelled())throw new IOException("IRC transport disconnected");
+        return attempt;
+    }
 
     public IRCConnection() {
         super(new ServerConnectionData());
@@ -52,22 +61,13 @@ public class IRCConnection extends ServerConnectionApi {
     }
 
     private void sendCommandRaw(String string, boolean flush) throws IOException {
-        synchronized (socketOutputStream) {
-            byte[] data = (string + "\r\n").getBytes(charset);
-            if (data.length > 512)
-                throw new IOException("Too long message");
-            socketOutputStream.write(data);
-            String printStr = string;
-            for (String s : AUTH_COMMAND_PREFIXES) {
-                if (string.regionMatches(true, 0, s, 0, s.length())) {
-                    printStr = s + "***";
-                    break;
-                }
-            }
-            System.out.println("Sent: " + printStr);
-            if (flush)
-                socketOutputStream.flush();
-        }
+        Attempt attempt=requireAttempt();
+        byte[] data=(string+"\r\n").getBytes(attempt.request.getCharset());
+        if(data.length>512)throw new IOException("Too long message");
+        if(string.indexOf('\r')>=0||string.indexOf('\n')>=0||string.indexOf(0)>=0)
+            throw new IOException("Invalid IRC command");
+        attempt.transport.write(data,flush);
+        // Keep auth and arbitrary message contents out of the system log.
     }
 
     private void sendCommand(boolean flush, String command, boolean isLastArgFullLine, String... args) throws IOException {
@@ -98,126 +98,119 @@ public class IRCConnection extends ServerConnectionApi {
         sendCommand(true, command, isLastArgFullLine, args);
     }
 
-    private String readCommand() throws IOException {
-        // IRCv3 permits up to 8191 tag bytes in addition to the ordinary IRC line.
-        byte[] buf = new byte[8191 + 512];
-        while (true) {
-            int length = 0;
-            boolean overflow = false;
-            int v;
-            while ((v = socketInputStream.read()) != -1 && v != '\n' && v != '\r') {
-                if (length < buf.length)
-                    buf[length++] = (byte) v;
-                else
-                    overflow = true;
-            }
-            if (v == -1)
-                throw new EOFException("IRC transport reached end of stream");
-            // Drain an oversized line completely, never interpret its tail as a new command.
-            if (overflow || length == 0)
-                continue;
-            if (buf[0] == '@') {
-                int separator = 1;
-                while (separator < length && buf[separator] != ' ')
-                    separator++;
-                if (separator == length || separator + 1 > 8191 || length - separator - 1 > 510)
-                    continue;
-                return new String(buf, 0, separator + 1, StandardCharsets.UTF_8)
-                        + new String(buf, separator + 1, length - separator - 1, charset);
-            }
-            return new String(buf, 0, length, charset);
-        }
-    }
-
-    private void handleInput() {
-        System.out.println("IRC transport: reader started; thread=" +
-                Thread.currentThread().getName());
+    private void runAttempt(Attempt attempt) {
+        Exception reason;
         try {
-            while (true) {
-                String command = readCommand();
-                System.out.println("Got: " + command);
-                try {
-                    inputHandler.handleLine(command);
-                } catch (InvalidMessageException e) {
+            attempt.transport.checkOpen();
+            getServerConnectionData().reset();
+            attempt.transport.open(attempt.request);
+            sendCommand(false,"CAP",false,"LS","302");
+            String pass=attempt.request.getServerPass();
+            if(pass!=null)sendCommand(false,"PASS",pass.contains(" ")||pass.isEmpty()||pass.startsWith(":"),pass);
+            connectRequestNick(attempt,0);
+            sendCommand("USER",true,attempt.request.getUser(),
+                    String.valueOf(attempt.request.getUserMode()),"*",attempt.request.getRealName());
+            // Only the reader processes server events. Writes remain serialized separately.
+            Thread reader=new Thread(()->readAttempt(attempt),"IRC Connection Handler");
+            reader.start();
+            return;
+        } catch(Exception error){reason=error;}
+        finish(attempt,reason);
+    }
+
+    private void readAttempt(Attempt attempt) {
+        Exception reason;
+        try {
+            while(true) {
+                String line=attempt.transport.readLine();
+                attempt.transport.checkOpen();
+                try {inputHandler.handleLine(line);}
+                catch(InvalidMessageException error) {
                     getServerConnectionData().getServerStatusData().addMessage(new StatusMessageInfo(
-                            null, new Date(), StatusMessageInfo.MessageType.UNHANDLED_MESSAGE, command));
+                            null,new Date(),StatusMessageInfo.MessageType.UNHANDLED_MESSAGE,line));
                 }
             }
-        } catch (IOException e) {
-            Socket currentSocket = socket;
-            System.err.println("IRC transport: reader stopped; error=" +
-                    e.getClass().getSimpleName() + ", message=" + e.getMessage() +
-                    ", socketPresent=" + (currentSocket != null) + ", socketClosed=" +
-                    (currentSocket != null && currentSocket.isClosed()) + ", thread=" +
-                    Thread.currentThread().getName());
-            e.printStackTrace();
-            socketInputStream = null;
-            synchronized (socketOutputStream) {
-                socketOutputStream = null;
-            }
+        } catch(IOException|RuntimeException error){reason=error;}
+        finish(attempt,reason);
+    }
+
+    private void finish(Attempt attempt,Exception error) {
+        Exception reason=attempt.transport.stop(error);
+        attempt.transport.release();
+        boolean registered;
+        synchronized(this) {
+            if(active!=attempt)return;
+            registered=attempt.registered;
+        }
+        try {
             getServerConnectionData().getOutgoingMessages().disconnected();
-            getServerConnectionData().addLocalMessageToAllChannels(new MessageInfo(null, new Date(), null, MessageInfo.MessageType.DISCONNECT_WARNING));
-            getServerConnectionData().getServerStatusData().addMessage(new StatusMessageInfo(null, new Date(), StatusMessageInfo.MessageType.DISCONNECT_WARNING, null));
-            getServerConnectionData().getCommandHandlerList().notifyDisconnected();
-            synchronized (this) {
-                socket = null;
-                if (connectErrorCallback != null)
-                    connectErrorCallback.onError(e);
+            if(registered) {
+                getServerConnectionData().addLocalMessageToAllChannels(new MessageInfo(null,new Date(),null,MessageInfo.MessageType.DISCONNECT_WARNING));
+                getServerConnectionData().getServerStatusData().addMessage(new StatusMessageInfo(null,new Date(),StatusMessageInfo.MessageType.DISCONNECT_WARNING,null));
             }
-            synchronized (disconnectListeners) {
-                for (DisconnectListener listener : disconnectListeners) {
-                    listener.onDisconnected(this, e);
-                }
+        } catch(RuntimeException failure){reason.addSuppressed(failure);}
+        getServerConnectionData().getWhoSnapshotCollector().cancel();
+        getServerConnectionData().getCommandHandlerList().notifyDisconnected();
+        synchronized(this){if(active==attempt)active=null;}
+        if(!registered) {
+            attempt.result.setExecutionException(reason);
+            if(attempt.failed!=null)attempt.failed.onError(reason);
+        } else {
+            List<DisconnectListener> listeners;
+            synchronized(disconnectListeners){listeners=new ArrayList<>(disconnectListeners);}
+            for(DisconnectListener listener:listeners){
+                try{listener.onDisconnected(this,reason);}
+                catch(RuntimeException failure){failure.printStackTrace();}
             }
         }
     }
 
-    public Future<Void> connect(IRCConnectionRequest request, ResponseCallback<Void> callback,
+    public Future<Void> connect(IRCConnectionRequest request,ResponseCallback<Void> callback,
                                 ResponseErrorCallback errorCallback) {
-        SettableFuture<Void> f = new SettableFuture<>();
-        executor.queue(() -> {
-            try {
-                synchronized (this) {
-                    if (socket != null)
-                        throw new RuntimeException("Already connected");
-                    connectCallback = (Void v) -> {
-                        f.set(v);
-                        callback.onResponse(v);
-                    };
-                    connectErrorCallback = (Exception e) -> {
-                        f.setExecutionException(e);
-                        errorCallback.onError(e);
-                    };
-                    connectSync(request);
-                }
-            } catch (Exception exception) {
-                errorCallback.onError(exception);
-                f.setExecutionException(exception);
+        Attempt attempt=new Attempt(request.copy(),callback,errorCallback);
+        synchronized(this) {
+            if(!disposed&&active==null) {
+                active=attempt;
+                executor.queue(()->runAttempt(attempt));
+                return attempt.result;
             }
-        });
-        return f;
+        }
+        IOException error=new IOException("IRC transport already active or disposed");
+        attempt.result.setExecutionException(error);
+        if(errorCallback!=null)errorCallback.onError(error);
+        return attempt.result;
     }
 
     public void disconnect(boolean cleanly) {
-        if (socket != null) {
-            if (cleanly) {
-                try {
-                    if (socketInputStream != null)
-                        socketInputStream.close();
-                    if (socketOutputStream != null)
-                        socketOutputStream.close();
-                } catch (IOException ignored) {
-                }
-            }
-            try {
-                socket.close();
-            } catch (IOException ignored) {
-            }
-        }
+        Attempt attempt=active;
+        if(attempt!=null)attempt.transport.stop(new IOException("IRC transport closed locally"));
+    }
+
+    /** Permanently release the command worker when the owning server is removed. */
+    public synchronized void dispose() {
+        disposed=true;
+        disconnect(false);
+        executor.shutdown();
+    }
+
+    private <T> Future<T> queue(Callable<T> task,ResponseCallback<T> callback,ResponseErrorCallback errorCallback){
+        Attempt expected=active;
+        return executor.queue(()->{
+            if(expected!=active)throw new IOException("IRC transport changed");
+            return task.call();
+        },callback,errorCallback);
+    }
+
+    private void queue(SettableFuture<?> result,SimpleRequestExecutor.ExceptionRunnable task,ResponseErrorCallback errorCallback){
+        Attempt expected=active;
+        executor.queue(result,()->{
+            if(expected!=active)throw new IOException("IRC transport changed");
+            task.run();
+        },errorCallback);
     }
 
     public Future<Void> disconnect(ResponseCallback<Void> callback, ResponseErrorCallback errorCallback) {
-        return executor.queue(() -> {
+        return queue(() -> {
             disconnect(true);
             return null;
         }, callback, errorCallback);
@@ -239,56 +232,55 @@ public class IRCConnection extends ServerConnectionApi {
 
     @Override
     public Future<Void> quit(String message, ResponseCallback<Void> callback, ResponseErrorCallback errorCallback) {
-        return executor.queue(() -> {
+        return queue(() -> {
             sendCommand("QUIT", true, message);
             disconnect(true);
             return null;
         }, callback, errorCallback);
     }
 
-    public Future<Void> sendPing(ResponseCallback<Void> callback, ResponseErrorCallback errorCallback) {
-        final String pingId = UUID.randomUUID().toString();
-        SettableFuture<Void> ret = new SettableFuture<>();
-        executor.queue(ret, () -> {
-            if (getServerConnectionData().getCommandHandlerList().getHandler(PongCommandHandler.class).onRequested(
-                    pingId, (Void v) -> {
-                        executor.queue(() -> {
-                            ret.set(v);
-                            if (callback != null)
-                                callback.onResponse(v);
-                        });
-                    }, (String s, int i, String e) -> {
-                        NumericReplyException exception = new NumericReplyException(i, e);
-                        if (errorCallback != null)
-                            errorCallback.onError(exception);
-                        ret.setExecutionException(exception);
-                    }))
-                sendCommand("PING", true, pingId);
-        }, errorCallback);
-        return ret;
+    private static final class PingProbe extends SettableFuture<Void> {
+        final Attempt attempt;
+        volatile long sentAt;
+        PingProbe(Attempt attempt){this.attempt=attempt;}
+    }
+
+    public Future<Void> sendPing(ResponseCallback<Void> callback,ResponseErrorCallback errorCallback) {
+        String id=UUID.randomUUID().toString();
+        PingProbe probe=new PingProbe(active);
+        queue(probe,()->{
+            if(probe.attempt!=requireAttempt())throw new IOException("IRC transport changed");
+            getServerConnectionData().getCommandHandlerList().getHandler(PongCommandHandler.class).onRequested(
+                    id,completion(probe,callback),rejection(probe,errorCallback));
+            sendCommand("PING",true,id);
+            probe.sentAt=System.nanoTime();
+        },errorCallback);
+        return probe;
+    }
+
+    /** Return the remaining deadline in ms, or -1 if this probe no longer applies. */
+    public long expirePing(Future<Void> future,long timeoutMillis){
+        if(!(future instanceof PingProbe))return -1;
+        PingProbe probe=(PingProbe)future;
+        long sent=probe.sentAt;
+        if(sent==0||probe.isDone()||probe.attempt!=active)return -1;
+        long remaining=timeoutMillis-(System.nanoTime()-sent)/1000000L;
+        if(remaining>0)return remaining;
+        probe.attempt.transport.stop(new SocketTimeoutException("IRC PONG not received"));
+        return -1;
     }
 
     @Override
     public Future<WhoisInfo> sendWhois(String nick, ResponseCallback<WhoisInfo> callback, ResponseErrorCallback errorCallback) {
         SettableFuture<WhoisInfo> ret = new SettableFuture<>();
-        executor.queue(ret, () -> {
+        queue(ret, () -> {
             // Before numeric 001, a server may reject WHOIS without completing the
             // normal 311/318 reply. Let the UI offer an immediate retry instead.
+            requireAttempt();
             if (getServerConnectionData().getRegistrationTimeMillis() == 0L)
                 throw new ChatApiException("WHOIS unavailable before server registration");
             if (getServerConnectionData().getCommandHandlerList().getHandler(WhoisCommandHandler.class).onRequested(
-                    nick, (WhoisInfo info) -> {
-                        executor.queue(() -> {
-                            ret.set(info);
-                            if (callback != null)
-                                callback.onResponse(info);
-                        });
-                    }, (String s, int i, String e) -> {
-                        NumericReplyException exception = new NumericReplyException(i, e);
-                        if (errorCallback != null)
-                            errorCallback.onError(exception);
-                        ret.setExecutionException(exception);
-                    }))
+                    nick,completion(ret,callback),rejection(ret,errorCallback)))
                 // Query the target nick's server as well: remote servers can supply
                 // RPL_WHOISIDLE (317) even when a local WHOIS omits it.
                 sendCommand("WHOIS", false, nick, nick);
@@ -296,10 +288,25 @@ public class IRCConnection extends ServerConnectionApi {
         return ret;
     }
 
+    private <T> RequestResponseCommandHandler.Callback<T> completion(SettableFuture<T> result,ResponseCallback<T> callback){
+        return value->{
+            result.set(value);
+            if(callback!=null)executor.queue(()->callback.onResponse(value));
+        };
+    }
+
+    private static RequestResponseCommandHandler.ErrorCallback<String> rejection(SettableFuture<?> result,ResponseErrorCallback callback){
+        return (nick,code,text)->{
+            NumericReplyException error=new NumericReplyException(code,text);
+            result.setExecutionException(error);
+            if(callback!=null)callback.onError(error);
+        };
+    }
+
     @Override
     public Future<Void> joinChannels(List<String> channels, ResponseCallback<Void> callback,
                                      ResponseErrorCallback errorCallback) {
-        return executor.queue(() -> {
+        return queue(() -> {
             StringBuilder cmd = new StringBuilder();
             for (String channel : channels) {
                 if (channel.length() == 0)
@@ -321,7 +328,7 @@ public class IRCConnection extends ServerConnectionApi {
     @Override
     public Future<Void> leaveChannel(String channel, String reason, ResponseCallback<Void> callback,
                                      ResponseErrorCallback errorCallback) {
-        return executor.queue(() -> {
+        return queue(() -> {
             if (channel.length() == 0)
                 return null;
             if (!getServerConnectionData().getSupportList().getSupportedChannelTypes().contains(channel.charAt(0)))
@@ -333,7 +340,7 @@ public class IRCConnection extends ServerConnectionApi {
     }
 
     public Future<Void> sendCommandRaw(String command, ResponseCallback<Void> callback, ResponseErrorCallback errorCallback) {
-        return executor.queue(() -> {
+        return queue(() -> {
             sendCommandRaw(command, true);
             return null;
         }, callback, errorCallback);
@@ -342,7 +349,7 @@ public class IRCConnection extends ServerConnectionApi {
     @Override
     public Future<Void> sendCommand(String command, boolean isLastArgFullLine, String[] args,
                                     ResponseCallback<Void> callback, ResponseErrorCallback errorCallback) {
-        return executor.queue(() -> {
+        return queue(() -> {
             sendCommand(command, isLastArgFullLine, args);
             return null;
         }, callback, errorCallback);
@@ -361,48 +368,39 @@ public class IRCConnection extends ServerConnectionApi {
         }
     }
 
-    private void sendMessageInternal(String cmd, String channel, String message) throws IOException {
-        OutgoingMessageTracker outgoing = getServerConnectionData().getOutgoingMessages();
-        synchronized (outgoing) {
-            boolean serverEcho = getServerConnectionData().getCapabilityManager().isEnabled("echo-message");
-            try {
-                sendCommand(cmd, true, channel, message);
-            } catch (IOException e) {
-                addLocalEcho(cmd, channel, message, null, MessageInfo.DeliveryState.FAILED, "IO");
-                throw e;
+    private void sendWithEcho(String cmd,String channel,String text,Map<String,String> tags,
+                              SimpleRequestExecutor.ExceptionRunnable send) throws Exception {
+        synchronized(getServerConnectionData().getOutgoingMessages()) {
+            boolean echo=getServerConnectionData().getCapabilityManager().isEnabled("echo-message");
+            try {send.run();}
+            catch(IOException error){
+                addLocalEcho(cmd,channel,text,tags,MessageInfo.DeliveryState.FAILED,"IO");
+                throw error;
             }
-            addLocalEcho(cmd, channel, message, null, serverEcho ? MessageInfo.DeliveryState.PENDING :
-                    MessageInfo.DeliveryState.UNCONFIRMED, null);
+            addLocalEcho(cmd,channel,text,tags,echo?MessageInfo.DeliveryState.PENDING:
+                    MessageInfo.DeliveryState.UNCONFIRMED,null);
         }
     }
 
-    /** Send a reply to a single target. The text includes a legacy-readable nickname prefix. */
-    public Future<Void> sendReply(String channel, String originalNick, String originalId, String message,
-                                  ResponseCallback<Void> callback, ResponseErrorCallback errorCallback) {
-        return executor.queue(() -> {
-            boolean tagged = getServerConnectionData().getCapabilityManager().isEnabled("message-tags");
-            boolean serverEcho = getServerConnectionData().getCapabilityManager().isEnabled("echo-message");
-            ReplyWire reply = ReplyWire.create(channel, originalNick, originalId, message, tagged, charset);
-            synchronized (getServerConnectionData().getOutgoingMessages()) {
-                try {
-                    synchronized (socketOutputStream) {
-                        socketOutputStream.write(reply.bytes);
-                        socketOutputStream.flush();
-                    }
-                } catch (IOException e) {
-                    addLocalEcho("PRIVMSG", channel, reply.text, reply.tags, MessageInfo.DeliveryState.FAILED, "IO");
-                    throw e;
-                }
-                addLocalEcho("PRIVMSG", channel, reply.text, reply.tags, serverEcho ?
-                        MessageInfo.DeliveryState.PENDING : MessageInfo.DeliveryState.UNCONFIRMED, null);
-            }
+    private void sendMessageInternal(String cmd,String channel,String text) throws Exception {
+        sendWithEcho(cmd,channel,text,null,()->sendCommand(cmd,true,channel,text));
+    }
+
+    /** Send a reply to a single target, with a legacy-readable nickname prefix. */
+    public Future<Void> sendReply(String channel,String originalNick,String originalId,String message,
+                                  ResponseCallback<Void> callback,ResponseErrorCallback errorCallback) {
+        return queue(()->{
+            boolean tagged=getServerConnectionData().getCapabilityManager().isEnabled("message-tags");
+            Attempt attempt=requireAttempt();
+            ReplyWire reply=ReplyWire.create(channel,originalNick,originalId,message,tagged,attempt.request.getCharset());
+            sendWithEcho("PRIVMSG",channel,reply.text,reply.tags,()->attempt.transport.write(reply.bytes,true));
             return null;
-        }, callback, errorCallback);
+        },callback,errorCallback);
     }
 
     public Future<Void> sendMessage(String channel, String message, boolean notice, boolean split,
                                      ResponseCallback<Void> callback, ResponseErrorCallback errorCallback) {
-        return executor.queue(() -> {
+        return queue(() -> {
             String cmd = notice ? "NOTICE" : "PRIVMSG";
             if (split) {
                 String[] messages = MessageSplitHelper.split(getServerConnectionData(), channel, message, notice);
@@ -427,80 +425,31 @@ public class IRCConnection extends ServerConnectionApi {
         return sendMessage(channel, message, true, true, callback, errorCallback);
     }
 
-    private void connectSync(IRCConnectionRequest request) throws IOException {
-        try {
-            getServerConnectionData().reset();
-            charset = request.getCharset();
-            if (request.isUsingSSL()) {
-                socket = request.getSSLSocketFactory().createSocket(request.getServerIP(), request.getServerPort());
-                HostnameVerifier hostnameVerifier = request.getSSLHostnameVerifier();
-                if (hostnameVerifier != null) {
-                    SSLSocket sslSocket = (SSLSocket) socket;
-                    sslSocket.setUseClientMode(true);
-                    sslSocket.startHandshake();
-                    if (!hostnameVerifier.verify(request.getServerIP(), sslSocket.getSession()))
-                        throw new SSLPeerUnverifiedException("Failed to verify hostname: " + request.getServerIP());
-                }
-            } else {
-                socket = new Socket(request.getServerIP(), request.getServerPort());
-            }
-            socketInputStream = socket.getInputStream();
-            socketOutputStream = socket.getOutputStream();
-            System.out.println("IRC transport: socket opened; ssl=" + request.isUsingSSL() +
-                    ", keepAlive=" + socket.getKeepAlive() + ", soTimeout=" +
-                    socket.getSoTimeout());
-            sendCommand(false, "CAP", false, "LS", "302");
-            if (request.getServerPass() != null)
-                sendCommand(false, "PASS", request.getServerPass().contains(" ") ||
-                        request.getServerPass().length() == 0 || request.getServerPass().startsWith(":"),
-                        request.getServerPass());
-            connectRequestNick(request.getNickList(), 0);
-            sendCommand("USER", true, request.getUser(), String.valueOf(request.getUserMode()), "*", request.getRealName());
-            System.out.println("Sent inital commands");
-        } catch (Throwable t) {
-            disconnect(false);
-            socket = null;
-            socketInputStream = null;
-            socketOutputStream = null;
-            throw t;
+    @Override public void notifyMotdReceived() {
+        Attempt attempt=active;
+        synchronized(this) {
+            if(attempt==null||attempt!=active||attempt.registered||attempt.transport.cancelled())return;
+            attempt.registered=true;
         }
-
-        Thread thread = new Thread(this::handleInput);
-        thread.setName("IRC Connection Handler");
-        thread.start();
-    }
-
-    @Override
-    public void notifyMotdReceived() {
-        super.notifyMotdReceived();
         getServerConnectionData().getCommandHandlerList().getHandler(NickCommandHandler.class).cancel(
                 getServerConnectionData().getUserNick());
-        if (connectCallback != null)
-            connectCallback.onResponse(null);
-        connectCallback = null;
-        connectErrorCallback = null;
+        attempt.result.set(null);
+        if(attempt.connected!=null)attempt.connected.onResponse(null);
     }
 
-    private void connectRequestNick(List<String> nickList, int index) throws IOException {
-        getServerConnectionData().setUserNick(nickList.get(index));
-        getServerConnectionData().getCommandHandlerList().getHandler(NickCommandHandler.class).onRequested(
-                nickList.get(0), null, (String n, int i, String err) -> {
-                    if (i == NickCommandHandler.ERR_NICKNAMEINUSE) {
-                        // Try next nickname
-                        if (index + 1 >= nickList.size()) {
-                            if (connectErrorCallback != null)
-                                connectErrorCallback.onError(new ChatApiException("No available nickname"));
-                            return;
-                        }
-                        try {
-                            connectRequestNick(nickList, index + 1);
-                        } catch (IOException e) {
-                            if (connectErrorCallback != null)
-                                connectErrorCallback.onError(new ChatApiException("Failed to request nickname"));
-                        }
+    private void connectRequestNick(Attempt attempt,int index) throws IOException {
+        List<String> nicks=attempt.request.getNickList();
+        if(nicks==null||index>=nicks.size())throw new IOException("No available nickname");
+        String nick=nicks.get(index);
+        getServerConnectionData().setUserNick(nick);
+        getServerConnectionData().getCommandHandlerList().getHandler(NickCommandHandler.class)
+                .onRequested(nick,null,(n,i,error)->{
+                    if(i==NickCommandHandler.ERR_NICKNAMEINUSE) {
+                        try {connectRequestNick(attempt,index+1);}
+                        catch(IOException failure){attempt.transport.stop(failure);}
                     }
                 });
-        sendCommand(false, "NICK", false, nickList.get(index));
+        sendCommand(false,"NICK",false,nick);
     }
 
     public interface DisconnectListener {

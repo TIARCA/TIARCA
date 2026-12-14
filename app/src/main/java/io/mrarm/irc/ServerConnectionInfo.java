@@ -71,16 +71,17 @@ public class ServerConnectionInfo {
     private SASLOptions mSASLOptions;
     private SQLiteMiscStorage mSQLiteMiscStorage;
     private boolean mExpandedInDrawer = true;
-    private boolean mConnected = false;
-    private boolean mConnecting = false;
-    private boolean mDisconnecting = false;
-    private boolean mUserDisconnectRequest = false;
-    private long mReconnectQueueTime = -1L;
+    private enum ConnectionState {IDLE,CONNECTING,CONNECTED,DISCONNECTING,CLOSED}
+    private ConnectionState mState=ConnectionState.IDLE;
+    private boolean mUserDisconnectRequest;
+    private long mRetryAt=-1L;
+    private boolean mRetryFallback;
+    private boolean mNetworkAvailable=true;
     private NotificationManager.ConnectionManager mNotificationData;
     private UserAutoRunCommandHelper mAutoRunHelper;
     private final List<InfoChangeListener> mInfoListeners = new ArrayList<>();
     private final List<ChannelListChangeListener> mChannelsListeners = new ArrayList<>();
-    private int mCurrentReconnectAttempt = -1;
+    private int mCurrentReconnectAttempt;
     private final ConnectionDiagnostics mConnectionDiagnostics = new ConnectionDiagnostics();
     private int mActiveAddressIndex = 0;
     /** Number of alternative endpoints tried immediately in the current failover round. */
@@ -160,20 +161,18 @@ public class ServerConnectionInfo {
         connect(true);
     }
 
-    private void connect(boolean automatic) {
-        synchronized (this) {
-            if (mDisconnecting)
-                throw new RuntimeException("Trying to connect with mDisconnecting set");
-            if (mConnected || mConnecting || (automatic && mUserDisconnectRequest))
-                return;
-            if (!automatic)
-                io.mrarm.irc.irc.AwayResumeState.clear(mManager.getContext(), getUUID());
-            mConnecting = true;
-            mPrivateTransportEpoch++;
-            if(mPrivateHistoryRouter!=null)mPrivateHistoryRouter.reset();
-            mUserDisconnectRequest = false;
-            mReconnectQueueTime = -1L;
+    private synchronized void connect(boolean automatic) {
+        if(mState!=ConnectionState.IDLE||(automatic&&mUserDisconnectRequest))return;
+        if(!automatic){
+            io.mrarm.irc.irc.AwayResumeState.clear(mManager.getContext(),getUUID());
+            mCurrentReconnectAttempt=0;
+            mEndpointFailoverAttempts=0;
         }
+        cancelRetry();
+        mState=ConnectionState.CONNECTING;
+        mPrivateTransportEpoch++;
+        if(mPrivateHistoryRouter!=null)mPrivateHistoryRouter.reset();
+        mUserDisconnectRequest=false;
         Log.i("ServerConnectionInfo", "Connecting...");
 
         List<String> fallbackAddresses = mServerConfig.getConnectionAddresses();
@@ -307,6 +306,7 @@ public class ServerConnectionInfo {
         recordConnectionEvent(connection, "attempt",
                 mManager.getContext().getString(R.string.connection_event_attempt,
                         connectionEndpoint()), null);
+        if(createdNewConnection)setApi(connection);
         connection.connect(mConnectionRequest, (Void v) -> {
             // Reset old channel/nickname tables once; identity-owned private rows survive.
             if(fConnection.getMessageStorageApi() instanceof SQLiteMessageStorageApi) {
@@ -315,7 +315,7 @@ public class ServerConnectionInfo {
                         error->Log.w("ServerConnectionInfo","Legacy history cleanup incomplete",error));
             }
             synchronized (this) {
-                mConnecting = false;
+                if(mState!=ConnectionState.CONNECTING||mApi!=fConnection)return;
                 setConnected(true);
                 mCurrentReconnectAttempt = 0;
                 mEndpointFailoverAttempts = 0;
@@ -351,65 +351,29 @@ public class ServerConnectionInfo {
             if (ConnectionDiagnostics.classify(e) == ConnectionDiagnostics.Failure.CERTIFICATE_REJECTED) {
                 Log.d("ServerConnectionInfo", "User rejected the certificate");
                 synchronized (this) {
-                    mUserDisconnectRequest = true;
-                    io.mrarm.irc.irc.AwayResumeState.clear(mManager.getContext(), getUUID());
+                    if(mApi==fConnection&&mState==ConnectionState.CONNECTING){
+                        mUserDisconnectRequest=true;
+                        io.mrarm.irc.irc.AwayResumeState.clear(mManager.getContext(),getUUID());
+                    }
                 }
             }
             notifyDisconnected(fConnection, e);
         });
 
-        if (createdNewConnection) {
-            setApi(connection);
-        }
     }
 
-    private void disconnect(boolean userExecutedQuit) {
-        synchronized (this) {
-            mUserDisconnectRequest = true;
-            io.mrarm.irc.irc.AwayResumeState.clear(mManager.getContext(), getUUID());
-            mConnectionDiagnostics.clear();
-            mReconnectHandler.removeCallbacks(mReconnectRunnable);
-            if (!isConnected() && isConnecting()) {
-                mConnecting = false;
-                mDisconnecting = true;
-                Thread disconnectThread = new Thread(() -> forceDisconnectSafely());
-                disconnectThread.setName("Disconnect Thread");
-                disconnectThread.start();
-            } else if (isConnected()) {
-                mDisconnecting = true;
-                String message = AppSettings.getDefaultQuitMessage();
-                if (userExecutedQuit) {
-                    try {
-                        ((IRCConnection) mApi).disconnect(null, null);
-                    } catch (RuntimeException e) {
-                        Log.w("ServerConnectionInfo", "Disconnect failed", e);
-                        notifyFullyDisconnected();
-                    }
-                } else {
-                    mApi.quit(message, null, (Exception e) -> {
-                        forceDisconnectSafely();
-                    });
-                }
-            } else {
-                notifyFullyDisconnected();
-            }
-        }
-    }
-
-    private void forceDisconnectSafely() {
-        ChatApi api = getApiInstance();
-        if (!(api instanceof IRCConnection)) {
-            notifyFullyDisconnected();
-            return;
-        }
-        try {
-            ((IRCConnection) api).disconnect(true);
-        } catch (RuntimeException e) {
-            // chatlib 0.3.3 can race with its connect thread and try to close a null socket.
-            // Treat that state as already disconnected instead of crashing the process.
-            Log.w("ServerConnectionInfo", "Forced disconnect failed", e);
-            notifyFullyDisconnected();
-        }
+    private synchronized void disconnect(boolean userExecutedQuit) {
+        mUserDisconnectRequest=true;
+        io.mrarm.irc.irc.AwayResumeState.clear(mManager.getContext(),getUUID());
+        mConnectionDiagnostics.clear();
+        cancelRetry();
+        if(mState==ConnectionState.CLOSED||mState==ConnectionState.DISCONNECTING)return;
+        if(mState==ConnectionState.IDLE){notifyFullyDisconnected();return;}
+        boolean registered=mState==ConnectionState.CONNECTED;
+        mState=ConnectionState.DISCONNECTING;
+        IRCConnection connection=(IRCConnection)mApi;
+        if(!registered||userExecutedQuit)connection.disconnect(true);
+        else connection.quit(AppSettings.getDefaultQuitMessage(),null,error->connection.disconnect(false));
     }
 
     public void disconnect() {
@@ -444,91 +408,77 @@ public class ServerConnectionInfo {
                             message));
     }
 
-    private void notifyDisconnected(IRCConnection connection, Exception reason) {
-        mPrivatePresenceHandler.post(() -> {
-            for (Runnable task : mPendingPrivateOffline.values())
-                mPrivatePresenceHandler.removeCallbacks(task);
+    private synchronized void notifyDisconnected(IRCConnection connection,Exception reason) {
+        if(mApi!=connection||mState==ConnectionState.IDLE||mState==ConnectionState.CLOSED)return;
+        boolean registered=mState==ConnectionState.CONNECTED;
+        boolean disconnecting=mState==ConnectionState.DISCONNECTING;
+        mPrivateTransportEpoch++;
+        mPrivatePresenceHandler.post(()->{
+            for(Runnable task:mPendingPrivateOffline.values())mPrivatePresenceHandler.removeCallbacks(task);
             mPendingPrivateOffline.clear();
         });
         mMonitoredUsers.onDisconnected();
-        synchronized (this) {
-            mPrivateTransportEpoch++;
-            // A failed socket can report both the connect error callback and the disconnect
-            // listener. Process that failure once, otherwise two callbacks would skip an
-            // endpoint or unexpectedly queue another reconnect after a user disconnect.
-            if (!mConnected && !mConnecting && !mDisconnecting)
-                return;
-            ConnectionDiagnostics.Failure failure = ConnectionDiagnostics.classify(reason);
-            if (!mDisconnecting && (!mUserDisconnectRequest ||
-                    failure == ConnectionDiagnostics.Failure.CERTIFICATE_REJECTED)) {
-                android.content.Context context = mManager.getContext();
-                String detail = context.getString(failure.messageRes);
-                if (failure == ConnectionDiagnostics.Failure.UNKNOWN && reason != null)
-                    detail += " (" + reason.getClass().getSimpleName() + ")";
-                recordConnectionEvent(connection, "failure." + failure.name(),
-                        context.getString(mConnected ? R.string.connection_event_lost :
-                                R.string.connection_event_failed, connectionEndpoint(), detail), reason);
-            }
-            if (mAutoRunHelper != null)
-                mAutoRunHelper.cancelUserCommandExecution();
+        ConnectionDiagnostics.Failure failure=ConnectionDiagnostics.classify(reason);
+        if(!disconnecting&&(!mUserDisconnectRequest||failure==ConnectionDiagnostics.Failure.CERTIFICATE_REJECTED)){
+            android.content.Context context=mManager.getContext();
+            String detail=context.getString(failure.messageRes);
+            if(failure==ConnectionDiagnostics.Failure.UNKNOWN&&reason!=null)
+                detail+=" ("+reason.getClass().getSimpleName()+")";
+            recordConnectionEvent(connection,"failure."+failure.name(),
+                    context.getString(registered?R.string.connection_event_lost:
+                            R.string.connection_event_failed,connectionEndpoint(),detail),reason);
         }
-        if (isDisconnecting()) {
-            notifyFullyDisconnected();
-            return;
-        }
-        synchronized (this) {
-            setConnected(false);
-            mConnecting = false;
-            if (mDisconnecting) {
-                notifyFullyDisconnected();
-                return;
-            }
-            if (mUserDisconnectRequest)
-                return;
-        }
-        List<String> fallbackAddresses = mServerConfig.getConnectionAddresses();
-        if (fallbackAddresses.size() > 1) {
-            mActiveAddressIndex = (mActiveAddressIndex + 1) % fallbackAddresses.size();
-            if (mEndpointFailoverAttempts < fallbackAddresses.size() - 1) {
+        if(mAutoRunHelper!=null)mAutoRunHelper.cancelUserCommandExecution();
+        if(disconnecting){notifyFullyDisconnected();return;}
+        setConnected(false);
+        if(mUserDisconnectRequest||mState!=ConnectionState.IDLE)return;
+        List<String> addresses=mServerConfig.getConnectionAddresses();
+        if(addresses.size()>1){
+            mActiveAddressIndex=(mActiveAddressIndex+1)%addresses.size();
+            if(mEndpointFailoverAttempts<addresses.size()-1){
                 mEndpointFailoverAttempts++;
-                Log.i("ServerConnectionInfo", "Endpoint failed; trying fallback " +
-                        (mActiveAddressIndex + 1) + "/" + fallbackAddresses.size() +
-                        " immediately");
-                recordConnectionEvent(connection, "fallback",
-                        mManager.getContext().getString(R.string.connection_event_fallback), null);
-                mReconnectQueueTime = System.nanoTime();
-                // Endpoint failover is part of this connection attempt and must not be gated by
-                // the user's later automatic-reconnection preference.
-                mReconnectHandler.post(this::connectAutomatically);
+                recordConnectionEvent(connection,"fallback",
+                        mManager.getContext().getString(R.string.connection_event_fallback),null);
+                scheduleRetry(0,true);
                 return;
             }
         }
-        // Every configured endpoint has failed once. Only now apply the normal reconnect policy
-        // before starting a new round from the next (normally primary) endpoint.
-        mEndpointFailoverAttempts = 0;
-        int reconnectDelay = mManager.getReconnectDelay(mCurrentReconnectAttempt++);
-        if (reconnectDelay == -1)
-            return;
-        Log.i("ServerConnectionInfo", "Queuing reconnect in " + reconnectDelay + " ms");
-        if (!AppSettings.isReconnectWiFiOnly() ||
-                ServerConnectionManager.isWifiConnected(mManager.getContext()))
-            recordConnectionEvent(connection, "retry.delayMs=" + reconnectDelay,
-                    mManager.getContext().getString(R.string.connection_event_retry,
-                            (int) ((reconnectDelay + 999L) / 1000L)), null);
-        mReconnectQueueTime = System.nanoTime();
-        mReconnectHandler.postDelayed(mReconnectRunnable, reconnectDelay);
+        mEndpointFailoverAttempts=0;
+        int delay=mManager.getReconnectDelay(mCurrentReconnectAttempt);
+        if(delay<0)return;
+        mCurrentReconnectAttempt++;
+        if(!AppSettings.isReconnectWiFiOnly()||ServerConnectionManager.isWifiConnected(mManager.getContext()))
+            recordConnectionEvent(connection,"retry.delayMs="+delay,
+                    mManager.getContext().getString(R.string.connection_event_retry,(delay+999L)/1000L),null);
+        scheduleRetry(delay,false);
     }
 
     private void notifyFullyDisconnected() {
-        synchronized (this) {
-            setConnected(false);
-            mConnecting = false;
-            mDisconnecting = false;
-        }
+        mState=ConnectionState.IDLE;
+        cancelRetry();
+        notifyInfoChanged();
         mManager.notifyConnectionFullyDisconnected(this);
     }
 
+    private void cancelRetry(){
+        mRetryAt=-1;
+        mRetryFallback=false;
+        mReconnectHandler.removeCallbacks(mReconnectRunnable);
+    }
+
+    private void scheduleRetry(long delay,boolean fallback){
+        cancelRetry();
+        mRetryAt=android.os.SystemClock.elapsedRealtime()+delay;
+        mRetryFallback=fallback;
+        mReconnectHandler.postDelayed(mReconnectRunnable,delay);
+    }
+
     public synchronized void close() {
+        if(mState==ConnectionState.CLOSED)return;
+        mState=ConnectionState.CLOSED;
+        cancelRetry();
+        mPrivateTransportEpoch++;
+        if(mApi instanceof IRCConnection)((IRCConnection)mApi).dispose();
         Log.i("ServerConnectionInfo", "Closing");
         if (getApiInstance() != null) {
             MessageStorageApi m = getApiInstance().getMessageStorageApi();
@@ -546,24 +496,15 @@ public class ServerConnectionInfo {
         }
     }
 
-    public void notifyConnectivityChanged(boolean hasAnyConnectivity, boolean hasWifi) {
+    public synchronized void notifyConnectivityChanged(boolean hasAnyConnectivity,boolean hasWifi){
+        mNetworkAvailable=hasAnyConnectivity;
         mReconnectHandler.removeCallbacks(mReconnectRunnable);
-
-        if (!hasAnyConnectivity || !AppSettings.isReconnectEnabled() ||
-                (AppSettings.isReconnectWiFiOnly() && !hasWifi))
-            return;
-        if (AppSettings.isReconnectOnConnectivityChangeEnabled()) {
-            connectAutomatically(); // ignored if already connected or explicitly disconnected
-        } else if (mReconnectQueueTime != -1L) {
-            long reconnectDelay = mManager.getReconnectDelay(mCurrentReconnectAttempt++);
-            if (reconnectDelay == -1)
-                return;
-            reconnectDelay = reconnectDelay - (System.nanoTime() - mReconnectQueueTime) / 1000000L;
-            if (reconnectDelay <= 0L)
-                connectAutomatically();
-            else
-                mReconnectHandler.postDelayed(mReconnectRunnable, reconnectDelay);
-        }
+        if(mState!=ConnectionState.IDLE||mUserDisconnectRequest||!hasAnyConnectivity)return;
+        if(mRetryFallback){mReconnectHandler.post(mReconnectRunnable);return;}
+        if(!AppSettings.isReconnectEnabled()||(AppSettings.isReconnectWiFiOnly()&&!hasWifi))return;
+        if(AppSettings.isReconnectOnConnectivityChangeEnabled())connectAutomatically();
+        else if(mRetryAt>=0)mReconnectHandler.postDelayed(mReconnectRunnable,
+                Math.max(0,mRetryAt-android.os.SystemClock.elapsedRealtime()));
     }
 
     public UUID getUUID() {
@@ -734,26 +675,26 @@ public class ServerConnectionInfo {
 
     public boolean isConnected() {
         synchronized (this) {
-            return mConnected;
+            return mState==ConnectionState.CONNECTED;
         }
     }
 
     public void setConnected(boolean connected) {
         synchronized (this) {
-            mConnected = connected;
+            mState=connected?ConnectionState.CONNECTED:ConnectionState.IDLE;
         }
         notifyInfoChanged();
     }
 
     public boolean isConnecting() {
         synchronized (this) {
-            return mConnecting;
+            return mState==ConnectionState.CONNECTING;
         }
     }
 
     public boolean isDisconnecting() {
         synchronized (this) {
-            return mDisconnecting;
+            return mState==ConnectionState.DISCONNECTING;
         }
     }
 
@@ -1191,13 +1132,16 @@ public class ServerConnectionInfo {
         mManager.notifyConnectionInfoChanged(this);
     }
 
-    private Runnable mReconnectRunnable = () -> {
-        mReconnectQueueTime = -1L;
-        if (!AppSettings.isReconnectEnabled() || (AppSettings.isReconnectWiFiOnly() &&
-                !ServerConnectionManager.isWifiConnected(mManager.getContext())))
-            return;
-        this.connectAutomatically();
-    };
+    private final Runnable mReconnectRunnable=()->runRetry();
+
+    private synchronized void runRetry(){
+        if(mRetryAt<0||mState!=ConnectionState.IDLE||mUserDisconnectRequest||!mNetworkAvailable)return;
+        if(!mRetryFallback&&(!AppSettings.isReconnectEnabled()||
+                (AppSettings.isReconnectWiFiOnly()&&!ServerConnectionManager.isWifiConnected(mManager.getContext()))))return;
+        long remaining=mRetryAt-android.os.SystemClock.elapsedRealtime();
+        if(remaining>0)mReconnectHandler.postDelayed(mReconnectRunnable,remaining);
+        else connectAutomatically();
+    }
 
     public interface InfoChangeListener {
         void onConnectionInfoChanged(ServerConnectionInfo connection);

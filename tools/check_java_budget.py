@@ -4,8 +4,8 @@ import argparse
 import subprocess
 
 FINAL_LIMIT = 3_700_000
-# Transitional ceiling: lower with each accepted reduction; never raise silently.
-REVIEW_LIMIT = 3_928_461
+# Guard against uncontrolled growth of the complete production source inventory.
+REVIEW_LIMIT = 3_927_573
 
 
 def count_java(ref):
@@ -31,12 +31,12 @@ def count_java(ref):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ref", default="HEAD")
-    parser.add_argument("--final", action="store_true", help="Require the final ceiling")
+    parser.add_argument("--final", action="store_true", help="Require the comparison reference when explicitly requested")
     args = parser.parse_args()
     files, total = count_java(args.ref)
     limit = FINAL_LIMIT if args.final else REVIEW_LIMIT
     print(f"Production Java: {total:,} bytes in {files} files")
-    print(f"Final ceiling: {FINAL_LIMIT:,}; remaining reduction: {max(0, total-FINAL_LIMIT):,}")
+    print(f"Comparison reference: {FINAL_LIMIT:,}; above reference: {max(0, total-FINAL_LIMIT):,}")
     print(f"Active ceiling: {limit:,}")
     if not files or total > limit:
         raise SystemExit("Production Java budget exceeded or source inventory empty")

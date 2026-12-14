@@ -100,11 +100,13 @@ public class CommandHandlerList {
     public void notifyDisconnected() {
         final List<CommandHandler> snapshot;
         synchronized (handlersLock) {
-            snapshot = new ArrayList<>(handlers.values());
+            snapshot = new ArrayList<>(new java.util.LinkedHashSet<>(handlers.values()));
         }
         for (CommandHandler handler : snapshot) {
-            if (handler instanceof CommandDisconnectHandler)
-                ((CommandDisconnectHandler) handler).onDisconnected();
+            if (handler instanceof CommandDisconnectHandler) {
+                try {((CommandDisconnectHandler) handler).onDisconnected();}
+                catch(RuntimeException failure){failure.printStackTrace();}
+            }
         }
     }
 

@@ -25,9 +25,9 @@ public class SimpleRequestExecutor {
                 task.run();
             } catch (Exception ex) {
                 ex.printStackTrace();
+                future.setExecutionException(ex);
                 if (errorCallback != null)
                     errorCallback.onError(ex);
-                future.setExecutionException(ex);
             }
         });
     }

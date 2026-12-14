@@ -86,6 +86,7 @@ public final class TemporaryChannelListConnection {
                         .registerCapability(new SASLCapability(saslOptions));
             }
 
+            connection.addDisconnectListener((conn,error)->retryOrFail(conn,error));
             connection.connect(request, ignored -> {
                 if (isInactive(connection))
                     return;
@@ -213,11 +214,6 @@ public final class TemporaryChannelListConnection {
     private void closeCurrentConnection() {
         IRCConnection connection = mConnection;
         mConnection = null;
-        if (connection != null) {
-            try {
-                connection.disconnect(true);
-            } catch (RuntimeException ignored) {
-            }
-        }
+        if(connection!=null)connection.dispose();
     }
 }

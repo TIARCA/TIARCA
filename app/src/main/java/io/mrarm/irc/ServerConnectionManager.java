@@ -270,14 +270,11 @@ public class ServerConnectionManager {
                     !connection.hasUserDisconnectRequest())) {
                 throw new RuntimeException("Trying to remove a non-disconnected connection");
             }
-            if (!disconnecting)
-                connection.close();
-        }
-        if (disconnecting) {
-            synchronized (mDisconnectingConnections) {
-                if (mDisconnectingConnections.containsKey(connection.getUUID()))
-                    throw new RuntimeException("mDisconnectingConnections already contains a disconnecting connection with this UUID");
-                mDisconnectingConnections.put(connection.getUUID(), connection);
+            if (!disconnecting)connection.close();
+            else synchronized(mDisconnectingConnections){
+                if(mDisconnectingConnections.containsKey(connection.getUUID()))
+                    throw new RuntimeException("Connection already disconnecting");
+                mDisconnectingConnections.put(connection.getUUID(),connection);
             }
         }
         boolean hasConnections;
@@ -309,13 +306,9 @@ public class ServerConnectionManager {
      * want to do something with this server's logs to make sure they are properly released.
      */
     public void killDisconnectingConnection(UUID uuid) {
-        synchronized (mDisconnectingConnections) {
-            ServerConnectionInfo connection = mDisconnectingConnections.get(uuid);
-            if (connection == null)
-                return;
-            connection.close();
-            mDisconnectingConnections.remove(uuid);
-        }
+        ServerConnectionInfo connection;
+        synchronized(mDisconnectingConnections){connection=mDisconnectingConnections.remove(uuid);}
+        if(connection!=null)connection.close();
     }
 
     public void disconnectAndRemoveAllConnections(boolean kill) {
@@ -441,10 +434,8 @@ public class ServerConnectionManager {
 
     public void notifyConnectivityChanged(boolean hasAnyConnectivity) {
         boolean hasWifi = isWifiConnected(mContext);
-        synchronized (this) {
-            for (ServerConnectionInfo server : mConnectionsMap.values())
-                server.notifyConnectivityChanged(hasAnyConnectivity, hasWifi);
-        }
+        for(ServerConnectionInfo server:getConnections())
+            server.notifyConnectivityChanged(hasAnyConnectivity,hasWifi);
     }
 
     public static boolean isWifiConnected(Context context) {

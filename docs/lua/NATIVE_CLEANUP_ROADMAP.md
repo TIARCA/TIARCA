@@ -12,14 +12,14 @@ L'utente autorizza la sostituzione anche integrale delle implementazioni e la ri
 - Formati interni, protocolli Lua legacy, schemi non pubblicati e percorsi compatibili con vecchie Candidate possono essere ritirati; prima identificare i consumatori reali e aggiornare gli script integrati, la documentazione e i test interessati.
 - Preferire migrazioni una tantum, atomiche, verificabili e idempotenti dal formato della release pubblica v0.9.10; supportare formati più antichi solo se il costo è giustificato. Distinguere dati derivati ricostruibili da configurazioni, cronologie e stato utente non ricostruibile. Se non è ragionevole migrare un formato, esplicitare esattamente il dato/compatibilità interessato, il vantaggio e l'eventuale possibilità di esportazione o recupero. Nessuna cancellazione silenziosa dei dati.
 - Non interpretare il mandato come autorizzazione a ridurre sicurezza, consensi, isolamento Lua, funzionalità attuali, separazione PVT, compatibilità F-Droid, riproducibilità o supporto Android dichiarato. Perdita irreversibile di dati utente non ricostruibili o rimozione di funzionalità attuali: documentare il compromesso prima di accettarlo.
-- Il tetto di 3.700.000 byte Java rimane vincolante; la qualità e le misure effettive di utilizzo risorse restano necessarie. Non spostare semplicemente codice in un altro linguaggio.
+- Il riferimento di 3.700.000 byte serve a contrastare crescita indiscriminata, non è un obiettivo di ottimizzazione autonomo. La qualità e le misure effettive delle risorse prevalgono sulla contabilità dei singoli file. Non spostare semplicemente codice in un altro linguaggio.
 
 ## Requisiti vincolanti
 
-- **Massimo 3.700.000 byte complessivi di sorgenti Java di produzione** di app e chatlib. Includere eventuali nuovi source set di produzione o moduli, senza doppio conteggio. Riportare separatamente il perimetro storico (incluso il manifest di 84 byte), i sorgenti di produzione complessivi per linguaggio e le dipendenze: il tetto riguarda Java, non gli altri linguaggi. Kotlin, C/C++, Lua, SQL o altre soluzioni sono ammesse se riducono la complessità complessiva senza sacrificare funzionalità, spazio, risorse, manutenibilità, sicurezza, compatibilità Android/F-Droid e riproducibilità. Vietato il mero trasferimento contabile del codice; dimostrare i vantaggi e il costo totale prima di accettare la migrazione.
-- Leggerezza reale: minimizzare APK, installazione, dati/cache persistenti, RAM, CPU, batteria, I/O e latenza. Nessun peggioramento significativo a parità di carico e funzionalità rispetto ai riferimenti, senza decisione esplicita dell'utente. Il tetto sui sorgenti è necessario ma non sufficiente.
+- **Riferimento dimensionale: 3.700.000 byte di Java di produzione**; la guardia CI corrente impedisce crescita non motivata dell'intera applicazione. Valutare il saldo netto del blocco completo, ammettendo aumenti locali compensati dalla rimozione di implementazioni sostituite. Includere eventuali nuovi source set di produzione o moduli, senza doppio conteggio. Riportare separatamente il perimetro storico (incluso il manifest di 84 byte), i sorgenti di produzione complessivi per linguaggio e le dipendenze: il tetto riguarda Java, non gli altri linguaggi. Kotlin, C/C++, Lua, SQL o altre soluzioni sono ammesse se riducono la complessità complessiva senza sacrificare funzionalità, spazio, risorse, manutenibilità, sicurezza, compatibilità Android/F-Droid e riproducibilità. Vietato il mero trasferimento contabile del codice; dimostrare i vantaggi e il costo totale prima di accettare la migrazione.
+- Leggerezza reale: minimizzare APK, installazione, dati/cache persistenti, RAM, CPU, batteria, I/O e latenza. Nessun peggioramento significativo a parità di carico e funzionalità rispetto ai riferimenti, senza decisione esplicita dell'utente. Il conteggio dei sorgenti è un indicatore di disciplina, non una misura delle prestazioni.
 - Nessuna architettura è intoccabile, incluso Identity Engine, Lua/AutoMod e storage. Preferire eliminazione, riuso, algoritmi semplici e primitive Android/SQLite a nuovi strati. Sono ammesse riprogettazioni coerenti anche ampie. Non introdurre nuove funzioni durante questa revisione. Cambiamenti funzionali, perdita irreversibile di dati utente non ricostruibili, riduzione di retention o rimozione di funzionalità concordate richiedono decisione esplicita; il ritiro della retrocompatibilità legacy è autorizzato alle condizioni del mandato sopra. Non sacrificare sicurezza, scope, consensi, stabilità, leggibilità o compatibilità necessaria. Non comprimere artificiosamente la formattazione o rimuovere commenti utili per ottenere il numero.
-- Se i requisiti non risultano raggiungibili insieme, fermarsi e presentare alternative e compromessi misurati; non modificare il tetto e non accettare unilateralmente una regressione.
+- Se i requisiti non risultano raggiungibili insieme, fermarsi e presentare alternative e compromessi misurati; non alzare silenziosamente la guardia CI e non accettare unilateralmente una regressione.
 
 ## Baseline misurate
 
@@ -28,9 +28,9 @@ L'utente autorizza la sostituzione anche integrale delle implementazioni e la ri
 | main `820a345` | 3394555 | 3394639 |
 | 12 dicembre `42a377a7b28f8009ef5e91a27a77d28ad0b5b261` | 3620130 | 3620214 |
 | Arresto audit `a7153b6` | 4027294 | 4027378 |
-| Tetto Java | 3700000 | indicatore comparativo |
+| Riferimento Java | 3700000 | indicatore comparativo |
 
-Fonte: inventari Git ricorsivi completi dei tre commit, dimensione dei blob versionati (non diff, non APK, non stima delle righe). Riduzione minima Java dal punto di arresto: 327294 byte (327378 nel perimetro storico). Nessuna misura Android dedotta da questi valori.
+Fonte: inventari Git ricorsivi completi dei tre commit, dimensione dei blob versionati (non diff, non APK, non stima delle righe). Distanza del riferimento dal punto di arresto: 327294 byte Java (327378 nel perimetro storico). Nessuna misura Android dedotta da questi valori.
 
 Misurazione ripetibile sul checkout Git, con Python 3 e Git, per il perimetro attuale. Verificare anche i source set Gradle e gli eventuali nuovi moduli prima di accettare i risultati. Non usare il conteggio delle righe come sostituto dei byte.
 
@@ -61,31 +61,33 @@ print(ref, "Java:", java, "perimetro storico:", historical,
       "eccedenza:", max(0, java-3700000))
 ```
 
-## Ricostruzione selettiva — blocchi per sottosistema
+## Piano operativo — dalle fondamenta alle funzionalità
 
-Baseline di progetto: `42a377a7` (3.620.130 byte). Punto di ripartenza: `553c343` (4.011.788 byte; CI #1558, audit #57, riproducibilità #729 verdi). Confronto inventari completi: +391.658 byte. Le funzionalità e i test attuali sono la specifica; il commit storico è riferimento, non un rollback automatico. Riduzione da ottenere a questo punto: 311.788 byte.
+Decisioni del 14 dicembre 2026: riscrittura ordinata per dipendenze, non ottimizzazione isolata di file. Valutare la complessità e il saldo sull'intero sottosistema/app. Non fermare una sostituzione coerente per recuperare quantità marginali di codice altrove. Preferire eliminazione di rappresentazioni duplicate e contratti semplici. La dimensione guida la revisione, non sostituisce correttezza, stabilità e misure effettive.
 
-| Blocco | Crescita dal riferimento | Strategia |
-| --- | ---: | --- |
-| S1 Lua/AutoMod | +181488 | Ridurre orchestrazione, protocollo di persistenza, code e sovrapposizioni; conservare isolamento VM, consensi, ordine, decisioni e storico |
-| S2 Identity Engine e cronologie | +66429 identity; +47929 chatlib | Riprogettare proiezioni e modello storage; conservare identità, separazione PVT, quote, retention e migrazioni necessarie |
-| S3 Backup/configurazioni | +48376 config; parte util/dialog | Preparazione e pubblicazione comuni; preservare dati, backup automatico e portabile, consensi, temi e failure handling |
-| S4 Resto | residuo | Rimuovere implementazioni ridondanti, codice legacy e dipendenze; confrontare APK multilingua e italiano/inglese senza rimuovere traduzioni senza autorizzazione |
-| S5 Verifica | tetto 3700000 | CI, Lint, sicurezza, F-Droid, riproducibilità e misure comparabili su Android. Candidate solo previa autorizzazione |
+| Ordine | Sottosistema |
+| --- | --- |
+| 1 | Trasporto, connessione e riconnessione IRC |
+| 2 | Parser IRC e distribuzione ordinata degli eventi |
+| 3 | Registro autorevole di utenti, sessioni e canali |
+| 4 | Identity Engine: architettura e storage delle evidenze, invariati gli otto criteri |
+| 5 | Persistenza e cronologie; consolidare il database unico già implementato |
+| 6 | Motore Lua |
+| 7 | AutoMod e script |
+| 8 | Configurazioni, preferenze, preset e backup |
+| 9 | Elaborazione e rendering dei messaggi |
+| 10 | Interfaccia e sottosistemi secondari |
+| 11 | Verifica complessiva: CI, Lint, sicurezza, F-Droid, riproducibilità, misure Android e Candidate solo previa autorizzazione |
 
-Le crescite sono misure di perimetri directory, non stime di risparmio. Non imporre budget arbitrari ai singoli moduli e non cancellare funzionalità per rispettarli. R1–R6 e le relative evidenze restano consultabili al commit `553c343`; non continuare la precedente sequenza di micro-interventi. S1 in corso; se l'architettura alternativa non raggiunge l'obiettivo, esplicitare il divario e le alternative prima di accettare qualunque compromesso.
-
-## Metodo per macro-interventi
-
-Il punto di partenza verificato è `023e89b`: CI #1562, audit #61 e riproducibilità #733 conclusi con successo; 3.998.137 byte Java in 542 file, eccedenza 298.137. L'esecuzione effettiva di ogni singola prova condizionale non si deduce dal risultato verde del workflow.
-
-Procedere per sottosistemi completi: analisi dei percorsi end-to-end e delle dipendenze, confronto con il riferimento, definizione dell'architettura sostitutiva e dei contratti da mantenere, implementazione coordinata, test di comportamento e migrazione, misura dei byte e delle risorse disponibili, rimozione dei percorsi sostituiti. Preferire macro-interventi nell'ordine delle decine di KB, senza imporre quote arbitrarie che incentivino tagli o perdita di qualità. Obiettivo operativo indicativo: 5–10 macro-interventi, non un impegno sul numero né una stima verificata di risparmio.
-
-S1: riprogettare insieme host, IPC, storage e protocollo AutoMod, distinguendo gli script integrati da quelli legacy. S2: riprogettare insieme archivio identità, indici, proiezioni e cronologie, mantenendo separazione PVT e storico. S3: formato e percorso comuni per backup/configurazioni, con migrazioni una tantum. S4: rimozione del codice sostituito e ridondante residuo, valutazione delle risorse e delle dipendenze. S5: verifica finale completa. Non tornare alla coda di piccoli accorpamenti per singolo metodo.
+Gli otto criteri di riconoscimento attuali (account, NICK osservato, nick+ident, nick+provider, nick+suffix cloak, host+ident, ident+provider, ident+suffix cloak; varianti uno/due segmenti) e le relative esclusioni restano specifica funzionale. Non modificarne peso, soglia o significato durante la riscrittura. Separare sessioni live da identità storiche, autorizzazione e cronologie private; nessuna equivalenza di evidenze deboli con prova di continuità PVT.
 
 ## Metodo
 
-Un writer, branch/PR esistenti, verifiche live e fast-forward con confronto HEAD. Raggruppare modifiche compatibili; una CI per blocco coerente. Conservare tutti i controlli e i test utili; niente Candidate, merge, main, versioni, tag/release senza autorizzazione. Misurare i byte prima di pubblicare: non accettare aumenti non motivati. Il limite finale non può essere alzato. Misurare APK, spazio installato, dati/cache, RAM/PSS, CPU, I/O, batteria e reattività su stesso dispositivo, versione, flavor e carico; distinguere costo di nuove funzioni. Non dichiarare una prestazione verificata da semplice CI verde.
+Un writer, branch/PR esistenti, verifiche live e fast-forward con confronto HEAD. Raggruppare modifiche compatibili; una CI per blocco coerente. Conservare tutti i controlli e i test utili; niente Candidate, merge, main, versioni, tag/release senza autorizzazione. Misurare il saldo prima di pubblicare: motivare gli aumenti locali, eliminare il codice sostituito, mantenere la guardia CI sull'intero perimetro. Il riferimento 3.700.000 non è condizione autonoma di successo. Misurare APK, spazio installato, dati/cache, RAM/PSS, CPU, I/O, batteria e reattività su stesso dispositivo, versione, flavor e carico; distinguere costo di nuove funzioni. Non dichiarare una prestazione verificata da semplice CI verde.
+
+## Registro storico della revisione
+
+Le voci S1–S5 seguenti riportano interventi e misure precedenti; l'ordine e i criteri operativi correnti sono quelli indicati sopra. Le guardie transitorie riportate nelle voci storiche non sono prescrizioni attuali.
 
 ## S1 — primo intervento
 
@@ -186,3 +188,8 @@ CI #1582, audit #81 e riproducibilità #753 verdi su `a6451af`. UI e notifiche n
 CI #1583, audit #82 e riproducibilità #754 verdi su `b09afda`. Un catalogo validato delle sezioni ZIP condiviso durante il ripristino, ricerca per nome esatto, rifiuto duplicati prima della preparazione, lettura bounded e copia sincronizzata comuni. Scrittura sequenziale Zip4j con directory centrale finale, senza riaprire/aggiornare l'archivio per ciascuna sezione; configurazione e statistiche AutoMod serializzate direttamente nello stream, senza file binari intermedi in cache. Staging delle configurazioni in noBackupFilesDir come preset e Lua, per non includere segreti temporanei nel backup Android. Invariati nomi sezioni, formato JSON/binario, cifratura AES-256, approvazioni Lua revocate, validazioni specifiche, commit dei sottosistemi e recovery. Non è una transazione globale di restore: RestoreSafety resta il guardiano del ripristino incompleto. Aggiunti test di ZIP plain/AES, sezioni vuote e binarie, limite di copia e duplicati; aggiornati test Lua sul writer effettivo. Saldo Java -774 byte, 528 file, tetto transitorio 3928461, residuo 228461; perimetro storico 3929319 → 3928545; nessun trasferimento in altri linguaggi. CI del nuovo commit, ripristino su dispositivo, misure di I/O/RAM/tempo e compatibilità di archivi di dimensioni eccezionali non verificate.
 
 Correzione S3: CI #1584 e audit #83 falliti su `7d0da2a` per l'unico errore javac riportato nei tre job falliti: LuaAppUpgradeTest.java:208 invocava ancora exportToBackup(ZipFile, ZipParameters). Riproducibilità #755 verde. Adattato il test del massimo indice legale al writer sequenziale, chiuso prima del restore; tutte le asserzioni conservate. Nessuna modifica al codice di produzione (3928461 byte Java, 528 file), versione o workflow. Nuova CI non ancora verificata.
+
+
+## Fondamenta 1 — trasporto, connessione e riconnessione IRC
+
+CI #1585 e audit #84 verdi su `842da98`; workflow riproducibilità #756 verde per riuso degli input certificati. Sostituzione coordinata: un Attempt cattura la richiesta e possiede un IrcTransport per tutta la vita del socket; lettura bufferizzata, buffer riutilizzato, serializzazione delle scritture su lock stabile, chiusura del TCP indipendente dal writer/reader e rilascio TLS nel worker. Un solo esito di fine tentativo: errore di registrazione oppure notifica di disconnessione dopo MOTD; richieste vecchie non vengono inviate a un nuovo trasporto. Annullamento del worker durante apertura/TLS, revoca del prompt certificato annullato senza bypass di verifica o consensi. Registrazione con retry dei nickname effettivamente richiesti. Riconnessione app: stato enumerato anziché flag concorrenti, deadline monotona unica con failover e pausa/ripresa rete, contatore incrementato una volta per fallimento, chiusura definitiva del worker per server rimosso o LIST temporaneo. Evitata la race tra rimozione e callback di disconnessione. Le richieste pendenti vengono ritirate una volta, Future condiviso e terminale, timeout effettivi; PONG mancante chiude solo il trasporto che ha effettivamente inviato il PING dopo il timeout già esistente, senza penalizzare un comando ancora in coda. ISUPPORT, WHO pendente, capability e batch azzerati al nuovo tentativo; conservati protocolli IRCv3/SASL/TLS, configurazioni, cronologie e notifiche diagnostiche; rimosso log grezzo di tutto il traffico. Nessuna riscrittura dei criteri Identity, del parser semantico o delle cronologie in questa fase. Test di socket loopback per cancellazione, riuso, doppio NICK fallback, PING/PONG, deadline scaduta, distinzione errore iniziale/disconnessione, aggiornati test reply/tag sul trasporto reale; test completamento Future. Saldo Java -888 byte (3928461 → 3927573, 529 file), perimetro storico 3928545 → 3927657; nessuna modifica a sorgenti di produzione non Java o dipendenze. Guardia CI 3927573, riferimento 3700000. Test compilazione/esecuzione CI del nuovo commit non verificati, TLS con dialogo Android, DNS bloccato, rete mobile/Wi-Fi, sleep, failover reale, bouncer, compatibilità SASL e prestazioni su dispositivo non verificati. La cancellazione non pretende di interrompere immediatamente ogni risoluzione DNS di sistema. Prossimo blocco dopo validazione: parser ed eventi, poi registro unico live.

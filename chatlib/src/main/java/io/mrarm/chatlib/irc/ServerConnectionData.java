@@ -57,7 +57,7 @@ public class ServerConnectionData {
     private WritableMessageStorageApi messageStorageApi;
     private ChannelDataStorage channelDataStorage;
     private NickPrefixParser nickPrefixParser = OneCharNickPrefixParser.getInstance();
-    private final ServerSupportList supportList = new ServerSupportList();
+    private volatile ServerSupportList supportList = new ServerSupportList();
     private final MessageFilterList messageFilterList = new MessageFilterList();
     private CommandHandlerList commandHandlerList = new CommandHandlerList();
     private CapabilityManager capabilityManager = new CapabilityManager(this);
@@ -237,8 +237,9 @@ public class ServerConnectionData {
         synchronized (this) {
             registrationTimeMillis = 0L;
         }
-        supportList.setSecureListWaitSeconds(-1);
-        supportList.setWhoxSupported(false);
+        supportList=new ServerSupportList();
+        whoSnapshotCollector.cancel();
+        synchronized(this){userUser=null;userHost=null;}
         identityCache.clear();
         getCapabilityManager().reset();
         try {

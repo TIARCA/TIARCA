@@ -114,10 +114,8 @@ public class WarningHelper {
         }
 
         public void dismiss() {
-            synchronized (this) {
-                mDismissed = true;
-                dismissWarning(this);
-            }
+            synchronized (this) {mDismissed = true;}
+            dismissWarning(this);
         }
 
         public void showNotification(Context context) {
