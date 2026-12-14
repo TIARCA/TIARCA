@@ -2,11 +2,7 @@ package io.mrarm.irc.config;
 
 import android.content.Context;
 
-import java.io.BufferedReader;
-import java.io.BufferedWriter;
 import java.io.File;
-import java.io.FileReader;
-import java.io.FileWriter;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
@@ -151,9 +147,7 @@ public class CommandAliasManager {
     }
 
     public void loadUserSettings() {
-        android.util.AtomicFile file = new android.util.AtomicFile(new File(mContext.getFilesDir(), ALIASES_PATH));
-        try (Reader reader = new BufferedReader(new java.io.InputStreamReader(
-                file.openRead(), java.nio.charset.StandardCharsets.UTF_8))) {
+        try (Reader reader=BackupManager.openAtomicReader(new File(mContext.getFilesDir(),ALIASES_PATH))) {
             loadUserSettings(reader);
         } catch (IOException ignored) {
             // Missing on first launch, or temporarily unavailable.
@@ -186,6 +180,8 @@ public class CommandAliasManager {
         SettingsHelper.getGson().toJson(snapshot(mUserAliases), writer);
     }
 
+    synchronized java.io.InputStream exportSettings() {return BackupManager.jsonStream(snapshot(mUserAliases));}
+
     private static UserAliasesSettings snapshot(List<CommandAlias> aliases) {
         UserAliasesSettings settings = new UserAliasesSettings();
         settings.userAliases = new ArrayList<>(aliases);
@@ -203,13 +199,7 @@ public class CommandAliasManager {
     }
 
     private boolean persist(List<CommandAlias> aliases) {
-        try {
-            BackupManager.writeJson(new File(mContext.getFilesDir(), ALIASES_PATH), snapshot(aliases));
-            return true;
-        } catch (IOException | RuntimeException error) {
-            android.util.Log.w("CommandAliases", "Unable to save aliases", error);
-            return false;
-        }
+        return BackupManager.persistJson(mContext,ALIASES_PATH,snapshot(aliases),"CommandAliases");
     }
 
     public static class UserAliasesSettings {

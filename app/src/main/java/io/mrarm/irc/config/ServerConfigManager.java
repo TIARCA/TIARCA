@@ -2,18 +2,15 @@ package io.mrarm.irc.config;
 
 import android.content.Context;
 import android.util.Log;
-import android.util.AtomicFile;
 
 import java.io.BufferedReader;
 import java.io.File;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.io.IOException;
 import java.nio.charset.Charset;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -54,8 +51,8 @@ public class ServerConfigManager {
     private final File mFallbackServerLogsPath;
 
     private final Context mContext;
-    private final List<ServerConfigData> mServers = new ArrayList<>();
-    private final Map<UUID, ServerConfigData> mServersMap = new HashMap<>();
+    // Insertion order and UUID lookup are two views of the same inventory.
+    private final Map<UUID, ServerConfigData> mServers = new LinkedHashMap<>();
     private final List<ConnectionsListener> mListeners = new ArrayList<>();
     private final Object mIOLock = new Object();
 
@@ -153,15 +150,14 @@ public class ServerConfigManager {
         }
         for (String name : names) {
             File f = new File(mServersPath, name);
-            try (BufferedReader reader = openAtomicReader(f)) {
+            try (BufferedReader reader = BackupManager.openAtomicReader(f)) {
                 ServerConfigData data = SettingsHelper.getGson().fromJson(reader, ServerConfigData.class);
                 if (data == null || data.uuid == null || !name.equals(SERVER_FILE_PREFIX + data.uuid + SERVER_FILE_SUFFIX))
                     throw new IOException("Invalid server configuration identity");
                 data.migrateLegacyProperties(ChatSettings.shouldHideJoinPartMessages());
                 // Validate before publishing a configuration in the live inventory.
                 data.getConnectionAddresses();
-                mServers.add(data);
-                mServersMap.put(data.uuid, data);
+                mServers.put(data.uuid, data);
                 loadedCount++;
                 final String serverId = diagnosticId(data.uuid);
                 final int addressCount = data.getConnectionAddresses().size();
@@ -186,21 +182,17 @@ public class ServerConfigManager {
                         ", failed=" + finalFailedCount);
         List<UUID> savedOrder = loadSavedServerOrder();
         if (savedOrder != null && !savedOrder.isEmpty()) {
-            applyServerOrder(savedOrder);
+            replaceOrder(orderedServers(savedOrder));
             DiagnosticLog.d(mContext, "CONFIG", () ->
                     "Saved server order applied entries=" + savedOrder.size());
         }
-    }
-
-    private static BufferedReader openAtomicReader(File file) throws IOException {
-        return new BufferedReader(new InputStreamReader(new AtomicFile(file).openRead(), StandardCharsets.UTF_8));
     }
 
     private List<UUID> loadSavedServerOrder() {
         File file = new File(mServersPath, SERVER_ORDER_FILENAME);
         if (!BackupManager.hasCommittedFile(file))
             return null;
-        try (BufferedReader reader = openAtomicReader(file)) {
+        try (BufferedReader reader = BackupManager.openAtomicReader(file)) {
             ServerOrderData orderData = SettingsHelper.getGson().fromJson(reader, ServerOrderData.class);
             if (orderData != null && orderData.order != null) {
                 List<UUID> uuids = new ArrayList<>();
@@ -229,25 +221,19 @@ public class ServerConfigManager {
         return null;
     }
 
-    private List<ServerConfigData> orderedServers(List<UUID> order) {
-        List<ServerConfigData> ordered = new ArrayList<>();
-        Set<UUID> seen = new LinkedHashSet<>();
-        for (UUID uuid : order) {
-            ServerConfigData data = mServersMap.get(uuid);
-            if (data != null && seen.add(uuid))
-                ordered.add(data);
+    private Map<UUID,ServerConfigData> orderedServers(List<UUID> order) {
+        Map<UUID,ServerConfigData> ordered=new LinkedHashMap<>();
+        for(UUID uuid:order) {
+            ServerConfigData data=mServers.get(uuid);
+            if(data!=null)ordered.put(uuid,data);
         }
-        for (ServerConfigData data : mServers) {
-            if (seen.add(data.uuid))
-                ordered.add(data);
-        }
+        ordered.putAll(mServers);
         return ordered;
     }
 
-    private void applyServerOrder(List<UUID> order) {
-        List<ServerConfigData> ordered = orderedServers(order);
+    private void replaceOrder(Map<UUID,ServerConfigData> ordered) {
         mServers.clear();
-        mServers.addAll(ordered);
+        mServers.putAll(ordered);
     }
 
     public void saveServerOrder(List<UUID> newOrder) throws IOException {
@@ -269,20 +255,18 @@ public class ServerConfigManager {
 
     /** Restore the saved order without triggering live connection/autoconnect updates. */
     synchronized void applyAndPersistServerOrder(List<UUID> order) throws IOException {
-        List<ServerConfigData> replacement = orderedServers(order);
+        Map<UUID,ServerConfigData> replacement=orderedServers(order);
         persistServerOrder(replacement);
-        mServers.clear();
-        mServers.addAll(replacement);
+        replaceOrder(replacement);
     }
 
     public synchronized void persistServerOrder() throws IOException {
         persistServerOrder(mServers);
     }
 
-    private void persistServerOrder(List<ServerConfigData> ordered) throws IOException {
+    private void persistServerOrder(Map<UUID,ServerConfigData> ordered) throws IOException {
         List<String> orderStr = new ArrayList<>();
-        for (ServerConfigData data : ordered)
-            orderStr.add(data.uuid.toString());
+        for(UUID uuid:ordered.keySet())orderStr.add(uuid.toString());
         synchronized (mIOLock) {
             mServersPath.mkdirs();
             ServerOrderData orderData = new ServerOrderData();
@@ -293,20 +277,22 @@ public class ServerConfigManager {
                 "Server order persisted entries=" + orderStr.size());
     }
 
+    private synchronized boolean serverInventoryEmpty() {return mServers.isEmpty();}
+
     public List<ServerConfigData> getServers() {
         synchronized (this) {
-            return new ArrayList<>(mServers);
+            return new ArrayList<>(mServers.values());
         }
     }
 
     public ServerConfigData findServer(UUID uuid) {
         synchronized (this) {
-            return mServersMap.get(uuid);
+            return mServers.get(uuid);
         }
     }
 
     public void saveServer(ServerConfigData data) throws IOException {
-        saveServer(data, true);
+        saveServer(data,true,true);
     }
 
     /**
@@ -314,10 +300,15 @@ public class ServerConfigManager {
      * This deliberately avoids broadcasting a connection update to listeners.
      */
     public void saveServerConfiguration(ServerConfigData data) throws IOException {
-        saveServer(data, false);
+        saveServer(data,false,true);
     }
 
-    private void saveServer(ServerConfigData data, boolean notifyListeners) throws IOException {
+    // Backup restore commits the final order after all server replacements.
+    void saveServerForRestore(ServerConfigData data) throws IOException {
+        saveServer(data,true,false);
+    }
+
+    private void saveServer(ServerConfigData data, boolean notifyListeners,boolean saveOrder) throws IOException {
         final String serverId = diagnosticId(data == null ? null : data.uuid);
         final boolean ssl = data != null && data.ssl;
         final int port = data == null ? -1 : data.port;
@@ -327,7 +318,7 @@ public class ServerConfigManager {
                 serverId + " save requested notifyListeners=" + notifyListeners +
                         ", ssl=" + ssl + ", port=" + port + ", addresses=" + addressCount +
                         ", authMode=" + authMode);
-        boolean existed = false;
+        boolean existed;
         synchronized (this) {
             // Complete the file replacement before updating the live map.
             synchronized (mIOLock) {
@@ -336,24 +327,13 @@ public class ServerConfigManager {
                 BackupManager.writeJson(new File(mServersPath, SERVER_FILE_PREFIX + data.uuid +
                         SERVER_FILE_SUFFIX), data);
             }
-            if (mServersMap.containsKey(data.uuid)) {
-                existed = true;
-                int index = mServers.indexOf(mServersMap.get(data.uuid));
-                if (index != -1) {
-                    mServers.set(index, data);
-                } else {
-                    mServers.add(data);
-                }
-            } else {
-                mServers.add(data);
-            }
-            mServersMap.put(data.uuid, data);
+            existed=mServers.put(data.uuid,data)!=null;
         }
         try {
             File orderFile = new File(mServersPath, SERVER_ORDER_FILENAME);
             // Updating an existing configuration (including frequent MONITOR
             // changes) does not change order and must not rewrite this file.
-            if (!existed && BackupManager.hasCommittedFile(orderFile)) {
+            if (saveOrder && !existed && BackupManager.hasCommittedFile(orderFile)) {
                 persistServerOrder();
             }
          } catch (IOException e) {
@@ -378,17 +358,20 @@ public class ServerConfigManager {
     }
 
     public void deleteServer(ServerConfigData data, boolean deleteLogs) {
+        deleteServer(data,deleteLogs,true);
+    }
+
+    private void deleteServer(ServerConfigData data,boolean deleteLogs,boolean saveOrder) {
         final String serverId = diagnosticId(data == null ? null : data.uuid);
         DiagnosticLog.i(mContext, "CONFIG", () ->
                 serverId + " delete requested deleteLogs=" + deleteLogs);
         ServerConnectionManager.getInstance(mContext).killDisconnectingConnection(data.uuid);
         synchronized (this) {
-            mServers.remove(data);
-            mServersMap.remove(data.uuid);
+            mServers.remove(data.uuid);
         }
         File orderFile = new File(mServersPath, SERVER_ORDER_FILENAME);
-        if (BackupManager.hasCommittedFile(orderFile)) {
-            if (mServers.isEmpty()) {
+        if (saveOrder && BackupManager.hasCommittedFile(orderFile)) {
+            if (serverInventoryEmpty()) {
                 boolean removed = BackupManager.deleteAtomic(orderFile);
                 final boolean orderRemoved = removed;
                 DiagnosticLog.d(mContext, "CONFIG", () ->
@@ -445,7 +428,7 @@ public class ServerConfigManager {
 
     /** A restore must not report success or delete histories if removal failed. */
     void deleteServerForRestore(ServerConfigData data) throws IOException {
-        deleteServer(data, false);
+        deleteServer(data,false,false);
         File config = new File(mServersPath, SERVER_FILE_PREFIX + data.uuid + SERVER_FILE_SUFFIX);
         File cert = getServerSSLCertsFile(data.uuid);
         if (hasRemainingAtomicFiles(config) || hasRemainingAtomicFiles(cert))
@@ -462,12 +445,13 @@ public class ServerConfigManager {
     }
 
     public void deleteAllServers(boolean deleteLogs) {
-        final int count = mServers.size();
+        final int count = getServers().size();
         DiagnosticLog.i(mContext, "CONFIG", () ->
                 "Deleting all servers count=" + count + ", deleteLogs=" + deleteLogs);
         synchronized (this) {
-            while (mServers.size() > 0)
-                deleteServer(mServers.get(mServers.size() - 1), deleteLogs);
+            List<ServerConfigData> servers=getServers();
+            for(int i=servers.size()-1;i>=0;i--)
+                deleteServer(servers.get(i),deleteLogs,false);
         }
         File orderFile = new File(mServersPath, SERVER_ORDER_FILENAME);
         if (!BackupManager.deleteAtomic(orderFile))

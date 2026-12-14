@@ -346,6 +346,43 @@ public class ServerConfigManagerOrderTest {
         }
     }
 
+    @Test public void restoreWritesOrderOnlyAfterReplacingInventory() throws Exception {
+        ServerConfigManager manager=ServerConfigManager.getInstance(context);
+        ServerConfigData first=createServer("First"),second=createServer("Second"),third=createServer("Third");
+        manager.saveServer(first);
+        manager.saveServer(second);
+        manager.saveServerOrder(Arrays.asList(second.uuid,first.uuid));
+        File order=new File(manager.getServerSSLCertsFile(first.uuid).getParentFile(),"server_order.json");
+        byte[] previous=java.nio.file.Files.readAllBytes(order.toPath());
+        File blocked=new File(order.getPath()+".new");
+        assertTrue(blocked.mkdir());
+        File child=new File(blocked,"keep");
+        assertTrue(child.createNewFile());
+        try {
+            manager.saveServerForRestore(third);
+            ServerConfigData replacement=createServer("Updated second");
+            replacement.uuid=second.uuid;
+            manager.saveServerForRestore(replacement);
+            manager.deleteServerForRestore(first);
+            assertEquals(2,manager.getServers().size());
+            assertEquals(second.uuid,manager.getServers().get(0).uuid);
+            assertEquals("Updated second",manager.findServer(second.uuid).name);
+            assertEquals(null,manager.findServer(first.uuid));
+            org.junit.Assert.assertArrayEquals(previous,java.nio.file.Files.readAllBytes(order.toPath()));
+        }finally {
+            assertTrue(child.delete());
+            assertTrue(blocked.delete());
+        }
+        manager.applyAndPersistServerOrder(Arrays.asList(third.uuid,second.uuid));
+        ServerConnectionManager.destroyInstance();
+        ServerConfigManager.destroyInstance();
+        manager=ServerConfigManager.getInstance(context);
+        assertEquals(2,manager.getServers().size());
+        assertEquals(third.uuid,manager.getServers().get(0).uuid);
+        assertEquals(second.uuid,manager.getServers().get(1).uuid);
+        assertEquals("Updated second",manager.findServer(second.uuid).name);
+    }
+
     @Test public void existingServerSaveDoesNotRewriteOrderFile() throws Exception {
         ServerConfigManager manager = ServerConfigManager.getInstance(context);
         ServerConfigData first = createServer("First"), second = createServer("Second");

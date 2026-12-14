@@ -2,15 +2,9 @@ package io.mrarm.irc.config;
 
 import android.content.Context;
 
-import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
-import android.util.AtomicFile;
 import android.util.Log;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
 import java.util.ArrayList;
@@ -108,9 +102,7 @@ public class NotificationRuleManager {
 
     public static synchronized boolean loadUserRuleSettings(Context context) {
         if (sUserRulesLoaded) return true;
-        AtomicFile file = new AtomicFile(new File(context.getFilesDir(), RULES_PATH));
-        try (FileInputStream input = file.openRead();
-             BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8))) {
+        try (Reader reader=BackupManager.openAtomicReader(new File(context.getFilesDir(),RULES_PATH))) {
             loadUserRuleSettings(reader);
             return true;
         } catch (java.io.FileNotFoundException ignored) {
@@ -134,18 +126,16 @@ public class NotificationRuleManager {
         return settings;
     }
 
+    static synchronized java.io.InputStream exportSettings(Context context) {
+        return BackupManager.jsonStream(snapshot(context));
+    }
+
     public static synchronized void saveUserRuleSettings(Context context, Writer writer) {
         SettingsHelper.getGson().toJson(snapshot(context), writer);
     }
 
     private static boolean persist(Context context, UserRuleSettings settings) {
-        try {
-            BackupManager.writeJson(new File(context.getFilesDir(), RULES_PATH), settings);
-            return true;
-        } catch (IOException | RuntimeException error) {
-            Log.w("NotificationRules", "Cannot save notification settings", error);
-            return false;
-        }
+        return BackupManager.persistJson(context,RULES_PATH,settings,"NotificationRules");
     }
 
     public static synchronized boolean saveUserRuleSettings(Context context) {

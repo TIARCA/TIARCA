@@ -38,7 +38,6 @@ import android.database.Cursor;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
-import java.io.StringWriter;
 import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -122,8 +121,6 @@ public class BackupManager {
                 zipFile.addFile(f, params);
             }
 
-            StringWriter writer;
-
             ServerConfigManager configManager = ServerConfigManager.getInstance(context);
             List<ServerConfigData> servers = configManager.getServers();
             List<String> serverOrder = new ArrayList<>();
@@ -145,15 +142,10 @@ public class BackupManager {
             params.setFileNameInZip(BACKUP_SERVER_ORDER_PATH);
             zipFile.addStream(jsonStream(serverOrder), params);
 
-            writer = new StringWriter();
-            NotificationRuleManager.saveUserRuleSettings(context, writer);
             params.setFileNameInZip(BACKUP_NOTIFICATION_RULES_PATH);
-            zipFile.addStream(new ByteArrayInputStream(writer.toString().getBytes(StandardCharsets.UTF_8)), params);
-
-            writer = new StringWriter();
-            CommandAliasManager.getInstance(context).saveUserSettings(writer);
+            zipFile.addStream(NotificationRuleManager.exportSettings(context),params);
             params.setFileNameInZip(BACKUP_COMMAND_ALIASES_PATH);
-            zipFile.addStream(new ByteArrayInputStream(writer.toString().getBytes(StandardCharsets.UTF_8)), params);
+            zipFile.addStream(CommandAliasManager.getInstance(context).exportSettings(),params);
 
             NotificationCountStorage countStorage = NotificationCountStorage.getInstance(context);
             countStorage.open();
@@ -233,7 +225,7 @@ public class BackupManager {
 
                     for (ServerConfigData data : prepared.servers.values()) {
                         data.migrateLegacyProperties(ChatSettings.shouldHideJoinPartMessages());
-                        manager.saveServer(data);
+                        manager.saveServerForRestore(data);
                         ServerCertificateManager helper = ServerCertificateManager.get(context, data.uuid);
                         File cert = prepared.certificates.get(data.uuid);
                         if (cert == null) helper.resetForRestore();
@@ -543,8 +535,22 @@ public class BackupManager {
         return SettingsHelper.getGson().toJson(value).getBytes(StandardCharsets.UTF_8);
     }
 
-    private static InputStream jsonStream(Object value) {
+    static InputStream jsonStream(Object value) {
         return new ByteArrayInputStream(jsonBytes(value));
+    }
+
+    static BufferedReader openAtomicReader(File file) throws IOException {
+        return new BufferedReader(new InputStreamReader(new AtomicFile(file).openRead(),StandardCharsets.UTF_8));
+    }
+
+    static boolean persistJson(Context context,String name,Object value,String tag) {
+        try {
+            writeJson(new File(context.getFilesDir(),name),value);
+            return true;
+        }catch(IOException|RuntimeException error) {
+            Log.w(tag,"Unable to save settings",error);
+            return false;
+        }
     }
 
     static void writeJson(File target, Object value) throws IOException {
