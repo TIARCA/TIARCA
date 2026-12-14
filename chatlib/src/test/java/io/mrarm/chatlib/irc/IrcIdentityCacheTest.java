@@ -302,4 +302,45 @@ public class IrcIdentityCacheTest {
         assertNull(cache.get("NewAlice"));
         assertNull(cache.privateSessionToken("NewAlice"));
     }
+
+    @Test public void liveDeparturesAndJoinsWinOverPendingNames() throws Exception {
+        ServerConnectionData data = new ServerConnectionData();
+        data.setUserNick("me");
+        data.setUserInfoApi(new io.mrarm.chatlib.user.SimpleUserInfoApi());
+        data.setMessageStorageApi(new io.mrarm.chatlib.message.SimpleMessageStorageApi());
+        data.onChannelJoined("#room");
+        MessageHandler handler = new MessageHandler(data);
+        handler.handleLine(":irc.example 353 me = #ROOM :Alice Bob Carol");
+        handler.handleLine(":alice!id@host PART #room :bye");
+        handler.handleLine(":Bob!id@host QUIT :bye");
+        handler.handleLine(":Op!id@host KICK #room Carol :bye");
+        handler.handleLine(":Dave!id@host JOIN #room");
+        handler.handleLine(":irc.example 353 me = #room :Alice Bob Carol Eve");
+        handler.handleLine(":irc.example 366 me #room :End of NAMES");
+        assertEquals(2, data.getJoinedChannelData("#room").getMemberCount());
+        for (String nick : new String[]{"Alice", "Bob", "Carol"})
+            assertNull(data.getIdentityCache().membershipToken("#room", nick));
+        assertNotNull(data.getIdentityCache().membershipToken("#room", "Dave"));
+        assertNotNull(data.getIdentityCache().membershipToken("#room", "Eve"));
+    }
+
+    @Test public void selfDepartureCancelsPendingNamesBeforeRejoin() throws Exception {
+        ServerConnectionData data = new ServerConnectionData();
+        data.setUserNick("me");
+        data.setUserInfoApi(new io.mrarm.chatlib.user.SimpleUserInfoApi());
+        data.setMessageStorageApi(new io.mrarm.chatlib.message.SimpleMessageStorageApi());
+        data.onChannelJoined("#room");
+        MessageHandler handler = new MessageHandler(data);
+        handler.handleLine(":irc.example 353 me = #room :Old");
+        handler.handleLine(":Op!id@host KICK #room me :bye");
+        assertTrue(data.getJoinedChannelList().isEmpty());
+        handler.handleLine(":me!id@host JOIN #room");
+        handler.handleLine(":irc.example 353 me = #room :me New");
+        handler.handleLine(":irc.example 366 me #room :End of NAMES");
+        assertNull(data.getIdentityCache().membershipToken("Old"));
+        assertNotNull(data.getIdentityCache().membershipToken("New"));
+        handler.handleLine(":me!id@host PART #room :bye");
+        assertTrue(data.getJoinedChannelList().isEmpty());
+        assertNull(data.getIdentityCache().membershipToken("New"));
+    }
 }

@@ -56,8 +56,6 @@ import io.mrarm.irc.irc.WhowasCommandHandler;
 import io.mrarm.irc.irc.MonitoredUsersManager;
 import io.mrarm.irc.irc.PrivateQuitCommandHandler;
 import io.mrarm.irc.irc.ServiceMessageCommandHandler;
-import io.mrarm.irc.irc.SelfKickCommandHandler;
-import io.mrarm.chatlib.irc.handlers.KickCommandHandler;
 
 public class ServerConnectionInfo {
 
@@ -232,14 +230,6 @@ public class ServerConnectionInfo {
                     .unregisterHandler(messageHandler);
             connection.getServerConnectionData().getCommandHandlerList()
                     .registerHandler(new ServiceMessageCommandHandler(messageHandler, this));
-            KickCommandHandler kickHandler = connection.getServerConnectionData()
-                    .getCommandHandlerList().getHandler(KickCommandHandler.class);
-            if (kickHandler != null) {
-                connection.getServerConnectionData().getCommandHandlerList()
-                        .unregisterHandler(kickHandler);
-                connection.getServerConnectionData().getCommandHandlerList()
-                        .registerHandler(new SelfKickCommandHandler(kickHandler));
-            }
             ServerConnectionData monitoredConnectionData = connection.getServerConnectionData();
             // WHOWAS must be installed before the network thread starts so replies are
             // structured regardless of whether the command came from the menu or /WHOWAS.

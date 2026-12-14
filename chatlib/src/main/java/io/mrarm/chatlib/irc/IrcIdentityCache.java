@@ -57,7 +57,7 @@ public final class IrcIdentityCache {
     }
 
     private final Map<String, SharedSession> shared = new HashMap<>();
-    private final Map<String, Set<String>> channelMembers = new HashMap<>();
+    private final Map<String, Set<SharedSession>> channelMembers = new HashMap<>();
     private boolean membershipOverflow;
     private long whoxExpiresAt;
 
@@ -167,7 +167,7 @@ public final class IrcIdentityCache {
     public synchronized void memberJoined(String channel, String nick) {
         String ch = channelKey(channel), id = key(nick);
         if (ch == null || id == null) return;
-        Set<String> members = channelMembers.computeIfAbsent(ch, ignored -> new HashSet<>());
+        Set<SharedSession> members = channelMembers.computeIfAbsent(ch, ignored -> new HashSet<>());
         SharedSession session = shared.get(id);
         if (session == null) {
             session = new SharedSession();
@@ -175,12 +175,12 @@ public final class IrcIdentityCache {
             shared.put(id, session);
         }
         session.nick = nick;
-        if (members.add(id)) session.refs++;
+        if (members.add(session)) session.refs++;
     }
 
-    private void release(String id) {
-        SharedSession session = shared.get(id);
-        if (session != null && --session.refs == 0) {
+    private void release(SharedSession session) {
+        if (--session.refs == 0) {
+            String id = key(session.nick);
             shared.remove(id);
             recent.remove(id);
         }
@@ -189,9 +189,10 @@ public final class IrcIdentityCache {
     public synchronized void memberLeft(String channel, String nick) {
         String ch = channelKey(channel), id = key(nick);
         if (ch == null || id == null) return;
-        Set<String> members = channelMembers.get(ch);
-        if (members != null && members.remove(id)) {
-            release(id);
+        Set<SharedSession> members = channelMembers.get(ch);
+        SharedSession session = shared.get(id);
+        if (members != null && members.remove(session)) {
+            release(session);
             if (members.isEmpty()) channelMembers.remove(ch);
         } else if (!shared.containsKey(id)) {
             // A departure from an untracked roster must not leave stale data.
@@ -208,10 +209,10 @@ public final class IrcIdentityCache {
             String id = key(nick);
             if (id != null) desired.put(id, nick);
         }
-        Set<String> previous = channelMembers.get(ch);
+        Set<SharedSession> previous = channelMembers.get(ch);
         if (previous != null) {
-            for (String id : new HashSet<>(previous))
-                if (!desired.containsKey(id)) memberLeft(ch, id);
+            for (SharedSession session : new HashSet<>(previous))
+                if (!desired.containsKey(key(session.nick))) memberLeft(ch, session.nick);
         }
         for (String nick : desired.values()) memberJoined(ch, nick);
     }
@@ -219,9 +220,9 @@ public final class IrcIdentityCache {
     public synchronized void channelLeft(String channel) {
         String ch = channelKey(channel);
         if (ch == null) return;
-        Set<String> members = channelMembers.remove(ch);
+        Set<SharedSession> members = channelMembers.remove(ch);
         if (members != null)
-            for (String id : members) release(id);
+            for (SharedSession session : members) release(session);
     }
 
     /** A fresh JOIN outside known shared channels cannot prove continuity of a nick. */
@@ -252,8 +253,8 @@ public final class IrcIdentityCache {
     /** Local membership evidence only; a negative result can be incomplete. */
     public synchronized boolean hasSharedMember(String channel, String nick) {
         String ch = channelKey(channel), id = key(nick);
-        Set<String> members = ch == null ? null : channelMembers.get(ch);
-        return id != null && members != null && members.contains(id);
+        Set<SharedSession> members = channelMembers.get(ch);
+        return id != null && members != null && members.contains(shared.get(id));
     }
 
     /** Opaque lifetime token: changes when a nick leaves all shared channels,
@@ -301,8 +302,6 @@ public final class IrcIdentityCache {
             session.authorization = new Object();
             session.nick = newNick;
             shared.put(next, session);
-            for (Set<String> members : channelMembers.values())
-                if (members.remove(previous)) members.add(next);
         } else {
             Identity identity = recent.remove(previous);
             if (identity != null) recent.put(next, identity);
@@ -312,12 +311,14 @@ public final class IrcIdentityCache {
     public synchronized void forget(String nick) {
         String id = key(nick);
         if (id == null) return;
-        java.util.Iterator<Map.Entry<String, Set<String>>> it =
-                channelMembers.entrySet().iterator();
-        while (it.hasNext()) {
-            Set<String> members = it.next().getValue();
-            if (members.remove(id)) release(id);
-            if (members.isEmpty()) it.remove();
+        SharedSession session = shared.get(id);
+        if (session != null) {
+            java.util.Iterator<Set<SharedSession>> it = channelMembers.values().iterator();
+            while (it.hasNext()) {
+                Set<SharedSession> members = it.next();
+                if (members.remove(session)) release(session);
+                if (members.isEmpty()) it.remove();
+            }
         }
         shared.remove(id);
         recent.remove(id);

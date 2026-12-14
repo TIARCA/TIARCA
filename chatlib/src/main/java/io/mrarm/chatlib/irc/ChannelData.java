@@ -164,13 +164,18 @@ public class ChannelData {
             if (members.containsKey(member.getUserUUID())) return;
             members.put(member.getUserUUID(), member);
         }
+        connection.getNamesHandler().memberChanged(name, member.getUserUUID(), member);
         callMemberListChanged();
     }
 
     public void removeMember(Member member) {
+        removeMember(member.getUserUUID());
+    }
+
+    public void removeMember(UUID id) {
+        connection.getNamesHandler().memberChanged(name, id, null);
         synchronized (membersLock) {
-            Member current = members.remove(member.getUserUUID());
-            if (current == null) return;
+            if (members.remove(id) == null) return;
         }
         callMemberListChanged();
     }

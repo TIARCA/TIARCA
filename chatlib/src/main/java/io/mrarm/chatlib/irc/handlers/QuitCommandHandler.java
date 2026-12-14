@@ -30,14 +30,13 @@ public class QuitCommandHandler implements CommandHandler {
         try {
             UserInfo userInfo = connection.getUserInfoApi().getUser(sender.getNick(), sender.getUser(),
                     sender.getHost(), null, null).get();
+            connection.getNamesHandler().userLeft(userInfo.getUUID());
             MessageSenderInfo senderInfo = new MessageSenderInfo(sender.getNick(), sender.getUser(), sender.getHost(),
                     null, userInfo.getUUID());
             String message = CommandHandler.getParamOrNull(params, 0);
             for (String channel : userInfo.getChannels()) {
                 ChannelData channelData = connection.getJoinedChannelData(channel);
-                ChannelData.Member member = channelData.getMember(userInfo.getUUID());
-                if (member != null)
-                    channelData.removeMember(member);
+                channelData.removeMember(userInfo.getUUID());
                 channelData.addMessage(new MessageInfo.Builder(senderInfo, message, MessageInfo.MessageType.QUIT),
                         tags);
             }

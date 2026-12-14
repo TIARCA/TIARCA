@@ -169,6 +169,10 @@ public class ServerConnectionData {
         return separateStatusMessageTargetsSupplier.getAsBoolean();
     }
 
+    public io.mrarm.chatlib.irc.handlers.NamesReplyCommandHandler getNamesHandler() {
+        return commandHandlerList.getHandler(io.mrarm.chatlib.irc.handlers.NamesReplyCommandHandler.class);
+    }
+
     public CommandHandlerList getCommandHandlerList() {
         return commandHandlerList;
     }
@@ -227,6 +231,7 @@ public class ServerConnectionData {
             if (channelData == null)
                 return;
         }
+        getNamesHandler().channelLeft(channelName);
         identityCache.channelLeft(channelName);
         synchronized (channelListListeners) {
             if (channelListListeners.size() > 0) {

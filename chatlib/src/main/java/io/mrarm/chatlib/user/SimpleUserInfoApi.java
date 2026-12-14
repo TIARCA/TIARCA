@@ -21,7 +21,7 @@ public class SimpleUserInfoApi implements WritableUserInfoApi {
     }
 
     private UserInfo resolve(String nick) {
-        return nickToUserInfo.computeIfAbsent(nick, key -> {
+        return nickToUserInfo.computeIfAbsent(nick.toLowerCase(Locale.ROOT), key -> {
             UserInfo info = new UserInfo(UUID.randomUUID(), nick);
             uuidToUserInfo.put(info.getUUID(), info);
             return info;
@@ -145,9 +145,10 @@ public class SimpleUserInfoApi implements WritableUserInfoApi {
                 UserInfo userInfo = uuidToUserInfo.get(user);
                 oldNick = userInfo.getCurrentNick();
                 userInfo.setCurrentNick(newNick);
-                if (nickToUserInfo.get(oldNick) == userInfo) {
-                    nickToUserInfo.remove(oldNick);
-                    nickToUserInfo.put(newNick, userInfo);
+                String oldKey = oldNick.toLowerCase(Locale.ROOT);
+                if (nickToUserInfo.get(oldKey) == userInfo) {
+                    nickToUserInfo.remove(oldKey);
+                    nickToUserInfo.put(newNick.toLowerCase(Locale.ROOT), userInfo);
                 }
                 listeners = new ArrayList<>(nickChangeListeners);
             }
