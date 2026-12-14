@@ -256,8 +256,8 @@ public class BackupManager {
                     luaStore.restorePrepared(zipFile, luaRestore);
                     LuaScriptDispatcher.get(context).reload();
                     presetRestore.install(themeManager);
-                    UserPresetStore.replaceMarkedPresetIds(context, prepared.presetIds);
-                    if (!UserPresetStore.snapshotMarkedPresetIds(context).equals(prepared.presetIds))
+                    if (!UserPresetStore.replaceMarkedPresetIds(context, prepared.presetIds)
+                            || !UserPresetStore.snapshotMarkedPresetIds(context).equals(prepared.presetIds))
                         throw new IOException("Unable to restore preset registry");
 
                     // Keep omitted servers and their histories until replacements

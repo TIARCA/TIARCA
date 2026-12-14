@@ -98,3 +98,7 @@ CI #1544 fallita in Standard e F-Droid: 838/839 test superati per variante, stes
 ### Consegna Q2 — A45-31
 
 HEAD iniziale `ba48310e2d797e189891be0cdc18cffe2c122d69`; writer Chat, Dot sola lettura. A45-30 verde CI #1545/audit #44/#716. Marker restore incompleto, gate manutenzione, protezioni differite e warning localizzato, tre test. Stato attesa CI. A45-05 globale ancora aperto: nessun rollback dichiarato, analizzare Lua e temi e recupero locale. Nessun Work/Codex.
+
+### Consegna Q2 — A45-32
+
+HEAD iniziale `0fba493477407fe7b193a2b9522d6b50c6941634`; writer Chat, Dot sola lettura. A45-31 verde CI #1546/audit #45/#717. Restore Lua staged e recupero directory precedente, registro preset commit esplicito; due test. Stato attesa CI. Q2 aperto per A45-05: restore globale e swap tema/background. Nessun Work/Codex.

@@ -296,4 +296,89 @@ public class LuaScriptBackupTest {
             archive.delete();
         }
     }
+
+    private static void writeArchive(File archive, String id, String name, byte[] source)
+            throws Exception {
+        StringBuilder hash = new StringBuilder();
+        for (byte value : MessageDigest.getInstance("SHA-256").digest(source))
+            hash.append(String.format(java.util.Locale.ROOT, "%02x", value & 0xff));
+        JSONObject script = new JSONObject();
+        script.put("id", id);
+        script.put("name", name);
+        script.put("sha256", hash.toString());
+        try (ZipFile zip = new ZipFile(archive)) {
+            ZipParameters params = new ZipParameters();
+            params.setFileNameInZip("lua_scripts/" + id + ".lua");
+            zip.addStream(new ByteArrayInputStream(source), params);
+            params.setFileNameInZip("lua_scripts/" + id + ".state.json");
+            zip.addStream(new ByteArrayInputStream("{\"counter\":\"23\"}".getBytes(StandardCharsets.UTF_8)), params);
+            params.setFileNameInZip("lua_scripts/index.json");
+            zip.addStream(new ByteArrayInputStream(
+                    new JSONArray().put(script).toString().getBytes(StandardCharsets.UTF_8)), params);
+        }
+    }
+
+    @Test public void failedStagedStateWriteKeepsPreviousSourceAndState() throws Exception {
+        Application app = ApplicationProvider.getApplicationContext();
+        ReflectionHelpers.setStaticField(LuaScriptStore.class, "instance", null);
+        LuaScriptStore store = LuaScriptStore.get(app);
+        store.clearAll();
+        String id = java.util.UUID.randomUUID().toString();
+        byte[] oldSource = "return 1".getBytes(StandardCharsets.UTF_8);
+        File old = File.createTempFile("lua-old-", ".zip", app.getCacheDir());
+        File incoming = File.createTempFile("lua-new-", ".zip", app.getCacheDir());
+        try {
+            writeArchive(old, id, "old.lua", oldSource);
+            try (ZipFile zip = new ZipFile(old)) { store.restoreFromBackup(zip); }
+            writeArchive(incoming, id, "new.lua", "return 2".getBytes(StandardCharsets.UTF_8));
+            try (ZipFile zip = new ZipFile(incoming)) {
+                LuaScriptStore.PreparedRestore prepared = store.prepareRestore(zip);
+                java.util.Map<String, byte[]> state = ReflectionHelpers.getField(prepared, "stored");
+                // Inject an error after preflight, while constructing the staged store.
+                state.put(id, "{".getBytes(StandardCharsets.UTF_8));
+                try {
+                    store.restorePrepared(zip, prepared);
+                    fail("Staging failure accepted");
+                } catch (java.io.IOException expected) {}
+            }
+            assertEquals("old.lua", store.find(id).name);
+            assertArrayEquals(oldSource, store.sourceBytes(store.find(id)));
+            assertEquals("23", store.storageSnapshot(id).get(1));
+            try (ZipFile zip = new ZipFile(incoming)) { store.restoreFromBackup(zip); }
+            assertEquals("new.lua", store.find(id).name);
+            assertFalse(store.find(id).enabled);
+        } finally {
+            store.clearAll();
+            old.delete();
+            incoming.delete();
+        }
+    }
+
+    @Test public void startupRecoversDirectoryAfterInterruptedFirstRename() throws Exception {
+        Application app = ApplicationProvider.getApplicationContext();
+        ReflectionHelpers.setStaticField(LuaScriptStore.class, "instance", null);
+        LuaScriptStore store = LuaScriptStore.get(app);
+        store.clearAll();
+        String id = java.util.UUID.randomUUID().toString();
+        byte[] source = "return 3".getBytes(StandardCharsets.UTF_8);
+        File archive = File.createTempFile("lua-recovery-", ".zip", app.getCacheDir());
+        try {
+            writeArchive(archive, id, "recover.lua", source);
+            try (ZipFile zip = new ZipFile(archive)) { store.restoreFromBackup(zip); }
+            LuaAutoModStorage autoMod = ReflectionHelpers.getField(store, "autoModStorage");
+            autoMod.close();
+            File current = new File(app.getFilesDir(), "lua_scripts");
+            File previous = new File(app.getNoBackupFilesDir(), "lua-restore-previous");
+            Files.move(current.toPath(), previous.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            ReflectionHelpers.setStaticField(LuaScriptStore.class, "instance", null);
+            LuaScriptStore recovered = LuaScriptStore.get(app);
+            assertFalse(previous.exists());
+            assertArrayEquals(source, recovered.sourceBytes(recovered.find(id)));
+            assertEquals("23", recovered.storageSnapshot(id).get(1));
+            assertFalse(recovered.find(id).enabled);
+        } finally {
+            LuaScriptStore.get(app).clearAll();
+            archive.delete();
+        }
+    }
 }

@@ -22,7 +22,7 @@ public final class UserPresetStore {
         return context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    public static void mark(Context context, ThemeInfo theme) {
+    public static synchronized void mark(Context context, ThemeInfo theme) {
         if (theme == null || theme.uuid == null)
             return;
         Set<String> ids = new HashSet<>(prefs(context).getStringSet(KEY_IDS,
@@ -31,7 +31,7 @@ public final class UserPresetStore {
         prefs(context).edit().putStringSet(KEY_IDS, ids).apply();
     }
 
-    public static void unmark(Context context, ThemeInfo theme) {
+    public static synchronized void unmark(Context context, ThemeInfo theme) {
         if (theme == null || theme.uuid == null)
             return;
         Set<String> ids = new HashSet<>(prefs(context).getStringSet(KEY_IDS,
@@ -51,7 +51,7 @@ public final class UserPresetStore {
                 java.util.Collections.emptySet()));
     }
 
-    public static void replaceMarkedPresetIds(Context context, Collection<String> ids) {
+    public static synchronized boolean replaceMarkedPresetIds(Context context, Collection<String> ids) {
         Set<String> validIds = new HashSet<>();
         if (ids != null) {
             for (String id : ids) {
@@ -63,7 +63,7 @@ public final class UserPresetStore {
                 }
             }
         }
-        prefs(context).edit().putStringSet(KEY_IDS, validIds).commit();
+        return prefs(context).edit().putStringSet(KEY_IDS, validIds).commit();
     }
 
     public static Set<UUID> snapshotThemeIds(ThemeManager manager) {

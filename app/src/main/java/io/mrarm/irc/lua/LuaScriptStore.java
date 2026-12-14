@@ -24,6 +24,8 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -110,6 +112,9 @@ public final class LuaScriptStore {
     private final Context context;
     private final File directory;
     private final File approvalMarker;
+    // Local recovery data must never be copied by Android Auto Backup:
+    // the previous index can contain same-device execution approvals.
+    private final File previousDirectory;
     private final AtomicFile index;
     private final LuaScriptStorage storage;
     private final LuaAutoModStorage autoModStorage;
@@ -132,6 +137,12 @@ public final class LuaScriptStore {
     private LuaScriptStore(Context context) {
         this.context = context;
         directory = new File(context.getFilesDir(), "lua_scripts");
+        previousDirectory = new File(context.getNoBackupFilesDir(), "lua-restore-previous");
+        try {
+            recoverPreviousDirectory();
+        } catch (IOException failure) {
+            throw new IllegalStateException("Cannot recover Lua script directory", failure);
+        }
         if (!directory.isDirectory() && !directory.mkdirs())
             throw new IllegalStateException("Cannot create private Lua script directory");
         index = new AtomicFile(new File(directory, "index.json"));
@@ -268,24 +279,31 @@ public final class LuaScriptStore {
     }
 
     private void save() throws IOException {
+        writeIndex(index, scripts);
+    }
+
+    private static void writeIndex(AtomicFile target, List<Script> entries) throws IOException {
         JSONArray array = new JSONArray();
         try {
-            for (Script s : scripts) array.put(toJson(s));
+            for (Script s : entries) array.put(toJson(s));
         } catch (JSONException error) {
             throw new IOException("Cannot encode Lua metadata", error);
         }
         byte[] bytes = encodeIndex(array);
-        FileOutputStream stream = index.startWrite();
+        FileOutputStream stream = target.startWrite();
         try {
             stream.write(bytes);
-            index.finishWrite(stream);
-        } catch (IOException error) {
-            index.failWrite(stream);
+            stream.getFD().sync();
+            target.finishWrite(stream);
+        } catch (IOException | RuntimeException error) {
+            target.failWrite(stream);
             throw error;
         }
         // AtomicFile can report a failed rename only through logging.
-        if (!java.util.Arrays.equals(bytes, readIndex()))
-            throw new IOException("Lua index write verification failed");
+        try (InputStream input = target.openRead()) {
+            if (!java.util.Arrays.equals(bytes, readBounded(input, MAX_INDEX_BYTES)))
+                throw new IOException("Lua index write verification failed");
+        }
     }
 
     private static boolean validId(String id) {
@@ -399,7 +417,7 @@ public final class LuaScriptStore {
         writeSourceFile(sourceFile(id), data);
     }
 
-    private void writeSourceFile(File file, byte[] data) throws IOException {
+    private static void writeSourceFile(File file, byte[] data) throws IOException {
         try (FileOutputStream output = new FileOutputStream(file)) {
             output.write(data);
             output.getFD().sync();
@@ -590,7 +608,7 @@ public final class LuaScriptStore {
                 ? autoModStorage.commit(id,revision,actions,source)
                 : storage.applyBatch(id,revision,actions).version != revision;
     }
-    void compactAutoModFreedPages() {
+    synchronized void compactAutoModFreedPages() {
         autoModStorage.compactFreedPages();
     }
 
@@ -789,25 +807,112 @@ public final class LuaScriptStore {
         restorePrepared(zip, prepareRestore(zip));
     }
 
-    /** Apply only after the preflight succeeds. The ZIP remains open until completion. */
+    private static void deleteTree(File path) throws IOException {
+        if (Files.isDirectory(path.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            File[] children = path.listFiles();
+            if (children == null) throw new IOException("Cannot list Lua recovery directory");
+            for (File child : children) deleteTree(child);
+        }
+        Files.deleteIfExists(path.toPath());
+    }
+
+    private void recoverPreviousDirectory() throws IOException {
+        if (!previousDirectory.exists()) return;
+        if (!previousDirectory.isDirectory())
+            throw new IOException("Invalid Lua recovery directory");
+        if (!directory.exists()) {
+            // The process died after moving the old directory but before
+            // publishing the fully prepared replacement.
+            Files.move(previousDirectory.toPath(), directory.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE);
+        } else {
+            // Both directories exist only after the complete replacement was
+            // published. Never discard the previous copy if the new index
+            // is missing or the active path is not a directory.
+            if (!directory.isDirectory() || !new File(directory, "index.json").isFile())
+                throw new IOException("Incomplete Lua replacement");
+            deleteTree(previousDirectory);
+        }
+    }
+
+    private void installPreparedDirectory(File staged) throws IOException {
+        recoverPreviousDirectory();
+        autoModStorage.close();
+        storage.invalidateAll();
+        Files.move(directory.toPath(), previousDirectory.toPath(),
+                StandardCopyOption.ATOMIC_MOVE);
+        try {
+            Files.move(staged.toPath(), directory.toPath(), StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException | RuntimeException failure) {
+            try {
+                Files.move(previousDirectory.toPath(), directory.toPath(),
+                        StandardCopyOption.ATOMIC_MOVE);
+            } catch (IOException recovery) {
+                // Keep the previous copy for next startup and prevent stale
+                // approvals from running against an unavailable active store.
+                scripts.clear();
+                ephemeralLogs.clear();
+                ephemeralOutputs.clear();
+                failure.addSuppressed(recovery);
+            }
+            throw failure;
+        }
+    }
+
+    /** Stage all sources, state and AutoMod SQL data before changing the
+     * active directory. All imported metadata is stripped of approvals. */
     public synchronized void restorePrepared(ZipFile zip, PreparedRestore prepared)
             throws IOException {
-        clearAll();
-        for (Script item : prepared.scripts) {
-            writeSource(item.id, prepared.sources.get(item.id));
-            storage.restoreValidated(item.id, prepared.stored.get(item.id));
-            if(LuaModerationPolicy.v4Script(item)) {
-                FileHeader config=zip.getFileHeader("lua_scripts/"+item.id+".config.bin");
-                if(config!=null)try(InputStream in=new java.io.BufferedInputStream(zip.getInputStream(config))) {
-                    autoModStorage.restoreConfig(item.id,in);
+        File staged = Files.createTempDirectory(context.getNoBackupFilesDir().toPath(),
+                "lua-restore-stage-").toFile();
+        try {
+            LuaScriptStorage stagedStorage = new LuaScriptStorage(staged);
+            LuaAutoModStorage stagedAutoMod = new LuaAutoModStorage(context, staged, stagedStorage);
+            List<Script> replacement = new ArrayList<>();
+            try {
+                for (Script item : prepared.scripts) {
+                    Script safe = item.withoutApprovals();
+                    writeSourceFile(new File(staged, safe.id + ".lua"), prepared.sources.get(safe.id));
+                    stagedStorage.restoreValidated(safe.id, prepared.stored.get(safe.id));
+                    if (LuaModerationPolicy.v4Script(safe)) {
+                        FileHeader config = zip.getFileHeader("lua_scripts/" + safe.id + ".config.bin");
+                        if (config != null) {
+                            try (InputStream in = new java.io.BufferedInputStream(zip.getInputStream(config))) {
+                                stagedAutoMod.restoreConfig(safe.id, in);
+                            }
+                        }
+                        FileHeader stats = zip.getFileHeader("lua_scripts/" + safe.id + ".stats.bin");
+                        if (stats != null) {
+                            try (InputStream in = new java.io.BufferedInputStream(zip.getInputStream(stats))) {
+                                stagedAutoMod.restoreStats(safe.id, in);
+                            }
+                        }
+                    }
+                    replacement.add(safe);
                 }
-                FileHeader stats=zip.getFileHeader("lua_scripts/"+item.id+".stats.bin");
-                if(stats!=null)try(InputStream in=new java.io.BufferedInputStream(zip.getInputStream(stats))) {
-                    autoModStorage.restoreStats(item.id,in);
-                }
+                writeIndex(new AtomicFile(new File(staged, "index.json")), replacement);
+            } finally {
+                stagedAutoMod.close();
             }
-            scripts.add(item);
+            installPreparedDirectory(staged);
+            scripts.clear();
+            scripts.addAll(replacement);
+            ephemeralLogs.clear();
+            ephemeralOutputs.clear();
+            // The replacement is committed. A cleanup error must not report
+            // that the previous scripts are still active.
+            try {
+                deleteTree(previousDirectory);
+            } catch (IOException failure) {
+                android.util.Log.w("TIARCA-Lua", "Previous Lua restore cleanup deferred", failure);
+            }
+        } finally {
+            try {
+                deleteTree(staged);
+            } catch (IOException failure) {
+                android.util.Log.w("TIARCA-Lua", "Staged Lua restore cleanup deferred", failure);
+            }
         }
-        save();
     }
+
 }

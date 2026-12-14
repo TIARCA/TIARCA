@@ -297,3 +297,7 @@ CI #1544 fallita in Standard e F-Droid: 838/839 test superati per variante, stes
 ### 4.5 — Q2 / A45-31 restore incompleto
 
 CI #1545 e audit #44 verdi. Marker persistente dopo preflight, esclusione manutenzione automatica durante restore, protezioni conservate fino alla fase finale, warning in nove lingue, retry soltanto esplicito. Tre test, otto record aggiornati. Non rollback globale: A45-05 resta aperto per recupero effettivo delle sezioni e dati locali. Nuova CI/Lint, interruzione reale e Android non verificati. Nessuna Candidate.
+
+### 4.5 — Q2 / A45-32 staging Lua e registro preset
+
+CI #1546/audit #45 verdi. Restore Lua prepara sorgenti/stato/AutoMod e indice senza consensi in directory no-backup, chiude database e sostituisce store solo dopo preparazione completa; recupero del precedente tra rename. Commit indice con sync e cache invalidata, esito registro preset controllato. Due test, otto record aggiornati. Resta A45-05 globale e recupero coordinato temi/background, staging orfano e crash fisico da verificare. Nessuna Candidate.
