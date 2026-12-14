@@ -24,6 +24,26 @@ public class IrcIdentityCacheTest {
         assertNull(cache.membershipToken("#room", "Alice"));
     }
 
+    @Test public void privateSessionSurvivesNickChangeButNotReuse() {
+        IrcIdentityCache cache=new IrcIdentityCache();
+        cache.memberJoined("#room","resilienza");
+        Object session=cache.privateSessionToken("resilienza");
+        cache.note("resilienza","ident","host",null);
+        assertSame(session,cache.privateSessionToken("resilienza"));
+        Object auth=cache.membershipToken("resilienza");
+        cache.rename("resilienza","resilienza_out");
+        assertSame(session,cache.privateSessionToken("resilienza_out"));
+        assertNotSame(auth,cache.membershipToken("resilienza_out"));
+        cache.note("resilienza_out","ident","host","account");
+        assertSame(session,cache.privateSessionToken("resilienza_out"));
+        cache.note("resilienza_out","ident","host","other");
+        assertNotSame(session,cache.privateSessionToken("resilienza_out"));
+        cache.memberJoined("#room","resilienza");
+        assertNotSame(session,cache.privateSessionToken("resilienza"));
+        cache.clear();
+        assertNull(cache.privateSessionToken("resilienza_out"));
+    }
+
     @Test public void membershipTokenInvalidatesUnobservedMaskOrConflictingAccount() {
         IrcIdentityCache cache=new IrcIdentityCache();
         cache.memberJoined("#room","Nick");
@@ -241,7 +261,17 @@ public class IrcIdentityCacheTest {
         MessageHandler handler = new MessageHandler(data);
         handler.handleLine(":Bob!ident@host JOIN #room accountBob :Bob");
         handler.handleLine(":irc.example 353 me = #room :Bob");
+        Object session=data.getIdentityCache().privateSessionToken("Bob");
+        java.util.concurrent.atomic.AtomicInteger renames=new java.util.concurrent.atomic.AtomicInteger();
+        data.setPrivateNickChangeListener((oldNick,newNick)->{
+            assertEquals("Bob",oldNick);
+            assertEquals("Bobby",newNick);
+            assertSame(session,data.getIdentityCache().privateSessionToken(newNick));
+            assertNull(data.getIdentityCache().get(oldNick));
+            renames.incrementAndGet();
+        });
         handler.handleLine(":Bob!ident@host NICK :Bobby");
+        assertEquals(1,renames.get());
         handler.handleLine(":irc.example 366 me #room :End of NAMES");
         for (int i = 0; i < IrcIdentityCache.MAX_RECENT + 10; i++)
             data.getIdentityCache().note("noise" + i, "ident", "host", "*");

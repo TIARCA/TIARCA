@@ -96,36 +96,35 @@ public final class PrivateHistoryRouter {
         }
         return pending;
     }
-    private synchronized boolean hasPending(PendingSession pending) {
-        return pending!=null&&pending.written;
-    }
-    private synchronized void markPending(PendingSession pending) {
-        if(pending!=null)pending.written=true;
-    }
-    private synchronized void clearPending(Object token,PendingSession pending) {
-        if(pendingSessions.get(token)==pending)pendingSessions.remove(token);
-        pending.written=false;
-    }
-
     /** Capture only a server-confirmed rename of a currently open PVT. */
     public Runnable capturePrivateNickChange(String oldNick,String newNick) {
         IRCCaseMapping mapping=data.getSupportList().getCaseMapping();
         IrcIdentityCache.Identity peer=data.getIdentityCache().get(newNick);
-        if(peer==null)peer=data.getIdentityCache().get(oldNick);
         if(peer==null)return null;
         long at=System.currentTimeMillis(),g=IdentityArchive.generation(),epoch=transport();
         String account=peer.accountKnown?(peer.account==null?"*":peer.account):null;
-        String net=network.get();
-        IdentityRecognition.Sample before=new IdentityRecognition.Sample(net,mapping,oldNick,peer.ident,peer.host,account,at,null);
-        IdentityRecognition.Sample after=new IdentityRecognition.Sample(net,mapping,newNick,peer.ident,peer.host,account,at,null);
+        String net=network.get(), scope=liveScope(mapping,newNick,peer.ident,peer.host,account);
+        IdentityRecognition.Sample before=new IdentityRecognition.Sample(net,mapping,oldNick,peer.ident,peer.host,account,at,scope);
+        IdentityRecognition.Sample after=new IdentityRecognition.Sample(net,mapping,newNick,peer.ident,peer.host,account,at,scope);
         if(!before.valid()||!after.valid())return null;
         return ()->{
-            if(epoch!=transport()||g!=IdentityArchive.generation())return;
+            synchronized (this) {
+                if(epoch!=transport||g!=IdentityArchive.generation())return;
+                String key=IdentityRecognition.fold(oldNick,mapping);
+                lastVerified.remove(key);
+                priorVerified.remove(key);
+            }
             try {
                 IdentityArchive.get(context).recordPrivateRecognition(
                         new IdentityRecognition.Event(before,after,IdentityRecognition.Kind.NICK_CHANGE),g);
             } catch(RuntimeException e) { Log.w("PrivateHistory","Could not record private nick change",e); }
         };
+    }
+
+    private String liveScope(IRCCaseMapping mapping,String nick,String ident,String host,String account) {
+        PassiveIdentityObserver observer=data.getPassiveIdentityObserver();
+        return observer instanceof IdentityCollector&&ident!=null&&host!=null?
+                ((IdentityCollector)observer).liveScope(mapping,nick,ident,host,account):null;
     }
 
     public Supplier<PrivateHistoryScope> capture(String nick,MessageInfo message) {
@@ -146,7 +145,7 @@ public final class PrivateHistoryRouter {
         Object membership;
         synchronized(cache) {
             peer=cache.get(nick);
-            membership=cache.membershipToken(nick);
+            membership=cache.privateSessionToken(nick);
         }
         String ident=peer==null?null:peer.ident,host=peer==null?null:peer.host;
         String account=peer!=null&&peer.accountKnown?(peer.account==null?"*":peer.account):null;
@@ -175,9 +174,7 @@ public final class PrivateHistoryRouter {
         Object token=replay?null:membership;
         PendingSession pending=pendingSession(token);
         String fallback=pending==null?fallback(nick,mapping,ident,host,account):pending.owner;
-        PassiveIdentityObserver observer=data.getPassiveIdentityObserver();
-        String scope=!replay&&observer instanceof IdentityCollector&&ident!=null&&host!=null?
-                ((IdentityCollector)observer).liveScope(mapping,nick,ident,host,account):null;
+        String scope=replay?null:liveScope(mapping,nick,ident,host,account);
         IdentityRecognition.Sample sample=new IdentityRecognition.Sample(network.get(),mapping,nick,ident,host,
                 account,System.currentTimeMillis(),scope);
         long generation=IdentityArchive.generation();
@@ -192,13 +189,13 @@ public final class PrivateHistoryRouter {
                     IdentityArchive archive=IdentityArchive.get(context);
                     PrivateHistoryScope result=resolve(archive,sample,generation,!replay,refresh);
                     if(result!=null) {
-                        if(hasPending(pending)&&epoch==transport()&&generation==IdentityArchive.generation()
-                                &&token==data.getIdentityCache().membershipToken(nick)) {
+                        if(pending!=null&&pending.written&&epoch==transport()&&generation==IdentityArchive.generation()
+                                &&token==data.getIdentityCache().privateSessionToken(nick)) {
                             synchronized(archive) {
                                 if(generation==IdentityArchive.generation()
                                         &&archive.linkPrivateSession(server,pending.owner,result.owner)) {
                                     result=archive.withPrivateSessions(result);
-                                    clearPending(token,pending);
+                                    pending.written=false;
                                 }
                             }
                         }
@@ -214,9 +211,8 @@ public final class PrivateHistoryRouter {
                     &&(token==null?peer==null:token==previous.token))
                 return previous.scope;
             if(!replay&&message!=null&&pending!=null&&epoch==transport()
-                    &&generation==IdentityArchive.generation()
-                    &&token==data.getIdentityCache().membershipToken(nick))
-                markPending(pending);
+                    &&generation==IdentityArchive.generation())
+                pending.written=true;
             return new PrivateHistoryScope(fallback);
         };
     }

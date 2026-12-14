@@ -23,6 +23,15 @@ public class ServerConnectionData {
     private final HashMap<String, ChannelData> joinedChannels = new HashMap<>();
     private final IrcIdentityCache identityCache = new IrcIdentityCache();
     private volatile PassiveIdentityObserver passiveIdentityObserver;
+    private volatile java.util.function.BiConsumer<String, String> privateNickChange;
+
+    public void setPrivateNickChangeListener(java.util.function.BiConsumer<String, String> listener) {
+        privateNickChange = listener;
+    }
+
+    void notifyPrivateNickChange(String oldNick, String newNick) {
+        if (privateNickChange != null) privateNickChange.accept(oldNick, newNick);
+    }
 
     public void setPassiveIdentityObserver(PassiveIdentityObserver observer) {
         passiveIdentityObserver = observer;

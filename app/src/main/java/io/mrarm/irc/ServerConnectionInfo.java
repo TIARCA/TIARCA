@@ -44,7 +44,6 @@ import io.mrarm.irc.util.IgnoreListMessageFilter;
 import io.mrarm.irc.util.StubMessageStorageApi;
 import io.mrarm.irc.util.UserAutoRunCommandHelper;
 import io.mrarm.irc.irc.ChannelModeSnapshotHandler;
-import io.mrarm.irc.identity.IdentityArchiveSettings;
 import io.mrarm.irc.identity.IdentityArchive;
 import io.mrarm.irc.identity.PrivateHistoryRouter;
 import io.mrarm.chatlib.android.storage.PrivateHistoryScope;
@@ -247,14 +246,15 @@ public class ServerConnectionInfo {
             // structured regardless of whether the command came from the menu or /WHOWAS.
             WhowasCommandHandler.getOrInstall(monitoredConnectionData).setCallerIdListener(
                     nick -> NotificationManager.getInstance().processCallerIdRequest(this, nick));
-            connection.getUserInfoApi().subscribeNickChanges((info, oldNick, newNick) -> {
-                renameServiceNick(oldNick, newNick);
-                if(!isKnownServiceNick(oldNick)&&hasOpenConversation(oldNick)
-                        &&!IdentityArchiveSettings.isEnabled(mManager.getContext())) {
+            monitoredConnectionData.setPrivateNickChangeListener((oldNick,newNick) -> {
+                if(!isKnownServiceNick(oldNick)&&hasOpenConversation(oldNick)) {
                     Runnable transition=router.capturePrivateNickChange(oldNick,newNick);
                     if(transition!=null)storage.queuePrivateTransition(transition);
+                    followIdentityPrivateNickChange(oldNick,newNick);
                 }
-                followIdentityPrivateNickChange(oldNick,newNick);
+            });
+            connection.getUserInfoApi().subscribeNickChanges((info, oldNick, newNick) -> {
+                renameServiceNick(oldNick, newNick);
                 mMonitoredUsers.onNickChanged(monitoredConnectionData, oldNick, newNick);
             }, null, null);
             monitoredConnectionData.getCommandHandlerList().registerHandler(mMonitoredUsers);
@@ -956,36 +956,12 @@ public class ServerConnectionInfo {
             if(!PrivateConversationAliases.hasVisibleConversationForCurrentNick(mChannels,mQueryNickAliases,oldNick))return;
             PrivateConversationAliases.recordNickChange(mQueryNickAliases,oldNick,newNick);
         }
-        finishPrivateConversationRename(oldNick,newNick);
-    }
-
-    private void finishPrivateConversationRename(String oldNick, String newNick) {
-        List<String> renamed;
-        synchronized (this) {
-            renamed = mChannels == null ? new ArrayList<>() : new ArrayList<>(mChannels);
-        }
-        boolean destinationExists = false;
-        for (String channel : renamed) {
-            if (channel.equalsIgnoreCase(newNick)) {
-                destinationExists = true;
-                break;
-            }
-        }
-        for (int i = renamed.size() - 1; i >= 0; i--) {
-            if (!renamed.get(i).equalsIgnoreCase(oldNick))
-                continue;
-            if (destinationExists)
-                renamed.remove(i);
-            else {
-                renamed.set(i, newNick);
-                destinationExists = true;
-            }
-        }
         mChatUIData.renameChannel(oldNick, newNick);
         mNotificationData.discardRenamedChannel(oldNick);
         // Update only the visible target; stored private rows retain their IDs.
         NotificationManager.getInstance().onPrivateConversationRenamed(this, oldNick, newNick);
-        setChannels(renamed);
+        List<String> channels = getChannels();
+        setChannels(channels == null ? Collections.emptyList() : channels);
     }
 
     /** Deliberately conservative: an IRCop alone is not treated as a service. */

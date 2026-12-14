@@ -95,10 +95,15 @@ public class MessageHandler {
         // Capture the segment before a live PRIVMSG is delivered to AutoMod.
         // Other handlers retain their existing processing order.
         boolean messageObserved="PRIVMSG".equals(command)&&params.size()>=2;
-        if(messageObserved)observeIdentity(prefix, command, params, tags);
+        boolean nickChange = "NICK".equals(command) && prefix != null && !params.isEmpty();
+        if (messageObserved || nickChange) observeIdentity(prefix, command, params, tags);
+        if (nickChange && liveObservation(tags)) {
+            identities.rename(prefix.getNick(), params.get(0));
+            connection.notifyPrivateNickChange(prefix.getNick(), params.get(0));
+        }
         handler.handle(connection, prefix, command, params, tags);
         identities.noteNumeric(command, params);
-        if(!messageObserved)observeIdentity(prefix, command, params, tags);
+        if (!messageObserved && !nickChange) observeIdentity(prefix, command, params, tags);
         if ("JOIN".equals(command) && !params.isEmpty()) {
             String nick = prefix == null ? connection.getUserNick() : prefix.getNick();
             for (String channel : params.get(0).split(","))
@@ -110,8 +115,6 @@ public class MessageHandler {
         } else if ("KICK".equals(command) && params.size() >= 2) {
             identities.memberLeft(params.get(0), params.get(1));
         }
-        if ("NICK".equals(command) && prefix != null && !params.isEmpty())
-            identities.rename(prefix.getNick(), params.get(0));
         if ("QUIT".equals(command) && prefix != null)
             identities.forget(prefix.getNick());
     }
@@ -121,18 +124,22 @@ public class MessageHandler {
      * collected by WhoisCommandHandler at 318, not as separate 311/330 tuples.
      * Never infer an account or mask from historical nickname cache. Historical replay is ignored.
      */
+    private static boolean liveObservation(Map<String, String> tags) {
+        if (tags.containsKey("batch")) return false;
+        if (!tags.containsKey("time")) return true;
+        try {
+            return Math.abs(System.currentTimeMillis() -
+                    java.time.Instant.parse(tags.get("time")).toEpochMilli()) <= 300_000L;
+        } catch (RuntimeException invalid) { return false; }
+    }
+
     private void observeIdentity(MessagePrefix prefix, String command, List<String> params,
                                  Map<String, String> tags) {
         PassiveIdentityObserver observer=connection.getPassiveIdentityObserver();
-        if(observer==null || prefix==null || tags.containsKey("batch")) return;
+        if (observer == null || prefix == null || !liveObservation(tags)) return;
         try {
             if(!observer.enabled()) return;
             long now=System.currentTimeMillis();
-            if(tags.containsKey("time")) {
-                String time=tags.get("time");
-                if(time==null || Math.abs(now-java.time.Instant.parse(time).toEpochMilli())>300_000L)
-                    return;
-            }
             IRCCaseMapping mapping=connection.getSupportList().getCaseMapping();
             if(prefix.getUser()==null && prefix.getHost()==null) {
                 if("352".equals(command)&&params.size()>=6)

@@ -30,11 +30,11 @@ public final class IrcIdentityCache {
         /** True only after the server explicitly reported an account or logout. */
         public final boolean accountKnown;
 
-        Identity(String ident, String host, String account, boolean accountKnown) {
-            this(ident, host, account, accountKnown, null);
-        }
+        final Object privateSession;
 
-        Identity(String ident, String host, String account, boolean accountKnown, String realname) {
+        Identity(String ident, String host, String account, boolean accountKnown,
+                 String realname, Object privateSession) {
+            this.privateSession = privateSession;
             this.realname = realname;
             this.ident = ident;
             this.host = host;
@@ -100,9 +100,10 @@ public final class IrcIdentityCache {
             if (memberships.containsKey(id)) membershipTokens.put(id,new Object());
             old = null;
         }
-        if (old != null && old.accountKnown && (loggedOut || acct != null)
-                && !java.util.Objects.equals(old.account,acct) && memberships.containsKey(id))
-            membershipTokens.put(id,new Object());
+        boolean changedAccount = old != null && old.accountKnown && (loggedOut || acct != null)
+                && !java.util.Objects.equals(old.account, acct);
+        if (changedAccount && memberships.containsKey(id))
+            membershipTokens.put(id, new Object());
         boolean accountKnown = loggedOut || acct != null ||
                 (old != null && old.accountKnown);
         if (old != null) {
@@ -110,8 +111,11 @@ public final class IrcIdentityCache {
             if (hostname == null) hostname = old.host;
             if (acct == null && !loggedOut) acct = old.account;
         }
-        if (user != null || hostname != null || acct != null || accountKnown)
-            remember(id, new Identity(user, hostname, acct, accountKnown, old == null ? null : old.realname));
+        if (user != null || hostname != null || acct != null || accountKnown) {
+            Object session = old != null && !changedAccount ? old.privateSession : membershipTokens.get(id);
+            remember(id, new Identity(user, hostname, acct, accountKnown,
+                    old == null ? null : old.realname, session == null ? new Object() : session));
+        }
     }
 
     /** An explicit server CHGHOST identifies the same connected user. */
@@ -121,7 +125,8 @@ public final class IrcIdentityCache {
         if (id == null || user == null || hostname == null) return;
         Identity old = find(id);
         remember(id, new Identity(user, hostname, old == null ? null : old.account,
-                old != null && old.accountKnown, old == null ? null : old.realname));
+                old != null && old.accountKnown, old == null ? null : old.realname,
+                old == null ? new Object() : old.privateSession));
     }
 
     /** Store only a server-observed value attached to the current known mask. */
@@ -133,7 +138,8 @@ public final class IrcIdentityCache {
             if (Character.isISOControl(realname.charAt(n))) return;
         Identity old = find(id);
         if (old == null || old.ident == null || old.host == null) return;
-        remember(id, new Identity(old.ident, old.host, old.account, old.accountKnown, realname));
+        remember(id, new Identity(old.ident, old.host, old.account, old.accountKnown, realname,
+                old.privateSession));
     }
 
     public synchronized Identity get(String nick) {
@@ -260,6 +266,13 @@ public final class IrcIdentityCache {
     /** Proof of uninterrupted shared membership, never inferred from nickname history. */
     public synchronized Object membershipToken(String nick) {
         return membershipTokens.get(key(nick));
+    }
+
+    /** PVT continuity survives an observed rename, unlike WHOIS authorization. */
+    public synchronized Object privateSessionToken(String nick) {
+        String id = key(nick);
+        Identity identity = find(id);
+        return identity == null ? membershipTokens.get(id) : identity.privateSession;
     }
 
     /** Exact server-observed spelling, so point lookup need not scan the roster. */

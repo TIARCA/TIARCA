@@ -174,6 +174,70 @@ public class PrivateHistoryRouterTest {
         } finally {shared.clear();}
     }
 
+    @Test public void privateRenamePreservesPendingOwnerAndQueuesRecognitionBeforeRead() {
+        IdentityArchive shared=IdentityArchive.get(context);
+        shared.clear();
+        try {
+            io.mrarm.chatlib.irc.ServerConnectionData data=new io.mrarm.chatlib.irc.ServerConnectionData();
+            PrivateHistoryRouter router=new PrivateHistoryRouter(context,data,()->"one","server");
+            io.mrarm.chatlib.irc.IrcIdentityCache cache=data.getIdentityCache();
+            io.mrarm.chatlib.dto.MessageInfo outgoing=new io.mrarm.chatlib.dto.MessageInfo(null,
+                    new java.util.Date(),"outgoing",io.mrarm.chatlib.dto.MessageInfo.MessageType.NORMAL);
+            cache.memberJoined("#room","resilienza");
+            java.util.function.Supplier<io.mrarm.chatlib.android.storage.PrivateHistoryScope> queued=
+                    router.capture("resilienza",outgoing);
+            cache.note("resilienza","distinctIdent","host",null);
+            cache.rename("resilienza","resilienza_out");
+            Runnable transition=router.capturePrivateNickChange("resilienza","resilienza_out");
+            assertNotNull(transition);
+            String owner=queued.get().owner;
+            transition.run();
+            router.forget("resilienza");
+            io.mrarm.chatlib.android.storage.PrivateHistoryScope renamed=
+                    router.capture("resilienza_out",null).get();
+            assertTrue(renamed.visibleOwners.contains(owner));
+            cache.memberJoined("#room","resilienza");
+            assertFalse(router.capture("resilienza",null).get().visibleOwners.contains(owner));
+            cache.rename("resilienza_out","resilienza_again");
+            router.capturePrivateNickChange("resilienza_out","resilienza_again").run();
+            assertTrue(router.capture("resilienza_again",null).get().visibleOwners.contains(owner));
+        } finally {shared.clear();}
+    }
+
+    @Test public void privateRenameKeepsActualStoredMessagesInOneView() throws Exception {
+        IdentityArchive shared=IdentityArchive.get(context);
+        shared.clear();
+        File dir=new File(context.getCacheDir(),"pvt-rename-"+java.util.UUID.randomUUID());
+        assertTrue(dir.mkdirs());
+        io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi storage=
+                new io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi(dir);
+        try {
+            io.mrarm.chatlib.irc.ServerConnectionData data=new io.mrarm.chatlib.irc.ServerConnectionData();
+            PrivateHistoryRouter router=new PrivateHistoryRouter(context,data,()->"one","server");
+            storage.setPrivateHistoryRouter(router::capture);
+            io.mrarm.chatlib.irc.IrcIdentityCache cache=data.getIdentityCache();
+            cache.memberJoined("#room","First");
+            cache.note("First","distinctIdent","host","*");
+            storage.addMessage("First",new io.mrarm.chatlib.dto.MessageInfo(null,
+                    new java.util.Date(),"old",io.mrarm.chatlib.dto.MessageInfo.MessageType.NORMAL),null,null).get();
+            cache.rename("First","Second");
+            storage.queuePrivateTransition(router.capturePrivateNickChange("First","Second"));
+            router.forget("First");
+            storage.addMessage("Second",new io.mrarm.chatlib.dto.MessageInfo(null,
+                    new java.util.Date(),"new",io.mrarm.chatlib.dto.MessageInfo.MessageType.NORMAL),null,null).get();
+            assertEquals(2,storage.getMessages("Second",20,null,null,null,null).get().getMessages().size());
+            cache.memberJoined("#room","First");
+            cache.note("First","otherIdent","other.host","otherAccount");
+            assertTrue(storage.getMessages("First",20,null,null,null,null).get().getMessages().isEmpty());
+        } finally {
+            storage.dispose();
+            File[] files=dir.listFiles();
+            if(files!=null)for(File file:files)file.delete();
+            dir.delete();
+            shared.clear();
+        }
+    }
+
     @Test public void linkedTemporaryHistorySurvivesReopenAndIsRemovedWithItsLastReference() {
         long g=IdentityArchive.generation();
         IdentityRecognition.Sample first=sample("one",RFC,"First","acct",now);
