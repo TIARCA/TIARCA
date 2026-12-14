@@ -310,9 +310,8 @@ public final class SQLiteMessageStorageFile {
         Slice(long day,PrivateHistoryEntry entry){this.day=day;this.entry=entry;}
     }
 
-    synchronized List<Slice> inventory(boolean privateRows){
+    synchronized void inventory(boolean privateRows,java.util.function.Consumer<Slice> consumer){
         open();
-        List<Slice> rows=new ArrayList<>();
         String owner=privateRows?"h.private_owner":"substr(h.stream,3)";
         String nick=privateRows?"coalesce(p.nick,'')":owner;
         try(Cursor c=db.rawQuery("SELECT h.day,"+owner+","+nick+","
@@ -323,11 +322,10 @@ public final class SQLiteMessageStorageFile {
                 +" FROM "+HISTORY+" h "+(privateRows?"LEFT JOIN tiarca_private_peers p ON p.day=h.day AND p.owner=h.private_owner ":"")
                 +"WHERE h.type<>-1 AND h.stream"+(privateRows?"='p'":"<>'p'")
                 +" GROUP BY h.day,"+(privateRows?"h.private_owner":"h.stream")+" ORDER BY h.day",null)){
-            while(c.moveToNext())rows.add(new Slice(c.getLong(0),new PrivateHistoryEntry(
+            while(c.moveToNext())consumer.accept(new Slice(c.getLong(0),new PrivateHistoryEntry(
                     privateRows?c.getString(1):channelHistoryKey(c.getString(1)),c.getString(2),
                     c.getLong(3),c.getLong(4),c.getLong(5))));
         }
-        return rows;
     }
 
     synchronized Map<Long,Set<String>> privatePeerOwners(){

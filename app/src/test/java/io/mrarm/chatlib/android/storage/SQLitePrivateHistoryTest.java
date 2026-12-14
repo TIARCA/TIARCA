@@ -99,6 +99,27 @@ public class SQLitePrivateHistoryTest {
         }
     }
 
+    @Test public void inventoryVisitsEveryLogicalDayAndPreservesTotals() {
+        PrivateHistoryScope owner=new PrivateHistoryScope("owner");
+        MessageInfo message=new MessageInfo(null,new Date(1000),"message",MessageInfo.MessageType.NORMAL);
+        for(int day=1;day<=600;day++){
+            file.store.addMessage(day,"#room",message,null);
+            file.store.addMessage(day,"Nick"+day,message,owner);
+        }
+        for(boolean privateRows:new boolean[]{false,true}){
+            java.util.concurrent.atomic.AtomicInteger seen=new java.util.concurrent.atomic.AtomicInteger();
+            java.util.concurrent.atomic.AtomicLong total=new java.util.concurrent.atomic.AtomicLong();
+            file.store.inventory(privateRows,slice->{
+                assertEquals(seen.incrementAndGet(),slice.day);
+                assertEquals(privateRows?"owner":"#room",slice.entry.owner);
+                assertEquals(1,slice.entry.messages);
+                total.addAndGet(slice.entry.messages);
+            });
+            assertEquals(600,seen.get());
+            assertEquals(600,total.get());
+        }
+    }
+
     @Test public void privatePeerMetadataTracksLatestMessageWithoutChangingHistoryIds() {
         PrivateHistoryScope owner=new PrivateHistoryScope("owner");
         long first=file.addMessage("Alice",new MessageInfo(null,new Date(2000),"first",
@@ -616,7 +637,7 @@ public class SQLitePrivateHistoryTest {
             org.junit.Assert.fail("Unknown data must not be discarded");
         } catch(IllegalStateException expected) {}
         assertTrue(source.exists());
-        assertTrue(file.store.inventory(false).isEmpty());
+        file.store.inventory(false,slice->org.junit.Assert.fail("Partial migration committed"));
         try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
                 source.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)){
             db.execSQL("DROP TABLE unknown_data");

@@ -393,10 +393,10 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     private Map<Long,HistoryInventory> dailyInventory(){
         Map<Long,HistoryInventory> days=new java.util.TreeMap<>();
         for(boolean privateRows:new boolean[]{false,true})
-            for(SQLiteMessageStorageFile.Slice slice:store().inventory(privateRows)){
+            store().inventory(privateRows,slice->{
                 HistoryInventory day=days.computeIfAbsent(slice.day,k->new HistoryInventory());
                 (privateRows?day.owners:day.channels).put(slice.entry.owner,slice.entry);
-            }
+            });
         for(Map.Entry<Long,Set<String>> peer:store().privatePeerOwners().entrySet())
             days.computeIfAbsent(peer.getKey(),k->new HistoryInventory()).peers.addAll(peer.getValue());
         return days;
@@ -420,10 +420,10 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     private HistoryInventory inventory(boolean channels,boolean owners){
         HistoryInventory result=new HistoryInventory();
-        if(channels)for(SQLiteMessageStorageFile.Slice slice:store().inventory(false))
-            result.channels.merge(slice.entry.owner,slice.entry,PrivateHistoryEntry::combine);
-        if(owners)for(SQLiteMessageStorageFile.Slice slice:store().inventory(true))
-            result.owners.merge(slice.entry.owner,slice.entry,PrivateHistoryEntry::combine);
+        if(channels)store().inventory(false,slice->
+            result.channels.merge(slice.entry.owner,slice.entry,PrivateHistoryEntry::combine));
+        if(owners)store().inventory(true,slice->
+            result.owners.merge(slice.entry.owner,slice.entry,PrivateHistoryEntry::combine));
         if(owners)reconcilePrivateInventory(result.owners);
         if(channels&&channelInventoryListener!=null)channelInventoryListener.accept(result.channels.keySet());
         return result;
@@ -573,14 +573,15 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             Map<String,PrivateHistoryEntry> aggregate=new HashMap<>();
             long today=getDateIdentifier(new Date());
             List<QuotaSegment> result=new ArrayList<>();
-            for(SQLiteMessageStorageFile.Slice slice:store().inventory(true)){
+            store().inventory(true,slice->{
                 PrivateHistoryEntry entry=slice.entry;
                 aggregate.merge(entry.owner,entry,PrivateHistoryEntry::combine);
                 if(slice.day<today)result.add(new QuotaSegment(slice.day,entry,false));
-            }
-            for(SQLiteMessageStorageFile.Slice slice:store().inventory(false))
+            });
+            store().inventory(false,slice->{
                 if(slice.day<today&&!channels.contains(slice.entry.owner))
                     result.add(new QuotaSegment(slice.day,slice.entry,true));
+            });
             reconcilePrivateInventory(aggregate);
             Set<String> owners=protectedPrivateGroups(aggregate,privateProtections.get(),groups);
             result.removeIf(segment->!segment.channel&&owners.contains(segment.owner));

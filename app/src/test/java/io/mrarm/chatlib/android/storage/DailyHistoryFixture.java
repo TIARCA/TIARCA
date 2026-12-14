@@ -32,7 +32,7 @@ final class DailyHistoryFixture {
     void deleteHistories(Set<String> channels,Set<String> owners){store.deleteHistories(day,channels,owners);}
     List<PrivateHistoryEntry> privateHistoryEntries(){
         List<PrivateHistoryEntry> result=new ArrayList<>();
-        for(SQLiteMessageStorageFile.Slice slice:store.inventory(true))result.add(slice.entry);
+        store.inventory(true,slice->result.add(slice.entry));
         return result;
     }
     List<String> privatePeerOwners(){return new ArrayList<>(store.privatePeerOwners().getOrDefault(day,Collections.emptySet()));}
