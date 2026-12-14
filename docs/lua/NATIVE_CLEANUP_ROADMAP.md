@@ -273,3 +273,7 @@ CI #1538 e audit #37 verdi. Accodamento contatori prima dei callback, dismiss ri
 ### 4.5 — Q1 / A45-26 notifiche specializzate
 
 CI #1539 e audit #38 verdi. DCC: guardia permessi, riepilogo aggiornato su membership, niente refresh periodico offerte pendenti, azioni obsolete respinte. MONITOR: tag/intent distinti, transizioni ritardate annullate a disconnessione. Tre test aggiunti, registro aggiornato. Nuova CI/Lint e Android non verificati; Q1 non ancora chiuso. Nessuna Candidate.
+
+### 4.5 — Q1 / A45-27 editor e scope
+
+CI #1540 e audit #39 verdi. Formato letterale/word match condiviso, validazione regex produttiva, scope server mancante conservato, tre test aggiunti e otto record semantici aggiornati. Dopo gate verde avanzare operativamente a Q2; Q1 mantiene residui UI, misure RAM e verifiche Android per riconciliazione Q7. Nessun limite eliminato senza prova; nuova CI/Lint non verificata. Nessuna Candidate.

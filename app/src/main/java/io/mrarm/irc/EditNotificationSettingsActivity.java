@@ -32,11 +32,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
-import io.mrarm.irc.config.CommandAliasManager;
 import io.mrarm.irc.config.NotificationRuleManager;
 import io.mrarm.irc.config.NotificationRule;
 import io.mrarm.irc.config.ServerConfigData;
@@ -152,19 +149,15 @@ public class EditNotificationSettingsActivity extends ThemedActivity
 
             mMatchEntry.mMatchMode = MatchEntry.MODE_REGEX;
             mMatchEntry.mMatchText = mEditingRule.getRegex();
-            if (mMatchEntry.mMatchText != null) {
-                if (mMatchEntry.mMatchText.startsWith("(^| |,)\\Q") && mMatchEntry.mMatchText.endsWith("\\E($| |,)")) {
-                    String unescaped = unescapeRegex(mMatchEntry.mMatchText.substring(7, mMatchEntry.mMatchText.length() - 7));
-                    if (unescaped != null) {
-                        mMatchEntry.mMatchText = unescaped;
-                        mMatchEntry.mMatchMode = MatchEntry.MODE_CONTAINS_WORD;
-                    }
-                } else {
-                    String unescaped = unescapeRegex(mMatchEntry.mMatchText);
-                    if (unescaped != null) {
-                        mMatchEntry.mMatchText = unescaped;
-                        mMatchEntry.mMatchMode = MatchEntry.MODE_CONTAINS;
-                    }
+            String literal = NotificationRule.decodeLiteralRegex(mMatchEntry.mMatchText, true);
+            if (literal != null) {
+                mMatchEntry.mMatchText = literal;
+                mMatchEntry.mMatchMode = MatchEntry.MODE_CONTAINS_WORD;
+            } else {
+                literal = NotificationRule.decodeLiteralRegex(mMatchEntry.mMatchText, false);
+                if (literal != null) {
+                    mMatchEntry.mMatchText = literal;
+                    mMatchEntry.mMatchMode = MatchEntry.MODE_CONTAINS;
                 }
             }
 
@@ -315,23 +308,6 @@ public class EditNotificationSettingsActivity extends ThemedActivity
             draft.settings.light = channel.getLightColor();
     }
 
-    private static String unescapeRegex(String regex) {
-        if (!regex.startsWith("\\Q") || !regex.endsWith("\\E"))
-            return null;
-
-        StringBuilder str = new StringBuilder(regex.length());
-        int iof, i = 2;
-        while ((iof = regex.indexOf("\\E", i)) != -1 && iof < regex.length() - 2) {
-            if (iof + 2 + 5 >= regex.length() || !regex.substring(iof + 2, iof + 2 + 5).equals("\\\\E\\Q"))
-                return null;
-            str.append(regex.substring(i, iof));
-            str.append("\\E");
-            i = iof + 2 + 5;
-        }
-        str.append(regex.substring(i, regex.length() - 2));
-        return str.toString();
-    }
-
     private void onShowNotificationSettingUpdated() {
         boolean checked = mShowNotificationEntry.isChecked();
         mSoundEntry.setEnabled(checked);
@@ -381,19 +357,21 @@ public class EditNotificationSettingsActivity extends ThemedActivity
                     return false;
                 }
             }
-            if (mMatchEntry.mMatchMode == MatchEntry.MODE_REGEX && !MatchEntry.validateRegex(
-                    mMatchEntry.mMatchText, mMatchEntry.mCaseSensitive)) {
-                mRecyclerView.scrollToPosition(mAdapter.getEntries().indexOf(mMatchEntry));
-                return false;
-            }
-
             if (mMatchEntry.mMatchText == null)
                 mMatchEntry.mMatchText = "";
 
-            if (mMatchEntry.mMatchMode != MatchEntry.MODE_REGEX)
-                rule.setMatchText(mMatchEntry.mMatchText, (mMatchEntry.mMatchMode == MatchEntry.MODE_CONTAINS_WORD), !mMatchEntry.mCaseSensitive);
-            else
-                rule.setRegex(mMatchEntry.mMatchText, !mMatchEntry.mCaseSensitive);
+            try {
+                if (mMatchEntry.mMatchMode != MatchEntry.MODE_REGEX)
+                    rule.setMatchText(mMatchEntry.mMatchText,
+                            mMatchEntry.mMatchMode == MatchEntry.MODE_CONTAINS_WORD,
+                            !mMatchEntry.mCaseSensitive);
+                else
+                    rule.setRegex(mMatchEntry.mMatchText, !mMatchEntry.mCaseSensitive);
+            } catch (PatternSyntaxException invalid) {
+                Toast.makeText(this, R.string.notification_rule_regex_invalid, Toast.LENGTH_LONG).show();
+                mRecyclerView.scrollToPosition(mAdapter.getEntries().indexOf(mMatchEntry));
+                return false;
+            }
             rule.setName(mBasicEntry.mName);
             List<NotificationRule.AppliesToEntry> appliesTo = new ArrayList<>();
             for (EntryRecyclerViewAdapter.Entry entry : mAdapter.getEntries()) {
@@ -513,6 +491,7 @@ public class EditNotificationSettingsActivity extends ThemedActivity
 
         @Override
         public void afterTextChanged(Editable s) {
+            if (getEntry() == null) return;
             getEntry().mNameDuplicateError = false;
             mNameCtr.setErrorEnabled(false);
         }
@@ -532,17 +511,7 @@ public class EditNotificationSettingsActivity extends ThemedActivity
         boolean mCaseSensitive;
 
         public static boolean validateRegex(String regex, boolean caseSensitive) {
-            Matcher matcher = CommandAliasManager.mMatchVariablesRegex.matcher(regex);
-            StringBuffer buf = new StringBuffer();
-            while (matcher.find())
-                matcher.appendReplacement(buf, Matcher.quoteReplacement(Pattern.quote("replacement")));
-            matcher.appendTail(buf);
-            try {
-                Pattern.compile(buf.toString(), caseSensitive ? 0 : Pattern.CASE_INSENSITIVE);
-            } catch (PatternSyntaxException e) {
-                return false;
-            }
-            return true;
+            return NotificationRule.isValidRegex(regex, !caseSensitive);
         }
 
         @Override
@@ -574,6 +543,8 @@ public class EditNotificationSettingsActivity extends ThemedActivity
             mTextCtr = itemView.findViewById(R.id.match_text_ctr);
 
             mCaseSensitive = itemView.findViewById(R.id.match_case);
+            mCaseSensitive.setOnCheckedChangeListener((button, checked) ->
+                    afterTextChanged(mText.getText()));
 
             mText.addTextChangedListener(new SimpleTextWatcher(this));
             mMode.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
@@ -728,7 +699,7 @@ public class EditNotificationSettingsActivity extends ThemedActivity
             });
         }
 
-        private void refreshSpinner() {
+        private void refreshSpinner(UUID selectedServer) {
             mSpinnerOptionUUIDs = new ArrayList<>();
             List<String> options = new ArrayList<>();
             options.add(mServerSpinner.getContext().getString(R.string.value_any));
@@ -738,6 +709,12 @@ public class EditNotificationSettingsActivity extends ThemedActivity
                 options.add(data.name);
                 mSpinnerOptionUUIDs.add(data.uuid);
             }
+            // A removed/unavailable server remains a specific scope. Never silently
+            // turn an existing restriction into the unrestricted "Any server".
+            if (selectedServer != null && !mSpinnerOptionUUIDs.contains(selectedServer)) {
+                options.add(selectedServer.toString());
+                mSpinnerOptionUUIDs.add(selectedServer);
+            }
             ArrayAdapter<String> spinnerAdapter = new ArrayAdapter<>(mServerSpinner.getContext(),
                     R.layout.simple_spinner_item, android.R.id.text1, options);
             spinnerAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
@@ -746,9 +723,8 @@ public class EditNotificationSettingsActivity extends ThemedActivity
 
         @Override
         public void bind(RuleEntry entry) {
-            refreshSpinner();
-            int iof = mSpinnerOptionUUIDs.indexOf(entry.mEntry.server);
-            mServerSpinner.setSelection((iof == -1 ? 0 : iof));
+            refreshSpinner(entry.mEntry.server);
+            mServerSpinner.setSelection(mSpinnerOptionUUIDs.indexOf(entry.mEntry.server));
             mChannelsCtr.setVisibility(mServerSpinner.getSelectedItemPosition() != 0 ? View.VISIBLE : View.GONE);
             if (entry.mEntry.channels != null)
                 mChannels.setItems(entry.mEntry.channels);
@@ -767,7 +743,9 @@ public class EditNotificationSettingsActivity extends ThemedActivity
         @Override
         public void unbind() {
             NotificationRule.AppliesToEntry entry = getEntry().mEntry;
-            getEntry().mEntry.server = mSpinnerOptionUUIDs.get(mServerSpinner.getSelectedItemPosition());
+            int position = mServerSpinner.getSelectedItemPosition();
+            if (position >= 0 && position < mSpinnerOptionUUIDs.size())
+                entry.server = mSpinnerOptionUUIDs.get(position);
             if (!mChannels.isEmpty())
                 getEntry().mEntry.channels = Arrays.asList(mChannels.getItems());
             else
@@ -805,7 +783,7 @@ public class EditNotificationSettingsActivity extends ThemedActivity
             StringBuilder summaryText = new StringBuilder();
             if (entry.mEntry.server != null) {
                 ServerConfigData s = ServerConfigManager.getInstance(mDesc.getContext()).findServer(entry.mEntry.server);
-                summaryText.append(s != null ? s.name : "null");
+                summaryText.append(s != null ? s.name : entry.mEntry.server.toString());
                 summaryText.append(mDesc.getContext().getString(R.string.text_comma));
                 if (entry.mEntry.channels != null && entry.mEntry.channels.size() > 0) {
                     int count = entry.mEntry.channels.size();

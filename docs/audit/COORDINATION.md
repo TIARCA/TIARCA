@@ -74,3 +74,7 @@ HEAD iniziale `dc139786b18f68d237bc9147c9b3719fdcca71f0`; writer Chat, Dot sola 
 ### Consegna Q1 — A45-26
 
 HEAD iniziale `ab742923d4cf7ba2483e9b19acf193f3af93be4d`; writer Chat, Dot sola lettura. A45-25 verde CI #1539/audit #38/#710. DCC e MONITOR corretti, LuaFailureNotifications letto integralmente; tre test. Stato attesa CI. Q1: residui editor/limiti preview/queue da verificare, poi passare Q2 senza dichiarare verifiche Android ineseguite. Nessun Work/Codex.
+
+### Consegna Q1 — A45-27
+
+HEAD iniziale `9d30d7f2945e42e6a9c27b8774e61427df067707`; writer Chat, Dot sola lettura. A45-26 verde CI #1540/audit #39/#711. Corretti riconoscimento letterale e scope server mancante; tre test. Stato attesa CI. Dopo gate verde passare operativamente a Q2 (storage/backup A45-05). Q1 rimane aperto per misurazione limiti, lifecycle UI e verifiche Android; nessuna falsa attestazione di chiusura, riconciliare in Q7. Nessun Work/Codex.

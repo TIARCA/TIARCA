@@ -139,4 +139,30 @@ public class NotificationRuleNickCacheTest {
         assertEquals(Arrays.asList("nick"), original.nicks);
         assertEquals(Arrays.asList("batch"), original.messageBatches);
     }
+
+    @Test
+    public void literalEditorRoundTripsCurrentWordBoundariesAndQuotedText() {
+        NotificationRule rule = new NotificationRule();
+        for (String value : Arrays.asList("", "ciao", "a[bc]", "embedded\\E end")) {
+            for (boolean wholeWord : new boolean[]{false, true}) {
+                rule.setMatchText(value, wholeWord, true);
+                String regex = rule.getRegex();
+                assertEquals(value, NotificationRule.decodeLiteralRegex(regex, wholeWord));
+                org.junit.Assert.assertNull(NotificationRule.decodeLiteralRegex(regex, !wholeWord));
+                rule.setMatchText(NotificationRule.decodeLiteralRegex(regex, wholeWord), wholeWord, true);
+                assertEquals(regex, rule.getRegex());
+            }
+        }
+        org.junit.Assert.assertNull(NotificationRule.decodeLiteralRegex("(^| |,)\\Qciao\\E($| |,)", true));
+        org.junit.Assert.assertNull(NotificationRule.decodeLiteralRegex("\\Qciao\\E.*\\Qmondo\\E", false));
+        org.junit.Assert.assertNull(NotificationRule.decodeLiteralRegex(null, false));
+    }
+
+    @Test
+    public void editorValidationUsesTheProductionRegexCompiler() {
+        assertTrue(NotificationRule.isValidRegex(null, false));
+        assertTrue(NotificationRule.isValidRegex("${nick}", true));
+        assertFalse(NotificationRule.isValidRegex("${nick}[", false));
+        assertFalse(NotificationRule.isValidRegex("[", true));
+    }
 }

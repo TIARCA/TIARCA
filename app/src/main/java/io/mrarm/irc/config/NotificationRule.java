@@ -5,11 +5,15 @@ import java.util.List;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 import io.mrarm.chatlib.dto.MessageInfo;
 import io.mrarm.irc.NotificationManager;
 
 public class NotificationRule {
+
+    private static final String WORD_PREFIX = "(^|[ ,:;@])";
+    private static final String WORD_SUFFIX = "($|[ ,:;'?])";
 
     private String name;
     private int nameId = -1;
@@ -75,10 +79,41 @@ public class NotificationRule {
     }
 
     public void setMatchText(String text, boolean matchWord, boolean caseInsensitive) {
-        if (matchWord)
-            setRegex("(^|[ ,:;@])" + Pattern.quote(text) + "($|[ ,:;'?])", caseInsensitive);
-        else
-            setRegex(Pattern.quote(text), caseInsensitive);
+        setRegex(literalRegex(text, matchWord), caseInsensitive);
+    }
+
+    private static String literalRegex(String text, boolean matchWord) {
+        String quoted = Pattern.quote(text);
+        return matchWord ? WORD_PREFIX + quoted + WORD_SUFFIX : quoted;
+    }
+
+    /**
+     * Recognize only the canonical expression that setMatchText would produce.
+     * Older word delimiters and arbitrary regexes must stay in regex mode.
+     */
+    public static String decodeLiteralRegex(String expression, boolean matchWord) {
+        if (expression == null) return null;
+        String quoted = expression;
+        if (matchWord) {
+            if (!expression.startsWith(WORD_PREFIX) || !expression.endsWith(WORD_SUFFIX))
+                return null;
+            quoted = expression.substring(WORD_PREFIX.length(),
+                    expression.length() - WORD_SUFFIX.length());
+        }
+        if (quoted.length() < 4 || !quoted.startsWith("\\Q") || !quoted.endsWith("\\E"))
+            return null;
+        String text = quoted.substring(2, quoted.length() - 2)
+                .replace("\\E\\\\E\\Q", "\\E");
+        return expression.equals(literalRegex(text, matchWord)) ? text : null;
+    }
+
+    public static boolean isValidRegex(String expression, boolean caseInsensitive) {
+        try {
+            prepareRegex(expression, caseInsensitive);
+            return true;
+        } catch (PatternSyntaxException invalid) {
+            return false;
+        }
     }
 
     public List<AppliesToEntry> getAppliesTo() {

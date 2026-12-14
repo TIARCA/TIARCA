@@ -85,9 +85,9 @@
   },
   {
     "path": "app/src/main/java/io/mrarm/irc/NotificationManager.java",
-    "blob_sha": "fbade7b919e137a76b9de5438ece3c742f9abdfc",
+    "blob_sha": "70e9be8d9370341f028c6f5a8ca9f85311e87119",
     "status": "reviewed-open",
-    "notes": "Lettura integrale A45-22: selezione regole, menzioni, replay, alert, summary, callback e mappa connessioni. CI #1535 verde. Restano da verificare integrazione Android, ciclo di vita e chiamanti delle callback."
+    "notes": "A45-25/26: lettura integrale, callback, sessione alert, riepilogo, tag/permessi; CI #1540 verde. Misure Android e gestione preview ancora aperte."
   },
   {
     "path": "app/src/test/java/io/mrarm/irc/NotificationRuleEvaluationTest.java",
@@ -142,5 +142,47 @@
     "blob_sha": "b1e3838a57ca82fbc35ad97b18b4d11f33f38cd4",
     "status": "reviewed",
     "notes": "Lettura integrale: opt-in, permessi, notifica tagged per script, errore best-effort; nessun difetto concreto. Dispositivo non verificato."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/DCCNotificationManager.java",
+    "blob_sha": "54198c4c51b89d3e8fa13cab3e67bbcff4f41d23",
+    "status": "reviewed-open",
+    "notes": "A45-26: lifecycle trasferimenti, mappe, permessi, riepilogo, receiver e timer; CI #1540 verde. Traffico e UI reali non verificati."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/MonitoredUsersNotificationManager.java",
+    "blob_sha": "81990477bf68781db860b5edd5de16b4d62f156c",
+    "status": "reviewed",
+    "notes": "A45-26: transizioni iniziali, grace alias, cancellazione e tag; CI #1540 verde, Android manuale non verificato."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/SpecializedNotificationTest.java",
+    "blob_sha": "2d88f93f150fa98733f4fad4d645981d5ace34e1",
+    "status": "reviewed",
+    "notes": "A45-26 test tag, riepilogo DCC, permessi, intent malformati; CI #1540 verde."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/InAppAlertLayoutTest.java",
+    "blob_sha": "9de6ea4bc174ffe96fc92ae1589b7b6793adc093",
+    "status": "reviewed",
+    "notes": "Lettura integrale: test elevazione parent del banner; non prova resa su dispositivo."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/InAppAlertVisibilityTest.java",
+    "blob_sha": "21ed6b6a059d4d1bdc43030f14f4e289f61c68ba",
+    "status": "reviewed",
+    "notes": "Lettura integrale: visibilità per server, target, PVT, mapping e null."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/config/InAppAlertSettingsTest.java",
+    "blob_sha": "e28351b48d96052d8fc68b26f91bf002c1f68a57",
+    "status": "reviewed",
+    "notes": "Lettura integrale: categorie, replay, mittente, tipi messaggio e filtri."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/config/InAppAlertPreferencesTest.java",
+    "blob_sha": "e6a5d2795a95adbf0a974076ff39979254d97944",
+    "status": "reviewed",
+    "notes": "Lettura integrale: default e persistenza indipendente delle categorie; restore integrato da verificare in Q2."
   }
 ]
