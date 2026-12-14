@@ -7,8 +7,6 @@ import android.provider.OpenableColumns;
 import android.util.AtomicFile;
 
 import net.lingala.zip4j.ZipFile;
-import net.lingala.zip4j.model.FileHeader;
-import net.lingala.zip4j.model.ZipParameters;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -18,6 +16,7 @@ import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import io.mrarm.irc.util.FilePersistence;
+import io.mrarm.irc.util.BackupArchive;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
@@ -664,25 +663,21 @@ public final class LuaScriptStore {
                         f.getName().endsWith(".state.json"))) f.delete();
     }
 
-    public synchronized void exportToBackup(ZipFile zip, ZipParameters params)
-            throws IOException {
+    public synchronized void exportToBackup(BackupArchive.Writer zip) throws IOException {
         JSONArray manifest = new JSONArray();
         try {
             for (Script s : scripts) {
                 // Never export approvals: backup restoration always requires new consent.
                 JSONObject data = toJson(s.withoutApprovals());
                 manifest.put(data);
-                params.setFileNameInZip("lua_scripts/" + s.id + ".lua");
-                zip.addStream(new ByteArrayInputStream(sourceBytes(s)), params);
+                zip.put("lua_scripts/" + s.id + ".lua",sourceBytes(s));
                 if(LuaModerationPolicy.v4Script(s)) {
-                    storage.exportValues(zip,params,s.id,autoModStorage.portable(s.id));
-                    exportAutoModTable(zip,params,s.id,"config",autoModStorage::exportConfig);
-                    exportAutoModTable(zip,params,s.id,"stats",autoModStorage::exportStats);
-                } else storage.exportValues(zip,params,s.id,autoModStorage.snapshot(s.id).copyValues());
+                    storage.exportValues(zip,s.id,autoModStorage.portable(s.id));
+                    exportAutoModTable(zip,s.id,"config",autoModStorage::exportConfig);
+                    exportAutoModTable(zip,s.id,"stats",autoModStorage::exportStats);
+                } else storage.exportValues(zip,s.id,autoModStorage.snapshot(s.id).copyValues());
             }
-            params.setFileNameInZip(BACKUP_INDEX);
-            zip.addStream(new ByteArrayInputStream(
-                    encodeIndex(manifest)), params);
+            zip.put(BACKUP_INDEX,encodeIndex(manifest));
         } catch (JSONException error) {
             throw new IOException(error);
         }
@@ -692,18 +687,9 @@ public final class LuaScriptStore {
         void write(String script, java.io.OutputStream out) throws IOException;
     }
 
-    private void exportAutoModTable(ZipFile zip, ZipParameters params, String script,
+    private void exportAutoModTable(BackupArchive.Writer zip, String script,
                                     String type, AutoModExport export) throws IOException {
-        File file=File.createTempFile("automod-"+type+"-", ".bin", context.getCacheDir());
-        try {
-            try(java.io.OutputStream out=new java.io.BufferedOutputStream(new java.io.FileOutputStream(file))) {
-                export.write(script,out);
-            }
-            params.setFileNameInZip("lua_scripts/"+script+"."+type+".bin");
-            try(InputStream in=new java.io.BufferedInputStream(new java.io.FileInputStream(file))) {
-                zip.addStream(in,params);
-            }
-        } finally {file.delete();}
+        zip.write("lua_scripts/"+script+"."+type+".bin",out->export.write(script,out));
     }
 
     /** Fully validated on-disk replacement, without execution permissions. */
@@ -718,6 +704,10 @@ public final class LuaScriptStore {
     }
 
     public synchronized PreparedRestore prepareRestore(ZipFile zip) throws IOException {
+        return prepareRestore(new BackupArchive(zip));
+    }
+
+    public synchronized PreparedRestore prepareRestore(BackupArchive zip) throws IOException {
         PreparedRestore prepared = new PreparedRestore(Files.createTempDirectory(
                 context.getNoBackupFilesDir().toPath(), "lua-restore-stage-").toFile());
         try {
@@ -729,15 +719,14 @@ public final class LuaScriptStore {
         }
     }
 
-    private void stageRestore(ZipFile zip, PreparedRestore prepared) throws IOException {
+    private void stageRestore(BackupArchive zip, PreparedRestore prepared) throws IOException {
         File staged = prepared.directory;
         LuaScriptStorage stagedStorage = new LuaScriptStorage(staged);
         LuaAutoModStorage stagedAutoMod = new LuaAutoModStorage(context, staged, stagedStorage);
         try {
-            FileHeader header = zip.getFileHeader(BACKUP_INDEX);
-            if (header != null) {
-                try (InputStream input = zip.getInputStream(header)) {
-                    JSONArray manifest = new JSONArray(new String(readBounded(input, MAX_INDEX_BYTES),
+            if (zip.has(BACKUP_INDEX)) {
+                try {
+                    JSONArray manifest = new JSONArray(new String(zip.bytes(BACKUP_INDEX,MAX_INDEX_BYTES),
                             StandardCharsets.UTF_8));
                     if (manifest.length() > MAX_SCRIPTS) throw new IOException("Too many Lua scripts in backup");
                     Set<String> ids = new java.util.HashSet<>();
@@ -745,12 +734,7 @@ public final class LuaScriptStore {
                         Script safe = fromJson(manifest.getJSONObject(i)).withoutApprovals();
                         if (!ids.add(safe.id)) throw new IOException("Duplicate Lua script in backup");
                         String path = "lua_scripts/" + safe.id;
-                        FileHeader sourceHeader = zip.getFileHeader(path + ".lua");
-                        if (sourceHeader == null) throw new IOException("Lua source missing from backup");
-                        byte[] source;
-                        try (InputStream in = zip.getInputStream(sourceHeader)) {
-                            source = readBounded(in, MAX_SOURCE_BYTES);
-                        }
+                        byte[] source=zip.bytes(path+".lua",MAX_SOURCE_BYTES);
                         checkedSource(source);
                         if (!hash(source).equals(safe.sha256))
                             throw new IOException("Lua backup integrity check failed");
@@ -758,15 +742,13 @@ public final class LuaScriptStore {
                         boolean autoMod=LuaModerationPolicy.v4Script(safe);
                         stagedAutoMod.restorePortable(safe.id,stagedStorage.inspectBackup(zip,safe.id),autoMod);
                         if (autoMod) {
-                            FileHeader config = zip.getFileHeader(path + ".config.bin");
-                            if (config != null) {
-                                try (InputStream in = new java.io.BufferedInputStream(zip.getInputStream(config))) {
+                            if (zip.has(path+".config.bin")) {
+                                try (InputStream in = new java.io.BufferedInputStream(zip.open(path+".config.bin"))) {
                                     stagedAutoMod.restoreConfig(safe.id, in);
                                 }
                             }
-                            FileHeader stats = zip.getFileHeader(path + ".stats.bin");
-                            if (stats != null) {
-                                try (InputStream in = new java.io.BufferedInputStream(zip.getInputStream(stats))) {
+                            if (zip.has(path+".stats.bin")) {
+                                try (InputStream in = new java.io.BufferedInputStream(zip.open(path+".stats.bin"))) {
                                     stagedAutoMod.restoreStats(safe.id, in);
                                 }
                             }

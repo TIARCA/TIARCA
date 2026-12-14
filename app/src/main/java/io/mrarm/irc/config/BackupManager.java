@@ -11,19 +11,13 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 
 import net.lingala.zip4j.ZipFile;
-import net.lingala.zip4j.exception.ZipException;
-import net.lingala.zip4j.model.FileHeader;
-import net.lingala.zip4j.model.ZipParameters;
-import net.lingala.zip4j.model.enums.AesKeyStrength;
-import net.lingala.zip4j.model.enums.CompressionLevel;
-import net.lingala.zip4j.model.enums.CompressionMethod;
-import net.lingala.zip4j.model.enums.EncryptionMethod;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import io.mrarm.irc.util.FilePersistence;
+import io.mrarm.irc.util.BackupArchive;
 import java.io.FileOutputStream;
 import java.io.FileInputStream;
 import java.nio.charset.StandardCharsets;
@@ -89,21 +83,10 @@ public class BackupManager {
     }
 
     private static void writeBackup(Context context, File file, String password) throws IOException {
-        try (ZipFile zipFile = new ZipFile(file,
-                password == null ? null : password.toCharArray())) {
-            Log.d("BackupManager", "createBackup: " + file.getAbsolutePath());
-            ZipParameters params = new ZipParameters();
-            params.setCompressionMethod(CompressionMethod.DEFLATE);
-            params.setCompressionLevel(CompressionLevel.NORMAL);
-            if (password != null) {
-                params.setEncryptFiles(true);
-                params.setEncryptionMethod(EncryptionMethod.AES);
-                params.setAesKeyStrength(AesKeyStrength.KEY_STRENGTH_256);
-            }
-
+        try (java.io.OutputStream output=new java.io.BufferedOutputStream(new FileOutputStream(file));
+             BackupArchive.Writer archive=new BackupArchive.Writer(output,password)) {
             Map<String, Object> values = exportPreferences(context);
-            params.setFileNameInZip(BACKUP_PREFERENCES_PATH);
-            zipFile.addStream(jsonStream(values), params);
+            archive.put(BACKUP_PREFERENCES_PATH,jsonStream(values));
             // JSON numbers alone cannot distinguish a small long from an int
             // or an integral float. The optional sidecar is ignored by old readers.
             Map<String, String> numberTypes = new HashMap<>();
@@ -113,12 +96,10 @@ public class BackupManager {
                 else if (value instanceof Float) numberTypes.put(entry.getKey(), "float");
                 else if (value instanceof Integer) numberTypes.put(entry.getKey(), "int");
             }
-            params.setFileNameInZip(BACKUP_PREF_NUMBER_TYPES);
-            zipFile.addStream(jsonStream(numberTypes), params);
+            archive.put(BACKUP_PREF_NUMBER_TYPES,jsonStream(numberTypes));
 
             for (File f : SettingsHelper.getInstance(context).getCustomFiles()) {
-                params.setFileNameInZip(BACKUP_PREF_VALUES_PREFIX + f.getName());
-                zipFile.addFile(f, params);
+                archive.put(BACKUP_PREF_VALUES_PREFIX + f.getName(),f);
             }
 
             ServerConfigManager configManager = ServerConfigManager.getInstance(context);
@@ -126,26 +107,21 @@ public class BackupManager {
             List<String> serverOrder = new ArrayList<>();
             for (ServerConfigData data : servers) {
                 serverOrder.add(data.uuid.toString());
-                params.setFileNameInZip(BACKUP_SERVER_PREFIX + data.uuid + BACKUP_SERVER_SUFFIX);
-                zipFile.addStream(jsonStream(data), params);
+                archive.put(BACKUP_SERVER_PREFIX + data.uuid + BACKUP_SERVER_SUFFIX,jsonStream(data));
                 File sslCertsFile = configManager.getServerSSLCertsFile(data.uuid);
                 synchronized (ServerCertificateManager.get(sslCertsFile)) {
                     if (hasCommittedFile(sslCertsFile)) {
-                        params.setFileNameInZip(BACKUP_SERVER_CERTS_PREFIX + data.uuid + BACKUP_SERVER_CERTS_SUFFIX);
                         try (InputStream input = new AtomicFile(sslCertsFile).openRead()) {
-                            zipFile.addStream(input, params);
+                            archive.put(BACKUP_SERVER_CERTS_PREFIX + data.uuid + BACKUP_SERVER_CERTS_SUFFIX,input);
                         }
                     }
                 }
             }
 
-            params.setFileNameInZip(BACKUP_SERVER_ORDER_PATH);
-            zipFile.addStream(jsonStream(serverOrder), params);
+            archive.put(BACKUP_SERVER_ORDER_PATH,jsonStream(serverOrder));
 
-            params.setFileNameInZip(BACKUP_NOTIFICATION_RULES_PATH);
-            zipFile.addStream(NotificationRuleManager.exportSettings(context),params);
-            params.setFileNameInZip(BACKUP_COMMAND_ALIASES_PATH);
-            zipFile.addStream(CommandAliasManager.getInstance(context).exportSettings(),params);
+            archive.put(BACKUP_NOTIFICATION_RULES_PATH,NotificationRuleManager.exportSettings(context));
+            archive.put(BACKUP_COMMAND_ALIASES_PATH,CommandAliasManager.getInstance(context).exportSettings());
 
             NotificationCountStorage countStorage = NotificationCountStorage.getInstance(context);
             countStorage.open();
@@ -153,32 +129,27 @@ public class BackupManager {
             try {
                 File countDbFile = NotificationCountStorage.getFile(context);
                 if (countDbFile.exists()) {
-                    params.setFileNameInZip(NOTIFICATION_COUNT_DB_PATH);
-                    zipFile.addFile(countDbFile, params);
+                    archive.put(NOTIFICATION_COUNT_DB_PATH,countDbFile);
                 }
             } finally {
                 countStorage.open();
             }
 
             ThemeManager themeManager = ThemeManager.getInstance(context);
-            ThemeBackup.export(context, themeManager, zipFile, params);
+            ThemeBackup.export(context,themeManager,archive);
 
-            params.setFileNameInZip(BACKUP_USER_PRESETS_PATH);
-            zipFile.addStream(jsonStream(UserPresetStore.snapshotMarkedPresetIds(context).toArray(new String[0])), params);
+            archive.put(BACKUP_USER_PRESETS_PATH,jsonStream(UserPresetStore.snapshotMarkedPresetIds(context).toArray(new String[0])));
             // User-imported Lua sources are backed up, but activation and
             // send permissions are ALWAYS excluded and must be granted again.
-            LuaScriptStore.get(context).exportToBackup(zipFile, params);
-        } catch (ZipException e) {
-            throw new IOException(e);
+            LuaScriptStore.get(context).exportToBackup(archive);
         }
     }
 
     public static boolean verifyBackupFile(File file) {
         try (ZipFile zipFile = new ZipFile(file)) {
-            FileHeader preferences = zipFile.getFileHeader(BACKUP_PREFERENCES_PATH);
-            FileHeader notificationRules = zipFile.getFileHeader(BACKUP_NOTIFICATION_RULES_PATH);
-            FileHeader commandAliases = zipFile.getFileHeader(BACKUP_COMMAND_ALIASES_PATH);
-            return preferences != null && notificationRules != null && commandAliases != null;
+            BackupArchive archive=new BackupArchive(zipFile);
+            return archive.has(BACKUP_PREFERENCES_PATH)&&archive.has(BACKUP_NOTIFICATION_RULES_PATH)
+                    &&archive.has(BACKUP_COMMAND_ALIASES_PATH);
         } catch (IOException e) {
             e.printStackTrace();
             return false;
@@ -187,8 +158,8 @@ public class BackupManager {
 
     public static boolean isBackupPasswordProtected(File file) {
         try (ZipFile zipFile = new ZipFile(file)) {
-            FileHeader preferences = zipFile.getFileHeader(BACKUP_PREFERENCES_PATH);
-            return preferences != null && preferences.isEncrypted();
+            BackupArchive archive=new BackupArchive(zipFile);
+            return archive.has(BACKUP_PREFERENCES_PATH)&&archive.encrypted(BACKUP_PREFERENCES_PATH);
         } catch (IOException e) {
             e.printStackTrace();
             return false;
@@ -198,10 +169,17 @@ public class BackupManager {
     /** Parse/stage portable sections before disconnecting or changing live data.
      * Individual file commits are atomic, not a transaction over the entire app. */
     public static synchronized void restoreBackup(Context context, File file, String password) throws IOException {
-        try (ZipFile zipFile = new ZipFile(file, password == null ? null : password.toCharArray());
-             PreparedBackup prepared = PreparedBackup.read(context, zipFile);
-             ThemeBackup presetRestore = ThemeBackup.prepare(context, zipFile);
-             LuaScriptStore.PreparedRestore luaRestore = LuaScriptStore.get(context).prepareRestore(zipFile)) {
+        try (ZipFile zipFile = new ZipFile(file, password == null ? null : password.toCharArray())) {
+            restoreArchive(context,new BackupArchive(zipFile));
+        } catch (RuntimeException error) {
+            throw new IOException("Unable to restore backup",error);
+        }
+    }
+
+    private static void restoreArchive(Context context,BackupArchive archive) throws IOException {
+        try (PreparedBackup prepared = PreparedBackup.read(context, archive);
+             ThemeBackup presetRestore = ThemeBackup.prepare(context, archive);
+             LuaScriptStore.PreparedRestore luaRestore = LuaScriptStore.get(context).prepareRestore(archive)) {
             LuaScriptStore luaStore = LuaScriptStore.get(context);
 
             try (RestoreSafety.Session session = RestoreSafety.begin(context)) {
@@ -292,8 +270,6 @@ public class BackupManager {
                 }
                 session.complete();
             }
-        } catch (RuntimeException error) {
-            throw new IOException("Unable to restore backup", error);
         }
     }
 
@@ -332,11 +308,11 @@ public class BackupManager {
         final File counts;
 
         private PreparedBackup(Context context) throws IOException {
-            staging = Files.createTempDirectory(context.getFilesDir().toPath(), "backup-restore-").toFile();
+            staging = Files.createTempDirectory(context.getNoBackupFilesDir().toPath(), "backup-restore-").toFile();
             counts = new File(staging, "counts.db");
         }
 
-        static PreparedBackup read(Context context, ZipFile zip) throws IOException {
+        static PreparedBackup read(Context context, BackupArchive zip) throws IOException {
             PreparedBackup result = new PreparedBackup(context);
             try {
                 result.prepare(context, zip);
@@ -347,30 +323,25 @@ public class BackupManager {
             }
         }
 
-        private void prepare(Context context, ZipFile zip) throws IOException {
-            Set<String> seen = new HashSet<>();
-            for (FileHeader header : zip.getFileHeaders()) {
-                if (!header.isDirectory() && !seen.add(header.getFileName()))
-                    throw new IOException("Duplicate backup entry");
-            }
+        private void prepare(Context context, BackupArchive zip) throws IOException {
             JsonObject numberTypes = new JsonObject();
-            if (zip.getFileHeader(BACKUP_PREF_NUMBER_TYPES) != null) {
-                try (Reader reader = openReader(zip, BACKUP_PREF_NUMBER_TYPES)) {
+            if (zip.has(BACKUP_PREF_NUMBER_TYPES)) {
+                try (Reader reader = zip.reader(BACKUP_PREF_NUMBER_TYPES)) {
                     numberTypes = SettingsHelper.getGson().fromJson(reader, JsonObject.class);
                     if (numberTypes == null) throw new IOException("Invalid preference number types");
                 }
             }
-            try (Reader reader = openReader(zip, BACKUP_PREFERENCES_PATH)) {
+            try (Reader reader = zip.reader(BACKUP_PREFERENCES_PATH)) {
                 preferences = preparePreferences(context, reader, numberTypes);
             }
-            try (Reader reader = openReader(zip, BACKUP_NOTIFICATION_RULES_PATH)) {
+            try (Reader reader = zip.reader(BACKUP_NOTIFICATION_RULES_PATH)) {
                 rules = NotificationRuleManager.prepareUserRuleSettings(reader);
             }
-            try (Reader reader = openReader(zip, BACKUP_COMMAND_ALIASES_PATH)) {
+            try (Reader reader = zip.reader(BACKUP_COMMAND_ALIASES_PATH)) {
                 aliases = CommandAliasManager.prepareUserSettings(reader);
             }
-            if (zip.getFileHeader(BACKUP_USER_PRESETS_PATH) != null) {
-                try (Reader reader = openReader(zip, BACKUP_USER_PRESETS_PATH)) {
+            if (zip.has(BACKUP_USER_PRESETS_PATH)) {
+                try (Reader reader = zip.reader(BACKUP_USER_PRESETS_PATH)) {
                     String[] ids = SettingsHelper.getGson().fromJson(reader, String[].class);
                     if (ids == null) throw new IOException("Invalid preset registry");
                     presetIds = new HashSet<>();
@@ -387,14 +358,12 @@ public class BackupManager {
                 fontLeaf = expected.getName();
             }
             File incomingCounts = new File(staging, "incoming-counts.db");
-            for (FileHeader header : zip.getFileHeaders()) {
-                if (header.isDirectory()) continue;
-                String name = header.getFileName();
+            for (String name : zip.names()) {
                 if (name.startsWith(BACKUP_SERVER_CERTS_PREFIX) && name.endsWith(BACKUP_SERVER_CERTS_SUFFIX)) {
                     UUID id = parseUuid(name.substring(BACKUP_SERVER_CERTS_PREFIX.length(),
                             name.length() - BACKUP_SERVER_CERTS_SUFFIX.length()));
                     File staged = new File(staging, "cert-" + id);
-                    copyEntry(zip, header, staged);
+                    zip.copy(name, staged, Long.MAX_VALUE);
                     try (InputStream input = new FileInputStream(staged)) {
                         java.security.KeyStore store = java.security.KeyStore.getInstance(java.security.KeyStore.getDefaultType());
                         store.load(input, null);
@@ -405,7 +374,7 @@ public class BackupManager {
                 } else if (name.startsWith(BACKUP_SERVER_PREFIX) && name.endsWith(BACKUP_SERVER_SUFFIX)) {
                     UUID id = parseUuid(name.substring(BACKUP_SERVER_PREFIX.length(),
                             name.length() - BACKUP_SERVER_SUFFIX.length()));
-                    try (Reader reader = openReader(zip, name)) {
+                    try (Reader reader = zip.reader(name)) {
                         ServerConfigData data = SettingsHelper.getGson().fromJson(reader, ServerConfigData.class);
                         if (data == null || !id.equals(data.uuid) || data.name == null)
                             throw new IOException("Invalid server configuration or UUID");
@@ -418,18 +387,18 @@ public class BackupManager {
                     if (!safeLeaf(leaf) || !leaf.startsWith(ListWithCustomSetting.FILENAME_PREFIX))
                         throw new IOException("Invalid custom preference filename");
                     File staged = new File(staging, "asset-" + leaf);
-                    copyEntry(zip, header, staged);
+                    zip.copy(name, staged, Long.MAX_VALUE);
                     assets.put(leaf, staged);
                 } else if (NOTIFICATION_COUNT_DB_PATH.equals(name)) {
-                    copyEntry(zip, header, incomingCounts);
+                    zip.copy(name, incomingCounts, Long.MAX_VALUE);
                 }
             }
             if (!servers.keySet().containsAll(certificates.keySet()))
                 throw new IOException("Certificate exception store without corresponding server");
             // New archives store the order explicitly; older exports wrote server
             // entries in display order. Validate before changing live settings.
-            if (zip.getFileHeader(BACKUP_SERVER_ORDER_PATH) != null) {
-                try (Reader reader = openReader(zip, BACKUP_SERVER_ORDER_PATH)) {
+            if (zip.has(BACKUP_SERVER_ORDER_PATH)) {
+                try (Reader reader = zip.reader(BACKUP_SERVER_ORDER_PATH)) {
                     String[] ids = SettingsHelper.getGson().fromJson(reader, String[].class);
                     if (ids == null) throw new IOException("Invalid backup server order");
                     serverOrder = new ArrayList<>();
@@ -458,13 +427,6 @@ public class BackupManager {
         }
     }
 
-    private static Reader openReader(ZipFile zip, String name) throws IOException {
-        FileHeader header = zip.getFileHeader(name);
-        if (header == null || header.isDirectory()) throw new IOException("Missing backup section: " + name);
-        return new BufferedReader(new InputStreamReader(zip.getInputStream(header),
-                StandardCharsets.UTF_8.newDecoder()));
-    }
-
     private static UUID parseUuid(String value) throws IOException {
         try {
             UUID id = UUID.fromString(value);
@@ -479,16 +441,6 @@ public class BackupManager {
         return !value.isEmpty() && !value.equals(".") && !value.equals("..")
                 && value.indexOf('/') < 0 && value.indexOf((char) 92) < 0
                 && value.indexOf((char) 0) < 0;
-    }
-
-    private static void copyEntry(ZipFile zip, FileHeader header, File target) throws IOException {
-        try (InputStream input = zip.getInputStream(header);
-             FileOutputStream output = new FileOutputStream(target)) {
-            long expected = header.getUncompressedSize();
-            if (FilePersistence.copyLimited(input, output, expected, 16384, "Incorrect backup entry size") != expected)
-                throw new IOException("Incomplete backup entry");
-            output.getFD().sync();
-        }
     }
 
     static void prepareCounts(File incoming, File counts) throws IOException {

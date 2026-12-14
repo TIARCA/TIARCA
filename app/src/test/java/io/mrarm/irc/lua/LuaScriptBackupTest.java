@@ -6,6 +6,7 @@ import android.util.AtomicFile;
 import androidx.test.core.app.ApplicationProvider;
 
 import net.lingala.zip4j.ZipFile;
+import io.mrarm.irc.util.BackupArchive;
 import net.lingala.zip4j.model.ZipParameters;
 
 import org.json.JSONArray;
@@ -111,8 +112,11 @@ public class LuaScriptBackupTest {
             LuaScriptStorage.Snapshot state=db.snapshot(id,server,null,at,false);
             assertTrue(db.commit(id,state.version,java.util.Arrays.asList("store",LuaAutoModConfig.ADD,"#room",
                     "store",LuaAutoModConfig.ALLOW,"acct\tNick")));
+            try(java.io.OutputStream output=new java.io.FileOutputStream(backup);
+                BackupArchive.Writer zip=new BackupArchive.Writer(output,null)){
+                store.exportToBackup(zip);
+            }
             try(ZipFile zip=new ZipFile(backup)){
-                store.exportToBackup(zip,new ZipParameters());
                 assertNotNull(zip.getFileHeader("lua_scripts/"+id+".stats.bin"));
                 assertNotNull(zip.getFileHeader("lua_scripts/"+id+".config.bin"));
             }

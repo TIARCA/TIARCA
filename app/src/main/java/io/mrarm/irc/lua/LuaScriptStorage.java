@@ -2,9 +2,7 @@ package io.mrarm.irc.lua;
 
 import android.util.AtomicFile;
 
-import net.lingala.zip4j.ZipFile;
-import net.lingala.zip4j.model.FileHeader;
-import net.lingala.zip4j.model.ZipParameters;
+import io.mrarm.irc.util.BackupArchive;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -152,11 +150,8 @@ final class LuaScriptStorage {
         return new Snapshot(++nextVersion,values);
     }
 
-    synchronized void exportValues(ZipFile zip, ZipParameters params, String id,
-                                   Map<String,String> values) throws IOException {
-        if(values.isEmpty())return;
-        params.setFileNameInZip(PREFIX+id+".state.json");
-        zip.addStream(new ByteArrayInputStream(encode(values)),params);
+    synchronized void exportValues(BackupArchive.Writer zip,String id,Map<String,String> values) throws IOException {
+        if(!values.isEmpty())zip.put(PREFIX+id+".state.json",encode(values));
     }
 
     synchronized void delete(String scriptId) {
@@ -173,11 +168,8 @@ final class LuaScriptStorage {
     }
 
     /** Decode and validate the portable state before installing a staged database. */
-    Map<String,String> inspectBackup(ZipFile zip,String id) throws IOException {
-        FileHeader header=zip.getFileHeader(PREFIX+id+".state.json");
-        if(header==null)return Collections.emptyMap();
-        try(InputStream in=zip.getInputStream(header)) {
-            return decode(LuaScriptStore.readBounded(in,MAX_FILE_BYTES));
-        }
+    Map<String,String> inspectBackup(BackupArchive zip,String id) throws IOException {
+        String name=PREFIX+id+".state.json";
+        return zip.has(name)?decode(zip.bytes(name,MAX_FILE_BYTES)):Collections.emptyMap();
     }
 }

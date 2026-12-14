@@ -4,6 +4,7 @@ import android.app.Application;
 import androidx.test.core.app.ApplicationProvider;
 
 import net.lingala.zip4j.ZipFile;
+import io.mrarm.irc.util.BackupArchive;
 import net.lingala.zip4j.model.ZipParameters;
 
 import org.json.JSONArray;
@@ -43,8 +44,11 @@ public class LuaScriptStorageTest {
         db.applyBatch(id,db.snapshot(id).version,java.util.Arrays.asList(op,key,value));
     }
 
-    private static void exportState(LuaAutoModStorage db,File dir,ZipFile zip) throws IOException {
-        new LuaScriptStorage(dir).exportValues(zip,new ZipParameters(),ID,db.snapshot(ID).copyValues());
+    private static void exportState(LuaAutoModStorage db,File dir,File file) throws IOException {
+        try(java.io.OutputStream output=new java.io.FileOutputStream(file);
+            BackupArchive.Writer zip=new BackupArchive.Writer(output,null)){
+            new LuaScriptStorage(dir).exportValues(zip,ID,db.snapshot(ID).copyValues());
+        }
     }
 
     @Test public void keysAndQuotaAreBoundedAndSurviveNewInstance() throws Exception {
@@ -133,12 +137,10 @@ public class LuaScriptStorageTest {
             assertTrue(LuaScriptStorage.encode(before).length>160*1024);
             assertEquals(5,before.size());
             assertEquals(escaped,before.get("key4"));
-            try(ZipFile zip=new ZipFile(backup)) {
-                exportState(storage,dir,zip);
-            }
+            exportState(storage,dir,backup);
             storage.remove(ID);
             try(ZipFile zip=new ZipFile(backup)) {
-                storage.restorePortable(ID,new LuaScriptStorage(dir).inspectBackup(zip,ID),false);
+                storage.restorePortable(ID,new LuaScriptStorage(dir).inspectBackup(new BackupArchive(zip),ID),false);
             }
             assertEquals(before,readDisk(dir));
             // The raw total quota still applies, irrespective of representation.
@@ -172,12 +174,10 @@ public class LuaScriptStorageTest {
             assertEquals(32, storage.snapshot(ID).copyValues().size());
             assertEquals(value, storage.snapshot(ID).copyValues().get(
                     "automod.00000000-0000-0000-0000-000000000000"));
-            try (ZipFile zip = new ZipFile(backup)) {
-                exportState(storage,dir,zip);
-            }
+            exportState(storage,dir,backup);
             storage.remove(ID);
             try (ZipFile zip = new ZipFile(backup)) {
-                Map<String,String> state = new LuaScriptStorage(dir).inspectBackup(zip, ID);
+                Map<String,String> state = new LuaScriptStorage(dir).inspectBackup(new BackupArchive(zip), ID);
                 assertEquals(32,state.size());
                 storage.restorePortable(ID,state,false);
             }
@@ -264,8 +264,9 @@ public class LuaScriptStorageTest {
             assertNotNull("Existing source must survive a bad backup", store.find(ID));
             assertEquals("17", store.storageSnapshot(ID).get(1));
 
-            try (ZipFile zip = new ZipFile(roundTrip)) {
-                store.exportToBackup(zip, new ZipParameters());
+            try (java.io.OutputStream output=new java.io.FileOutputStream(roundTrip);
+                 BackupArchive.Writer zip=new BackupArchive.Writer(output,null)) {
+                store.exportToBackup(zip);
             }
             store.clearAll();
             try (ZipFile zip = new ZipFile(roundTrip)) {

@@ -4,14 +4,12 @@ import android.content.Context;
 import android.util.AtomicFile;
 
 import net.lingala.zip4j.ZipFile;
-import net.lingala.zip4j.model.FileHeader;
-import net.lingala.zip4j.model.ZipParameters;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import io.mrarm.irc.util.FilePersistence;
+import io.mrarm.irc.util.BackupArchive;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.charset.StandardCharsets;
@@ -60,16 +58,14 @@ public final class ThemeBackup implements AutoCloseable {
                 ThemeArchive.sanitizeAssetEntry(declared).substring(ThemeArchive.ASSET_PREFIX.length());
     }
 
-    public static void export(Context context, ThemeManager manager, ZipFile zip,
-                              ZipParameters params) throws IOException {
+    public static void export(Context context,ThemeManager manager,BackupArchive.Writer zip) throws IOException {
         for (ThemeInfo item : new ArrayList<>(manager.getCustomThemes())) {
             byte[] json;
             try (InputStream in = new AtomicFile(manager.getThemePath(item.uuid)).openRead()) {
                 json = ThemeArchive.readLimited(in, ThemeArchive.MAX_JSON_BYTES);
             }
             ThemeInfo snapshot = ThemeArchive.readMetadata(new ByteArrayInputStream(json));
-            params.setFileNameInZip(metadataPath(item.uuid));
-            zip.addStream(new ByteArrayInputStream(json), params);
+            zip.put(metadataPath(item.uuid),json);
             int total = 0;
             java.util.List<String> paths = ThemeArchive.getDeclaredAssetPaths(snapshot);
             if (paths.size() + 1 > ThemeArchive.MAX_ENTRIES)
@@ -84,8 +80,7 @@ public final class ThemeBackup implements AutoCloseable {
                         total + length > ThemeArchive.MAX_TOTAL_ASSET_BYTES)
                     throw new IOException("Preset assets too large");
                 total += (int) length;
-                params.setFileNameInZip(path);
-                zip.addFile(asset, params);
+                zip.put(path,asset);
             }
         }
         if (ChatBackgroundSettings.TYPE_IMAGE.equals(ChatBackgroundSettings.getType(context))
@@ -93,13 +88,16 @@ public final class ThemeBackup implements AutoCloseable {
             File image = ChatBackgroundSettings.getImageFile(context);
             if (image.length() > ThemeArchive.MAX_ASSET_BYTES)
                 throw new IOException("Background image too large");
-            params.setFileNameInZip(ACTIVE_BACKGROUND);
-            zip.addFile(image, params);
+            zip.put(ACTIVE_BACKGROUND,image);
         }
     }
 
     /** Validate and stage every declared preset asset before any live settings are modified. */
     public static ThemeBackup prepare(Context context, ZipFile zip) throws IOException {
+        return prepare(context,new BackupArchive(zip));
+    }
+
+    public static ThemeBackup prepare(Context context, BackupArchive zip) throws IOException {
         File staging = Files.createTempDirectory(context.getNoBackupFilesDir().toPath(),
                 "themes-restore-").toFile();
         try {
@@ -112,13 +110,9 @@ public final class ThemeBackup implements AutoCloseable {
         }
     }
 
-    private void read(ZipFile zip) throws IOException {
-        Set<String> seen = new HashSet<>();
-        for (FileHeader header : zip.getFileHeaders()) {
-            String name = header.getFileName();
-            if (header.isDirectory()) continue;
+    private void read(BackupArchive zip) throws IOException {
+        for (String name : zip.names()) {
             if (name.startsWith(METADATA_PREFIX) && name.endsWith(METADATA_SUFFIX)) {
-                if (!seen.add(name)) throw new IOException("Duplicate preset UUID");
                 String id = name.substring(METADATA_PREFIX.length(),
                         name.length() - METADATA_SUFFIX.length());
                 UUID uuid;
@@ -128,10 +122,7 @@ public final class ThemeBackup implements AutoCloseable {
                 } catch (IllegalArgumentException failure) {
                     throw new IOException("Invalid preset UUID", failure);
                 }
-                byte[] json;
-                try (InputStream input = zip.getInputStream(header)) {
-                    json = ThemeArchive.readLimited(input, ThemeArchive.MAX_JSON_BYTES);
-                }
+                byte[] json=zip.bytes(name,ThemeArchive.MAX_JSON_BYTES);
                 ThemeInfo info = ThemeArchive.readMetadata(new ByteArrayInputStream(json));
                 FilePersistence.writeSynced(new File(staging, metadataPath(uuid)), json);
                 int total = 0;
@@ -140,33 +131,14 @@ public final class ThemeBackup implements AutoCloseable {
                     throw new IOException("Too many preset assets");
                 for (String declared : paths) {
                     String path = assetPath(uuid, declared);
-                    FileHeader asset = zip.getFileHeader(path);
-                    if (asset != null)
-                        total += copy(zip, asset, new File(staging, path),
+                    if (zip.has(path))
+                        total += zip.copy(path, new File(staging, path),
                                 Math.min(ThemeArchive.MAX_ASSET_BYTES,
                                         ThemeArchive.MAX_TOTAL_ASSET_BYTES - total));
                 }
-            } else if (name.startsWith(ASSETS_PREFIX) || ACTIVE_BACKGROUND.equals(name)) {
-                if (!seen.add(name)) throw new IOException("Duplicate preset asset");
             }
         }
-        FileHeader active = zip.getFileHeader(ACTIVE_BACKGROUND);
-        if (active != null) copy(zip, active, background, ThemeArchive.MAX_ASSET_BYTES);
-    }
-
-    private static int copy(ZipFile zip, FileHeader header, File target, int limit)
-            throws IOException {
-        if (header.getUncompressedSize() > limit)
-            throw new IOException("Preset asset too large");
-        File parent = target.getParentFile();
-        if (!parent.isDirectory() && !parent.mkdirs())
-            throw new IOException("Unable to stage preset asset");
-        try (InputStream input = zip.getInputStream(header);
-             FileOutputStream output = new FileOutputStream(target)) {
-            int count = ThemeArchive.copyLimited(input, output, limit);
-            output.getFD().sync();
-            return count;
-        }
+        if (zip.has(ACTIVE_BACKGROUND)) zip.copy(ACTIVE_BACKGROUND, background, ThemeArchive.MAX_ASSET_BYTES);
     }
 
     /** Recover the former directory if a process died between the two rename operations. */
