@@ -256,7 +256,12 @@ public final class IdentityArchive {
             throw e;
         } finally { db.endTransaction(); }
         for (Long id : changed) invalidate(id);
-        maintain(System.currentTimeMillis(), false);
+        // Maintenance failure must not report an already committed batch as failed.
+        try {maintain(System.currentTimeMillis(), false);}
+        catch(android.database.sqlite.SQLiteException e) {
+            clearCache();clearComponents();lastPrune=0;
+            Log.w("IdentityArchive","Maintenance deferred after committed batch",e);
+        }
         return true;
     }
 

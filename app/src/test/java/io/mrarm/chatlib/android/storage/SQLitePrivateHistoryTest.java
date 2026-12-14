@@ -71,6 +71,34 @@ public class SQLitePrivateHistoryTest {
                 .collect(Collectors.toList());
     }
 
+    @Test public void queuedMessageKeepsItsAdmissionDayAcrossCalendarChanges() throws Exception {
+        java.util.TimeZone original=java.util.TimeZone.getDefault();
+        java.util.concurrent.CountDownLatch release=new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.Future<Void> pending;
+        long day;
+        storage.queuePrivateTransition(()->{
+            try {release.await();}
+            catch(InterruptedException e){Thread.currentThread().interrupt();}
+        });
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("GMT+14:00"));
+            java.util.Calendar c=java.util.Calendar.getInstance();
+            day=c.get(java.util.Calendar.DATE)+c.get(java.util.Calendar.MONTH)*32L
+                    +c.get(java.util.Calendar.YEAR)*384L;
+            pending=storage.addMessage("#room",new MessageInfo(null,new Date(),"queued",
+                    MessageInfo.MessageType.NORMAL),null,null);
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("GMT-12:00"));
+            release.countDown();
+            pending.get(10,java.util.concurrent.TimeUnit.SECONDS);
+            io.mrarm.chatlib.dto.MessageId id=storage.getMessages("#room",1,null,null,null,null)
+                    .get().getMessageIds().get(0);
+            assertEquals(day,((SQLiteMessageStorageApi.MyMessageId)id).fileDateId);
+        } finally {
+            release.countDown();
+            java.util.TimeZone.setDefault(original);
+        }
+    }
+
     @Test public void outgoingUpdateReplacesRowAndDoesNotResurrectDeletedMessage() {
         MessageInfo local = new MessageInfo(null, new Date(), "hello", MessageInfo.MessageType.NORMAL)
                 .withDelivery(MessageInfo.DeliveryState.PENDING, "local-id", null);

@@ -102,6 +102,31 @@ public class IdentityRecognitionArchiveTest {
         assertNull(archive.readIdentity(oldNode));
         assertNull(archive.findCandidates(query,32).accountAnchor);
     }
+    @Test public void maintenanceFailureDoesNotFailCommittedRecognitionBatch() {
+        IdentityRecognition.Sample recent=s("one","Recent","abcdef","recent-host","",now);
+        IdentityRecognition.Sample expired=s("one","Expired","abcdef","old-host","",now-31L*86400000L);
+        write(recent);
+        write(expired);
+        archive.close();
+        java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+            db.execSQL("CREATE TRIGGER fail_prune BEFORE DELETE ON observed_nodes "
+                    +"BEGIN SELECT RAISE(ABORT,'test maintenance failure'); END");
+        }
+        IdentityRecognition.Sample next=s("one","Next","abcdef","next-host","",now+1);
+        write(next);
+        assertTrue(archive.findObservationNode(next)>0);
+        archive.close();
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+            db.execSQL("DROP TRIGGER fail_prune");
+        }
+        write(recent);
+        assertEquals(0,archive.findObservationNode(expired));
+        assertTrue(archive.findObservationNode(next)>0);
+    }
+
     @Test public void staleQueueGenerationCannotRecreateClearedArchive() {
         IdentityRecognition.Sample a=s("one","Alice","abcdef","host1","",now);
         long previous=IdentityArchive.generation();

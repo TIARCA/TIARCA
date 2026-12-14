@@ -124,6 +124,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     @Override
     public Future<Void> addMessage(String channel, MessageInfo messageInfo, ResponseCallback<Void> callback, ResponseErrorCallback errorCallback) {
+        final long day=getDateIdentifier(new Date());
         Supplier<PrivateHistoryScope> history=captureHistory(channel,messageInfo);
         return executor.queue(() -> {
             PrivateHistoryScope scope=history.get();
@@ -131,7 +132,6 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                     &&(messageInfo.getType()==MessageInfo.MessageType.NORMAL
                     ||messageInfo.getType()==MessageInfo.MessageType.NOTICE
                     ||messageInfo.getType()==MessageInfo.MessageType.ME))privateWriteListener.accept(scope);
-            long day=getDateIdentifier(new Date());
             long msgId=store().addMessage(day,channel,messageInfo,scope);
             MessageId mgsIdObj=new MyMessageId(day,(int)msgId,scope);
             if (messageInfo.getOutgoingId() != null) messageInfo.setStorageId(mgsIdObj);
