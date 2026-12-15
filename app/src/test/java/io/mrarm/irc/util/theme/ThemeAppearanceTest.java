@@ -54,6 +54,45 @@ public class ThemeAppearanceTest {
     }
 
     @Test
+    public void importedPresetRemainsReusableAfterPersonalizationAndExport() throws Exception {
+        AppearancePresetManager selection = new AppearancePresetManager(context, false);
+        ThemeManager manager = ThemeManager.getInstance(context);
+        ThemeInfo imported = null;
+        try {
+            ThemeInfo source = new ThemeInfo();
+            source.name = "Reusable";
+            source.base = "default";
+            ThemeAppearance.capture(context, source);
+            source.chat.fontSize = 19;
+            ByteArrayOutputStream archive = new ByteArrayOutputStream();
+            ThemeArchive.write(source, java.util.Collections.emptyMap(), archive);
+            manager.importTheme(new ByteArrayInputStream(archive.toByteArray()), "Reusable.ircpreset");
+            imported = manager.getCurrentCustomTheme();
+            assertTrue(imported != null);
+            assertTrue(UserPresetStore.contains(context, imported));
+            assertTrue(AppearancePresetManager.isUserPresetSelected(context, imported));
+            assertEquals(19, preferences.getInt(ChatSettings.PREF_FONT_SIZE, -1));
+
+            preferences.edit().putInt(ChatSettings.PREF_FONT_SIZE, 24).commit();
+            assertEquals(AppearancePreset.CUSTOM, selection.getCurrentPreset());
+            assertFalse(AppearancePresetManager.isUserPresetSelected(context, imported));
+            assertEquals(Integer.valueOf(19), imported.chat.fontSize);
+            ByteArrayOutputStream exported = new ByteArrayOutputStream();
+            manager.exportTheme(imported, exported);
+            ThemeInfo actual = ThemeArchive.read(new ByteArrayInputStream(exported.toByteArray())).theme;
+            assertEquals(Integer.valueOf(24), actual.chat.fontSize);
+            assertEquals(Integer.valueOf(19), imported.chat.fontSize);
+
+            manager.setTheme(imported);
+            assertTrue(AppearancePresetManager.isUserPresetSelected(context, imported));
+            assertEquals(19, preferences.getInt(ChatSettings.PREF_FONT_SIZE, -1));
+        } finally {
+            if (imported != null) manager.deleteTheme(imported);
+            selection.closeForTests();
+        }
+    }
+
+    @Test
     public void captureAndApplyPreservePresetPreferencesButNotLanguage() {
         preferences.edit()
                 .putString(AppLocaleManager.PREF_APP_LANGUAGE, "it")

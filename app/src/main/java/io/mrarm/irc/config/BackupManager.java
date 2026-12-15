@@ -266,7 +266,11 @@ public class BackupManager {
                         if (old != null && !prepared.assets.containsKey(old.getName()) && old.exists() && !old.delete())
                             Log.w("BackupManager", "Unable to remove obsolete custom preference file");
                 } finally {
-                    themeManager.endBackupRestore();
+                    try {
+                        io.mrarm.irc.util.MessageBuilder.getInstance(context).reloadFormats();
+                    } finally {
+                        themeManager.endBackupRestore();
+                    }
                 }
                 session.complete();
             }
@@ -529,6 +533,7 @@ public class BackupManager {
         for (Map.Entry<String,JsonElement> entry : object.entrySet()) {
             String key = entry.getKey();
             if (localPreference(key)) continue;
+            Class<?> expected = SettingsHelper.preferenceType(key);
             JsonElement element = entry.getValue();
             if (element.isJsonArray()) {
                 Set<String> items = new HashSet<>();
@@ -552,11 +557,12 @@ public class BackupManager {
                                 throw new IllegalArgumentException("Invalid numeric type");
                             type = declared.getAsString();
                         } else {
-                            Object expected = SettingsHelper.getDefaultValue(key);
-                            if (!(expected instanceof Number)) expected = existing.get(key);
-                            if (expected instanceof Float || expected instanceof Double) type = "float";
-                            else if (expected instanceof Long) type = "long";
-                            else if (expected instanceof Integer) type = "int";
+                            Class<?> number = expected;
+                            if (number == null && existing.get(key) instanceof Number)
+                                number = existing.get(key).getClass();
+                            if (number == Float.class || number == Double.class) type = "float";
+                            else if (number == Long.class) type = "long";
+                            else if (number == Integer.class) type = "int";
                             else if (n.stripTrailingZeros().scale() > 0) type = "float";
                             else type = n.compareTo(BigDecimal.valueOf(Integer.MIN_VALUE)) < 0
                                     || n.compareTo(BigDecimal.valueOf(Integer.MAX_VALUE)) > 0 ? "long" : "int";
@@ -579,13 +585,13 @@ public class BackupManager {
             // Generated settings supply their declared defaults. Their
             // String[] getters actually read a serialized String, and long
             // getters accept legacy ints. Unknown keys remain portable.
-            Object expected = SettingsHelper.getDefaultValue(key);
             Object value = values.get(key);
-            boolean compatible = expected == null
-                    || expected.getClass().isInstance(value)
-                    || (expected instanceof String[] && value instanceof String)
-                    || (expected instanceof Long && value instanceof Integer);
-            if (!compatible) throw new IOException("Incorrect preference type: " + key);
+            if (expected == Long.class && value instanceof Integer) {
+                values.put(key, ((Integer) value).longValue());
+            } else if (expected != null && !expected.isInstance(value)
+                    && !(expected == String[].class && value instanceof String)) {
+                throw new IOException("Incorrect preference type: " + key);
+            }
         }
         // A type declaration must correspond to an actual number, not stale metadata.
         for (String key : numberTypes.keySet())

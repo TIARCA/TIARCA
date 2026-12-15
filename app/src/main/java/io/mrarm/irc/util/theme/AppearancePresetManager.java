@@ -39,7 +39,28 @@ public final class AppearancePresetManager {
 
     private final Context context;
     private final SharedPreferences preferences;
-    private boolean applyingPreset;
+    private static final java.util.concurrent.atomic.AtomicInteger publications =
+            new java.util.concurrent.atomic.AtomicInteger();
+
+    static void beginPublication() {
+        publications.incrementAndGet();
+    }
+
+    static void endPublication() {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper())
+            publications.decrementAndGet();
+        else new android.os.Handler(android.os.Looper.getMainLooper()).post(publications::decrementAndGet);
+    }
+
+    static boolean publishing() {
+        return publications.get() != 0;
+    }
+
+    static void publish(SharedPreferences.Editor editor) {
+        beginPublication();
+        try { editor.apply(); }
+        finally { endPublication(); }
+    }
 
     private final SharedPreferences.OnSharedPreferenceChangeListener preferenceListener =
             (preferences, key) -> {
@@ -48,10 +69,10 @@ public final class AppearancePresetManager {
                         preferences.edit().remove(key).apply();
                     return;
                 }
-                if (applyingPreset || PREF_APPEARANCE_PRESET.equals(key)
-                        || !isPresetVisualPreference(key))
+                if (publishing() || !isPresetVisualPreference(key))
                     return;
-                if (getCurrentPreset() != AppearancePreset.CUSTOM)
+                if (!AppearancePreset.CUSTOM.getId().equals(preferences.getString(
+                        PREF_APPEARANCE_PRESET, AppearancePreset.CUSTOM.getId())))
                     preferences.edit().putString(PREF_APPEARANCE_PRESET,
                             AppearancePreset.CUSTOM.getId()).apply();
             };
@@ -96,33 +117,8 @@ public final class AppearancePresetManager {
     }
 
     private AppearancePreset detectUnmodifiedHistoricalDefault() {
-        String[] nonThemeVisualKeys = {
-                ChatSettings.PREF_FONT,
-                ChatSettings.PREF_FONT_SIZE,
-                ChatSettings.PREF_APPBAR_COMPACT_MODE,
-                ChatBackgroundSettings.PREF_TYPE,
-                ChatBackgroundSettings.PREF_COLOR,
-                ChatBackgroundSettings.PREF_SCALE,
-                EventDisplaySettings.PREF_MONOCHROME_MODE,
-                EventDisplaySettings.PREF_MONOCHROME_KICK,
-                EventDisplaySettings.PREF_MONOCHROME_QUIT,
-                EventDisplaySettings.PREF_MONOCHROME_JOIN_PART,
-                AutomatedSenderSettings.PREF_MONOCHROME_BOTS,
-                MessageFormatSettings.PREF_MESSAGE_FORMAT,
-                MessageFormatSettings.PREF_MESSAGE_FORMAT_MENTION,
-                MessageFormatSettings.PREF_MESSAGE_FORMAT_ACTION,
-                MessageFormatSettings.PREF_MESSAGE_FORMAT_ACTION_MENTION,
-                MessageFormatSettings.PREF_MESSAGE_FORMAT_NOTICE,
-                MessageFormatSettings.PREF_MESSAGE_FORMAT_EVENT,
-                MessageFormatSettings.PREF_MESSAGE_FORMAT_EVENT_HOSTNAME,
-                MessageFormatSettings.PREF_SHOW_NICK_PREFIXES,
-                MessageFormatSettings.PREF_MESSAGE_TIME_FORMAT,
-                MessageFormatSettings.PREF_MESSAGE_AVATARS,
-                MessageFormatSettings.PREF_MESSAGE_CUSTOM_AVATARS,
-                RightClockSettings.PREF_MESSAGE_TIME_RIGHT
-        };
-        for (String key : nonThemeVisualKeys) {
-            if (preferences.contains(key))
+        for (String key : preferences.getAll().keySet()) {
+            if (!AppSettings.PREF_THEME.equals(key) && isPresetVisualPreference(key))
                 return AppearancePreset.CUSTOM;
         }
         String theme = preferences.getString(AppSettings.PREF_THEME, "default_dark");
@@ -190,24 +186,21 @@ public final class AppearancePresetManager {
     }
 
     public boolean isApplyingPreset() {
-        return applyingPreset;
+        return publishing();
     }
 
     public void applyPreset(AppearancePreset preset) {
         if (preset == null || !preset.isApplicable())
             return;
-        applyingPreset = true;
-        try {
-            applyTheme(preset);
-            applySimplePreferences(preset);
-            applyMessageFormats(preset);
-            preferences.edit().putString(PREF_APPEARANCE_PRESET, preset.getId()).apply();
-        } finally {
-            applyingPreset = false;
-        }
+        SharedPreferences.Editor editor = preferences.edit();
+        applyTheme(preset, editor);
+        applySimplePreferences(preset, editor);
+        applyMessageFormats(preset, editor);
+        publish(editor.putString(PREF_APPEARANCE_PRESET, preset.getId()));
+        ChatBackgroundSettings.clearImages(context);
     }
 
-    private void applyTheme(AppearancePreset preset) {
+    private void applyTheme(AppearancePreset preset, SharedPreferences.Editor editor) {
         String themeId;
         switch (preset) {
             case IRC_LIGHT:
@@ -226,10 +219,10 @@ public final class AppearancePresetManager {
                 themeId = "default_dark";
                 break;
         }
-        preferences.edit().putString(AppSettings.PREF_THEME, themeId).apply();
+        editor.putString(AppSettings.PREF_THEME, themeId);
     }
 
-    private void applySimplePreferences(AppearancePreset preset) {
+    private void applySimplePreferences(AppearancePreset preset, SharedPreferences.Editor editor) {
         boolean graphic = preset == AppearancePreset.GRAPHIC_LIGHT
                 || preset == AppearancePreset.GRAPHIC_DARK;
         boolean terminal = preset == AppearancePreset.TERMINAL;
@@ -238,12 +231,10 @@ public final class AppearancePresetManager {
         String font = terminal ? "monospace" : colorBlind
                 ? FONT_ATKINSON_HYPERLEGIBLE_NEXT : "default";
         int fontSize = colorBlind ? 16 : graphic ? 14 : terminal ? 10 : 12;
-        boolean avatars = graphic || colorBlind;
         boolean botMonochrome = terminal || colorBlind;
         boolean eventMonochrome = terminal || graphic;
 
-        preferences.edit()
-                .putString(ChatSettings.PREF_FONT, font)
+        editor.putString(ChatSettings.PREF_FONT, font)
                 .putInt(ChatSettings.PREF_FONT_SIZE, fontSize)
                 .putString(ChatSettings.PREF_APPBAR_COMPACT_MODE, "auto")
                 .putBoolean(AutomatedSenderSettings.PREF_MONOCHROME_BOTS, botMonochrome)
@@ -251,20 +242,17 @@ public final class AppearancePresetManager {
                 .putBoolean(EventDisplaySettings.PREF_MONOCHROME_KICK, eventMonochrome)
                 .putBoolean(EventDisplaySettings.PREF_MONOCHROME_QUIT, eventMonochrome)
                 .putBoolean(EventDisplaySettings.PREF_MONOCHROME_JOIN_PART, eventMonochrome)
-                .putBoolean(MessageFormatSettings.PREF_MESSAGE_AVATARS, avatars)
-                .putBoolean(MessageFormatSettings.PREF_MESSAGE_CUSTOM_AVATARS, avatars)
-                .putBoolean(RightClockSettings.PREF_MESSAGE_TIME_RIGHT, graphic)
-                .apply();
-        ChatBackgroundSettings.resetToThemeDefault(context);
+                .putBoolean(RightClockSettings.PREF_MESSAGE_TIME_RIGHT, graphic);
+        ChatBackgroundSettings.resetPreferences(editor);
     }
 
-    private void applyMessageFormats(AppearancePreset preset) {
+    private void applyMessageFormats(AppearancePreset preset, SharedPreferences.Editor editor) {
         boolean graphic = preset == AppearancePreset.GRAPHIC_LIGHT
                 || preset == AppearancePreset.GRAPHIC_DARK;
         boolean terminal = preset == AppearancePreset.TERMINAL;
         boolean colorBlind = preset == AppearancePreset.COLOR_BLIND;
         boolean prefix = terminal || colorBlind;
-        boolean underlineMentions = terminal || colorBlind;
+
 
         MessageBuilder builder = MessageBuilder.getInstance(context);
         int normalLayout = graphic ? 2 : terminal ? 1 : 0;
@@ -279,11 +267,11 @@ public final class AppearancePresetManager {
         CharSequence notice = MessageFormatSettingsActivity.buildNoticePresetMessageFormat(
                 context, terminal ? 1 : 0, prefix);
 
-        normal = addSenderStyle(normal, true, false);
-        mention = addSenderStyle(mention, true, underlineMentions);
-        action = addSenderStyle(action, true, false);
-        actionMention = addSenderStyle(actionMention, true, underlineMentions);
-        notice = addSenderStyle(notice, true, false);
+        normal = addSenderStyle(normal, false);
+        mention = addSenderStyle(mention, prefix);
+        action = addSenderStyle(action, false);
+        actionMention = addSenderStyle(actionMention, prefix);
+        notice = addSenderStyle(notice, false);
 
         builder.setMessageFormat(normal);
         builder.setMentionMessageFormat(mention);
@@ -301,11 +289,10 @@ public final class AppearancePresetManager {
                 : graphic ? "HH:mm" : "[HH:mm.ss]");
         builder.setMessageAvatars(graphic || colorBlind);
         builder.setMessageCustomAvatars(graphic || colorBlind);
-        builder.saveFormats();
+        builder.writeFormats(editor);
     }
 
-    private static CharSequence addSenderStyle(CharSequence source, boolean bold,
-                                               boolean underline) {
+    private static CharSequence addSenderStyle(CharSequence source, boolean underline) {
         SpannableString result = new SpannableString(source);
         for (MessageBuilder.MetaChipSpan chip : result.getSpans(0, result.length(),
                 MessageBuilder.MetaChipSpan.class)) {
@@ -313,9 +300,8 @@ public final class AppearancePresetManager {
                 continue;
             int start = result.getSpanStart(chip);
             int end = result.getSpanEnd(chip);
-            if (bold)
-                result.setSpan(new StyleSpan(Typeface.BOLD), start, end,
-                        MessageBuilder.FORMAT_SPAN_FLAGS);
+            result.setSpan(new StyleSpan(Typeface.BOLD), start, end,
+                    MessageBuilder.FORMAT_SPAN_FLAGS);
             if (underline)
                 result.setSpan(new UnderlineSpan(), start, end,
                         MessageBuilder.FORMAT_SPAN_FLAGS);
@@ -329,7 +315,26 @@ public final class AppearancePresetManager {
                 || ChatSettings.PREF_TEXT_AUTOCORRECT_ENABLED.equals(key)
                 || ChatSettings.PREF_SEND_BOX_ALWAYS_MULTILINE.equals(key))
             return false;
+        return isAppearancePreference(key);
+    }
+
+    public static boolean isAppearancePreference(String key) {
         return AppSettings.PREF_THEME.equals(key) || ThemeAppearance.isVisualPreferenceKey(key);
+    }
+
+    public static Class<?> preferenceType(String key) {
+        return ThemeAppearance.preferenceType(key);
+    }
+
+    static String userPresetId(ThemeInfo theme) {
+        return "user:" + theme.uuid;
+    }
+
+    public static boolean isUserPresetSelected(Context context, ThemeInfo theme) {
+        SharedPreferences prefs = DefaultPreferences.get(context);
+        return UserPresetStore.contains(context, theme)
+                && ("custom:" + theme.uuid).equals(prefs.getString(AppSettings.PREF_THEME, null))
+                && userPresetId(theme).equals(prefs.getString(PREF_APPEARANCE_PRESET, null));
     }
 
     void closeForTests() {

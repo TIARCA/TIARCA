@@ -33,7 +33,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
 import io.mrarm.chatlib.dto.MessageInfo;
@@ -79,7 +78,6 @@ public class InterfaceSettingsFragment extends SettingsListFragment
     private ActivityResultLauncher<Intent> mImportThemeLauncher;
     private ActivityResultLauncher<Intent> mExportThemeLauncher;
     private ThemeInfo mPendingExportTheme;
-    private boolean mPendingExportThemeIsTemporary;
     private final List<PresetOptionSetting> mPresetOptions = new ArrayList<>();
     private final List<UserPresetOptionSetting> mUserPresetOptions = new ArrayList<>();
     private boolean mUpdatingPresetSelection;
@@ -328,7 +326,7 @@ public class InterfaceSettingsFragment extends SettingsListFragment
             return;
         ThemeManager themeManager = ThemeManager.getInstance(requireContext());
         ThemeInfo activeTheme = themeManager.getCurrentCustomTheme();
-        boolean activeUserPreset = UserPresetStore.contains(requireContext(), activeTheme);
+        boolean activeUserPreset = AppearancePresetManager.isUserPresetSelected(requireContext(), activeTheme);
         AppearancePreset current = AppearancePresetManager.getInstance(requireContext())
                 .getCurrentPreset();
         mUpdatingPresetSelection = true;
@@ -437,7 +435,6 @@ public class InterfaceSettingsFragment extends SettingsListFragment
         if (data == null || data.getData() == null)
             return;
         ThemeManager manager = ThemeManager.getInstance(requireContext());
-        Set<UUID> before = UserPresetStore.snapshotThemeIds(manager);
         try {
             Uri uri = data.getData();
             String displayName = getDisplayName(uri);
@@ -446,19 +443,8 @@ public class InterfaceSettingsFragment extends SettingsListFragment
                 if (desc == null)
                     throw new IOException("Unable to open theme");
                 try (FileInputStream in = new FileInputStream(desc.getFileDescriptor())) {
-                    manager.importTheme(in);
+                    manager.importTheme(in, displayName);
                 }
-            }
-            ThemeInfo imported = UserPresetStore.findImportedTheme(manager, before);
-            if (imported != null) {
-                String fileName = UserPresetStore.nameFromFile(displayName);
-                boolean useFileName = UserPresetStore.isLegacyThemeFile(displayName)
-                        || imported.name == null || imported.name.trim().isEmpty();
-                if (useFileName && fileName != null) {
-                    imported.name = fileName;
-                    manager.saveTheme(imported);
-                }
-                UserPresetStore.mark(requireContext(), imported);
             }
             // setTheme() already restored all preferences; recreate this Settings activity now so
             // its live theme/resources reflect the imported preset without leaving Settings.
@@ -493,10 +479,8 @@ public class InterfaceSettingsFragment extends SettingsListFragment
     private ThemeInfo prepareThemeForExport() {
         ThemeManager themeManager = ThemeManager.getInstance(getContext());
         ThemeInfo currentCustomTheme = themeManager.getCurrentCustomTheme();
-        if (currentCustomTheme != null) {
-            mPendingExportThemeIsTemporary = false;
+        if (currentCustomTheme != null)
             return currentCustomTheme;
-        }
 
         ThemeManager.ThemeResInfo currentTheme = themeManager.getCurrentTheme();
         if (!(currentTheme instanceof ThemeManager.BaseTheme))
@@ -511,27 +495,14 @@ public class InterfaceSettingsFragment extends SettingsListFragment
         exportTheme.name = appearancePreset.isApplicable()
                 ? getString(appearancePreset.getNameResId())
                 : getString(baseTheme.getNameResId());
-        try {
-            themeManager.saveTheme(exportTheme);
-            mPendingExportThemeIsTemporary = true;
-            return exportTheme;
-        } catch (IOException e) {
-            Log.w("InterfaceSettings", "Failed to prepare base theme export", e);
-            return null;
-        }
+        return exportTheme;
     }
 
     private void exportThemeTo(Intent data) {
         ThemeInfo theme = mPendingExportTheme;
-        boolean temporary = mPendingExportThemeIsTemporary;
         mPendingExportTheme = null;
-        mPendingExportThemeIsTemporary = false;
-
-        if (data == null || data.getData() == null || theme == null) {
-            if (temporary && theme != null)
-                ThemeManager.getInstance(getContext()).deleteTheme(theme);
+        if (data == null || data.getData() == null || theme == null)
             return;
-        }
         try {
             Uri uri = data.getData();
             try (ParcelFileDescriptor desc = requireActivity().getContentResolver()
@@ -545,9 +516,6 @@ public class InterfaceSettingsFragment extends SettingsListFragment
         } catch (IOException e) {
             Log.w("InterfaceSettings", "Failed to export preset");
             Toast.makeText(getContext(), R.string.error_generic, Toast.LENGTH_SHORT).show();
-        } finally {
-            if (temporary)
-                ThemeManager.getInstance(getContext()).deleteTheme(theme);
         }
     }
 
@@ -738,7 +706,7 @@ public class InterfaceSettingsFragment extends SettingsListFragment
                                            ThemeManager manager, ThemeInfo theme) {
             this.fragment = fragment;
             this.manager = manager;
-            setChecked(manager.getCurrentCustomTheme() == theme);
+            setChecked(AppearancePresetManager.isUserPresetSelected(fragment.requireContext(), theme));
             linkedTheme = theme;
             return this;
         }
@@ -826,7 +794,6 @@ public class InterfaceSettingsFragment extends SettingsListFragment
                         .setMessage(name)
                         .setNegativeButton(android.R.string.cancel, null)
                         .setPositiveButton(R.string.action_delete, (dialog, which) -> {
-                            UserPresetStore.unmark(v.getContext(), theme);
                             entry.manager.deleteTheme(theme);
                             if (entry.fragment.getActivity() != null)
                                 entry.fragment.getActivity().recreate();

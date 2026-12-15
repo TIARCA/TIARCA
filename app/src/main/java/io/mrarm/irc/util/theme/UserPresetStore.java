@@ -22,13 +22,13 @@ public final class UserPresetStore {
         return context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    public static synchronized void mark(Context context, ThemeInfo theme) {
+    public static synchronized boolean mark(Context context, ThemeInfo theme) {
         if (theme == null || theme.uuid == null)
-            return;
+            return false;
         Set<String> ids = new HashSet<>(prefs(context).getStringSet(KEY_IDS,
                 java.util.Collections.emptySet()));
         ids.add(theme.uuid.toString());
-        prefs(context).edit().putStringSet(KEY_IDS, ids).apply();
+        return prefs(context).edit().putStringSet(KEY_IDS, ids).commit();
     }
 
     public static synchronized void unmark(Context context, ThemeInfo theme) {
@@ -64,28 +64,6 @@ public final class UserPresetStore {
             }
         }
         return prefs(context).edit().putStringSet(KEY_IDS, validIds).commit();
-    }
-
-    public static Set<UUID> snapshotThemeIds(ThemeManager manager) {
-        Set<UUID> result = new HashSet<>();
-        if (manager == null)
-            return result;
-        for (ThemeInfo theme : manager.getCustomThemes()) {
-            if (theme != null && theme.uuid != null)
-                result.add(theme.uuid);
-        }
-        return result;
-    }
-
-    public static ThemeInfo findImportedTheme(ThemeManager manager, Set<UUID> before) {
-        if (manager == null)
-            return null;
-        Collection<ThemeInfo> themes = manager.getCustomThemes();
-        for (ThemeInfo theme : themes) {
-            if (theme != null && theme.uuid != null && (before == null || !before.contains(theme.uuid)))
-                return theme;
-        }
-        return manager.getCurrentCustomTheme();
     }
 
     public static boolean isLegacyThemeFile(String displayName) {

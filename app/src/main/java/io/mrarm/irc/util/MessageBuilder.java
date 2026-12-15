@@ -164,11 +164,17 @@ public class MessageBuilder {
 
     public MessageBuilder(Context context) {
         mContext = context.getApplicationContext();
+        reloadFormats();
+    }
+
+    public void reloadFormats() {
+        Context context = mContext;
         SharedPreferences mgr = DefaultPreferences.get(context);
         try {
             mMessageTimeFormat = new SimpleDateFormat(mgr.getString(
                     MessageFormatSettings.PREF_MESSAGE_TIME_FORMAT, DEFAULT_TIME_FORMAT), Locale.getDefault());
         } catch (Exception ignored) {
+            mMessageTimeFormat = new SimpleDateFormat(DEFAULT_TIME_FORMAT, Locale.getDefault());
         }
         mMessageFormat = getMessageFormat(mgr, MessageFormatSettings.PREF_MESSAGE_FORMAT);
         if (mMessageFormat == null)
@@ -188,14 +194,19 @@ public class MessageBuilder {
         mEventMessageFormat = getMessageFormat(mgr, MessageFormatSettings.PREF_MESSAGE_FORMAT_EVENT);
         if (mEventMessageFormat == null)
             mEventMessageFormat = buildDefaultEventMessageFormat(context);
-        mEventMessageShowHostname = mgr.getBoolean(MessageFormatSettings.PREF_MESSAGE_FORMAT_EVENT_HOSTNAME, mEventMessageShowHostname);
+        mEventMessageShowHostname = mgr.getBoolean(MessageFormatSettings.PREF_MESSAGE_FORMAT_EVENT_HOSTNAME, false);
         mShowNickPrefixes = mgr.getBoolean(MessageFormatSettings.PREF_SHOW_NICK_PREFIXES, false);
         mMessageAvatars = mgr.getBoolean(MessageFormatSettings.PREF_MESSAGE_AVATARS, false);
         mMessageCustomAvatars = mgr.getBoolean(MessageFormatSettings.PREF_MESSAGE_CUSTOM_AVATARS, false);
     }
 
     public void saveFormats() {
-        SharedPreferences.Editor mgr = DefaultPreferences.get(mContext).edit();
+        SharedPreferences.Editor editor = DefaultPreferences.get(mContext).edit();
+        writeFormats(editor);
+        editor.apply();
+    }
+
+    public void writeFormats(SharedPreferences.Editor mgr) {
         mgr.putString(MessageFormatSettings.PREF_MESSAGE_TIME_FORMAT, mMessageTimeFormat.toPattern());
         mgr.putString(MessageFormatSettings.PREF_MESSAGE_FORMAT, SettingsHelper.getGson().toJson(spannableToJson(mMessageFormat)));
         mgr.putString(MessageFormatSettings.PREF_MESSAGE_FORMAT_MENTION, SettingsHelper.getGson().toJson(spannableToJson(mMentionMessageFormat)));
@@ -207,7 +218,6 @@ public class MessageBuilder {
         mgr.putBoolean(MessageFormatSettings.PREF_SHOW_NICK_PREFIXES, mShowNickPrefixes);
         mgr.putBoolean(MessageFormatSettings.PREF_MESSAGE_AVATARS, mMessageAvatars);
         mgr.putBoolean(MessageFormatSettings.PREF_MESSAGE_CUSTOM_AVATARS, mMessageCustomAvatars);
-        mgr.apply();
     }
 
     private CharSequence getMessageFormat(SharedPreferences mgr, String key) {

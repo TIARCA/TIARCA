@@ -1,6 +1,5 @@
 package io.mrarm.irc.config;
 
-import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Handler;
@@ -11,7 +10,6 @@ import com.google.gson.Gson;
 
 import java.io.File;
 import java.lang.ref.WeakReference;
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -102,19 +100,47 @@ public class SettingsHelper implements SharedPreferences.OnSharedPreferenceChang
     }
 
     public static Object getDefaultValue(String key) {
-        Object o = AppSettings.getDefaultValue(key);
-        if (o != null)
-            return o;
-        o = ChatSettings.getDefaultValue(key);
-        if (o != null)
-            return o;
-        o = EventDisplaySettings.getDefaultValue(key);
-        if (o != null)
-            return o;
-        o = AutomatedSenderSettings.getDefaultValue(key);
-        if (o != null)
-            return o;
-        return null;
+        Object value = AppSettings.getDefaultValue(key);
+        if (value == null) value = ChatSettings.getDefaultValue(key);
+        if (value == null) value = EventDisplaySettings.getDefaultValue(key);
+        if (value == null) value = AutomatedSenderSettings.getDefaultValue(key);
+        return value;
+    }
+
+    /** The portable decoder uses the declared storage type, not the current device value. */
+    static Class<?> preferenceType(String key) {
+        Object value = getDefaultValue(key);
+        if (value != null) return value.getClass();
+        Class<?> appearance = io.mrarm.irc.util.theme.AppearancePresetManager.preferenceType(key);
+        if (appearance != null) return appearance;
+        for (QuickCommandSettings.Command command : QuickCommandSettings.Command.values()) {
+            if (command.enabledKey.equals(key)) return Boolean.class;
+            if (command.triggerKey.equals(key)) return String.class;
+        }
+        for (String reason : OperatorReasonSettings.PREF_KEYS)
+            if (reason.equals(key)) return String.class;
+        switch (key) {
+            case IdentitySettings.PREF_AUTOMATIC_USERNAME:
+            case QuickCommandSettings.PREF_TMDB_KEY: return String.class;
+            case IdentitySettings.PREF_CUSTOM_USERNAME_ENABLED:
+            case QuickCommandSettings.PREF_ENABLED:
+            case InAppAlertSettings.PREF_ENABLED:
+            case InAppAlertSettings.PREF_SOUND:
+            case InAppAlertSettings.PREF_PRIVATE_MESSAGES:
+            case InAppAlertSettings.PREF_MENTIONS:
+            case SharingSettings.PREF_UPLOADS:
+            case SharingSettings.PREF_PICK_IMAGE:
+            case SharingSettings.PREF_TAKE_PHOTO:
+            case SharingSettings.PREF_PICK_VIDEO:
+            case SharingSettings.PREF_RECORD_VIDEO:
+            case SharingSettings.PREF_PICK_AUDIO:
+            case SharingSettings.PREF_RECORD_VOICE:
+            case SharingSettings.PREF_OTHER_FILES:
+            case SharingSettings.PREF_INTERNAL_VIEWER:
+            case io.mrarm.irc.identity.IdentityArchiveSettings.ENABLED: return Boolean.class;
+            case io.mrarm.irc.identity.IdentityArchiveSettings.RETENTION: return Integer.class;
+            default: return null;
+        }
     }
 
     static long getLong(SharedPreferences prefs, String key, long def) {

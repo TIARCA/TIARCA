@@ -232,10 +232,9 @@ public final class ThemeBackup implements AutoCloseable {
         }
 
         android.content.SharedPreferences prefs = DefaultPreferences.get(context);
-        Object revision = prefs.getAll().get(ChatBackgroundSettings.PREF_IMAGE_REVISION);
-        long next = (revision instanceof Number ? ((Number) revision).longValue() : 0L) + 1;
         if (!prefs.edit().putString(ChatBackgroundSettings.PREF_TYPE, type)
-                .putLong(ChatBackgroundSettings.PREF_IMAGE_REVISION, next).commit())
+                .putLong(ChatBackgroundSettings.PREF_IMAGE_REVISION,
+                        ChatBackgroundSettings.nextImageRevision(context)).commit())
             throw new IOException("Unable to commit restored background preferences");
         if (!withImage) Files.deleteIfExists(active.toPath());
         if (!UserPresetStore.replaceMarkedPresetIds(context, ids))

@@ -700,6 +700,48 @@ public class BackupManagerTest {
         } catch (IOException expected) { }
     }
 
+    @Test public void handwrittenPreferenceTypesAreValidatedOnFreshDevice() throws Exception {
+        com.google.gson.JsonObject types = new com.google.gson.JsonObject();
+        types.addProperty(ChatBackgroundSettings.PREF_IMAGE_REVISION, "int");
+        java.util.Map<String,Object> values = BackupManager.preparePreferences(context,
+                new java.io.StringReader("{\"" + ChatBackgroundSettings.PREF_ZOOM + "\":2,\""
+                        + ChatBackgroundSettings.PREF_IMAGE_REVISION + "\":7,\""
+                        + QuickCommandSettings.PREF_ENABLED + "\":false}"), types);
+        assertEquals(Float.valueOf(2f), values.get(ChatBackgroundSettings.PREF_ZOOM));
+        assertEquals(Long.valueOf(7), values.get(ChatBackgroundSettings.PREF_IMAGE_REVISION));
+        assertEquals(Boolean.FALSE, values.get(QuickCommandSettings.PREF_ENABLED));
+        String[] invalid = {
+                "{\"" + ChatBackgroundSettings.PREF_ZOOM + "\":\"invalid\"}",
+                "{\"" + MessageFormatSettings.PREF_MESSAGE_AVATARS + "\":1}",
+                "{\"" + RightClockSettings.PREF_MESSAGE_TIME_RIGHT + "\":\"true\"}",
+                "{\"" + SharingSettings.PREF_UPLOADS + "\":\"false\"}",
+                "{\"" + QuickCommandSettings.PREF_YOUTUBE_TRIGGER + "\":true}"
+        };
+        for (String json : invalid) {
+            try {
+                BackupManager.preparePreferences(context, new java.io.StringReader(json),
+                        new com.google.gson.JsonObject());
+                fail("Invalid preference type accepted: " + json);
+            } catch (IOException expected) { }
+        }
+    }
+
+    @Test public void restoredPresetKeepsItsLabelAndReloadsLiveFormats() throws Exception {
+        io.mrarm.irc.util.theme.AppearancePresetManager manager =
+                io.mrarm.irc.util.theme.AppearancePresetManager.getInstance(context);
+        manager.applyPreset(io.mrarm.irc.util.theme.AppearancePreset.TERMINAL);
+        File backup = new File(temporaryFolder.getRoot(), "appearance-roundtrip.zip");
+        BackupManager.createBackup(context, backup, null);
+        manager.applyPreset(io.mrarm.irc.util.theme.AppearancePreset.GRAPHIC_LIGHT);
+        BackupManager.restoreBackup(context, backup, null);
+        assertEquals(io.mrarm.irc.util.theme.AppearancePreset.TERMINAL, manager.getCurrentPreset());
+        assertEquals("[HH:mm:ss]", io.mrarm.irc.util.MessageBuilder.getInstance(context)
+                .getMessageTimeFormat().toPattern());
+        assertEquals(10, DefaultPreferences.get(context).getInt(ChatSettings.PREF_FONT_SIZE, -1));
+        DefaultPreferences.get(context).edit().putInt(ChatSettings.PREF_FONT_SIZE, 21).commit();
+        assertEquals(io.mrarm.irc.util.theme.AppearancePreset.CUSTOM, manager.getCurrentPreset());
+    }
+
     @Test public void exactPreferenceNumberTypesSurviveRoundTrip() throws Exception {
         android.content.SharedPreferences prefs = DefaultPreferences.get(context);
         prefs.edit().putLong("backup_small_long", 7L).putLong("backup_large_long", 9007199254740993L)
