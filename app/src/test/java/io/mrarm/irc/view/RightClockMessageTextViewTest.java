@@ -83,6 +83,35 @@ public class RightClockMessageTextViewTest {
     }
 
     @Test
+    public void bodyWithClockColorButNoSemanticClockIsNeverRemoved() {
+        String body="Nick: [06:58.20] and colored text";
+        SpannableStringBuilder rendered=new SpannableStringBuilder(body);
+        rendered.setSpan(new ForegroundColorSpan(IRCColorUtils.getTimestampTextColor(mContext)),
+                0,rendered.length(),Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        assertEquals("",RightClockMessageTextView.getTimestampText(rendered).toString());
+        assertEquals(body,RightClockMessageTextView.getDisplayedMessageText(mContext,rendered).toString());
+        LinearLayout row=inflateRow();
+        RightClockMessageTextView text=row.findViewById(R.id.chat_message);
+        text.setText(rendered);
+        assertEquals(body,text.getText().toString());
+        assertEquals(View.GONE,row.findViewById(R.id.chat_message_time_left).getVisibility());
+        assertEquals(View.GONE,row.findViewById(R.id.chat_message_time).getVisibility());
+    }
+
+    @Test
+    public void actualClockMarkerWinsEvenWithIdenticalBodyTextAndDifferentColor() {
+        String timestamp="06:58";
+        SpannableStringBuilder rendered=new SpannableStringBuilder(timestamp+" "+timestamp+" colored body");
+        int begin=timestamp.length()+1;
+        rendered.setSpan(new MessageBuilder.TimestampSpan(),0,timestamp.length(),Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        rendered.setSpan(new ForegroundColorSpan(0xff112233),0,timestamp.length(),Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        rendered.setSpan(new ForegroundColorSpan(IRCColorUtils.getTimestampTextColor(mContext)),
+                begin,rendered.length(),Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        assertEquals(timestamp,RightClockMessageTextView.getTimestampText(rendered).toString());
+        assertEquals(timestamp+" colored body",RightClockMessageTextView.getDisplayedMessageText(mContext,rendered).toString());
+    }
+
+    @Test
     public void serverClockUsesBothLayoutsAndLeavesColoredMessageTextInPlace() {
         CharSequence timestamp = MessageBuilder.getInstance(mContext).createServerTimestamp(new Date(0));
         String messageText = "Long server text with the same color as the clock";
@@ -208,6 +237,7 @@ public class RightClockMessageTextViewTest {
         SpannableStringBuilder text = new SpannableStringBuilder(timestamp + " " + body);
         text.setSpan(new ForegroundColorSpan(IRCColorUtils.getTimestampTextColor(mContext)),
                 0, timestamp.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        text.setSpan(new MessageBuilder.TimestampSpan(),0,timestamp.length(),Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         return text;
     }
 

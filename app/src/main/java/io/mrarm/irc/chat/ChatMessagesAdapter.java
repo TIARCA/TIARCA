@@ -452,20 +452,19 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
         Object msg = getMessage(position);
         if (msg instanceof MessageItem) {
             MessageInfo message = ((MessageItem) msg).mMessage;
-            MessageBuilder builder = MessageBuilder.getInstance(mFragment.getContext());
-            CharSequence rendered;
-            if (NotificationManager.getInstance().shouldMessageUseMentionFormatting(
-                    mFragment.getConnectionInfo(), mFragment.getChannelName(), message)) {
-                rendered = builder.buildMessageWithMention(message);
-            } else {
-                rendered = builder.buildMessage(message);
-            }
             return RightClockMessageTextView.getDisplayedMessageText(
-                    mFragment.getContext(), rendered);
+                    mFragment.getContext(),renderMessage(message,null));
         } else if (msg instanceof DayMarkerItem) {
             return ((DayMarkerItem) msg).getMessageText(mFragment.getContext());
         }
         return null;
+    }
+
+    private CharSequence renderMessage(MessageInfo message,MessageBuilder.NickClickSpanFactory factory){
+        MessageBuilder builder=MessageBuilder.getInstance(mFragment.getContext());
+        return NotificationManager.getInstance().shouldMessageUseMentionFormatting(
+                mFragment.getConnectionInfo(),mFragment.getChannelName(),message)
+                ?builder.buildMessageWithMention(message,factory):builder.buildMessage(message,factory);
     }
 
     @Override
@@ -742,13 +741,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
             if (mFontSize != -1)
                 mText.setTextSize(TypedValue.COMPLEX_UNIT_SP, mFontSize);
 
-            MessageBuilder.NickClickSpanFactory nickClickSpanFactory = this::createNickClickSpan;
-            if (NotificationManager.getInstance().shouldMessageUseMentionFormatting(mFragment.getConnectionInfo(), mFragment.getChannelName(), message))
-                mText.setText(AlignToPointSpan.apply(mText, MessageBuilder.getInstance(mText.getContext())
-                        .buildMessageWithMention(message, nickClickSpanFactory)));
-            else
-                mText.setText(AlignToPointSpan.apply(mText, MessageBuilder.getInstance(mText.getContext())
-                        .buildMessage(message, nickClickSpanFactory)));
+            mText.setText(AlignToPointSpan.apply(mText,renderMessage(message,this::createNickClickSpan)));
 
             bindReplyQuote(item);
 

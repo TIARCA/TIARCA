@@ -81,9 +81,11 @@ public class LinkHelper {
         @Override
         public void onClick(View view) {
             MainActivity activity = findActivity(view.getContext());
+            if(activity==null||!(activity.getCurrentFragment() instanceof ChatFragment))return;
             MenuBottomSheetDialog dialog = new MenuBottomSheetDialog(view.getContext());
             dialog.addHeader(mChannel);
             dialog.addItem(R.string.action_open, R.drawable.ic_open_in_new, (MenuBottomSheetDialog.Item item) -> {
+                if(!(activity.getCurrentFragment() instanceof ChatFragment))return false;
                 ChatFragment fragment = (ChatFragment) activity.getCurrentFragment();
                 List<String> channels = new ArrayList<>();
                 channels.add(mChannel);

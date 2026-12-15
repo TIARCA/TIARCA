@@ -320,29 +320,25 @@ public class MessageBuilder {
 
     public void setMessageCustomAvatars(boolean enabled) { mMessageCustomAvatars = enabled; }
 
-    public CharSequence createTimestamp(Date date, boolean addDefaultColorSpan) {
-        String ds = getMessageTimeFormat().format(date);
-        if (!addDefaultColorSpan)
-            return ds;
-        SpannableString ret = new SpannableString(ds);
-        ret.setSpan(new ForegroundColorSpan(ContextCompat.getColor(mContext,
-                R.color.messageTimestamp)), 0, ret.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        return ret;
-    }
+    /** Semantic clock marker survives formatting and span copies; it has no visual style. */
+    public static final class TimestampSpan {}
 
-    /** Marks the event clock without relying on colors that may also appear in IRC text. */
-    public static final class ServerTimestampSpan extends ForegroundColorSpan {
-        private ServerTimestampSpan(int color) {
-            super(color);
-        }
+    public CharSequence createTimestamp(Date date, boolean addDefaultColorSpan) {
+        SpannableString time = new SpannableString(getMessageTimeFormat().format(date));
+        time.setSpan(new TimestampSpan(),0,time.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (addDefaultColorSpan)
+            time.setSpan(new ForegroundColorSpan(ContextCompat.getColor(mContext,R.color.messageTimestamp)),
+                    0,time.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return time;
     }
 
     public CharSequence createServerTimestamp(Date date) {
         SpannableString time = new SpannableString(
                 new SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(date));
-        time.setSpan(new ServerTimestampSpan(IRCColorUtils.getTimestampTextColor(mContext)),
-                0, time.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        time.setSpan(new RelativeSizeSpan(0.82f), 0, time.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        time.setSpan(new TimestampSpan(),0,time.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        time.setSpan(new ForegroundColorSpan(IRCColorUtils.getTimestampTextColor(mContext)),
+                0,time.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        time.setSpan(new RelativeSizeSpan(0.82f),0,time.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return time;
     }
 
@@ -405,10 +401,6 @@ public class MessageBuilder {
         return combined;
     }
 
-    private CharSequence buildColoredNickWithHostname(MessageSenderInfo sender) {
-        return buildColoredNickWithHostname(sender, null);
-    }
-
     private CharSequence buildColoredNickWithHostname(MessageSenderInfo sender,
                                                        NickClickSpanFactory clickSpanFactory) {
         if (!mEventMessageShowHostname || sender == null)
@@ -453,25 +445,16 @@ public class MessageBuilder {
 
     private CharSequence buildMessage(MessageInfo message, ClickableSpan senderClickSpan,
                                       NickClickSpanFactory clickSpanFactory) {
-        String senderNick = message.getSender() == null ? null : message.getSender().getNick();
         switch (message.getType()) {
             case NORMAL:
-                return processFormat(mMessageFormat, message.getDate(), message.getSender(),
-                        getChatMessageBody(message),
-                        senderClickSpan);
             case NOTICE:
-                return processFormat(mNoticeMessageFormat, message.getDate(), message.getSender(),
-                        getChatMessageBody(message),
-                        senderClickSpan);
             case ME:
-                return processFormat(mActionMessageFormat, message.getDate(), message.getSender(),
-                        getChatMessageBody(message),
-                        senderClickSpan);
+                return renderChat(message,senderClickSpan,false);
             case JOIN: {
                 CharSequence event = SpannableStringHelper.getText(mContext, R.string.message_join,
                         buildColoredNickWithHostname(message.getSender(), clickSpanFactory));
                 if (isNeutralEventEnabled(EventDisplaySettings.PREF_MONOCHROME_JOIN_PART))
-                    event = makeEventNeutral(event, true);
+                    event = makeEventNeutral(event);
                 return processFormat(mEventMessageFormat, message.getDate(), null, event);
             }
             case PART: {
@@ -480,7 +463,7 @@ public class MessageBuilder {
                         buildColoredNickWithHostname(message.getSender(), clickSpanFactory),
                         message.getMessage());
                 if (isNeutralEventEnabled(EventDisplaySettings.PREF_MONOCHROME_JOIN_PART))
-                    event = makeEventNeutral(event, true);
+                    event = makeEventNeutral(event);
                 return processFormat(mEventMessageFormat, message.getDate(), null, event);
             }
             case KICK: {
@@ -491,7 +474,7 @@ public class MessageBuilder {
                         buildClickableColoredNick(kickedNick, clickSpanFactory),
                         message.getMessage());
                 if (isNeutralEventEnabled(EventDisplaySettings.PREF_MONOCHROME_KICK))
-                    event = makeEventNeutral(event, true);
+                    event = makeEventNeutral(event);
                 return processFormat(mEventMessageFormat, message.getDate(), null, event);
             }
             case QUIT: {
@@ -501,7 +484,7 @@ public class MessageBuilder {
                         buildColoredNickWithHostname(message.getSender(), clickSpanFactory),
                         message.getMessage());
                 if (isNeutralEventEnabled(EventDisplaySettings.PREF_MONOCHROME_QUIT))
-                    event = makeEventNeutral(event, true);
+                    event = makeEventNeutral(event);
                 return processFormat(mEventMessageFormat, message.getDate(), null, event);
             }
             case PRIVATE_PRESENCE_OFFLINE: {
@@ -509,7 +492,7 @@ public class MessageBuilder {
                         R.string.message_pvt_offline,
                         buildColoredNickWithHostname(message.getSender(), clickSpanFactory));
                 if (isNeutralEventEnabled(EventDisplaySettings.PREF_MONOCHROME_QUIT))
-                    event = makeEventNeutral(event, true);
+                    event = makeEventNeutral(event);
                 return processFormat(mEventMessageFormat, message.getDate(), null, event);
             }
             case NICK_CHANGE: {
@@ -525,7 +508,7 @@ public class MessageBuilder {
                 CharSequence event = buildModeMessage(message.getSender(),
                         ((ChannelModeMessageInfo) message).getEntries(), clickSpanFactory);
                 if (isNeutralEventEnabled(EventDisplaySettings.PREF_MONOCHROME_MODE))
-                    event = makeEventNeutral(event, true);
+                    event = makeEventNeutral(event);
                 return processFormat(mEventMessageFormat, message.getDate(), null, event);
             }
             case TOPIC: {
@@ -577,17 +560,20 @@ public class MessageBuilder {
 
     private CharSequence buildMessageWithMention(MessageInfo message, ClickableSpan senderClickSpan,
                                                   NickClickSpanFactory clickSpanFactory) {
-        switch (message.getType()) {
-            case NORMAL:
-                return processFormat(mMentionMessageFormat, message.getDate(), message.getSender(),
-                        getChatMessageBody(message),
-                        senderClickSpan);
-            case ME:
-                return processFormat(mActionMentionMessageFormat, message.getDate(), message.getSender(),
-                        getChatMessageBody(message),
-                        senderClickSpan);
+        if (message.getType()==MessageInfo.MessageType.NORMAL || message.getType()==MessageInfo.MessageType.ME)
+            return renderChat(message,senderClickSpan,true);
+        return buildMessage(message,senderClickSpan,clickSpanFactory);
+    }
+
+    private CharSequence renderChat(MessageInfo message,ClickableSpan senderClickSpan,boolean mention){
+        CharSequence format;
+        switch(message.getType()){
+            case ME: format=mention?mActionMentionMessageFormat:mActionMessageFormat;break;
+            case NOTICE: format=mNoticeMessageFormat;break;
+            default: format=mention?mMentionMessageFormat:mMessageFormat;
         }
-        return buildMessage(message, senderClickSpan, clickSpanFactory);
+        return processFormat(format,message.getDate(),message.getSender(),
+                getChatMessageBody(message),senderClickSpan);
     }
 
     public CharSequence buildStatusMessage(StatusMessageInfo message) {
@@ -770,7 +756,7 @@ public class MessageBuilder {
         return DefaultPreferences.get(mContext).getBoolean(preference, false);
     }
 
-    private CharSequence makeEventNeutral(CharSequence message, boolean boldParticipants) {
+    private CharSequence makeEventNeutral(CharSequence message) {
         SpannableStringBuilder neutral = new SpannableStringBuilder(message);
 
         // Removing event-local foreground spans lets the normal event/status color show through.
@@ -779,14 +765,12 @@ public class MessageBuilder {
             neutral.removeSpan(span);
         }
 
-        if (boldParticipants) {
-            for (ClickableSpan span : neutral.getSpans(0, neutral.length(), ClickableSpan.class)) {
-                int start = neutral.getSpanStart(span);
-                int end = neutral.getSpanEnd(span);
-                if (start >= 0 && end > start)
-                    neutral.setSpan(new StyleSpan(Typeface.BOLD), start, end,
-                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            }
+        for (ClickableSpan span : neutral.getSpans(0, neutral.length(), ClickableSpan.class)) {
+            int start = neutral.getSpanStart(span);
+            int end = neutral.getSpanEnd(span);
+            if (start >= 0 && end > start)
+                neutral.setSpan(new StyleSpan(Typeface.BOLD), start, end,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         return neutral;
     }
@@ -867,11 +851,6 @@ public class MessageBuilder {
     }
 
     private CharSequence processFormat(CharSequence format, Date date, NickWithPrefix sender,
-                                       int senderColor, CharSequence message) {
-        return processFormat(format, date, sender, senderColor, message, null);
-    }
-
-    private CharSequence processFormat(CharSequence format, Date date, NickWithPrefix sender,
                                        int senderColor, CharSequence message,
                                        ClickableSpan senderClickSpan) {
         if (sender instanceof MessageSenderInfo && ((MessageSenderInfo) sender).isAutomated() &&
@@ -885,14 +864,15 @@ public class MessageBuilder {
             message = buildColoredMessage(message, monochrome, true);
         }
         SpannableStringBuilder builder = new SpannableStringBuilder(format);
+        MetaChipSpan[] chips=builder.getSpans(0,builder.length(),MetaChipSpan.class);
         boolean hasExplicitPrefixChip = false;
-        for (MetaChipSpan chip : builder.getSpans(0, builder.length(), MetaChipSpan.class)) {
+        for (MetaChipSpan chip : chips) {
             if (chip.mType == MetaChipSpan.TYPE_SENDER_PREFIX) {
                 hasExplicitPrefixChip = true;
                 break;
             }
         }
-        for (MetaChipSpan span : builder.getSpans(0, builder.length(), MetaChipSpan.class)) {
+        for (MetaChipSpan span : chips) {
             CharSequence replacement = null;
             if (span.mType == MetaChipSpan.TYPE_SENDER) {
                 String nick = sender != null && sender.getNick() != null ? sender.getNick() : "";

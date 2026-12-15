@@ -244,3 +244,15 @@ Test aggiunti: coerenza di ogni notifica durante applicazione, riapplicazione do
 Correzione CI #1616: i log mostrano il preset assente già nel backup e il registro importato vuoto. Le istanze di configurazione e rendering sono vincolate al contesto applicativo corrente, con disiscrizione dei vecchi listener; rimosse le doppie scritture introdotte nei tentativi precedenti. Il nesso con il ciclo di vita delle istanze resta da confermare tramite CI; mantenute le verifiche di round-trip e aggiunta l'asserzione sulle preferenze effettive prima dell'export.
 
 CI #1617 (`944e32f`): 913/914 test superati in ciascuna variante, audit #116 e riproducibilità #788 verdi. I precedenti due test di registro importato e backup passano. Il test residuo di cattura/applicazione costruiva il preset mediante modifiche dirette alle preferenze, ora rilevate dal listener correttamente attivo. Preparazione dello snapshot tramite la stessa pubblicazione atomica dei preset, con listener attivo, tutte le asserzioni di portabilità mantenute e aggiunta verifica che una successiva modifica manuale cambi selezione in Personalizzato. Nessun cambiamento Java di produzione. CI della correzione da verificare.
+
+
+## Blocco 10 — Elaborazione e rendering messaggi (15 dicembre 2026)
+
+Baseline `0d98f7b`: CI #1618, audit #117 e riproducibilità #789 verdi. Blocco 9 verificato automaticamente.
+
+- Un solo percorso per i formati normali/menzioni/azioni/notice, e per il testo visualizzato o selezionato. Rimosse diramazioni private non utilizzate; riuso dell'elenco dei chip. Nessun cambiamento ai preset, al testo IRC archiviato o ai dati Identity.
+- Il timestamp è un marcatore semantico copiabile, non un colore né una ricerca di una sottostringa. Chat, scheda server, anteprima e selezione usano il medesimo criterio; testo del messaggio dello stesso colore o contenente l'ora non viene rimosso. I template senza chip orario non inventano un orologio. Mantenuti colori, dimensione del clock server, prefissi, azioni, notifiche e marcatori di consegna.
+- Decoder colori IRC: percorso senza allocazioni di formattazione per testo semplice, append di sequenze contigue, gestione del codice colore terminale e della virgola letterale, reset coerente alla nuova riga. I colori non supportati mantengono il comportamento di fallback. Emoticon senza copia quando non esiste una decorazione valida; link di canale verificano il contesto prima dell'apertura.
+- Test di regressione del clock semantico, colore coincidente, template senza ora, messaggi/eventi reali, selezione, codice colore terminale, virgola, reset, decorazione senza allocazioni inutili. Test esistenti dei clock usano un marcatore esplicito nella fixture, mantenendo le asserzioni di layout e testo.
+
+Sorgenti Java produzione 3.922.586 → 3.920.410 byte (−2.176); guardia 3.922.604 invariata, riferimento 3.700.000 non raggiunto. Compilazione e CI del nuovo commit non ancora verificate. Misure CPU/RAM e prove visive (chiaro/scuro, layout e accessibilità) nella validazione reale. Nessuna versione, tag o release. Prossimo blocco 11 dopo CI verde.
