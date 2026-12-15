@@ -312,6 +312,8 @@ public final class HostLuaRuntimeTest {
         automodActive = true;
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Engine C loads");
         long t = 1794418000L;
+        // Isolate C: both engines now default to LIVE and B2 has precedence.
+        v4Event("command", "me", "mod motore b2 off", t, null, "");
         v4Event("command", "me", "mod canali add #room", t, null, "");
         v4Event("command", "me", "mod motore c live", t, null, "");
         v4Event("message", "Tipetta", "Ragazzi?", t+1, "", "alias-c");
@@ -455,6 +457,8 @@ public final class HostLuaRuntimeTest {
         automodActive = true;
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER, source))), "Graduated B2 loads");
         long t = 1794600000L;
+        // Graduated B2 assertions require the independent B2 path.
+        v4Event("command", "me", "mod motore c off", t, null, "");
         v4Event("command", "me", "mod canali add #room", t, null, "");
         v4Event("command","me","mod motore b2 live",t,null,"");
         for (int i=0;i<3;i++) {
