@@ -346,6 +346,57 @@ public final class IdentityArchive {
         // Reuse the tuple arguments; OR IGNORE keeps existing dates and blocks.
         db.execSQL("INSERT OR IGNORE INTO recognition_keys(identity_id,kind,p1,p2,p3,first_seen,last_seen)"
                 +" SELECT ?3,column1,column2,column3,column4,?1,?2 FROM (VALUES "+tuples+")",args.toArray());
+        refreshBlocks(db,id,true);
+    }
+
+    private static void refreshBlocks(SQLiteDatabase db,long id,boolean onlyIfExcluded){
+        db.execSQL("UPDATE recognition_keys SET blocked=(blocked&1)|2*((kind,p1,p2,p3) IN"
+                +"(SELECT p.kind,p.p1,p.p2,p.p3 FROM key_parameters p JOIN parameter_blocks b"
+                +" USING(identity_id,field,atom) WHERE p.identity_id=?)) WHERE identity_id=?"
+                +(onlyIfExcluded?" AND identity_id IN(SELECT identity_id FROM parameter_blocks)":""),
+                new Object[]{id,id});
+    }
+
+    public static final class Parameter {
+        public final int field;
+        public final long atom;
+        public final String value;
+        public final boolean blocked;
+        Parameter(Cursor c){field=c.getInt(0);atom=c.getLong(1);value=field>=5?describeSuffix(c.getString(2),field-3):c.getString(2);blocked=c.getInt(3)!=0;}
+    }
+
+    public synchronized List<Parameter> parameters(long node,long now,int offset,int limit){
+        checkLimit(limit);
+        List<Parameter> result=new ArrayList<>();
+        if(!file.exists())return result;
+        try(Cursor c=store.getReadableDatabase().rawQuery("SELECT p.field,p.atom,a.value,EXISTS(SELECT 1 FROM parameter_blocks b"
+                +" WHERE b.identity_id=? AND b.field=p.field AND b.atom=p.atom)"
+                +" FROM (SELECT field,atom FROM key_parameters WHERE identity_id=? AND (last_seen>=? OR "+pinned("identity_id")+")"
+                +" UNION SELECT field,atom FROM parameter_blocks WHERE identity_id=?) p JOIN atoms a ON a.id=p.atom"
+                +" ORDER BY p.field,a.value LIMIT ? OFFSET ?",new String[]{str(node),str(node),
+                        str(now-IdentityArchiveSettings.retentionDays(context)*DAY_MS),str(node),str(limit),str(offset)})){
+            while(c.moveToNext())result.add(new Parameter(c));
+        }
+        return result;
+    }
+
+    public synchronized boolean setParameters(long node,long g,List<Parameter> page,boolean[] checked){
+        if(g!=generation()||!file.exists()||page.size()!=checked.length)return false;
+        SQLiteDatabase db=store.getWritableDatabase();
+        db.beginTransaction();
+        try{
+            for(int i=0;i<checked.length;i++){
+                Parameter p=page.get(i);
+                if(p.blocked==checked[i])continue;
+                int changed=checked[i]?updateRows(db,"INSERT OR IGNORE INTO parameter_blocks"
+                        +" SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM key_parameters WHERE identity_id=? AND field=? AND atom=?)",
+                        node,p.field,p.atom,node,p.field,p.atom):db.delete("parameter_blocks",
+                        "identity_id=? AND field=? AND atom=?",new String[]{str(node),str(p.field),str(p.atom)});
+                if(changed!=1)return false;
+            }
+            refreshBlocks(db,node,false);db.setTransactionSuccessful();
+        }finally{db.endTransaction();}
+        invalidateModerationEvidence();return true;
     }
 
     public static final class Evidence {
@@ -782,10 +833,10 @@ public final class IdentityArchive {
     public static final class Membership {
         public final long node,other,lastSeen;
         public final String kind,key;
-        public final boolean blocked;
-        Membership(long node,long other,long lastSeen,String kind,String key,boolean blocked) {
+        public final boolean blocked,parameterBlocked;
+        Membership(long node,long other,long lastSeen,String kind,String key,int blocked) {
             this.node=node;this.other=other;this.lastSeen=lastSeen;
-            this.kind=kind;this.key=key;this.blocked=blocked;
+            this.kind=kind;this.key=key;this.blocked=blocked!=0;parameterBlocked=(blocked&2)!=0;
         }
     }
 
@@ -822,7 +873,7 @@ public final class IdentityArchive {
                 IdentityRecognition.Kind kind=IdentityRecognition.Kind.fromCode(c.getInt(0));
                 String packed=kind.keyArity()==2?IdentityRecognition.pack(c.getString(1),c.getString(2))
                         :IdentityRecognition.pack(c.getString(1),c.getString(2),c.getString(3));
-                rows.add(new Membership(id,0,c.getLong(4),kind.name(),packed,c.getInt(5)!=0));
+                rows.add(new Membership(id,0,c.getLong(4),kind.name(),packed,c.getInt(5)));
             }
         }
         if(rows.size()<=limit) {
@@ -831,7 +882,7 @@ public final class IdentityArchive {
                     +" ORDER BY last_seen DESC,left_id,right_id,kind LIMIT ? OFFSET ?",
                     new String[]{str(id),str(id),cutoff,str(limit+1-rows.size()),str(Math.max(0,offset-keyCount))})) {
                 while(c.moveToNext())rows.add(new Membership(id,c.getLong(0)==id?c.getLong(1):c.getLong(0),
-                        c.getLong(3),c.getString(2),"",c.getInt(4)!=0));
+                        c.getLong(3),c.getString(2),"",c.getInt(4)));
             }
         }
         boolean complete=rows.size()<=limit;
@@ -845,7 +896,7 @@ public final class IdentityArchive {
      * Compare the current blocked state too: do not overwrite a newer manual edit.
      */
     public synchronized boolean setMembershipBlocked(Membership m,long expectedGeneration,long now,boolean blocked) {
-        if(m==null||expectedGeneration!=generation()||!file.exists()||m.blocked==blocked)return false;
+        if(m==null||m.parameterBlocked||expectedGeneration!=generation()||!file.exists()||m.blocked==blocked)return false;
         SQLiteDatabase db=store.getWritableDatabase();
         String cutoff=str(now-IdentityArchiveSettings.retentionDays(context)*DAY_MS);
         ContentValues update=new ContentValues();
@@ -877,12 +928,15 @@ public final class IdentityArchive {
         if(kind==IdentityRecognition.Kind.NICK_IP1||kind==IdentityRecognition.Kind.NICK_IP2
                 ||kind==IdentityRecognition.Kind.IDENT_IP1||kind==IdentityRecognition.Kind.IDENT_IP2) {
             int n=(kind==IdentityRecognition.Kind.NICK_IP2||kind==IdentityRecognition.Kind.IDENT_IP2)?3:2;
-            String value=parts[parts.length-1];
-            if(value.startsWith("2:")||value.charAt(2)>='6')n++;
-            String[] suffix=IdentityRecognition.unpack(value,n);
-            parts[parts.length-1]=String.join(".",java.util.Arrays.copyOfRange(suffix,1,n))+".IP";
+            parts[parts.length-1]=describeSuffix(parts[parts.length-1],n);
         }
         return android.text.TextUtils.join(" + ",java.util.Arrays.copyOfRange(parts,start,parts.length));
+    }
+
+    private static String describeSuffix(String value,int n) {
+        if(value.startsWith("2:")||value.charAt(2)>='6')n++;
+        String[] suffix=IdentityRecognition.unpack(value,n);
+        return String.join(".",java.util.Arrays.copyOfRange(suffix,1,n))+".IP";
     }
 
     private static void checkLimit(int limit) {
@@ -894,7 +948,7 @@ public final class IdentityArchive {
         if(!file.exists())return;
         SQLiteDatabase db=store.getWritableDatabase();
         long[] k=keyRefs(db,null,parseKey(kind,key));
-        db.execSQL("UPDATE recognition_keys SET blocked=? WHERE identity_id=? AND kind=? AND p1=? AND p2=? AND p3=?",
+        db.execSQL("UPDATE recognition_keys SET blocked=(blocked&2)|? WHERE identity_id=? AND kind=? AND p1=? AND p2=? AND p3=?",
                 new Object[]{blocked?1:0,id,k[0],k[1],k[2],k[3]});
         invalidateModerationEvidence();
     }
@@ -945,7 +999,7 @@ public final class IdentityArchive {
     private static String pinned(String id) {
         return "("+id+" IN(SELECT identity_id FROM private_history_pins"
                 +" UNION ALL SELECT r.identity_id FROM private_account_pins p JOIN account_anchors x ON x.id=p.account_id"
-                +" JOIN recognition_keys r ON r.kind=1 AND r.p2=x.account AND r.blocked=0"
+                +" JOIN recognition_keys r ON r.kind=1 AND r.p2=x.account"
                 +" JOIN identities t ON t.id=r.identity_id AND t.network=x.network"
                 +" JOIN atoms m ON m.id=r.p1 AND m.value=CASE x.mapping WHEN 1 THEN 'ASCII' WHEN 2 THEN 'RFC1459' ELSE 'STRICT_RFC1459' END))";
     }
@@ -1085,17 +1139,6 @@ public final class IdentityArchive {
         lastPrune=0;
     }
 
-    synchronized IdentityRecognition.Sample storedPrivateSample(long id,long now) {
-        if(id<=0||!file.exists())return null;
-        try(Cursor c=store.getReadableDatabase().rawQuery("SELECT t.network,o.mapping,n.value,i.value,h.value,a.value"
-                +" FROM observed_nodes o JOIN identities t ON t.id=o.identity_id"
-                +" JOIN atoms n ON n.id=o.nick JOIN atoms i ON i.id=o.ident JOIN atoms h ON h.id=o.host"
-                +" JOIN atoms a ON a.id=o.account WHERE o.identity_id=?",new String[]{str(id)})) {
-            if(!c.moveToFirst())return null;
-            return new IdentityRecognition.Sample(c.getString(0),mappingFromCode(c.getInt(1)),c.getString(2),
-                    c.getString(3),c.getString(4),c.getString(5),now);
-        }
-    }
 
     private static String retainedLink() {
         return "("+pinned("identity_links.left_id")+" AND "+pinned("identity_links.right_id")+")";
@@ -1458,7 +1501,7 @@ public final class IdentityArchive {
                         +" AND NOT EXISTS(SELECT 1 FROM private_history_pins p"
                         +" JOIN observed_nodes o ON o.identity_id=p.identity_id"
                         +" JOIN identities t ON t.id=o.identity_id"
-                        +" JOIN recognition_keys k ON k.identity_id=o.identity_id AND k.kind=1 AND k.blocked=0"
+                        +" JOIN recognition_keys k ON k.identity_id=o.identity_id AND k.kind=1"
                         +" WHERE t.network=account_anchors.network AND o.mapping=account_anchors.mapping"
                         +" AND k.p2=account_anchors.account)",new Object[]{cutoff});
             }
@@ -1467,7 +1510,7 @@ public final class IdentityArchive {
             db.execSQL("DELETE FROM atoms WHERE id NOT IN (SELECT nick FROM observed_nodes UNION SELECT ident FROM observed_nodes"
                     + " UNION SELECT host FROM observed_nodes UNION SELECT account FROM observed_nodes"
                     + " UNION SELECT account_key FROM observed_nodes UNION SELECT p1 FROM recognition_keys"
-                    + " UNION SELECT p2 FROM recognition_keys UNION SELECT p3 FROM recognition_keys"
+                    + " UNION SELECT p2 FROM recognition_keys UNION SELECT p3 FROM recognition_keys UNION SELECT atom FROM parameter_blocks"
                     + " UNION SELECT nick FROM identity_aliases UNION SELECT nick_key FROM identity_aliases"
                     + " UNION SELECT account_key FROM identity_aliases UNION SELECT network FROM technical_masks"
                     + " UNION SELECT ident FROM technical_masks UNION SELECT host FROM technical_masks"
@@ -1521,7 +1564,7 @@ public final class IdentityArchive {
     }
 
     private static final class Store extends SQLiteOpenHelper {
-        Store(Context context, String path) { super(context,path,null,20); }
+        Store(Context context, String path) { super(context,path,null,21); }
         @Override public void onConfigure(SQLiteDatabase db) {
             db.setForeignKeyConstraintsEnabled(true);
         }
@@ -1534,6 +1577,18 @@ public final class IdentityArchive {
             createAccountPins(db);
             createSessionLinks(db);
             createUnassigned(db);
+            createParameterBlocks(db);
+        }
+
+        private void createParameterBlocks(SQLiteDatabase db){
+            db.execSQL("CREATE TABLE IF NOT EXISTS parameter_blocks(identity_id INTEGER REFERENCES identities(id) ON DELETE CASCADE,"
+                    +"field INTEGER,atom INTEGER REFERENCES atoms(id),PRIMARY KEY(identity_id,field,atom)) WITHOUT ROWID");
+            String cols="identity_id,kind,p1,p2,p3,last_seen,";
+            db.execSQL("CREATE VIEW IF NOT EXISTS key_parameters AS SELECT "+cols
+                    +"CASE WHEN kind=1 THEN 3 WHEN kind=7 THEN 2 WHEN kind<7 THEN 0 ELSE 1 END field,"
+                    +"CASE WHEN kind<7 THEN p2 ELSE p1 END atom FROM recognition_keys UNION ALL SELECT "+cols
+                    +"CASE WHEN kind IN(3,7) THEN 1 WHEN kind IN(4,8) THEN 4 WHEN kind IN(5,9) THEN 5 ELSE 6 END,"
+                    +"CASE WHEN kind<7 THEN p3 ELSE p2 END FROM recognition_keys WHERE kind<>1");
         }
         private void createUnassigned(SQLiteDatabase db) {
             db.execSQL("CREATE TABLE IF NOT EXISTS unassigned_observations(mask_id INTEGER NOT NULL REFERENCES technical_masks(id),"
@@ -1654,8 +1709,9 @@ public final class IdentityArchive {
         }
 
         @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {
-            if(newVersion!=20||oldVersion<1||oldVersion>19)
+            if(newVersion!=21||oldVersion<1||oldVersion>20)
                 throw new IllegalStateException("Unsupported identity archive schema");
+            db.execSQL("DROP VIEW IF EXISTS key_parameters");
             if(oldVersion<18){
                 db.execSQL("DROP TABLE IF EXISTS unassigned_observations");
                 upgradeLegacy(db,oldVersion);
@@ -1663,8 +1719,11 @@ public final class IdentityArchive {
             createUnassigned(db);
             // Old IP2 is exactly the new IP1 for long cloaks.
             String suffix=" AND CASE WHEN kind<7 THEN p3 ELSE p2 END IN(SELECT id FROM atoms WHERE value GLOB '1:[6-9]*' OR value GLOB '2:*')";
-            db.delete("recognition_keys","kind IN(5,9)"+suffix,null);
-            db.execSQL("UPDATE recognition_keys SET kind=kind-1 WHERE kind IN(6,10)"+suffix);
+            if(oldVersion<20){
+                db.delete("recognition_keys","kind IN(5,9)"+suffix,null);
+                db.execSQL("UPDATE recognition_keys SET kind=kind-1 WHERE kind IN(6,10)"+suffix);
+            }
+            createParameterBlocks(db);
         }
         private void upgradeLegacy(SQLiteDatabase db,int oldVersion) {
             createSessionLinks(db);

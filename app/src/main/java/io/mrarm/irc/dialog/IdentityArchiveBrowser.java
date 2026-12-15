@@ -670,6 +670,8 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
             List<Row> data=new ArrayList<>();
             data.add(new Row(tr(R.string.identity_browser_related),()->showRelated(id,g,0)));
             for(IdentityArchive.Mask m:result.masks)data.add(maskRow(m,result.snapshot.network,null,null));
+            data.add(new Row(tr(R.string.identity_browser_exclude)+" / "+tr(R.string.identity_browser_restore),
+                    ()->showParameters(id,g,onBack,0)));
             if(!result.snapshot.complete)data.add(new Row(tr(R.string.identity_browser_masks_limited),null));
             if(!result.events.isEmpty()) {
                 data.add(new Row(tr(R.string.identity_browser_session_history),null));
@@ -685,7 +687,7 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
             else data.add(new Row(tr(R.string.identity_browser_evidence_help),null));
             for(IdentityArchive.Membership m:result.memberships.rows) {
                 String description=membershipText(m,result.linkedMasks.get(m.other));
-                data.add(new Row(description,()->confirmEdit(m,g,onBack,description)));
+                data.add(new Row(description,m.parameterBlocked?null:()->confirmEdit(m,g,onBack,description)));
             }
             if(offset>0)data.add(new Row(tr(R.string.identity_browser_previous),()->showNode(id,g,onBack,offset-DETAIL_LIMIT)));
             if(!result.memberships.complete||result.events.size()>DETAIL_LIMIT)
@@ -747,6 +749,30 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
             render(summary,data);
         });
     }
+    private void showParameters(long id,long g,Runnable back,int offset){
+        load(g,a->a.parameters(id,System.currentTimeMillis(),offset,PAGE+1),page->{
+            boolean more=page.size()>PAGE;
+            if(more)page.remove(PAGE);
+            String[] labels=new String[page.size()];
+            boolean[] excluded=new boolean[page.size()];
+            String[] fields={tr(R.string.identity_browser_field_nick),tr(R.string.identity_browser_field_ident),
+                    tr(R.string.identity_browser_field_host),tr(R.string.identity_kind_account),"Provider","IP1","IP2"};
+            for(int i=0;i<page.size();i++){
+                IdentityArchive.Parameter p=page.get(i);
+                labels[i]=fields[p.field]+": "+p.value;excluded[i]=p.blocked;
+            }
+            AlertDialog.Builder dialog=new AlertDialog.Builder(context).setTitle(R.string.identity_browser_exclude)
+                    .setMultiChoiceItems(labels,excluded,(d,i,value)->excluded[i]=value)
+                    .setNegativeButton(android.R.string.cancel,null)
+                    .setPositiveButton(android.R.string.ok,(d,w)->load(g,a->a.setParameters(id,g,page,excluded),
+                            ok->{if(!ok)Toast.makeText(context,R.string.identity_browser_changed,Toast.LENGTH_SHORT).show();
+                                showNode(id,g,back);}));
+            if(more)dialog.setNeutralButton(R.string.identity_browser_next,(d,w)->showParameters(id,g,back,offset+PAGE));
+            else if(offset>0)dialog.setNeutralButton(R.string.identity_browser_previous,(d,w)->showParameters(id,g,back,0));
+            dialog.show();
+        });
+    }
+
     private void confirmEdit(IdentityArchive.Membership m,long g,Runnable onBack,String description) {
         new AlertDialog.Builder(context)
                 .setTitle(m.blocked?R.string.identity_browser_restore:R.string.identity_browser_exclude)

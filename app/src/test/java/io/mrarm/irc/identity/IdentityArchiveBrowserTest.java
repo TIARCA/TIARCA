@@ -116,6 +116,27 @@ public class IdentityArchiveBrowserTest {
         assertTrue(search("one",IdentityArchive.SearchField.HOST,"host",later,0,50).observations.isEmpty());
     }
 
+    @Test public void parameterExclusionsSurviveReopenAndOverlappingRestoration(){
+        IdentityRecognition.Sample a=s("one","Alice","abcdef","host1","",now);
+        IdentityRecognition.Sample b=s("one","Alice","abcdef","host2","",now);
+        write(a,b);
+        long id=archive.findObservationNode(a),g=IdentityArchive.generation();
+        List<IdentityArchive.Parameter> p=archive.parameters(id,now,0,50);
+        boolean[] blocked=new boolean[p.size()];
+        for(int i=0;i<p.size();i++)blocked[i]=p.get(i).field==0||p.get(i).field==1;
+        assertTrue(archive.setParameters(id,g,p,blocked));
+        assertEquals(Collections.singletonList(id),archive.related(id,now,50).ids);
+        archive.close();write(a,b);
+        assertEquals(Collections.singletonList(id),archive.related(id,now,50).ids);
+        p=archive.parameters(id,now,0,50);blocked=new boolean[p.size()];
+        for(int i=0;i<p.size();i++)blocked[i]=p.get(i).field==1;
+        assertTrue(archive.setParameters(id,g,p,blocked));
+        assertEquals(Collections.singletonList(id),archive.related(id,now,50).ids);
+        p=archive.parameters(id,now,0,50);
+        assertTrue(archive.setParameters(id,g,p,new boolean[p.size()]));
+        assertEquals(2,archive.related(id,now,50).ids.size());
+    }
+
     @Test public void excludedEvidenceCanBeRestoredWithoutRecreatingExpiredNodes() {
         IdentityRecognition.Sample a=s("one","Alice","abcdef","host1","",now);
         IdentityRecognition.Sample b=s("one","Alice","abcdef","host2","",now);

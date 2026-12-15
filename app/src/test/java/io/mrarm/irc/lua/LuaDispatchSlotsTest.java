@@ -7,7 +7,7 @@ import static org.junit.Assert.*;
 
 public class LuaDispatchSlotsTest {
     @Test public void storageEventsWaitAcrossNetworksButOtherScriptsProceed() {
-        LuaDispatchSlots slots = new LuaDispatchSlots(4);
+        LuaDispatchSlots slots = new LuaDispatchSlots();
         ArrayList<String> events = new ArrayList<>();
         LuaDispatchSlots.Ticket a = slots.reserve("mod",false,false);
         LuaDispatchSlots.Ticket b = slots.reserve("mod",false,false);
@@ -28,7 +28,7 @@ public class LuaDispatchSlotsTest {
     }
 
     @Test public void ordinaryBurstRetainsAllEventsAndLimitsActiveWork() {
-        LuaDispatchSlots slots=new LuaDispatchSlots(2);
+        LuaDispatchSlots slots=new LuaDispatchSlots();
         ArrayList<LuaDispatchSlots.Ticket> tickets=new ArrayList<>();
         ArrayList<Integer> delivered=new ArrayList<>();
         for(int i=0;i<5000;i++){
@@ -40,19 +40,19 @@ public class LuaDispatchSlotsTest {
         }
         assertEquals(5000,slots.ordinarySize());
         assertEquals(5000,slots.ordinaryPeak());
-        assertEquals(2,delivered.size());
+        assertEquals(3,delivered.size());
         for(int i=0;i<5000;i++){
             assertEquals(i,delivered.get(i).intValue());
             Runnable ready=slots.finish(tickets.get(i));
             if(ready!=null)ready.run();
-            assertTrue(delivered.size()<=Math.min(5000,i+3));
+            assertTrue(delivered.size()<=Math.min(5000,i+4));
         }
         assertEquals(5000,delivered.size());
         assertEquals(0,slots.size());
     }
 
     @Test public void autoModBurstsRetainRawFifoWorkBeyondOrdinaryQuota() {
-        LuaDispatchSlots slots = new LuaDispatchSlots(32);
+        LuaDispatchSlots slots = new LuaDispatchSlots();
         ArrayList<LuaDispatchSlots.Ticket> tickets = new ArrayList<>();
         ArrayList<Integer> prepared = new ArrayList<>();
         for (int i=0;i<32;i++)
@@ -81,7 +81,7 @@ public class LuaDispatchSlotsTest {
     }
 
     @Test public void harvesterHasIndependentFifoBeyondBothOtherQueues() {
-        LuaDispatchSlots slots=new LuaDispatchSlots(32);
+        LuaDispatchSlots slots=new LuaDispatchSlots();
         for(int i=0;i<32;i++)assertNotNull(slots.reserve("ordinary"+i,false,false));
         LuaDispatchSlots.Ticket mod=slots.reserve("mod",true,false);
         slots.submit(mod,()->{}).run();
@@ -111,7 +111,7 @@ public class LuaDispatchSlotsTest {
     }
 
     @Test public void harvesterCancellationDoesNotLeakQuotaOrExecuteOldWork() {
-        LuaDispatchSlots slots=new LuaDispatchSlots(1);
+        LuaDispatchSlots slots=new LuaDispatchSlots();
         LuaDispatchSlots.Ticket first=slots.reserve("harvester",false,true);
         LuaDispatchSlots.Ticket second=slots.reserve("harvester",false,true);
         slots.submit(first,()->{}).run();
@@ -125,7 +125,7 @@ public class LuaDispatchSlotsTest {
     }
 
     @Test public void fiveThousandDiskRowsUseOneSlotAndDoNotOvertakeACommand() {
-        LuaDispatchSlots slots=new LuaDispatchSlots(32);
+        LuaDispatchSlots slots=new LuaDispatchSlots();
         LuaInboxBatch batch=new LuaInboxBatch("mod",1,0,5000,0);
         LuaDispatchSlots.Ticket current=slots.reserve("mod",true,false);
         current.inboxBatch=batch;
@@ -171,7 +171,7 @@ public class LuaDispatchSlotsTest {
     }
 
     @Test public void autoModCancellationDoesNotPrepareDeferredEventsOrLeakQuota() {
-        LuaDispatchSlots slots=new LuaDispatchSlots(1);
+        LuaDispatchSlots slots=new LuaDispatchSlots();
         LuaDispatchSlots.Ticket a=slots.reserve("automod",true,false);
         LuaDispatchSlots.Ticket b=slots.reserve("automod",true,false);
         slots.submit(a,()->{});
@@ -185,7 +185,7 @@ public class LuaDispatchSlotsTest {
     }
 
     @Test public void oldRepliesAndCancelledDeferredEventsCannotReleaseNewGeneration() {
-        LuaDispatchSlots slots = new LuaDispatchSlots(2);
+        LuaDispatchSlots slots = new LuaDispatchSlots();
         LuaDispatchSlots.Ticket a = slots.reserve("mod",false,false);
         LuaDispatchSlots.Ticket b = slots.reserve("mod",false,false);
         slots.submit(a, () -> {});

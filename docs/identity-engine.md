@@ -2,6 +2,19 @@
 
 ## Current normative identity contract (2026-12-15)
 
+Manual exclusions (schema 21): the parameter selector excludes exact
+observed nickname, ident, host, account, provider or IP1/IP2 values on the
+selected technical node. It preserves the raw observation and message
+owners. Individual key exclusions and parameter exclusions remain
+independent; reobserving a blocked value does not enable new key
+combinations using it. Other unsuppressed OR paths can still connect the
+same observations. PVT inventory groups use the same component projection.
+
+Lua dispatch uses a single FIFO per installed script, at most eight
+installed scripts; obsolete replies cannot finish a replacement ticket.
+The ordinary backlog is still memory-resident. This change does not
+establish crash durability or measured Android resource improvements.
+
 Within the same network, logical identity is the transitive closure of
 **C1 OR C2 OR C3 OR C4 OR C5 OR C6 OR C7 OR C8**. A single valid,
 unsuppressed criterion is sufficient; a failed criterion, a different

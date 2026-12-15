@@ -61,7 +61,6 @@ import io.mrarm.irc.ServerConnectionManager;
  */
 public final class LuaScriptDispatcher {
     private static LuaScriptDispatcher instance;
-    private static final int MAX_PENDING_EVENTS = 32;
     private static final long SEND_INTERVAL_MS = 5000L;
     private static final long SERVER_INTERVAL_MS = 1500L;
     private static final long WHO_INTERVAL_MS = 60000L;
@@ -84,7 +83,7 @@ public final class LuaScriptDispatcher {
     private final AtomicInteger sequence = new AtomicInteger();
     private final String observationSession = UUID.randomUUID().toString();
     private final java.util.concurrent.atomic.AtomicLong observationSequence = new java.util.concurrent.atomic.AtomicLong();
-    private final LuaDispatchSlots dispatchSlots = new LuaDispatchSlots(MAX_PENDING_EVENTS);
+    private final LuaDispatchSlots dispatchSlots = new LuaDispatchSlots();
     private final LuaEngineMetrics metrics = new LuaEngineMetrics();
     private final LuaAutoModInbox inbox;
     private final LuaScriptPolicyEpochs inboxPolicies = new LuaScriptPolicyEpochs();
@@ -129,11 +128,7 @@ public final class LuaScriptDispatcher {
     // Coordinator worker only; the sandbox caches the last full committed revision.
     private final Map<String,LuaScriptStorage.Snapshot> sentStorage = new HashMap<>();
     private final AtomicInteger queuedEvents = new AtomicInteger();
-    private final AtomicInteger ordinaryIngress = new AtomicInteger();
-    private final AtomicInteger autoModIngress = new AtomicInteger();
-    private final AtomicInteger autoModIngressPeak = new AtomicInteger();
-    private final AtomicInteger harvesterIngress=new AtomicInteger();
-    private final AtomicInteger harvesterIngressPeak=new AtomicInteger();
+    private final AtomicInteger ingressPeak=new AtomicInteger();
     private final Map<Integer, Pending> pending = new ConcurrentHashMap<>();
     private final LuaEventSubscriptions subscriptions = new LuaEventSubscriptions();
     private final AtomicInteger identityEpoch = new AtomicInteger();
@@ -984,15 +979,10 @@ public final class LuaScriptDispatcher {
         } else if ("perf".equals(builtin)) {
             for (String line : metrics.lines()) lines.add("[Lua] " + line);
             lines.add("[Lua] " + metrics.outageLine(SystemClock.elapsedRealtime()));
-            lines.add("[Lua] Coda ingresso totale: " + queuedEvents.get()
-                    + "; ordinaria: " + ordinaryIngress.get()
-                    + "; slot ordinari: " + dispatchSlots.ordinarySize() + "; picco " + dispatchSlots.ordinaryPeak());
-            lines.add("[Lua] AutoMod coda ingresso: " + autoModIngress.get()
-                    + "; picco " + autoModIngressPeak.get() + "; consegne in attesa/attive: "
-                    + dispatchSlots.autoModSize() + "; picco " + dispatchSlots.autoModPeak());
-            lines.add("[Lua] Harvester coda ingresso: "+harvesterIngress.get()
-                    +"; picco "+harvesterIngressPeak.get()+"; consegne in attesa/attive: "
-                    +dispatchSlots.harvesterSize()+"; picco "+dispatchSlots.harvesterPeak());
+            lines.add("[Lua] Ingressi: "+queuedEvents.get()+"; picco "+ingressPeak.get()
+                    +"; ordinari "+dispatchSlots.ordinarySize()+"/"+dispatchSlots.ordinaryPeak()
+                    +"; AutoMod "+dispatchSlots.autoModSize()+"/"+dispatchSlots.autoModPeak()
+                    +"; Harvester "+dispatchSlots.harvesterSize()+"/"+dispatchSlots.harvesterPeak());
             lines.add("[Lua] AutoMod azioni in attesa: "+autoEffects.size()+"; picco "+autoEffects.peak()
                     +"; accodate "+metrics.count(LuaEngineMetrics.Count.AUTO_EFFECT_QUEUED)
                     +"; consegnate al trasporto "+metrics.count(LuaEngineMetrics.Count.AUTO_EFFECT_HANDLED)
@@ -1213,10 +1203,6 @@ public final class LuaScriptDispatcher {
         return script!=null&&"harvester.lua".equals(script.name)&&script.allowStorage;
     }
 
-    private static boolean ordinaryQueue(LuaScriptStore.Script script) {
-        return !queuedAutoMod(script)&&!queuedHarvester(script);
-    }
-
     private void inboxError(Throwable failure) {
         metrics.inc(LuaEngineMetrics.Count.INBOX_FAILURE);
         android.util.Log.e("TIARCA-Lua","AutoMod inbox unavailable",failure);
@@ -1224,9 +1210,9 @@ public final class LuaScriptDispatcher {
 
     /** Idle worker maintenance, never a condition for accepting a message. */
     private void maintainAutoModDatabases() {
-        if(!running||inboxDepth.get()!=0||autoModIngress.get()!=0||harvesterIngress.get()!=0)return;
+        if(!running||inboxDepth.get()!=0||queuedEvents.get()!=0||dispatchSlots.size()!=0)return;
         store.compactStorageFreedPages();
-        if(inboxDepth.get()==0&&autoModIngress.get()==0&&harvesterIngress.get()==0)
+        if(inboxDepth.get()==0&&queuedEvents.get()==0)
             inbox.compactFreedPages();
     }
 
@@ -1533,13 +1519,13 @@ public final class LuaScriptDispatcher {
         if(!durable.isEmpty()) {
             final Map<String,Integer> policies=new HashMap<>();
             for(LuaScriptStore.Script script:durable)policies.put(script.id,captureInboxPolicy(script));
-            autoModIngressPeak.accumulateAndGet(autoModIngress.incrementAndGet(),Math::max);
+            ingressPeak.accumulateAndGet(queuedEvents.incrementAndGet(),Math::max);
             savedToWorker=postIngress(()->{
                 if(!persistInbox(durable,input,policies))return false;
-                autoModIngress.decrementAndGet();return true;
+                queuedEvents.decrementAndGet();return true;
             });
             if(!savedToWorker){
-                autoModIngress.decrementAndGet();metrics.inc(LuaEngineMetrics.Count.POST_FAILED);
+                queuedEvents.decrementAndGet();metrics.inc(LuaEngineMetrics.Count.POST_FAILED);
             }
             else recipients.removeIf(s -> policies.containsKey(s.id));
         }
@@ -1568,14 +1554,7 @@ public final class LuaScriptDispatcher {
             else metrics.inc(LuaEngineMetrics.Count.FILTERED);
             return durableAccepted;
         }
-        final boolean autoMod=recipients.stream().anyMatch(LuaScriptDispatcher::queuedAutoMod);
-        final boolean harvester=recipients.stream().anyMatch(LuaScriptDispatcher::queuedHarvester);
-        final boolean ordinary=recipients.stream().anyMatch(LuaScriptDispatcher::ordinaryQueue);
-        // Raw ingress is retained; slots limit materialized work, not observations.
-        queuedEvents.incrementAndGet();
-        if(ordinary)ordinaryIngress.incrementAndGet();
-        if(autoMod)autoModIngressPeak.accumulateAndGet(autoModIngress.incrementAndGet(),Math::max);
-        if(harvester)harvesterIngressPeak.accumulateAndGet(harvesterIngress.incrementAndGet(),Math::max);
+        ingressPeak.accumulateAndGet(queuedEvents.incrementAndGet(),Math::max);
         Runnable process=()->{
             try{
                 if(!currentInput(input)){
@@ -1594,11 +1573,11 @@ public final class LuaScriptDispatcher {
                     if(ready!=null)ready.run();
                 }
                 if(!eligible)metrics.inc(LuaEngineMetrics.Count.STALE_INPUT);
-            }finally{releaseIngress(ordinary,autoMod,harvester);}
+            }finally{queuedEvents.decrementAndGet();}
         };
         boolean accepted=postIngress(()->{process.run();return true;});
         if (!accepted) {
-            releaseIngress(ordinary, autoMod, harvester);
+            queuedEvents.decrementAndGet();
             metrics.inc(LuaEngineMetrics.Count.POST_FAILED);
         }
         if(accepted||durableAccepted)metrics.inc(LuaEngineMetrics.Count.ENQUEUED);
@@ -1685,16 +1664,13 @@ public final class LuaScriptDispatcher {
         }
     }
 
-    private void releaseIngress(boolean ordinary, boolean autoMod, boolean harvester) {
-        queuedEvents.decrementAndGet();
-        if (ordinary) ordinaryIngress.decrementAndGet();
-        if (autoMod) autoModIngress.decrementAndGet();
-        if (harvester) harvesterIngress.decrementAndGet();
+    private ServerConnectionInfo connection(String server) {
+        return ServerConnectionManager.getInstance(context).getConnection(UUID.fromString(server));
     }
 
     private ServerConnectionData liveConnectionData(String server) {
         try {
-            ServerConnectionInfo conn=ServerConnectionManager.getInstance(context).getConnection(UUID.fromString(server));
+            ServerConnectionInfo conn=connection(server);
             if(conn!=null&&conn.isConnected()&&conn.getApiInstance() instanceof ServerConnectionApi)
                 return ((ServerConnectionApi)conn.getApiInstance()).getServerConnectionData();
         } catch(RuntimeException ignored) { }
@@ -1848,8 +1824,7 @@ public final class LuaScriptDispatcher {
                 enqueueOnly("history", server, channel, nick,
                         body == null ? "" : body, token, when, script.id);
         try {
-            ServerConnectionInfo conn = ServerConnectionManager.getInstance(context)
-                    .getConnection(UUID.fromString(server));
+            ServerConnectionInfo conn = connection(server);
             if (conn == null || !(conn.getApiInstance() instanceof ServerConnectionApi)) {
                 respond.accept(null, 0L);
                 return;
@@ -1929,8 +1904,7 @@ public final class LuaScriptDispatcher {
             LuaScriptStore.Script restartScript = store.find(id);
             ServerConnectionInfo conn = null;
             try {
-                conn = ServerConnectionManager.getInstance(context)
-                        .getConnection(UUID.fromString(request.server));
+                conn = connection(request.server);
             } catch (RuntimeException ignored) { }
             if (conn != null)
                 restartResult(conn, request.server, request.generation,
@@ -2148,8 +2122,7 @@ public final class LuaScriptDispatcher {
                                 request.nick, LuaAutoModReport.canonicalLine(value), script.name, request.eventTimestamp,
                                 null, null, null, null, null, request.sourceId);
                     try {
-                        ServerConnectionInfo connection = ServerConnectionManager
-                                .getInstance(context).getConnection(UUID.fromString(request.server));
+                        ServerConnectionInfo connection = connection(request.server);
                         if (connection != null && connection.getApiInstance() instanceof ServerConnectionApi) {
                             ((ServerConnectionApi) connection.getApiInstance()).getServerConnectionData()
                                     .getServerStatusData().addMessage(report);
@@ -2231,8 +2204,7 @@ public final class LuaScriptDispatcher {
                 if ("command".equals(request.event) || "identity".equals(request.event) ||
                         "journal_status".equals(request.event)) {
                     try {
-                        ServerConnectionInfo conn = ServerConnectionManager.getInstance(context)
-                                .getConnection(UUID.fromString(request.server));
+                        ServerConnectionInfo conn = connection(request.server);
                         if (conn != null && conn.isConnected() &&
                                 conn.getApiInstance() instanceof ServerConnectionApi) {
                             String localText = "[Lua: " + script.name + "] " +
@@ -2320,8 +2292,7 @@ public final class LuaScriptDispatcher {
 
     private String journalNetworkName(String server) {
         try {
-            ServerConnectionInfo connection = ServerConnectionManager.getInstance(context)
-                    .getConnection(UUID.fromString(server));
+            ServerConnectionInfo connection = connection(server);
             return connection == null ? null : connection.getName();
         } catch (RuntimeException ignored) {
             return null;
@@ -2343,8 +2314,7 @@ public final class LuaScriptDispatcher {
                 now - lastServerSend.getOrDefault(request.server, -SERVER_INTERVAL_MS) <
                         SERVER_INTERVAL_MS) return;
         try {
-            ServerConnectionInfo conn = ServerConnectionManager.getInstance(context)
-                    .getConnection(UUID.fromString(request.server));
+            ServerConnectionInfo conn = connection(request.server);
             if (conn == null || !conn.isConnected() || conn.getApiInstance() == null) return;
             // No raw IRC commands and no arbitrary target: only reply to the
             // incoming channel/private conversation on this explicitly approved server.
@@ -2394,8 +2364,7 @@ public final class LuaScriptDispatcher {
                 console.generation(request.server) != request.generation) return -1L;
         LuaScriptStore.Script current = store.find(snapshot.id);
         try {
-            ServerConnectionInfo conn = ServerConnectionManager.getInstance(context)
-                    .getConnection(UUID.fromString(request.server));
+            ServerConnectionInfo conn = connection(request.server);
             if (conn == null || !conn.isConnected() ||
                     !(conn.getApiInstance() instanceof IRCConnection)) return -1L;
             IRCConnection api = (IRCConnection) conn.getApiInstance();
@@ -2604,8 +2573,7 @@ public final class LuaScriptDispatcher {
     /** Local-only cleanup. Does not send IRC messages or touch moderation history. */
     private void closeScriptPrivateTabs(LuaScriptStore.Script script, String server) {
         try {
-            ServerConnectionInfo connection = ServerConnectionManager.getInstance(context)
-                    .getConnection(UUID.fromString(server));
+            ServerConnectionInfo connection = connection(server);
             if (connection == null) return;
             List<String> owned = privateTabs.take(server, script.id, connection.getChannels());
             if (!privateTabs.hasTracked(server)) unwatchScriptPrivateTabs(server);
@@ -2676,8 +2644,7 @@ public final class LuaScriptDispatcher {
             store.recordLog(request.scriptId,"AutoMod: "+head.effect.kind+" "+reason);
             main.post(() -> {
                 try {
-                    ServerConnectionInfo connection=ServerConnectionManager.getInstance(context)
-                            .getConnection(UUID.fromString(request.server));
+                    ServerConnectionInfo connection=connection(request.server);
                     recordAutoModFailure(connection,request,head.effect.kind,reason);
                 } catch(RuntimeException ignored) { }
             });
@@ -3097,8 +3064,7 @@ public final class LuaScriptDispatcher {
                 !LuaModerationPolicy.scoped(script, request.server, request.channel,
                         request.event, channel, !who)) return false;
         try {
-            ServerConnectionInfo connection = ServerConnectionManager.getInstance(context)
-                    .getConnection(UUID.fromString(request.server));
+            ServerConnectionInfo connection = connection(request.server);
             if (connection == null || !connection.isConnected() ||
                     !(connection.getApiInstance() instanceof IRCConnection)) return false;
             IRCConnection api = (IRCConnection) connection.getApiInstance();

@@ -143,38 +143,17 @@ public final class PrivateHistoryManager {
         return groups(IdentityArchive.get(ctx),entries,System.currentTimeMillis());
     }
     static List<Set<String>> groups(IdentityArchive archive,Map<String,PrivateHistoryEntry> entries,long now) {
-        Map<String,String> parent=new LinkedHashMap<>();
-        Map<String,PrivateHistoryScope> scopes=new HashMap<>();
-        for(String owner:entries.keySet())parent.put(owner,owner);
-        synchronized(archive) {
-            for(String owner:entries.keySet())scopes.put(owner,PrivateHistoryRouter.storedScope(archive,owner,now));
-            for(String owner:entries.keySet()) {
-                PrivateHistoryScope scope=scopes.get(owner);
-                for(String related:scope.visibleOwners) {
-                    if(owner.equals(related)||!parent.containsKey(related))continue;
-                    PrivateHistoryScope other=scopes.get(related);
-                    boolean anchor=scope.owner.equals(related)&&related.contains("/account/");
-                    if(anchor||other.visibleOwners.contains(owner)) {
-                        String left=root(parent,owner),right=root(parent,related);
-                        if(!left.equals(right))parent.put(left,right);
-                    }
-                }
+        Set<String> remaining=new LinkedHashSet<>(entries.keySet());
+        List<Set<String>> result=new ArrayList<>();
+        synchronized(archive){
+            while(!remaining.isEmpty()){
+                String owner=remaining.iterator().next();
+                Set<String> group=new LinkedHashSet<>(PrivateHistoryRouter.storedScope(archive,owner,now).visibleOwners);
+                group.retainAll(remaining);group.add(owner);
+                remaining.removeAll(group);result.add(group);
             }
         }
-        Map<String,Set<String>> result=new LinkedHashMap<>();
-        for(String owner:parent.keySet())
-            result.computeIfAbsent(root(parent,owner),k->new LinkedHashSet<>()).add(owner);
-        return new ArrayList<>(result.values());
-    }
-    private static String root(Map<String,String> parent,String owner) {
-        String root=owner;
-        while(!root.equals(parent.get(root)))root=parent.get(root);
-        while(!owner.equals(root)) {
-            String next=parent.get(owner);
-            parent.put(owner,root);
-            owner=next;
-        }
-        return root;
+        return result;
     }
 
     public static final class Row {

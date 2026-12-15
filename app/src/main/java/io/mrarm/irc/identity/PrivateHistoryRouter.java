@@ -254,15 +254,8 @@ public final class PrivateHistoryRouter {
                     if(node>0)return componentScope(archive,instance,owner,node,now);
                 } catch(NumberFormatException ignored) {}
             }
-            if(instance==null||owner==null||!owner.startsWith(instance+"/node/"))
-                return archive.withPrivateSessions(new PrivateHistoryScope(owner));
-            try {
-                long node=Long.parseLong(owner.substring((instance+"/node/").length()));
-                IdentityRecognition.Sample sample=archive.storedPrivateSample(node,now);
-                if(sample!=null) {
-                    PrivateHistoryScope scope=scopeForNode(archive,node,sample,IdentityArchive.generation());
-                    if(scope!=null)return scope;
-                }
+            if(instance!=null&&owner!=null&&owner.startsWith(instance+"/node/"))try {
+                return componentScope(archive,instance,owner,Long.parseLong(owner.substring((instance+"/node/").length())),now);
             } catch(NumberFormatException ignored) {}
             return archive.withPrivateSessions(new PrivateHistoryScope(owner));
         }

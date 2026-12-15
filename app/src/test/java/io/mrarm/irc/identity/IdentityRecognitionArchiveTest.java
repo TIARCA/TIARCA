@@ -324,7 +324,7 @@ public class IdentityRecognitionArchiveTest {
         archive.close();
         try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
                 file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY)) {
-            assertEquals(20,db.getVersion());
+            assertEquals(21,db.getVersion());
             try(android.database.Cursor c=db.rawQuery("SELECT count(*) FROM technical_masks",null)) {
                 assertTrue(c.moveToFirst());assertEquals(1,c.getInt(0));
             }
@@ -363,7 +363,7 @@ public class IdentityRecognitionArchiveTest {
             android.database.Cursor c=db.rawQuery("SELECT k.kind,a.value,k.blocked,k.first_seen,k.last_seen"
                     +" FROM recognition_keys k JOIN atoms a ON a.id=CASE WHEN k.kind<7 THEN k.p3 ELSE k.p2 END"
                     +" WHERE k.kind IN(5,6,9,10) ORDER BY k.kind",null)) {
-            assertEquals(20,db.getVersion());
+            assertEquals(21,db.getVersion());
             for(int kind:new int[]{5,9}){
                 assertTrue(c.moveToNext());assertEquals(kind,c.getInt(0));
                 assertEquals(IdentityRecognition.pack("6","d","e"),c.getString(1));
