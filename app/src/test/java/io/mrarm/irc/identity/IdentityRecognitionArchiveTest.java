@@ -112,7 +112,7 @@ public class IdentityRecognitionArchiveTest {
         assertNull(archive.readIdentity(oldNode));
         assertNull(archive.findCandidates(query,32).accountAnchor);
     }
-    @Test public void maintenanceFailureDoesNotFailCommittedRecognitionBatch() {
+    @Test public void maintenanceFailureIsIndependentOfCommittedRecognitionAndCanRetry() {
         IdentityRecognition.Sample recent=s("one","Recent","abcdef","recent-host","",now);
         IdentityRecognition.Sample expired=s("one","Expired","abcdef","old-host","",now-31L*86400000L);
         write(recent);
@@ -125,16 +125,32 @@ public class IdentityRecognitionArchiveTest {
                     +"BEGIN SELECT RAISE(ABORT,'test maintenance failure'); END");
         }
         IdentityRecognition.Sample next=s("one","Next","abcdef","next-host","",now+1);
+        // A live write must succeed even while retention would fail.
         write(next);
-        assertTrue(archive.findObservationNode(next)>0);
+        long nextId=archive.findObservationNode(next);
+        long expiredId=archive.findObservationNode(expired);
+        assertTrue(nextId>0);
+        assertTrue(expiredId>0);
+        try {
+            archive.maintain(now,true,false);
+            fail("Injected maintenance failure must be observable");
+        } catch(android.database.sqlite.SQLiteException expected) {
+            assertTrue(expected.getMessage().contains("test maintenance failure"));
+        }
+        assertEquals(nextId,archive.findObservationNode(next));
+        assertNotNull(archive.readIdentity(expiredId));
         archive.close();
         try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
                 file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
             db.execSQL("DROP TRIGGER fail_prune");
         }
+        // Recording still does not trigger a global prune after recovery.
         write(recent);
+        assertNotNull(archive.readIdentity(expiredId));
+        archive.maintain(now,true,false);
         assertEquals(0,archive.findObservationNode(expired));
-        assertTrue(archive.findObservationNode(next)>0);
+        assertNull(archive.readIdentity(expiredId));
+        assertEquals(nextId,archive.findObservationNode(next));
     }
 
     @Test public void staleQueueGenerationCannotRecreateClearedArchive() {
