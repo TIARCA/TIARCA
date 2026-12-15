@@ -9,11 +9,11 @@ public class LuaHarvesterQueuePolicyTest {
                 true, false, true, false, storage, null);
     }
 
-    @Test public void onlyInstalledHarvesterWithStorageUsesCollectorQueue() {
-        assertTrue(LuaScriptDispatcher.queuedHarvester(script("harvester.lua",true)));
-        assertFalse(LuaScriptDispatcher.queuedHarvester(script("harvester.lua",false)));
-        assertFalse(LuaScriptDispatcher.queuedHarvester(script("automod_v4.lua",true)));
-        assertFalse(LuaScriptDispatcher.queuedHarvester(script("other.lua",true)));
-        assertFalse(LuaScriptDispatcher.queuedHarvester(null));
+    @Test public void publicObservationRecoveryUsesConsentNotScriptNameExceptLiveAutoMod() {
+        assertTrue(LuaScriptDispatcher.passiveInbox(script("harvester.lua",true)));
+        assertFalse(LuaScriptDispatcher.passiveInbox(script("harvester.lua",false)));
+        assertFalse(LuaScriptDispatcher.passiveInbox(script("automod_v4.lua",true)));
+        assertTrue(LuaScriptDispatcher.passiveInbox(script("other.lua",true)));
+        assertFalse(LuaScriptDispatcher.passiveInbox(null));
     }
 }

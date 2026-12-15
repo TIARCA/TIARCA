@@ -25,6 +25,10 @@ public class LuaArchiveIdentityTest {
     private static final String NET = IdentityRecognition.SIMOSNAP;
     private static final IRCCaseMapping MAPPING = IRCCaseMapping.RFC1459;
 
+    private static String resolveObserved(LuaArchiveIdentity bridge,Context context,String[] capture,String nick,long time){
+        return bridge.resolveQueued(context,bridge.anchor(context,capture,nick,System.currentTimeMillis(),time));
+    }
+
     @Before public void setup() {
         context = ApplicationProvider.getApplicationContext();
         archive = IdentityArchive.get(context);
@@ -58,8 +62,7 @@ public class LuaArchiveIdentityTest {
         long node=archive.findObservationNode(observation(NET,"Nick0","guest","host0","sharedAccount"));
         assertTrue(node>0);
         assertFalse(archive.related(node,now,64).complete);
-        String[] fields=new LuaArchiveIdentity().resolve(context,
-                capture("guest","host0","sharedAccount"),"Nick0",now/1000).split("\\|",-1);
+        String[] fields=resolveObserved(new LuaArchiveIdentity(),context,capture("guest","host0","sharedAccount"),"Nick0",now/1000).split("\\|",-1);
         assertEquals(Long.toString(node),fields[4]);
         assertEquals("4",fields[5]);
         assertEquals(fields[4],fields[6]);
@@ -71,7 +74,7 @@ public class LuaArchiveIdentityTest {
         assertTrue(archive.recordRecognitionBatch(events,IdentityArchive.generation()));
         LuaArchiveIdentity bridge=new LuaArchiveIdentity();
         String[] captured=capture("guest","host0","largeAccount");
-        String wire=bridge.resolve(context,captured,"Many0",now/1000);
+        String wire=resolveObserved(bridge,context,captured,"Many0",now/1000);
         assertEquals("4",wire.split("\\|",-1)[5]);
         java.util.List<Long> ids=LuaArchiveIdentity.fullInfractionNodes(context,wire);
         assertEquals(270,ids.size());
@@ -85,7 +88,7 @@ public class LuaArchiveIdentityTest {
         IdentityArchive.Evidence edge=archive.related(first,now,64).evidence.get(0);
         archive.suppressKey(first,edge.kind,edge.key,true);
         assertTrue(LuaArchiveIdentity.fullInfractionNodes(context,wire).isEmpty());
-        String separated=bridge.resolve(context,captured,"Many0",now/1000);
+        String separated=resolveObserved(bridge,context,captured,"Many0",now/1000);
         assertEquals(Long.toString(first),separated.split("\\|",-1)[6]);
     }
     @Test public void componentCacheReusesMembershipAndInvalidatesOnGrowthAndSplit() {
@@ -141,21 +144,21 @@ public class LuaArchiveIdentityTest {
                 new IdentityRecognition.Event(foreign)), IdentityArchive.generation()));
         long aId = archive.findObservationNode(a), bId = archive.findObservationNode(b);
         String[] captured = capture("abcde", "same.example", "acct");
-        String actual = new LuaArchiveIdentity().resolve(context, captured, "Alice", now / 1000);
+        String actual = resolveObserved(new LuaArchiveIdentity(),context,captured,"Alice",now / 1000);
         assertEquals(Long.toString(aId),actual.split("\\|",-1)[4]);
         assertEquals(new java.util.HashSet<>(Arrays.asList(Long.toString(aId),Long.toString(bId))),
                 new java.util.HashSet<>(Arrays.asList(actual.split("\\|",-1)[6].split(","))));
         assertTrue(LuaArchiveIdentity.currentNative(context, actual));
         IdentityArchive.Evidence edge = archive.related(aId, now, 64).evidence.get(0);
         archive.suppressKey(aId, edge.kind, edge.key, true);
-        assertEquals(Long.toString(aId),new LuaArchiveIdentity().resolve(context, captured, "Alice", now / 1000)
+        assertEquals(Long.toString(aId),resolveObserved(new LuaArchiveIdentity(),context,captured,"Alice",now / 1000)
                 .split("\\|",-1)[6]);
     }
     @Test public void nativeNamespaceSurvivesReopenButNotClearAndHonorsSuppression() {
         LuaArchiveIdentity bridge = new LuaArchiveIdentity();
         String[] captured = capture("abcde", "same.example", "acct");
         assertFalse(IdentityArchive.exists(context));
-        String first = bridge.resolve(context, captured, "Alice", now / 1000);
+        String first = resolveObserved(bridge,context,captured,"Alice",now / 1000);
         String[] initial = first.split("\\|", -1);
         assertEquals(7, initial.length);
         assertEquals("native", initial[0]);
@@ -168,20 +171,20 @@ public class LuaArchiveIdentityTest {
         assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(b)),
                 IdentityArchive.generation()));
         long other = archive.findObservationNode(b);
-        String joined = bridge.resolve(context, captured, "Alice", now / 1000);
+        String joined = resolveObserved(bridge,context,captured,"Alice",now / 1000);
         assertTrue(Arrays.asList(joined.split("\\|")[6].split(",")).contains(Long.toString(other)));
         IdentityArchive.Evidence edge = archive.related(node, System.currentTimeMillis(), 64).evidence.get(0);
         archive.suppressKey(node, edge.kind, edge.key, true);
         assertFalse(LuaArchiveIdentity.currentNative(context, joined));
-        String split = bridge.resolve(context, captured, "Alice", now / 1000);
+        String split = resolveObserved(bridge,context,captured,"Alice",now / 1000);
         assertEquals(initial[4], split.split("\\|")[6]);
         assertEquals("0", split.split("\\|")[5]);
         archive.close();
         assertEquals(initial[3], archive.archiveInstance());
         assertTrue(archive.clear());
         assertFalse(LuaArchiveIdentity.currentNative(context, split));
-        assertEquals("0", bridge.resolve(context, captured, "Alice", now / 1000).split("\\|",-1)[4]);
-        String recreated = bridge.resolve(context, capture("abcde", "same.example", "acct"), "Alice", now / 1000);
+        assertEquals("0", resolveObserved(bridge,context,captured,"Alice",now / 1000).split("\\|",-1)[4]);
+        String recreated = resolveObserved(bridge,context,capture("abcde", "same.example", "acct"),"Alice",now / 1000);
         assertNotEquals(initial[3], recreated.split("\\|")[3]);
     }
 
@@ -189,8 +192,8 @@ public class LuaArchiveIdentityTest {
         LuaArchiveIdentity bridge=new LuaArchiveIdentity();
         String[] unknown=LuaArchiveIdentity.capture(context,new String[]{"abcdef","host","","",""},NET,MAPPING,"transport:1");
         String[] known=LuaArchiveIdentity.capture(context,new String[]{"abcdef","host","","acct",""},NET,MAPPING,"transport:2");
-        String first=bridge.resolve(context,unknown,"Alice",now/1000);
-        String second=bridge.resolve(context,known,"Alice",now/1000);
+        String first=resolveObserved(bridge,context,unknown,"Alice",now/1000);
+        String second=resolveObserved(bridge,context,known,"Alice",now/1000);
         assertNotEquals("0",first.split("\\|",-1)[4]);
         assertEquals(first.split("\\|",-1)[4],second.split("\\|",-1)[4]);
         assertEquals("0",second.split("\\|",-1)[5]);
@@ -200,8 +203,8 @@ public class LuaArchiveIdentityTest {
         LuaArchiveIdentity bridge=new LuaArchiveIdentity();
         String[] first=LuaArchiveIdentity.capture(context,new String[]{"abcdef","host","","",""},NET,MAPPING,"transport:1");
         String[] second=LuaArchiveIdentity.capture(context,new String[]{"abcdef","host","","acct",""},NET,MAPPING,"transport:1");
-        String a=bridge.resolve(context,first,"Alice",now/1000);
-        String b=bridge.resolve(context,second,"Bob",now/1000);
+        String a=resolveObserved(bridge,context,first,"Alice",now/1000);
+        String b=resolveObserved(bridge,context,second,"Bob",now/1000);
         assertNotEquals("0",a.split("\\|",-1)[4]);
         assertEquals(a.split("\\|",-1)[4],b.split("\\|",-1)[4]);
         assertEquals(1,b.split("\\|",-1)[6].split(",").length);
@@ -217,8 +220,7 @@ public class LuaArchiveIdentityTest {
         long node=archive.findObservationNode(first);
         assertEquals(old,archive.readIdentity(node).lastSeen);
         assertEquals(old,archive.findAccountAnchor(NET,MAPPING,"acct").lastSeen);
-        String wire=new LuaArchiveIdentity().resolve(context,capture("abcde","same.example","acct"),
-                "Alice",now/1000);
+        String wire=resolveObserved(new LuaArchiveIdentity(),context,capture("abcde","same.example","acct"),"Alice",now/1000);
         assertEquals(Long.toString(node),wire.split("\\|",-1)[4]);
         assertTrue(archive.readIdentity(node).lastSeen>=now);
         assertTrue(archive.findAccountAnchor(NET,MAPPING,"acct").lastSeen>=now);
@@ -228,12 +230,10 @@ public class LuaArchiveIdentityTest {
         LuaArchiveIdentity bridge=new LuaArchiveIdentity();
         String[] captured=capture("original","one.example","oldAccount");
         long old=now-600_000L;
-        assertEquals("0",bridge.resolve(context,captured,"Alice",old/1000).split("\\|",-1)[4]);
         String anchor=bridge.anchor(context,captured,"Alice",old,old/1000);
         String node=anchor.split("\\|",-1)[4];
         assertNotEquals("0",node);
-        String other=bridge.resolve(context,capture("different","two.example","newAccount"),
-                "Alice",now/1000);
+        String other=resolveObserved(bridge,context,capture("different","two.example","newAccount"),"Alice",now/1000);
         assertNotEquals(node,other.split("\\|",-1)[4]);
         String resolved=bridge.resolveQueued(context,anchor);
         assertEquals(node,resolved.split("\\|",-1)[4]);
@@ -265,13 +265,13 @@ public class LuaArchiveIdentityTest {
         String[] captured=capture("abcde","same.example","");
         assertEquals(LuaArchiveIdentity.CAPTURE_FIELDS,captured.length);
         LuaArchiveIdentity bridge=new LuaArchiveIdentity();
-        String wire=bridge.resolve(context,captured,"Alice",now/1000);
+        String wire=resolveObserved(bridge,context,captured,"Alice",now/1000);
         assertNotEquals("0",wire.split("\\|",-1)[4]);
         assertTrue(LuaArchiveIdentity.currentNative(context,wire));
         assertTrue(IdentityArchive.exists(context));
         archive.clear();
         assertFalse(LuaArchiveIdentity.currentNative(context,wire));
-        assertEquals("0",bridge.resolve(context,captured,"Alice",now/1000).split("\\|",-1)[4]);
+        assertEquals("0",resolveObserved(bridge,context,captured,"Alice",now/1000).split("\\|",-1)[4]);
     }
 
     /** Host-side diagnostic workload, not an Android performance guarantee. */

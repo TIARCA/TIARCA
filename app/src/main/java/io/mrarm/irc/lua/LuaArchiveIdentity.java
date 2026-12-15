@@ -32,14 +32,6 @@ final class LuaArchiveIdentity {
         return result;
     }
 
-    /** Unqueued live path retains its existing timestamp validation. */
-    String resolve(Context context,String[] captured,String nick,long eventSeconds) {
-        long now=System.currentTimeMillis();
-        if(eventSeconds<now/1000-300||eventSeconds>now/1000+300)
-            return unavailable(IdentityArchive.generation(),IdentityArchive.moderationRevision());
-        return resolveQueued(context,anchor(context,captured,nick,now,eventSeconds));
-    }
-
     /** At durable admission bind the original observation to its native node.
      * The receipt time is local, independent of server-time and queue latency.
      * Never refresh the archive with the dispatch time of an old message. */

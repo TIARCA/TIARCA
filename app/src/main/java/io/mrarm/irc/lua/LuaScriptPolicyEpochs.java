@@ -18,7 +18,7 @@ final class LuaScriptPolicyEpochs {
 
     static boolean same(LuaScriptStore.Script a,LuaScriptStore.Script b) {
         return a==b||(a!=null&&b!=null&&a.id.equals(b.id)&&a.name.equals(b.name)&&
-                java.util.Objects.equals(a.sha256,b.sha256)&&a.serverIds.equals(b.serverIds)&&
+                java.util.Objects.equals(a.inboxKey(),b.inboxKey())&&a.serverIds.equals(b.serverIds)&&
                 a.enabled==b.enabled&&a.allowSend==b.allowSend&&
                 a.allowUserInfo==b.allowUserInfo&&a.allowModeration==b.allowModeration&&
                 a.allowStorage==b.allowStorage);

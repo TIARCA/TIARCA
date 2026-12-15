@@ -1,6 +1,13 @@
 package io.mrarm.irc.lua;
 
 import android.content.ContentValues;
+import android.util.Base64;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import javax.crypto.Cipher;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
@@ -10,52 +17,118 @@ import org.json.JSONException;
 import java.io.File;
 import java.io.IOException;
 
-/** Private, non-backup spool of normal channel messages. The isolated VM may
- * die without losing the host's queue. A new host process retains only passive observations (empty session); live evidence is never reconstructed. */
+/** Private FIFO. A secondary file preserves admissions if primary writes fail. */
 final class LuaAutoModInbox extends SQLiteOpenHelper {
+    private static final long RECOVERY_ID=1L<<62;
+    private final LuaAutoModInbox recovery;
+    private boolean spill;
+    // Private commands and other session-only events must not be readable
+    // from residual SQLite pages after process death.
+    private static final SecretKey transientKey=newTransientKey();
+    private static SecretKey newTransientKey(){
+        byte[] key=new byte[16];new java.security.SecureRandom().nextBytes(key);
+        return new SecretKeySpec(key,"AES");
+    }
+    private static String seal(String value){
+        try{
+            Cipher c=Cipher.getInstance("AES/GCM/NoPadding");
+            c.init(Cipher.ENCRYPT_MODE,transientKey);
+            return "~"+Base64.encodeToString(c.getIV(),Base64.NO_WRAP)+":"+
+                    Base64.encodeToString(c.doFinal(value.getBytes(StandardCharsets.UTF_8)),Base64.NO_WRAP);
+        }catch(GeneralSecurityException failure){throw new IllegalStateException("Cannot seal transient event",failure);}
+    }
+    private static String open(String value) throws IOException{
+        try{
+            int sep=value.indexOf(':');
+            Cipher c=Cipher.getInstance("AES/GCM/NoPadding");
+            c.init(Cipher.DECRYPT_MODE,transientKey,
+                    new GCMParameterSpec(128,Base64.decode(value.substring(1,sep),Base64.NO_WRAP)));
+            return new String(c.doFinal(Base64.decode(value.substring(sep+1),Base64.NO_WRAP)),
+                    StandardCharsets.UTF_8);
+        }catch(GeneralSecurityException|RuntimeException failure){throw new IOException("Expired transient event",failure);}
+    }
 
+    static final class Payload {
+        final String event,type,source,ident,host;
+        String channel,nick,text;
+        final int epoch;
+        final String[] sender;
+        Payload(String event,String type,String source,String ident,String host,String[] sender,int epoch){
+            this.event=event;this.type=type;this.source=source;this.ident=ident;this.host=host;this.sender=sender;this.epoch=epoch;
+        }
+        String encode(boolean durable,String channel,String nick,String text){
+            JSONArray fields=new JSONArray();
+            if(sender!=null)for(String s:sender)fields.put(s==null?"":s);
+            JSONArray a=new JSONArray().put(fields).put(event).put(type).put(source)
+                    .put(ident==null?"":ident).put(host==null?"":host).put(epoch);
+            return durable?a.toString():seal(a.put(channel).put(nick).put(text).toString());
+        }
+        static Payload decode(String json,Row row) throws IOException {
+            try{
+                boolean encrypted=json.startsWith("~");
+                JSONArray a=new JSONArray(encrypted?open(json):json),fields=a.optJSONArray(0);
+                boolean legacy=fields==null;
+                if(legacy)fields=a;
+                if(fields.length()!=0&&fields.length()!=5&&fields.length()!=LuaArchiveIdentity.CAPTURE_FIELDS)
+                    throw new JSONException("Invalid sender");
+                String[] sender=fields.length()==0?null:new String[fields.length()];
+                if(sender!=null)for(int i=0;i<sender.length;i++)sender[i]=fields.getString(i);
+                Payload p=legacy?new Payload("message","normal",row.source,"","",sender,-1):
+                        new Payload(a.getString(1),a.getString(2),a.getString(3),a.getString(4),a.getString(5),sender,a.optInt(6,-1));
+                p.channel=encrypted?a.getString(7):row.channel;
+                p.nick=encrypted?a.getString(8):row.nick;p.text=encrypted?a.getString(9):row.text;
+                return p;
+            }catch(JSONException failure){throw new IOException("Invalid Lua inbox payload",failure);}
+        }
+    }
 
     static final class Row {
         final long id,at,generation,membership,receivedNanos;
         final int policy;
-        final String script,hash,server,channel,nick,text,source,session,anchor;
+        final String script,hash,server,channel,nick,text,source,session,anchor,plan;
         private final String senderJson;
         Row(long id,long at,long generation,int policy,String script,String hash,
             String server,String channel,String nick,String text,String source,String session,String senderJson,
-            String anchor,long membership,long receivedNanos) {
+            String anchor,long membership,long receivedNanos,String plan) {
             this.id=id;this.at=at;this.generation=generation;this.policy=policy;
             this.script=script;this.hash=hash;this.server=server;this.channel=channel;
             this.nick=nick;this.text=text;this.source=source;this.session=session;this.senderJson=senderJson;
-            this.anchor=anchor;this.membership=membership;this.receivedNanos=receivedNanos;
+            this.anchor=anchor;this.membership=membership;this.receivedNanos=receivedNanos;this.plan=plan;
         }
-        String[] sender() throws IOException {
-            try {
-                JSONArray a=new JSONArray(senderJson);
-                if(a.length()==0)return null;
-                if(a.length()!=5&&a.length()!=LuaArchiveIdentity.CAPTURE_FIELDS)throw new JSONException("Invalid capture");
-                String[] fields=new String[a.length()];
-                for(int i=0;i<fields.length;i++)fields[i]=a.getString(i);
-                return fields;
-            } catch(JSONException invalid) {throw new IOException("Invalid AutoMod inbox row",invalid);}
-        }
+        Payload payload() throws IOException{return Payload.decode(senderJson,this);}
     }
 
     LuaAutoModInbox(Context context) {
         this(context,new File(context.getNoBackupFilesDir(),"automod-inbox.sqlite"));
     }
     LuaAutoModInbox(Context context,File file) {
-        super(context,file.getAbsolutePath(),null,2);
+        this(context,file,false);
+    }
+    private LuaAutoModInbox(Context context,File file,boolean secondary) {
+        super(context,file.getAbsolutePath(),null,3,
+                db->android.util.Log.e("TIARCA-Lua","Inbox corruption; retained for recovery"));
+        recovery=secondary?null:new LuaAutoModInbox(context,new File(file.getPath()+".recovery"),true);
         setWriteAheadLoggingEnabled(true);
+    }
+    @Override public synchronized void close(){
+        super.close();
+        if(recovery!=null)recovery.close();
+    }
+    synchronized boolean recovering(){return spill;}
+    long diskBytes(){
+        return io.mrarm.chatlib.android.storage.SQLiteCompactionPolicy.diskBytes(new File(getDatabaseName()))
+                +(recovery==null?0:recovery.diskBytes());
     }
 
     /** Only the serial coordinator calls this outside inbox transactions. */
-    boolean compactFreedPages() {
-        if(!new File(getDatabaseName()).exists())return false;
+    synchronized boolean compactFreedPages() {
+        boolean secondary=recovery!=null&&recovery.compactFreedPages();
+        if(!new File(getDatabaseName()).exists())return secondary;
         try {
-            return io.mrarm.chatlib.android.storage.SQLiteCompactionPolicy.compactIfNeeded(getWritableDatabase());
+            return io.mrarm.chatlib.android.storage.SQLiteCompactionPolicy.compactIfNeeded(getWritableDatabase())||secondary;
         } catch(android.database.sqlite.SQLiteException failure) {
             android.util.Log.w("TIARCA-Lua","Inbox compaction deferred; pages remain reusable",failure);
-            return false;
+            return secondary;
         }
     }
 
@@ -65,70 +138,104 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
                 +"nick TEXT NOT NULL,text TEXT NOT NULL,source TEXT NOT NULL,at INTEGER NOT NULL,"
                 +"generation INTEGER NOT NULL,policy INTEGER NOT NULL,sender TEXT NOT NULL,"
                 +"anchor TEXT NOT NULL DEFAULT '',membership INTEGER NOT NULL DEFAULT 0,"
-                +"received INTEGER NOT NULL DEFAULT 0,UNIQUE(script,source))");
+                +"received INTEGER NOT NULL DEFAULT 0,plan TEXT NOT NULL DEFAULT '',UNIQUE(script,source))");
         db.execSQL("CREATE INDEX inbox_script ON inbox(script,id)");
+        if(recovery==null)db.execSQL("INSERT INTO sqlite_sequence(name,seq) VALUES('inbox',?)",new Object[]{RECOVERY_ID});
     }
     @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {
-        if(oldVersion==1&&newVersion==2) {
+        if(oldVersion==1) {
             db.execSQL("ALTER TABLE inbox ADD COLUMN anchor TEXT NOT NULL DEFAULT ''");
             db.execSQL("ALTER TABLE inbox ADD COLUMN membership INTEGER NOT NULL DEFAULT 0");
             db.execSQL("ALTER TABLE inbox ADD COLUMN received INTEGER NOT NULL DEFAULT 0");
             db.execSQL("DROP INDEX IF EXISTS inbox_age");
-        } else throw new IllegalStateException("Unsupported AutoMod inbox schema");
-    }
-    int beginSession(String session,java.util.List<LuaScriptStore.Script> scripts) {
-        java.util.ArrayList<String> args=new java.util.ArrayList<>();
-        args.add(session);
-        String where="session<>?";
-        for(LuaScriptStore.Script script:scripts)if(LuaScriptDispatcher.passiveInbox(script)){
-            where+=" AND NOT(session='' AND script=? AND hash=?)";
-            args.add(script.id);args.add(script.sha256);
+            oldVersion=2;
         }
-        return getWritableDatabase().delete("inbox",where,args.toArray(new String[0]));
+        if(oldVersion==2)db.execSQL("ALTER TABLE inbox ADD COLUMN plan TEXT NOT NULL DEFAULT ''");
+        else throw new IllegalStateException("Unsupported inbox schema");
     }
-    long add(String session,String script,String hash,String server,String channel,String nick,
-             String text,String source,long at,long generation,int policy,String[] sender,
+    synchronized int beginSession(String session,java.util.List<LuaScriptStore.Script> scripts) {
+        java.util.ArrayList<String> args=new java.util.ArrayList<>();
+        String where="1";
+        for(LuaScriptStore.Script script:scripts)if(script.enabled){
+            where+=" AND NOT(script=? AND hash=? AND (session=?"+
+                    (script.allowStorage?" OR plan<>''"+(LuaScriptDispatcher.passiveInbox(script)?" OR session=''":""):"")+
+                    "))";
+            args.add(script.id);args.add(script.inboxKey());args.add(session);
+        }
+        int removed=0;
+        if(recovery!=null&&new File(recovery.getDatabaseName()).exists()){
+            removed=recovery.beginSession(session,scripts);
+            spill=recovery.count()!=0;
+        }
+        try{return removed+getWritableDatabase().delete("inbox",where,args.toArray(new String[0]));}
+        catch(android.database.sqlite.SQLiteException failure){
+            if(recovery==null)throw failure;
+            switchToRecovery(failure);
+            return removed;
+        }
+    }
+    synchronized long add(String session,String script,String hash,String server,String channel,String nick,
+             String text,String source,long at,long generation,int policy,Payload payload,
              String anchor,long membership,long receivedNanos) {
         ContentValues v=new ContentValues();
         v.put("session",session);v.put("script",script);v.put("hash",hash);v.put("server",server);
-        v.put("channel",channel);v.put("nick",nick);v.put("text",text);v.put("source",source);
-        v.put("at",at);v.put("generation",generation);v.put("policy",policy);
-        JSONArray array=new JSONArray();
-        if(sender!=null)for(String field:sender)array.put(field==null?"":field);
-        v.put("sender",array.toString());
+        boolean durable=session.isEmpty();
+        v.put("channel",durable?channel:"");v.put("nick",durable?nick:"");v.put("text",durable?text:"");
+        v.put("source",source);v.put("at",at);v.put("generation",generation);v.put("policy",policy);
+        v.put("sender",payload.encode(durable,channel,nick,text));
         v.put("anchor",anchor);v.put("membership",membership);v.put("received",receivedNanos);
-        SQLiteDatabase db=getWritableDatabase();
-        long id=db.insertWithOnConflict("inbox",null,v,SQLiteDatabase.CONFLICT_IGNORE);
-        if(id>=0)return id;
-        try(Cursor c=db.rawQuery("SELECT id FROM inbox WHERE script=? AND source=?",
-                new String[]{script,source})){
-            if(c.moveToFirst())return -c.getLong(0);
+        return insert(v);
+    }
+    private void switchToRecovery(RuntimeException failure){
+        if(spill)return;
+        spill=true;
+        android.util.Log.w("TIARCA-Lua","Primary inbox unavailable; using recovery spool",failure);
+    }
+    private long insert(ContentValues values){
+        if(spill)return recovery.insert(values);
+        try{
+            SQLiteDatabase db=getWritableDatabase();
+            long id=db.insertWithOnConflict("inbox",null,values,SQLiteDatabase.CONFLICT_IGNORE);
+            if(id>=0)return id;
+            try(Cursor c=db.rawQuery("SELECT id FROM inbox WHERE script=? AND source=?",
+                    new String[]{values.getAsString("script"),values.getAsString("source")})){
+                if(c.moveToFirst())return -c.getLong(0);
+            }
+            throw new android.database.sqlite.SQLiteException("Inbox insert not committed");
+        }catch(android.database.sqlite.SQLiteException failure){
+            if(recovery==null)throw failure;
+            switchToRecovery(failure);
+            return recovery.insert(values);
         }
-        throw new android.database.sqlite.SQLiteException("Inbox insert not committed");
     }
-    long last(String script) {
-        return android.database.DatabaseUtils.longForQuery(getReadableDatabase(),
-                "SELECT coalesce(max(id),0) FROM inbox WHERE script=?",new String[]{script});
-    }
-    Row next(String script,long after,long through) {
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT id,at,generation,policy,script,hash,server,channel,nick,text,source,session,sender,anchor,membership,received"
-                +" FROM inbox WHERE script=? AND id>? AND id<=? ORDER BY id LIMIT 1",
-                new String[]{script,Long.toString(after),Long.toString(through)})) {
-            return c.moveToFirst()?new Row(c.getLong(0),c.getLong(1),c.getLong(2),c.getInt(3),c.getString(4),
+    synchronized Row first(String script){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT id,at,generation,policy,script,hash,server,channel,nick,text,source,session,sender,anchor,membership,received,plan"
+                +" FROM inbox WHERE script=? ORDER BY id LIMIT 1",new String[]{script})){
+            if(c.moveToFirst())return new Row(c.getLong(0),c.getLong(1),c.getLong(2),c.getInt(3),c.getString(4),
                     c.getString(5),c.getString(6),c.getString(7),c.getString(8),c.getString(9),
-                    c.getString(10),c.getString(11),c.getString(12),c.getString(13),c.getLong(14),c.getLong(15)):null;
+                    c.getString(10),c.getString(11),c.getString(12),c.getString(13),c.getLong(14),c.getLong(15),c.getString(16));
         }
+        return spill?recovery.first(script):null;
     }
-    boolean remove(long id) {return getWritableDatabase().delete("inbox","id=?",new String[]{Long.toString(id)})!=0;}
-    int invalidateScriptPolicy(String script,int policy) {
-        return getWritableDatabase().delete("inbox","script=? AND policy<>?",
-                new String[]{script,Integer.toString(policy)});
+    synchronized void plan(long id,String plan){
+        if(recovery!=null&&id>=RECOVERY_ID){recovery.plan(id,plan);return;}
+        ContentValues v=new ContentValues();v.put("plan",plan);
+        if(getWritableDatabase().update("inbox",v,"id=?",new String[]{Long.toString(id)})!=1)
+            throw new android.database.sqlite.SQLiteException("Inbox row missing");
     }
-    int clearRows() { return getWritableDatabase().delete("inbox",null,null); }
-    int invalidateNetwork(String server,long generation) {
-        return getWritableDatabase().delete("inbox","server=? AND generation<>?",new String[]{server,Long.toString(generation)});
+    synchronized boolean remove(long id) {
+        return recovery!=null&&id>=RECOVERY_ID?recovery.remove(id):
+                getWritableDatabase().delete("inbox","id=?",new String[]{Long.toString(id)})!=0;
     }
-    int count() {
-        return (int)android.database.DatabaseUtils.longForQuery(getReadableDatabase(),"SELECT count(*) FROM inbox",null);
+    private int delete(String where,String[] args){
+        int n=spill?recovery.delete(where,args):0;
+        return n+getWritableDatabase().delete("inbox",where,args);
+    }
+    synchronized int invalidateNetwork(String server,long generation) {
+        return delete("server=? AND generation<>? AND plan=''",new String[]{server,Long.toString(generation)});
+    }
+    synchronized int count() {
+        return (int)android.database.DatabaseUtils.longForQuery(getReadableDatabase(),"SELECT count(*) FROM inbox",null)
+                +(spill?recovery.count():0);
     }
 }

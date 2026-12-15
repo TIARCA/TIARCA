@@ -23,6 +23,15 @@ public class LuaScriptPolicyEpochsTest {
         p.clear();
         assertNotEquals(a,p.current("a",script("a","original",true)));
     }
+    @Test public void explicitReapprovalChangesDurableReceiptScopeEvenWithSameSource(){
+        LuaScriptStore.Script old=script("a","hash",true);
+        LuaScriptStore.Script approved=old.configured(old.serverIds,true,true,true,true,true,"");
+        LuaScriptStore.Script again=approved.configured(approved.serverIds,true,true,true,true,true,"");
+        assertNotEquals(approved.inboxKey(),again.inboxKey());
+        assertFalse(LuaScriptPolicyEpochs.same(approved,again));
+        assertEquals(old.sha256,approved.withoutApprovals().inboxKey());
+    }
+
     @Test public void delayedEventCannotAdoptChangedSourceNetworkOrConsent() {
         LuaScriptStore.Script old=new LuaScriptStore.Script("id","script.lua","hash",
                 java.util.Collections.singletonList("net"),true,true,true,true,true,null);

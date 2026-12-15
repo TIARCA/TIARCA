@@ -13,7 +13,6 @@ import java.util.Date;
 import java.util.Locale;
 import org.json.JSONObject;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -40,7 +39,7 @@ final class LuaScriptJournal {
                 server + ".jsonl");
     }
 
-    synchronized void append(String script, String server, String line) throws IOException {
+    private static byte[] lineBytes(String line) throws IOException {
         if (line == null || line.length() == 0 || line.indexOf('\n') >= 0 ||
                 line.indexOf('\r') >= 0 ||
                 line.getBytes(StandardCharsets.UTF_8).length > 8192)
@@ -50,13 +49,40 @@ final class LuaScriptJournal {
         } catch (JSONException error) {
             throw new IOException("Journal line must be a JSON object", error);
         }
-        File f = file(script, server);
-        if (!f.getParentFile().isDirectory() && !f.getParentFile().mkdirs())
-            throw new IOException("Cannot create journal directory");
-        try (FileOutputStream out = new FileOutputStream(f, true)) {
-            out.write(line.getBytes(StandardCharsets.UTF_8));
-            out.write('\n');
-        }
+        return (line+"\n").getBytes(StandardCharsets.UTF_8);
+    }
+
+    synchronized String plan(String script,String server,java.util.List<String> lines) throws IOException {
+        if(lines.isEmpty())return "";
+        JSONArray p=new JSONArray().put(size(script,server));
+        for(String line:lines){lineBytes(line);p.put(line);}
+        return p.toString();
+    }
+
+    synchronized int applyPlan(String script,String server,String plan) throws IOException {
+        if(plan.isEmpty())return 0;
+        try{
+            JSONArray p=new JSONArray(plan);
+            long offset=p.getLong(0);
+            if(offset<0)throw new IOException("Invalid journal offset");
+            File f=file(script,server);
+            if(!f.getParentFile().isDirectory()&&!f.getParentFile().mkdirs())
+                throw new IOException("Cannot create journal directory");
+            try(java.io.RandomAccessFile out=new java.io.RandomAccessFile(f,"rw")){
+                if(out.length()<offset)throw new IOException("Journal prefix missing");
+                out.seek(offset);
+                for(int i=1;i<p.length();i++){
+                    byte[] data=lineBytes(p.getString(i));
+                    int matched=0;
+                    while(matched<data.length&&out.getFilePointer()<out.length()){
+                        if(out.read()!=(data[matched++]&255))throw new IOException("Journal plan conflict");
+                    }
+                    out.write(data,matched,data.length-matched);
+                }
+                out.getFD().sync();
+            }
+            return p.length()-1;
+        }catch(JSONException failure){throw new IOException("Invalid journal plan",failure);}
     }
 
     synchronized void recordResult(String script, String server, boolean success) {
@@ -95,10 +121,6 @@ final class LuaScriptJournal {
             if (output.createNewFile()) return output;
         }
         throw new IOException("Too many exports in the same second");
-    }
-
-    synchronized File snapshot(String script, String server) throws IOException {
-        return snapshot(script, server, null, null, 0, System.currentTimeMillis() / 1000L);
     }
 
     synchronized File snapshot(String script, String server, String scriptName,
@@ -166,10 +188,6 @@ final class LuaScriptJournal {
      * is renamed into a durable private archive before it is shared; cancelling
      * the Android chooser cannot delete the previous events.
      */
-    synchronized File rotate(String script, String server) throws IOException {
-        return rotate(script, server, null, null);
-    }
-
     synchronized File rotate(String script, String server, String scriptName, String networkName) throws IOException {
         return copyForSharing(rotateArchive(script, server), script, server, scriptName, networkName);
     }
@@ -191,10 +209,6 @@ final class LuaScriptJournal {
     }
 
     /** Reopen the latest durable archive after an interrupted/aborted share. */
-    synchronized File snapshotLastArchive(String script, String server) throws IOException {
-        return snapshotLastArchive(script, server, null, null);
-    }
-
     synchronized File snapshotLastArchive(String script, String server, String scriptName, String networkName) throws IOException {
         return copyForSharing(latestArchive(script, server), script, server, scriptName, networkName);
     }

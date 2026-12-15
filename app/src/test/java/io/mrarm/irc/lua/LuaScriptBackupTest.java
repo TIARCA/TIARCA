@@ -109,9 +109,9 @@ public class LuaScriptBackupTest {
             LuaAutoModStorage db=ReflectionHelpers.getField(store,"autoModStorage");
             // Seed the current SQL format, not a retired live shard write.
             LuaAutoModStatsStorage.record(db.getWritableDatabase(),id,server,"#room",at,1);
-            LuaScriptStorage.Snapshot state=db.snapshot(id,server,null,at,false);
+            LuaScriptStorage.Snapshot state=db.snapshot(id,server,null,at,false,null,null,null);
             assertTrue(db.commit(id,state.version,java.util.Arrays.asList("store",LuaAutoModConfig.ADD,"#room",
-                    "store",LuaAutoModConfig.ALLOW,"acct\tNick")));
+                    "store",LuaAutoModConfig.ALLOW,"acct\tNick"),null));
             try(java.io.OutputStream output=new java.io.FileOutputStream(backup);
                 BackupArchive.Writer zip=new BackupArchive.Writer(output,null)){
                 store.exportToBackup(zip);
@@ -122,7 +122,7 @@ public class LuaScriptBackupTest {
             }
             try(ZipFile zip=new ZipFile(backup)){store.restoreFromBackup(zip);}
             assertFalse(store.find(id).enabled);assertFalse(store.find(id).allowStorage);
-            LuaScriptStorage.Snapshot report=db.snapshot(id,server,null,at+1,false,null,"mod stats all");
+            LuaScriptStorage.Snapshot report=db.snapshot(id,server,null,at+1,false,null,"mod stats all",null);
             assertTrue(report.pairs().stream().anyMatch(v->v.contains("Avvisi: 1")));
             LuaScriptStorage.Snapshot preferences=db.snapshot(id,server,null,at+1,false,"#room","mod stato","acct");
             java.util.Map<String,String> fields=new java.util.HashMap<>();

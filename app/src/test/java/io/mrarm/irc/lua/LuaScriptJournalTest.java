@@ -26,6 +26,25 @@ public class LuaScriptJournalTest {
     private static final String B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
     private LuaScriptJournal journal;
 
+    private void append(String script,String server,String line) throws IOException{
+        journal.applyPlan(script,server,journal.plan(script,server,java.util.Collections.singletonList(line)));
+    }
+
+    @Test public void committedJournalPlanCompletesPartialAppendAndIsIdempotent() throws Exception {
+        append(SCRIPT,A,"{\"event\":\"prefix\"}");
+        String line="{\"event\":\"second\"}";
+        String plan=journal.plan(SCRIPT,A,java.util.Collections.singletonList(line));
+        File file=new File(((Context)ApplicationProvider.getApplicationContext()).getFilesDir(),
+                "lua_journals/"+SCRIPT+"/"+A+".jsonl");
+        try(java.io.FileOutputStream out=new java.io.FileOutputStream(file,true)){
+            out.write(line.substring(0,7).getBytes(StandardCharsets.UTF_8));out.getFD().sync();
+        }
+        journal=new LuaScriptJournal(ApplicationProvider.getApplicationContext());
+        assertEquals(1,journal.applyPlan(SCRIPT,A,plan));
+        assertEquals(1,journal.applyPlan(SCRIPT,A,plan));
+        assertEquals(java.util.Arrays.asList("{\"event\":\"prefix\"}",line),Files.readAllLines(file.toPath()));
+    }
+
     @Before public void setup() {
         Context app = ApplicationProvider.getApplicationContext();
         journal = new LuaScriptJournal(app);
@@ -42,81 +61,81 @@ public class LuaScriptJournalTest {
 
     @Test public void fourHundredRecordsRemainIncrementalAndIsolated() throws Exception {
         for (int i = 0; i < 400; i++)
-            journal.append(SCRIPT, A,
+            append(SCRIPT, A,
                     new JSONObject().put("action", "kick")
                             .put("sequence", i)
                             .put("message", "ciao\n" + i).toString());
-        journal.append(SCRIPT, B, "{\"event\":\"ban\"}");
-        journal.append(OTHER, A, "{\"event\":\"automod\"}");
-        List<String> lines = Files.readAllLines(journal.snapshot(SCRIPT, A).toPath(),
+        append(SCRIPT, B, "{\"event\":\"ban\"}");
+        append(OTHER, A, "{\"event\":\"automod\"}");
+        List<String> lines = Files.readAllLines(journal.snapshot(SCRIPT,A,null,null,0,System.currentTimeMillis()/1000).toPath(),
                 StandardCharsets.UTF_8);
         assertEquals(400, lines.size());
         assertEquals(0, new JSONObject(lines.get(0)).getInt("sequence"));
         assertEquals(399, new JSONObject(lines.get(399)).getInt("sequence"));
         assertEquals("ciao\n399", new JSONObject(lines.get(399)).getString("message"));
-        assertEquals(1, Files.readAllLines(journal.snapshot(SCRIPT, B).toPath()).size());
-        assertEquals(1, Files.readAllLines(journal.snapshot(OTHER, A).toPath()).size());
+        assertEquals(1, Files.readAllLines(journal.snapshot(SCRIPT,B,null,null,0,System.currentTimeMillis()/1000).toPath()).size());
+        assertEquals(1, Files.readAllLines(journal.snapshot(OTHER,A,null,null,0,System.currentTimeMillis()/1000).toPath()).size());
         assertTrue(journal.size(SCRIPT, A) > 8192); // No 128-KiB shared state quota.
     }
 
     @Test public void journalSurvivesNewInstanceAndDoesNotOverwrite() throws Exception {
-        journal.append(SCRIPT, A, "{\"event\":\"first\"}");
+        append(SCRIPT, A, "{\"event\":\"first\"}");
         journal = new LuaScriptJournal(ApplicationProvider.getApplicationContext());
-        journal.append(SCRIPT, A, "{\"event\":\"second\"}");
-        List<String> lines = Files.readAllLines(journal.snapshot(SCRIPT, A).toPath());
+        append(SCRIPT, A, "{\"event\":\"second\"}");
+        List<String> lines = Files.readAllLines(journal.snapshot(SCRIPT,A,null,null,0,System.currentTimeMillis()/1000).toPath());
         assertEquals(2, lines.size());
         assertEquals("first", new JSONObject(lines.get(0)).getString("event"));
         assertEquals("second", new JSONObject(lines.get(1)).getString("event"));
     }
 
     @Test public void rotationKeepsRecoverableArchiveAndStartsFreshJournal() throws Exception {
-        journal.append(SCRIPT, A, "{\"event\":\"before\"}");
-        journal.append(SCRIPT, A, "{\"event\":\"older\"}");
-        journal.append(SCRIPT, B, "{\"event\":\"unrelated-network\"}");
+        append(SCRIPT, A, "{\"event\":\"before\"}");
+        append(SCRIPT, A, "{\"event\":\"older\"}");
+        append(SCRIPT, B, "{\"event\":\"unrelated-network\"}");
 
-        File exported = journal.rotate(SCRIPT, A);
+        File exported = journal.rotate(SCRIPT,A,null,null);
         assertEquals(0, journal.size(SCRIPT, A));
         assertEquals(2, Files.readAllLines(exported.toPath()).size());
-        File recovered = journal.snapshotLastArchive(SCRIPT, A);
+        File recovered = journal.snapshotLastArchive(SCRIPT,A,null,null);
         assertEquals(2, Files.readAllLines(recovered.toPath()).size());
 
-        journal.append(SCRIPT, A, "{\"event\":\"after\"}");
-        assertEquals(1, Files.readAllLines(journal.snapshot(SCRIPT, A).toPath()).size());
+        append(SCRIPT, A, "{\"event\":\"after\"}");
+        assertEquals(1, Files.readAllLines(journal.snapshot(SCRIPT,A,null,null,0,System.currentTimeMillis()/1000).toPath()).size());
         assertEquals("before", new JSONObject(
-                Files.readAllLines(journal.snapshotLastArchive(SCRIPT, A).toPath())
+                Files.readAllLines(journal.snapshotLastArchive(SCRIPT,A,null,null).toPath())
                         .get(0)).getString("event"));
         assertEquals("unrelated-network", new JSONObject(
-                Files.readAllLines(journal.snapshot(SCRIPT, B).toPath())
+                Files.readAllLines(journal.snapshot(SCRIPT,B,null,null,0,System.currentTimeMillis()/1000).toPath())
                         .get(0)).getString("event"));
 
         journal = new LuaScriptJournal(ApplicationProvider.getApplicationContext());
         assertEquals(2, Files.readAllLines(
-                journal.snapshotLastArchive(SCRIPT, A).toPath()).size());
-        File latest = journal.rotate(SCRIPT, A);
+                journal.snapshotLastArchive(SCRIPT,A,null,null).toPath()).size());
+        File latest = journal.rotate(SCRIPT,A,null,null);
         assertEquals("after", new JSONObject(
                 Files.readAllLines(latest.toPath()).get(0)).getString("event"));
         assertEquals(0, journal.size(SCRIPT, A));
     }
 
     @Test public void rotationRejectsEmptyJournalWithoutErasingArchives() throws Exception {
-        journal.append(SCRIPT, A, "{\"event\":\"keep\"}");
-        journal.rotate(SCRIPT, A);
+        append(SCRIPT, A, "{\"event\":\"keep\"}");
+        journal.rotate(SCRIPT,A,null,null);
         try {
-            journal.rotate(SCRIPT, A);
+            journal.rotate(SCRIPT,A,null,null);
             fail("Rotated an empty journal");
         } catch (IOException expected) { }
         assertEquals("keep", new JSONObject(
-                Files.readAllLines(journal.snapshotLastArchive(SCRIPT, A).toPath())
+                Files.readAllLines(journal.snapshotLastArchive(SCRIPT,A,null,null).toPath())
                         .get(0)).getString("event"));
     }
 
     @Test public void verifiedExportDeletesOnlyExactRotatedArchiveAfterConfirmation() throws Exception {
-        journal.append(SCRIPT, A, "{\"event\":\"first\"}");
+        append(SCRIPT, A, "{\"event\":\"first\"}");
         File original = journal.rotateArchive(SCRIPT, A);
-        journal.append(SCRIPT, A, "{\"event\":\"second\"}");
+        append(SCRIPT, A, "{\"event\":\"second\"}");
         File newer = journal.rotateArchive(SCRIPT, A);
-        journal.append(SCRIPT, A, "{\"event\":\"live\"}");
-        journal.append(SCRIPT, B, "{\"event\":\"other\"}");
+        append(SCRIPT, A, "{\"event\":\"live\"}");
+        append(SCRIPT, B, "{\"event\":\"other\"}");
         java.io.ByteArrayOutputStream saved = new java.io.ByteArrayOutputStream();
         String digest = LuaScriptJournal.copyVerified(original, saved,
                 () -> new java.io.ByteArrayInputStream(saved.toByteArray()));
@@ -139,7 +158,7 @@ public class LuaScriptJournalTest {
     }
 
     @Test public void failedVerificationKeepsArchiveAndNewCollection() throws Exception {
-        journal.append(SCRIPT, A, "{\"event\":\"keep\"}");
+        append(SCRIPT, A, "{\"event\":\"keep\"}");
         File original = journal.rotateArchive(SCRIPT, A);
         try {
             LuaScriptJournal.copyVerified(original, new java.io.ByteArrayOutputStream(),
@@ -148,7 +167,7 @@ public class LuaScriptJournalTest {
         } catch (IOException expected) { }
         assertTrue(original.exists());
         assertEquals(original, journal.latestArchive(SCRIPT,A));
-        journal.append(SCRIPT,A,"{\"event\":\"new\"}");
+        append(SCRIPT,A,"{\"event\":\"new\"}");
         assertTrue(journal.size(SCRIPT,A)>0);
         try {
             journal.requireArchive(SCRIPT,A,"../"+original.getName());
@@ -157,11 +176,11 @@ public class LuaScriptJournalTest {
     }
 
     @Test public void partialExportCarriesDefinitionsAndDoesNotMutateSource() throws Exception {
-        journal.append(SCRIPT, A, "{\"epoch\":1,\"segment\":1,\"ts\":100,\"defs\":[[1,\"nick\",\"Alice\"]],\"text\":\"old\"}");
-        journal.append(SCRIPT, A, "{\"epoch\":1,\"segment\":1,\"ts\":400,\"defs\":[[2,\"identity\",[1,0,0,0,0]]],\"text\":\"old2\"}");
-        journal.append(SCRIPT, A, "{\"epoch\":1,\"segment\":1,\"ts\":1000,\"sender\":2,\"text\":\"retained\"}");
-        journal.append(SCRIPT, A, "{\"epoch\":1,\"segment\":2,\"ts\":1100,\"defs\":[[1,\"nick\",\"Bob\"]],\"text\":\"next\"}");
-        journal.append(SCRIPT, A, "{\"epoch\":1,\"segment\":2,\"ts\":5000,\"text\":\"future\"}");
+        append(SCRIPT, A, "{\"epoch\":1,\"segment\":1,\"ts\":100,\"defs\":[[1,\"nick\",\"Alice\"]],\"text\":\"old\"}");
+        append(SCRIPT, A, "{\"epoch\":1,\"segment\":1,\"ts\":400,\"defs\":[[2,\"identity\",[1,0,0,0,0]]],\"text\":\"old2\"}");
+        append(SCRIPT, A, "{\"epoch\":1,\"segment\":1,\"ts\":1000,\"sender\":2,\"text\":\"retained\"}");
+        append(SCRIPT, A, "{\"epoch\":1,\"segment\":2,\"ts\":1100,\"defs\":[[1,\"nick\",\"Bob\"]],\"text\":\"next\"}");
+        append(SCRIPT, A, "{\"epoch\":1,\"segment\":2,\"ts\":5000,\"text\":\"future\"}");
         long size = journal.size(SCRIPT, A);
         File first = journal.snapshot(SCRIPT, A, "Harvester.lua", "SimoSnap", 1, 4200);
         List<String> rows = Files.readAllLines(first.toPath());
@@ -175,19 +194,19 @@ public class LuaScriptJournalTest {
         File second = journal.snapshot(SCRIPT, A, "Harvester.lua", "SimoSnap", 1, 4200);
         assertNotEquals(first, second);
         assertEquals(size, journal.size(SCRIPT, A));
-        assertEquals(5, Files.readAllLines(journal.snapshot(SCRIPT, A).toPath()).size());
+        assertEquals(5, Files.readAllLines(journal.snapshot(SCRIPT,A,null,null,0,System.currentTimeMillis()/1000).toPath()).size());
     }
 
     @Test public void rejectsNonJsonMultilineOversizeAndPathTraversal() throws Exception {
         for (String invalid : new String[]{"[1,2]", "not json", "{\"x\":1}\n{\"x\":2}",
                 "{\"big\":\"" + "x".repeat(8192) + "\"}"}) {
             try {
-                journal.append(SCRIPT, A, invalid);
+                append(SCRIPT, A, invalid);
                 fail("Accepted invalid JSONL");
             } catch (IOException expected) { }
         }
         try {
-            journal.append("../bad", A, "{\"ok\":true}");
+            append("../bad", A, "{\"ok\":true}");
             fail("Accepted invalid script path");
         } catch (IllegalArgumentException expected) { }
         assertEquals(0, journal.size(SCRIPT, A));

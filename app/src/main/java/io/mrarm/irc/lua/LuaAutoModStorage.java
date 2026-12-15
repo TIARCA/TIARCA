@@ -193,10 +193,6 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     /** Atomic, idempotent move from the previous local state file. */
-    private SQLiteDatabase migrated(String script) throws IOException {
-        return migrated(script,true);
-    }
-
     private SQLiteDatabase migrated(String script,boolean autoMod) throws IOException {
         if(!LuaScriptStorage.validId(script))throw new IOException("Invalid AutoMod script");
         SQLiteDatabase db=getWritableDatabase();
@@ -318,7 +314,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         try {
             if(replace)deleteState(db,"script=?",new String[]{script});
             importValues(db,script,values,autoMod);
-            db.execSQL("INSERT INTO migrated(script) VALUES(?)",new Object[]{script});
+            db.execSQL("INSERT INTO migrated(script,true) VALUES(?)",new Object[]{script});
             db.setTransactionSuccessful();
         }finally{db.endTransaction();}
     }
@@ -342,24 +338,10 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         return best;
     }
 
-    synchronized LuaScriptStorage.Snapshot snapshot(String script,String server,String wire,long at,boolean timer) throws IOException {
-        return snapshot(script,server,wire,at,timer,null);
-    }
-
-    synchronized LuaScriptStorage.Snapshot snapshot(String script,String server,String wire,long at,boolean timer,
-                                                    String channel) throws IOException {
-        return snapshot(script,server,wire,at,timer,channel,null);
-    }
-
-    synchronized LuaScriptStorage.Snapshot snapshot(String script,String server,String wire,long at,boolean timer,
-                                                    String channel,String command) throws IOException {
-        return snapshot(script,server,wire,at,timer,channel,command,null);
-    }
-
     synchronized LuaScriptStorage.Snapshot snapshot(String script,String server,String wire,long at,boolean timer,
                                                     String channel,String command,String account) throws IOException {
         try {
-            SQLiteDatabase db=migrated(script);
+            SQLiteDatabase db=migrated(script,true);
             if(timer) {
                 // The timer is ordered with this script's inbox, not with
                 // another script's backlog. Never prune its historical state.
@@ -416,7 +398,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                 !p.nodes.contains(p.node)||p.channel==null||channel==null||!p.channel.equals(channel.toLowerCase(Locale.ROOT)))
             throw new IOException("Stale or unverified AutoMod sample request");
         try {
-            SQLiteDatabase db=migrated(script);
+            SQLiteDatabase db=migrated(script,true);
             LuaAutoModSamples.Description d=LuaAutoModSamples.Description.parse(description,p.at);
             LuaAutoModSamples.Summary summary=new LuaAutoModSamples.Summary(d,p.at,p.channel);
             for(int offset=0;offset<p.nodes.size();offset+=NODE_BATCH)
@@ -468,10 +450,6 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                         row.exact,row.ad,row.flags,row.family,row.form,row.cTalk?1:0,row.bReport?1:0,row.cReport?1:0});
     }
 
-    synchronized boolean commit(String script,long revision,List<String> actions) throws IOException {
-        return commit(script,revision,actions,null);
-    }
-
     private static boolean inboxAcked(SQLiteDatabase db,String script,String source) {
         try(Cursor c=db.rawQuery("SELECT 1 FROM inbox_acks WHERE script=? AND source=?",
                 new String[]{script,source})) {return c.moveToFirst();}
@@ -481,6 +459,11 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         if(source==null)return;
         if(source.isEmpty()||inboxAcked(db,script,source))throw new IOException("Invalid or committed inbox receipt");
         db.execSQL("INSERT OR REPLACE INTO inbox_acks(script,source) VALUES(?,?)",new Object[]{script,source});
+    }
+
+    synchronized void acknowledgeInbox(String script,String source) throws IOException {
+        SQLiteDatabase db=getWritableDatabase();
+        if(!inboxAcked(db,script,source))claimReceipt(db,script,source);
     }
 
     synchronized boolean inboxAcked(String script,String source) {
@@ -495,7 +478,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         if(p==null||p.snapshot.version!=revision)throw new IOException("Stale AutoMod storage revision");
         validateActions(actions);
         try {
-            SQLiteDatabase db=migrated(script);
+            SQLiteDatabase db=migrated(script,true);
             db.beginTransaction();
             try {
                 claimReceipt(db,script,source);
@@ -562,17 +545,17 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
 
     /** Native node references are local, not portable with script backups. */
     synchronized Map<String,String> portable(String script) throws IOException {
-        try{return baseState(migrated(script),script).copyValues();}
+        try{return baseState(migrated(script,true),script).copyValues();}
         catch(RuntimeException failure){throw new IOException("Cannot export AutoMod settings",failure);}
     }
 
     synchronized void exportConfig(String script,java.io.OutputStream out) throws IOException {
-        LuaAutoModConfigStorage.write(migrated(script),script,out);
+        LuaAutoModConfigStorage.write(migrated(script,true),script,out);
     }
 
     synchronized void restoreConfig(String script,java.io.InputStream in) throws IOException {
         pending.remove(script);
-        SQLiteDatabase db=migrated(script);
+        SQLiteDatabase db=migrated(script,true);
         db.beginTransaction();
         try {
             for(String table:LuaAutoModConfigStorage.TABLES)
@@ -583,12 +566,12 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     synchronized void exportStats(String script,java.io.OutputStream out) throws IOException {
-        LuaAutoModStatsStorage.write(migrated(script),script,out);
+        LuaAutoModStatsStorage.write(migrated(script,true),script,out);
     }
 
     synchronized void restoreStats(String script,java.io.InputStream in) throws IOException {
         pending.remove(script);
-        SQLiteDatabase db=migrated(script);
+        SQLiteDatabase db=migrated(script,true);
         db.beginTransaction();
         try {
             LuaAutoModStatsStorage.read(db,script,in);

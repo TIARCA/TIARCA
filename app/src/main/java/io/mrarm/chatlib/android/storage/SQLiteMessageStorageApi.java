@@ -135,14 +135,12 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             long msgId=store().addMessage(day,channel,messageInfo,scope);
             MessageId mgsIdObj=new MyMessageId(day,(int)msgId,scope);
             if (messageInfo.getOutgoingId() != null) messageInfo.setStorageId(mgsIdObj);
-            synchronized (listeners) {
-                for (MessageListener listener : globalListeners)
-                    listener.onMessage(channel, messageInfo, mgsIdObj);
-                if (listeners.containsKey(channel)) {
-                    for (MessageListener listener : listeners.get(channel))
-                        listener.onMessage(channel, messageInfo, mgsIdObj);
-                }
+            List<MessageListener> notify;
+            synchronized(listeners){
+                notify=new ArrayList<>(globalListeners);
+                if(listeners.containsKey(channel))notify.addAll(listeners.get(channel));
             }
+            for(MessageListener listener:notify)listener.onMessage(channel,messageInfo,mgsIdObj);
             return null;
         }, callback, errorCallback);
     }

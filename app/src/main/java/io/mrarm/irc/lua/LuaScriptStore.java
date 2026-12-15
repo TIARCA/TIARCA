@@ -75,6 +75,7 @@ public final class LuaScriptStore {
         public final boolean allowModeration;
         public final boolean allowStorage;
         public final String error;
+        private String approval=""; // Set before publishing the policy.
 
         Script(String id, String name, String hash, List<String> serverIds,
                        boolean enabled, boolean allowSend, boolean allowUserInfo,
@@ -91,6 +92,8 @@ public final class LuaScriptStore {
             this.error = error;
         }
 
+        String inboxKey(){return approval.isEmpty()?sha256:sha256+":"+approval;}
+
         boolean isEnabledOn(String networkId) {
             return enabled && networkId != null && serverIds.contains(networkId);
         }
@@ -102,9 +105,10 @@ public final class LuaScriptStore {
         Script configured(List<String> networks, boolean enabled, boolean allowSend,
                           boolean allowUserInfo, boolean allowModeration,
                           boolean allowStorage, String error) {
-            return new Script(id, name, sha256, networks, enabled, enabled && allowSend,
-                    enabled && allowUserInfo, enabled && allowModeration,
-                    enabled && allowStorage, error);
+            Script next=new Script(id,name,sha256,networks,enabled,enabled&&allowSend,
+                    enabled&&allowUserInfo,enabled&&allowModeration,enabled&&allowStorage,error);
+            if(enabled)next.approval=UUID.randomUUID().toString();
+            return next;
         }
     }
 
@@ -236,10 +240,13 @@ public final class LuaScriptStore {
         }
         if (obj.optBoolean("enabled", false) && servers.isEmpty())
             throw new JSONException("Enabled Lua script has no approved network");
-        return new Script(id, name, hash, servers, obj.optBoolean("enabled", false),
-                obj.optBoolean("send", false), obj.optBoolean("users", false),
-                obj.optBoolean("moderation", false), obj.optBoolean("storage", false),
-                boundedError(obj.optString("error", "")));
+        Script script=new Script(id,name,hash,servers,obj.optBoolean("enabled",false),
+                obj.optBoolean("send",false),obj.optBoolean("users",false),
+                obj.optBoolean("moderation",false),obj.optBoolean("storage",false),
+                boundedError(obj.optString("error","")));
+        script.approval=obj.optString("approval","");
+        if(!script.approval.isEmpty()&&!validId(script.approval))throw new JSONException("Invalid approval revision");
+        return script;
     }
 
     private static JSONObject toJson(Script script) throws JSONException {
@@ -251,6 +258,7 @@ public final class LuaScriptStore {
         for (String network : script.serverIds) networks.put(network);
         item.put("servers", networks);
         item.put("enabled", script.enabled);
+        if(!script.approval.isEmpty())item.put("approval",script.approval);
         item.put("send", script.allowSend);
         item.put("users", script.allowUserInfo);
         item.put("moderation", script.allowModeration);
@@ -589,6 +597,10 @@ public final class LuaScriptStore {
     long storageDiskBytes() {
         return io.mrarm.chatlib.android.storage.SQLiteCompactionPolicy.diskBytes(
                 new File(autoModStorage.getDatabaseName()));
+    }
+
+    synchronized void acknowledgeInbox(String script,String source) throws IOException {
+        autoModStorage.acknowledgeInbox(script,source);
     }
 
     synchronized boolean autoModInboxAcked(String script,String source) {

@@ -49,10 +49,17 @@ public final class IrcIdentityCache {
                     return size() > MAX_RECENT;
                 }
             };
+    private static final java.util.concurrent.atomic.AtomicLong AUTHORIZATIONS=new java.util.concurrent.atomic.AtomicLong();
+    private static final class Authorization {
+        final long id=AUTHORIZATIONS.incrementAndGet();
+    }
+    public static long membershipId(Object token){
+        return token instanceof Authorization?((Authorization)token).id:0;
+    }
     private static final class SharedSession {
         String nick;
         int refs;
-        Object authorization = new Object();
+        Object authorization = new Authorization();
         Identity identity;
     }
 
@@ -104,13 +111,13 @@ public final class IrcIdentityCache {
         if (old != null && ((user != null && old.ident != null && !user.equals(old.ident)) ||
                 (hostname != null && old.host != null &&
                         !hostname.equalsIgnoreCase(old.host)))) {
-            if (sharedSession != null) sharedSession.authorization = new Object();
+            if (sharedSession != null) sharedSession.authorization = new Authorization();
             old = null;
         }
         boolean changedAccount = old != null && old.accountKnown && (loggedOut || acct != null)
                 && !java.util.Objects.equals(old.account, acct);
         if (changedAccount && sharedSession != null)
-            sharedSession.authorization = new Object();
+            sharedSession.authorization = new Authorization();
         boolean accountKnown = loggedOut || acct != null ||
                 (old != null && old.accountKnown);
         if (old != null) {
@@ -299,7 +306,7 @@ public final class IrcIdentityCache {
         recent.remove(next);
         if (session != null) {
             shared.remove(previous);
-            session.authorization = new Object();
+            session.authorization = new Authorization();
             session.nick = newNick;
             shared.put(next, session);
         } else {

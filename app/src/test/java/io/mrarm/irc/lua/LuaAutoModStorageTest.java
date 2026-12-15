@@ -64,11 +64,11 @@ public class LuaAutoModStorageTest {
         return "native|1|0|"+INSTANCE+"|"+node+"|0|"+ids;
     }
     private LuaScriptStorage.Snapshot snap(long node,String ids,long at) throws IOException {
-        return db.snapshot(SCRIPT,SERVER,wire(node,ids),at,false);
+        return db.snapshot(SCRIPT,SERVER,wire(node,ids),at,false,null,null,null);
     }
     private void save(long node,int level,long at,long epoch) throws IOException {
         LuaScriptStorage.Snapshot s=snap(node,Long.toString(node),at);
-        assertTrue(db.commit(SCRIPT,s.version,Arrays.asList("store",RECORD,Integer.toString(level))));
+        assertTrue(db.commit(SCRIPT,s.version,Arrays.asList("store",RECORD,Integer.toString(level)),null));
     }
     private static String value(LuaScriptStorage.Snapshot s,String key) {
         java.util.List<String> a=s.pairs();
@@ -117,44 +117,44 @@ public class LuaAutoModStorageTest {
 
     @Test public void migrationMemoIsClearedOnRemovalAndReopen() throws Exception {
         legacyWrite(SCRIPT,"store","custom","first");
-        assertEquals("first",value(db.snapshot(SCRIPT,SERVER,null,NOW,false),"custom"));
+        assertEquals("first",value(db.snapshot(SCRIPT,SERVER,null,NOW,false,null,null,null),"custom"));
         assertTrue(legacy.read(SCRIPT).isEmpty());
         db.remove(SCRIPT);
         legacyWrite(SCRIPT,"store","custom","second");
-        assertEquals("second",value(db.snapshot(SCRIPT,SERVER,null,NOW,false),"custom"));
+        assertEquals("second",value(db.snapshot(SCRIPT,SERVER,null,NOW,false,null,null,null),"custom"));
         db.close();
         // Recreate a leftover from a previously committed migration: the
         // durable marker still prevents a stale state from being imported.
         legacyWrite(SCRIPT,"store","custom","stale");
-        assertEquals("second",value(db.snapshot(SCRIPT,SERVER,null,NOW,false),"custom"));
+        assertEquals("second",value(db.snapshot(SCRIPT,SERVER,null,NOW,false,null,null,null),"custom"));
         assertTrue(legacy.read(SCRIPT).isEmpty());
         db.clearAll();
         legacyWrite(SCRIPT,"store","custom","third");
-        assertEquals("third",value(db.snapshot(SCRIPT,SERVER,null,NOW,false),"custom"));
+        assertEquals("third",value(db.snapshot(SCRIPT,SERVER,null,NOW,false,null,null,null),"custom"));
     }
 
     @Test public void identicalPayloadNeverReusesDecisionRevisionAndSettingsFollowCommit() throws Exception {
-        LuaScriptStorage.Snapshot first=db.snapshot(SCRIPT,SERVER,null,NOW,false);
-        LuaScriptStorage.Snapshot next=db.snapshot(SCRIPT,SERVER,null,NOW+1,false);
+        LuaScriptStorage.Snapshot first=db.snapshot(SCRIPT,SERVER,null,NOW,false,null,null,null);
+        LuaScriptStorage.Snapshot next=db.snapshot(SCRIPT,SERVER,null,NOW+1,false,null,null,null);
         assertTrue(next.version>first.version);
         assertSame(first,next.payload(first));
         try {
-            db.commit(SCRIPT,first.version,Arrays.asList("store","custom","stale"));
+            db.commit(SCRIPT,first.version,Arrays.asList("store","custom","stale"),null);
             fail("Transport revision authorized an obsolete decision");
         } catch(IOException expected) { }
-        next=db.snapshot(SCRIPT,SERVER,null,NOW+2,false);
-        assertTrue(db.commit(SCRIPT,next.version,Arrays.asList("store","custom","new")));
-        LuaScriptStorage.Snapshot changed=db.snapshot(SCRIPT,SERVER,null,NOW+3,false);
+        next=db.snapshot(SCRIPT,SERVER,null,NOW+2,false,null,null,null);
+        assertTrue(db.commit(SCRIPT,next.version,Arrays.asList("store","custom","new"),null));
+        LuaScriptStorage.Snapshot changed=db.snapshot(SCRIPT,SERVER,null,NOW+3,false,null,null,null);
         assertEquals("new",value(changed,"custom"));
         assertSame(changed,changed.payload(first));
         try {
-            db.commit(SCRIPT,changed.version,Arrays.asList("store","custom","rollback","store",RECORD,"5"));
+            db.commit(SCRIPT,changed.version,Arrays.asList("store","custom","rollback","store",RECORD,"5"),null);
             fail("Unverified infraction accepted");
         } catch(IOException expected) { }
-        LuaScriptStorage.Snapshot retained=db.snapshot(SCRIPT,SERVER,null,NOW+4,false);
+        LuaScriptStorage.Snapshot retained=db.snapshot(SCRIPT,SERVER,null,NOW+4,false,null,null,null);
         assertEquals("new",value(retained,"custom"));
         assertSame(changed,retained.payload(changed));
-        db.commit(SCRIPT,retained.version,Arrays.asList("erase","custom","1"));
+        db.commit(SCRIPT,retained.version,Arrays.asList("erase","custom","1"),null);
         assertFalse(db.portable(SCRIPT).containsKey("custom"));
         db.close();db=new LuaAutoModStorage(context,directory,legacy);
         assertFalse(db.portable(SCRIPT).containsKey("custom"));
@@ -167,7 +167,7 @@ public class LuaAutoModStorageTest {
         LuaScriptStorage.Snapshot state=snap(1,"1",NOW+1);
         db.restoreConfig(SCRIPT,new java.io.ByteArrayInputStream(backup.toByteArray()));
         try {
-            db.commit(SCRIPT,state.version,Arrays.asList("store",RECORD,"5"));
+            db.commit(SCRIPT,state.version,Arrays.asList("store",RECORD,"5"),null);
             fail("Pre-restore decision accepted");
         } catch(IOException expected) { }
         assertEquals(inf(2,NOW),value(snap(1,"1",NOW+2),INF));
@@ -205,8 +205,8 @@ public class LuaAutoModStorageTest {
         String session="44444444-5555-6666-7777-888888888888";
         String[] sender={"ident","host","","account","","network","RFC1459","1","scope"};
         try {
-            long committed=inbox.add(session,SCRIPT,"hash",SERVER,"#room","Nick","first",session+":1",NOW,0,0,sender,"",0,0);
-            long pending=inbox.add(session,SCRIPT,"hash",SERVER,"#room","Nick","second",session+":2",NOW+1,0,0,sender,"",0,0);
+            long committed=inbox.add(session,SCRIPT,"hash",SERVER,"#room","Nick","first",session+":1",NOW,0,0,new LuaAutoModInbox.Payload("message","normal","","","",sender,0),"",0,0);
+            long pending=inbox.add(session,SCRIPT,"hash",SERVER,"#room","Nick","second",session+":2",NOW+1,0,0,new LuaAutoModInbox.Payload("message","normal","","","",sender,0),"",0,0);
             LuaScriptStorage.Snapshot state=snap(1,"1",NOW);
             db.commit(SCRIPT,state.version,Arrays.asList("store",RECORD,"1"),session+":1");
             // Simulate interruption after committing a decision, but before deleting
@@ -215,12 +215,12 @@ public class LuaAutoModStorageTest {
             inbox=new LuaAutoModInbox(context,spoolFile);
             db=new LuaAutoModStorage(context,directory,legacy);
             assertEquals(2,inbox.count());
-            LuaAutoModInbox.Row first=inbox.next(SCRIPT,0,Long.MAX_VALUE);
+            LuaAutoModInbox.Row first=inbox.first(SCRIPT);
             assertEquals(committed,first.id);assertTrue(db.inboxAcked(SCRIPT,first.source));
             assertTrue(inbox.remove(first.id));
-            LuaAutoModInbox.Row second=inbox.next(SCRIPT,0,Long.MAX_VALUE);
+            LuaAutoModInbox.Row second=inbox.first(SCRIPT);
             assertEquals(pending,second.id);assertFalse(db.inboxAcked(SCRIPT,second.source));
-            assertEquals("second",second.text);
+            assertEquals("second",second.payload().text);
             assertEquals(inf(1,NOW),value(snap(1,"1",NOW+2),INF));
             state=snap(1,"1",NOW+2);
             db.commit(SCRIPT,state.version,java.util.Collections.emptyList(),second.source);
@@ -251,7 +251,7 @@ public class LuaAutoModStorageTest {
 
     private LuaScriptStorage.Snapshot sample(long node,String ids,long at,String channel,String description)
             throws IOException {
-        LuaScriptStorage.Snapshot initial=db.snapshot(SCRIPT,SERVER,wire(node,ids),at,false,channel);
+        LuaScriptStorage.Snapshot initial=db.snapshot(SCRIPT,SERVER,wire(node,ids),at,false,channel,null,null);
         return db.prepareSamples(SCRIPT,initial.version,channel,description);
     }
     private long[] statistics(LuaScriptStorage.Snapshot snapshot) {
@@ -260,7 +260,7 @@ public class LuaAutoModStorageTest {
         return Arrays.stream(raw.split(",")).mapToLong(Long::parseLong).toArray();
     }
     private void sampleCommit(LuaScriptStorage.Snapshot snapshot,String result) throws IOException {
-        db.commit(SCRIPT,snapshot.version,Arrays.asList("store",LuaAutoModSamples.DONE,result));
+        db.commit(SCRIPT,snapshot.version,Arrays.asList("store",LuaAutoModSamples.DONE,result),null);
     }
     // Same exact/ad hash; B2/C enabled; no conversation, no family form.
     private static final String AD="1,123,456,0,1,0,0,0,0,0,1,1";
@@ -292,13 +292,13 @@ public class LuaAutoModStorageTest {
         LuaScriptStorage.Snapshot prepared=sample(1,"1",NOW,"#room",AD);
         try {
             db.commit(SCRIPT,prepared.version,Arrays.asList("store",LuaAutoModSamples.DONE,"0,0",
-                    "store",shard(2),row(2,4,NOW,1)));
+                    "store",shard(2),row(2,4,NOW,1)),null);
             fail("Foreign infraction accepted");
         } catch(IOException expected) { }
         assertEquals(1,statistics(sample(1,"1",NOW+1,"#room",AD))[0]);
         prepared=sample(1,"1",NOW+2,"#room",AD);
         try {
-            db.commit(SCRIPT,prepared.version,Arrays.asList("store","v4.allow","changed"));
+            db.commit(SCRIPT,prepared.version,Arrays.asList("store","v4.allow","changed"),null);
             fail("Missing completion accepted");
         } catch(IOException expected) { }
         assertFalse(db.portable(SCRIPT).containsKey("v4.allow"));
@@ -311,11 +311,11 @@ public class LuaAutoModStorageTest {
         assertFalse(db.portable(SCRIPT).containsKey(LuaAutoModSamples.RESULT));
         assertFalse(db.portable(SCRIPT).containsKey(LuaAutoModSamples.DONE));
         String cfg=SERVER+"\t1\t2\t1\t1\t0\t0";
-        LuaScriptStorage.Snapshot reset=db.snapshot(SCRIPT,SERVER,null,NOW+605,false);
-        assertTrue(db.commit(SCRIPT,reset.version,Arrays.asList("store",LuaAutoModConfig.WRITE,cfg)));
+        LuaScriptStorage.Snapshot reset=db.snapshot(SCRIPT,SERVER,null,NOW+605,false,null,null,null);
+        assertTrue(db.commit(SCRIPT,reset.version,Arrays.asList("store",LuaAutoModConfig.WRITE,cfg),null));
         assertEquals(1,statistics(sample(1,"1",NOW+606,"#room",AD))[0]);
         sampleCommit(sample(1,"1",NOW+607,"#room",AD),"0,0");
-        db.snapshot(SCRIPT,SERVER,null,NOW+607+86401,true);
+        db.snapshot(SCRIPT,SERVER,null,NOW+607+86401,true,null,null,null);
         try(android.database.Cursor cursor=db.getReadableDatabase().rawQuery("SELECT count(*) FROM sample_owners",null)) {
             assertTrue(cursor.moveToFirst());assertEquals(0,cursor.getInt(0));
         }
@@ -339,23 +339,23 @@ public class LuaAutoModStorageTest {
     }
 
     private LuaScriptStorage.Snapshot scopedSnapshot(long node,String ids,long at,String channel,int revision) throws IOException {
-        return db.snapshot(SCRIPT,SERVER,"native|1|"+revision+"|"+INSTANCE+"|"+node+"|0|"+ids,at,false,channel);
+        return db.snapshot(SCRIPT,SERVER,"native|1|"+revision+"|"+INSTANCE+"|"+node+"|0|"+ids,at,false,channel,null,null);
     }
     private String stats(String command,long at) throws IOException {
-        return value(db.snapshot(SCRIPT,SERVER,null,at,false,null,command),LuaAutoModStats.RESULT);
+        return value(db.snapshot(SCRIPT,SERVER,null,at,false,null,command,null),LuaAutoModStats.RESULT);
     }
 
     @Test public void statisticsKeepAllThirtyDayDetailsAndLifetimeTotalsAfterReopen() throws Exception {
         for(int i=0;i<1300;i++) {
             LuaScriptStorage.Snapshot state=scopedSnapshot(i+1,Long.toString(i+1),NOW+i,"#room",0);
-            assertTrue(db.commit(SCRIPT,state.version,Arrays.asList("store",LuaAutoModStats.RECORD,"1")));
+            assertTrue(db.commit(SCRIPT,state.version,Arrays.asList("store",LuaAutoModStats.RECORD,"1"),null));
         }
         db.close();db=new LuaAutoModStorage(context,directory,legacy);
         assertTrue(stats("mod stats 30d #room",NOW+1300).contains("Avvisi: 1300"));
         assertTrue(stats("mod stats 1d",NOW+1300).contains("Avvisi: 1300"));
         assertTrue(stats("mod stats all #else",NOW+1300).contains("Avvisi: 0"));
         assertTrue(stats("mod stats 30d wrong",NOW+1300).contains("Uso:"));
-        db.snapshot(SCRIPT,SERVER,null,NOW+1300+LuaAutoModStats.RETENTION,true);
+        db.snapshot(SCRIPT,SERVER,null,NOW+1300+LuaAutoModStats.RETENTION,true,null,null,null);
         assertTrue(stats("mod stats 30d",NOW+1300+LuaAutoModStats.RETENTION).contains("Avvisi: 0"));
         assertTrue(stats("mod stats all",NOW+1300+LuaAutoModStats.RETENTION).contains("Avvisi: 1300"));
         try(android.database.Cursor c=db.getReadableDatabase().rawQuery("SELECT count(*) FROM stats_buckets",null)) {
@@ -367,13 +367,13 @@ public class LuaAutoModStorageTest {
         LuaScriptStorage.Snapshot state=scopedSnapshot(1,"1",NOW,"#room",0);
         try {
             db.commit(SCRIPT,state.version,Arrays.asList("store",LuaAutoModStats.RECORD,"2",
-                    "store",shard(2),row(2,2,NOW,1)));
+                    "store",shard(2),row(2,2,NOW,1)),null);
             fail("Foreign infraction accepted");
         } catch(IOException expected) { }
         assertTrue(stats("mod stats all",NOW+1).contains("Mute 2m: 0"));
         state=scopedSnapshot(1,"1",NOW+2,"#room",0);
         assertTrue(db.commit(SCRIPT,state.version,Arrays.asList("store",LuaAutoModStats.RECORD,"2",
-                "store",RECORD,"2")));
+                "store",RECORD,"2"),null));
         assertTrue(stats("mod stats all",NOW+3).contains("Mute 2m: 1"));
         assertFalse(db.portable(SCRIPT).containsKey(LuaAutoModStats.RECORD));
         assertFalse(db.portable(SCRIPT).containsKey(LuaAutoModStats.RESULT));
@@ -383,7 +383,7 @@ public class LuaAutoModStorageTest {
         String legacyStats=SERVER+"\t#room\t"+(NOW-100)+"\t"+(NOW-10)
                 +"\t5,1,0,0,0,0,0\t"+String.format(java.util.Locale.ROOT,"%010x1%010x2",NOW-5,NOW-4);
         // A pre-v10 database may still hold shards written by an older script.
-        db.snapshot(SCRIPT,SERVER,null,NOW,false);
+        db.snapshot(SCRIPT,SERVER,null,NOW,false,null,null,null);
         android.database.sqlite.SQLiteDatabase raw=db.getWritableDatabase();
         raw.execSQL("INSERT INTO settings VALUES(?,?,?)",new Object[]{SCRIPT,"v4.stat0",legacyStats});
         raw.setVersion(9);
@@ -396,10 +396,10 @@ public class LuaAutoModStorageTest {
         assertFalse(db.portable(SCRIPT).containsKey("v4.stat0"));
         db.close();
         assertEquals(all,stats("mod stats all",NOW+1));
-        LuaScriptStorage.Snapshot current=db.snapshot(SCRIPT,SERVER,null,NOW,false);
+        LuaScriptStorage.Snapshot current=db.snapshot(SCRIPT,SERVER,null,NOW,false,null,null,null);
         try {
             db.commit(SCRIPT,current.version,Arrays.asList("store","custom","should rollback",
-                    "store","v4.stat0",legacyStats));
+                    "store","v4.stat0",legacyStats),null);
             fail("Retired shard write accepted");
         } catch(IOException expected) { }
         assertFalse(db.portable(SCRIPT).containsKey("custom"));
@@ -439,7 +439,7 @@ public class LuaAutoModStorageTest {
     @Test public void schemaSevenRetiresWatchdogWithoutDroppingCurrentHistory() throws Exception {
         LuaScriptStorage.Snapshot state=sample(1,"1",NOW,"#room",AD);
         assertTrue(db.commit(SCRIPT,state.version,Arrays.asList("store",LuaAutoModSamples.DONE,"0,0",
-                "store",RECORD,"2","store",LuaAutoModStats.RECORD,"2")));
+                "store",RECORD,"2","store",LuaAutoModStats.RECORD,"2"),null));
         preference(SERVER,LuaAutoModConfig.ADD,"#room");
         preference(SERVER,LuaAutoModConfig.ALLOW,"acct\talias");
         android.database.sqlite.SQLiteDatabase raw=db.getWritableDatabase();
@@ -461,7 +461,7 @@ public class LuaAutoModStorageTest {
         assertEquals(inf(2,NOW),value(state,INF));
         assertEquals(2,statistics(sample(1,"1",NOW+1,"#room",AD))[0]);
         assertTrue(stats("mod stats all",NOW+1).contains("Mute 2m: 1"));
-        assertEquals(other+"\t1\t1\t0\t0\t0\t0",value(db.snapshot(SCRIPT,other,null,NOW+1,false),
+        assertEquals(other+"\t1\t1\t0\t0\t0\t0",value(db.snapshot(SCRIPT,other,null,NOW+1,false,null,null,null),
                 LuaAutoModConfig.CONFIG));
         assertFalse(db.portable(SCRIPT).containsKey("v4.watch.meta"));
         java.io.ByteArrayOutputStream exported=new java.io.ByteArrayOutputStream();
@@ -472,7 +472,7 @@ public class LuaAutoModStorageTest {
         assertEquals(SERVER+"\t1\t1\t1\t0\t123\t456",value(state,LuaAutoModConfig.CONFIG));
         assertEquals("1",value(state,LuaAutoModConfig.CHANNEL));
         assertEquals("1",value(state,LuaAutoModConfig.EXEMPT));
-        assertEquals(other+"\t1\t1\t0\t0\t0\t0",value(db.snapshot(SCRIPT,other,null,NOW+2,false),
+        assertEquals(other+"\t1\t1\t0\t0\t0\t0",value(db.snapshot(SCRIPT,other,null,NOW+2,false,null,null,null),
                 LuaAutoModConfig.CONFIG));
         // A portable backup from v7 also cannot promote MONITOR into LIVE.
         java.io.ByteArrayOutputStream oldBackup=new java.io.ByteArrayOutputStream();
@@ -482,7 +482,7 @@ public class LuaAutoModStorageTest {
             data.writeByte(0);
         }
         db.restoreConfig(SCRIPT,new java.io.ByteArrayInputStream(oldBackup.toByteArray()));
-        assertEquals(other+"\t1\t5\t0\t0\t0\t0",value(db.snapshot(SCRIPT,other,null,NOW+3,false),
+        assertEquals(other+"\t1\t5\t0\t0\t0\t0",value(db.snapshot(SCRIPT,other,null,NOW+3,false,null,null,null),
                 LuaAutoModConfig.CONFIG));
         try(android.database.Cursor c=db.getReadableDatabase().rawQuery(
                 "SELECT name FROM sqlite_master WHERE name IN ('watchdogs','watch_refs')",null)) {
@@ -494,7 +494,7 @@ public class LuaAutoModStorageTest {
     }
 
     @Test public void retiredProtocolAndForeignSampleChannelAreRejected() throws Exception {
-        LuaScriptStorage.Snapshot state=db.snapshot(SCRIPT,SERVER,wire(1,"1"),NOW,false,"#room");
+        LuaScriptStorage.Snapshot state=db.snapshot(SCRIPT,SERVER,wire(1,"1"),NOW,false,"#room",null,null);
         try {
             db.prepareSamples(SCRIPT,state.version,"#other",AD);
             fail("Foreign sample channel");
@@ -504,7 +504,7 @@ public class LuaAutoModStorageTest {
             fail("Retired combined protocol");
         } catch(IOException expected) { }
         try {
-            db.commit(SCRIPT,state.version,Arrays.asList("store","v4.watch.meta","1,0,0,0"));
+            db.commit(SCRIPT,state.version,Arrays.asList("store","v4.watch.meta","1,0,0,0"),null);
             fail("Retired watchdog write");
         } catch(IOException expected) { }
     }
@@ -534,7 +534,7 @@ public class LuaAutoModStorageTest {
         LuaScriptStorage.Snapshot selected=snap(1,ids,NOW+3);
         assertEquals(inf(4,NOW+1),value(selected,INF));
         // A later actual-sender sanction must not overwrite the source alias.
-        assertTrue(db.commit(SCRIPT,selected.version,Arrays.asList("store",RECORD,"5")));
+        assertTrue(db.commit(SCRIPT,selected.version,Arrays.asList("store",RECORD,"5"),null));
         assertEquals(inf(4,NOW+1),value(snap(270,"270",NOW+4),INF));
         assertEquals(inf(5,NOW+3),value(snap(1,"1",NOW+4),INF));
     }
@@ -563,27 +563,27 @@ public class LuaAutoModStorageTest {
             String instance=archive.archiveInstance();
             long seconds=now/1000;
             String seed="native|1|0|"+instance+"|"+last+"|0|"+last;
-            LuaScriptStorage.Snapshot initial=db.snapshot(SCRIPT,SERVER,seed,seconds,false);
-            assertTrue(db.commit(SCRIPT,initial.version,Arrays.asList("store",RECORD,"4")));
+            LuaScriptStorage.Snapshot initial=db.snapshot(SCRIPT,SERVER,seed,seconds,false,null,null,null);
+            assertTrue(db.commit(SCRIPT,initial.version,Arrays.asList("store",RECORD,"4"),null));
             String[] capture=LuaArchiveIdentity.capture(context,new String[]{"guest","host0","","largeAccount",""},
                     io.mrarm.irc.identity.IdentityRecognition.SIMOSNAP,io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459);
             LuaArchiveIdentity bridge=new LuaArchiveIdentity();
-            String wire=bridge.resolve(context,capture,"Large0",seconds);
+            String wire=bridge.resolveQueued(context,bridge.anchor(context,capture,"Large0",seconds*1000,seconds));
             assertEquals("4",wire.split("\\|",-1)[5]);
-            LuaScriptStorage.Snapshot projected=db.snapshot(SCRIPT,SERVER,wire,seconds+1,false);
+            LuaScriptStorage.Snapshot projected=db.snapshot(SCRIPT,SERVER,wire,seconds+1,false,null,null,null);
             assertEquals(inf(4,seconds),value(projected,INF));
-            LuaScriptStorage.Snapshot lastState=db.snapshot(SCRIPT,SERVER,seed,seconds+1,false,"#room");
+            LuaScriptStorage.Snapshot lastState=db.snapshot(SCRIPT,SERVER,seed,seconds+1,false,"#room",null,null);
             LuaScriptStorage.Snapshot lastSample=db.prepareSamples(SCRIPT,lastState.version,"#room",AD);
             sampleCommit(lastSample,"0,0");
-            LuaScriptStorage.Snapshot component=db.snapshot(SCRIPT,SERVER,wire,seconds+2,false,"#room");
+            LuaScriptStorage.Snapshot component=db.snapshot(SCRIPT,SERVER,wire,seconds+2,false,"#room",null,null);
             assertEquals(2,statistics(db.prepareSamples(SCRIPT,component.version,"#room",AD))[0]);
             io.mrarm.irc.identity.IdentityArchive.Evidence edge=archive.related(first,now,64).evidence.get(0);
             archive.suppressKey(first,edge.kind,edge.key,true);
-            String separated=bridge.resolve(context,capture,"Large0",seconds);
-            assertEquals("0,0",value(db.snapshot(SCRIPT,SERVER,separated,seconds+2,false),INF));
-            LuaScriptStorage.Snapshot split=db.snapshot(SCRIPT,SERVER,separated,seconds+3,false,"#room");
+            String separated=bridge.resolveQueued(context,bridge.anchor(context,capture,"Large0",seconds*1000,seconds));
+            assertEquals("0,0",value(db.snapshot(SCRIPT,SERVER,separated,seconds+2,false,null,null,null),INF));
+            LuaScriptStorage.Snapshot split=db.snapshot(SCRIPT,SERVER,separated,seconds+3,false,"#room",null,null);
             assertEquals(1,statistics(db.prepareSamples(SCRIPT,split.version,"#room",AD))[0]);
-            assertEquals(inf(4,seconds),value(db.snapshot(SCRIPT,SERVER,seed,seconds+2,false),INF));
+            assertEquals(inf(4,seconds),value(db.snapshot(SCRIPT,SERVER,seed,seconds+2,false,null,null,null),INF));
         } finally { archive.clear(); }
     }
 
@@ -614,8 +614,8 @@ public class LuaAutoModStorageTest {
     }
 
     private void preference(String server,String key,String value) throws Exception {
-        LuaScriptStorage.Snapshot state=db.snapshot(SCRIPT,server,null,NOW,false);
-        assertTrue(db.commit(SCRIPT,state.version,Arrays.asList("store",key,value)));
+        LuaScriptStorage.Snapshot state=db.snapshot(SCRIPT,server,null,NOW,false,null,null,null);
+        assertTrue(db.commit(SCRIPT,state.version,Arrays.asList("store",key,value),null));
     }
 
     @Test public void nativePreferencesGrowPastLegacyBlobAndStayBoundedAtDelivery() throws Exception {
@@ -679,7 +679,7 @@ public class LuaAutoModStorageTest {
     }
 
     @Test public void schemaSixPreferencesMigratePreservingScopeEpochAndDefaults() throws Exception {
-        db.snapshot(SCRIPT,SERVER,null,NOW,false);
+        db.snapshot(SCRIPT,SERVER,null,NOW,false,null,null,null);
         android.database.sqlite.SQLiteDatabase raw=db.getWritableDatabase();
         for(String table:LuaAutoModConfigStorage.TABLES)raw.execSQL("DROP TABLE "+table);
         String other="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
@@ -703,26 +703,26 @@ public class LuaAutoModStorageTest {
     }
 
     @Test public void directProtocolRejectsMissingScopeDuplicateAndForgedPayloads() throws Exception {
-        LuaScriptStorage.Snapshot state=db.snapshot(SCRIPT,SERVER,null,NOW,false);
+        LuaScriptStorage.Snapshot state=db.snapshot(SCRIPT,SERVER,null,NOW,false,null,null,null);
         try {
-            db.commit(SCRIPT,state.version,Arrays.asList("store",RECORD,"1"));
+            db.commit(SCRIPT,state.version,Arrays.asList("store",RECORD,"1"),null);
             fail("Unverified write accepted");
         } catch(IOException expected) { }
         state=snap(1,"1",NOW);
         assertEquals("0,0",value(state,INF));
         try {
-            db.commit(SCRIPT,state.version,Arrays.asList("store",RECORD,"1","store",RECORD,"2"));
+            db.commit(SCRIPT,state.version,Arrays.asList("store",RECORD,"1","store",RECORD,"2"),null);
             fail("Duplicate decision accepted");
         } catch(IOException expected) { }
         assertEquals("0,0",value(snap(1,"1",NOW),INF));
         state=snap(1,"1",NOW);
         try {
-            db.commit(SCRIPT,state.version,Arrays.asList("store",RECORD,row(2,5,NOW,1)));
+            db.commit(SCRIPT,state.version,Arrays.asList("store",RECORD,row(2,5,NOW,1)),null);
             fail("Forged scope accepted");
         } catch(IOException expected) { }
         state=snap(1,"1",NOW);
         try {
-            db.commit(SCRIPT,state.version,Arrays.asList("store",INF,"5,"+NOW));
+            db.commit(SCRIPT,state.version,Arrays.asList("store",INF,"5,"+NOW),null);
             fail("Read-only projection write accepted");
         } catch(IOException expected) { }
         assertEquals("0,0",value(snap(1,"1",NOW),INF));
@@ -734,17 +734,17 @@ public class LuaAutoModStorageTest {
         LuaScriptStorage.Snapshot s=snap(1,"1",NOW+1);
         try {
             db.commit(SCRIPT,s.version,Arrays.asList("store","v4.allow","changed",
-                    "store",shard(2),row(2,5,NOW+1,1)));
+                    "store",shard(2),row(2,5,NOW+1,1)),null);
             fail("foreign native node accepted");
         } catch(IOException expected) { }
         assertFalse(db.portable(SCRIPT).containsKey("v4.allow"));
         assertEquals("0,0",value(snap(2,"2",NOW+2),INF));
         String cfg=SERVER+"\t1\t2\t1\t1\t0\t0";
-        s=db.snapshot(SCRIPT,SERVER,null,NOW+3,false);
-        assertTrue(db.commit(SCRIPT,s.version,Arrays.asList("store",LuaAutoModConfig.WRITE,cfg)));
+        s=db.snapshot(SCRIPT,SERVER,null,NOW+3,false,null,null,null);
+        assertTrue(db.commit(SCRIPT,s.version,Arrays.asList("store",LuaAutoModConfig.WRITE,cfg),null));
         assertEquals("0,0",value(snap(1,"1",NOW+4),INF));
         save(1,1,NOW+5,2);
-        db.snapshot(SCRIPT,SERVER,null,NOW+86405,true);
+        db.snapshot(SCRIPT,SERVER,null,NOW+86405,true,null,null,null);
         assertEquals("0,0",value(snap(1,"1",NOW+86405),INF));
         db.remove(SCRIPT);
         assertTrue(db.portable(SCRIPT).isEmpty());
@@ -752,7 +752,7 @@ public class LuaAutoModStorageTest {
 
     @Test public void schemaEightRetiresPreviousSessionReceiptsButPreservesState() throws Exception {
         LuaScriptStorage.Snapshot state=snap(1,"1",NOW);
-        assertTrue(db.commit(SCRIPT,state.version,Arrays.asList("store",RECORD,"3")));
+        assertTrue(db.commit(SCRIPT,state.version,Arrays.asList("store",RECORD,"3"),null));
         android.database.sqlite.SQLiteDatabase raw=db.getWritableDatabase();
         raw.execSQL("DROP TABLE inbox_acks");
         raw.execSQL("CREATE TABLE inbox_acks(script TEXT NOT NULL,source TEXT NOT NULL,PRIMARY KEY(script,source)) WITHOUT ROWID");
@@ -799,17 +799,17 @@ public class LuaAutoModStorageTest {
     }
 
     @Test public void genericMutationQuotaIsAtomicAndNoopRemainsNoop() throws Exception {
-        LuaScriptStorage.Snapshot state=db.snapshot(SCRIPT,SERVER,null,NOW,false);
-        assertTrue(db.commit(SCRIPT,state.version,Arrays.asList("store","custom","é","store","other","x")));
-        state=db.snapshot(SCRIPT,SERVER,null,NOW+1,false);
-        assertFalse(db.commit(SCRIPT,state.version,Arrays.asList("store","custom","é")));
-        state=db.snapshot(SCRIPT,SERVER,null,NOW+2,false);
+        LuaScriptStorage.Snapshot state=db.snapshot(SCRIPT,SERVER,null,NOW,false,null,null,null);
+        assertTrue(db.commit(SCRIPT,state.version,Arrays.asList("store","custom","é","store","other","x"),null));
+        state=db.snapshot(SCRIPT,SERVER,null,NOW+1,false,null,null,null);
+        assertFalse(db.commit(SCRIPT,state.version,Arrays.asList("store","custom","é"),null));
+        state=db.snapshot(SCRIPT,SERVER,null,NOW+2,false,null,null,null);
         List<String> actions=new ArrayList<>();
         for(int i=0;i<LuaStorageQuota.MAX_KEYS-1;i++)
             java.util.Collections.addAll(actions,"store","key"+i,"x");
         java.util.Collections.addAll(actions,"erase","custom","1");
         assertEquals(LuaDiagnosticService.MAX_ACTIONS*3,actions.size());
-        try {db.commit(SCRIPT,state.version,actions);fail("Intermediate quota accepted");}
+        try {db.commit(SCRIPT,state.version,actions,null);fail("Intermediate quota accepted");}
         catch(IOException expected) {assertEquals("Too many Lua storage keys",expected.getMessage());}
         Map<String,String> retained=db.portable(SCRIPT);
         assertEquals(2,retained.size());

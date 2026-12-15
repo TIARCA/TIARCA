@@ -10,16 +10,24 @@ independent; reobserving a blocked value does not enable new key
 combinations using it. Other unsuppressed OR paths can still connect the
 same observations. PVT inventory groups use the same component projection.
 
-Lua dispatch uses a single FIFO per installed script, at most eight
-installed scripts; obsolete replies cannot finish a replacement ticket.
-Normal public messages for storage-consenting scripts share the private
-SQLite inbox and atomic storage receipts. Only storage-only scripts without
-user-info, network-send or moderation privileges may resume committed inbox
-rows after host restart; the source hash, current consent, network and
-subscription are checked again. AutoMod never reconstructs old live tokens.
-Commands, non-message callbacks, scripts without storage consent and ingress
-awaiting a failed write are not crash-durable. Android resource measurements
-and complete outage recovery remain unverified.
+Lua delivery uses one private SQLite FIFO per installed script and one active
+callback ticket per script, with a second private spool for failed primary
+inserts. Storage-approved public observations from ordinary scripts recover
+after host death or transport change; persisted source/approval keys, network
+scope and current subscriptions are checked again. Recovered observations
+may update storage and journal, but never execute old IRC or UI effects.
+AutoMod native anchors and numeric authorization IDs come from the live
+authoritative registry; no separate membership map or reconstructed tokens.
+Session-only payloads (including commands, PVT and scripts without storage
+consent) are encrypted with an ephemeral process key. A journal append plan
+is recorded before the atomic script storage receipt and completed
+idempotently before retiring the row. Transient state and live effects
+are not replayed after host death. Read failures in the earlier primary
+spool block dispatch rather than overtaking it. Backpressure limits Lua
+admission and active callbacks; if neither database can write, background
+producers wait and control requests can report refusal. Data not committed
+before total storage failure/process death cannot be guaranteed. Android
+resource and manual tests belong to final validation.
 
 Within the same network, logical identity is the transitive closure of
 **C1 OR C2 OR C3 OR C4 OR C5 OR C6 OR C7 OR C8**. A single valid,
