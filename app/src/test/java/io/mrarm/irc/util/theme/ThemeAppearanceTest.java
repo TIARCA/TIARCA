@@ -95,7 +95,10 @@ public class ThemeAppearanceTest {
 
     @Test
     public void captureAndApplyPreservePresetPreferencesButNotLanguage() {
-        preferences.edit()
+        // Keep the real listener active and seed a complete appearance snapshot
+        // through the same publication boundary used by preset application.
+        AppearancePresetManager selection = AppearancePresetManager.getInstance(context);
+        AppearancePresetManager.publish(preferences, preferences.edit().clear()
                 .putString(AppLocaleManager.PREF_APP_LANGUAGE, "it")
                 .putString(AppearancePresetManager.PREF_APPEARANCE_PRESET,
                         AppearancePreset.COLOR_BLIND.getId())
@@ -104,8 +107,7 @@ public class ThemeAppearanceTest {
                 .putBoolean(ChatSettings.PREF_GLOBAL_FONT_ENABLED, true)
                 .putBoolean(ChatSettings.PREF_TEXT_AUTOCORRECT_ENABLED, false)
                 .putBoolean(ChatSettings.PREF_SEND_BOX_ALWAYS_MULTILINE, true)
-                .putString(ChatSettings.PREF_APPBAR_COMPACT_MODE, "always")
-                .commit();
+                .putString(ChatSettings.PREF_APPBAR_COMPACT_MODE, "always"));
 
         ThemeInfo theme = new ThemeInfo();
         ThemeAppearance.capture(context, theme);
@@ -143,6 +145,9 @@ public class ThemeAppearanceTest {
         assertTrue(preferences.getBoolean(ChatSettings.PREF_SEND_BOX_ALWAYS_MULTILINE, false));
         assertEquals(ChatBackgroundSettings.TYPE_COLOR,
                 ChatBackgroundSettings.getType(context));
+        // A subsequent ordinary user edit must still invalidate the selection.
+        preferences.edit().putInt(ChatSettings.PREF_FONT_SIZE, 17).commit();
+        assertEquals(AppearancePreset.CUSTOM, selection.getCurrentPreset());
     }
 
     @Test
