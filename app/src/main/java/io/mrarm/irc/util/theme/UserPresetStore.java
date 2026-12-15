@@ -28,7 +28,7 @@ public final class UserPresetStore {
         Set<String> ids = new HashSet<>(prefs(context).getStringSet(KEY_IDS,
                 java.util.Collections.emptySet()));
         ids.add(theme.uuid.toString());
-        return prefs(context).edit().putStringSet(KEY_IDS, ids).commit();
+        return replaceMarkedPresetIds(context, ids);
     }
 
     public static synchronized void unmark(Context context, ThemeInfo theme) {

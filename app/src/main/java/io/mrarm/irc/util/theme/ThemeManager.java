@@ -122,19 +122,12 @@ public class ThemeManager {
 
     public synchronized void endBackupRestore() {
         long generation = restoreGeneration;
+        AppearancePresetManager.endPublication(DefaultPreferences.get(context));
+        restoringAppearance = false;
         Runnable finish = () -> {
-            try {
-                synchronized (ThemeManager.this) {
-                    if (generation != restoreGeneration) return;
-                    restoringAppearance = false;
-                }
-                onThemeSettingChanged();
-            } finally {
-                AppearancePresetManager.endPublication(DefaultPreferences.get(context));
-            }
+            if (generation == restoreGeneration) onThemeSettingChanged();
         };
-        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper())
-            finish.run();
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) finish.run();
         else new android.os.Handler(android.os.Looper.getMainLooper()).post(finish);
     }
 
@@ -241,6 +234,7 @@ public class ThemeManager {
 
     public ThemeInfo importTheme(InputStream input, String displayName) throws IOException {
         ThemeArchive.ImportedTheme imported = ThemeArchive.read(input);
+        ThemeBackup.recoverPending(context, themesDir);
         ThemeInfo theme = imported.theme;
         String fileName = UserPresetStore.nameFromFile(displayName);
         if (fileName != null && (UserPresetStore.isLegacyThemeFile(displayName)
@@ -264,6 +258,10 @@ public class ThemeManager {
         }
         customThemes.put(theme.uuid,theme);
         setTheme(theme);
+        if (!UserPresetStore.contains(context, theme)) {
+            if (!UserPresetStore.mark(context, theme))
+                throw new IOException("Unable to persist imported preset registry");
+        }
         return theme;
     }
 

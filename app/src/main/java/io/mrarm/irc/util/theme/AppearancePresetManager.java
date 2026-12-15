@@ -54,9 +54,7 @@ public final class AppearancePresetManager {
             if (isAppearancePreference(key)) values.put(key,value);
         });
         publishedVisuals = values;
-        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper())
-            publications.decrementAndGet();
-        else new android.os.Handler(android.os.Looper.getMainLooper()).post(publications::decrementAndGet);
+        publications.decrementAndGet();
     }
 
     static boolean publishedChange(SharedPreferences prefs,String key) {

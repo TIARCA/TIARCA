@@ -733,6 +733,12 @@ public class BackupManagerTest {
         File backup = new File(temporaryFolder.getRoot(), "appearance-roundtrip.zip");
         assertEquals(io.mrarm.irc.util.theme.AppearancePreset.TERMINAL, manager.getCurrentPreset());
         BackupManager.createBackup(context, backup, null);
+        try (ZipFile zip = new ZipFile(backup);
+             java.io.InputStream in = zip.getInputStream(zip.getFileHeader("preferences.json"));
+             java.io.Reader reader = new java.io.InputStreamReader(in, StandardCharsets.UTF_8)) {
+            assertEquals("terminal", SettingsHelper.getGson().fromJson(reader, com.google.gson.JsonObject.class)
+                    .get("appearance_preset").getAsString());
+        }
         manager.applyPreset(io.mrarm.irc.util.theme.AppearancePreset.GRAPHIC_LIGHT);
         BackupManager.restoreBackup(context, backup, null);
         assertEquals(io.mrarm.irc.util.theme.AppearancePreset.TERMINAL, manager.getCurrentPreset());

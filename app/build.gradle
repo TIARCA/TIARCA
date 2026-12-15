@@ -91,6 +91,7 @@ android {
             // CI prefetches and verifies only the test framework jars. Local builds
             // without this environment variable retain normal Robolectric behavior.
             all { test ->
+                test.testLogging { events "failed"; exceptionFormat "full" }
                 def localFrameworks = System.getenv('ROBOLECTRIC_DEPENDENCY_DIR')
                 if (localFrameworks) {
                     test.systemProperty 'robolectric.dependency.dir', localFrameworks

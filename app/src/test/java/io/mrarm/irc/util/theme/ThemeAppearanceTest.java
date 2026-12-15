@@ -69,7 +69,8 @@ public class ThemeAppearanceTest {
             imported = manager.importTheme(new ByteArrayInputStream(archive.toByteArray()), "Reusable.ircpreset");
             assertTrue(imported != null);
             org.junit.Assert.assertSame(imported, manager.getCurrentCustomTheme());
-            assertTrue(UserPresetStore.contains(context, imported));
+            assertTrue("Imported UUID "+imported.uuid+" missing from "+UserPresetStore.snapshotMarkedPresetIds(context),
+                    UserPresetStore.contains(context, imported));
             assertTrue(AppearancePresetManager.isUserPresetSelected(context, imported));
             assertEquals(19, preferences.getInt(ChatSettings.PREF_FONT_SIZE, -1));
 
