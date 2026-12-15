@@ -37,6 +37,7 @@ import static io.mrarm.irc.lua.LuaDiagnosticService.*;
 import android.content.ComponentName;
 import android.content.ContentValues;
 import io.mrarm.irc.util.SimosnapAvatarLoader;
+import io.mrarm.irc.util.DiagnosticLog;
 import java.util.function.BooleanSupplier;
 import android.content.Context;
 import android.content.Intent;
@@ -812,7 +813,7 @@ public final class LuaScriptDispatcher {
     /** Local /lua only; enabled network scripts. False retains input for retry. */
     public void avatarPerf(ServerConnectionInfo connection){
         io.post(()->{for(String line:SimosnapAvatarLoader.perf(context)){
-            io.mrarm.irc.util.DiagnosticLog.i(context,"AVATAR",()->line);
+            DiagnosticLog.i(context,"AVATAR",()->line);
             main.post(()->emitConsole(connection,"[Avatar] "+line));
         }});
     }
