@@ -55,7 +55,6 @@ import io.mrarm.irc.util.theme.AppearancePreset;
 import io.mrarm.irc.util.theme.AppearancePresetManager;
 import io.mrarm.irc.util.theme.ThemeInfo;
 import io.mrarm.irc.util.theme.ThemeManager;
-import io.mrarm.irc.util.theme.UserPresetStore;
 import io.mrarm.irc.view.ChipsEditText;
 import io.mrarm.irc.view.OnboardingPresetPreviewView;
 
@@ -440,26 +439,12 @@ public class OnboardingActivity extends ThemedActivity {
         if (uri == null)
             return;
         ThemeManager manager = ThemeManager.getInstance(this);
-        Set<UUID> before = UserPresetStore.snapshotThemeIds(manager);
         try (InputStream input = getContentResolver().openInputStream(uri)) {
             if (input == null)
                 throw new IOException("Unable to open preset");
-            manager.importTheme(input);
-            ThemeInfo imported = UserPresetStore.findImportedTheme(manager, before);
             String displayName = getDisplayName(uri);
-            if (imported != null) {
-                String fileName = UserPresetStore.nameFromFile(displayName);
-                boolean useFileName = UserPresetStore.isLegacyThemeFile(displayName)
-                        || imported.name == null || imported.name.trim().isEmpty();
-                if (useFileName && fileName != null) {
-                    imported.name = fileName;
-                    manager.saveTheme(imported);
-                }
-                UserPresetStore.mark(this, imported);
-                mImportedPresetName = imported.name != null ? imported.name : fileName;
-            } else {
-                mImportedPresetName = displayName;
-            }
+            ThemeInfo imported = manager.importTheme(input, displayName);
+            mImportedPresetName = imported.name != null ? imported.name : displayName;
             mPresetGroup.clearCheck();
             recreate();
         } catch (IOException | RuntimeException e) {

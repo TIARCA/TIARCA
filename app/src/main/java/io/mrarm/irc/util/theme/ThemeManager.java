@@ -234,11 +234,11 @@ public class ThemeManager {
         }
     }
 
-    public void importTheme(InputStream input) throws IOException {
-        importTheme(input, null);
+    public ThemeInfo importTheme(InputStream input) throws IOException {
+        return importTheme(input, null);
     }
 
-    public void importTheme(InputStream input, String displayName) throws IOException {
+    public ThemeInfo importTheme(InputStream input, String displayName) throws IOException {
         ThemeArchive.ImportedTheme imported = ThemeArchive.read(input);
         ThemeInfo theme = imported.theme;
         String fileName = UserPresetStore.nameFromFile(displayName);
@@ -263,6 +263,7 @@ public class ThemeManager {
         }
         customThemes.put(theme.uuid,theme);
         setTheme(theme);
+        return theme;
     }
 
     public void deleteTheme(ThemeInfo theme) {

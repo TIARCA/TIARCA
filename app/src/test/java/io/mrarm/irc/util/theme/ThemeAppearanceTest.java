@@ -66,9 +66,9 @@ public class ThemeAppearanceTest {
             source.chat.fontSize = 19;
             ByteArrayOutputStream archive = new ByteArrayOutputStream();
             ThemeArchive.write(source, java.util.Collections.emptyMap(), archive);
-            manager.importTheme(new ByteArrayInputStream(archive.toByteArray()), "Reusable.ircpreset");
-            imported = manager.getCurrentCustomTheme();
+            imported = manager.importTheme(new ByteArrayInputStream(archive.toByteArray()), "Reusable.ircpreset");
             assertTrue(imported != null);
+            org.junit.Assert.assertSame(imported, manager.getCurrentCustomTheme());
             assertTrue(UserPresetStore.contains(context, imported));
             assertTrue(AppearancePresetManager.isUserPresetSelected(context, imported));
             assertEquals(19, preferences.getInt(ChatSettings.PREF_FONT_SIZE, -1));
