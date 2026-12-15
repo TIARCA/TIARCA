@@ -94,7 +94,14 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
         for(String field:sender)array.put(field==null?"":field);
         v.put("sender",array.toString());
         v.put("anchor",anchor);v.put("membership",membership);v.put("received",receivedNanos);
-        return getWritableDatabase().insertOrThrow("inbox",null,v);
+        SQLiteDatabase db=getWritableDatabase();
+        long id=db.insertWithOnConflict("inbox",null,v,SQLiteDatabase.CONFLICT_IGNORE);
+        if(id>=0)return id;
+        try(Cursor c=db.rawQuery("SELECT id FROM inbox WHERE script=? AND source=?",
+                new String[]{script,source})){
+            if(c.moveToFirst())return -c.getLong(0);
+        }
+        throw new android.database.sqlite.SQLiteException("Inbox insert not committed");
     }
     long last(String script) {
         try(Cursor c=getReadableDatabase().rawQuery("SELECT coalesce(max(id),0) FROM inbox WHERE script=?",

@@ -50,6 +50,27 @@ public class LuaAutoModInboxTest {
         } finally {inbox.close();deleteDatabase(file);}
     }
 
+    @Test public void failedInsertCanBeRetriedWithoutDuplicatingAnExistingSource() {
+        Context context=ApplicationProvider.getApplicationContext();
+        File file=new File(context.getCacheDir(),"inbox-"+UUID.randomUUID()+".sqlite");
+        LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
+        try {
+            android.database.sqlite.SQLiteDatabase db=inbox.getWritableDatabase();
+            db.execSQL("CREATE TRIGGER reject_insert BEFORE INSERT ON inbox BEGIN SELECT RAISE(ABORT,'temporary failure'); END");
+            try {
+                inbox.add("s","script","hash","net","#room","N","message","s:1",100,1,1,SENDER);
+                fail("Expected insert failure");
+            } catch(android.database.sqlite.SQLiteException expected) {}
+            assertEquals(0,inbox.count());
+            db.execSQL("DROP TRIGGER reject_insert");
+            long first=inbox.add("s","script","hash","net","#room","N","message","s:1",100,1,1,SENDER);
+            assertTrue(first>0);
+            assertEquals(-first,inbox.add("s","script","hash","net","#room","N","message","s:1",100,1,1,SENDER));
+            assertEquals(1,inbox.count());
+            assertEquals(first,inbox.next("script",0,Long.MAX_VALUE).id);
+        } finally {inbox.close();deleteDatabase(file);}
+    }
+
     @Test public void compactionReclaimsOnlyFreePagesAndKeepsFifoIds() throws Exception {
         Context context=ApplicationProvider.getApplicationContext();
         File file=new File(context.getCacheDir(),"inbox-"+UUID.randomUUID()+".sqlite");

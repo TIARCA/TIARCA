@@ -732,7 +732,7 @@ public final class IdentityArchive {
             String aliasCondition=foldedSearch("v.value","m.mapping",args,query);
             condition="("+condition+" OR EXISTS(SELECT 1 FROM "+table+" x JOIN atoms v ON v.id=x."+key
                     +" WHERE x.identity_id=m.identity_id"+(nick?"":" AND x.kind=1")
-                    +" AND x.last_seen>=? AND "+aliasCondition+"))";
+                    +" AND (x.last_seen>=? OR "+pinned("x.identity_id")+") AND "+aliasCondition+"))";
         }
         args.add(str(limit+1));args.add(str(offset));
         // One result per technical segment; aliases lead to its latest actual
@@ -741,7 +741,7 @@ public final class IdentityArchive {
                 + " FROM observed_nodes m JOIN identities t ON t.id=m.identity_id"
                 + " JOIN atoms n ON n.id=m.nick JOIN atoms i ON i.id=m.ident"
                 + " JOIN atoms h ON h.id=m.host JOIN atoms a ON a.id=m.account"
-                + " WHERE m.last_seen>=?" +(network==null?"":" AND t.network=?")
+                + " WHERE (m.last_seen>=? OR "+pinned("m.identity_id")+")" +(network==null?"":" AND t.network=?")
                 + " AND "+condition+" ORDER BY m.last_seen DESC,m.identity_id LIMIT ? OFFSET ?",
                 args.toArray(new String[0]))) {
             while(c.moveToNext())hits.add(new SearchHit(c));
@@ -1339,6 +1339,11 @@ public final class IdentityArchive {
         List<String> result=new ArrayList<>();
         for (Map.Entry<String,Long> entry:sorted) result.add(entry.getKey());
         return result;
+    }
+
+    public synchronized boolean retained(long id) {
+        return file.exists()&&android.database.DatabaseUtils.longForQuery(store.getReadableDatabase(),
+                "SELECT "+pinned("?"),new String[]{str(id)})!=0;
     }
 
     public synchronized Snapshot readIdentity(long id) {

@@ -9,10 +9,10 @@ public class LuaDispatchSlotsTest {
     @Test public void storageEventsWaitAcrossNetworksButOtherScriptsProceed() {
         LuaDispatchSlots slots = new LuaDispatchSlots(4);
         ArrayList<String> events = new ArrayList<>();
-        LuaDispatchSlots.Ticket a = slots.reserve("mod", "network1", true);
-        LuaDispatchSlots.Ticket b = slots.reserve("mod", "network2", true);
-        LuaDispatchSlots.Ticket c = slots.reserve("mod", "network1", true);
-        LuaDispatchSlots.Ticket d = slots.reserve("mask", "network1", false);
+        LuaDispatchSlots.Ticket a = slots.reserve("mod",false,false);
+        LuaDispatchSlots.Ticket b = slots.reserve("mod",false,false);
+        LuaDispatchSlots.Ticket c = slots.reserve("mod",false,false);
+        LuaDispatchSlots.Ticket d = slots.reserve("mask",false,false);
         slots.submit(a, () -> events.add("a")).run();
         assertNull(slots.submit(b, () -> events.add("b")));
         assertNull(slots.submit(c, () -> events.add("c")));
@@ -33,12 +33,13 @@ public class LuaDispatchSlotsTest {
         ArrayList<Integer> delivered=new ArrayList<>();
         for(int i=0;i<5000;i++){
             int index=i;
-            LuaDispatchSlots.Ticket ticket=slots.reserve("script"+i%3,"net",true);
+            LuaDispatchSlots.Ticket ticket=slots.reserve("script"+i%3,false,false);
             tickets.add(ticket);
             Runnable ready=slots.submit(ticket,()->delivered.add(index));
             if(ready!=null)ready.run();
         }
         assertEquals(5000,slots.ordinarySize());
+        assertEquals(5000,slots.ordinaryPeak());
         assertEquals(2,delivered.size());
         for(int i=0;i<5000;i++){
             assertEquals(i,delivered.get(i).intValue());
@@ -55,10 +56,10 @@ public class LuaDispatchSlotsTest {
         ArrayList<LuaDispatchSlots.Ticket> tickets = new ArrayList<>();
         ArrayList<Integer> prepared = new ArrayList<>();
         for (int i=0;i<32;i++)
-            assertNotNull(slots.reserve("other"+i,"n1",false));
+            assertNotNull(slots.reserve("other"+i,false,false));
         for (int i=0;i<5000;i++) {
             final int index=i;
-            LuaDispatchSlots.Ticket ticket=slots.reserve("automod",i%2==0?"n1":"n2",true,true);
+            LuaDispatchSlots.Ticket ticket=slots.reserve("automod",true,false);
             assertNotNull(ticket);tickets.add(ticket);
             Runnable ready=slots.submit(ticket,()->prepared.add(index));
             if (ready!=null) ready.run();
@@ -81,19 +82,19 @@ public class LuaDispatchSlotsTest {
 
     @Test public void harvesterHasIndependentFifoBeyondBothOtherQueues() {
         LuaDispatchSlots slots=new LuaDispatchSlots(32);
-        for(int i=0;i<32;i++)assertNotNull(slots.reserve("ordinary"+i,"net",false));
-        LuaDispatchSlots.Ticket mod=slots.reserve("mod","net",true,true);
+        for(int i=0;i<32;i++)assertNotNull(slots.reserve("ordinary"+i,false,false));
+        LuaDispatchSlots.Ticket mod=slots.reserve("mod",true,false);
         slots.submit(mod,()->{}).run();
         ArrayList<LuaDispatchSlots.Ticket> tickets=new ArrayList<>();
         ArrayList<Integer> delivered=new ArrayList<>();
         for(int i=0;i<5000;i++) {
             final int index=i;
-            LuaDispatchSlots.Ticket ticket=slots.reserve("harvester",i%2==0?"net":"other",true,false,true);
+            LuaDispatchSlots.Ticket ticket=slots.reserve("harvester",false,true);
             assertNotNull(ticket);tickets.add(ticket);
             Runnable ready=slots.submit(ticket,()->delivered.add(index));
             if(ready!=null)ready.run();
         }
-        LuaDispatchSlots.Ticket command=slots.reserve("harvester","net",true,false,true);
+        LuaDispatchSlots.Ticket command=slots.reserve("harvester",false,true);
         assertNull(slots.submit(command,()->delivered.add(5000)));
         assertEquals(5001,slots.harvesterSize());
         assertEquals(1,slots.autoModSize());assertEquals(32,slots.ordinarySize());
@@ -111,28 +112,28 @@ public class LuaDispatchSlotsTest {
 
     @Test public void harvesterCancellationDoesNotLeakQuotaOrExecuteOldWork() {
         LuaDispatchSlots slots=new LuaDispatchSlots(1);
-        LuaDispatchSlots.Ticket first=slots.reserve("harvester","n",true,false,true);
-        LuaDispatchSlots.Ticket second=slots.reserve("harvester","n",true,false,true);
+        LuaDispatchSlots.Ticket first=slots.reserve("harvester",false,true);
+        LuaDispatchSlots.Ticket second=slots.reserve("harvester",false,true);
         slots.submit(first,()->{}).run();
         assertNull(slots.submit(second,()->fail("Cancelled collector work ran")));
         slots.clear();
         assertEquals(0,slots.harvesterSize());assertNull(slots.finish(first));
         assertNull(slots.finish(second));
-        assertNotNull(slots.reserve("ordinary","n",false));
-        assertNotNull(slots.reserve("harvester","n",true,false,true));
+        assertNotNull(slots.reserve("ordinary",false,false));
+        assertNotNull(slots.reserve("harvester",false,true));
         assertEquals(1,slots.ordinarySize());assertEquals(1,slots.harvesterSize());
     }
 
     @Test public void fiveThousandDiskRowsUseOneSlotAndDoNotOvertakeACommand() {
         LuaDispatchSlots slots=new LuaDispatchSlots(32);
         LuaInboxBatch batch=new LuaInboxBatch("mod",1,0,5000,0);
-        LuaDispatchSlots.Ticket current=slots.reserve("mod","a",true,true);
+        LuaDispatchSlots.Ticket current=slots.reserve("mod",true,false);
         current.inboxBatch=batch;
         slots.submit(current,()->{}).run();
-        LuaDispatchSlots.Ticket command=slots.reserve("mod","a",true,true);
+        LuaDispatchSlots.Ticket command=slots.reserve("mod",true,false);
         ArrayList<String> order=new ArrayList<>();
         assertNull(slots.submit(command,()->order.add("command")));
-        LuaDispatchSlots.Ticket later=slots.reserve("mod","b",true,true);
+        LuaDispatchSlots.Ticket later=slots.reserve("mod",true,false);
         assertNull(slots.submit(later,()->order.add("later")));
         for(int i=1;i<=5000;i++) {
             assertTrue(i>batch.after&&i<=batch.through);
@@ -140,7 +141,7 @@ public class LuaDispatchSlotsTest {
             assertEquals(3,slots.size());
             if(i<5000) {
                 LuaDispatchSlots.Ticket old=current;
-                current=slots.continueInbox(old,"b");
+                current=slots.continueInbox(old);
                 assertNotNull(current);
                 assertFalse(slots.valid(old));
                 assertNull(slots.finish(old));
@@ -171,27 +172,27 @@ public class LuaDispatchSlotsTest {
 
     @Test public void autoModCancellationDoesNotPrepareDeferredEventsOrLeakQuota() {
         LuaDispatchSlots slots=new LuaDispatchSlots(1);
-        LuaDispatchSlots.Ticket a=slots.reserve("automod","n1",true,true);
-        LuaDispatchSlots.Ticket b=slots.reserve("automod","n2",true,true);
+        LuaDispatchSlots.Ticket a=slots.reserve("automod",true,false);
+        LuaDispatchSlots.Ticket b=slots.reserve("automod",true,false);
         slots.submit(a,()->{});
         assertNull(slots.submit(b,()->fail("Cancelled event prepared")));
         assertEquals(2,slots.clearAndCount());
         assertEquals(0,slots.autoModSize());
         assertNull(slots.finish(a));
         assertNull(slots.finish(b));
-        assertNotNull(slots.reserve("ordinary","n1",false));
-        assertNotNull(slots.reserve("automod","n1",true,true));
+        assertNotNull(slots.reserve("ordinary",false,false));
+        assertNotNull(slots.reserve("automod",true,false));
     }
 
     @Test public void oldRepliesAndCancelledDeferredEventsCannotReleaseNewGeneration() {
         LuaDispatchSlots slots = new LuaDispatchSlots(2);
-        LuaDispatchSlots.Ticket a = slots.reserve("mod", "n1", true);
-        LuaDispatchSlots.Ticket b = slots.reserve("mod", "n2", true);
+        LuaDispatchSlots.Ticket a = slots.reserve("mod",false,false);
+        LuaDispatchSlots.Ticket b = slots.reserve("mod",false,false);
         slots.submit(a, () -> {});
         assertNull(slots.submit(b, () -> fail("Cancelled event ran")));
         assertNull(slots.finish(b));
         slots.clear();
-        LuaDispatchSlots.Ticket c = slots.reserve("mod", "n1", true);
+        LuaDispatchSlots.Ticket c = slots.reserve("mod",false,false);
         assertNotNull(slots.submit(c, () -> {}));
         assertNull(slots.finish(a));
         assertTrue(slots.valid(c));

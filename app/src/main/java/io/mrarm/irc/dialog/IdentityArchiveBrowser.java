@@ -647,7 +647,8 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
             if(s==null)return null;
             long cutoff=now-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
             List<IdentityArchive.Mask> masks=new ArrayList<>();
-            for(IdentityArchive.Mask m:s.masks)if(m.lastSeen>=cutoff)masks.add(m);
+            if(a.retained(id))masks.addAll(s.masks);
+            else for(IdentityArchive.Mask m:s.masks)if(m.lastSeen>=cutoff)masks.add(m);
             if(masks.isEmpty())return null;
             IdentityArchive.MembershipPage memberships=a.inspectMemberships(id,now,offset,DETAIL_LIMIT);
             java.util.Map<Long,IdentityArchive.Mask> linked=new java.util.HashMap<>();
@@ -659,7 +660,7 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
                 IdentityArchive.Mask newest=null;
                 if(other!=null&&s.network.equals(other.network)) {
                     for(IdentityArchive.Mask mask:other.masks)
-                        if(mask.lastSeen>=cutoff&&(newest==null||mask.lastSeen>newest.lastSeen))newest=mask;
+                        if((mask.lastSeen>=cutoff||a.retained(m.other))&&(newest==null||mask.lastSeen>newest.lastSeen))newest=mask;
                 }
                 linked.put(m.other,newest);
             }
@@ -702,7 +703,7 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
             int total=0;
             for(long node:candidates.ids) {
                 IdentityArchive.Snapshot s=a.readIdentity(node);
-                if(s!=null&&!s.masks.isEmpty()&&s.masks.get(0).lastSeen>=cutoff) {
+                if(s!=null&&!s.masks.isEmpty()&&(s.masks.get(0).lastSeen>=cutoff||a.retained(node))) {
                     if(total>=offset&&nodes.size()<PAGE)nodes.add(s);
                     total++;
                 }

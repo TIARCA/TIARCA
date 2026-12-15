@@ -516,3 +516,14 @@ The persistent identity_sessions and recognition_dates tables and the separate a
 ## Schema v18 — normalized technical masks and session events
 
 A shared `technical_masks` row interns the exact network, CASEMAPPING, case-sensitive ident and lowercase host. `identity_aliases` references it and an IRC-folded nickname atom, retaining the actual displayed nickname, technical node ID, owner account and independent first/last timestamps. SQLite preserves unique exact-mask/account ownership semantics; sharing a technical mask never merges people or their histories. Raw NICK/ACCOUNT transition strings now reference atoms too. The v17 upgrade decodes the original length-prefixed key losslessly in a transaction, preserving nodes, namespace, account anchors, exclusions, graph edges and PVT pins. Expired unreferenced masks/atoms are collected during ordinary maintenance. Existing rows are updated rather than repeatedly attempting inserts; transaction-local atom lookup avoids redundant insertion attempts. No change in recognition criteria, retention or portable backup semantics. Real device size and latency remain unmeasured.
+
+## Lua / AutoMod ingress recovery (2026-12-15)
+
+An ordered coordinator queue retries failed inbox inserts; later ingress
+waits behind the failed write rather than overtaking it. Successful recipients
+are removed from retry work; duplicate script/source inserts reuse the
+existing row. One FIFO per script replaces separate active/waiting maps.
+The same retention predicate applies to local identity search and retained
+identity details. Ordinary slot peak is exposed in perf. The retry backlog
+remains in host RAM during a storage outage, and ordinary host-process crash
+recovery and parameter-level exclusion are not complete.

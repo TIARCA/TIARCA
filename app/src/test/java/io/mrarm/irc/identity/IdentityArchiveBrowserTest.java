@@ -97,6 +97,25 @@ public class IdentityArchiveBrowserTest {
         assertNull(archive.readAccountAnchor(after.accounts.get(0).id));
     }
 
+    @Test public void pinnedAccountObservationRemainsSearchableAndEditableAfterExpiry() {
+        IdentityRecognition.Sample a=s("one","Alice","abcdef","host","acct",now);
+        write(a);
+        long id=archive.findObservationNode(a),g=IdentityArchive.generation();
+        long account=archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"acct").id;
+        archive.pinPrivateOwner("server",archive.archiveInstance()+"/account/"+account);
+        long later=now+31*DAY;
+        archive.maintain(later,true);
+        assertTrue(archive.retained(id));
+        assertEquals(id,search("one",IdentityArchive.SearchField.HOST,"host",later,0,50).observations.get(0).id);
+        IdentityArchive.Membership key=archive.inspectMemberships(id,later,128).rows.stream()
+                .filter(m->"NICK_IDENT".equals(m.kind)).findFirst().get();
+        assertTrue(archive.setMembershipBlocked(key,g,later,true));
+        archive.reconcilePrivateOwners("server",Collections.emptySet());
+        archive.maintain(later,true);
+        assertFalse(archive.retained(id));
+        assertTrue(search("one",IdentityArchive.SearchField.HOST,"host",later,0,50).observations.isEmpty());
+    }
+
     @Test public void excludedEvidenceCanBeRestoredWithoutRecreatingExpiredNodes() {
         IdentityRecognition.Sample a=s("one","Alice","abcdef","host1","",now);
         IdentityRecognition.Sample b=s("one","Alice","abcdef","host2","",now);

@@ -106,6 +106,24 @@ public final class LuaScriptDispatcher {
         return cursor!=null&&cursor.epoch==epoch;
     }
     private boolean inboxInitialized;
+    private final java.util.ArrayDeque<java.util.function.BooleanSupplier> ingress=new java.util.ArrayDeque<>();
+
+    private boolean postIngress(java.util.function.BooleanSupplier work){
+        return io.post(()->{
+            ingress.add(work);
+            if(ingress.size()==1)drainIngress();
+        });
+    }
+
+    private void drainIngress(){
+        for(int i=0;i<128&&!ingress.isEmpty();i++){
+            if(!ingress.peek().getAsBoolean()){
+                io.postDelayed(this::drainIngress,1000L);return;
+            }
+            ingress.remove();
+        }
+        if(!ingress.isEmpty())io.post(this::drainIngress);
+    }
     // Coordinator worker only; live identity resolution never delays the IRC parser.
     private final LuaArchiveIdentity archiveIdentity = new LuaArchiveIdentity();
     // Coordinator worker only; the sandbox caches the last full committed revision.
@@ -968,7 +986,7 @@ public final class LuaScriptDispatcher {
             lines.add("[Lua] " + metrics.outageLine(SystemClock.elapsedRealtime()));
             lines.add("[Lua] Coda ingresso totale: " + queuedEvents.get()
                     + "; ordinaria: " + ordinaryIngress.get()
-                    + "; slot ordinari: " + dispatchSlots.ordinarySize() + " (max attivi " + MAX_PENDING_EVENTS + ")");
+                    + "; slot ordinari: " + dispatchSlots.ordinarySize() + "; picco " + dispatchSlots.ordinaryPeak());
             lines.add("[Lua] AutoMod coda ingresso: " + autoModIngress.get()
                     + "; picco " + autoModIngressPeak.get() + "; consegne in attesa/attive: "
                     + dispatchSlots.autoModSize() + "; picco " + dispatchSlots.autoModPeak());
@@ -1277,32 +1295,34 @@ public final class LuaScriptDispatcher {
         } catch(RuntimeException failure) {inboxError(failure);}
     }
 
-    private void persistInbox(List<LuaScriptStore.Script> recipients,EventInput input,Map<String,Integer> policies) {
+    private boolean persistInbox(List<LuaScriptStore.Script> recipients,EventInput input,Map<String,Integer> policies) {
         initializeInbox();
         String anchor=null;
         long membershipId=inboxMembership.id(input.membership);
-        for(LuaScriptStore.Script snapshot:recipients) {
+        while(!recipients.isEmpty()){
+            LuaScriptStore.Script snapshot=recipients.get(0);
             LuaScriptStore.Script script=store.find(snapshot.id);
             int policy=policies.getOrDefault(snapshot.id,-1);
             if(!running||console.isPaused(input.server)||console.generation(input.server)!=input.generation||
                     policy<0||policy!=currentInboxPolicy(snapshot.id)||script==null||!script.isEnabledOn(input.server)||
                     !queuedAutoMod(script)||!script.allowUserInfo||!LuaScriptPolicyEpochs.same(snapshot,script)) {
                 metrics.inc(LuaEngineMetrics.Count.INBOX_DISCARDED);
-                continue;
+                recipients.remove(0);continue;
             }
-            if(!inboxInitialized) {
-                metrics.inc(LuaEngineMetrics.Count.INBOX_FAILURE);
-                continue;
-            }
+            if(!inboxInitialized)return false;
             try {
                 if(anchor==null)anchor=archiveIdentity.anchor(context,input.sender,input.nick,input.receivedAt,input.time);
                 long row=inbox.add(observationSession,script.id,script.sha256,input.server,input.channel,input.nick,
                         input.text,input.source,input.time,input.generation,policy,input.sender,anchor,membershipId,input.receivedNanos);
-                inboxDepth.incrementAndGet();
-                metrics.inc(LuaEngineMetrics.Count.INBOX_WRITTEN);
+                recipients.remove(0);
+                if(row>0){
+                    inboxDepth.incrementAndGet();
+                    metrics.inc(LuaEngineMetrics.Count.INBOX_WRITTEN);
+                }else{row=-row;inboxDepth.set(inbox.count());}
                 drainInbox(script.id,row,false);
-            } catch(RuntimeException failure) {inboxError(failure);}
+            } catch(RuntimeException failure) {inboxError(failure);return false;}
         }
+        return true;
     }
 
     /** Only confirmed VM loads can consume the spool. */
@@ -1346,7 +1366,7 @@ public final class LuaScriptDispatcher {
         LuaInboxBatch batch=new LuaInboxBatch(scriptId,cursor.epoch,after,through,recovered?through:0);
         // Reserve ordering before reading any row. This placeholder has no
         // network and will be replaced by a fresh row ticket when activated.
-        LuaDispatchSlots.Ticket slot=dispatchSlots.reserve(scriptId,"",true,true);
+        LuaDispatchSlots.Ticket slot=dispatchSlots.reserve(scriptId,true,false);
         slot.inboxBatch=batch;
         cursor.tail=batch;
         Runnable ready=dispatchSlots.submit(slot,()->startInboxBatch(slot));
@@ -1374,7 +1394,7 @@ public final class LuaScriptDispatcher {
                 slot.inboxBatch=null;
                 return false;
             }
-            LuaDispatchSlots.Ticket next=dispatchSlots.continueInbox(slot,row.server);
+            LuaDispatchSlots.Ticket next=dispatchSlots.continueInbox(slot);
             if(next==null)return false;
             next.inboxBatch=batch;
             batch.after=row.id;
@@ -1441,6 +1461,9 @@ public final class LuaScriptDispatcher {
                     row.at,row.source,null,null,row.sender(),null,inboxMembership.token(row.membership),
                     row.generation,epoch,row.receivedNanos==0?System.nanoTime():row.receivedNanos,0,row.anchor);
             prepareEvent(input,script,slot,row.policy);
+        } catch(android.database.sqlite.SQLiteException failure){
+            inboxError(failure);
+            io.postDelayed(()->dispatchInboxMessage(row,slot,epoch),1000L);
         } catch(IOException | RuntimeException failure) {
             inboxError(failure);finishSlot(slot);
         }
@@ -1510,8 +1533,14 @@ public final class LuaScriptDispatcher {
         if(!durable.isEmpty()) {
             final Map<String,Integer> policies=new HashMap<>();
             for(LuaScriptStore.Script script:durable)policies.put(script.id,captureInboxPolicy(script));
-            savedToWorker=io.post(() -> persistInbox(durable,input,policies));
-            if(!savedToWorker)metrics.inc(LuaEngineMetrics.Count.POST_FAILED);
+            autoModIngressPeak.accumulateAndGet(autoModIngress.incrementAndGet(),Math::max);
+            savedToWorker=postIngress(()->{
+                if(!persistInbox(durable,input,policies))return false;
+                autoModIngress.decrementAndGet();return true;
+            });
+            if(!savedToWorker){
+                autoModIngress.decrementAndGet();metrics.inc(LuaEngineMetrics.Count.POST_FAILED);
+            }
             else recipients.removeIf(s -> policies.containsKey(s.id));
         }
         final boolean durableAccepted=savedToWorker;
@@ -1559,7 +1588,7 @@ public final class LuaScriptDispatcher {
                     if(!eligible(input,snapshot,script))continue;
                     eligible=true;
                     boolean mod=queuedAutoMod(script),collector=queuedHarvester(script);
-                    LuaDispatchSlots.Ticket slot=dispatchSlots.reserve(script.id,server,true,mod,collector);
+                    LuaDispatchSlots.Ticket slot=dispatchSlots.reserve(script.id,mod,collector);
                     if(mod)sealInbox(script.id);
                     Runnable ready=dispatchSlots.submit(slot,()->prepareEvent(input,script,slot,-1));
                     if(ready!=null)ready.run();
@@ -1567,7 +1596,7 @@ public final class LuaScriptDispatcher {
                 if(!eligible)metrics.inc(LuaEngineMetrics.Count.STALE_INPUT);
             }finally{releaseIngress(ordinary,autoMod,harvester);}
         };
-        boolean accepted=io.post(process);
+        boolean accepted=postIngress(()->{process.run();return true;});
         if (!accepted) {
             releaseIngress(ordinary, autoMod, harvester);
             metrics.inc(LuaEngineMetrics.Count.POST_FAILED);
@@ -1698,9 +1727,9 @@ public final class LuaScriptDispatcher {
                     io.postDelayed(()->finishSlot(slot),1000L);return;
                 }
             }
-            if(advanceInboxBatch(slot))return;
-            Runnable ready = dispatchSlots.finish(slot);
-            if (ready != null && !slot.preserveInbox) ready.run();
+            if(slot.preserveInbox||advanceInboxBatch(slot))return;
+            Runnable ready=dispatchSlots.finish(slot);
+            if(ready!=null)ready.run();
         });
     }
 
