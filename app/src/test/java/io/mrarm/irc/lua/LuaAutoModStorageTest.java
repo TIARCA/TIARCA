@@ -205,8 +205,8 @@ public class LuaAutoModStorageTest {
         String session="44444444-5555-6666-7777-888888888888";
         String[] sender={"ident","host","","account","","network","RFC1459","1","scope"};
         try {
-            long committed=inbox.add(session,SCRIPT,"hash",SERVER,"#room","Nick","first",session+":1",NOW,0,0,sender);
-            long pending=inbox.add(session,SCRIPT,"hash",SERVER,"#room","Nick","second",session+":2",NOW+1,0,0,sender);
+            long committed=inbox.add(session,SCRIPT,"hash",SERVER,"#room","Nick","first",session+":1",NOW,0,0,sender,"",0,0);
+            long pending=inbox.add(session,SCRIPT,"hash",SERVER,"#room","Nick","second",session+":2",NOW+1,0,0,sender,"",0,0);
             LuaScriptStorage.Snapshot state=snap(1,"1",NOW);
             db.commit(SCRIPT,state.version,Arrays.asList("store",RECORD,"1"),session+":1");
             // Simulate interruption after committing a decision, but before deleting
