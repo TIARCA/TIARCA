@@ -32,8 +32,13 @@ public final class AppearancePresetManager {
     private static AppearancePresetManager instance;
 
     public static synchronized AppearancePresetManager getInstance(Context context) {
-        if (instance == null)
-            instance = new AppearancePresetManager(context.getApplicationContext());
+        Context app=context.getApplicationContext();
+        if (instance == null || instance.context != app ||
+                instance.preferences != DefaultPreferences.get(app)) {
+            if(instance!=null)instance.closeForTests();
+            publishedVisuals=null;
+            instance = new AppearancePresetManager(app);
+        }
         return instance;
     }
 

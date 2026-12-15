@@ -62,7 +62,7 @@ public class MessageBuilder {
     private static final String DEFAULT_TIME_FORMAT = "[HH:mm.ss]";
 
     public static MessageBuilder getInstance(Context context) {
-        if (sInstance == null)
+        if (sInstance == null || context!=null&&sInstance.mContext!=context.getApplicationContext())
             sInstance = new MessageBuilder(context.getApplicationContext());
         return sInstance;
     }

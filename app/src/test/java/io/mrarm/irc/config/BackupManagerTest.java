@@ -732,6 +732,8 @@ public class BackupManagerTest {
         manager.applyPreset(io.mrarm.irc.util.theme.AppearancePreset.TERMINAL);
         File backup = new File(temporaryFolder.getRoot(), "appearance-roundtrip.zip");
         assertEquals(io.mrarm.irc.util.theme.AppearancePreset.TERMINAL, manager.getCurrentPreset());
+        assertEquals("Preset must be stored in this application's preferences", "terminal",
+                DefaultPreferences.get(context).getString("appearance_preset", null));
         BackupManager.createBackup(context, backup, null);
         try (ZipFile zip = new ZipFile(backup);
              java.io.InputStream in = zip.getInputStream(zip.getFileHeader("preferences.json"));

@@ -265,10 +265,7 @@ public class BackupManager {
                     for (File old : oldAssets)
                         if (old != null && !prepared.assets.containsKey(old.getName()) && old.exists() && !old.delete())
                             Log.w("BackupManager", "Unable to remove obsolete custom preference file");
-                    String key=io.mrarm.irc.util.theme.AppearancePresetManager.PREF_APPEARANCE_PRESET;
-                    String selected=(String)prepared.preferences.get(key);
-                    if (!DefaultPreferences.get(context).edit().putString(key,selected).commit())
-                        throw new IOException("Unable to restore preset selection");
+
                 } finally {
                     try {
                         io.mrarm.irc.util.MessageBuilder.getInstance(context).reloadFormats();

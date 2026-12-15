@@ -25,8 +25,7 @@ public final class UserPresetStore {
     public static synchronized boolean mark(Context context, ThemeInfo theme) {
         if (theme == null || theme.uuid == null)
             return false;
-        Set<String> ids = new HashSet<>(prefs(context).getStringSet(KEY_IDS,
-                java.util.Collections.emptySet()));
+        Set<String> ids = snapshotMarkedPresetIds(context);
         ids.add(theme.uuid.toString());
         return replaceMarkedPresetIds(context, ids);
     }
@@ -34,8 +33,7 @@ public final class UserPresetStore {
     public static synchronized void unmark(Context context, ThemeInfo theme) {
         if (theme == null || theme.uuid == null)
             return;
-        Set<String> ids = new HashSet<>(prefs(context).getStringSet(KEY_IDS,
-                java.util.Collections.emptySet()));
+        Set<String> ids = snapshotMarkedPresetIds(context);
         if (ids.remove(theme.uuid.toString()))
             prefs(context).edit().putStringSet(KEY_IDS, ids).apply();
     }

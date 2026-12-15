@@ -45,9 +45,14 @@ public class ThemeManager {
 
     private static ThemeManager instance;
 
-    public static ThemeManager getInstance(Context context) {
-        if (instance == null)
-            instance = new ThemeManager(context.getApplicationContext());
+    public static synchronized ThemeManager getInstance(Context context) {
+        if(context!=null){
+            Context app=context.getApplicationContext();
+            if(instance==null||instance.context!=app){
+                if(instance!=null)instance.close();
+                instance=new ThemeManager(app);
+            }
+        }
         return instance;
     }
 
@@ -71,6 +76,11 @@ public class ThemeManager {
     private volatile boolean restoringAppearance;
     private long restoreGeneration;
     private SharedPreferences.OnSharedPreferenceChangeListener appearancePreferenceListener;
+    private SettingsHelper.ListenerHandle themeListener;
+    private void close(){
+        DefaultPreferences.get(context).unregisterOnSharedPreferenceChangeListener(appearancePreferenceListener);
+        themeListener.cancel();
+    }
 
     public ThemeManager(Context context) {
         this.context = context.getApplicationContext();
@@ -108,7 +118,7 @@ public class ThemeManager {
         DefaultPreferences.get(this.context)
                 .registerOnSharedPreferenceChangeListener(appearancePreferenceListener);
 
-        SettingsHelper.changeEvent().listen(AppSettings.PREF_THEME, () -> {
+        themeListener=SettingsHelper.changeEvent().listen(AppSettings.PREF_THEME, () -> {
             if (!restoringAppearance) onThemeSettingChanged();
         });
     }
@@ -258,10 +268,6 @@ public class ThemeManager {
         }
         customThemes.put(theme.uuid,theme);
         setTheme(theme);
-        if (!UserPresetStore.contains(context, theme)) {
-            if (!UserPresetStore.mark(context, theme))
-                throw new IOException("Unable to persist imported preset registry");
-        }
         return theme;
     }
 
@@ -314,7 +320,7 @@ public class ThemeManager {
     }
 
     private void onThemeSettingChanged() {
-        String theme = DefaultPreferences.get(context).getString(AppSettings.PREF_THEME, AppSettings.getTheme());
+        String theme = AppSettings.getTheme();
         if (theme != null && theme.startsWith(PREF_THEME_CUSTOM_PREFIX)) {
             try {
                 UUID uuid = UUID.fromString(

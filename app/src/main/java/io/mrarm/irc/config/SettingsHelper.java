@@ -36,8 +36,10 @@ public class SettingsHelper implements SharedPreferences.OnSharedPreferenceChang
     private static Gson mGson = new Gson();
 
     public static SettingsHelper getInstance(Context context) {
-        if (mInstance == null)
+        if (mInstance == null || context!=null&&mInstance.mContext!=context.getApplicationContext()) {
+            if(mInstance!=null)mInstance.mPreferences.unregisterOnSharedPreferenceChangeListener(mInstance);
             mInstance = new SettingsHelper(context.getApplicationContext());
+        }
         return mInstance;
     }
 
