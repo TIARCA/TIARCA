@@ -2,15 +2,17 @@ package io.mrarm.irc.dialog;
 
 import org.junit.Test;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.file.Paths;
 
 import static org.junit.Assert.*;
 
 /** Source-level guard; keyboard placement still requires Candidate device checks. */
 public class OperatorComposerInsetsTest {
     private String source(String path) throws Exception {
-        return Files.readString(Path.of("src/main/java/io/mrarm/irc/" + path));
+        return new String(Files.readAllBytes(Paths.get("src/main/java/io/mrarm/irc/" + path)),
+                StandardCharsets.UTF_8);
     }
 
     @Test public void bothModerationDialogsUseSharedImeHandling() throws Exception {
