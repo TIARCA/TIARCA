@@ -74,6 +74,7 @@ jobs:
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
           SCOPE: ${{ inputs.scope }}
           APK: ${{ steps.check.outputs.apk }}
           CATALOG: ${{ steps.check.outputs.catalog }}
@@ -97,6 +98,13 @@ jobs:
           printf 'apk=%s\ncatalog=%s\napk_key=%s\ncatalog_key=%s\n' \
             "$APK" "$CATALOG" "$APK_KEY" "$CATALOG_KEY" >> "$GITHUB_OUTPUT"
           echo "APK audit: $APK; catalog audit: $CATALOG"
+          {
+            printf '### Reproducibility audit selection\n\nSource: `%s`\n\n' "$SOURCE_SHA"
+            printf '| Check | Independent builds scheduled | Prior matching input proof |\n| --- | --- | --- |\n'
+            printf '| APK | %s | %s |\n' "$APK" "${APK_HIT:-false}"
+            printf '| Dependency catalog | %s | %s |\n' "$CATALOG" "${CATALOG_HIT:-false}"
+            printf '\nA skipped PR audit does not establish a new byte-for-byte proof of this exact source. A scheduled audit is only a proof after its comparison job succeeds. Release validation is independent.\n'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   audit:
     needs: classify

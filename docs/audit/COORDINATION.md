@@ -2,7 +2,7 @@
 
 Dal 14 dicembre 2026 la [roadmap unica](../lua/NATIVE_CLEANUP_ROADMAP.md) sostituisce anche le fasi R1–R6, oltre alla coda Q1–Q8 e ai criteri di audit 4.5/4.6. Questo documento non è una seconda roadmap.
 
-- Stato: blocchi 1–10 verificati automaticamente sul branch; blocco 11 implementato, CI del nuovo commit da verificare. R1–R6 e S1–S5 restano storico; ordine operativo nella roadmap unica. Riferimento architetturale `42a377a7`; nessun rollback indiscriminato. 3.700.000 byte come riferimento di disciplina, guardia CI sul saldo complessivo; misure Android aperte.
+- Stato: blocchi 1–11 verificati automaticamente sul branch a `2afa4ef`; blocco 12 in validazione. Riproducibilità #791 ha riutilizzato prove precedenti; nuovo gate e prove Android aperti. R1–R6 e S1–S5 restano storico; ordine operativo nella roadmap unica. Riferimento architetturale `42a377a7`; nessun rollback indiscriminato. 3.700.000 byte come riferimento di disciplina, guardia CI sul saldo complessivo; misure Android aperte.
 - Branch unico `feature/identity-engine-complete`, PR #346 draft. Un writer autorizzato; eventuali revisori in parallelo solo in lettura su snapshot immutabili. Nessuna automazione o delega attiva verificata.
 - Verificare live HEAD, versione, release, issue/PR, workflow e gate; non interrompere job. Leggere il codice effettivo e raggruppare per sottosistema. Confrontare l'HEAD atteso prima di pubblicare fast-forward. Se cambia, riconciliare prima di scrivere.
 - Rapporto per blocco: SHA iniziale/finale, perimetro, byte Java, perimetro storico e sorgenti per linguaggio prima/dopo, scostamento dal tetto, soluzione scelta e alternative, test/CI effettivi, misure risorse e rischi non verificati. Non dichiarare completato per semplice scansione o CI verde.

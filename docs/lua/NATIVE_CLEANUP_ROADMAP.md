@@ -68,16 +68,17 @@ Decisioni del 14 dicembre 2026: riscrittura ordinata per dipendenze, non ottimiz
 | Ordine | Sottosistema |
 | --- | --- |
 | 1 | Trasporto, connessione e riconnessione IRC |
-| 2 | Parser IRC e distribuzione ordinata degli eventi |
-| 3 | Registro autorevole di utenti, sessioni e canali |
-| 4 | Identity Engine: architettura e storage delle evidenze, invariati gli otto criteri |
-| 5 | Persistenza e cronologie; consolidare il database unico già implementato |
-| 6 | Motore Lua |
-| 7 | AutoMod e script |
-| 8 | Configurazioni, preferenze, preset e backup |
-| 9 | Elaborazione e rendering dei messaggi |
-| 10 | Interfaccia e sottosistemi secondari |
-| 11 | Verifica complessiva: CI, Lint, sicurezza, F-Droid, riproducibilità, misure Android e Candidate solo previa autorizzazione |
+| 2 | Parser IRC |
+| 3 | Distribuzione ordinata degli eventi |
+| 4 | Registro autorevole di utenti, sessioni e canali |
+| 5 | Identity Engine: architettura e storage delle evidenze, invariati gli otto criteri |
+| 6 | Persistenza e cronologie; consolidare il database unico già implementato |
+| 7 | Motore Lua |
+| 8 | AutoMod e script |
+| 9 | Configurazioni, preferenze, preset e backup |
+| 10 | Elaborazione e rendering dei messaggi |
+| 11 | Interfaccia e sottosistemi secondari |
+| 12 | Verifica complessiva: CI, Lint, sicurezza, F-Droid, riproducibilità, misure Android e Candidate solo previa autorizzazione |
 
 Gli otto criteri di riconoscimento attuali (account, NICK osservato, nick+ident, nick+provider, nick+suffix cloak, host+ident, ident+provider, ident+suffix cloak; varianti uno/due segmenti) e le relative esclusioni restano specifica funzionale. Non modificarne peso, soglia o significato durante la riscrittura. Separare sessioni live da identità storiche, autorizzazione e cronologie private; nessuna equivalenza di evidenze deboli con prova di continuità PVT.
 
@@ -263,3 +264,31 @@ Sorgenti Java produzione 3.922.586 → 3.920.410 byte (−2.176); guardia 3.922.
 Baseline `85d1e44`: CI #1619, audit #118 e riproducibilità #790 verdi. Intervento su proprietà dei dati e ciclo di vita della UI: lista canali con snapshot separati dai dati di ingresso, un solo ordinamento attivo, richieste accorpate, controllo di generazione e query prima della pubblicazione, nessun accesso dell'adapter al buffer modificato in background. La chiusura della ricerca mantiene l'ordinamento scelto; SECURELIST e chiusura schermata invalidano risultati obsoleti. Callback di chat/pager legate alla vista che le ha richieste, distacco adapter, selezione e compositore protetti durante distruzione/ricreazione. Aggiornamenti utenti monitorati accorpati e disattivati alla chiusura, anche per navigazione PVT ritardata. Nessun cambio a protocolli, contenuti, configurazioni, permessi, versione o release.
 
 Test aggiunti: indipendenza degli snapshot, ordinamento, filtri, invalidazione query/ordinamento. Java di produzione 3.920.410 → 3.922.259 byte; guardia 3.922.604 invariata, riferimento 3.700.000 non raggiunto. Compilazione e CI nuove non verificate; comportamento su dispositivo, saturazione UI, consumi e regressioni visive da misurare nella fase 12. Il perimetro di questa fase è il consolidamento delle responsabilità e dei difetti concreti individuati, non una riscrittura indiscriminata di tutte le schermate.
+
+## Blocco 12 — Validazione complessiva (15 dicembre 2026)
+
+Snapshot verificato: `2afa4ef820c762f023fbec14977ab07bb964b45d`, PR #346 draft, main `820a345`, release v0.9.10/versionCode 91000. CI e inventario hanno usato il merge virtuale `ad2b930153be7b3a327dc67a529f68cc44c3de19`, con tree identico al branch (`3ad39c6364f8648ffb2eb1934caf279ec58f0ee9`). Il blocco 11 è verificato automaticamente.
+
+### Riscontri effettivi
+
+- [CI #1620](https://github.com/TIARCA/TIARCA/actions/runs/49503964501): unit test, compilazione release e controllo APK Standard/F-Droid riusciti; regressioni native Lua host riuscite. Stress Lua 5/10/25/50 messaggi/s riutilizzato da prova con fingerprint corrispondente, non rieseguito. Audit OSV: 0 pacchetti interessati su 228 versioni Maven risolte distinte Standard e su 125 F-Droid (inventari sovrapposti, non sommare).
+- [Repository audit #119](https://github.com/TIARCA/TIARCA/actions/runs/49503964412): lint Standard e F-Droid riusciti; inventario e archivio verificato di 1548 blob. L'audit automatico segnala 834 candidati (44 security, 30 lifecycle, 375 limit, 219 legacy, 153 ignored-error, 12 TODO, 1 resource); non equivalgono a bug confermati. 31 file con revisione semantica valida, 10 reviewed-open, 35 stale, 1472 pending. Non riaprire la campagna del 100%, ma non considerare risolti i difetti concreti precedenti. Il restore resta per sezioni, non una transazione globale.
+- Identity cache su host Robolectric: 32 nodi, 0/20 hit a freddo, 200/200 hit a caldo; tempi aggregati 94,514981 ms e 2,310708 ms rispettivamente. Carichi diversi e host, non prestazioni Android o confronto equivalente.
+- [Riproducibilità #791](https://github.com/TIARCA/TIARCA/actions/runs/49503964427): classifier riuscito, entrambe le prove PR recuperate per fingerprint, job audit saltato. Il classifier esclude intenzionalmente Java e risorse ordinarie; non è una doppia build esatta del commit attuale. Migliorata la trasparenza del workflow con SHA e selezione delle verifiche nel riepilogo, senza modificare la politica di cache o il workflow di Release. La modifica del workflow rientra negli input comuni e richiede nuova prova APK/catalogo; verificare il risultato effettivo sul nuovo head.
+- F-Droid: il controllo dell'APK compilato verifica package io.tiarca.irc, assenza di REQUEST_INSTALL_PACKAGES e del codice updater GitHub nella variante F-Droid, presenza prevista nella Standard. Letti manifest, regole backup e test del classifier. Backup cloud condizionato alla cifratura, journal Lua e diagnostica esclusi. Non equivale ad audit di sicurezza completo o verifica live della submission F-Droid.
+
+### Bilancio sorgenti
+
+Inventario Git completo del commit indicato, confermato dal log CI: 527 Java di produzione, 3.922.259 byte; perimetro storico 3.922.343 (incluso manifest da 84 byte). Rispetto all'arresto 4.027.294: −105.035 byte (−2,61%); rispetto a 42a377a7 (3.620.130): +302.129; rispetto a main (3.394.555): +527.704. Scostamento da 3.700.000: +222.259 (+6,01%). Guardia CI 3.922.604, margine 345 byte. C di produzione first-party: 1 file, 55.094 byte; Lua vendorizzato C: 26 file, 661.914 byte; header: 27 file, 170.915 byte. Nessun Kotlin o Lua sorgente negli source set di produzione rilevati; gli script di esempio in docs sono distinti. Le misure non includono APK, risorse, dipendenze binarie o dati utente. Il presente intervento cambia solo workflow e documentazione, saldo Java/C zero. Non dimostrata riduzione della RAM, APK o batteria.
+
+### Gate di accettazione ancora aperti
+
+1. Confermare CI, audit e confronto byte-per-byte indipendente sul nuovo head. Se il confronto viene saltato, eseguire il workflow manuale Verify TIARCA reproducible APKs, scope all, sul branch della PR; nessun tag o release. La pubblicazione finale deve mantenere le verifiche di release.
+2. Candidate firmata esclusivamente su autorizzazione. Prima delle prove salvare backup e usare ambiente di test, canali/account dedicati e strumenti di moderazione controllati, non dati privati non necessari. Confrontare con v0.9.10 sullo stesso Android, flavor, rete, durata e carico. Verificare anche la migrazione da v0.9.10, non soltanto una installazione pulita.
+3. Trasporto/parser/eventi/stato: TLS e certificati, riconnessione dopo rete persa, failover, cambio nick/account/host, join/part/quit, iscrizioni e mode; controllare ordine, duplicati e stato dopo reconnect.
+4. Identity e storage: otto criteri invariati, esclusioni, assenza di fusioni arbitrarie, isolamento PVT, cronologia e retention; carico prolungato, restart, errore I/O controllato, verifica di migrazione/backup.
+5. Lua/AutoMod: FIFO ordinaria e inbox durevole, recovery spool, backlog e memoria durante picchi; terminazione del processo e ripresa, revoca consensi, moderazione in ambiente controllato, nessuna doppia sanzione o perdita silenziosa.
+6. Preferenze/preset/backup e UI: default, personalizzazione, reset, round-trip e ripristino interrotto, riapertura app, temi chiaro/scuro, testo e orari, swipe, accessibilità, lista canali con richieste sovrapposte, cambio configurazione e distruzione vista. Verificare i residui concreti del registro storico, in particolare ripristino interrotto e persistenza, notifiche e lifecycle.
+7. Misure Android: almeno due finestre comparabili (preferibilmente 24h ciascuna) con numero messaggi/eventi e secondi di connessione, configurazione identica e volume comparabile; rilevare APK, spazio installato/dati/cache/DB+WAL, PSS (`adb shell dumpsys meminfo io.tiarca.irc`), CPU e batterystats, latenze e picchi della coda. Separare le differenze dovute alle nuove capacità Identity/AutoMod. Nessuna dichiarazione di miglioramento fino a misura effettiva.
+
+Stato: verifica automatica dei blocchi 1–11 confermata sullo snapshot, fase 12 aperta per nuovo gate e prove reali. Nessun merge, Candidate, cambio versione, tag o release.
