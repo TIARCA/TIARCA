@@ -14,12 +14,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-/**
- * Shared Lua durable state, isolated by installed script UUID. AutoMod infraction rows
- * stay in SQLite. Lua receives only the strongest level and its timestamp;
- * the host binds a write to the verified sender, scope, epoch and event time.
- * Configuration/statistics and an infraction commit in the same SQL transaction.
- */
+/** UUID-scoped durable Lua state. SQLite retains infractions; Lua receives the
+ * strongest level/time. Verified sender, scope and epoch bind atomic writes. */
 final class LuaAutoModStorage extends SQLiteOpenHelper {
     private static final long TTL = 86400L;
     static final String INFRACTION="v4.infraction", RECORD_INFRACTION="v4.infraction.record";
@@ -29,8 +25,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     private final Map<String, Projection> pending = new HashMap<>();
     private final Map<String,LuaScriptStorage.Snapshot> baseStates = new HashMap<>();
     private long lastStatsPrune;
-    // Only completed migrations in this open database instance. The durable
-    // SQL marker is authoritative again after close/remove/restore.
+    // Memoized migrations; SQL is authoritative after close/remove/restore.
     private final java.util.Set<String> stateMigrated=new java.util.HashSet<>();
     private SQLiteDatabase migrationDatabase;
 
@@ -41,13 +36,13 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     LuaAutoModStorage(Context context, File directory, LuaScriptStorage legacy) {
-        super(context, new File(directory,"automod.sqlite").getAbsolutePath(), null, 10);
+        super(context, new File(directory,"automod.sqlite").getAbsolutePath(), null, 11);
         this.file = new File(directory,"automod.sqlite");
         this.context = context.getApplicationContext();
         this.legacy = legacy;
     }
 
-    /** Idle coordinator maintenance; do not create an unused database. */
+    /** Idle maintenance; never create an unused database. */
     synchronized boolean compactFreedPages() {
         if(!file.exists())return false;
         try {
@@ -80,8 +75,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     private static void createSamples(SQLiteDatabase db) {
-        // Keep the three UUIDs and the node/epoch only once per owner, not
-        // in every observation and index entry.
+        // Store UUIDs and node/epoch once per sample owner.
         db.execSQL("CREATE TABLE sample_owners(id INTEGER PRIMARY KEY,script TEXT NOT NULL,server TEXT NOT NULL,"
                 +"instance TEXT NOT NULL,node INTEGER NOT NULL,epoch INTEGER NOT NULL,"
                 +"UNIQUE(script,server,instance,node,epoch))");
@@ -94,7 +88,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {
-        if(oldVersion<1||oldVersion>=newVersion||newVersion>10)
+        if(oldVersion<1||oldVersion>=newVersion||newVersion>11)
             throw new IllegalStateException("Unsupported AutoMod database schema");
         if(oldVersion<2&&newVersion>=2)createSamples(db);
         if(oldVersion<4&&newVersion>=4)LuaAutoModStatsStorage.create(db);
@@ -111,14 +105,13 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
             try {LuaAutoModConfigStorage.normalizeAll(db);}
             catch(IOException failure){throw new IllegalStateException("Cannot normalize AutoMod preferences",failure);}
         }
-        // An APK upgrade starts a new host session. Its predecessor's inbox
-        // is abandoned, not replayed; durable moderation state is unchanged.
+        // APK upgrade abandons the previous session's inbox, not durable state.
         if(oldVersion<9) {
             db.execSQL("DROP TABLE IF EXISTS inbox_acks");
             createInboxReceipt(db);
         }
-        // The helper wraps the entire upgrade in a transaction.
         if(oldVersion<10) LuaAutoModStatsStorage.migrateAll(db);
+        if(oldVersion<11) LuaAutoModConfigStorage.seedLegacy(db,null);
     }
 
     private static boolean shardKey(String key) {
@@ -208,8 +201,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                 Map<String,String> previous=legacy.read(script);
                 installValues(db,script,previous,autoMod,false);
             }
-            // If cleanup fails, retry on the next access. Do not query or stat
-            // the old file again after confirmed cleanup in this instance.
+            // Retry failed cleanup; memoize only after the old file is gone.
             if(legacy.deleteIfPresent(script))stateMigrated.add(script);
         }
         return db;
@@ -235,8 +227,12 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                     !LuaAutoModConfig.reserved(e.getKey())&&!LuaAutoModConfig.legacy(e.getKey()))
                 writeSetting(db,script,e.getKey(),e.getValue());
         }
-        if(autoMod)LuaAutoModConfig.migrate(new LuaAutoModConfigStorage(db,script),
-                previous.get("v4.cfg"),previous.get("v4.allow"));
+        if(autoMod) {
+            LuaAutoModConfig.migrate(new LuaAutoModConfigStorage(db,script),
+                    previous.get("v4.cfg"),previous.get("v4.allow"));
+            if(previous.containsKey("v4.cfg")||previous.containsKey("v4.allow"))
+                LuaAutoModConfigStorage.seedLegacy(db,script);
+        }
     }
 
     private boolean writeDelta(SQLiteDatabase db,String script,Map<String,String> before,
@@ -251,7 +247,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         return true;
     }
 
-    /** Ordinary scripts retain their unchanged revision and never rewrite a whole file. */
+    /** Ordinary scripts retain unchanged revisions. */
     synchronized LuaScriptStorage.Snapshot snapshot(String script) throws IOException {
         try {
             SQLiteDatabase db=migrated(script,false);
@@ -343,8 +339,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         try {
             SQLiteDatabase db=migrated(script,true);
             if(timer) {
-                // The timer is ordered with this script's inbox, not with
-                // another script's backlog. Never prune its historical state.
+                // Timer prunes only its own inbox-ordered script history.
                 db.beginTransaction();
                 try {
                     db.delete("infractions","script=? AND at<=?",new String[]{script,Long.toString(at-TTL)});
@@ -388,8 +383,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         }catch(RuntimeException failure){throw new IOException("Cannot read AutoMod database",failure);}
     }
 
-    /** First callback classifies the message; stream its verified component's
-     * historical rows and send only fixed-size sufficient statistics back. */
+    /** Stream verified component rows into fixed-size callback statistics. */
     synchronized LuaScriptStorage.Snapshot prepareSamples(String script,long revision,String channel,
                                                             String description) throws IOException {
         Projection p=pending.get(script);
@@ -442,8 +436,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         if(!row.useful())return;
         db.execSQL("INSERT OR IGNORE INTO sample_owners(script,server,instance,node,epoch) VALUES(?,?,?,?,?)",
                 new Object[]{script,p.server,p.instance,p.node,p.epoch});
-        // The scalar subquery must resolve an owner: the NOT NULL foreign key
-        // rejects a missing owner, rolling back the enclosing event transaction.
+        // Missing owner fails the NOT NULL constraint and rolls back the event.
         db.execSQL("INSERT INTO samples(owner,at,channel,slow,exact_hash,ad_hash,flags,family,form,c_talk,b_report,c_report)"
                 +" VALUES((SELECT id FROM sample_owners WHERE script=? AND server=? AND instance=? AND node=? AND epoch=?),?,?,?,?,?,?,?,?,?,?,?)",
                 new Object[]{script,p.server,p.instance,p.node,p.epoch,row.at,row.channel,row.slow?1:0,
@@ -470,9 +463,8 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         return inboxAcked(getReadableDatabase(),script,source);
     }
 
-    /** One exact receipt per script, atomically replaced with its decision.
-     * The serial dispatcher removes this row before starting the next one.
-     * A sandbox restart replays from the oldest surviving row. */
+    /** One atomic receipt per script; serial dispatcher clears it before the
+     * next event. Restart replays from the oldest surviving row. */
     synchronized boolean commit(String script,long revision,List<String> actions,String source) throws IOException {
         Projection p=pending.remove(script);
         if(p==null||p.snapshot.version!=revision)throw new IOException("Stale AutoMod storage revision");
@@ -482,8 +474,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
             db.beginTransaction();
             try {
                 claimReceipt(db,script,source);
-                // Sample/infraction/statistic actions cannot touch generic
-                // settings. Read them only for an actual generic mutation.
+                // Read generic settings only for a generic mutation.
                 LuaStorageQuota.Editor editor=null;
                 Map<String,String> before=null;
                 boolean changed=false;

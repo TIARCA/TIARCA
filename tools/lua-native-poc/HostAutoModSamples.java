@@ -20,7 +20,12 @@ final class HostAutoModSamples {
         boolean invalid;
         java.util.TreeSet<String> channels(String server){return channels.computeIfAbsent(server,k->new java.util.TreeSet<>());}
         Map<String,String> whitelist(String server){return whitelist.computeIfAbsent(server,k->new HashMap<>());}
-        public String config(String server){return configs.get(server);}
+        public String config(String server){
+            return configs.computeIfAbsent(server,k->{
+                whitelist(k).putIfAbsent("micaela","micaela");
+                return LuaAutoModConfig.defaults(k);
+            });
+        }
         public void config(String server,String wire){configs.put(server,wire);}
         public boolean channel(String server,String channel){return channels(server).contains(channel);}
         public long count(String server){return channels(server).size();}

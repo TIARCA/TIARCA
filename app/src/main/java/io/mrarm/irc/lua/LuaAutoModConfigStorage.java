@@ -13,7 +13,7 @@ import java.util.List;
 /** Native preference rows, independently scoped by installed script and network. */
 final class LuaAutoModConfigStorage implements LuaAutoModConfig.Rows {
     static final String[] TABLES={"mod_config","mod_channels","mod_whitelist"};
-    private static final int MAGIC=0x41434631;
+    private static final int MAGIC=0x41434632;
     private final SQLiteDatabase db;
     private final String script;
     LuaAutoModConfigStorage(SQLiteDatabase db,String script){this.db=db;this.script=script;}
@@ -28,25 +28,19 @@ final class LuaAutoModConfigStorage implements LuaAutoModConfig.Rows {
         db.execSQL("CREATE INDEX mod_whitelist_nick ON mod_whitelist(script,nick)");
     }
     static void migrateAll(SQLiteDatabase db) throws IOException {
-        List<String> scripts=new ArrayList<>();
-        try(Cursor c=db.rawQuery("SELECT DISTINCT script FROM settings WHERE k IN ('v4.cfg','v4.allow')",null)) {
-            while(c.moveToNext())scripts.add(c.getString(0));
+        try(Cursor c=db.rawQuery("SELECT script,k,v FROM settings WHERE k IN ('v4.cfg','v4.allow')",null)) {
+            while(c.moveToNext()) {
+                boolean cfg="v4.cfg".equals(c.getString(1));
+                String value=c.getString(2);
+                LuaAutoModConfig.migrate(new LuaAutoModConfigStorage(db,c.getString(0)),
+                        cfg?value:null,cfg?null:value);
+            }
         }
-        for(String script:scripts)migrate(db,script);
-    }
-    static void migrate(SQLiteDatabase db,String script) throws IOException {
-        String cfg=null,allow=null;
-        try(Cursor c=db.rawQuery("SELECT k,v FROM settings WHERE script=? AND k IN ('v4.cfg','v4.allow')",
-                new String[]{script})) {
-            while(c.moveToNext())if("v4.cfg".equals(c.getString(0)))cfg=c.getString(1);else allow=c.getString(1);
-        }
-        LuaAutoModConfig.migrate(new LuaAutoModConfigStorage(db,script),cfg,allow);
-        db.delete("settings","script=? AND k IN ('v4.cfg','v4.allow')",new String[]{script});
+        db.delete("settings","k IN ('v4.cfg','v4.allow')",null);
     }
 
     static void normalizeAll(SQLiteDatabase db) throws IOException {
-        // Read old rows before updating their wire, leaving scope and the other
-        // preference tables intact. Only existing configurations are visited.
+        // Stage rows before rewriting the wire; other preferences stay intact.
         List<String[]> rows=new ArrayList<>();
         try(Cursor c=db.rawQuery("SELECT script,server,wire FROM mod_config",null)) {
             while(c.moveToNext())rows.add(new String[]{c.getString(0),c.getString(1),c.getString(2)});
@@ -59,8 +53,16 @@ final class LuaAutoModConfigStorage implements LuaAutoModConfig.Rows {
         }
     }
 
-    /** Common event path: three indexed scalar reads in one SQL statement.
-     * No preference list is loaded or retained in memory across events. */
+    // Preserve old effective defaults and materialize the former implicit exception.
+    static void seedLegacy(SQLiteDatabase db,String script) {
+        db.execSQL("INSERT OR IGNORE INTO mod_config SELECT script,server,server||? FROM "
+                +"(SELECT script,server FROM mod_channels UNION SELECT script,server FROM mod_whitelist) WHERE script=coalesce(?,script)",
+                new Object[]{"\t1\t1\t0\t0\t0\t0",script});
+        db.execSQL("INSERT OR IGNORE INTO mod_whitelist SELECT script,server,'micaela','micaela' FROM mod_config WHERE script=coalesce(?,script)",
+                new Object[]{script});
+    }
+
+    /** Three indexed reads; use the shared projection to initialize a new scope. */
     long projectEvent(java.util.Map<String,String> values,String server,String channel,String account)
             throws IOException {
         String selected=LuaAutoModConfig.lower(channel);
@@ -71,18 +73,29 @@ final class LuaAutoModConfigStorage implements LuaAutoModConfig.Rows {
                 new String[]{script,server,script,server,validChannel?selected:"",
                         script,server,validAccount?LuaAutoModConfig.lower(account):""})) {
             if(!c.moveToFirst())throw new IOException("Missing AutoMod preferences");
-            long epoch=LuaAutoModConfig.projectConfig(values,server,c.isNull(0)?null:c.getString(0));
-            values.put(LuaAutoModConfig.CHANNEL,validChannel&&c.getInt(1)!=0?"1":"0");
-            values.put(LuaAutoModConfig.EXEMPT,validAccount&&c.getInt(2)!=0?"1":"0");
-            return epoch;
+            if(!c.isNull(0)) {
+                values.put(LuaAutoModConfig.CHANNEL,validChannel&&c.getInt(1)!=0?"1":"0");
+                values.put(LuaAutoModConfig.EXEMPT,validAccount&&c.getInt(2)!=0?"1":"0");
+                return LuaAutoModConfig.projectConfig(values,server,c.getString(0));
+            }
         }
+        return LuaAutoModConfig.project(this,values,server,channel,account,null);
     }
 
     private String scalar(String sql,String...args) {
         try(Cursor c=db.rawQuery(sql,args)){return c.moveToFirst()?c.getString(0):null;}
     }
-    @Override public String config(String server) {
-        return scalar("SELECT wire FROM mod_config WHERE script=? AND server=?",script,server);
+    @Override public String config(String server) throws IOException {
+        String wire=scalar("SELECT wire FROM mod_config WHERE script=? AND server=?",script,server);
+        if(wire!=null)return wire;
+        if(!LuaAutoModConfig.server(server))throw new IOException("Invalid AutoMod network");
+        db.beginTransaction();
+        try {
+            config(server,wire=LuaAutoModConfig.defaults(server));
+            if(!allowed(server,"micaela"))allow(server,"micaela","micaela");
+            db.setTransactionSuccessful();
+        }finally{db.endTransaction();}
+        return wire;
     }
     @Override public void config(String server,String wire) {
         db.execSQL("INSERT OR REPLACE INTO mod_config VALUES(?,?,?)",new Object[]{script,server,wire});
@@ -150,7 +163,8 @@ final class LuaAutoModConfigStorage implements LuaAutoModConfig.Rows {
     /** db==null validates the complete stream before destructive restore. */
     static void read(SQLiteDatabase db,String script,InputStream input) throws IOException {
         DataInputStream in=new DataInputStream(input);
-        if(in.readInt()!=MAGIC)throw new IOException("Invalid AutoMod configuration backup");
+        int magic=in.readInt();
+        if(magic!=MAGIC&&magic!=0x41434631)throw new IOException("Invalid AutoMod configuration backup");
         LuaAutoModConfigStorage rows=db==null?null:new LuaAutoModConfigStorage(db,script);
         int last=0;
         for(;;) {
@@ -175,5 +189,6 @@ final class LuaAutoModConfigStorage implements LuaAutoModConfig.Rows {
             }
         }
         if(in.read()!=-1)throw new IOException("Trailing AutoMod configuration backup data");
+        if(rows!=null&&magic!=MAGIC)seedLegacy(db,script);
     }
 }

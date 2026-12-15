@@ -364,7 +364,7 @@ local prefix=u.prefix or ""
 if prefix~="" and prefix~="+" then return nil,"PROTECTED" end
 local account=valid(u.account)
 if account~="" and account~="*" and account~="0" and
-(account=="micaela" or api.storage.get("v4.whitelisted")=="1")then return nil,"WHITELIST" end
+api.storage.get("v4.whitelisted")=="1"then return nil,"WHITELIST" end
 if not g then return nil,"NO_HOST" end
 return g
 end

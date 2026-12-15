@@ -6,8 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/** Bounded event projection of unbounded, row-oriented AutoMod preferences.
- * No channel/whitelist collection is ever needed in the Lua VM. */
+/** Bounded scalar projection; channel/whitelist collections stay native. */
 final class LuaAutoModConfig {
     static final String CONFIG="v4.config", WRITE="v4.config.write", CHANNEL="v4.channel",
             COUNT="v4.channel.count", ONLY="v4.channel.only", ADD="v4.channel.add", DROP="v4.channel.drop",
@@ -53,7 +52,7 @@ final class LuaAutoModConfig {
     static int bytes(String s){return s.getBytes(StandardCharsets.UTF_8).length;}
 
     static String defaults(String server) {
-        return server+"\t1\t1\t0\t0\t0\t0";
+        return server+"\t1\t1\t1\t1\t0\t0";
     }
     private static long integer(String value,long min,long max) throws IOException {
         try {
@@ -70,9 +69,7 @@ final class LuaAutoModConfig {
             this.server=server;this.wire=wire;this.epoch=epoch;this.channels=channels;
         }
     }
-    /** V8 wire: server, on, epoch, C, B2, C since, B2 since.
-     * Legacy MONITOR is intentionally migrated to OFF, never to LIVE.
-     * Old rows are accepted only for migration/portable restore. */
+    /** V8: server, on, epoch, C, B2, C since, B2 since. Legacy MONITOR migrates to OFF. */
     static Config parse(String row,boolean migration) throws IOException {
         String[] f=row.split("\\t",-1);
         if(f.length==7&&server(f[0])) {
@@ -178,8 +175,7 @@ final class LuaAutoModConfig {
         return cfg.epoch;
     }
 
-    /** All writes are bound to the callback network; nickname removal retains
-     * the previous command's cross-network semantics. */
+    /** Network-scoped writes except cross-network nickname removal. */
     static void apply(Rows rows,String server,String op,String key,String value) throws IOException {
         if(!"store".equals(op))throw new IOException("Invalid configuration operation");
         switch(key) {
@@ -202,8 +198,7 @@ final class LuaAutoModConfig {
         }
     }
 
-    /** Streaming pagination. Page size is a byte budget, not an archive cap.
-     * Iterator rows must be sorted; never split a UTF-8 entry. */
+    /** Sorted streaming pages, bounded by bytes without splitting UTF-8 entries. */
     static final class Page {
         private final long wanted;
         private long current=1;

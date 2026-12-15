@@ -94,6 +94,37 @@ public class LuaAutoModStorageTest {
         assertEquals("1",value(db.snapshot(SCRIPT),"count"));
     }
 
+    @Test public void liveDefaultsAndEditableWhitelistSurviveBackupAndReopen() throws Exception {
+        LuaScriptStorage.Snapshot state=db.snapshot(SCRIPT,SERVER,null,NOW,false,"#room",null,"MICAELA");
+        assertEquals(SERVER+"\t1\t1\t1\t1\t0\t0",value(state,LuaAutoModConfig.CONFIG));
+        assertEquals("0",value(state,LuaAutoModConfig.CHANNEL));
+        assertEquals("1",value(state,LuaAutoModConfig.EXEMPT));
+        state=db.snapshot(SCRIPT,SERVER,null,NOW,false,null,"mod whitelist list",null);
+        assertTrue(value(state,LuaAutoModConfig.LIST).contains("micaela ("+SERVER+"|micaela)"));
+        preference(SERVER,LuaAutoModConfig.DISALLOW,"micaela");
+        db.close();db=new LuaAutoModStorage(context,directory,legacy);
+        assertEquals("0",value(db.snapshot(SCRIPT,SERVER,null,NOW,false,"#room",null,"micaela"),LuaAutoModConfig.EXEMPT));
+        java.io.ByteArrayOutputStream exported=new java.io.ByteArrayOutputStream();
+        db.exportConfig(SCRIPT,exported);
+        db.remove(SCRIPT);
+        db.restoreConfig(SCRIPT,new java.io.ByteArrayInputStream(exported.toByteArray()));
+        assertEquals("0",value(db.snapshot(SCRIPT,SERVER,null,NOW,false,"#room",null,"micaela"),LuaAutoModConfig.EXEMPT));
+        db.remove(SCRIPT);
+        assertEquals("1",value(db.snapshot(SCRIPT,SERVER,null,NOW,false,"#room",null,"micaela"),LuaAutoModConfig.EXEMPT));
+    }
+
+    @Test public void schemaTenMaterializesDefaultAccountWithoutChangingSavedSettings() throws Exception {
+        preference(SERVER,LuaAutoModConfig.WRITE,SERVER+"\t0\t2\t0\t1\t123\t456");
+        preference(SERVER,LuaAutoModConfig.ALLOW,"acct\talias");
+        preference(SERVER,LuaAutoModConfig.DISALLOW,"micaela");
+        android.database.sqlite.SQLiteDatabase raw=db.getWritableDatabase();
+        raw.setVersion(10);db.close();db=new LuaAutoModStorage(context,directory,legacy);
+        LuaScriptStorage.Snapshot state=db.snapshot(SCRIPT,SERVER,null,NOW,false,null,null,"micaela");
+        assertEquals(SERVER+"\t0\t2\t0\t1\t123\t456",value(state,LuaAutoModConfig.CONFIG));
+        assertEquals("1",value(state,LuaAutoModConfig.EXEMPT));
+        assertEquals("1",value(db.snapshot(SCRIPT,SERVER,null,NOW,false,null,null,"acct"),LuaAutoModConfig.EXEMPT));
+    }
+
     @Test public void compactEventPreferencesMatchCommandProjectionAndObserveChanges() throws Exception {
         LuaScriptStorage.Snapshot defaults=db.snapshot(SCRIPT,SERVER,null,NOW,false,"#room",null,"ACCT");
         assertEquals("0",value(defaults,LuaAutoModConfig.CHANNEL));
@@ -450,7 +481,7 @@ public class LuaAutoModStorageTest {
         raw.execSQL("INSERT INTO settings VALUES(?,?,?)",new Object[]{SCRIPT,"v4.watch.meta","obsolete"});
         String old=SERVER+"\t1\tlive\t1\t1\t75\t15\t2\t3\t1\t\t30\t3\t2\t1\t123\t456";
         String other="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
-        raw.execSQL("INSERT INTO mod_config VALUES(?,?,?)",new Object[]{SCRIPT,SERVER,old});
+        raw.execSQL("INSERT OR REPLACE INTO mod_config VALUES(?,?,?)",new Object[]{SCRIPT,SERVER,old});
         raw.execSQL("INSERT INTO mod_config VALUES(?,?,?)",new Object[]{SCRIPT,other,
                 other+"\t1\tmonitor\t1\t1\t75\t15\t2\t3\t1\t\t30\t3\t2\t2\t0\t0"});
         raw.setVersion(7);db.close();db=new LuaAutoModStorage(context,directory,legacy);

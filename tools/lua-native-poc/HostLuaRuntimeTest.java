@@ -208,10 +208,13 @@ public final class HostLuaRuntimeTest {
         automodStorage.clear();HostAutoModSamples.clear();automodActive=true;
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"Current V4 loads");
         long t=1794500000L;
-        v4Event("command","me","mod canali add #room",t,null,"");
+        String initial=java.util.Arrays.toString(v4Event("command","me","mod stato",t,null,""));
+        check(initial.contains("Motore B2: LIVE")&&initial.contains("Motore C: LIVE"),initial);
+        check(HostAutoModSamples.allowed(OTHER,"test-server","micaela"),"Default whitelist");
         for(int i=0;i<4;i++)
             check(!b2Message("Default","Donna in privato?",t+i*300,"default").contains("infrazione"),
-                    "New configuration has no automatic sanctions until enabled");
+                    "No automatic sanctions before selecting a channel");
+        v4Event("command","me","mod canali add #room",t+1000,null,"");
         v4Event("command","me","mod motore b2 live",t+1000,null,"");
         v4Event("command","me","mod motore c off",t+1000,null,"");
         String status=java.util.Arrays.toString(v4Event("command","me","mod stato",t+1001,null,""));
@@ -234,6 +237,8 @@ public final class HostLuaRuntimeTest {
             long at=t+1010+i*300;
             check(!java.util.Arrays.toString(v4Event("message","Voice","Donna in privato?",at,"+","voiceacct"))
                     .contains("infrazione"),"Whitelist excludes voice");
+            check(!b2Message("Micaela","Donna in privato?",at,"micaela").contains("infrazione"),
+                    "Default account excluded even without a privileged prefix");
             check(!java.util.Arrays.toString(v4Event("message","Operator","Donna in privato?",at,"@+","op"))
                     .contains("infrazione"),"Operators excluded");
             check(!java.util.Arrays.toString(v4Event("message","Unknown","Donna in privato?",at,null,""))

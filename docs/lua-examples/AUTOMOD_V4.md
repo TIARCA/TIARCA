@@ -6,7 +6,7 @@ Questa guida descrive il consolidamento C3 della PR #346 (13 dicembre 2026), non
 
 Aggiornare l'APK e poi usare **Aggiorna script** sullo script AutoMod V4 già installato, mantenendo lo stesso ID e i consensi. Non cancellarlo o reimportarlo: le impostazioni, le infrazioni e i campioni appartengono all'ID dello script.
 
-A e B1 sono stati rimossi, insieme ai loro parametri e al watchdog. Non esiste più la modalità MONITOR. Le configurazioni già effettivamente LIVE rimangono tali. Un motore precedentemente MONITOR o OFF rimane non operativo; se il modo globale era MONITOR, entrambi sono OFF dopo la migrazione. I nuovi profili iniziano con entrambi i motori OFF. Il comando globale OFF resta indipendente dai due motori.
+A e B1 sono stati rimossi, insieme ai loro parametri e al watchdog. Non esiste più la modalità MONITOR. Le configurazioni già effettivamente LIVE rimangono tali. Un motore precedentemente MONITOR o OFF rimane non operativo; se il modo globale era MONITOR, entrambi sono OFF dopo la migrazione. I nuovi profili iniziano con AutoMod ON e B2/C LIVE, senza canali selezionati: la moderazione richiede ancora l'aggiunta esplicita del canale. L'account `micaela` è inserito una sola volta nella whitelist della rete ed è rimovibile con `/lua mod whitelist drop micaela`. L'aggiornamento converte la precedente eccezione implicita in una voce persistente senza cambiare lo stato effettivo dei motori già configurati. Il comando globale OFF resta indipendente dai due motori.
 
 | Comando | Funzione |
 | --- | --- |
@@ -46,7 +46,7 @@ L'Identity Engine nativo è l'unico riconoscitore. L'assenza del mittente verifi
 
 Escalation condivisa tra B2/C; scadenza dopo 24 ore. Al livello 5 il cooldown di 10 s impedisce duplicati ravvicinati. Il coordinatore verifica di nuovo autorizzazioni, mittente, operatore e connessione al momento dell'invio. I log indicano decisioni/richieste, non conferme del server IRC.
 
-Configurazione (sette campi scalari), canali, whitelist, campioni, infrazioni, ricevute inbox e statistiche sono in SQLite. L'aggiornamento schema 7→8 elimina solo lo stato A/B1 e converte le preferenze. Il backup portabile mantiene impostazioni e statistiche, non riferimenti ai nodi locali o campioni di moderazione. I contatori MONITOR storici rimangono leggibili: non indicano una modalità ancora operativa.
+Configurazione (sette campi scalari), canali, whitelist, campioni, infrazioni, ricevute inbox e statistiche sono in SQLite. L'aggiornamento schema 7→8 elimina solo lo stato A/B1 e converte le preferenze; lo schema 11 e i vecchi backup materializzano l'eccezione implicita di micaela. I nuovi backup conservano anche la rimozione della voce. Il backup portabile mantiene impostazioni e statistiche, non riferimenti ai nodi locali o campioni di moderazione. I contatori MONITOR storici rimangono leggibili: non indicano una modalità ancora operativa.
 
 ## Validazione
 
