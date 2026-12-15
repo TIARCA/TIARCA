@@ -1,6 +1,7 @@
 package io.mrarm.irc.lua;
 
-import java.util.ArrayDeque;
+import java.util.*;
+import java.util.function.Function;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
@@ -13,7 +14,12 @@ final class LuaIngressQueue {
     private final Semaphore data,control;
     private final BiFunction<Runnable,Long,Boolean> schedule;
     private final Consumer<RuntimeException> failure;
-    private final ArrayDeque<BooleanSupplier> queue=new ArrayDeque<>();
+    private static final class Entry {
+        final BooleanSupplier work;final Semaphore permits;
+        Entry(BooleanSupplier work,Semaphore permits){this.work=work;this.permits=permits;}
+    }
+    private final ArrayDeque<Entry> queue=new ArrayDeque<>();
+    private final Function<List<BooleanSupplier>,Integer> batch;
     private final AtomicInteger pending=new AtomicInteger(),peak=new AtomicInteger();
     private boolean scheduled,paused;
     synchronized void pauseRetries(){paused=true;}
@@ -33,8 +39,16 @@ final class LuaIngressQueue {
 
     LuaIngressQueue(int dataLimit,int controlLimit,BiFunction<Runnable,Long,Boolean> schedule,
                     Consumer<RuntimeException> failure){
+        this(dataLimit,controlLimit,schedule,failure,work->{
+            int n=0;for(BooleanSupplier item:work){
+                try{if(!item.getAsBoolean())break;n++;}catch(RuntimeException error){failure.accept(error);break;}
+            }return n;
+        });
+    }
+    LuaIngressQueue(int dataLimit,int controlLimit,BiFunction<Runnable,Long,Boolean> schedule,
+                    Consumer<RuntimeException> failure,Function<List<BooleanSupplier>,Integer> batch){
         data=new Semaphore(dataLimit);control=new Semaphore(controlLimit);
-        this.schedule=schedule;this.failure=failure;
+        this.schedule=schedule;this.failure=failure;this.batch=batch;
     }
 
     int pending(){return pending.get();}
@@ -47,26 +61,23 @@ final class LuaIngressQueue {
         peak.accumulateAndGet(pending.incrementAndGet(),Math::max);
         synchronized(this){
             boolean idle=queue.isEmpty();
-            queue.add(()->{if(!work.getAsBoolean())return false;permits.release();return true;});
+            queue.add(new Entry(work,permits));
             if(scheduled||(!idle&&paused)||scheduleDrain(0))return true;
             queue.removeLast();pending.decrementAndGet();permits.release();return false;
         }
     }
 
     private void drain(){
-        for(int i=0;i<128;i++){
-            BooleanSupplier work;
-            synchronized(this){
-                if(queue.isEmpty()){scheduled=false;return;}
-                work=queue.peek();
-            }
-            boolean done=false;
-            try{done=work.getAsBoolean();}catch(RuntimeException error){failure.accept(error);}
-            synchronized(this){
-                if(!done){scheduled=false;if(!paused)scheduleDrain(1000L);return;}
-                queue.remove();pending.decrementAndGet();
-            }
+        List<BooleanSupplier> work=new ArrayList<>(32);
+        synchronized(this){
+            for(Entry item:queue){work.add(item.work);if(work.size()==32)break;}
         }
-        synchronized(this){scheduled=false;if(!queue.isEmpty())scheduleDrain(0);}
+        int done=0;
+        try{done=batch.apply(work);}catch(RuntimeException error){failure.accept(error);}
+        synchronized(this){
+            for(int i=0;i<done;i++){queue.remove().permits.release();pending.decrementAndGet();}
+            scheduled=false;
+            if(!queue.isEmpty()&&(done==work.size()||!paused))scheduleDrain(done==work.size()?0:1000);
+        }
     }
 }

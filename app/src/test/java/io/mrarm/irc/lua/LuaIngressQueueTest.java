@@ -41,6 +41,17 @@ public class LuaIngressQueueTest {
         assertEquals(Arrays.asList(1,2),written);assertEquals(0,q.pending());
     }
 
+    @Test public void batchFailureKeepsAllPermitsAndRetriesWholePrefix(){
+        ArrayDeque<Runnable> tasks=new ArrayDeque<>();
+        AtomicBoolean ready=new AtomicBoolean();
+        List<Integer> written=new ArrayList<>();
+        LuaIngressQueue q=new LuaIngressQueue(3,1,(task,delay)->{tasks.add(task);return true;},e->{throw new AssertionError(e);},
+                work->{if(!ready.get())return 0;for(java.util.function.BooleanSupplier item:work)assertTrue(item.getAsBoolean());return work.size();});
+        for(int i=1;i<=3;i++){final int value=i;assertTrue(q.offer(()->{written.add(value);return true;},true));}
+        tasks.remove().run();assertEquals(3,q.pending());assertTrue(written.isEmpty());
+        ready.set(true);tasks.remove().run();assertEquals(Arrays.asList(1,2,3),written);assertEquals(0,q.pending());
+    }
+
     @Test public void rejectedSchedulerReturnsPermit(){
         LuaIngressQueue q=new LuaIngressQueue(1,1,(task,delay)->false,e->{});
         assertFalse(q.offer(()->true,true));assertEquals(0,q.pending());

@@ -38,3 +38,7 @@ Per segnalare un'API mancante o un esempio non funzionante, apri una issue indic
 ## Redesign e compatibilità
 
 [Guida migrazione identity v2](MIGRATION.md): API asincrone, legacy, storage, `/lua perf`. Comandi client riservati: help, list, status, log, stop, start, restart, perf; non arrivano agli script.
+
+### Diagnostica avatar
+
+`/avatar perf` (anche `/lua avatar perf`) mostra, nella scheda server, contatori cumulativi di cache RAM/disco, download, errori, richieste annullate e ricerche storiche. La cache immagini SimosNap resta limitata a 16 MiB per miniature e 8 MiB per immagini grandi in RAM, più 32/16 MiB nella cache privata Android. Validità 24 ore dall'acquisizione, non dall'ultimo accesso; la cache disco è eliminabile e non fa parte dei backup. Risoluzioni storiche temporanee sono legate a rete, maschera, istante e revisione dell'archivio. I download sono limitati a 1 MiB per miniature e 8 MiB per immagini grandi. Nessun timer dedicato alla diagnostica.

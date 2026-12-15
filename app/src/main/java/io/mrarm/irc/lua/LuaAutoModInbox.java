@@ -1,4 +1,5 @@
 package io.mrarm.irc.lua;
+import android.database.sqlite.SQLiteException;
 
 import android.content.ContentValues;
 import android.util.Base64;
@@ -16,6 +17,8 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Private FIFO. A secondary file preserves admissions if primary writes fail. */
 final class LuaAutoModInbox extends SQLiteOpenHelper {
@@ -126,7 +129,7 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
         if(!new File(getDatabaseName()).exists())return secondary;
         try {
             return io.mrarm.chatlib.android.storage.SQLiteCompactionPolicy.compactIfNeeded(getWritableDatabase())||secondary;
-        } catch(android.database.sqlite.SQLiteException failure) {
+        } catch(SQLiteException failure) {
             android.util.Log.w("TIARCA-Lua","Inbox compaction deferred; pages remain reusable",failure);
             return secondary;
         }
@@ -153,8 +156,8 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
         if(oldVersion==2)db.execSQL("ALTER TABLE inbox ADD COLUMN plan TEXT NOT NULL DEFAULT ''");
         else throw new IllegalStateException("Unsupported inbox schema");
     }
-    synchronized int beginSession(String session,java.util.List<LuaScriptStore.Script> scripts) {
-        java.util.ArrayList<String> args=new java.util.ArrayList<>();
+    synchronized int beginSession(String session,List<LuaScriptStore.Script> scripts) {
+        ArrayList<String> args=new ArrayList<>();
         String where="1";
         for(LuaScriptStore.Script script:scripts)if(script.enabled){
             where+=" AND NOT(script=? AND hash=? AND (session=?"+
@@ -168,13 +171,18 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
             spill=recovery.count()!=0;
         }
         try{return removed+getWritableDatabase().delete("inbox",where,args.toArray(new String[0]));}
-        catch(android.database.sqlite.SQLiteException failure){
+        catch(SQLiteException failure){
             if(recovery==null)throw failure;
             switchToRecovery(failure);
             return removed;
         }
     }
     synchronized long add(String session,String script,String hash,String server,String channel,String nick,
+             String text,String source,long at,long generation,int policy,Payload payload,
+             String anchor,long membership,long receivedNanos) {
+        return insertBatch(java.util.Collections.singletonList(values(session,script,hash,server,channel,nick,text,source,at,generation,policy,payload,anchor,membership,receivedNanos)))[0];
+    }
+    static ContentValues values(String session,String script,String hash,String server,String channel,String nick,
              String text,String source,long at,long generation,int policy,Payload payload,
              String anchor,long membership,long receivedNanos) {
         ContentValues v=new ContentValues();
@@ -184,50 +192,88 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
         v.put("source",source);v.put("at",at);v.put("generation",generation);v.put("policy",policy);
         v.put("sender",payload.encode(durable,channel,nick,text));
         v.put("anchor",anchor);v.put("membership",membership);v.put("received",receivedNanos);
-        return insert(v);
+        return v;
     }
     private void switchToRecovery(RuntimeException failure){
         if(spill)return;
         spill=true;
         android.util.Log.w("TIARCA-Lua","Primary inbox unavailable; using recovery spool",failure);
     }
-    private long insert(ContentValues values){
-        if(spill)return recovery.insert(values);
+    synchronized long[] insertBatch(List<ContentValues> batch){
+        if(spill)return recovery.insertBatch(batch);
+        boolean commitRequested=false;
         try{
             SQLiteDatabase db=getWritableDatabase();
-            long id=db.insertWithOnConflict("inbox",null,values,SQLiteDatabase.CONFLICT_IGNORE);
-            if(id>=0)return id;
-            try(Cursor c=db.rawQuery("SELECT id FROM inbox WHERE script=? AND source=?",
-                    new String[]{values.getAsString("script"),values.getAsString("source")})){
-                if(c.moveToFirst())return -c.getLong(0);
-            }
-            throw new android.database.sqlite.SQLiteException("Inbox insert not committed");
-        }catch(android.database.sqlite.SQLiteException failure){
-            if(recovery==null)throw failure;
+            long[] ids=new long[batch.size()];
+            db.beginTransaction();
+            try{
+                for(int i=0;i<ids.length;i++)ids[i]=insert(db,batch.get(i));
+                db.setTransactionSuccessful();commitRequested=true;
+            }finally{db.endTransaction();}
+            return ids;
+        }catch(SQLiteException failure){
+            // An uncertain COMMIT is retried on the same spool, using its unique source key.
+            if(recovery==null||commitRequested)throw failure;
             switchToRecovery(failure);
-            return recovery.insert(values);
+            return recovery.insertBatch(batch);
         }
     }
+    private static long insert(SQLiteDatabase db,ContentValues v){
+        long id=db.insertWithOnConflict("inbox",null,v,SQLiteDatabase.CONFLICT_IGNORE);
+        if(id>=0)return id;
+        try(Cursor c=db.rawQuery("SELECT id FROM inbox WHERE script=? AND source=?",
+                new String[]{v.getAsString("script"),v.getAsString("source")})){
+            if(c.moveToFirst())return -c.getLong(0);
+        }
+        throw new SQLiteException("Inbox insert not committed");
+    }
+
     synchronized boolean hasPending(String script){
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM inbox WHERE script=? LIMIT 1",new String[]{script})){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM inbox WHERE script=? AND plan NOT LIKE 'J:%' LIMIT 1",new String[]{script})){
             return c.moveToFirst()||(spill&&recovery.hasPending(script));
         }
     }
 
+    private static Row row(Cursor c){
+        return new Row(c.getLong(0),c.getLong(1),c.getLong(2),c.getInt(3),c.getString(4),
+                c.getString(5),c.getString(6),c.getString(7),c.getString(8),c.getString(9),
+                c.getString(10),c.getString(11),c.getString(12),c.getString(13),c.getLong(14),c.getLong(15),c.getString(16));
+    }
+    private Cursor rows(String script,boolean journal,int limit){
+        return getReadableDatabase().rawQuery("SELECT id,at,generation,policy,script,hash,server,channel,nick,text,source,session,sender,anchor,membership,received,plan"
+                +" FROM inbox WHERE script=? AND plan "+(journal?"LIKE":"NOT LIKE")+" 'J:%' ORDER BY id LIMIT "+limit,new String[]{script});
+    }
     synchronized Row first(String script){
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT id,at,generation,policy,script,hash,server,channel,nick,text,source,session,sender,anchor,membership,received,plan"
-                +" FROM inbox WHERE script=? ORDER BY id LIMIT 1",new String[]{script})){
-            if(c.moveToFirst())return new Row(c.getLong(0),c.getLong(1),c.getLong(2),c.getInt(3),c.getString(4),
-                    c.getString(5),c.getString(6),c.getString(7),c.getString(8),c.getString(9),
-                    c.getString(10),c.getString(11),c.getString(12),c.getString(13),c.getLong(14),c.getLong(15),c.getString(16));
-        }
+        try(Cursor c=rows(script,false,1)){if(c.moveToFirst())return row(c);}
         return spill?recovery.first(script):null;
+    }
+    // A J: plan is itself the durable receipt, exclusively for journal-only callbacks.
+    synchronized List<Row> journalRows(String script){
+        List<Row> result=new ArrayList<>();
+        try(Cursor c=rows(script,true,32)){while(c.moveToNext())result.add(row(c));}
+        if(spill&&result.size()<32)
+            for(Row r:recovery.journalRows(script)){result.add(r);if(result.size()==32)break;}
+        return result;
+    }
+    synchronized int removeRows(List<Row> rows){
+        int count=0;
+        for(boolean secondary:new boolean[]{false,true}){
+            LuaAutoModInbox target=secondary?recovery:this;
+            if(target==null)continue;
+            StringBuilder ids=new StringBuilder();
+            for(Row r:rows)if(recovery==null||secondary==(r.id>=RECOVERY_ID)){
+                if(ids.length()>0)ids.append(',');
+                ids.append(r.id);
+            }
+            if(ids.length()>0)count+=target.getWritableDatabase().delete("inbox","id IN ("+ids+")",null);
+        }
+        return count;
     }
     synchronized void plan(long id,String plan){
         if(recovery!=null&&id>=RECOVERY_ID){recovery.plan(id,plan);return;}
         ContentValues v=new ContentValues();v.put("plan",plan);
         if(getWritableDatabase().update("inbox",v,"id=?",new String[]{Long.toString(id)})!=1)
-            throw new android.database.sqlite.SQLiteException("Inbox row missing");
+            throw new SQLiteException("Inbox row missing");
     }
     synchronized boolean remove(long id) {
         return recovery!=null&&id>=RECOVERY_ID?recovery.remove(id):

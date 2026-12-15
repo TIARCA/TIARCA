@@ -1,4 +1,22 @@
 package io.mrarm.irc.identity;
+import static io.mrarm.irc.identity.IdentityRecognition.clean;
+import static io.mrarm.irc.identity.IdentityRecognition.unpack;
+import static io.mrarm.irc.identity.IdentityRecognition.pack;
+import static io.mrarm.irc.identity.IdentityRecognition.keys;
+import static io.mrarm.irc.identity.IdentityRecognition.authenticated;
+import static io.mrarm.irc.identity.IdentityRecognition.fold;
+import io.mrarm.irc.identity.IdentityRecognition.Key;
+import io.mrarm.irc.identity.IdentityRecognition.Kind;
+import io.mrarm.irc.identity.IdentityRecognition.Sample;
+import io.mrarm.irc.identity.IdentityRecognition.Event;
+import java.util.Arrays;
+import io.mrarm.chatlib.android.storage.PrivateHistoryScope;
+import io.mrarm.chatlib.android.storage.SQLiteCompactionPolicy;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.LinkedHashSet;
+import java.util.HashSet;
+import java.util.Set;
+import io.mrarm.chatlib.irc.IRCCaseMapping;
 
 import android.content.ContentValues;
 import android.content.Context;
@@ -16,12 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Local storage foundation, not a recognizer. The caller assigns observations to an ID.
- * No IRC traffic, no message text, no guesses about accounts, cloaks or network names.
- * All disk methods must be called on a worker; serialized here to keep transactions and
- * the bounded read cache coherent. IDs belong to this archive, not to the IRC protocol.
- */
+/** Local archive, not recognizer: caller assigns nodes, no IRC/text/account guesses. Serialized worker-only disk access; node IDs are archive-local. */
 public final class IdentityArchive {
     public static final int CACHE_IDENTITIES = 4096;
     static final int CACHE_BYTES = 2 * 1024 * 1024; // conservative estimated payload budget
@@ -35,8 +48,7 @@ public final class IdentityArchive {
     private final Store store;
     private final LinkedHashMap<Long, Snapshot> cache = new LinkedHashMap<>(16, .75f, true);
     private int cacheBytes;
-    // Membership-only cache. The full graph/evidence UI still reads the database.
-    // The limit is a cache budget, never a recognition or history limit.
+    // Membership-only cache; UI reads full evidence. Budget limits cache, not recognition.
     private static final int COMPONENT_CACHE_NODES=4096;
     private final ComponentCache componentCache=new ComponentCache(COMPONENT_CACHE_NODES);
     private long componentGeneration=-1,componentRevision=-1,componentLatestAt;
@@ -47,12 +59,11 @@ public final class IdentityArchive {
         ComponentEntry(List<Long> ids,long from,long until){this.ids=ids;this.from=from;this.until=until;}
     }
 
-    /** Eviction is by complete component, with a budget measured in node
-     * references. A cache miss never limits recognition. */
+    /** Evict complete components by node-reference budget; misses never limit recognition. */
     static final class ComponentCache {
         private final int budget;
         private final Map<Long,ComponentEntry> members=new HashMap<>();
-        private final java.util.LinkedHashSet<ComponentEntry> lru=new java.util.LinkedHashSet<>();
+        private final LinkedHashSet<ComponentEntry> lru=new LinkedHashSet<>();
         ComponentCache(int budget){this.budget=budget;}
         void clear(){members.clear();lru.clear();}
         private void remove(ComponentEntry entry) {
@@ -68,8 +79,7 @@ public final class IdentityArchive {
         }
         void put(ComponentEntry fresh) {
             if(fresh.ids.size()>budget)return;
-            // Queries with older timestamps can overlap a previously cached
-            // component. Never leave a partial entry indexed by other nodes.
+            // Overlapping older queries must evict entire indexed components.
             for(Long id:fresh.ids) {
                 ComponentEntry old=members.get(id);
                 if(old!=null)remove(old);
@@ -88,25 +98,22 @@ public final class IdentityArchive {
     }
     private static final long AMBIGUOUS=-1;
     private long liveGeneration=-1;
-    // A transport's Session owns the token strongly. Its transient hint
-    // disappears when that session and its queued events are no longer live.
-    // Do not evict an active session because other users have been observed.
+    // Session owns token strongly; weak hint dies only after session and queued events. Never evict active sessions.
     private final Map<String,Long> liveScopes=new java.util.WeakHashMap<>();
     private void checkLiveGeneration() {
         long g=generation();
         if(liveGeneration!=g) {liveScopes.clear();liveGeneration=g;}
     }
     private long lastPrune;
-    private static final java.util.concurrent.atomic.AtomicLong generation = new java.util.concurrent.atomic.AtomicLong();
+    private static final AtomicLong generation = new AtomicLong();
     public static long generation() { return generation.get(); }
     public static void invalidatePending() { generation.incrementAndGet(); }
-    private static final java.util.concurrent.atomic.AtomicLong moderationRevision = new java.util.concurrent.atomic.AtomicLong();
+    private static final AtomicLong moderationRevision = new AtomicLong();
     public static long moderationRevision() { return moderationRevision.get(); }
     static void invalidateModerationEvidence() { moderationRevision.incrementAndGet(); }
     private String archiveInstance;
 
-    /** Durable namespace for node references stored outside this database.
-     * A deleted/recreated archive must never reuse the previous namespace. */
+    /** External node references use a durable namespace; never reuse it after reset. */
     public synchronized String archiveInstance() {
         if (!file.exists()) return null;
         if (archiveInstance == null) {
@@ -121,9 +128,7 @@ public final class IdentityArchive {
 
     public static synchronized IdentityArchive get(Context context) {
         Context appContext = context.getApplicationContext();
-        // Keep the helper and preferences tied to the same application context.
-        // In particular, a recreated test application must not reuse the previous
-        // application's singleton (including its closed database and preferences).
+        // Singleton follows application context, including preferences and open database.
         if (instance != null && instance.context != appContext) {
             instance.close();
             instance = null;
@@ -183,47 +188,41 @@ public final class IdentityArchive {
         return v;
     }
 
-    /**
-     * A raw tuple node is NOT a resolved person. Its recognition keys and explicit
-     * session transitions form reversible candidate edges. No identity IDs are merged.
-     * The whole bounded batch, including both sides of a NICK, is atomic.
-     */
-    public synchronized boolean recordRecognitionBatch(List<IdentityRecognition.Event> events, long expectedGeneration) {
+    /** Tuple nodes are not people; reversible keys/transitions, never merge IDs. Batch including NICK is atomic. */
+    public synchronized boolean recordRecognitionBatch(List<Event> events, long expectedGeneration) {
         if (!IdentityArchiveSettings.isEnabled(context)) return false;
         return recordRecognition(events,expectedGeneration);
     }
 
-    /** Explicit live consumers (PVT and AutoMod) use the same archive even
-     * when optional passive channel collection is off. Call only with an
-     * immutable observed live sample, never with a history/replay event. */
-    public synchronized boolean recordLiveRecognition(IdentityRecognition.Event event,long expectedGeneration) {
+    /** PVT/AutoMod may observe with passive collection off; immutable live sample only, never replay. */
+    public synchronized boolean recordLiveRecognition(Event event,long expectedGeneration) {
         return recordRecognition(java.util.Collections.singletonList(event),expectedGeneration);
     }
 
-    private boolean recordRecognition(List<IdentityRecognition.Event> events,long expectedGeneration) {
+    private boolean recordRecognition(List<Event> events,long expectedGeneration) {
         if (expectedGeneration != generation()) return false;
         if (events.size() > BATCH_LIMIT) throw new IllegalArgumentException("Batch too large");
         if (events.isEmpty()) return true;
         checkLiveGeneration();
         SQLiteDatabase db = store.getWritableDatabase();
         Map<String, Long> atoms = new HashMap<>();
-        java.util.Set<Long> changed = new java.util.HashSet<>();
+        Set<Long> changed = new HashSet<>();
         db.beginTransaction();
         try {
-            for (IdentityRecognition.Event event : events) {
+            for (Event event : events) {
                 if (event.before == null) continue;
                 if (!event.before.valid()) {
-                    IdentityRecognition.Sample s = event.before;
+                    Sample s = event.before;
                     if (s.accountObservation())
                         rememberAccount(db,s.network,mappingCode(s.mapping),
-                                atom(db,atoms,IdentityRecognition.fold(s.account,s.mapping)),s.at,s.at);
+                                atom(db,atoms,fold(s.account,s.mapping)),s.at,s.at);
                     continue;
                 }
                 long from = recordSample(db, atoms, event.before,0);
                 if(from>0)changed.add(from);
                 if (event.after != null && event.after.valid()) {
-                    long hint=event.transition==IdentityRecognition.Kind.NICK_CHANGE
-                            ||event.transition==IdentityRecognition.Kind.ACCOUNT_CHANGE?from:0;
+                    long hint=event.transition==Kind.NICK_CHANGE
+                            ||event.transition==Kind.ACCOUNT_CHANGE?from:0;
                     long to = recordSample(db, atoms, event.after,hint);
                     if(to>0)changed.add(to);
                     if(from<=0||to<=0)continue;
@@ -260,7 +259,7 @@ public final class IdentityArchive {
         return true;
     }
 
-    private long recordSample(SQLiteDatabase db,Map<String,Long> atoms,IdentityRecognition.Sample s,long hint) {
+    private long recordSample(SQLiteDatabase db,Map<String,Long> atoms,Sample s,long hint) {
         long cutoff=s.at-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
         MaskRef mask=maskRef(db,atoms,s);
         String accountKey=accountKey(s);
@@ -286,8 +285,7 @@ public final class IdentityArchive {
             db.execSQL("INSERT INTO observed_nodes(identity_id,mapping,nick,ident,host,account,account_key,last_seen)"
                     + " VALUES(?,?,?,?,?,?,?,?)",new Object[]{id,mappingCode(s.mapping),n,i,h,rawAccount,foldedAccount,s.at});
         } else {
-            // Missing tags or logout cannot erase the last observed account,
-            // or refresh the date of an authenticated recognition key.
+            // Missing tags/logout neither erase last account nor refresh authenticated evidence.
             if(!accountKey.isEmpty()) {
                 db.execSQL("UPDATE observed_nodes SET account=?,account_key=? WHERE identity_id=? AND account_key=?",
                         new Object[]{rawAccount,foldedAccount,id,unknown});
@@ -318,15 +316,14 @@ public final class IdentityArchive {
         return id;
     }
 
-    /** Set-based updates preserve existing blocks and invalidate cached
-     * membership only when a key is inserted or revived. */
-    private void recordKeys(SQLiteDatabase db,Map<String,Long> atoms,IdentityRecognition.Sample sample,
+    /** Preserve blocks; invalidate membership only on inserted/revived keys. */
+    private void recordKeys(SQLiteDatabase db,Map<String,Long> atoms,Sample sample,
                             long id,boolean created) {
-        List<IdentityRecognition.Key> keys=IdentityRecognition.keys(sample);
+        List<Key> keys=keys(sample);
         if(keys.isEmpty())return;
         List<Object> args=new ArrayList<>(4+keys.size()*4);
         Collections.addAll(args,sample.at,sample.at,id);
-        for(IdentityRecognition.Key key:keys)
+        for(Key key:keys)
             for(long ref:keyRefs(db,atoms,key))args.add(ref);
         String tuples=String.join(",",Collections.nCopies(keys.size(),"(?,?,?,?)"));
         if(!created) {
@@ -402,14 +399,11 @@ public final class IdentityArchive {
         }
     }
 
-    /**
-     * Server-observed account, not a person's identity or a graph node.
-     * Its independent ID survives mask expiry only while observed or retained by PVT storage.
-     */
+    /** Account anchor is server-observed, not a person/node; survives masks while observed or pinned. */
     public static final class AccountAnchor {
         public final long id, firstSeen, lastSeen;
         public final String network, account;
-        public final io.mrarm.chatlib.irc.IRCCaseMapping mapping;
+        public final IRCCaseMapping mapping;
         AccountAnchor(Cursor c) {
             id=c.getLong(0);network=c.getString(1);
             int code=c.getInt(2);
@@ -422,13 +416,12 @@ public final class IdentityArchive {
         public final List<Long> ids;
         public final List<Evidence> evidence;
         public final boolean complete;
-        /** Separate account observation, never an extra candidate or authorization
-         * to bypass a suppressed edge. Related() returns only the live graph. */
+        /** Account anchors never bypass suppressed edges; related() uses only live graph. */
         public final AccountAnchor accountAnchor;
-        Candidates(java.util.Set<Long> ids, List<Evidence> evidence, boolean complete) {
+        Candidates(Set<Long> ids, List<Evidence> evidence, boolean complete) {
             this(ids,evidence,complete,null);
         }
-        Candidates(java.util.Set<Long> ids, List<Evidence> evidence, boolean complete, AccountAnchor accountAnchor) {
+        Candidates(Set<Long> ids, List<Evidence> evidence, boolean complete, AccountAnchor accountAnchor) {
             this.ids=Collections.unmodifiableList(new ArrayList<>(ids));
             this.evidence=Collections.unmodifiableList(evidence);
             this.complete=complete;
@@ -438,7 +431,7 @@ public final class IdentityArchive {
     }
 
     /** Exact raw observation anchor, not a recognized identity. Worker-only. */
-    public synchronized long findObservationNode(IdentityRecognition.Sample sample) {
+    public synchronized long findObservationNode(Sample sample) {
         if(!sample.valid()||!file.exists())return 0;
         long cutoff=sample.at-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
         SQLiteDatabase db=store.getReadableDatabase();
@@ -447,10 +440,8 @@ public final class IdentityArchive {
         return id>0?id:0;
     }
 
-    /** A live moderation consumer must refresh the exact observed alias and
-     * account even with passive collection disabled. The minute interval only
-     * coalesces repeated writes; it never limits distinct identities. */
-    public synchronized long ensureModerationObservation(IdentityRecognition.Sample sample,long expectedGeneration) {
+    /** Live moderation refreshes exact alias/account even if passive off; coalesce repeated writes, never distinct identities. */
+    public synchronized long ensureModerationObservation(Sample sample,long expectedGeneration) {
         if(expectedGeneration!=generation()||!sample.valid())return 0;
         long node=0;
         boolean refresh=true;
@@ -463,16 +454,15 @@ public final class IdentityArchive {
             if(node>0)refresh=!observationFresh(db,node,mask,sample);
         }
         if(refresh) {
-            if(!recordLiveRecognition(new IdentityRecognition.Event(sample),expectedGeneration))return 0;
+            if(!recordLiveRecognition(new Event(sample),expectedGeneration))return 0;
             node=findObservationNode(sample);
         }
         if(node>0&&!sample.sessionScope.isEmpty())liveScopes.put(sample.sessionScope,node);
         return node;
     }
 
-    /** Exact alias/account freshness in one query; no key generation or
-     * repeated dictionary/mask lookups on the hot moderation path. */
-    private static boolean observationFresh(SQLiteDatabase db,long node,MaskRef mask,IdentityRecognition.Sample sample) {
+    /** One alias/account freshness query; no hot-path key generation or repeated mask/dictionary reads. */
+    private static boolean observationFresh(SQLiteDatabase db,long node,MaskRef mask,Sample sample) {
         String account=accountKey(sample);
         String sql="SELECT last_seen"+(account.isEmpty()?"":",(SELECT last_seen FROM recognition_keys"
                 +" WHERE identity_id=? AND kind=1 AND p1=(SELECT id FROM atoms WHERE value=?)"
@@ -488,15 +478,15 @@ public final class IdentityArchive {
     }
 
     /** Direct candidates only; never choose one silently. Lookup is worker-only. */
-    public synchronized Candidates findCandidates(IdentityRecognition.Sample sample, int limit) {
+    public synchronized Candidates findCandidates(Sample sample, int limit) {
         checkLimit(limit);
-        java.util.Set<Long> ids=new java.util.LinkedHashSet<>();
+        Set<Long> ids=new LinkedHashSet<>();
         List<Evidence> edges=new ArrayList<>();
         if(!sample.valid() || !file.exists()) return new Candidates(ids,edges,true);
         SQLiteDatabase db=store.getReadableDatabase();
         long cutoff=sample.at-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
         boolean complete=true;
-        for(IdentityRecognition.Key k:IdentityRecognition.keys(sample)) {
+        for(Key k:keys(sample)) {
             long[] refs=keyRefs(db,null,k);
             if(refs[1]==0||refs[2]==0||refs[3]==0)continue;
             try(Cursor c=db.rawQuery("SELECT k.identity_id,k.last_seen FROM recognition_keys k"
@@ -515,12 +505,7 @@ public final class IdentityArchive {
         return new Candidates(ids,edges,complete,lookupAccountAnchor(db,sample.network,sample.mapping,sample.account));
     }
 
-    /**
-     * Bounded graph walk, recomputed from current evidence. Expiration or suppressing
-     * an edge can split the component; no union-find or destructive history merge.
-     * Evidence is representative (one star per shared key), not every possible pair.
-     * A truncated result must never be treated as a definitive identity.
-     */
+    /** Recompute reversible graph: expiry/block may split it. One evidence star per key, no destructive merges; incomplete results are never definitive. */
     public synchronized Candidates related(long id,long now,int limit) {
         checkLimit(limit);
         return relatedInternal(id,now,limit,Math.min(4096,limit*16));
@@ -531,17 +516,12 @@ public final class IdentityArchive {
         return relatedInternal(id,now,-1,-1);
     }
 
-    /** Complete verified membership for the moderation coordinator, not UI evidence.
-     * Cache entries are shared by all members and only used for a forward-moving
-     * clock while every original supporting edge can still be active. A pinned
-     * old edge may prevent caching, but never prevents recognition. */
+    /** Moderation cache: complete verified membership shared by all nodes; forward clock and all edges still valid. Old pins may prevent caching, never recognition. */
     public synchronized List<Long> moderationComponentIds(long id,long now) {
         return moderationIds(id,now,-1);
     }
 
-    /** Null denotes an incomplete bounded projection, not a missing node.
-     * A large cold component is expanded only by the host consumer that needs
-     * it; once cached, even the bounded projection reuses the full membership. */
+    /** Null means incomplete bounded projection. Host expands cold large components on demand; cached full membership serves bounded readers. */
     public synchronized List<Long> moderationProjectionIds(long id,long now,int limit) {
         checkLimit(limit);
         return moderationIds(id,now,limit);
@@ -571,10 +551,9 @@ public final class IdentityArchive {
         return ids;
     }
 
-    /** Shared traversal with two projections. Moderation needs membership,
-     * completeness and edge expiry only; the UI also requests evidence text. */
+    /** Shared walk: moderation needs complete membership/expiry; UI also needs evidence. */
     private static final class GraphWalk {
-        final java.util.Set<Long> seen=new java.util.LinkedHashSet<>();
+        final Set<Long> seen=new LinkedHashSet<>();
         final List<Evidence> edges;
         final boolean withEvidence;
         boolean complete=true;
@@ -613,7 +592,7 @@ public final class IdentityArchive {
         String cutoff=str(now-IdentityArchiveSettings.retentionDays(context)*DAY_MS);
         java.util.ArrayDeque<Long> queue=new java.util.ArrayDeque<>();
         result.seen.add(id);queue.add(id);
-        java.util.Set<String> expandedKeys=new java.util.HashSet<>(),expandedLinks=new java.util.HashSet<>();
+        Set<String> expandedKeys=new HashSet<>(),expandedLinks=new HashSet<>();
         String keySql="SELECT k.identity_id,k.kind,k.p1,k.p2,k.p3,k.last_seen"
                 +(withEvidence?",a.value,b.value,d.value FROM recognition_keys k JOIN atoms a ON a.id=k.p1"
                         +" JOIN atoms b ON b.id=k.p2 JOIN atoms d ON d.id=k.p3":" FROM recognition_keys k");
@@ -628,8 +607,7 @@ public final class IdentityArchive {
                 +" ON (identity_links.left_id=f.id OR identity_links.right_id=f.id)"
                 +" WHERE identity_links.blocked=0 AND (identity_links.last_seen>=? OR "+retainedLink()+")"
                 +" ORDER BY f.id,identity_links.left_id,identity_links.right_id,identity_links.kind";
-        // Complete membership reads can process a frontier in batches. UI
-        // evidence and bounded projections preserve the original BFS order.
+        // Batch full frontiers; UI and bounded projections preserve BFS order.
         int batchSize=!withEvidence&&limit<0?128:1;
         String rowLimit=str(edgeLimit<0?-1:edgeLimit+1);
         while(!queue.isEmpty()&&result.complete) {
@@ -646,11 +624,11 @@ public final class IdentityArchive {
                     if(!expandedKeys.add(code+":"+p1+":"+p2+":"+p3))continue;
                     String kind=null,value=null;
                     if(withEvidence) {
-                        IdentityRecognition.Kind criterion=IdentityRecognition.Kind.fromCode(keys.getInt(1));
+                        Kind criterion=Kind.fromCode(keys.getInt(1));
                         kind=criterion.name();
                         value=criterion.keyArity()==2
-                                ?IdentityRecognition.pack(keys.getString(6),keys.getString(7))
-                                :IdentityRecognition.pack(keys.getString(6),keys.getString(7),keys.getString(8));
+                                ?pack(keys.getString(6),keys.getString(7))
+                                :pack(keys.getString(6),keys.getString(7),keys.getString(8));
                     }
                     long lastSeen=keys.getLong(5);
                     try(Cursor members=db.rawQuery(membersSql,new String[]{code,p1,p2,p3,f,network,cutoff,rowLimit})) {
@@ -684,8 +662,8 @@ public final class IdentityArchive {
             +" JOIN atoms m ON m.id=k.p1 AND m.value=CASE x.mapping WHEN 1 THEN 'ASCII' WHEN 2 THEN 'RFC1459' ELSE 'STRICT_RFC1459' END"
             +" WHERE "+activeKey("k");
 
-    synchronized AccountAnchor privateAccountAnchor(long node, IdentityRecognition.Sample sample) {
-        if(!sample.valid()||!file.exists()||!IdentityRecognition.authenticated(sample.account))return null;
+    synchronized AccountAnchor privateAccountAnchor(long node, Sample sample) {
+        if(!sample.valid()||!file.exists()||!authenticated(sample.account))return null;
         try(Cursor c=store.getReadableDatabase().rawQuery(ACCOUNT_ANCHOR_SELECT+ACCOUNT_MEMBERS
                 +" AND k.identity_id=? AND x.mapping=? AND a.value=?",
                 new String[]{str(sample.at-IdentityArchiveSettings.retentionDays(context)*DAY_MS),
@@ -701,7 +679,7 @@ public final class IdentityArchive {
         }
     }
 
-    synchronized void addAccountOwners(java.util.Set<String> owners,String instance,List<Long> nodes,long now) {
+    synchronized void addAccountOwners(Set<String> owners,String instance,List<Long> nodes,long now) {
         for(int i=0;i<nodes.size();i+=128){
             String ids=nodes.subList(i,Math.min(i+128,nodes.size())).toString().replace('[','(').replace(']',')');
             try(Cursor c=store.getReadableDatabase().rawQuery("SELECT DISTINCT x.id FROM account_anchors x"+ACCOUNT_MEMBERS
@@ -733,13 +711,7 @@ public final class IdentityArchive {
         }
     }
 
-    /**
-     * Explicit, exact-field discovery; never a recognition rule. Use the existing
-     * atom dictionary rather than creating more large indexes for an occasional
-     * user-initiated search. All queries run off the UI/IRC threads. The account
-     * page is separate from the observed masks and never joins their identities.
-     * Each page has an independent limit for observations and account anchors.
-     */
+    /** User-only exact-field discovery, not recognition. Use atom dictionary off UI/IRC; separate paginated account anchors and mask results, no merging. */
     public synchronized SearchPage searchLocal(String network,SearchField field,String query,
                                                long now,int offset,int limit) {
         if(field==null||now<=0||offset<0||limit<1||limit>100)
@@ -781,8 +753,7 @@ public final class IdentityArchive {
                     +" AND (x.last_seen>=? OR "+pinned("x.identity_id")+") AND "+aliasCondition+"))";
         }
         args.add(str(limit+1));args.add(str(offset));
-        // One result per technical segment; aliases lead to its latest actual
-        // mask, not a fabricated combination of a past nick and current account.
+        // One result per segment: aliases lead to actual latest mask, never synthetic tuples.
         try(Cursor c=db.rawQuery("SELECT n.value,i.value,h.value,a.value,t.first_seen,m.last_seen,m.identity_id,t.network"
                 + " FROM observed_nodes m JOIN identities t ON t.id=m.identity_id"
                 + " JOIN atoms n ON n.id=m.nick JOIN atoms i ON i.id=m.ident"
@@ -792,7 +763,7 @@ public final class IdentityArchive {
                 args.toArray(new String[0]))) {
             while(c.moveToNext())hits.add(new SearchHit(c));
         }
-        if(field==SearchField.ACCOUNT && IdentityRecognition.authenticated(query)) {
+        if(field==SearchField.ACCOUNT && authenticated(query)) {
             args.clear();
             if(network!=null)args.add(network);
             condition=foldedSearch("a.value","x.mapping",args,query);
@@ -810,15 +781,14 @@ public final class IdentityArchive {
         return new SearchPage(hits,anchors,more);
     }
 
-    // SQLite lower() is ASCII, as is IRC CASEMAPPING. All expressions and
-    // columns are internally selected; query text is always bound separately.
+    // ASCII IRC/SQLite fold; internally selected expressions, bound user text.
     private static String foldedSearch(String column,String mapping,List<String> args,String query) {
         String ascii="lower("+column+")";
         String strict="replace(replace(replace("+ascii+",'[','{'),']','}'),char(92),'|')";
         String rfc="replace("+strict+",'^','~')";
-        args.add(IdentityRecognition.fold(query,io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459));
-        args.add(IdentityRecognition.fold(query,io.mrarm.chatlib.irc.IRCCaseMapping.STRICT_RFC1459));
-        args.add(IdentityRecognition.fold(query,io.mrarm.chatlib.irc.IRCCaseMapping.ASCII));
+        args.add(fold(query,IRCCaseMapping.RFC1459));
+        args.add(fold(query,IRCCaseMapping.STRICT_RFC1459));
+        args.add(fold(query,IRCCaseMapping.ASCII));
         return "(CASE "+mapping+" WHEN 2 THEN "+rfc+" WHEN 3 THEN "+strict
                 +" ELSE "+ascii+" END"
                 +" = CASE "+mapping+" WHEN 2 THEN ? WHEN 3 THEN ? ELSE ? END)";
@@ -843,8 +813,7 @@ public final class IdentityArchive {
         }
     }
 
-    /** Includes suppressed evidence, so a manual separation can be reversed.
-     * A bound applies to the combined key and transition list. */
+    /** Include blocked evidence for reversibility; bound combined keys/transitions. */
     public synchronized MembershipPage inspectMemberships(long id,long now,int limit) {
         return inspectMemberships(id,now,0,limit);
     }
@@ -865,9 +834,9 @@ public final class IdentityArchive {
                 +" WHERE k.identity_id=? AND "+activeKey("k")+" ORDER BY k.kind,k.p1,k.p2,k.p3 LIMIT ? OFFSET ?",
                 new String[]{str(id),cutoff,str(limit+1),str(offset)})) {
             while(c.moveToNext()) {
-                IdentityRecognition.Kind kind=IdentityRecognition.Kind.fromCode(c.getInt(0));
-                String packed=kind.keyArity()==2?IdentityRecognition.pack(c.getString(1),c.getString(2))
-                        :IdentityRecognition.pack(c.getString(1),c.getString(2),c.getString(3));
+                Kind kind=Kind.fromCode(c.getInt(0));
+                String packed=kind.keyArity()==2?pack(c.getString(1),c.getString(2))
+                        :pack(c.getString(1),c.getString(2),c.getString(3));
                 rows.add(new Membership(id,0,c.getLong(4),kind.name(),packed,c.getInt(5)));
             }
         }
@@ -885,11 +854,7 @@ public final class IdentityArchive {
         return new MembershipPage(rows,complete);
     }
 
-    /**
-     * Confirmed UI edit of an existing, still-valid membership. The generation
-     * protects against a dialog left open across a clear/restore (IDs may be reused).
-     * Compare the current blocked state too: do not overwrite a newer manual edit.
-     */
+    /** Confirmed edit checks generation and current block state to reject reset/reused IDs or stale dialogs. */
     public synchronized boolean setMembershipBlocked(Membership m,long expectedGeneration,long now,boolean blocked) {
         if(m==null||m.parameterBlocked||expectedGeneration!=generation()||!file.exists()||m.blocked==blocked)return false;
         SQLiteDatabase db=store.getWritableDatabase();
@@ -911,27 +876,26 @@ public final class IdentityArchive {
         return changed;
     }
 
-    /** Render stored evidence without exposing the internal length-prefix encoding.
-     * IP1/IP2 values are opaque cloak suffixes, never decoded IP addresses. */
+    /** Render packed evidence; IP1/IP2 are opaque cloak suffixes, not decoded IPs. */
     public static String describeKey(String kindName,String key) {
-        IdentityRecognition.Kind kind=IdentityRecognition.Kind.valueOf(kindName);
+        Kind kind=Kind.valueOf(kindName);
         if(key.isEmpty())return "";
-        String[] parts=IdentityRecognition.unpack(key,kind.keyArity());
-        int start=(kind==IdentityRecognition.Kind.ACCOUNT||kind==IdentityRecognition.Kind.NICK_IDENT
-                ||kind==IdentityRecognition.Kind.NICK_PROVIDER||kind==IdentityRecognition.Kind.NICK_IP1
-                ||kind==IdentityRecognition.Kind.NICK_IP2)?1:0;
-        if(kind==IdentityRecognition.Kind.NICK_IP1||kind==IdentityRecognition.Kind.NICK_IP2
-                ||kind==IdentityRecognition.Kind.IDENT_IP1||kind==IdentityRecognition.Kind.IDENT_IP2) {
-            int n=(kind==IdentityRecognition.Kind.NICK_IP2||kind==IdentityRecognition.Kind.IDENT_IP2)?3:2;
+        String[] parts=unpack(key,kind.keyArity());
+        int start=(kind==Kind.ACCOUNT||kind==Kind.NICK_IDENT
+                ||kind==Kind.NICK_PROVIDER||kind==Kind.NICK_IP1
+                ||kind==Kind.NICK_IP2)?1:0;
+        if(kind==Kind.NICK_IP1||kind==Kind.NICK_IP2
+                ||kind==Kind.IDENT_IP1||kind==Kind.IDENT_IP2) {
+            int n=(kind==Kind.NICK_IP2||kind==Kind.IDENT_IP2)?3:2;
             parts[parts.length-1]=describeSuffix(parts[parts.length-1],n);
         }
-        return android.text.TextUtils.join(" + ",java.util.Arrays.copyOfRange(parts,start,parts.length));
+        return android.text.TextUtils.join(" + ",Arrays.copyOfRange(parts,start,parts.length));
     }
 
     private static String describeSuffix(String value,int n) {
         if(value.startsWith("2:")||value.charAt(2)>='6')n++;
-        String[] suffix=IdentityRecognition.unpack(value,n);
-        return String.join(".",java.util.Arrays.copyOfRange(suffix,1,n))+".IP";
+        String[] suffix=unpack(value,n);
+        return String.join(".",Arrays.copyOfRange(suffix,1,n))+".IP";
     }
 
     private static void checkLimit(int limit) {
@@ -954,7 +918,7 @@ public final class IdentityArchive {
         invalidateModerationEvidence();
     }
 
-    private static int mappingCode(io.mrarm.chatlib.irc.IRCCaseMapping mapping) {
+    private static int mappingCode(IRCCaseMapping mapping) {
         switch(mapping) {
             case ASCII:return 1;
             case RFC1459:return 2;
@@ -963,11 +927,11 @@ public final class IdentityArchive {
         }
     }
 
-    private static io.mrarm.chatlib.irc.IRCCaseMapping mappingFromCode(int code) {
+    private static IRCCaseMapping mappingFromCode(int code) {
         switch(code) {
-            case 1:return io.mrarm.chatlib.irc.IRCCaseMapping.ASCII;
-            case 2:return io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459;
-            case 3:return io.mrarm.chatlib.irc.IRCCaseMapping.STRICT_RFC1459;
+            case 1:return IRCCaseMapping.ASCII;
+            case 2:return IRCCaseMapping.RFC1459;
+            case 3:return IRCCaseMapping.STRICT_RFC1459;
             default:throw new IllegalArgumentException("Unknown IRC case mapping code");
         }
     }
@@ -984,13 +948,12 @@ public final class IdentityArchive {
 
     /** Stable account reference; does not imply continuity with any expired mask. */
     public synchronized AccountAnchor findAccountAnchor(String network,
-            io.mrarm.chatlib.irc.IRCCaseMapping mapping,String account) {
+            IRCCaseMapping mapping,String account) {
         if(!file.exists())return null;
         return lookupAccountAnchor(store.getReadableDatabase(),network,mapping,account);
     }
 
-    // A pin is a storage reference to a real private owner, not recognition evidence.
-    // Retain every criterion of referenced technical nodes.
+    // Pin retains all node evidence for real PVT owner; not recognition evidence.
     private static String pinned(String id) {
         return "(EXISTS(SELECT 1 FROM private_history_pins pp WHERE pp.identity_id="+id
                 +") OR EXISTS(SELECT 1 FROM recognition_keys pk CROSS JOIN identities pt ON pt.id=pk.identity_id"
@@ -1007,8 +970,7 @@ public final class IdentityArchive {
         try {return Long.parseLong(owner.substring((instance+"/"+kind+"/").length()));}
         catch(NumberFormatException e) {return 0;}
     }
-    /** Persist only a previously isolated session whose live continuity was verified.
-     * Physical message IDs and rows remain unchanged. No nickname-only association. */
+    /** Persist verified isolated live continuity, not nickname guesses; message rows/IDs unchanged. */
     synchronized boolean linkPrivateSession(String server,String session,String owner) {
         if(session==null||!session.startsWith("session/")||server==null
                 ||(privateOwnerId(owner,"node")<=0&&privateOwnerId(owner,"account")<=0))return false;
@@ -1032,10 +994,10 @@ public final class IdentityArchive {
         }
     }
 
-    synchronized io.mrarm.chatlib.android.storage.PrivateHistoryScope withPrivateSessions(
-            io.mrarm.chatlib.android.storage.PrivateHistoryScope scope) {
+    synchronized PrivateHistoryScope withPrivateSessions(
+            PrivateHistoryScope scope) {
         if(!file.exists())return scope;
-        java.util.Set<String> owners=new java.util.LinkedHashSet<>(scope.visibleOwners);
+        Set<String> owners=new LinkedHashSet<>(scope.visibleOwners);
         SQLiteDatabase db=store.getReadableDatabase();
         for(int i=0;i<scope.visibleOwners.size();i+=128) {
             List<String> batch=scope.visibleOwners.subList(i,Math.min(i+128,scope.visibleOwners.size()));
@@ -1044,7 +1006,7 @@ public final class IdentityArchive {
                 while(c.moveToNext())owners.add(c.getString(0));
             }
         }
-        return new io.mrarm.chatlib.android.storage.PrivateHistoryScope(scope.owner,owners);
+        return new PrivateHistoryScope(scope.owner,owners);
     }
 
     public synchronized void pinPrivateOwner(String server,String owner) {
@@ -1062,8 +1024,7 @@ public final class IdentityArchive {
         }
         long id=privateOwnerId(owner,"node");
         if(id<=0)return;
-        // A newly retained edge can connect cached components.
-        // Existing pins do not change the graph.
+        // Newly retained edge can connect components; existing pins do not change graph.
         SQLiteDatabase db=store.getWritableDatabase();
         try(Cursor c=db.rawQuery("SELECT 1 FROM private_history_pins WHERE server=? AND identity_id=?",
                 new String[]{server,str(id)})) {
@@ -1075,10 +1036,10 @@ public final class IdentityArchive {
                 +" SELECT ?,identity_id FROM recognition_keys WHERE identity_id=? AND blocked=0 LIMIT 1",
                 new Object[]{server,id});
     }
-    public synchronized void reconcilePrivateOwners(String server,java.util.Set<String> owners) {
+    public synchronized void reconcilePrivateOwners(String server,Set<String> owners) {
         if(!file.exists())return;
         SQLiteDatabase db=store.getWritableDatabase();
-        java.util.Set<Long> keep=new java.util.HashSet<>(),keepAccounts=new java.util.HashSet<>();
+        Set<Long> keep=new HashSet<>(),keepAccounts=new HashSet<>();
         java.util.List<String> obsoleteSessions=new ArrayList<>();
         try(Cursor c=db.rawQuery("SELECT session FROM private_session_links WHERE server=?",new String[]{server})) {
             while(c.moveToNext())if(!owners.contains(c.getString(0)))obsoleteSessions.add(c.getString(0));
@@ -1107,8 +1068,8 @@ public final class IdentityArchive {
         if(!remove.isEmpty()||!removeAccounts.isEmpty())lastPrune=0;
     }
 
-    public synchronized java.util.Set<String> privateOwnerServers() {
-        java.util.Set<String> servers=new java.util.HashSet<>();
+    public synchronized Set<String> privateOwnerServers() {
+        Set<String> servers=new HashSet<>();
         if(!file.exists())return servers;
         try(Cursor c=store.getReadableDatabase().rawQuery("SELECT server FROM private_history_pins UNION SELECT server FROM private_account_pins UNION SELECT server FROM private_session_links",null)) {
             while(c.moveToNext())servers.add(c.getString(0));
@@ -1116,8 +1077,7 @@ public final class IdentityArchive {
         return servers;
     }
 
-    /** Existing Candidates must inventory actual stored owners before any old
-     * account IDs can expire. New archives already have authoritative pins. */
+    /** Inventory stored owners before old account expiry; new archives already have authoritative pins. */
     public synchronized boolean needsAccountPinInventory() {
         return file.exists() && !accountPinInventoryReady(store.getReadableDatabase());
     }
@@ -1151,20 +1111,19 @@ public final class IdentityArchive {
     }
 
     private static AccountAnchor lookupAccountAnchor(SQLiteDatabase db,String network,
-            io.mrarm.chatlib.irc.IRCCaseMapping mapping,String account) {
-        network=IdentityRecognition.clean(network,256);
-        account=IdentityRecognition.clean(account,64);
-        if(mapping==null||network.isEmpty()||!IdentityRecognition.authenticated(account))return null;
-        account=IdentityRecognition.fold(account,mapping);
+            IRCCaseMapping mapping,String account) {
+        network=clean(network,256);
+        account=clean(account,64);
+        if(mapping==null||network.isEmpty()||!authenticated(account))return null;
+        account=fold(account,mapping);
         try(Cursor c=db.rawQuery(ACCOUNT_ANCHOR_SELECT+" WHERE x.network=? AND x.mapping=? AND a.value=?",
                 new String[]{network,str(mappingCode(mapping)),account})) {
             return c.moveToFirst()?new AccountAnchor(c):null;
         }
     }
 
-    /** Account evidence for an old message: exact mask, observed time interval,
-     * unique owner and unsuppressed account key. Never a nickname-only guess. */
-    public synchronized String historicalAvatarAccount(IdentityRecognition.Sample sample) {
+    /** Historical avatar: exact mask/time, unique owner, unblocked account; never nickname-only. */
+    public synchronized String historicalAvatarAccount(Sample sample) {
         if(!sample.valid()||!file.exists()||sample.at<System.currentTimeMillis()
                 -IdentityArchiveSettings.retentionDays(context)*DAY_MS)return null;
         SQLiteDatabase db=store.getReadableDatabase();
@@ -1180,15 +1139,15 @@ public final class IdentityArchive {
                 new String[]{sample.mapping.name(),at,at,str(mask.id),str(mask.nick),at,at})) {
             if(!c.moveToFirst())return null;
             long id=c.getLong(0);String account=c.getString(1),folded=c.getString(2);
-            boolean valid=c.getInt(3)==1&&IdentityRecognition.authenticated(account)
-                    &&IdentityRecognition.fold(account,sample.mapping).equals(folded);
+            boolean valid=c.getInt(3)==1&&authenticated(account)
+                    &&fold(account,sample.mapping).equals(folded);
             if(!valid||c.moveToNext())return null;
             try(Cursor event=db.rawQuery("SELECT a.value FROM identity_session_events e JOIN atoms a ON a.id=e.account"
                     + " JOIN atoms b ON b.id=e.before_nick JOIN atoms n ON n.id=e.after_nick"
                     + " WHERE e.identity_id=? AND e.kind='ACCOUNT_CHANGE' AND e.at<=?"
                     + " ORDER BY e.at DESC,b.value DESC,n.value DESC,a.value DESC LIMIT 1",
                     new String[]{str(id),at})) {
-                if(event.moveToFirst()&&!IdentityRecognition.fold(event.getString(0),sample.mapping).equals(folded))
+                if(event.moveToFirst()&&!fold(event.getString(0),sample.mapping).equals(folded))
                     return null;
             }
             return account;
@@ -1201,9 +1160,9 @@ public final class IdentityArchive {
         MaskRef(long id,long nick){this.id=id;this.nick=nick;}
     }
 
-    private static MaskRef maskRef(SQLiteDatabase db,Map<String,Long> batch,IdentityRecognition.Sample s) {
+    private static MaskRef maskRef(SQLiteDatabase db,Map<String,Long> batch,Sample s) {
         return maskRef(db,batch,s.network,mappingCode(s.mapping),
-                IdentityRecognition.fold(s.nick,s.mapping),s.ident,s.host.toLowerCase(java.util.Locale.ROOT));
+                fold(s.nick,s.mapping),s.ident,s.host.toLowerCase(java.util.Locale.ROOT));
     }
 
     private static MaskRef maskRef(SQLiteDatabase db,Map<String,Long> batch,String network,
@@ -1228,12 +1187,11 @@ public final class IdentityArchive {
         values.put("ident",i);values.put("host",h);
         return new MaskRef(db.insertOrThrow("technical_masks",null,values),n);
     }
-    private static String accountKey(IdentityRecognition.Sample s) {
-        return IdentityRecognition.authenticated(s.account)?IdentityRecognition.fold(s.account,s.mapping):"";
+    private static String accountKey(Sample s) {
+        return authenticated(s.account)?fold(s.account,s.mapping):"";
     }
-    /** One exact-mask resolver for every source. A scope is only an optional
-     * live continuity hint; it never becomes a persistent identity key. */
-    private long resolveNode(SQLiteDatabase db,IdentityRecognition.Sample s,MaskRef mask,long cutoff,long hint,boolean readOnly) {
+    /** One exact-mask resolver; scope is transient live hint, not persistent identity key. */
+    private long resolveNode(SQLiteDatabase db,Sample s,MaskRef mask,long cutoff,long hint,boolean readOnly) {
         String account=accountKey(s);
         if(hint<=0&&!s.sessionScope.isEmpty()) {
             Long live=liveScopes.get(s.sessionScope);
@@ -1262,19 +1220,18 @@ public final class IdentityArchive {
         } else {
             if(hintedMatch>0)return hintedMatch;
             if(hintedAccount!=null&&!hintedAccount.isEmpty()&&owners>0) {
-                // A verified live rename may reach a nick formerly used by
-                // another account. Add an alias to the live owner, not theirs.
+                // Verified rename adds alias to live owner even if nick previously belonged elsewhere.
                 return readOnly?0:hint;
             }
             if(anonymous>0)return anonymous;
             if(owners==1)return only;
             // Keep unknown-account evidence neutral; OR keys join its component.
-            if(owners>1)return IdentityRecognition.keys(s).isEmpty()?AMBIGUOUS:0;
+            if(owners>1)return keys(s).isEmpty()?AMBIGUOUS:0;
         }
         if(!readOnly&&hintedAccount!=null)return hint;
         return 0;
     }
-    private static String compatibleAccount(SQLiteDatabase db,long id,IdentityRecognition.Sample s,long cutoff) {
+    private static String compatibleAccount(SQLiteDatabase db,long id,Sample s,long cutoff) {
         if(id<=0)return null;
         try(Cursor row=db.rawQuery("SELECT x.network,o.mapping,i.value,h.value,a.value FROM observed_nodes o"
                 + " JOIN identities x ON x.id=o.identity_id JOIN atoms i ON i.id=o.ident"
@@ -1287,12 +1244,12 @@ public final class IdentityArchive {
         }
     }
 
-    private static IdentityRecognition.Key parseKey(String name,String packed) {
-        IdentityRecognition.Kind kind=IdentityRecognition.Kind.valueOf(name);
-        return new IdentityRecognition.Key(kind,IdentityRecognition.unpack(packed,kind.keyArity()));
+    private static Key parseKey(String name,String packed) {
+        Kind kind=Kind.valueOf(name);
+        return new Key(kind,unpack(packed,kind.keyArity()));
     }
 
-    private static long[] keyRefs(SQLiteDatabase db,Map<String,Long> batch,IdentityRecognition.Key key) {
+    private static long[] keyRefs(SQLiteDatabase db,Map<String,Long> batch,Key key) {
         String[] parts=key.parts;
         String third=parts.length==3?parts[2]:"";
         int code=key.kind.code;
@@ -1331,9 +1288,7 @@ public final class IdentityArchive {
         }
     }
 
-    /** Recent names from already verified node IDs, for a single local log only.
-     * The presentation budget never changes recognition or retained aliases.
-     * Query in SQL batches and keep only names that could fit in that report. */
+    /** Recent names from verified nodes, batched and bounded only for local log; recognition/aliases unchanged. */
     public synchronized List<String> recentModerationAliases(List<Long> nodes, String currentNick,
                                                               long now, int budget) {
         if (budget <= 0 || nodes.isEmpty() || !file.exists()) return Collections.emptyList();
@@ -1355,7 +1310,7 @@ public final class IdentityArchive {
                     +" GROUP BY n.value ORDER BY seen DESC,n.value COLLATE NOCASE,n.value",
                     args.toArray(new String[0]))) {
                 int distinct=0;
-                java.util.Set<String> batchNames=new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+                Set<String> batchNames=new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
                 while (distinct<budget && c.moveToNext()) {
                     String name=c.getString(0);
                     if (name.equalsIgnoreCase(currentNick) || !name.matches("[^\\s/:\\p{Cntrl}]{1,64}")
@@ -1404,8 +1359,7 @@ public final class IdentityArchive {
 
     private Snapshot readSnapshot(long id) {
         if(!file.exists())return null;
-        // observed_nodes.identity_id is a primary key: no pagination or second
-        // query is needed. A retained link-only identity can have no mask.
+        // PK lookup needs no pagination; retained link-only node may lack mask.
         try(Cursor c=store.getReadableDatabase().rawQuery(
                 "SELECT n.value,i.value,h.value,a.value,t.first_seen,m.last_seen,t.network,t.last_seen,m.identity_id"
                 +" FROM identities t LEFT JOIN observed_nodes m ON m.identity_id=t.id"
@@ -1494,8 +1448,7 @@ public final class IdentityArchive {
                     + " AND id NOT IN (SELECT left_id FROM identity_links UNION SELECT right_id FROM identity_links)",
                     new Object[]{cutoff});
             if(accountPinInventoryReady(db)) {
-                // A direct account-owned history pins its ID. A node-owned
-                // history can also retain its verified account evidence.
+                // Account-owned PVT pins its ID; node-owned PVT may retain verified account evidence.
                 db.execSQL("DELETE FROM account_anchors WHERE last_seen<?"
                         +" AND id NOT IN(SELECT account_id FROM private_account_pins)"
                         +" AND NOT EXISTS(SELECT 1 FROM private_history_pins p"
@@ -1522,7 +1475,7 @@ public final class IdentityArchive {
         }
         // Serialized worker maintenance only; small holes are reused by SQLite.
         try {
-            if(compact&&io.mrarm.chatlib.android.storage.SQLiteCompactionPolicy.shouldCompact(db))
+            if(compact&&SQLiteCompactionPolicy.shouldCompact(db))
                 db.execSQL("VACUUM");
         } catch(android.database.sqlite.SQLiteException e) {
             Log.w("IdentityArchive","Compaction deferred; freed pages remain reusable",e);
@@ -1534,12 +1487,12 @@ public final class IdentityArchive {
 
     /** Worker-only, aggregate diagnostics: includes transient SQLite sidecars. */
     long diskBytes() {
-        return io.mrarm.chatlib.android.storage.SQLiteCompactionPolicy.diskBytes(file);
+        return SQLiteCompactionPolicy.diskBytes(file);
     }
 
     /** Worker-only diagnostic; does not initialize or open the archive. */
     public static long diskBytes(Context context) {
-        return io.mrarm.chatlib.android.storage.SQLiteCompactionPolicy.diskBytes(
+        return SQLiteCompactionPolicy.diskBytes(
                 new File(context.getApplicationContext().getNoBackupFilesDir(),FILE_NAME));
     }
 
@@ -1668,8 +1621,8 @@ public final class IdentityArchive {
                 try(Cursor c=db.rawQuery("SELECT identity_id,nick,mask_key,account_key,first_seen,last_seen FROM identity_aliases_v17",null)) {
                     int count=0;
                     while(c.moveToNext()) {
-                        String[] p=IdentityRecognition.unpack(c.getString(2),5);
-                        MaskRef mask=maskRef(db,batch,p[0],mappingCode(io.mrarm.chatlib.irc.IRCCaseMapping.valueOf(p[1])),
+                        String[] p=unpack(c.getString(2),5);
+                        MaskRef mask=maskRef(db,batch,p[0],mappingCode(IRCCaseMapping.valueOf(p[1])),
                                 p[2],p[3],p[4]);
                         db.execSQL("INSERT INTO identity_aliases(identity_id,nick,mask_id,nick_key,account_key,first_seen,last_seen)"
                                 + " VALUES(?,?,?,?,?,?,?)",new Object[]{c.getLong(0),c.getLong(1),mask.id,mask.nick,c.getLong(3),
@@ -1728,16 +1681,14 @@ public final class IdentityArchive {
         private void upgradeLegacy(SQLiteDatabase db,int oldVersion) {
             createSessionLinks(db);
             if(oldVersion>=16){normalizeMasks(db);return;}
-            // A single destructive cleanup of unused Candidate structures. The
-            // live graph, account IDs, namespace and PVT references are preserved.
+            // Remove obsolete Candidate structures only; preserve live graph, account IDs, namespace and PVT refs.
             db.execSQL("DROP TABLE IF EXISTS private_query_accounts");
             if(oldVersion>=11){
                 db.execSQL("DROP TABLE IF EXISTS masks");
                 db.execSQL("DROP TABLE IF EXISTS accounts");
                 db.execSQL("DELETE FROM identities WHERE id NOT IN(SELECT identity_id FROM observed_nodes)");
                 if(oldVersion<13)createPrivatePins(db);
-                // Only the removed phase-one API used mapping=0. Such rows
-                // never authorized current account-owned private histories.
+                // Legacy mapping=0 never authorized current account-owned PVTs.
                 db.delete("account_anchors","mapping=0",null);
                 createAccountPins(db);
                 boolean hasReady=false;

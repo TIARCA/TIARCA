@@ -213,7 +213,7 @@ public final class LuaScriptStore {
     private static Script fromJson(JSONObject obj) throws JSONException {
         String id = obj.getString("id");
         String hash = obj.getString("sha256");
-        if (!validId(id) || !hash.matches("[a-f0-9]{64}"))
+        if (!LuaScriptStorage.validId(id) || !hash.matches("[a-f0-9]{64}"))
             throw new JSONException("Invalid Lua metadata");
         String name = obj.optString("name", "script.lua");
         if (!validScriptName(name))
@@ -228,14 +228,14 @@ public final class LuaScriptStore {
                 throw new JSONException("Too many Lua network approvals");
             for (int i = 0; i < selected.length(); i++) {
                 String network = selected.getString(i);
-                if (!validId(network) || servers.contains(network))
+                if (!LuaScriptStorage.validId(network) || servers.contains(network))
                     throw new JSONException("Invalid or repeated Lua network UUID");
                 servers.add(network);
             }
         } else {
             String legacy = obj.optString("server", "");
             if (!legacy.isEmpty()) {
-                if (!validId(legacy)) throw new JSONException("Invalid Lua server UUID");
+                if (!LuaScriptStorage.validId(legacy)) throw new JSONException("Invalid Lua server UUID");
                 servers.add(legacy);
             }
         }
@@ -246,7 +246,7 @@ public final class LuaScriptStore {
                 obj.optBoolean("moderation",false),obj.optBoolean("storage",false),
                 boundedError(obj.optString("error","")));
         script.approval=obj.optString("approval","");
-        if(!script.approval.isEmpty()&&!validId(script.approval))throw new JSONException("Invalid approval revision");
+        if(!script.approval.isEmpty()&&!LuaScriptStorage.validId(script.approval))throw new JSONException("Invalid approval revision");
         return script;
     }
 
@@ -301,17 +301,8 @@ public final class LuaScriptStore {
         FilePersistence.writeAtomic(target, encodeIndex(array));
     }
 
-    private static boolean validId(String id) {
-        if (id == null) return false;
-        try {
-            return UUID.fromString(id).toString().equals(id);
-        } catch (IllegalArgumentException error) {
-            return false;
-        }
-    }
-
     private File sourceFile(String id) {
-        if (!validId(id)) throw new IllegalArgumentException("Invalid Lua script ID");
+        if (!LuaScriptStorage.validId(id)) throw new IllegalArgumentException("Invalid Lua script ID");
         return new File(directory, id + ".lua");
     }
 
@@ -399,14 +390,6 @@ public final class LuaScriptStore {
         }
     }
 
-    private void writeSource(String id, byte[] data) throws IOException {
-        writeSourceFile(sourceFile(id), data);
-    }
-
-    private static void writeSourceFile(File file, byte[] data) throws IOException {
-        FilePersistence.writeSynced(file, data);
-    }
-
     private Script importData(String displayName, byte[] data, String suppliedId)
             throws IOException {
         checkedSource(data);
@@ -417,10 +400,10 @@ public final class LuaScriptStore {
         for (Script old : scripts)
             if (old.sha256.equals(digest)) throw new IOException("Script already imported");
         String id = suppliedId == null ? UUID.randomUUID().toString() : suppliedId;
-        if (!validId(id) || find(id) != null) throw new IOException("Duplicate/invalid script ID");
+        if (!LuaScriptStorage.validId(id) || find(id) != null) throw new IOException("Duplicate/invalid script ID");
         Script script = new Script(id, displayName, digest, Collections.emptyList(),
                 false, false, false, false, false, "");
-        writeSource(id, data);
+        FilePersistence.writeSynced(sourceFile(id),data);
         scripts.add(script);
         try {
             save();
@@ -482,7 +465,7 @@ public final class LuaScriptStore {
                 before.enabled, before.allowSend, before.allowUserInfo,
                 before.allowModeration, before.allowStorage, "");
         File staged = versionedSourceFile(after);
-        writeSourceFile(staged, document.bytes);
+        FilePersistence.writeSynced(staged, document.bytes);
         // Failed replace restores entry and leaves state/source intact.
         replace(before, after);
         ephemeralLogs.remove(before.id);
@@ -504,7 +487,7 @@ public final class LuaScriptStore {
         for (ServerConfigData server : ServerConfigManager.getInstance(context).getServers())
             if (server.uuid != null) configured.add(server.uuid.toString());
         for (String network : selected)
-            if (!validId(network) || !configured.contains(network))
+            if (!LuaScriptStorage.validId(network) || !configured.contains(network))
                 throw new IOException("Selected Lua network is not configured");
         Script script = find(id);
         if (script == null) throw new IOException("Lua script not found");
@@ -774,7 +757,7 @@ public final class LuaScriptStore {
                         checkedSource(source);
                         if (!hash(source).equals(safe.sha256))
                             throw new IOException("Lua backup integrity check failed");
-                        writeSourceFile(new File(staged, safe.id + ".lua"), source);
+                        FilePersistence.writeSynced(new File(staged, safe.id + ".lua"), source);
                         boolean autoMod=v4Script(safe);
                         stagedAutoMod.restorePortable(safe.id,stagedStorage.inspectBackup(zip,safe.id),autoMod);
                         if (autoMod) {

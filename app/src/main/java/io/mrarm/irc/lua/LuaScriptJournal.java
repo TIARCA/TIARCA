@@ -1,5 +1,6 @@
 package io.mrarm.irc.lua;
-import java.io.ByteArrayOutputStream;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.io.RandomAccessFile;
 
 import android.content.Context;
@@ -25,7 +26,7 @@ import java.util.UUID;
 final class LuaScriptJournal {
     private final Context context;
     // Bounded counters; read actual size.
-    private final java.util.LinkedHashMap<String,long[]> results = new java.util.LinkedHashMap<String,long[]>(32, 0.75f, true) {
+    private final LinkedHashMap<String,long[]> results = new LinkedHashMap<String,long[]>(32, 0.75f, true) {
         @Override protected boolean removeEldestEntry(java.util.Map.Entry<String,long[]> eldest) { return size() > 128; }
     };
     LuaScriptJournal(Context context) { this.context = context.getApplicationContext(); }
@@ -50,39 +51,51 @@ final class LuaScriptJournal {
         return (line+"\n").getBytes(StandardCharsets.UTF_8);
     }
 
-    synchronized String plan(String script,String server,java.util.List<String> lines) throws IOException {
+    synchronized String plan(String script,String server,List<String> lines) throws IOException {
         if(lines.isEmpty())return "";
-        JSONArray p=new JSONArray().put(size(script,server));
+        return planAt(size(script,server),lines);
+    }
+    static String planAt(long offset,List<String> lines) throws IOException {
+        JSONArray p=new JSONArray().put(offset);
         for(String line:lines){lineBytes(line);p.put(line);}
         return p.toString();
     }
 
-    synchronized int applyPlan(String script,String server,String plan) throws IOException {
-        if(plan.isEmpty())return 0;
+    static long planEnd(String plan) throws IOException {
         try{
-            JSONArray p=new JSONArray(plan);
-            long offset=p.getLong(0);
-            if(offset<0)throw new IOException("Invalid journal offset");
+            JSONArray p=new JSONArray(plan);long end=p.getLong(0);
+            for(int i=1;i<p.length();i++)end+=lineBytes(p.getString(i)).length;
+            return end;
+        }catch(JSONException failure){throw new IOException("Invalid journal plan",failure);}
+    }
+    synchronized int applyPlan(String script,String server,String plan) throws IOException {
+        return plan.isEmpty()?0:applyPlans(script,server,java.util.Collections.singletonList(plan));
+    }
+    synchronized int applyPlans(String script,String server,List<String> plans) throws IOException {
+        if(plans.isEmpty())return 0;
+        int count=0;
+        try{
             File f=file(script,server);
             if(!f.getParentFile().isDirectory()&&!f.getParentFile().mkdirs())
                 throw new IOException("Cannot create journal directory");
             try(RandomAccessFile out=new RandomAccessFile(f,"rw")){
-                if(out.length()<offset)throw new IOException("Journal prefix missing");
-                byte[] data;
-                if(p.length()==2)data=lineBytes(p.getString(1));
-                else{
-                    ByteArrayOutputStream batch=new ByteArrayOutputStream();
-                    for(int i=1;i<p.length();i++)batch.write(lineBytes(p.getString(i)));
-                    data=batch.toByteArray();
-                }
-                int matched=(int)Math.min(data.length,out.length()-offset);
+                for(String plan:plans){
+                JSONArray p=new JSONArray(plan);
+                long offset=p.getLong(0);
+                if(offset<0||out.length()<offset)throw new IOException("Journal prefix missing");
                 out.seek(offset);
-                byte[] prefix=new byte[matched];out.readFully(prefix);
-                for(int i=0;i<matched;i++)if(prefix[i]!=data[i])throw new IOException("Journal plan conflict");
-                out.write(data,matched,data.length-matched);
+                for(int i=1;i<p.length();i++){
+                    byte[] data=lineBytes(p.getString(i));
+                    int matched=(int)Math.min(data.length,out.length()-out.getFilePointer());
+                    byte[] prefix=new byte[matched];out.readFully(prefix);
+                    for(int k=0;k<matched;k++)if(prefix[k]!=data[k])throw new IOException("Journal plan conflict");
+                    out.write(data,matched,data.length-matched);
+                    count++;
+                }
+                }
                 out.getFD().sync();
             }
-            return p.length()-1;
+            return count;
         }catch(JSONException failure){throw new IOException("Invalid journal plan",failure);}
     }
 

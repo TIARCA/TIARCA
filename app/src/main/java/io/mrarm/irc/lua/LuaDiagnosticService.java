@@ -1,4 +1,5 @@
 package io.mrarm.irc.lua;
+import java.util.concurrent.atomic.AtomicInteger;
 import android.os.SystemClock;
 import java.util.ArrayList;
 
@@ -16,57 +17,57 @@ import android.os.RemoteException;
 
 /** Isolated host; no file/network/IRC API. */
 public final class LuaDiagnosticService extends Service {
-    public static final int REQUEST_PROBE = 1;
-    public static final int RESPONSE_PROBE = 2;
-    public static final int REQUEST_LOAD = 3;
-    public static final int REQUEST_EVENT = 4;
-    public static final int REQUEST_RESET = 5;
-    public static final int RESPONSE_SCRIPT = 6;
-    public static final int RESPONSE_SCRIPT_STARTED = 7, REQUEST_CPU = 8;
-    public static final String EXTRA_SCRIPT_ID = "script_id";
-    public static final String EXTRA_SOURCE = "source";
-    public static final String EXTRA_EVENT = "event";
-    public static final String EXTRA_SERVER = "server";
-    public static final String EXTRA_CHANNEL = "channel";
-    public static final String EXTRA_NICK = "nick";
-    public static final String EXTRA_TEXT = "text";
-    public static final String EXTRA_MESSAGE_TYPE = "message_type";
-    public static final String EXTRA_HISTORY_IDENT = "history_ident";
-    public static final String EXTRA_SENDER = "sender";
-    public static final String EXTRA_ROSTER_REALNAMES = "roster_realnames";
-    public static final String EXTRA_CHANNEL_STATE = "channel_state";
-    public static final String EXTRA_SOURCE_ID = "source_id";
-    public static final String EXTRA_HISTORY_HOST = "history_host";
-    public static final String EXTRA_TIME = "time";
-    public static final String EXTRA_CHANNEL_NAMES = "channel_names";
-    public static final String EXTRA_CHANNEL_COUNTS = "channel_counts";
-    public static final String EXTRA_CHANNELS_TRUNCATED = "channels_truncated";
-    public static final String EXTRA_USER_FIELDS = "user_fields";
-    public static final String EXTRA_USERS_TRUNCATED = "users_truncated";
-    public static final String EXTRA_CAN_READ_USERS = "can_read_users";
-    public static final String EXTRA_STORAGE_PAIRS = "storage_pairs";
-    public static final String EXTRA_STORAGE_VERSION = "storage_version";
-    public static final String EXTRA_CAN_STORE = "can_store";
-    public static final String EXTRA_REQUEST_ID = "request_id";
-    public static final String EXTRA_ACTIONS = "actions";
+    public static final int REQUEST_PROBE = 1,
+            RESPONSE_PROBE = 2,
+            REQUEST_LOAD = 3,
+            REQUEST_EVENT = 4,
+            REQUEST_RESET = 5,
+            RESPONSE_SCRIPT = 6,
+            RESPONSE_SCRIPT_STARTED = 7, REQUEST_CPU = 8;
+    public static final String EXTRA_SCRIPT_ID = "script_id",
+            EXTRA_SOURCE = "source",
+            EXTRA_EVENT = "event",
+            EXTRA_SERVER = "server",
+            EXTRA_CHANNEL = "channel",
+            EXTRA_NICK = "nick",
+            EXTRA_TEXT = "text",
+            EXTRA_MESSAGE_TYPE = "message_type",
+            EXTRA_HISTORY_IDENT = "history_ident",
+            EXTRA_SENDER = "sender",
+            EXTRA_ROSTER_REALNAMES = "roster_realnames",
+            EXTRA_CHANNEL_STATE = "channel_state",
+            EXTRA_SOURCE_ID = "source_id",
+            EXTRA_HISTORY_HOST = "history_host",
+            EXTRA_TIME = "time",
+            EXTRA_CHANNEL_NAMES = "channel_names",
+            EXTRA_CHANNEL_COUNTS = "channel_counts",
+            EXTRA_CHANNELS_TRUNCATED = "channels_truncated",
+            EXTRA_USER_FIELDS = "user_fields",
+            EXTRA_USERS_TRUNCATED = "users_truncated",
+            EXTRA_CAN_READ_USERS = "can_read_users",
+            EXTRA_STORAGE_PAIRS = "storage_pairs",
+            EXTRA_STORAGE_VERSION = "storage_version",
+            EXTRA_CAN_STORE = "can_store",
+            EXTRA_REQUEST_ID = "request_id",
+            EXTRA_ACTIONS = "actions";
     // Native action limit, triples.
     public static final int MAX_ACTIONS = 32;
-    public static final String EXTRA_STATUS = "status";
-    public static final String EXTRA_EVENT_MASK = "event_mask";
-    public static final String EXTRA_LUA_BYTES = "lua_bytes";
-    public static final String EXTRA_NATIVE_NANOS = "native_nanos";
-    public static final String EXTRA_SCENARIO = "scenario";
-    public static final String EXTRA_RESULT = "result";
-    public static final String EXTRA_ISOLATED = "isolated";
-    public static final String EXTRA_PID = "pid";
-    public static final String EXTRA_PROCESS_UID = "process_uid";
-    public static final String EXTRA_PROCESS_NAME = "process_name";
-    public static final String EXTRA_STARTED_AT = "started_at";
+    public static final String EXTRA_STATUS = "status",
+            EXTRA_EVENT_MASK = "event_mask",
+            EXTRA_LUA_BYTES = "lua_bytes",
+            EXTRA_NATIVE_NANOS = "native_nanos",
+            EXTRA_SCENARIO = "scenario",
+            EXTRA_RESULT = "result",
+            EXTRA_ISOLATED = "isolated",
+            EXTRA_PID = "pid",
+            EXTRA_PROCESS_UID = "process_uid",
+            EXTRA_PROCESS_NAME = "process_name",
+            EXTRA_STARTED_AT = "started_at";
 
     private static final long SCRIPT_TIMEOUT_MS = 3000L;
     private final Handler watchdog = new Handler(Looper.getMainLooper());
-    private final java.util.concurrent.atomic.AtomicInteger activeCall =
-            new java.util.concurrent.atomic.AtomicInteger();
+    private final AtomicInteger activeCall =
+            new AtomicInteger();
     private final long workerStart=SystemClock.elapsedRealtime();
     private HandlerThread worker;
     private Messenger messenger;

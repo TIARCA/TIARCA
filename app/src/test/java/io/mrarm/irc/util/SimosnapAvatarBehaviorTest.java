@@ -171,6 +171,19 @@ public class SimosnapAvatarBehaviorTest {
         assertEquals(image,cache.get("c",SimosnapAvatarLoader.IMAGE_TTL_MS+10));
     }
 
+    @Test public void persistentCacheAgeNeverRenewsOnRead() throws Exception {
+        java.io.File f=SimosnapAvatarLoader.diskFile(RuntimeEnvironment.getApplication(),
+                SimosnapAvatarLoader.getCandidateUrls("cache-test",false)[0]);
+        assertTrue(f.getParentFile().isDirectory()||f.getParentFile().mkdirs());
+        try{
+            java.nio.file.Files.write(f.toPath(),new byte[]{1});
+            assertTrue(f.setLastModified(100000));
+            assertEquals(500,SimosnapAvatarLoader.diskAge(f,100500));
+            assertEquals(-1,SimosnapAvatarLoader.diskAge(f,100000+SimosnapAvatarLoader.IMAGE_TTL_MS));
+            assertEquals(-1,SimosnapAvatarLoader.diskAge(f,99999));
+        }finally{f.delete();}
+    }
+
     @Test
     public void onlyConfirmedNotFoundIsNegativeCached() {
         assertTrue(SimosnapAvatarLoader.isPermanentMissingStatus(404));

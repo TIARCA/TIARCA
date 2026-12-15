@@ -556,30 +556,24 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         LuaAutoModConfigStorage.write(migrated(script,true),script,out);
     }
 
-    synchronized void restoreConfig(String script,InputStream in) throws IOException {
-        pending.remove(script);
-        SQLiteDatabase db=migrated(script,true);
-        db.beginTransaction();
-        try {
-            for(String table:LuaAutoModConfigStorage.TABLES)
-                db.delete(table,"script=?",new String[]{script});
-            LuaAutoModConfigStorage.read(db,script,in);
-            db.setTransactionSuccessful();
-        }finally{db.endTransaction();}
-    }
+    synchronized void restoreConfig(String script,InputStream in) throws IOException {restoreTable(script,in,true);}
 
     synchronized void exportStats(String script,OutputStream out) throws IOException {
         LuaAutoModStatsStorage.write(migrated(script,true),script,out);
     }
 
-    synchronized void restoreStats(String script,InputStream in) throws IOException {
+    synchronized void restoreStats(String script,InputStream in) throws IOException {restoreTable(script,in,false);}
+    private void restoreTable(String script,InputStream in,boolean config) throws IOException {
         pending.remove(script);
         SQLiteDatabase db=migrated(script,true);
         db.beginTransaction();
-        try {
-            LuaAutoModStatsStorage.read(db,script,in);
+        try{
+            if(config){
+                for(String table:LuaAutoModConfigStorage.TABLES)db.delete(table,"script=?",new String[]{script});
+                LuaAutoModConfigStorage.read(db,script,in);
+            }else LuaAutoModStatsStorage.read(db,script,in);
             db.setTransactionSuccessful();
-        } finally {db.endTransaction();}
+        }finally{db.endTransaction();}
     }
 
     synchronized void remove(String script) {

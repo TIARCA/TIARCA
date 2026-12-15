@@ -1,4 +1,5 @@
 package io.mrarm.irc.lua;
+import io.mrarm.chatlib.irc.IrcIdentityCache.Identity;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -322,7 +323,7 @@ final class LuaIdentityQuery {
     static String[] entry(ServerConnectionData data, ChannelData.Member member, String nick) {
         if (nick == null || nick.isEmpty() || !valid(nick, 95)) return null;
         String prefix = member.getNickPrefixes() == null ? "" : member.getNickPrefixes().toString();
-        IrcIdentityCache.Identity i = data.getIdentityCache().get(nick);
+        Identity i = data.getIdentityCache().get(nick);
         return new String[]{nick, safe(prefix,31), safe(i==null?"":i.ident,95),
                 safe(i==null?"":i.host,255), safe(account(i),95),
                 i!=null&&valid(i.realname,256)?"1"+i.realname:""};
@@ -369,7 +370,7 @@ final class LuaIdentityQuery {
                     !data.getSupportList().getSupportedChannelTypes().contains(channel.charAt(0))) return null;
             ChannelData target = data.getJoinedChannelData(channel);
             String ident = safe(sender.getUser(), 95), host = safe(sender.getHost(), 255);
-            IrcIdentityCache.Identity observed = data.getIdentityCache().get(sender.getNick());
+            Identity observed = data.getIdentityCache().get(sender.getNick());
             String realname = observed != null && observed.realname != null && !ident.isEmpty() && !host.isEmpty() &&
                     ident.equals(observed.ident) && host.equalsIgnoreCase(observed.host) &&
                     valid(observed.realname, 256) ? "1" + observed.realname : "";
@@ -382,7 +383,7 @@ final class LuaIdentityQuery {
             }
             ChannelData.Member member = target.getMember(sender.getUserUUID());
             if (member == null) return null; // Never imply an absent user's privilege is known.
-            IrcIdentityCache.Identity i = data.getIdentityCache().get(sender.getNick());
+            Identity i = data.getIdentityCache().get(sender.getNick());
             String acct = i != null && !ident.isEmpty() && !host.isEmpty() &&
                     ident.equals(i.ident) && host.equalsIgnoreCase(i.host) ? account(i) : "";
             String prefix = sender.getNickPrefixes() == null ?
@@ -392,7 +393,7 @@ final class LuaIdentityQuery {
         } catch (Exception unavailable) { return null; }
     }
 
-    private static String account(IrcIdentityCache.Identity i) {
+    private static String account(Identity i) {
         return i == null ? "" : i.account != null ? safe(i.account, 95) : i.accountKnown ? "*" : "";
     }
 

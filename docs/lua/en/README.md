@@ -38,3 +38,7 @@ Report missing APIs or broken examples with the commit/build, IRC network, and p
 ## Redesign and compatibility
 
 [Identity v2 migration guide](MIGRATION.md): asynchronous APIs, legacy, storage, `/lua perf`. Reserved client commands: help, list, status, log, stop, start, restart, perf; not delivered to scripts.
+
+### Avatar diagnostics
+
+`/avatar perf` (also `/lua avatar perf`) reports cumulative RAM/disk cache hits, downloads, errors, cancelled requests and historical account lookups in the server tab. SimosNap images use separate 16/8 MiB RAM caches and 32/16 MiB disposable private Android disk caches. Images expire 24 hours after acquisition, not access; disk cache is excluded from backups. Temporary historical resolutions are scoped to network, mask, timestamp and archive revision. Downloads are bounded to 1 MiB thumbnails and 8 MiB large images. No dedicated polling timer.

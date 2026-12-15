@@ -13,8 +13,8 @@ import io.mrarm.irc.identity.IdentityRecognition;
 final class LuaArchiveIdentity {
     static final int CAPTURE_FIELDS = 9;
     // Bounded IPC representation, not a condition for moderating an observed sender.
-    private static final int LIMIT = 64;
-    private static final int DIRECT_ONLY = 4;
+    private static final int LIMIT = 64,
+            DIRECT_ONLY = 4;
 
     static String[] capture(Context context, String[] sender, String network,
                             IRCCaseMapping mapping) {

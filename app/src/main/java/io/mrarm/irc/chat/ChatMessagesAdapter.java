@@ -1,4 +1,7 @@
 package io.mrarm.irc.chat;
+import io.mrarm.chatlib.dto.MessageInfo.MessageType;
+import androidx.recyclerview.widget.RecyclerView.ViewHolder;
+import io.mrarm.irc.identity.IdentityArchive;
 
 import android.content.Context;
 import android.graphics.drawable.ColorDrawable;
@@ -59,7 +62,7 @@ import io.mrarm.irc.util.SimosnapAvatarManager;
 import io.mrarm.irc.view.RightClockMessageTextView;
 import io.mrarm.irc.view.CircularImageView;
 
-public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder>
+public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
         implements ChatSelectTouchListener.AdapterInterface {
 
     private static final int TYPE_MESSAGE = 0;
@@ -159,7 +162,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
         setHasStableIds(true);
         if (MessageBuilder.getInstance(fragment.getContext()).getMessageCustomAvatars())
             SimosnapAvatarManager.requestChannelAccounts(fragment.getConnectionInfo(),
-                    fragment.getChannelName(), this::notifyDataSetChanged);
+                    fragment.getChannelName(), ()->fragment.refreshVisibleAvatars(this));
     }
 
     public void setNewMessagesStart(MessageId start) {
@@ -229,7 +232,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
 
     private void setMessageFlashHighlighted(RecyclerView recyclerView, long itemId,
                                              boolean highlighted) {
-        RecyclerView.ViewHolder holder = recyclerView.findViewHolderForItemId(itemId);
+        ViewHolder holder = recyclerView.findViewHolderForItemId(itemId);
         if (holder != null)
             holder.itemView.setBackground(highlighted
                     ? mMessageFlashBackground.getConstantState().newDrawable() : null);
@@ -411,7 +414,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
     }
 
     @Override
-    public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup viewGroup, int viewType) {
+    public ViewHolder onCreateViewHolder(ViewGroup viewGroup, int viewType) {
         if (viewType == TYPE_MESSAGE) {
             View view = LayoutInflater.from(viewGroup.getContext())
                     .inflate(R.layout.chat_message, viewGroup, false);
@@ -431,13 +434,25 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
     }
 
     @Override
-    public void onViewRecycled(RecyclerView.ViewHolder holder) {
+    public void onViewAttachedToWindow(ViewHolder holder){
+        super.onViewAttachedToWindow(holder);
+        if(holder instanceof MessageHolder)((MessageHolder)holder).refreshAvatar();
+    }
+    void refreshVisibleAvatars(RecyclerView recycler){
+        for(int i=0;i<recycler.getChildCount();i++){
+            ViewHolder holder=recycler.getChildViewHolder(recycler.getChildAt(i));
+            if(holder instanceof MessageHolder)((MessageHolder)holder).refreshAvatar();
+        }
+    }
+
+    @Override
+    public void onViewRecycled(ViewHolder holder) {
         if(holder instanceof MessageHolder)((MessageHolder)holder).cancelAvatar();
         super.onViewRecycled(holder);
     }
 
     @Override
-    public void onBindViewHolder(RecyclerView.ViewHolder holder, int position) {
+    public void onBindViewHolder(ViewHolder holder, int position) {
         int viewType = holder.getItemViewType();
         Object msg = getMessage(position);
         if (viewType == TYPE_MESSAGE || viewType == TYPE_MESSAGE_WITH_NEW_MESSAGE_MARKER) {
@@ -499,7 +514,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
     /** Refresh only the currently attached avatars after an IRC AWAY-NOTIFY change. */
     public void refreshVisibleAwayIndicators(RecyclerView recyclerView) {
         for (int i = 0; i < recyclerView.getChildCount(); i++) {
-            RecyclerView.ViewHolder holder = recyclerView.getChildViewHolder(recyclerView.getChildAt(i));
+            ViewHolder holder = recyclerView.getChildViewHolder(recyclerView.getChildAt(i));
             if (holder instanceof MessageHolder)
                 ((MessageHolder) holder).refreshAwayIndicator();
         }
@@ -518,12 +533,14 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
         }
     }
 
-    public class MessageHolder extends RecyclerView.ViewHolder {
+    public class MessageHolder extends ViewHolder {
 
         private TextView mText;
         private CircularImageView mAvatar;
         private Object mAvatarBinding;
         private Runnable mCancelHistoricalAvatar;
+        private MessageInfo mHistoricalMessage;
+        private long mHistoricalGeneration,mHistoricalRevision,mHistoricalAt;
         private View mReplyQuote;
         private TextView mReplyText;
         private MessageItem mBoundItem;
@@ -584,8 +601,8 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
             // Do not turn status-targeted messages or IRC events into body gestures.
             MessageInfo message = mBoundItem.mMessage;
             if (message.isStatusMessage() ||
-                    (message.getType() != MessageInfo.MessageType.NORMAL
-                    && message.getType() != MessageInfo.MessageType.ME))
+                    (message.getType() != MessageType.NORMAL
+                    && message.getType() != MessageType.ME))
                 return "none";
             ReplySwipeSettings.migrateLegacyIfNeeded(DefaultPreferences.get(mText.getContext()));
             String action = isChannelConversation()
@@ -787,8 +804,11 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
             mReplyQuote.setFocusable(true);
         }
 
+        private void refreshAvatar(){
+            if(mBoundItem!=null&&!mBoundItem.mHidden&&mBoundItem.mMessage!=null)bindAvatar(mBoundItem.mMessage);
+        }
         private void cancelAvatar() {
-            mAvatarBinding=null;
+            mAvatarBinding=null;mHistoricalMessage=null;
             if(mCancelHistoricalAvatar!=null) {
                 mCancelHistoricalAvatar.run();mCancelHistoricalAvatar=null;
             }
@@ -796,45 +816,37 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
         }
 
         private void bindAvatar(MessageInfo message) {
-            if(mCancelHistoricalAvatar!=null) {
-                mCancelHistoricalAvatar.run();mCancelHistoricalAvatar=null;
+            MessageBuilder formats=MessageBuilder.getInstance(mText.getContext());
+            String nick=message.getSender()==null?null:message.getSender().getNick();
+            boolean userMessage=message.getType()==MessageType.NORMAL||
+                    message.getType()==MessageType.ME||message.getType()==MessageType.NOTICE;
+            if(!formats.getMessageAvatars()||!userMessage||nick==null||nick.isEmpty()){
+                cancelAvatar();mAvatar.setTag(null);mAvatar.setAwayIndicatorVisible(false);return;
             }
-            Object binding=new Object();
-            mAvatarBinding=binding;
-            MessageBuilder formats = MessageBuilder.getInstance(mText.getContext());
-            String nick = message.getSender() == null ? null : message.getSender().getNick();
-            boolean userMessage = message.getType() == MessageInfo.MessageType.NORMAL ||
-                    message.getType() == MessageInfo.MessageType.ME ||
-                    message.getType() == MessageInfo.MessageType.NOTICE;
-            if (!formats.getMessageAvatars() || !userMessage || nick == null || nick.isEmpty()) {
-                mAvatar.setTag(null);
-                mAvatar.setAwayIndicatorVisible(false);
-                SimosnapAvatarLoader.clear(mAvatar, null);
+            mAvatar.setTag(nick);refreshAwayIndicator();
+            InitialAvatarDrawable fallback=new InitialAvatarDrawable(nick,IRCColorUtils.getNickColor(mText.getContext(),nick));
+            ServerConnectionInfo connection=mFragment.getConnectionInfo();
+            String account=formats.getMessageCustomAvatars()?SimosnapAvatarManager.getMessageAccount(connection,message.getSender()):null;
+            long generation=IdentityArchive.generation(),revision=IdentityArchive.moderationRevision();
+            long now=android.os.SystemClock.elapsedRealtime();
+            boolean historical=formats.getMessageCustomAvatars()&&SimosnapAvatarManager.isSupported(connection)&&
+                    message.getSender().getObservedAccount()==null&&account==null;
+            if(historical&&mHistoricalMessage==message&&mHistoricalGeneration==generation&&mHistoricalRevision==revision
+                    &&now-mHistoricalAt<15000)return;
+            if(mCancelHistoricalAvatar!=null){mCancelHistoricalAvatar.run();mCancelHistoricalAvatar=null;}
+            Object binding=new Object();mAvatarBinding=binding;mHistoricalMessage=null;
+            if(account!=null){
+                SimosnapAvatarLoader.load(mAvatar,connection,account,false,fallback,null);
                 return;
             }
-            mAvatar.setTag(nick);
-            refreshAwayIndicator();
-            // Cancel any in-flight image request from a recycled row before showing the fallback.
-            SimosnapAvatarLoader.clear(mAvatar, null);
-            InitialAvatarDrawable fallback = new InitialAvatarDrawable(nick,
-                    IRCColorUtils.getNickColor(mText.getContext(), nick));
-            mAvatar.setImageDrawable(fallback);
-            mAvatar.setVisibility(View.VISIBLE);
-            if (!formats.getMessageCustomAvatars()) return;
-            ServerConnectionInfo connection=mFragment.getConnectionInfo();
-            java.util.function.Consumer<String> showAccount=account->{
-                if(binding!=mAvatarBinding||account==null
-                        ||!formats.getMessageAvatars()||!formats.getMessageCustomAvatars())return;
-                SimosnapAvatarLoader.load(mAvatar,connection,account,false,loaded->{
-                    if(!loaded&&binding==mAvatarBinding) {
-                        mAvatar.setImageDrawable(fallback);
-                        mAvatar.setVisibility(View.VISIBLE);
-                    }
-                });
-            };
-            String account=SimosnapAvatarManager.getMessageAccount(connection,message.getSender());
-            if(account!=null)showAccount.accept(account);
-            else mCancelHistoricalAvatar=SimosnapAvatarManager.resolveHistoricalAccount(connection,message,showAccount);
+            SimosnapAvatarLoader.clear(mAvatar,null);
+            mAvatar.setImageDrawable(fallback);mAvatar.setVisibility(View.VISIBLE);
+            if(!historical)return;
+            mHistoricalMessage=message;mHistoricalGeneration=generation;mHistoricalRevision=revision;mHistoricalAt=now;
+            mCancelHistoricalAvatar=SimosnapAvatarManager.resolveHistoricalAccount(connection,message,resolved->{
+                if(binding==mAvatarBinding&&formats.getMessageAvatars()&&formats.getMessageCustomAvatars())
+                    SimosnapAvatarLoader.load(mAvatar,connection,resolved,false,fallback,null);
+            });
         }
 
         void refreshAwayIndicator() {
@@ -874,7 +886,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
 
     }
 
-    public class DayMarkerHolder extends RecyclerView.ViewHolder {
+    public class DayMarkerHolder extends ViewHolder {
 
         private TextView mText;
 

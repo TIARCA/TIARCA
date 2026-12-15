@@ -1,4 +1,5 @@
 package io.mrarm.irc.lua;
+import static io.mrarm.irc.lua.LuaEngineMetrics.Count.*;
 
 import java.util.Locale;
 
@@ -14,7 +15,7 @@ final class LuaEngineMetrics {
         BIND_ATTEMPT, BIND_FAILURE, RECOVERED, OUTAGE_INGRESS, OUTAGE_SLOTS,
         INBOX_WRITTEN, INBOX_COMMITTED, INBOX_REPLAYED, INBOX_DISCARDED, INBOX_ABANDONED, INBOX_FAILURE,
         AUTO_EFFECT_QUEUED, AUTO_EFFECT_HANDLED, AUTO_EFFECT_INVALIDATED, AUTO_EFFECT_REJECTED, AUTO_EFFECT_WAIT,
-        AUTO_TRANSPORT_REQUESTED, AUTO_TRANSPORT_WRITTEN, AUTO_TRANSPORT_FAILED, SCOPE_FILTERED, NO_ACTION
+        AUTO_TRANSPORT_REQUESTED, AUTO_TRANSPORT_WRITTEN, AUTO_TRANSPORT_FAILED, SCOPE_FILTERED, NO_ACTION, INBOX_BATCH, JOURNAL_PLANNED, JOURNAL_SYNC
     }
 
     private final long[] counts = new long[Count.values().length];
@@ -41,8 +42,8 @@ final class LuaEngineMetrics {
     }
 
     synchronized void unavailable(boolean engineAbsent) {
-        inc(Count.UNAVAILABLE);
-        if (engineAbsent && outageSince >= 0) inc(Count.OUTAGE_INGRESS);
+        inc(UNAVAILABLE);
+        if (engineAbsent && outageSince >= 0) inc(OUTAGE_INGRESS);
     }
 
     synchronized Gap endOutage(long now, boolean recovered) {
@@ -51,7 +52,7 @@ final class LuaEngineMetrics {
         outageTotal += duration;
         outageSince = -1;
         if (!recovered) return null;
-        inc(Count.RECOVERED);
+        inc(RECOVERED);
         return new Gap(duration, count(Count.OUTAGE_INGRESS) - outageIngressStart,
                 count(Count.OUTAGE_SLOTS) - outageSlotsStart);
     }
@@ -59,8 +60,8 @@ final class LuaEngineMetrics {
     synchronized String outageLine(long now) {
         long current = outageSince < 0 ? 0 : Math.max(0, now - outageSince);
         return "Interruzioni: totale " + (outageTotal + current) + " ms; attuale " + current
-                + " ms; ingressi non disponibili " + c(Count.OUTAGE_INGRESS)
-                + "; slot annullati per arresto " + c(Count.OUTAGE_SLOTS);
+                + " ms; ingressi non disponibili " + c(OUTAGE_INGRESS)
+                + "; slot annullati per arresto " + c(OUTAGE_SLOTS);
     }
 
     static final class Cpu {
@@ -111,32 +112,33 @@ final class LuaEngineMetrics {
     synchronized String[] lines() {
         return new String[]{
             "Motore Lua globale (tutte le reti), da " + Math.max(0, (System.nanoTime()-since)/1000000000L) + " s",
-            "Eventi ingresso: ricevuti " + c(Count.RECEIVED) + "; accodati " + c(Count.ENQUEUED)
-                    + "; senza destinatari " + c(Count.FILTERED) + "; sospesi/assenti " + c(Count.UNAVAILABLE),
-            "Ingressi persi: coda piena " + c(Count.INPUT_FULL) + "; post fallito " + c(Count.POST_FAILED)
-                    + "; invalidati " + c(Count.STALE_INPUT),
-            "Consegne script: preparate " + c(Count.PREPARED) + "; saturazioni slot " + c(Count.SLOT_FULL)
-                    + "; rifiuti " + c(Count.DISPATCH_REJECTED) + "; slot annullati " + c(Count.CANCELLED_SLOTS),
-            "IPC: inviati " + c(Count.IPC_SENT) + "; errori invio " + c(Count.IPC_FAILED)
-                    + "; risposte " + c(Count.REPLIED),
-            "Consegne completate " + c(Count.COMPLETED) + "; callback fallite " + c(Count.CALLBACK_FAILED)
-                    + "; effetti scartati " + c(Count.EFFECTS_SKIPPED)
-                    + "; destinatari AutoMod non piu verificabili " + c(Count.STALE_MODERATION_TARGET),
-            "Sandbox: arresti osservati " + c(Count.SANDBOX_EXIT)
-                    + "; LOW_MEMORY " + c(Count.EXIT_LOW_MEMORY) + "; sistema " + c(Count.EXIT_SYSTEM)
-                    + "; crash/ANR " + c(Count.EXIT_CRASH) + "; incerti " + c(Count.EXIT_UNKNOWN),
-            "Sandbox: tentativi bind " + c(Count.BIND_ATTEMPT) + "; falliti "
-                    + c(Count.BIND_FAILURE) + "; connessioni ripristinate " + c(Count.RECOVERED),
+            "Eventi ingresso: ricevuti " + c(RECEIVED) + "; accodati " + c(ENQUEUED)
+                    + "; senza destinatari " + c(FILTERED) + "; sospesi/assenti " + c(UNAVAILABLE),
+            "Ingressi persi: coda piena " + c(INPUT_FULL) + "; post fallito " + c(POST_FAILED)
+                    + "; invalidati " + c(STALE_INPUT),
+            "Consegne script: preparate " + c(PREPARED) + "; saturazioni slot " + c(SLOT_FULL)
+                    + "; rifiuti " + c(DISPATCH_REJECTED) + "; slot annullati " + c(CANCELLED_SLOTS),
+            "IPC: inviati " + c(IPC_SENT) + "; errori invio " + c(IPC_FAILED)
+                    + "; risposte " + c(REPLIED),
+            "Consegne completate " + c(COMPLETED) + "; callback fallite " + c(CALLBACK_FAILED)
+                    + "; effetti scartati " + c(EFFECTS_SKIPPED)
+                    + "; destinatari AutoMod non piu verificabili " + c(STALE_MODERATION_TARGET),
+            "Sandbox: arresti osservati " + c(SANDBOX_EXIT)
+                    + "; LOW_MEMORY " + c(EXIT_LOW_MEMORY) + "; sistema " + c(EXIT_SYSTEM)
+                    + "; crash/ANR " + c(EXIT_CRASH) + "; incerti " + c(EXIT_UNKNOWN),
+            "Sandbox: tentativi bind " + c(BIND_ATTEMPT) + "; falliti "
+                    + c(BIND_FAILURE) + "; connessioni ripristinate " + c(RECOVERED),
             "Latenza media/max: coda " + queue.display() + "; IPC " + ipc.display(),
             "Latenza media/max: JNI " + nativeCall.display() + "; totale " + total.display(),
-            "Roster: righe inviate " + c(Count.ROSTER_ROWS)
-                    + "; query identita " + c(Count.IDENTITY_QUERY),
-            "Storage: snapshot IPC " + c(Count.STORAGE_SNAPSHOT) + "; transazioni " + c(Count.STORAGE_TRANSACTION)
-                    + "; scritture riuscite " + c(Count.STORAGE_WRITE) + "; no-op " + c(Count.STORAGE_NOOP)
-                    + "; errori " + c(Count.STORAGE_FAILURE),
-            "Filtro prima di Lua: "+c(Count.SCOPE_FILTERED)+"; callback vuote senza ricevuta: "+c(Count.NO_ACTION),
+            "Roster: righe inviate " + c(ROSTER_ROWS)
+                    + "; query identita " + c(IDENTITY_QUERY),
+            "Storage: snapshot IPC " + c(STORAGE_SNAPSHOT) + "; transazioni " + c(STORAGE_TRANSACTION)
+                    + "; scritture riuscite " + c(STORAGE_WRITE) + "; no-op " + c(STORAGE_NOOP)
+                    + "; errori " + c(STORAGE_FAILURE),
+            "Filtro prima di Lua: "+c(SCOPE_FILTERED)+"; callback vuote senza ricevuta: "+c(NO_ACTION),
             "Storage media/max: " + storage.display(),
-            "Journal: scritture " + c(Count.JOURNAL_WRITE) + "; errori " + c(Count.JOURNAL_FAILURE),
+            "Journal: scritture " + c(JOURNAL_WRITE) + "; errori " + c(JOURNAL_FAILURE),
+            "Batch: commit ingressi "+c(INBOX_BATCH)+"; callback journal accodate "+c(JOURNAL_PLANNED)+"; sync batch "+c(JOURNAL_SYNC),
             "Allocazioni Lua (byte): ultimo campione " + (memory < 0 ? "n/d" : memory)
                     + "; massimo campionato " + (peak < 0 ? "n/d" : peak)
         };

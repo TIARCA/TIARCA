@@ -19,10 +19,13 @@ final class AvatarRequestQueue<K,V> {
         final Map<Object,Consumer<V>> subscribers=new IdentityHashMap<>();
         Future<?> task;
         volatile boolean cancelled;
+        boolean started;
     }
     private final Map<K,Pending<V>> pending=new HashMap<>();
     private final ThreadPoolExecutor executor;
     private final Handler main;
+    private final java.util.concurrent.atomic.AtomicLong cancellations=new java.util.concurrent.atomic.AtomicLong();
+    long cancellations(){return cancellations.get();}
 
     AvatarRequestQueue(ThreadPoolExecutor executor,Handler main) {
         this.executor=executor;this.main=main;
@@ -35,7 +38,7 @@ final class AvatarRequestQueue<K,V> {
             Pending<V> job=existing;
             pending.put(key,job);
             job.task=executor.submit(()->{
-                if(job.cancelled)return;
+                synchronized(job){if(job.cancelled)return;job.started=true;}
                 V value;
                 try {value=work.apply(()->job.cancelled);}
                 catch(RuntimeException failure){value=null;}
@@ -59,11 +62,14 @@ final class AvatarRequestQueue<K,V> {
     void cancel(K key,Object subscriber) {
         Pending<V> job=pending.get(key);
         if(job==null)return;
-        job.subscribers.remove(subscriber);
+        if(job.subscribers.remove(subscriber)!=null)cancellations.incrementAndGet();
         if(!job.subscribers.isEmpty())return;
-        pending.remove(key);
-        job.cancelled=true;
-        job.task.cancel(false);
-        executor.remove((Runnable)job.task);
+        synchronized(job){
+            if(job.started)return; // Let a running fetch populate its cache and accept new subscribers.
+            pending.remove(key);
+            job.cancelled=true;
+            job.task.cancel(false);
+            executor.remove((Runnable)job.task);
+        }
     }
 }

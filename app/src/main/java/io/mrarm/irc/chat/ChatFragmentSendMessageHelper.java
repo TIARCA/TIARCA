@@ -366,6 +366,11 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
         }
         final SpannableString draft = new SpannableString(mSendText.getText());
         String text = draft.toString().trim();
+        if(text.regionMatches(true,0,"/avatar",0,7)&&(text.length()==7||Character.isWhitespace(text.charAt(7)))){
+            if(!"perf".equalsIgnoreCase(text.substring(7).trim())){onClientCommandError("Uso: /avatar perf");return;}
+            LuaScriptDispatcher.get(mContext).avatarPerf(mFragment.getConnectionInfo());
+            onMessageSent();return;
+        }
         // Reserved local command: never transmit it to IRC, including while replying.
         if (text.regionMatches(true,0,"/archivio",0,9) &&
                 (text.length()==9||Character.isWhitespace(text.charAt(9)))) {

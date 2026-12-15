@@ -77,6 +77,39 @@ public class LuaAutoModInboxTest {
         }finally{inbox.close();deleteDatabase(file);}
     }
 
+    @Test public void failedMiddleInsertRollsBackWholeBatchBeforeRecovery() throws Exception {
+        File file=file();LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
+        try{
+            inbox.getWritableDatabase().execSQL("CREATE TRIGGER reject_batch BEFORE INSERT ON inbox WHEN NEW.source='s:2' BEGIN SELECT RAISE(ABORT,'temporary failure'); END");
+            java.util.List<android.content.ContentValues> values=new java.util.ArrayList<>();
+            for(int i=1;i<=3;i++)values.add(LuaAutoModInbox.values("","reader","hash","net","#room","Nick","text","s:"+i,100+i,1,1,
+                    new LuaAutoModInbox.Payload("message","normal","s:"+i,"","",SENDER,3),"",0,0));
+            long[] ids=inbox.insertBatch(values);
+            assertTrue(inbox.recovering());assertEquals(3,inbox.count());
+            for(long id:ids){assertEquals(id,inbox.first("reader").id);assertTrue(inbox.remove(id));}
+            assertEquals(0,inbox.count());
+        }finally{inbox.close();deleteDatabase(file);}
+    }
+
+    @Test public void batchRowsKeepFifoAndJournalPlansSurviveRestart() throws Exception {
+        File file=file();LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
+        LuaScriptStore.Script reader=script("reader","hash","reader.lua",true);
+        try{
+            java.util.List<android.content.ContentValues> values=new java.util.ArrayList<>();
+            for(int i=0;i<3;i++)values.add(LuaAutoModInbox.values("","reader",reader.inboxKey(),"net","#room","Nick","text","s:"+i,100+i,1,1,
+                    new LuaAutoModInbox.Payload("message","normal","s:"+i,"","",SENDER,3),"",0,0));
+            long[] ids=inbox.insertBatch(values);
+            assertEquals(3,inbox.count());assertEquals(ids[0],inbox.first("reader").id);
+            inbox.plan(ids[0],"J:[0,\"{}\"]");
+            assertEquals(ids[1],inbox.first("reader").id);
+            inbox.close();inbox=new LuaAutoModInbox(context,file);
+            assertEquals(0,inbox.beginSession("new",Collections.singletonList(reader)));
+            assertEquals(ids[0],inbox.journalRows("reader").get(0).id);
+            assertEquals(1,inbox.removeRows(inbox.journalRows("reader")));
+            assertEquals(2,inbox.count());assertEquals(ids[1],inbox.first("reader").id);
+        }finally{inbox.close();deleteDatabase(file);}
+    }
+
     @Test public void passiveRowsSurviveAndReapprovalCannotResurrectOldObservations() throws Exception {
         File file=file();LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
         LuaScriptStore.Script reader=script("reader","hash","reader.lua",true);

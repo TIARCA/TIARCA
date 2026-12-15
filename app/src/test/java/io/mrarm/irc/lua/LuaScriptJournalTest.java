@@ -57,6 +57,16 @@ public class LuaScriptJournalTest {
         assertEquals(java.util.Arrays.asList(first,second),Files.readAllLines(file.toPath()));
     }
 
+    @Test public void separatePlansShareOneSyncAndReplayIdempotently() throws Exception {
+        String one=LuaScriptJournal.planAt(0,java.util.Collections.singletonList("{\"a\":1}"));
+        String two=LuaScriptJournal.planAt(LuaScriptJournal.planEnd(one),java.util.Collections.singletonList("{\"a\":2}"));
+        java.util.List<String> plans=java.util.Arrays.asList(one,two);
+        assertEquals(2,journal.applyPlans(SCRIPT,A,plans));
+        assertEquals(2,journal.applyPlans(SCRIPT,A,plans));
+        File file=new File(((Context)ApplicationProvider.getApplicationContext()).getFilesDir(),"lua_journals/"+SCRIPT+"/"+A+".jsonl");
+        assertEquals(java.util.Arrays.asList("{\"a\":1}","{\"a\":2}"),Files.readAllLines(file.toPath()));
+    }
+
     @Before public void setup() {
         Context app = ApplicationProvider.getApplicationContext();
         journal = new LuaScriptJournal(app);

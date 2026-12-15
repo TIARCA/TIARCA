@@ -55,3 +55,7 @@ Il coordinatore filtra le osservazioni delle versioni ufficiali riconosciute tra
 ## Validazione
 
 CI copre il protocollo B2/C, migrazione, configurazioni e restore, scope del canale, infrazioni, whitelist e workload sintetico LIVE; nessuna azione dei test host raggiunge un server IRC. Dopo la CI occorre la Candidate firmata con test manuali della migrazione, dell'effettivo stato dei motori, delle azioni e dell'occupazione RAM/database.
+
+### Batch degli ingressi
+
+Il writer ammette fino a 32 eventi già disponibili in una transazione SQLite per spool, senza introdurre attese artificiali per riempire il batch. I permessi della coda vengono restituiti dopo il commit; un fallimento riprova il prefisso FIFO. Un comando AutoMod o una decisione che modifica le statistiche, i campioni o le infrazioni conserva il commit individuale prima degli effetti IRC. I piani journal-only usano la FIFO come ricevuta durevole; i comandi e gli altri effetti mantengono il percorso preesistente.

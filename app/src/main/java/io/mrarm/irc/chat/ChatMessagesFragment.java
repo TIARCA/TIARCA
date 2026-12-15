@@ -998,6 +998,9 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
         });
     }
 
+    void refreshVisibleAvatars(ChatMessagesAdapter adapter){
+        if(mAdapter==adapter&&mRecyclerView!=null)adapter.refreshVisibleAvatars(mRecyclerView);
+    }
     private void refreshVisibleAwayIndicators() {
         RecyclerView recyclerView = mRecyclerView;
         if (recyclerView == null || mAdapter == null)

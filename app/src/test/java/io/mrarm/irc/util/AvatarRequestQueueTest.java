@@ -41,6 +41,25 @@ public class AvatarRequestQueueTest {
         } finally {gate.countDown();executor.shutdownNow();}
     }
 
+    @Test public void runningRequestIsSharedAfterLastViewDetaches() throws Exception {
+        ThreadPoolExecutor executor=new ThreadPoolExecutor(1,1,0,TimeUnit.MILLISECONDS,new LinkedBlockingQueue<>());
+        CountDownLatch started=new CountDownLatch(1),gate=new CountDownLatch(1);
+        try{
+            AvatarRequestQueue<String,Integer> queue=new AvatarRequestQueue<>(executor,new Handler(Looper.getMainLooper()));
+            AtomicInteger work=new AtomicInteger(),result=new AtomicInteger();
+            Runnable cancel=queue.request("same",new Object(),stop->{
+                work.incrementAndGet();started.countDown();
+                try{gate.await();}catch(InterruptedException ignored){}
+                return 7;
+            },value->fail("stale callback"));
+            assertTrue(started.await(5,TimeUnit.SECONDS));cancel.run();
+            queue.request("same",new Object(),stop->work.incrementAndGet(),result::set);
+            gate.countDown();executor.submit(()->{}).get(5,TimeUnit.SECONDS);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertEquals(1,work.get());assertEquals(7,result.get());
+        }finally{gate.countDown();executor.shutdownNow();}
+    }
+
     @Test public void lastCancellationRemovesQueuedWork() throws Exception {
         ThreadPoolExecutor executor=new ThreadPoolExecutor(1,1,0,TimeUnit.MILLISECONDS,new LinkedBlockingQueue<>());
         CountDownLatch gate=new CountDownLatch(1);
