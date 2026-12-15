@@ -517,7 +517,7 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
 
     }
 
-    static boolean activityAlive(Context context) {
+    public static boolean activityAlive(Context context) {
         while(context instanceof android.content.ContextWrapper) {
             if(context instanceof android.app.Activity) {
                 android.app.Activity activity=(android.app.Activity)context;
@@ -530,7 +530,7 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
         return false;
     }
 
-    static void dismissProgress(AlertDialog dialog) {
+    public static void dismissProgress(AlertDialog dialog) {
         if(!dialog.isShowing()||!activityAlive(dialog.getContext())||dialog.getWindow()==null||
                 !dialog.getWindow().getDecorView().isAttachedToWindow())return;
         try {dialog.dismiss();}

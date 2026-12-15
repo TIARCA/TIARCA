@@ -1,6 +1,5 @@
 package io.mrarm.irc.dialog;
 
-import android.app.Activity;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
@@ -30,8 +29,8 @@ public final class PrivateHistoryDialogs {
             catch(Exception e) {android.util.Log.w("PrivateHistory","History administration failed",e);}
             final T data=value;final boolean ok=success;
             new Handler(Looper.getMainLooper()).post(()->{
-                if(progress.isShowing())progress.dismiss();
-                if(ctx instanceof Activity&&(((Activity)ctx).isFinishing()||((Activity)ctx).isDestroyed()))return;
+                io.mrarm.irc.StorageSettingsAdapter.dismissProgress(progress);
+                if(!io.mrarm.irc.StorageSettingsAdapter.activityAlive(ctx))return;
                 if(ok)result.accept(data);
                 else Toast.makeText(ctx,R.string.history_failed,Toast.LENGTH_LONG).show();
             });

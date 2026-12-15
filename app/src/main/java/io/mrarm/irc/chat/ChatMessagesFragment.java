@@ -594,20 +594,19 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
                 mLoadOlderIdentifier = messages.getOlder();
                 mLoadNewerIdentifier = nearMessage == null ? null : messages.getNewer();
                 mIsLoadingMore = false;
-                if (!mNeedsUnsubscribeMessages) {
-                    mConnection.getApiInstance().getMessageStorageApi().subscribeChannelMessages(mChannelName, ChatMessagesFragment.this, null, null);
-                    mNeedsUnsubscribeMessages = true;
-                }
-            });
+             });
         };
         MessageStorageApi storage = mConnection.getApiInstance().getMessageStorageApi();
-        if (nearMessage != null) {
-            storage.getMessagesNear(mChannelName, nearMessage,
-                    getFilterOptions(), cb, null);
-        } else {
-            mConnection.getApiInstance().getMessageStorageApi().getMessages(mChannelName, 100,
-                    getFilterOptions(), null, cb, null);
+        if(!mNeedsUnsubscribeMessages) {
+            storage.subscribeChannelMessages(mChannelName,this,null,null);
+            mNeedsUnsubscribeMessages=true;
         }
+        io.mrarm.chatlib.ResponseErrorCallback failed=e->{
+            io.mrarm.irc.util.DiagnosticLog.w("HISTORY",()->"Message window read failed",e);
+            if(generation==mMessageWindowGeneration)mMessagesChangedWhilePaused=true;
+        };
+        if(nearMessage!=null)storage.getMessagesNear(mChannelName,nearMessage,getFilterOptions(),cb,failed);
+        else storage.getMessages(mChannelName,100,getFilterOptions(),null,cb,failed);
     }
 
     // Maintain the unread boundary and automatic read state without an in-chat banner.
@@ -893,6 +892,11 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
         updateMessageList(() -> {
             if (!mIsResumed || mRecyclerView == null) {
                 mMessagesChangedWhilePaused = true;
+                return;
+            }
+            if(mMessagesChangedWhilePaused) {
+                mMessagesChangedWhilePaused=false;
+                reloadMessages(null);
                 return;
             }
             if (isPrivateConversation()

@@ -147,18 +147,12 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     @Override
     public Future<Boolean> updateOutgoingMessage(String channel, MessageInfo previous, MessageInfo replacement) {
-        Supplier<PrivateHistoryScope> history=captureHistory(channel,null);
         return executor.queue(() -> {
-            PrivateHistoryScope scope=history.get();
             if (!(previous.getStorageId() instanceof MyMessageId)) return false;
             MyMessageId id = (MyMessageId) previous.getStorageId();
-            // The outgoing row has already been assigned. Confirm it in its original
-            // physical store even if the peer changed nick or the view has since split.
-            if(id.privateHistory) {
-                if(id.scope==null)return false;
-                scope=id.scope;
-            } else if(scope!=null)return false;
-            boolean updated=store().updateOutgoingMessage(channel,id.fileDateId,id.id,previous,replacement,scope);
+            // Use the originally assigned owner, not a new identity lookup.
+            if(id.privateHistory&&id.scope==null)return false;
+            boolean updated=store().updateOutgoingMessage(channel,id.fileDateId,id.id,previous,replacement,id.scope);
             if (!updated) return false;
             replacement.setStorageId(id);
             synchronized (listeners) {

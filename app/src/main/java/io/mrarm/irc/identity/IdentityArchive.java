@@ -366,7 +366,7 @@ public final class IdentityArchive {
         if(!file.exists())return result;
         try(Cursor c=store.getReadableDatabase().rawQuery("SELECT p.field,p.atom,a.value,EXISTS(SELECT 1 FROM parameter_blocks b"
                 +" WHERE b.identity_id=? AND b.field=p.field AND b.atom=p.atom)"
-                +" FROM (SELECT field,atom FROM key_parameters WHERE identity_id=? AND (last_seen>=? OR "+pinned("identity_id")+")"
+                +" FROM (SELECT field,atom FROM key_parameters WHERE identity_id=? AND (last_seen>=? OR "+pinned("key_parameters.identity_id")+")"
                 +" UNION SELECT field,atom FROM parameter_blocks WHERE identity_id=?) p JOIN atoms a ON a.id=p.atom"
                 +" ORDER BY p.field,a.value LIMIT ? OFFSET ?",new String[]{str(node),str(node),
                         str(now-IdentityArchiveSettings.retentionDays(context)*DAY_MS),str(node),str(limit),str(offset)})){
@@ -992,11 +992,11 @@ public final class IdentityArchive {
     // A pin is a storage reference to a real private owner, not recognition evidence.
     // Retain every criterion of referenced technical nodes.
     private static String pinned(String id) {
-        return "("+id+" IN(SELECT identity_id FROM private_history_pins"
-                +" UNION ALL SELECT r.identity_id FROM private_account_pins p JOIN account_anchors x ON x.id=p.account_id"
-                +" JOIN recognition_keys r ON r.kind=1 AND r.p2=x.account"
-                +" JOIN identities t ON t.id=r.identity_id AND t.network=x.network"
-                +" JOIN atoms m ON m.id=r.p1 AND m.value=CASE x.mapping WHEN 1 THEN 'ASCII' WHEN 2 THEN 'RFC1459' ELSE 'STRICT_RFC1459' END))";
+        return "EXISTS(SELECT 1 FROM private_history_pins WHERE identity_id="+id
+                +" UNION ALL SELECT 1 FROM recognition_keys pk CROSS JOIN identities pt ON pt.id=pk.identity_id"
+                +" CROSS JOIN atoms pm ON pm.id=pk.p1 CROSS JOIN account_anchors px ON px.network=pt.network"
+                +" AND px.account=pk.p2 AND px.mapping=CASE pm.value WHEN 'ASCII' THEN 1 WHEN 'RFC1459' THEN 2 WHEN 'STRICT_RFC1459' THEN 3 END"
+                +" CROSS JOIN private_account_pins pr ON pr.account_id=px.id WHERE pk.identity_id="+id+" AND pk.kind=1)";
     }
     private static String activeKey(String alias) {
         return "("+alias+".last_seen>=? OR "+pinned(alias+".identity_id")+")";
@@ -1381,7 +1381,7 @@ public final class IdentityArchive {
 
     public synchronized boolean retained(long id) {
         return file.exists()&&android.database.DatabaseUtils.longForQuery(store.getReadableDatabase(),
-                "SELECT "+pinned("?"),new String[]{str(id)})!=0;
+                "SELECT "+pinned("?1"),new String[]{str(id)})!=0;
     }
 
     public synchronized Snapshot readIdentity(long id) {

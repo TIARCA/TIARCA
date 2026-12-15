@@ -51,6 +51,26 @@ public class IdentityArchiveTest {
         assertNull(archive.readIdentity(id));
     }
 
+    @Test public void accountPinRetainsOnlyMatchingNetworkAndMapping() {
+        long at=now-31L*86400000L;
+        IdentityRecognition.Sample retained=sample("Pinned",at);
+        IdentityRecognition.Sample other=new IdentityRecognition.Sample("network-b",
+                io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,"Other","ident123","cloak.example","acct",at);
+        assertTrue(archive.recordRecognitionBatch(Arrays.asList(new IdentityRecognition.Event(retained),
+                new IdentityRecognition.Event(other)),IdentityArchive.generation()));
+        long a=archive.findObservationNode(retained),b=archive.findObservationNode(other);
+        assertTrue(a>0&&b>0&&a!=b);
+        IdentityArchive.AccountAnchor account=archive.findAccountAnchor("network-a",
+                io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,"acct");
+        assertNotNull(account);
+        archive.pinPrivateOwner("server",archive.archiveInstance()+"/account/"+account.id);
+        assertTrue(archive.retained(a));
+        assertFalse(archive.retained(b));
+        archive.maintain(now,true);
+        assertNotNull(archive.readIdentity(a));
+        assertNull(archive.readIdentity(b));
+    }
+
     @Test public void disabledByDefaultAndNoPassiveCollectionWhenDisabled() {
         io.mrarm.irc.util.DefaultPreferences.get(context).edit().remove(IdentityArchiveSettings.ENABLED)
                 .remove(IdentityArchiveSettings.RETENTION).commit();
