@@ -35,6 +35,7 @@ public final class ChatLogStorageManager implements ServerConfigManager.Connecti
     private final Executor worker=new PoolSerialExecutor();
     private final Map<UUID,Long> lastMaintenance=new HashMap<>();
     private final Handler timer=new Handler(Looper.getMainLooper());
+    private final long startupUntil=android.os.SystemClock.elapsedRealtime()+60_000L;
     private volatile long globalLimit,defaultServerLimit;
     private int messageCounter;
     private final Set<UUID> pendingUpdates=new HashSet<>();
@@ -47,7 +48,7 @@ public final class ChatLogStorageManager implements ServerConfigManager.Connecti
         SettingsHelper.registerCallbacks(this);
         readLimits();
         config.addListener(this);
-        requestUpdate(null);
+        timer.postDelayed(()->requestUpdate(null),60_000L);
         timer.postDelayed(new Runnable() {
             @Override public void run() {
                 requestUpdate(null);
@@ -63,7 +64,7 @@ public final class ChatLogStorageManager implements ServerConfigManager.Connecti
     }
 
     public synchronized void requestUpdate(UUID server) {
-        if(globalPending)return;
+        if(globalPending||android.os.SystemClock.elapsedRealtime()<startupUntil)return;
         if(server==null)globalPending=true;
         else if(!pendingUpdates.add(server))return;
         requestUpdate(server,()->{
@@ -114,7 +115,7 @@ public final class ChatLogStorageManager implements ServerConfigManager.Connecti
         }
         lastMaintenance.keySet().retainAll(servers.keySet());
         // Also runs when the app is active but no new identities arrive.
-        IdentityArchive.get(context).maintain(now,false);
+        IdentityArchive.get(context).maintain(now,false,connections.getConnections().isEmpty());
         Map<UUID,Long> limits=new HashMap<>();
         for(ServerConfigData server:config.getServers())
             limits.put(server.uuid,server.storageLimit==0L?defaultServerLimit:server.storageLimit);

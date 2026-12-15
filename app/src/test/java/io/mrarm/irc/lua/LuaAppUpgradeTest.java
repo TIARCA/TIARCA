@@ -74,6 +74,7 @@ public class LuaAppUpgradeTest {
             ReflectionHelpers.setStaticField(LuaScriptStore.class, "instance", null);
             LuaScriptStore store = LuaScriptStore.get(app);
             LuaScriptStore.Script before = store.find(ON);
+            assertSame(before,store.ingressPolicy(ON));
             try {
                 store.updateSource(before, new LuaScriptStore.SourceDocument("bad.lua", new byte[]{0}));
                 fail("Invalid source accepted");
@@ -83,6 +84,8 @@ public class LuaAppUpgradeTest {
             LuaScriptStore.Script after = store.updateSource(before,
                     new LuaScriptStore.SourceDocument("new.lua", newCode));
             assertEquals(before.id, after.id);
+            assertSame(after,store.ingressPolicy(ON));
+            assertFalse(LuaScriptPolicyEpochs.same(before,store.ingressPolicy(ON)));
             assertEquals(before.name, after.name);
             assertEquals(before.serverIds, after.serverIds);
             assertTrue(after.enabled && after.allowSend && after.allowUserInfo &&
@@ -101,6 +104,7 @@ public class LuaAppUpgradeTest {
             assertArrayEquals(newCode, restarted.sourceBytes(restarted.find(ON)));
             assertEquals("42", restarted.storageSnapshot(ON).get(1));
             restarted.remove(ON);
+            assertNull(restarted.ingressPolicy(ON));
             assertFalse(new File(directory, ON + ".state.json").exists());
         } finally {
             LuaScriptStore.get(app).clearAll();

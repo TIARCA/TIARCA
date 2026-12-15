@@ -62,9 +62,8 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
     }
 
     private void refreshServerLogs(Context context) {
-        if (mAsyncTask != null)
-            return;
         mServerLogEntries.clear();
+        notifyDataSetChanged();
         mAsyncTask = new SpaceCalculateTask(context, this);
         mAsyncTask.execute();
     }
@@ -475,7 +474,7 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
             }
             mMainHandler.post(() -> {
                 StorageSettingsAdapter adapter = mAdapter.get();
-                if (adapter != null)
+                if (adapter != null && adapter.mAsyncTask == this)
                     adapter.mAsyncTask = null;
             });
         }
@@ -491,7 +490,7 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
         private long calculateDirectorySize(File file, long blockSize) {
             File[] files = file.listFiles();
             if (files == null)
-                return 0L;
+                return file.isFile()?(file.length()+blockSize-1)/blockSize*blockSize:0L;
             long ret = blockSize;
             for (File subfile : files) {
                 if (subfile.isDirectory())
@@ -505,7 +504,7 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
         private void publish(Object value) {
             mMainHandler.post(() -> {
                 StorageSettingsAdapter adapter = mAdapter.get();
-                if (adapter == null)
+                if (adapter == null || adapter.mAsyncTask != this)
                     return;
                 if (value instanceof ServerLogsEntry) {
                     adapter.addEntry((ServerLogsEntry) value);
@@ -516,6 +515,28 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
             });
         }
 
+    }
+
+    static boolean activityAlive(Context context) {
+        while(context instanceof android.content.ContextWrapper) {
+            if(context instanceof android.app.Activity) {
+                android.app.Activity activity=(android.app.Activity)context;
+                return !activity.isFinishing()&&!activity.isDestroyed();
+            }
+            Context base=((android.content.ContextWrapper)context).getBaseContext();
+            if(base==context)break;
+            context=base;
+        }
+        return false;
+    }
+
+    static void dismissProgress(AlertDialog dialog) {
+        if(!dialog.isShowing()||!activityAlive(dialog.getContext())||dialog.getWindow()==null||
+                !dialog.getWindow().getDecorView().isAttachedToWindow())return;
+        try {dialog.dismiss();}
+        catch(IllegalArgumentException detached) {
+            android.util.Log.w("ChatLogStorage","Progress window already detached",detached);
+        }
     }
 
     private class RemoveDataTask {
@@ -542,10 +563,11 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
                 catch(Exception e) {android.util.Log.w("ChatLogStorage","Unable to clear data",e);success=false;}
                 final boolean ok=success;
                 new Handler(Looper.getMainLooper()).post(() -> {
-                    if (mAlertDialog.isShowing())
-                        mAlertDialog.dismiss();
-                    refreshServerLogs(mContext);
-                    if(!ok)android.widget.Toast.makeText(mContext,R.string.history_failed,android.widget.Toast.LENGTH_LONG).show();
+                    dismissProgress(mAlertDialog);
+                    if (activityAlive(mContext)) {
+                        refreshServerLogs(mContext);
+                        if(!ok)android.widget.Toast.makeText(mContext,R.string.history_failed,android.widget.Toast.LENGTH_LONG).show();
+                    }
                 });
             });
         }

@@ -40,6 +40,17 @@ public class IdentityArchiveTest {
                 nick,"ident123","cloak.example","acct",at);
     }
 
+    @Test public void recordingDoesNotRunGlobalRetentionAndExplicitMaintenanceStillDoes() {
+        IdentityRecognition.Sample old=sample("Old",now-31L*86400000L);
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(old)),
+                IdentityArchive.generation()));
+        long id=archive.findObservationNode(old);
+        assertTrue(id>0);
+        assertNotNull(archive.readIdentity(id));
+        archive.maintain(now,true);
+        assertNull(archive.readIdentity(id));
+    }
+
     @Test public void disabledByDefaultAndNoPassiveCollectionWhenDisabled() {
         io.mrarm.irc.util.DefaultPreferences.get(context).edit().remove(IdentityArchiveSettings.ENABLED)
                 .remove(IdentityArchiveSettings.RETENTION).commit();

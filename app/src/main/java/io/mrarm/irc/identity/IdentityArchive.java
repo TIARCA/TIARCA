@@ -256,12 +256,7 @@ public final class IdentityArchive {
             throw e;
         } finally { db.endTransaction(); }
         for (Long id : changed) invalidate(id);
-        // Maintenance failure must not report an already committed batch as failed.
-        try {maintain(System.currentTimeMillis(), false);}
-        catch(android.database.sqlite.SQLiteException e) {
-            clearCache();clearComponents();lastPrune=0;
-            Log.w("IdentityArchive","Maintenance deferred after committed batch",e);
-        }
+        // Retention is owned by the history maintenance worker, never by a live observation.
         return true;
     }
 
@@ -1466,16 +1461,21 @@ public final class IdentityArchive {
         cacheBytes = 0;
     }
 
-    /** Run at startup and after batches, at most daily unless retention was changed. */
-    public synchronized void maintain(long now, boolean force) {
+    /** Periodic retention; physical compaction is reserved for offline or explicit work. */
+    public void maintain(long now, boolean force) {maintain(now,force,force);}
+
+    public synchronized void maintain(long now,boolean force,boolean compact) {
         try (io.mrarm.irc.config.RestoreSafety.Maintenance lease =
                      io.mrarm.irc.config.RestoreSafety.tryMaintenance(context)) {
             if (lease == null) return;
-            maintainLocked(now, force);
+            long start=android.os.SystemClock.elapsedRealtime();
+            maintainLocked(now, force, compact);
+            long elapsed=android.os.SystemClock.elapsedRealtime()-start;
+            if(elapsed>=1000) Log.i("IdentityArchive","Maintenance ms="+elapsed+" compactAllowed="+compact);
         }
     }
 
-    private void maintainLocked(long now, boolean force) {
+    private void maintainLocked(long now, boolean force,boolean compact) {
         if (now <= 0) throw new IllegalArgumentException("Invalid timestamp");
         if (!file.exists() || (!force && lastPrune != 0 && now >= lastPrune && now-lastPrune < DAY_MS)) return;
         long cutoff = now - IdentityArchiveSettings.retentionDays(context)*DAY_MS;
@@ -1522,7 +1522,7 @@ public final class IdentityArchive {
         }
         // Serialized worker maintenance only; small holes are reused by SQLite.
         try {
-            if(io.mrarm.chatlib.android.storage.SQLiteCompactionPolicy.shouldCompact(db))
+            if(compact&&io.mrarm.chatlib.android.storage.SQLiteCompactionPolicy.shouldCompact(db))
                 db.execSQL("VACUUM");
         } catch(android.database.sqlite.SQLiteException e) {
             Log.w("IdentityArchive","Compaction deferred; freed pages remain reusable",e);

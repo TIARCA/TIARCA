@@ -506,20 +506,25 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             Set<String> owners=privateCutoff>0
                     ?inactivePrivateOwners(current.owners,privateCutoff,privateProtections.get(),groups)
                     :Collections.emptySet();
-            return deleteHistoriesNow(current,channels,owners,true);
+            return deleteHistoriesNow(current,channels,owners,true,false);
         },null,null);
     }
 
     /** Whole-history deletion needs only the aggregate, not daily slices. */
     private int deleteHistoriesNow(HistoryInventory current,Set<String> channels,Set<String> owners,
                                    boolean maintenance) {
+        return deleteHistoriesNow(current,channels,owners,maintenance,true);
+    }
+
+    private int deleteHistoriesNow(HistoryInventory current,Set<String> channels,Set<String> owners,
+                                   boolean maintenance,boolean compact) {
         int count=channels.size()+owners.size();
         if(count>0){
             store().deleteHistories(-1,channels,owners);
             current.channels.keySet().removeAll(channels);
             current.owners.keySet().removeAll(owners);
         }
-        if(maintenance||count>0)pruneEmptyDailyFilesNow();
+        if(maintenance||count>0)store().prune(getDateIdentifier(new Date()),compact);
         if(count>0){
             publishInventory(current,true,true);
             notifyHistoriesDeleted();
@@ -617,8 +622,8 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                 }
             }
             if(count>0) {
-                // Ordinary daily maintenance handles unrelated empty or fragmented files.
-                pruneEmptyDailyFilesNow();
+                // Quota enforcement reuses free pages without blocking on VACUUM.
+                store().prune(getDateIdentifier(new Date()),false);
                 aggregateInventory(snapshot);
                 notifyHistoriesDeleted();
             }

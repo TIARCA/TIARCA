@@ -122,6 +122,14 @@ public final class LuaScriptStore {
     private final LuaScriptStorage storage;
     private final LuaAutoModStorage autoModStorage;
     private final ArrayList<Script> scripts = new ArrayList<>();
+    private volatile List<Script> ingressPolicies=Collections.emptyList();
+
+    private void publishPolicies(){ingressPolicies=Collections.unmodifiableList(new ArrayList<>(scripts));}
+    List<Script> ingressPolicies(){return ingressPolicies;}
+    Script ingressPolicy(String id){
+        for(Script s:ingressPolicies)if(s.id.equals(id))return s;
+        return null;
+    }
     private final Map<String, String> ephemeralLogs = new HashMap<>();
     private final Map<String, Output> ephemeralOutputs = new HashMap<>();
 
@@ -171,6 +179,7 @@ public final class LuaScriptStore {
                 throw new IllegalStateException("Cannot initialize Lua approvals", error);
             }
         }
+        publishPolicies();
     }
 
     private void load() {
@@ -287,6 +296,7 @@ public final class LuaScriptStore {
 
     private void save() throws IOException {
         writeIndex(index, scripts);
+        publishPolicies();
     }
 
     private static void writeIndex(AtomicFile target, List<Script> entries) throws IOException {
@@ -534,6 +544,7 @@ public final class LuaScriptStore {
             int i = scripts.indexOf(s);
             if (i >= 0) scripts.set(i, s.configured(s.serverIds, false, false,
                     false, false, false, reason));
+            publishPolicies();
         }
         // Only alert for an automatic transition from enabled to disabled.
         if (s.enabled) LuaFailureNotifications.post(context, s.id, s.name, reason);
@@ -815,6 +826,7 @@ public final class LuaScriptStore {
                 // Keep the previous copy for next startup and prevent stale
                 // approvals from running against an unavailable active store.
                 scripts.clear();
+                publishPolicies();
                 ephemeralLogs.clear();
                 ephemeralOutputs.clear();
                 failure.addSuppressed(recovery);
@@ -830,6 +842,7 @@ public final class LuaScriptStore {
         installPreparedDirectory(prepared.directory);
         scripts.clear();
         scripts.addAll(prepared.scripts);
+        publishPolicies();
         ephemeralLogs.clear();
         ephemeralOutputs.clear();
         FilePersistence.cleanupTree(previousDirectory);

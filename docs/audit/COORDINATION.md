@@ -8,3 +8,5 @@ Dal 14 dicembre 2026 la [roadmap unica](../lua/NATIVE_CLEANUP_ROADMAP.md) sostit
 - Rapporto per blocco: SHA iniziale/finale, perimetro, byte Java, perimetro storico e sorgenti per linguaggio prima/dopo, scostamento dal tetto, soluzione scelta e alternative, test/CI effettivi, misure risorse e rischi non verificati. Non dichiarare completato per semplice scansione o CI verde.
 - Conservare storico audit e test. Non aggiornare attestazioni individuali come requisito ordinario. Non introdurre funzioni estranee al piano; niente Candidate, merge, main, versioni, tag o release senza via esplicito.
 - I riscontri A45 restano consultabili nel [registro storico](README.md) e nella versione precedente di questo documento al commit `a7153b612d699c2b71de8b8a5d7b05358c09d940`. Non risultano automaticamente risolti.
+
+- 15 dicembre: Candidate #229 non accettata (lag/crash). Blocchi 5–8, 11–12 riaperti per correzione e validazione reale; v0.9.10 invariata. Dettagli e limiti in NATIVE_CLEANUP_ROADMAP.md.

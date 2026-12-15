@@ -255,7 +255,7 @@ public final class PrivateHistoryManager {
                 if(entries==null)reconcile(ctx,server,Collections.emptySet());
             }
             archive.finishAccountPinInventory(namespace);
-            archive.maintain(System.currentTimeMillis(),true);
+            archive.maintain(System.currentTimeMillis(),false);
         }
     }
 

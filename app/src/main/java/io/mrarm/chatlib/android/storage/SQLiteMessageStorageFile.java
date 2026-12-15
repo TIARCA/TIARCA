@@ -369,7 +369,9 @@ public final class SQLiteMessageStorageFile {
         }
     }
 
-    synchronized int prune(long today){
+    synchronized int prune(long today){return prune(today,true);}
+
+    synchronized int prune(long today,boolean compact){
         open();secureDelete();db.beginTransaction();
         int days;
         try{
@@ -381,7 +383,7 @@ public final class SQLiteMessageStorageFile {
             db.execSQL("DELETE FROM tiarca_private_peers WHERE day<? AND day NOT IN (SELECT day FROM "+HISTORY+")",new Object[]{today});
             db.setTransactionSuccessful();
         }finally{db.endTransaction();}
-        compact();
+        if(compact)compact();
         return days;
     }
 

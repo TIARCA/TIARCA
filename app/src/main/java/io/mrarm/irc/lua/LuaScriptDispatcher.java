@@ -93,56 +93,19 @@ public final class LuaScriptDispatcher {
     // Separate writer: transport/storage producers never wait on Lua execution.
     private final HandlerThread ingressThread=new HandlerThread("tiarca-lua-ingress");
     private final Handler writer;
-    private final java.util.concurrent.Semaphore ingressCredits=new java.util.concurrent.Semaphore(128,true),
-            controlCredits=new java.util.concurrent.Semaphore(8*LuaDiagnosticService.MAX_ACTIONS+32,true);
-    private final java.util.ArrayDeque<java.util.function.BooleanSupplier> ingress=new java.util.ArrayDeque<>();
-
+    private final LuaIngressQueue ingress;
     private boolean postIngress(java.util.function.BooleanSupplier work){
         boolean background=Looper.myLooper()!=main.getLooper()&&Looper.myLooper()!=io.getLooper()&&
                 Looper.myLooper()!=writer.getLooper();
-        java.util.concurrent.CountDownLatch saved=new java.util.concurrent.CountDownLatch(1);
-        java.util.concurrent.Semaphore credits=background?ingressCredits:controlCredits;
-        try{
-            if(background)credits.acquire();
-            else if(!credits.tryAcquire()){
-                metrics.inc(LuaEngineMetrics.Count.INPUT_FULL);
-                android.util.Log.e("TIARCA-Lua","Ingress under backpressure; request not accepted");
-                return false;
-            }
-        }catch(InterruptedException stopped){Thread.currentThread().interrupt();return false;}
-        ingressPeak.accumulateAndGet(queuedEvents.incrementAndGet(),Math::max);
-        if(writer.post(()->{
-            ingress.add(()->{
-                if(!work.getAsBoolean())return false;
-                credits.release();saved.countDown();return true;
-            });
-            if(ingress.size()==1)drainIngress();
-        })){
-            // ChannelData waits for message storage; on this path backpressure
-            // reaches the IRC reader instead of creating another unbounded queue.
-            if(background)try{
-                while(running&&!saved.await(1,java.util.concurrent.TimeUnit.SECONDS)){}
-            }catch(InterruptedException stopped){Thread.currentThread().interrupt();return false;}
-            return true;
-        }
-        queuedEvents.decrementAndGet();credits.release();return false;
-    }
-
-    private void drainIngress(){
-        for(int i=0;i<128&&!ingress.isEmpty();i++){
-            try{
-                if(!ingress.peek().getAsBoolean()){writer.postDelayed(this::drainIngress,1000L);return;}
-            }catch(RuntimeException failure){inboxError(failure);writer.postDelayed(this::drainIngress,1000L);return;}
-            ingress.remove();queuedEvents.decrementAndGet();
-        }
-        if(!ingress.isEmpty())writer.post(this::drainIngress);
+        if(ingress.offer(work,background))return true;
+        metrics.inc(LuaEngineMetrics.Count.INPUT_FULL);
+        android.util.Log.e("TIARCA-Lua","Ingress unavailable; event not admitted");
+        return false;
     }
     // Coordinator worker only; live identity resolution never delays the IRC parser.
     private final LuaArchiveIdentity archiveIdentity = new LuaArchiveIdentity();
     // Coordinator worker only; the sandbox caches the last full committed revision.
     private final Map<String,LuaScriptStorage.Snapshot> sentStorage = new HashMap<>();
-    private final AtomicInteger queuedEvents = new AtomicInteger();
-    private final AtomicInteger ingressPeak=new AtomicInteger();
     private final Map<Integer, Pending> pending = new ConcurrentHashMap<>();
     private final LuaEventSubscriptions subscriptions = new LuaEventSubscriptions();
     private final AtomicInteger identityEpoch = new AtomicInteger();
@@ -366,6 +329,8 @@ public final class LuaScriptDispatcher {
         ioThread.start();
         io = new Handler(ioThread.getLooper());
         ingressThread.start();writer=new Handler(ingressThread.getLooper());
+        ingress=new LuaIngressQueue(4096,8*LuaDiagnosticService.MAX_ACTIONS+32,
+                (task,delay)->writer.postDelayed(task,delay),this::inboxError);
     }
 
     public void start() {
@@ -983,7 +948,7 @@ public final class LuaScriptDispatcher {
         } else if ("perf".equals(builtin)) {
             for (String line : metrics.lines()) lines.add("[Lua] " + line);
             lines.add("[Lua] " + metrics.outageLine(SystemClock.elapsedRealtime()));
-            lines.add("[Lua] Ingressi: "+queuedEvents.get()+"; picco "+ingressPeak.get()
+            lines.add("[Lua] Ingressi: "+ingress.pending()+"; picco "+ingress.peak()
                     +"; callback attivi "+dispatchSlots.size()+"/"+dispatchSlots.peak());
             lines.add("[Lua] AutoMod azioni in attesa: "+autoEffects.size()+"; picco "+autoEffects.peak()
                     +"; accodate "+metrics.count(LuaEngineMetrics.Count.AUTO_EFFECT_QUEUED)
@@ -1169,7 +1134,8 @@ public final class LuaScriptDispatcher {
     private List<LuaScriptStore.Script> eventRecipients(String server, String event,
                                                         String onlyScriptId) {
         List<LuaScriptStore.Script> result = new ArrayList<>();
-        for (LuaScriptStore.Script script : store.enabledOn(server)) {
+        for (LuaScriptStore.Script script : store.ingressPolicies()) {
+            if (!script.isEnabledOn(server)) continue;
             if (onlyScriptId != null && !onlyScriptId.equals(script.id)) continue;
             if (("account".equals(event) || "chghost".equals(event)) && !script.allowUserInfo) continue;
             if ("journal_status".equals(event) && !script.allowStorage) continue;
@@ -1202,7 +1168,7 @@ public final class LuaScriptDispatcher {
 
     /** Idle worker maintenance, never a condition for accepting a message. */
     private void maintainAutoModDatabases(){
-        if(!running||queuedEvents.get()!=0||dispatchSlots.size()!=0)return;
+        if(!running||ingress.pending()!=0||dispatchSlots.size()!=0)return;
         try{
             if(inbox.recovering())pruneInbox();
             if(inbox.count()==0){store.compactStorageFreedPages();inbox.compactFreedPages();}
@@ -1224,13 +1190,15 @@ public final class LuaScriptDispatcher {
 
     private int currentInboxPolicy(String id) {
         synchronized(store) {
-            return inboxPolicies.current(id,store.find(id));
+            synchronized(inboxPolicies) {
+                return inboxPolicies.current(id,store.find(id));
+            }
         }
     }
 
     private int captureInboxPolicy(LuaScriptStore.Script snapshot) {
-        synchronized(store) {
-            LuaScriptStore.Script current=store.find(snapshot.id);
+        synchronized(inboxPolicies) {
+            LuaScriptStore.Script current=store.ingressPolicy(snapshot.id);
             int epoch=inboxPolicies.current(snapshot.id,current);
             return LuaScriptPolicyEpochs.same(snapshot,current)?epoch:-1;
         }
@@ -1301,7 +1269,7 @@ public final class LuaScriptDispatcher {
         boolean retry=!initializeInbox();
         if(!retry)for(LuaScriptStore.Script script:store.list()){
             if(!script.enabled||!subscriptions.confirmed(script.id,"")||dispatchSlots.busy(script.id))continue;
-            if(controlCredits.availablePermits()<(dispatchSlots.size()+1)*LuaDiagnosticService.MAX_ACTIONS){retry=true;continue;}
+            if(ingress.controlAvailable()<(dispatchSlots.size()+1)*LuaDiagnosticService.MAX_ACTIONS){retry=true;continue;}
             // Throttle materialization, not admission, when effects await IRC pacing.
             if(queuedAutoMod(script)&&autoEffects.size()>=256){retry=true;continue;}
             try{
