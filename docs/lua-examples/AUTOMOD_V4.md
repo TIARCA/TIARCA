@@ -48,6 +48,10 @@ Escalation condivisa tra B2/C; scadenza dopo 24 ore. Al livello 5 il cooldown di
 
 Configurazione (sette campi scalari), canali, whitelist, campioni, infrazioni, ricevute inbox e statistiche sono in SQLite. L'aggiornamento schema 7→8 elimina solo lo stato A/B1 e converte le preferenze; lo schema 11 e i vecchi backup materializzano l'eccezione implicita di micaela. I nuovi backup conservano anche la rimozione della voce. Il backup portabile mantiene impostazioni e statistiche, non riferimenti ai nodi locali o campioni di moderazione. I contatori MONITOR storici rimangono leggibili: non indicano una modalità ancora operativa.
 
+## Carico e diagnostica
+
+Il coordinatore filtra le osservazioni delle versioni ufficiali riconosciute tramite hash, secondo le configurazioni persistenti, senza scavalcare comandi già accodati. Le callback senza azioni non scrivono ricevute superflue; le mutazioni e i piani journal rimangono recuperabili. `/lua perf` misura su richiesta la CPU dei processi e dei worker (100% = tutti i core disponibili), con intervallo effettivo, media e picco campionato. Il primo intervallo può partire dall'avvio; dopo un riavvio del sandbox riparte la sua misura. I contatori di filtro sono per consegna, non per evento IRC.
+
 ## Validazione
 
 CI copre il protocollo B2/C, migrazione, configurazioni e restore, scope del canale, infrazioni, whitelist e workload sintetico LIVE; nessuna azione dei test host raggiunge un server IRC. Dopo la CI occorre la Candidate firmata con test manuali della migrazione, dell'effettivo stato dei motori, delle azioni e dell'occupazione RAM/database.

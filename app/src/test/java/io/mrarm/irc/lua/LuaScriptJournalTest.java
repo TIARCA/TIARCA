@@ -45,6 +45,18 @@ public class LuaScriptJournalTest {
         assertEquals(java.util.Arrays.asList("{\"event\":\"prefix\"}",line),Files.readAllLines(file.toPath()));
     }
 
+    @Test public void multiLinePlanResumesAcrossRecordBoundaryWithoutDuplicates() throws Exception {
+        String first="{\"event\":\"one\"}",second="{\"event\":\"two\"}";
+        String plan=journal.plan(SCRIPT,A,java.util.Arrays.asList(first,second));
+        File file=new File(((Context)ApplicationProvider.getApplicationContext()).getFilesDir(),
+                "lua_journals/"+SCRIPT+"/"+A+".jsonl");
+        assertTrue(file.getParentFile().isDirectory()||file.getParentFile().mkdirs());
+        Files.write(file.toPath(),(first+"\n"+second.substring(0,5)).getBytes(StandardCharsets.UTF_8));
+        assertEquals(2,journal.applyPlan(SCRIPT,A,plan));
+        assertEquals(2,journal.applyPlan(SCRIPT,A,plan));
+        assertEquals(java.util.Arrays.asList(first,second),Files.readAllLines(file.toPath()));
+    }
+
     @Before public void setup() {
         Context app = ApplicationProvider.getApplicationContext();
         journal = new LuaScriptJournal(app);

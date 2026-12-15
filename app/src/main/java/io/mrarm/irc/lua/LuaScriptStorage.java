@@ -50,6 +50,7 @@ final class LuaScriptStorage {
             return previous!=null&&values.equals(previous.values)?previous:this;
         }
 
+        String value(String key){return values.get(key);}
         LinkedHashMap<String,String> copyValues() {
             return new LinkedHashMap<>(values);
         }

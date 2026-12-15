@@ -27,6 +27,20 @@ public class LuaIngressQueueTest {
         assertTrue(q.offer(()->true,true));
     }
 
+    @Test public void pauseParksFailedAdmissionAndResumePreservesFifo(){
+        ArrayDeque<Runnable> tasks=new ArrayDeque<>();
+        AtomicBoolean ready=new AtomicBoolean();
+        List<Integer> written=new ArrayList<>();
+        LuaIngressQueue q=new LuaIngressQueue(3,1,(task,delay)->{tasks.add(task);return true;},e->{throw new AssertionError(e);});
+        assertTrue(q.offer(()->{if(!ready.get())return false;written.add(1);return true;},true));
+        assertTrue(q.offer(()->{written.add(2);return true;},true));
+        assertEquals(1,tasks.size());
+        tasks.remove().run();q.pauseRetries();
+        tasks.remove().run();assertTrue(tasks.isEmpty());assertEquals(2,q.pending());
+        ready.set(true);q.resumeRetries();tasks.remove().run();
+        assertEquals(Arrays.asList(1,2),written);assertEquals(0,q.pending());
+    }
+
     @Test public void rejectedSchedulerReturnsPermit(){
         LuaIngressQueue q=new LuaIngressQueue(1,1,(task,delay)->false,e->{});
         assertFalse(q.offer(()->true,true));assertEquals(0,q.pending());

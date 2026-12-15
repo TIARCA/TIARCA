@@ -208,6 +208,12 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
             return recovery.insert(values);
         }
     }
+    synchronized boolean hasPending(String script){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM inbox WHERE script=? LIMIT 1",new String[]{script})){
+            return c.moveToFirst()||(spill&&recovery.hasPending(script));
+        }
+    }
+
     synchronized Row first(String script){
         try(Cursor c=getReadableDatabase().rawQuery("SELECT id,at,generation,policy,script,hash,server,channel,nick,text,source,session,sender,anchor,membership,received,plan"
                 +" FROM inbox WHERE script=? ORDER BY id LIMIT 1",new String[]{script})){

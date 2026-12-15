@@ -1,4 +1,18 @@
 package io.mrarm.irc.lua;
+import static io.mrarm.irc.lua.LuaModerationPolicy.v4Script;
+import io.mrarm.irc.lua.LuaScriptStorage.Snapshot;
+import android.util.Log;
+import androidx.appcompat.widget.AppCompatButton;
+import android.app.Activity;
+import android.database.sqlite.SQLiteException;
+import android.os.Process;
+import io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static io.mrarm.irc.lua.LuaEngineMetrics.Count.*;
+import static io.mrarm.irc.lua.LuaDiagnosticService.*;
 
 import android.content.ComponentName;
 import android.content.Context;
@@ -52,13 +66,7 @@ import io.mrarm.chatlib.irc.ServerConnectionApi;
 import io.mrarm.irc.ServerConnectionInfo;
 import io.mrarm.irc.ServerConnectionManager;
 
-/**
- * Main-process gatekeeper for script capabilities.
- *
- * Lua never receives a Context, ChatApi, password, user@host or socket. Events
- * are copied into small IPC values. Even if a Lua script requests tiarca.send,
- * this class enforces current opt-in, server/target scope and a send rate limit.
- */
+/** Host gate: bounded IPC, explicit consent, target scope and send pacing. */
 public final class LuaScriptDispatcher {
     private static LuaScriptDispatcher instance;
     private static final long SEND_INTERVAL_MS = 5000L;
@@ -75,22 +83,25 @@ public final class LuaScriptDispatcher {
 
     private final Context context;
     private final LuaScriptStore store;
-    // Generic journal: no moderation rules or subscriptions in the Android host.
+    // Generic journal; rules stay in Lua.
     private final LuaScriptJournal journal;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final HandlerThread ioThread = new HandlerThread("tiarca-lua-ipc");
     private final Handler io;
     private final AtomicInteger sequence = new AtomicInteger();
     private volatile String observationSession = UUID.randomUUID().toString();
-    private final java.util.concurrent.atomic.AtomicLong observationSequence = new java.util.concurrent.atomic.AtomicLong();
+    private final AtomicLong observationSequence = new AtomicLong();
     private final LuaDispatchSlots dispatchSlots = new LuaDispatchSlots();
     private final LuaEngineMetrics metrics = new LuaEngineMetrics();
+    private final LuaEngineMetrics.Cpu appCpu=new LuaEngineMetrics.Cpu(),sandboxCpu=new LuaEngineMetrics.Cpu(),
+            sandboxWorkerCpu=new LuaEngineMetrics.Cpu(),ioCpu=new LuaEngineMetrics.Cpu(),writerCpu=new LuaEngineMetrics.Cpu();
+    private final long workerStart=SystemClock.elapsedRealtime();
     private final LuaAutoModInbox inbox;
     private final LuaScriptPolicyEpochs inboxPolicies = new LuaScriptPolicyEpochs();
     private String initializedSession;
-    private final java.util.concurrent.atomic.AtomicBoolean pumping=new java.util.concurrent.atomic.AtomicBoolean();
+    private final AtomicBoolean pumping=new AtomicBoolean();
     private final Map<String,LuaIdentityQuery> liveQueries=new ConcurrentHashMap<>();
-    // Separate writer: transport/storage producers never wait on Lua execution.
+    // Writer never blocks IRC producers.
     private final HandlerThread ingressThread=new HandlerThread("tiarca-lua-ingress");
     private final Handler writer;
     private final LuaIngressQueue ingress;
@@ -98,36 +109,36 @@ public final class LuaScriptDispatcher {
         boolean background=Looper.myLooper()!=main.getLooper()&&Looper.myLooper()!=io.getLooper()&&
                 Looper.myLooper()!=writer.getLooper();
         if(ingress.offer(work,background))return true;
-        metrics.inc(LuaEngineMetrics.Count.INPUT_FULL);
-        android.util.Log.e("TIARCA-Lua","Ingress unavailable; event not admitted");
+        metrics.inc(INPUT_FULL);
+        Log.e("TIARCA-Lua","Ingress unavailable; event not admitted");
         return false;
     }
-    // Coordinator worker only; live identity resolution never delays the IRC parser.
+    // Identity resolves off the IRC parser.
     private final LuaArchiveIdentity archiveIdentity = new LuaArchiveIdentity();
-    // Coordinator worker only; the sandbox caches the last full committed revision.
-    private final Map<String,LuaScriptStorage.Snapshot> sentStorage = new HashMap<>();
+    // Worker-owned storage mirror.
+    private final Map<String,Snapshot> sentStorage = new HashMap<>();
     private final Map<Integer, Pending> pending = new ConcurrentHashMap<>();
     private final LuaEventSubscriptions subscriptions = new LuaEventSubscriptions();
     private final AtomicInteger identityEpoch = new AtomicInteger();
-    // Main-looper only: one worker may queue many requests but execute just one.
+    // Main owns crash bookkeeping.
     private final LuaCrashTracker crashTracker = new LuaCrashTracker();
     private final Map<String, Long> lastScriptSend = new HashMap<>();
     private final Map<String, Long> lastServerSend = new HashMap<>();
-    // Main-thread only. Tabs opened by script PVTs, never pre-existing conversations.
+    // Main owns only script-opened PVTs.
     private final LuaPrivateTabTracker privateTabs = new LuaPrivateTabTracker();
     private final Map<String, PrivateTabWatcher> privateTabWatchers = new HashMap<>();
-    // Accessed only on ioThread; scripts cannot bypass the ordered, bounded pacing.
+    // Worker-owned bounded pacing.
     private final LuaModerationPacer moderationPacer = new LuaModerationPacer();
     private final LuaAutoModEffectQueue<AutoEffect> autoEffects=new LuaAutoModEffectQueue<>();
-    // Worker only: space actual automatic command execution even after a stalled looper.
+    // Worker spaces actual effects.
     private final LuaConsoleState console = new LuaConsoleState();
-    // Main thread only. Scoped restarts do not replace other network VMs.
+    // Main owns per-network restarts.
     private final Map<String, RestartBatch> restarts = new HashMap<>();
     private final Map<String, Long> lastWho = new HashMap<>();
     private final Runnable timerTick = new Runnable() {
         @Override public void run() {
             if (!running) return;
-            recoverMissingSandbox();
+            reconcileBinding();
             for (ServerConnectionInfo conn :
                     ServerConnectionManager.getInstance(context).getConnections()) {
                 if (conn.isConnected())
@@ -145,7 +156,7 @@ public final class LuaScriptDispatcher {
     private final LuaSandboxRecovery recovery = new LuaSandboxRecovery();
     private final Runnable retrySandbox = this::reconcileBinding;
     private final Runnable bindTimeout = this::onBindTimeout;
-    // All fields below are main-looper only.
+    // Main-looper state.
     private LuaSandboxExit.Identity sandboxIdentity;
     private ExitCheck exitCheck;
     private long crashGeneration;
@@ -180,7 +191,7 @@ public final class LuaScriptDispatcher {
         }
     }
 
-    /** Raw event shared by admitted recipients; materialize only on activation. */
+    /** Shared raw event; materialize at dispatch. */
     private static final class EventInput {
         final String event,server,channel,nick,text,messageType,source,historyIdent,historyHost;
         final String[] sender;
@@ -271,7 +282,7 @@ public final class LuaScriptDispatcher {
         final String hash,kind,target,value;
         final int policy;
         AutoEffect(Pending original,String hash,String kind,String target,String value,int policy) {
-            // Do not retain the event text, sample replay Bundle, storage projection or slot.
+            // No retained payload, projection or ticket.
             request=new Pending(original.scriptId,original.server,original.channel,original.nick,
                     original.event,true,original.generation);
             request.archiveCapture=original.archiveCapture;
@@ -329,14 +340,14 @@ public final class LuaScriptDispatcher {
         ioThread.start();
         io = new Handler(ioThread.getLooper());
         ingressThread.start();writer=new Handler(ingressThread.getLooper());
-        ingress=new LuaIngressQueue(4096,8*LuaDiagnosticService.MAX_ACTIONS+32,
+        ingress=new LuaIngressQueue(4096,8*MAX_ACTIONS+32,
                 (task,delay)->writer.postDelayed(task,delay),this::inboxError);
     }
 
     public void start() {
         main.post(() -> {
             running = true;
-            writer.post(this::initializeInbox);
+            writer.post(()->{ingress.resumeRetries();initializeInbox();});
             reconcileBinding();
             main.removeCallbacks(timerTick);
             main.postDelayed(timerTick, TICK_INTERVAL_MS);
@@ -344,42 +355,43 @@ public final class LuaScriptDispatcher {
     }
 
     public void stop() {
-        main.post(() -> {
-            running = false;
+        running=false;
+        Runnable stop=()->{
             invalidateInboxPolicy();
             main.removeCallbacks(timerTick);
-            io.post(this::clearModerationQueues);
-            abortRestarts();
             reconcileBinding();
-        });
+            io.removeCallbacksAndMessages(null);
+            io.post(()->{clearModerationQueues();sentStorage.clear();pumping.set(false);});
+            writer.post(ingress::pauseRetries);
+            for(String server:new ArrayList<>(privateTabWatchers.keySet()))unwatchScriptPrivateTabs(server);
+        };
+        if(Looper.myLooper()==main.getLooper())stop.run();else main.post(stop);
     }
 
-    /** Called after a user enables/disables/imports/deletes a script. */
-    public void reload() {
+    /** Settings-driven reload. */
+    public void reload() {reload(false);}
+    private void reloadActive(){reload(true);}
+    private void reload(boolean requireRunning) {
+        String session=observationSession;
         main.post(() -> {
-            running = true; // Allow on-demand script validation from Settings.
+            if(!session.equals(observationSession)||(requireRunning&&!running))return;
+            running = true; // Settings may validate scripts without a connection.
+            writer.post(ingress::resumeRetries);
             refreshInboxPolicies();
             crashTracker.reset();
             crashGeneration++;
-            // Automatic decisions remain valid for unchanged scripts. Manual
-            // reservations and confirmation callbacks retain their reload guard.
+            // Unchanged automatic decisions survive; invalidate manual reservations.
             io.post(moderationPacer::invalidateReservations);
             abortRestarts();
             reconcileBinding();
             main.removeCallbacks(timerTick);
             main.postDelayed(timerTick, TICK_INTERVAL_MS);
             if (remote != null) {
-                // Discard replies from the old script generation. A reset may
-                // invalidate in-flight events but must not disable new scripts.
+                // Reject old-generation replies, not the new script.
                 clearPending();
                 io.post(this::loadAll);
             }
         });
-    }
-
-    private void recoverMissingSandbox() {
-        // A timer or new IRC connection cannot bypass the retry delay.
-        reconcileBinding();
     }
 
     private void detachBinding() {
@@ -427,9 +439,9 @@ public final class LuaScriptDispatcher {
         main.removeCallbacks(retrySandbox);
         ServiceConnection attempt = newBinding();
         binding = attempt;
-        metrics.inc(LuaEngineMetrics.Count.BIND_ATTEMPT);
+        metrics.inc(BIND_ATTEMPT);
         try {
-            // Keep isolation; request importance without foreground capabilities.
+            // Important isolated binding, no foreground privileges.
             bound = context.bindService(new Intent(context, LuaDiagnosticService.class),
                     attempt, Context.BIND_AUTO_CREATE | Context.BIND_IMPORTANT);
         } catch (RuntimeException error) {
@@ -450,7 +462,7 @@ public final class LuaScriptDispatcher {
     }
 
     private void onBindFailed() {
-        metrics.inc(LuaEngineMetrics.Count.BIND_FAILURE);
+        metrics.inc(BIND_FAILURE);
         long now = SystemClock.elapsedRealtime();
         metrics.beginOutage(now);
         recovery.failed(now);
@@ -462,7 +474,7 @@ public final class LuaScriptDispatcher {
         LuaEngineMetrics.Gap gap = metrics.endOutage(now, true);
         recovery.connected(now);
         sandboxIdentity = null;
-        // Queue reset/load before exposing the replacement to new event producers.
+        // Reset/load before publishing the replacement.
         synchronized (this) {
             io.post(() -> {
                 synchronized (LuaScriptDispatcher.this) {
@@ -476,7 +488,7 @@ public final class LuaScriptDispatcher {
     }
 
     private void notifySandboxGap(LuaEngineMetrics.Gap gap) {
-        // Existing storage-scoped event, best effort, no new Lua capability.
+        // Best-effort storage-scoped notice.
         String detail = gap.durationMs + " " + gap.ingress + " " + gap.slots;
         for (ServerConnectionInfo conn :
                 ServerConnectionManager.getInstance(context).getConnections()) {
@@ -497,13 +509,13 @@ public final class LuaScriptDispatcher {
         }
         long now = SystemClock.elapsedRealtime();
         metrics.beginOutage(now);
-        metrics.inc(LuaEngineMetrics.Count.SANDBOX_EXIT);
+        metrics.inc(SANDBOX_EXIT);
         recovery.failed(now);
         Pending active = pending.get(crashTracker.activeRequestId());
         ExitCheck check = new ExitCheck(sandboxIdentity, active,
                 System.currentTimeMillis(), crashGeneration);
         sandboxIdentity = null;
-        metrics.add(LuaEngineMetrics.Count.OUTAGE_SLOTS, clearPending());
+        metrics.add(OUTAGE_SLOTS, clearPending());
         exitCheck = check;
         io.post(() -> lookupSandboxExit(check, 1));
     }
@@ -524,14 +536,13 @@ public final class LuaScriptDispatcher {
         String detail = "Isolated Lua process terminated: " + result.label
                 + " (pid " + (check.identity == null ? "unknown" : check.identity.pid)
                 + ", observed " + check.observedAt + ")";
-        android.util.Log.i("TiarcaLua", detail);
+        Log.i("TiarcaLua", detail);
         metrics.inc(result.category);
         Pending active = check.active;
         if (active != null && check.generation == crashGeneration) {
             LuaScriptStore.Script script = store.find(active.scriptId);
             if (script != null && script.enabled) {
-                // A confirmed system kill is not a strike against a Lua script.
-                // Unclassified deaths retain the bounded legacy crash guard.
+                // System deaths are not strikes; bound unknown crash retries.
                 if (result.penalize && crashTracker.terminated(active.scriptId, active.isEvent)) {
                     store.fail(active.scriptId,
                             "Lua sandbox terminated twice while loading or executing this script: "
@@ -559,7 +570,7 @@ public final class LuaScriptDispatcher {
         identityEpoch.incrementAndGet();
         liveQueries.clear();
         int cancelled = dispatchSlots.clearAndCount();
-        metrics.add(LuaEngineMetrics.Count.CANCELLED_SLOTS, cancelled);
+        metrics.add(CANCELLED_SLOTS, cancelled);
         metrics.memoryUnavailable();
         abortRestarts();
         return cancelled;
@@ -571,7 +582,7 @@ public final class LuaScriptDispatcher {
             Pending value = entry.getValue();
             if (server.equals(value.server) && pending.remove(entry.getKey(), value)
                     && value.isEvent) {
-                metrics.inc(LuaEngineMetrics.Count.EFFECTS_SKIPPED);
+                metrics.inc(EFFECTS_SKIPPED);
                 finishSlot(value.slot);
             }
         }
@@ -582,8 +593,8 @@ public final class LuaScriptDispatcher {
         if (target == null) return false;
         int id = sequence.incrementAndGet();
         message.replyTo = replies;
-        message.getData().putInt(LuaDiagnosticService.EXTRA_REQUEST_ID, id);
-        if (message.what == LuaDiagnosticService.REQUEST_LOAD)
+        message.getData().putInt(EXTRA_REQUEST_ID, id);
+        if (message.what == REQUEST_LOAD)
             subscriptions.begin(identity.scriptId, "restart".equals(identity.event)
                     ? identity.server : "", id);
         pending.put(id, identity);
@@ -597,13 +608,13 @@ public final class LuaScriptDispatcher {
         }
     }
 
-    /** Runs only on the coordinator worker; ordered before all subsequent events. */
+    /** Coordinator-only, FIFO. */
     private static Message loadRequest(String script, String server, byte[] source) {
-        Message request = Message.obtain(null, LuaDiagnosticService.REQUEST_LOAD);
+        Message request = Message.obtain(null, REQUEST_LOAD);
         Bundle data = new Bundle();
-        data.putString(LuaDiagnosticService.EXTRA_SCRIPT_ID, script);
-        if (server != null) data.putString(LuaDiagnosticService.EXTRA_SERVER, server);
-        data.putByteArray(LuaDiagnosticService.EXTRA_SOURCE, source);
+        data.putString(EXTRA_SCRIPT_ID, script);
+        if (server != null) data.putString(EXTRA_SERVER, server);
+        data.putByteArray(EXTRA_SOURCE, source);
         request.setData(data);
         return request;
     }
@@ -616,7 +627,7 @@ public final class LuaScriptDispatcher {
         liveQueries.clear();
         sentStorage.clear();
         try {
-            target.send(Message.obtain(null, LuaDiagnosticService.REQUEST_RESET));
+            target.send(Message.obtain(null, REQUEST_RESET));
         } catch (RemoteException error) {
             return;
         }
@@ -630,8 +641,7 @@ public final class LuaScriptDispatcher {
                 continue;
             }
             Message request = loadRequest(script.id, null, source);
-            // Global VM load; use the first approved network only for
-            // routing the existing diagnostic on load failure.
+            // Global load; first approved network routes errors only.
             String reportingNetwork=script.serverIds.get(0);
             Pending load=new Pending(script.id, reportingNetwork, "", "", "", false,
                     console.generation(reportingNetwork));
@@ -660,26 +670,25 @@ public final class LuaScriptDispatcher {
         else if (type == MessageInfo.MessageType.TOPIC) event = "topic";
         else if (type == MessageInfo.MessageType.MODE &&
                 info instanceof ChannelModeMessageInfo) {
-            // Emit each observed channel mode once for mode subscribers. Keep the legacy
-            // ban event for existing scripts; a script should subscribe to one or the other.
+            // One mode observation; legacy ban subscription remains.
             MessageSenderInfo modeSender = info.getSender();
             if (modeSender == null || modeSender.getNick() == null) return;
             long modeTime = info.getDate() == null ? System.currentTimeMillis()/1000 :
                     info.getDate().getTime()/1000;
             String modeServer = connection.getUUID().toString();
             if (channel.length() > 64 || modeSender.getNick().length() > 64 ||
-                    channel.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 96 ||
-                    modeSender.getNick().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 96) return;
+                    channel.getBytes(StandardCharsets.UTF_8).length > 96 ||
+                    modeSender.getNick().getBytes(StandardCharsets.UTF_8).length > 96) return;
             boolean observeModes = !eventRecipients(modeServer, "mode", null).isEmpty();
             String[] modeIdentity = observeModes ? captureSender(connection, channel, modeSender) : null;
             for (ChannelModeMessageInfo.Entry entry :
                     ((ChannelModeMessageInfo) info).getEntries()) {
                 if (observeModes) {
                     String param = entry.getParam() == null ? "" : entry.getParam();
-                    // Never export channel passwords or exact-unset values (possibly secrets).
+                    // Never export passwords or sensitive unset values.
                     boolean redacted = entry.getMode() == 'k' || entry.getType() == ChannelModeMessageInfo.EntryType.VALUE_EXACT_UNSET;
                     if (redacted) param = "";
-                    if (param.length() <= 1024 && param.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 2048)
+                    if (param.length() <= 1024 && param.getBytes(StandardCharsets.UTF_8).length <= 2048)
                         enqueueWithData("mode", modeServer, channel, modeSender.getNick(), param,
                                 (entry.isRemoved() ? "-" : "+") + entry.getMode() + ":" +
                                         (redacted ? "redacted" : entry.getType().name()), modeTime,
@@ -689,7 +698,7 @@ public final class LuaScriptDispatcher {
                         entry.getParam() == null || entry.getParam().isEmpty()) continue;
                 String mask = entry.getParam();
                 if (mask.length() > 1024 ||
-                        mask.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 2048)
+                        mask.getBytes(StandardCharsets.UTF_8).length > 2048)
                     continue;
                 enqueue("ban", connection.getUUID().toString(), channel,
                         modeSender.getNick(), mask, "", modeTime);
@@ -703,7 +712,7 @@ public final class LuaScriptDispatcher {
         if (sender == null || sender.getNick() == null) return;
         if (content) {
             if (info.getMessage() == null) return;
-            // Avoid echo/reply loops; presence events are still observable.
+            // Suppress echo loops, not presence.
             try {
                 if (sender.getNick().equalsIgnoreCase(connection.getUserNick())) {
                     if (!(connection.getApiInstance() instanceof ServerConnectionApi) ||
@@ -720,20 +729,20 @@ public final class LuaScriptDispatcher {
         if (value == null) value = "";
         if (channel.length() > 64 || sender.getNick().length() > 64 ||
                 value.length() > 1024 ||
-                channel.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 96 ||
-                sender.getNick().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 96 ||
-                value.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 2048) return;
-        // For kick, message_type carries the kicked target; nick is the actor.
+                channel.getBytes(StandardCharsets.UTF_8).length > 96 ||
+                sender.getNick().getBytes(StandardCharsets.UTF_8).length > 96 ||
+                value.getBytes(StandardCharsets.UTF_8).length > 2048) return;
+        // KICK type=target, nick=actor.
         String messageType = "kick".equals(event) ?
                 ((KickMessageInfo) info).getKickedNick() :
                 content ? type.name().toLowerCase(java.util.Locale.ROOT) : "";
         if (messageType == null || messageType.length() > 64 ||
-                messageType.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 96)
+                messageType.getBytes(StandardCharsets.UTF_8).length > 96)
             return;
         long timestamp = info.getDate() == null ?
                 System.currentTimeMillis()/1000 : info.getDate().getTime()/1000;
         String server = connection.getUUID().toString();
-        // No roster/DB lookup: preserve the observed sender before queuing.
+        // Capture observed sender without roster/DB reads.
         String[] observed = null;
         Object senderMembership = null;
         if (running && !console.isPaused(server)) {
@@ -744,8 +753,7 @@ public final class LuaScriptDispatcher {
                 }
             }
         }
-        // Capture the actual endpoint/mapping with the immutable live message.
-        // Never reconstruct scope from a later connection or historical replay.
+        // Capture endpoint/mapping at ingress, never reconstruct during replay.
         if ("message".equals(event) && "normal".equals(messageType) &&
                 sender.hasLiveIdentityObservation() && observed != null && observed.length == 5) {
             try {
@@ -779,11 +787,7 @@ public final class LuaScriptDispatcher {
         }
     }
 
-    /**
-     * Explicit local /lua invocation. Never forwards the command to the IRC
-     * server; only enabled scripts on this connection receive the text.
-     * False means the UI should retain the command for retry.
-     */
+    /** Local /lua only; enabled network scripts. False retains input for retry. */
     public boolean onCommand(ServerConnectionInfo connection, String channel, String command) {
         if (connection == null || command == null || command.isEmpty())
             return false;
@@ -793,9 +797,9 @@ public final class LuaScriptDispatcher {
         String nick = connection.getUserNick();
         if (nick == null) nick = "";
         if (target.length() > 64 || nick.length() > 64 || command.length() > 1024 ||
-                target.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 96 ||
-                nick.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 96 ||
-                command.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 2048 ||
+                target.getBytes(StandardCharsets.UTF_8).length > 96 ||
+                nick.getBytes(StandardCharsets.UTF_8).length > 96 ||
+                command.getBytes(StandardCharsets.UTF_8).length > 2048 ||
                 command.indexOf('\n') >= 0 || command.indexOf('\r') >= 0 ||
                 command.indexOf('\0') >= 0)
             return false;
@@ -854,13 +858,13 @@ public final class LuaScriptDispatcher {
                     .addMessage(new StatusMessageInfo(null, new Date(),
                             StatusMessageInfo.MessageType.NOTICE, text));
         } catch (RuntimeException ignored) {
-            // Local diagnostics must not affect IRC.
+            // Diagnostics never affect IRC.
         }
     }
 
     private void autoTransportFailed(ServerConnectionInfo connection,LuaScriptStore.Script script,
                                      Pending request,String action) {
-        metrics.inc(LuaEngineMetrics.Count.AUTO_TRANSPORT_FAILED);
+        metrics.inc(AUTO_TRANSPORT_FAILED);
         String line="[Lua: "+script.name+"] "+request.channel+" - "+request.nick+
                 " - "+action+": scrittura IRC fallita";
         store.recordLog(script.id,line);
@@ -870,7 +874,7 @@ public final class LuaScriptDispatcher {
         });
     }
 
-    /** Main thread: correlate failure only to the same decision. */
+    /** Main: same-decision failure only. */
     private boolean recordAutoModFailure(ServerConnectionInfo connection,Pending request,String operation,String reason) {
         try {
             LuaAutoModReport.Notice notice=request.ambiguousAutoModNotice?null:request.autoModNotice;
@@ -881,24 +885,24 @@ public final class LuaScriptDispatcher {
         } catch(RuntimeException ignored) {return false;}
     }
 
-    /** Queue a command on the IRC transport; report success only from its write callback. */
+    /** Report success only after transport write. */
     private void submitModerationCommand(ServerConnectionInfo connection,IRCConnection api,
                                          LuaScriptStore.Script script,Pending request,String verb,
                                          boolean trailing,String[] args,String channel,String action,
                                          String nick,String detail) {
         boolean automatic=automaticEffect(script,request);
         api.sendCommand(verb,trailing,args,ignored -> {
-            if(automatic)metrics.inc(LuaEngineMetrics.Count.AUTO_TRANSPORT_WRITTEN);
+            if(automatic)metrics.inc(AUTO_TRANSPORT_WRITTEN);
             logModerationSent(connection,script,request,channel,action,nick,detail);
         },ignored -> {
             if(automatic)autoTransportFailed(connection,script,request,action);
             else main.post(() -> emitConsole(connection,"[Lua: "+script.name+"] "+action+": scrittura IRC fallita"));
         });
         moderationPacer.dispatched(request.server,SystemClock.elapsedRealtime());
-        if(automatic)metrics.inc(LuaEngineMetrics.Count.AUTO_TRANSPORT_REQUESTED);
+        if(automatic)metrics.inc(AUTO_TRANSPORT_REQUESTED);
     }
 
-    /** Local server-tab audit: the socket write succeeded, not confirmed by IRC. */
+    /** Socket write is not IRC confirmation. */
     private void logModerationSent(ServerConnectionInfo connection,
                                    LuaScriptStore.Script script, Pending request, String channel,
                                    String action, String nick, String detail) {
@@ -916,6 +920,35 @@ public final class LuaScriptDispatcher {
                     return;
             }
             emitConsole(connection, text);
+        });
+    }
+
+    private void reportCpu(ServerConnectionInfo connection){
+        int cores=Runtime.getRuntime().availableProcessors();
+        long now=SystemClock.elapsedRealtime();
+        emitConsole(connection,"[Lua] "+appCpu.sample("CPU principale (100%= "+cores+" core)",Process.getStartElapsedRealtime(),now,Process.getElapsedCpuTime(),cores));
+        double app=appCpu.recent;long window=appCpu.window;
+        workerCpu(connection,io,ioCpu,"CPU coordinatore",cores);
+        workerCpu(connection,writer,writerCpu,"CPU ingressi",cores);
+        Messenger target=remote;
+        if(target==null){emitConsole(connection,"[Lua] CPU sandbox: non connesso");return;}
+        Message request=Message.obtain(null,REQUEST_CPU);
+        request.replyTo=new Messenger(new Handler(main.getLooper(),reply->{
+            long[] c=reply.getData().getLongArray("cpu");
+            if(remote==target&&running&&c!=null&&c.length==5){
+                emitConsole(connection,"[Lua] "+sandboxCpu.sample("CPU sandbox",c[0],c[1],c[2],cores));
+                emitConsole(connection,"[Lua] "+sandboxWorkerCpu.sample("CPU worker sandbox",c[3],c[1],c[4],cores));
+                if(Math.abs(window-sandboxCpu.window)<1000&&window>=1000&&Math.abs(now-c[1])<1000)
+                    emitConsole(connection,String.format(Locale.ROOT,"[Lua] CPU totale (intervalli allineati circa): %.2f%%",app+sandboxCpu.recent));
+            }
+            return true;
+        }));
+        try{target.send(request);}catch(RemoteException ignored){emitConsole(connection,"[Lua] CPU sandbox: n/d");}
+    }
+    private void workerCpu(ServerConnectionInfo connection,Handler handler,LuaEngineMetrics.Cpu meter,String label,int cores){
+        handler.post(()->{
+            String line=meter.sample(label,workerStart,SystemClock.elapsedRealtime(),Math.floorDiv(Debug.threadCpuTimeNanos(),1000000L),cores);
+            main.post(()->{if(running)emitConsole(connection,"[Lua] "+line);});
         });
     }
 
@@ -946,26 +979,27 @@ public final class LuaScriptDispatcher {
             for (LuaConsoleState.LogLine line : history)
                 lines.add("[Lua] " + line.script + ": " + line.message);
         } else if ("perf".equals(builtin)) {
+            reportCpu(connection);
             for (String line : metrics.lines()) lines.add("[Lua] " + line);
             lines.add("[Lua] " + metrics.outageLine(SystemClock.elapsedRealtime()));
             lines.add("[Lua] Ingressi: "+ingress.pending()+"; picco "+ingress.peak()
                     +"; callback attivi "+dispatchSlots.size()+"/"+dispatchSlots.peak());
             lines.add("[Lua] AutoMod azioni in attesa: "+autoEffects.size()+"; picco "+autoEffects.peak()
-                    +"; accodate "+metrics.count(LuaEngineMetrics.Count.AUTO_EFFECT_QUEUED)
-                    +"; consegnate al trasporto "+metrics.count(LuaEngineMetrics.Count.AUTO_EFFECT_HANDLED)
-                    +"; rifiutate "+metrics.count(LuaEngineMetrics.Count.AUTO_EFFECT_REJECTED)
-                    +"; invalidate "+metrics.count(LuaEngineMetrics.Count.AUTO_EFFECT_INVALIDATED)
-                    +"; attese anti-flood "+metrics.count(LuaEngineMetrics.Count.AUTO_EFFECT_WAIT));
+                    +"; accodate "+metrics.count(AUTO_EFFECT_QUEUED)
+                    +"; consegnate al trasporto "+metrics.count(AUTO_EFFECT_HANDLED)
+                    +"; rifiutate "+metrics.count(AUTO_EFFECT_REJECTED)
+                    +"; invalidate "+metrics.count(AUTO_EFFECT_INVALIDATED)
+                    +"; attese anti-flood "+metrics.count(AUTO_EFFECT_WAIT));
             lines.add("[Lua] AutoMod trasporto (richieste, non conferme IRC): "
-                    +metrics.count(LuaEngineMetrics.Count.AUTO_TRANSPORT_REQUESTED)
-                    +"; scritture riuscite "+metrics.count(LuaEngineMetrics.Count.AUTO_TRANSPORT_WRITTEN)
-                    +"; fallite "+metrics.count(LuaEngineMetrics.Count.AUTO_TRANSPORT_FAILED));
-            lines.add("[Lua] FIFO SQLite: salvati " + metrics.count(LuaEngineMetrics.Count.INBOX_WRITTEN)
-                    + "; completati " + metrics.count(LuaEngineMetrics.Count.INBOX_COMMITTED)
-                    + "; recuperati " + metrics.count(LuaEngineMetrics.Count.INBOX_REPLAYED)
-                    + "; invalidati " + metrics.count(LuaEngineMetrics.Count.INBOX_DISCARDED)
-                    + "; residui da processi precedenti " + metrics.count(LuaEngineMetrics.Count.INBOX_ABANDONED)
-                    + "; errori " + metrics.count(LuaEngineMetrics.Count.INBOX_FAILURE));
+                    +metrics.count(AUTO_TRANSPORT_REQUESTED)
+                    +"; scritture riuscite "+metrics.count(AUTO_TRANSPORT_WRITTEN)
+                    +"; fallite "+metrics.count(AUTO_TRANSPORT_FAILED));
+            lines.add("[Lua] FIFO SQLite: salvati " + metrics.count(INBOX_WRITTEN)
+                    + "; completati " + metrics.count(INBOX_COMMITTED)
+                    + "; recuperati " + metrics.count(INBOX_REPLAYED)
+                    + "; invalidati " + metrics.count(INBOX_DISCARDED)
+                    + "; residui da processi precedenti " + metrics.count(INBOX_ABANDONED)
+                    + "; errori " + metrics.count(INBOX_FAILURE));
             io.post(() -> {
                 try {
                     long identities=IdentityArchive.diskBytes(context);
@@ -1083,7 +1117,7 @@ public final class LuaScriptDispatcher {
         }
     }
 
-    /** Consented observation of identity changes, only in locally shared public channels. */
+    /** Consented identity events in shared channels only. */
     public void onIdentityObservation(ServerConnectionInfo connection, ServerConnectionData data,
             String event, String nick, IrcIdentityCache.Identity identity) {
         if (!("account".equals(event) || "chghost".equals(event)) ||
@@ -1116,7 +1150,7 @@ public final class LuaScriptDispatcher {
         enqueue(connected ? "connected" : "disconnected",
                 connection.getUUID().toString(), "", "", "", "",
                 System.currentTimeMillis() / 1000);
-        if (connected) main.post(this::recoverMissingSandbox);
+        if (connected) main.post(this::reconcileBinding);
     }
 
     private boolean enqueue(String event, String server, String channel,
@@ -1124,7 +1158,7 @@ public final class LuaScriptDispatcher {
         return enqueueWithData(event,server,channel,nick,text,messageType,time,null,null,null,null,null,"",null);
     }
 
-    /** Optional single-script delivery for asynchronous history results. */
+    /** Targeted async history reply. */
     private boolean enqueueOnly(String event, String server, String channel,
                                 String nick, String text, String messageType, long time,
                                 String onlyScriptId) {
@@ -1145,15 +1179,15 @@ public final class LuaScriptDispatcher {
     }
 
     private static boolean queuedAutoMod(LuaScriptStore.Script script) {
-        return LuaModerationPolicy.v4Script(script) && script.allowStorage;
+        return v4Script(script) && script.allowStorage;
     }
 
-    // Public observations may recover, but never their historical IRC effects.
+    // Recover observations, not old IRC effects.
     static boolean passiveInbox(LuaScriptStore.Script s) {
-        return s!=null&&s.enabled&&s.allowStorage&&!LuaModerationPolicy.v4Script(s);
+        return s!=null&&s.enabled&&s.allowStorage&&!v4Script(s);
     }
 
-    private static boolean passiveObservation(String event){
+    static boolean passiveObservation(String event){
         switch(event){
             case "message":case "own_message":case "join":case "part":case "quit":case "nick":
             case "kick":case "ban":case "mode":case "topic":case "account":case "chghost":case "moderation_log":return true;
@@ -1162,11 +1196,11 @@ public final class LuaScriptDispatcher {
     }
 
     private void inboxError(Throwable failure) {
-        metrics.inc(LuaEngineMetrics.Count.INBOX_FAILURE);
-        android.util.Log.e("TIARCA-Lua","AutoMod inbox unavailable",failure);
+        metrics.inc(INBOX_FAILURE);
+        Log.e("TIARCA-Lua","AutoMod inbox unavailable",failure);
     }
 
-    /** Idle worker maintenance, never a condition for accepting a message. */
+    /** Idle maintenance, never admission. */
     private void maintainAutoModDatabases(){
         if(!running||ingress.pending()!=0||dispatchSlots.size()!=0)return;
         try{
@@ -1182,7 +1216,7 @@ public final class LuaScriptDispatcher {
     private synchronized boolean pruneInbox(){
         String session=observationSession;
         try{
-            metrics.add(LuaEngineMetrics.Count.INBOX_ABANDONED,inbox.beginSession(session,store.list()));
+            metrics.add(INBOX_ABANDONED,inbox.beginSession(session,store.list()));
             initializedSession=session;
             return true;
         }catch(RuntimeException failure){initializedSession=null;inboxError(failure);return false;}
@@ -1210,7 +1244,7 @@ public final class LuaScriptDispatcher {
     }
 
     private void invalidateInboxPolicy(){
-        // Closing the service invalidates live privileges, not stored observations.
+        // Stop revokes live privileges, retains observations.
         observationSession=UUID.randomUUID().toString();
         inboxPolicies.clear();
         writer.post(this::initializeInbox);
@@ -1221,7 +1255,7 @@ public final class LuaScriptDispatcher {
         long generation=console.generation(server);
         try {
             int removed=inbox.invalidateNetwork(server,generation);
-            metrics.add(LuaEngineMetrics.Count.INBOX_DISCARDED,removed);
+            metrics.add(INBOX_DISCARDED,removed);
         } catch(RuntimeException failure) {inboxError(failure);}
     }
 
@@ -1238,10 +1272,17 @@ public final class LuaScriptDispatcher {
             if((!running||previous||console.generation(input.server)!=input.generation)&&!passive||console.isPaused(input.server)||
                     policy<0||(!previous&&policy!=currentInboxPolicy(snapshot.id))||script==null||!script.isEnabledOn(input.server)||
                     !LuaScriptPolicyEpochs.same(snapshot,script)) {
-                metrics.inc(LuaEngineMetrics.Count.INBOX_DISCARDED);
+                metrics.inc(INBOX_DISCARDED);
                 recipients.remove(0);liveQueries.remove(input.receipt);continue;
             }
             try {
+                // Older commands may change scope; recheck after the FIFO is empty.
+                if(!store.observationAllowed(script,input.server,input.channel,input.event,input.messageType)
+                        &&!dispatchSlots.busy(script.id)&&!inbox.hasPending(script.id)
+                        &&!store.observationAllowed(script,input.server,input.channel,input.event,input.messageType)){
+                    metrics.inc(SCOPE_FILTERED);
+                    recipients.remove(0);continue;
+                }
                 boolean mod=queuedAutoMod(script)&&"message".equals(input.event)&&"normal".equals(input.messageType)&&
                         input.sender!=null&&input.sender.length==LuaArchiveIdentity.CAPTURE_FIELDS;
                 if(mod&&anchor==null)anchor=archiveIdentity.anchor(context,input.sender,input.nick,input.receivedAt,input.time);
@@ -1252,7 +1293,7 @@ public final class LuaScriptDispatcher {
                         input.text,input.receipt,input.time,input.generation,policy,payload,
                         mod?anchor:"",mod?membershipId:0,input.receivedNanos);
                 recipients.remove(0);
-                if(row>0)metrics.inc(LuaEngineMetrics.Count.INBOX_WRITTEN);
+                if(row>0)metrics.inc(INBOX_WRITTEN);
                 requestPump();
             } catch(RuntimeException failure) {inboxError(failure);return false;}
         }
@@ -1260,7 +1301,7 @@ public final class LuaScriptDispatcher {
     }
 
     private void requestPump(){
-        if(pumping.compareAndSet(false,true)&&!io.post(this::pumpInbox))pumping.set(false);
+        if(running&&remote!=null&&pumping.compareAndSet(false,true)&&!io.post(this::pumpInbox))pumping.set(false);
     }
 
     private void pumpInbox(){
@@ -1269,8 +1310,8 @@ public final class LuaScriptDispatcher {
         boolean retry=!initializeInbox();
         if(!retry)for(LuaScriptStore.Script script:store.list()){
             if(!script.enabled||!subscriptions.confirmed(script.id,"")||dispatchSlots.busy(script.id))continue;
-            if(ingress.controlAvailable()<(dispatchSlots.size()+1)*LuaDiagnosticService.MAX_ACTIONS){retry=true;continue;}
-            // Throttle materialization, not admission, when effects await IRC pacing.
+            if(ingress.controlAvailable()<(dispatchSlots.size()+1)*MAX_ACTIONS){retry=true;continue;}
+            // Throttle dispatch, not ingress.
             if(queuedAutoMod(script)&&autoEffects.size()>=256){retry=true;continue;}
             try{
                 LuaAutoModInbox.Row row=inbox.first(script.id);
@@ -1282,32 +1323,32 @@ public final class LuaScriptDispatcher {
         if(retry&&pumping.compareAndSet(false,true)&&!io.postDelayed(this::pumpInbox,1000L))pumping.set(false);
     }
 
-    /** Common event envelope; sender details are supplied only by the consent-checked caller. */
+    /** Consent-checked IPC envelope. */
     private static Bundle eventData(String script,String event,String server,String channel,String nick,
                                     String text,String messageType,long time,String source,
                                     LuaChannelSnapshot channels,LuaUserSnapshot users,boolean canReadUsers) {
         Bundle data=new Bundle();
-        data.putString(LuaDiagnosticService.EXTRA_SCRIPT_ID,script);
-        data.putString(LuaDiagnosticService.EXTRA_EVENT,event);
-        data.putString(LuaDiagnosticService.EXTRA_SERVER,server);
-        data.putString(LuaDiagnosticService.EXTRA_CHANNEL,channel);
-        data.putString(LuaDiagnosticService.EXTRA_NICK,nick);
-        data.putString(LuaDiagnosticService.EXTRA_TEXT,text);
-        data.putString(LuaDiagnosticService.EXTRA_MESSAGE_TYPE,messageType);
-        data.putLong(LuaDiagnosticService.EXTRA_TIME,time);
-        data.putString(LuaDiagnosticService.EXTRA_SOURCE_ID,source);
-        data.putStringArrayList(LuaDiagnosticService.EXTRA_CHANNEL_NAMES,channels.names);
-        data.putIntArray(LuaDiagnosticService.EXTRA_CHANNEL_COUNTS,channels.counts);
-        data.putBoolean(LuaDiagnosticService.EXTRA_CHANNELS_TRUNCATED,channels.truncated);
-        data.putStringArrayList(LuaDiagnosticService.EXTRA_USER_FIELDS,users.fields);
-        data.putStringArrayList(LuaDiagnosticService.EXTRA_ROSTER_REALNAMES,users.realnames);
-        data.putBoolean(LuaDiagnosticService.EXTRA_USERS_TRUNCATED,users.truncated);
-        data.putBoolean(LuaDiagnosticService.EXTRA_CAN_READ_USERS,canReadUsers);
+        data.putString(EXTRA_SCRIPT_ID,script);
+        data.putString(EXTRA_EVENT,event);
+        data.putString(EXTRA_SERVER,server);
+        data.putString(EXTRA_CHANNEL,channel);
+        data.putString(EXTRA_NICK,nick);
+        data.putString(EXTRA_TEXT,text);
+        data.putString(EXTRA_MESSAGE_TYPE,messageType);
+        data.putLong(EXTRA_TIME,time);
+        data.putString(EXTRA_SOURCE_ID,source);
+        data.putStringArrayList(EXTRA_CHANNEL_NAMES,channels.names);
+        data.putIntArray(EXTRA_CHANNEL_COUNTS,channels.counts);
+        data.putBoolean(EXTRA_CHANNELS_TRUNCATED,channels.truncated);
+        data.putStringArrayList(EXTRA_USER_FIELDS,users.fields);
+        data.putStringArrayList(EXTRA_ROSTER_REALNAMES,users.realnames);
+        data.putBoolean(EXTRA_USERS_TRUNCATED,users.truncated);
+        data.putBoolean(EXTRA_CAN_READ_USERS,canReadUsers);
         return data;
     }
 
     private void dispatchInboxMessage(LuaAutoModInbox.Row row,LuaDispatchSlots.Ticket slot,int epoch){
-        if(!dispatchSlots.valid(slot)||remote==null||epoch!=identityEpoch.get())return;
+        if(!running||!dispatchSlots.valid(slot)||remote==null||epoch!=identityEpoch.get())return;
         try{
             LuaScriptStore.Script script=store.find(row.script);
             int policy=currentInboxPolicy(row.script);
@@ -1331,6 +1372,10 @@ public final class LuaScriptDispatcher {
                     !subscriptions.accepts(row.script,row.server,p.event)){
                 finishSlot(slot);return;
             }
+            if(!store.observationAllowed(script,row.server,p.channel,p.event,p.type)){
+                metrics.inc(SCOPE_FILTERED);
+                finishSlot(slot);return;
+            }
             LuaIdentityQuery query=liveQueries.remove(row.source);
             if("identity".equals(p.event)&&query==null){finishSlot(slot);return;}
             EventInput input=new EventInput(p.event,row.server,p.channel,p.nick,p.text,p.type,row.at,p.source,
@@ -1338,9 +1383,9 @@ public final class LuaScriptDispatcher {
                     generation,epoch,recovered||row.receivedNanos==0?System.nanoTime():row.receivedNanos,0,row.anchor);
             input.recovered=recovered;
             slot.server=row.server;slot.generation=generation;slot.recoverable=row.session.isEmpty();
-            if(recovered)metrics.inc(LuaEngineMetrics.Count.INBOX_REPLAYED);
+            if(recovered)metrics.inc(INBOX_REPLAYED);
             prepareEvent(input,script,slot,policy);
-        }catch(android.database.sqlite.SQLiteException failure){
+        }catch(SQLiteException failure){
             inboxError(failure);io.postDelayed(()->dispatchInboxMessage(row,slot,epoch),1000L);
         }catch(IOException|RuntimeException failure){
             inboxError(failure);
@@ -1359,7 +1404,7 @@ public final class LuaScriptDispatcher {
     private boolean removeInbox(long row,boolean committed) {
         try {
             if(inbox.remove(row)) {
-                metrics.inc(committed?LuaEngineMetrics.Count.INBOX_COMMITTED:LuaEngineMetrics.Count.INBOX_DISCARDED);
+                metrics.inc(committed?INBOX_COMMITTED:INBOX_DISCARDED);
             }
             return true;
         } catch(RuntimeException failure) {inboxError(failure);return false;}
@@ -1380,7 +1425,7 @@ public final class LuaScriptDispatcher {
             LuaIdentityQuery query, String inheritedSourceId,Object senderMembership) {
         final long receivedNanos = System.nanoTime();
         final long receivedAt=System.currentTimeMillis();
-        metrics.inc(LuaEngineMetrics.Count.RECEIVED);
+        metrics.inc(RECEIVED);
         boolean engineAbsent = remote == null;
         boolean paused = console.isPaused(server);
         if (paused || !running) {
@@ -1401,20 +1446,20 @@ public final class LuaScriptDispatcher {
                 (engineAbsent||recipients.stream().anyMatch(s->!subscriptions.confirmed(s.id,server)))){
             metrics.unavailable(engineAbsent);return false;
         }
-        if(recipients.isEmpty()){metrics.inc(LuaEngineMetrics.Count.FILTERED);return false;}
+        if(recipients.isEmpty()){metrics.inc(FILTERED);return false;}
         if(query!=null){
-            // Live roster continuations own snapshots; they are not historical events.
+            // Live roster snapshots are not replayable.
             synchronized(liveQueries){
-                if(liveQueries.size()>=LuaScriptStore.MAX_SCRIPTS*LuaDiagnosticService.MAX_ACTIONS)return false;
+                if(liveQueries.size()>=LuaScriptStore.MAX_SCRIPTS*MAX_ACTIONS)return false;
                 liveQueries.put(receipt,query);
             }
         }
         Map<String,Integer> policies=new HashMap<>();
         for(LuaScriptStore.Script script:recipients)policies.put(script.id,captureInboxPolicy(script));
         boolean accepted=postIngress(()->persistInbox(recipients,input,policies));
-        if(accepted)metrics.inc(LuaEngineMetrics.Count.ENQUEUED);
+        if(accepted)metrics.inc(ENQUEUED);
         else{
-            liveQueries.remove(receipt);metrics.inc(LuaEngineMetrics.Count.POST_FAILED);
+            liveQueries.remove(receipt);metrics.inc(POST_FAILED);
             for(LuaScriptStore.Script s:recipients)console.log(server,s.name,"Lua ingress non ammesso: "+event);
         }
         return accepted;
@@ -1439,19 +1484,18 @@ public final class LuaScriptDispatcher {
                 (query==null||"c".equals(query.kind)||script.allowUserInfo);
     }
 
-    /** Materialize a raw event only when its slot is active, regardless of ingress source.
-     * No roster query or storage projection is retained by a waiting ticket. */
+    /** Materialize only active tickets; waiting tickets hold no roster/storage projection. */
     private void prepareEvent(EventInput input,LuaScriptStore.Script snapshot,LuaDispatchSlots.Ticket slot,int policy){
         LuaScriptStore.Script script=store.find(snapshot.id);
         if(!currentInput(input)||!dispatchSlots.valid(slot)||!eligible(input,snapshot,script)||
                 (policy>=0&&policy!=currentInboxPolicy(script.id))){
-            metrics.inc(LuaEngineMetrics.Count.DISPATCH_REJECTED);
+            metrics.inc(DISPATCH_REJECTED);
             finishSlot(slot);
             return;
         }
         try{
-            metrics.inc(LuaEngineMetrics.Count.PREPARED);
-            boolean mentions=script.allowUserInfo&&LuaModerationPolicy.v4Script(script)&&
+            metrics.inc(PREPARED);
+            boolean mentions=script.allowUserInfo&&v4Script(script)&&
                     "message".equals(input.event)&&"normal".equals(input.messageType);
             ServerConnectionData connectionData=(input.query!=null||mentions)&&!"disconnected".equals(input.event)?
                     liveConnectionData(input.server):null;
@@ -1461,7 +1505,7 @@ public final class LuaScriptDispatcher {
             long deliveredTime=input.time;
             ArrayList<String> channelState=null;
             if(input.query!=null){
-                metrics.inc(LuaEngineMetrics.Count.IDENTITY_QUERY);
+                metrics.inc(IDENTITY_QUERY);
                 LuaIdentityQuery.Result result=input.query.execute(connectionData);
                 channels=result.channels;users=result.users;
                 deliveredText=result.metadata(input.query.kind);
@@ -1472,30 +1516,30 @@ public final class LuaScriptDispatcher {
                 catch(RuntimeException unavailable){users=new LuaUserSnapshot();}
             }
             if(!currentInput(input)||!eligible(input,snapshot,store.find(snapshot.id))){
-                metrics.inc(LuaEngineMetrics.Count.DISPATCH_REJECTED);
+                metrics.inc(DISPATCH_REJECTED);
                 finishSlot(slot);
                 return;
             }
             Bundle data=eventData(script.id,input.event,input.server,input.channel,input.nick,deliveredText,
                     input.messageType,deliveredTime,input.source,channels,users,script.allowUserInfo);
             if(input.sender!=null&&script.allowUserInfo)
-                data.putStringArray(LuaDiagnosticService.EXTRA_SENDER,input.sender.length==LuaArchiveIdentity.CAPTURE_FIELDS?
+                data.putStringArray(EXTRA_SENDER,input.sender.length==LuaArchiveIdentity.CAPTURE_FIELDS?
                         Arrays.copyOf(input.sender,5):input.sender);
             if("history".equals(input.event)&&script.allowUserInfo){
-                data.putString(LuaDiagnosticService.EXTRA_HISTORY_IDENT,input.historyIdent==null?"":input.historyIdent);
-                data.putString(LuaDiagnosticService.EXTRA_HISTORY_HOST,input.historyHost==null?"":input.historyHost);
+                data.putString(EXTRA_HISTORY_IDENT,input.historyIdent==null?"":input.historyIdent);
+                data.putString(EXTRA_HISTORY_HOST,input.historyHost==null?"":input.historyHost);
             }
             if(channelState!=null&&script.allowUserInfo)
-                data.putStringArrayList(LuaDiagnosticService.EXTRA_CHANNEL_STATE,channelState);
-            Message message=Message.obtain(null,LuaDiagnosticService.REQUEST_EVENT);
+                data.putStringArrayList(EXTRA_CHANNEL_STATE,channelState);
+            Message message=Message.obtain(null,REQUEST_EVENT);
             message.setData(data);
             Pending request=input.pending(script,slot,policy,deliveredText,deliveredTime);
             if(mentions&&input.sender!=null&&input.sender.length==LuaArchiveIdentity.CAPTURE_FIELDS)
                 request.archiveCapture=input.sender;
             dispatchPrepared(message,request);
         }catch(RuntimeException failure){
-            metrics.inc(LuaEngineMetrics.Count.DISPATCH_REJECTED);
-            android.util.Log.e("TIARCA-Lua","Event preparation failed",failure);
+            metrics.inc(DISPATCH_REJECTED);
+            Log.e("TIARCA-Lua","Event preparation failed",failure);
             finishSlot(slot);
         }
     }
@@ -1535,101 +1579,96 @@ public final class LuaScriptDispatcher {
         });
     }
 
-    /** Serialized per script, even across different IRC networks. */
+    /** Per-script serialization across networks. */
     private void dispatchPrepared(Message message,Pending request) {
         LuaScriptStore.Script script=request.scriptSnapshot;
         if(!currentEvent(request)||remote==null||
                 !subscriptions.accepts(script.id,request.server,request.event)) {
-            metrics.inc(LuaEngineMetrics.Count.DISPATCH_REJECTED);
+            metrics.inc(DISPATCH_REJECTED);
             finishSlot(request.slot);
             return;
         }
         Bundle data = message.getData();
-        data.putBoolean(LuaDiagnosticService.EXTRA_CAN_STORE, script.allowStorage);
+        data.putBoolean(EXTRA_CAN_STORE, script.allowStorage);
         try {
-            // Resolve at dispatch, after previous callbacks and storage commits,
-            // not at enqueue. Missing native evidence never falls back to the old graph.
-            String[] preparedSender = data.getStringArray(LuaDiagnosticService.EXTRA_SENDER);
+            // Resolve after prior commits; no legacy identity fallback.
+            String[] preparedSender = data.getStringArray(EXTRA_SENDER);
             if (preparedSender != null && preparedSender.length == 5 && script.allowUserInfo &&
-                    LuaModerationPolicy.v4Script(script) && "message".equals(request.event) &&
-                    "normal".equals(data.getString(LuaDiagnosticService.EXTRA_MESSAGE_TYPE)) &&
+                    v4Script(script) && "message".equals(request.event) &&
+                    "normal".equals(data.getString(EXTRA_MESSAGE_TYPE)) &&
                     subscriptions.confirmed(script.id, request.server)) {
                 request.archiveWire=archiveIdentity.resolveQueued(context,request.archiveAnchor);
                 String[] delivery = Arrays.copyOf(preparedSender, 6);
                 delivery[5] = request.archiveWire;
-                data.putStringArray(LuaDiagnosticService.EXTRA_SENDER, delivery);
+                data.putStringArray(EXTRA_SENDER, delivery);
             }
-            LuaScriptStorage.Snapshot revision=script.allowStorage?
+            Snapshot revision=script.allowStorage?
                     store.storageRevision(script.id,request.server,request.archiveWire,
                             request.eventTimestamp,"timer".equals(request.event),request.channel,
                             "command".equals(request.event)?request.commandText:null,
                             preparedSender!=null&&preparedSender.length>=5&&script.allowUserInfo?preparedSender[3]:null):null;
-            // Only a verified AutoMod message can request a second, read-only
-            // sample projection. Retain the exact delivered event, not a new IRC read.
-            if(script.allowStorage&&script.allowUserInfo&&LuaModerationPolicy.v4Script(script)&&
+            // Verified AutoMod continuation reuses exact event, not IRC state.
+            if(script.allowStorage&&script.allowUserInfo&&v4Script(script)&&
                     request.archiveWire!=null&&"message".equals(request.event))
                 request.sampleReplay=new Bundle(data);
-            // Storage/identity resolution may take time. Do not send an envelope
-            // built under consent that changed during preparation.
+            // Recheck consent after preparation.
             if(!currentEvent(request)||remote==null){
-                metrics.inc(LuaEngineMetrics.Count.DISPATCH_REJECTED);
+                metrics.inc(DISPATCH_REJECTED);
                 sentStorage.remove(script.id);
                 finishSlot(request.slot);
                 return;
             }
             sendEvent(message,request,revision,false);
         } catch (IOException failure) {
-            metrics.inc(LuaEngineMetrics.Count.STORAGE_FAILURE);
+            metrics.inc(STORAGE_FAILURE);
             sentStorage.remove(script.id);
             failEvent(request,"Lua persistent data unavailable");
         }
     }
 
-    private void sendEvent(Message message,Pending request,LuaScriptStorage.Snapshot revision,boolean replay) {
+    private void sendEvent(Message message,Pending request,Snapshot revision,boolean replay) {
         request.sentNanos=System.nanoTime();
         if(!replay)metrics.queue(request.sentNanos-request.receivedNanos);
-        // Inspect before Messenger can recycle the Message.
+        // Read before Messenger recycles.
         Bundle data=message.getData();
-        ArrayList<String> rows=replay?null:data.getStringArrayList(LuaDiagnosticService.EXTRA_USER_FIELDS);
+        ArrayList<String> rows=replay?null:data.getStringArrayList(EXTRA_USER_FIELDS);
         int rowCount=rows==null?0:rows.size()/LuaUserSnapshot.FIELDS;
-        // A commit still uses the event's unique revision, never the older
-        // revision of identical content already mirrored by the sandbox.
-        LuaScriptStorage.Snapshot previous=sentStorage.get(request.scriptId);
-        LuaScriptStorage.Snapshot payload=revision==null?null:revision.payload(previous);
+        // Commit exact decision revision, not cached IPC payload version.
+        Snapshot previous=sentStorage.get(request.scriptId);
+        Snapshot payload=revision==null?null:revision.payload(previous);
         boolean fullStorage=payload!=null&&payload!=previous;
         if(payload==null){
             sentStorage.remove(request.scriptId);
-            data.putStringArrayList(LuaDiagnosticService.EXTRA_STORAGE_PAIRS,new ArrayList<>());
+            data.putStringArrayList(EXTRA_STORAGE_PAIRS,new ArrayList<>());
         }else{
             request.storageVersion=revision.version;
-            data.putLong(LuaDiagnosticService.EXTRA_STORAGE_VERSION,payload.version);
-            if(fullStorage)data.putStringArrayList(LuaDiagnosticService.EXTRA_STORAGE_PAIRS,payload.pairs());
-            else data.remove(LuaDiagnosticService.EXTRA_STORAGE_PAIRS);
+            data.putLong(EXTRA_STORAGE_VERSION,payload.version);
+            if(fullStorage)data.putStringArrayList(EXTRA_STORAGE_PAIRS,payload.pairs());
+            else data.remove(EXTRA_STORAGE_PAIRS);
         }
         Messenger destination=remote;
         if(!sendMessage(message,request)) {
-            metrics.inc(LuaEngineMetrics.Count.IPC_FAILED);
+            metrics.inc(IPC_FAILED);
             sentStorage.remove(request.scriptId);
             preserveInboxOnIpcFailure(request,destination);
             finishSlot(request.slot);
             return;
         }
-        metrics.inc(LuaEngineMetrics.Count.IPC_SENT);
-        if(!replay)metrics.add(LuaEngineMetrics.Count.ROSTER_ROWS,rowCount);
-        if(fullStorage)metrics.inc(LuaEngineMetrics.Count.STORAGE_SNAPSHOT);
+        metrics.inc(IPC_SENT);
+        if(!replay)metrics.add(ROSTER_ROWS,rowCount);
+        if(fullStorage)metrics.inc(STORAGE_SNAPSHOT);
         if(payload!=null)sentStorage.put(request.scriptId,payload);
     }
 
     private static String safeHistoricIdentity(String value, int limit) {
         return value != null && value.length() <= limit &&
-                value.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= limit &&
+                value.getBytes(StandardCharsets.UTF_8).length <= limit &&
                 value.indexOf('\n') < 0 && value.indexOf('\r') < 0 &&
                 value.indexOf('\t') < 0 && value.indexOf('\0') < 0 ?
                 value : "";
     }
 
-    /** Read the bounded existing SQLite history only after an authorized Lua
-     * callback explicitly requests it. No automatic collector queries. */
+    /** Read history only on an authorized explicit callback. */
     private void lookupHistoryForScript(LuaScriptStore.Script script, Pending request,
                                         String channel, String value) {
         if (!script.allowStorage || !script.allowUserInfo ||
@@ -1654,15 +1693,15 @@ public final class LuaScriptDispatcher {
                 return;
             }
             ServerConnectionApi api = (ServerConnectionApi) conn.getApiInstance();
-            // The event already scopes the channel; the target may have just been kicked.
+            // Scoped channel; target may have left.
             MessageFilterOptions filter = new MessageFilterOptions();
             filter.restrictToMessageTypes = Arrays.asList(
                     MessageInfo.MessageType.NORMAL, MessageInfo.MessageType.ME);
-            if(!(api.getMessageStorageApi() instanceof io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi)) {
+            if(!(api.getMessageStorageApi() instanceof SQLiteMessageStorageApi)) {
                 respond.accept(null,0L);return;
             }
-            io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi storage=
-                    (io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi)api.getMessageStorageApi();
+            SQLiteMessageStorageApi storage=
+                    (SQLiteMessageStorageApi)api.getMessageStorageApi();
             final MessageInfo[] found=new MessageInfo[1];
             storage.scanHistory(channel,filter,true,()->api.getMessageStorageApi()!=storage,
                     (id,m)->{
@@ -1674,8 +1713,7 @@ public final class LuaScriptDispatcher {
                         MessageInfo m=found[0];
                         if(m==null){respond.accept(null,0L);return;}
                         String text=m.getMessage();
-                        // Preserve the existing IPC text budget, without splitting
-                        // a UTF-16 surrogate pair at the boundary.
+                        // Bound IPC text without splitting a surrogate pair.
                         int end=Math.min(512,text.length());
                         if(end<text.length()&&end>0&&Character.isHighSurrogate(text.charAt(end-1)))end--;
                         text=text.substring(0,end);
@@ -1691,36 +1729,36 @@ public final class LuaScriptDispatcher {
 
     private boolean handleReply(Message message) {
         Bundle data = message.getData();
-        int requestId = data.getInt(LuaDiagnosticService.EXTRA_REQUEST_ID);
-        if (message.what == LuaDiagnosticService.RESPONSE_SCRIPT_STARTED) {
+        int requestId = data.getInt(EXTRA_REQUEST_ID);
+        if (message.what == RESPONSE_SCRIPT_STARTED) {
             Pending started = pending.get(requestId);
             if (remote != null && started != null && started.scriptId.equals(
-                    data.getString(LuaDiagnosticService.EXTRA_SCRIPT_ID))) {
+                    data.getString(EXTRA_SCRIPT_ID))) {
                 crashTracker.started(requestId);
                 sandboxIdentity = LuaSandboxExit.Identity.fromStarted(data);
             }
             return true;
         }
-        if (message.what != LuaDiagnosticService.RESPONSE_SCRIPT) return true;
+        if (message.what != RESPONSE_SCRIPT) return true;
         Pending request = pending.remove(requestId);
         if (request == null) return true;
         crashTracker.completed(requestId, request.scriptId, request.isEvent);
-        if (request.scriptId.equals(data.getString(LuaDiagnosticService.EXTRA_SCRIPT_ID)))
-            metrics.memory(data.getLong(LuaDiagnosticService.EXTRA_LUA_BYTES, -1));
+        if (request.scriptId.equals(data.getString(EXTRA_SCRIPT_ID)))
+            metrics.memory(data.getLong(EXTRA_LUA_BYTES, -1));
         if (request.isEvent) {
-            metrics.inc(LuaEngineMetrics.Count.REPLIED);
+            metrics.inc(REPLIED);
             metrics.ipc(System.nanoTime() - request.sentNanos);
-            metrics.nativeCall(data.getLong(LuaDiagnosticService.EXTRA_NATIVE_NANOS, -1));
-            // Main owns the Android binding/crash bookkeeping, not event processing.
+            metrics.nativeCall(data.getLong(EXTRA_NATIVE_NANOS, -1));
+            // Main: binding/crash; worker: events.
             if(!io.post(()->handleEventReply(request,data)))finishSlot(request.slot);
             return true;
         }
-        String id = data.getString(LuaDiagnosticService.EXTRA_SCRIPT_ID);
+        String id = data.getString(EXTRA_SCRIPT_ID);
         if (!request.scriptId.equals(id)) return true;
-        String status = data.getString(LuaDiagnosticService.EXTRA_STATUS, "");
+        String status = data.getString(EXTRA_STATUS, "");
         if (!request.isEvent && "OK".equals(status)) {
             subscriptions.complete(id, "restart".equals(request.event) ? request.server : "",
-                    requestId, data.getInt(LuaDiagnosticService.EXTRA_EVENT_MASK, -1));
+                    requestId, data.getInt(EXTRA_EVENT_MASK, -1));
             requestPump();
         }
         if ("restart".equals(request.event)) {
@@ -1738,57 +1776,55 @@ public final class LuaScriptDispatcher {
         if (script != null && script.isEnabledOn(request.server) && !"OK".equals(status)) {
             console.log(request.server, script.name, status);
             store.fail(id, status);
-            reload();
+            reloadActive();
         }
         return true;
     }
 
-    /** Fail only the exact policy which produced this event, never a replacement script. */
+    /** Fail matching policy, not replacement. */
     private void failEvent(Pending request,String reason){
         synchronized(store){
             if(currentEvent(request)){
                 store.fail(request.scriptId,reason);
-                reload();
+                reloadActive();
             }
         }
         finishSlot(request.slot);
     }
 
-    /** All replies complete on the coordinator before effects are posted to main.
-     * A sample continuation keeps its original slot; durable receipts and storage
-     * commit in the same transaction before any IRC effects can run. */
+    /** Worker commits receipt/state before effects; continuation retains its slot. */
     private void handleEventReply(Pending request,Bundle data){
         try{
             completeEvent(request,data);
         }catch(RuntimeException failure){
-            metrics.inc(LuaEngineMetrics.Count.CALLBACK_FAILED);
-            android.util.Log.e("TIARCA-Lua","Event completion failed",failure);
+            metrics.inc(CALLBACK_FAILED);
+            Log.e("TIARCA-Lua","Event completion failed",failure);
             failEvent(request,"Lua event completion failed");
         }
     }
 
     private void completeEvent(Pending request,Bundle data){
         if(!currentEvent(request)){
-            metrics.inc(LuaEngineMetrics.Count.EFFECTS_SKIPPED);
+            metrics.inc(EFFECTS_SKIPPED);
             finishSlot(request.slot);
             return;
         }
         LuaScriptStore.Script script=request.scriptSnapshot;
-        String id=request.scriptId,status=data.getString(LuaDiagnosticService.EXTRA_STATUS,"");
-        ArrayList<String> actions=data.getStringArrayList(LuaDiagnosticService.EXTRA_ACTIONS);
-        if(!id.equals(data.getString(LuaDiagnosticService.EXTRA_SCRIPT_ID))||!"OK".equals(status)||
-                actions==null||actions.size()>LuaDiagnosticService.MAX_ACTIONS*3||
+        String id=request.scriptId,status=data.getString(EXTRA_STATUS,"");
+        ArrayList<String> actions=data.getStringArrayList(EXTRA_ACTIONS);
+        if(!id.equals(data.getString(EXTRA_SCRIPT_ID))||!"OK".equals(status)||
+                actions==null||actions.size()>MAX_ACTIONS*3||
                 actions.size()%3!=0||actions.contains(null)){
-            metrics.inc(LuaEngineMetrics.Count.CALLBACK_FAILED);
+            metrics.inc(CALLBACK_FAILED);
             failEvent(request,"OK".equals(status)?"Lua returned invalid actions":status);
             return;
         }
         if(request.archiveWire!=null&&!LuaArchiveIdentity.currentNative(context,request.archiveWire)){
-            metrics.inc(LuaEngineMetrics.Count.EFFECTS_SKIPPED);
+            metrics.inc(EFFECTS_SKIPPED);
             finishSlot(request.slot);
             return;
         }
-        if(LuaModerationPolicy.v4Script(script)&&actions.size()==3&&
+        if(v4Script(script)&&actions.size()==3&&
                 "store".equals(actions.get(0))&&LuaAutoModSamples.REQUEST.equals(actions.get(1))){
             if(request.sampleReplay==null||request.samplePrepared||!script.allowStorage||
                     !script.allowUserInfo||request.storageVersion<0){
@@ -1811,15 +1847,24 @@ public final class LuaScriptDispatcher {
             failEvent(request,"Incomplete AutoMod sample callback");
             return;
         }
+        if(actions.isEmpty()){
+            // No mutation or external effect to replay.
+            request.slot.committed=true;
+            metrics.inc(NO_ACTION);
+            metrics.inc(COMPLETED);
+            metrics.total(System.nanoTime()-request.receivedNanos);
+            finishSlot(request.slot);
+            return;
+        }
         String journalPlan="";
         if(mutates){
             if(!script.allowStorage||request.storageVersion<0){
-                metrics.inc(LuaEngineMetrics.Count.STORAGE_FAILURE);
+                metrics.inc(STORAGE_FAILURE);
                 failEvent(request,"Lua storage action without permission");
                 return;
             }
             if(request.archiveWire!=null&&!LuaArchiveIdentity.currentNative(context,request.archiveWire)){
-                metrics.inc(LuaEngineMetrics.Count.EFFECTS_SKIPPED);
+                metrics.inc(EFFECTS_SKIPPED);
                 finishSlot(request.slot);
                 return;
             }
@@ -1831,22 +1876,22 @@ public final class LuaScriptDispatcher {
                 journalPlan=journal.plan(id,request.server,lines);
             }catch(IOException invalid){
                 journal.recordResult(id,request.server,false);
-                metrics.inc(LuaEngineMetrics.Count.JOURNAL_FAILURE);
+                metrics.inc(JOURNAL_FAILURE);
                 console.log(request.server,script.name,"Lua journal: "+invalid.getMessage());
                 enqueueOnly("journal_status",request.server,"","","append_failed","error",
                         System.currentTimeMillis()/1000,script.id);
             }
-            try{inbox.plan(request.slot.inboxId,journalPlan);}
+            try{if(!journalPlan.isEmpty())inbox.plan(request.slot.inboxId,journalPlan);}
             catch(RuntimeException failure){
                 inboxError(failure);io.postDelayed(()->completeEvent(request,data),1000L);return;
             }
-            metrics.inc(LuaEngineMetrics.Count.STORAGE_TRANSACTION);
+            metrics.inc(STORAGE_TRANSACTION);
             long begin=System.nanoTime();
             try{
                 boolean wrote;
                 synchronized(store){
                     if(!currentEvent(request)){
-                        metrics.inc(LuaEngineMetrics.Count.EFFECTS_SKIPPED);
+                        metrics.inc(EFFECTS_SKIPPED);
                         finishSlot(request.slot);
                         return;
                     }
@@ -1855,12 +1900,13 @@ public final class LuaScriptDispatcher {
                     request.slot.committed=true;
                     request.durableDecisionCommitted=queuedAutoMod(script)&&"message".equals(request.event);
                 }
-                metrics.inc(wrote?LuaEngineMetrics.Count.STORAGE_WRITE:LuaEngineMetrics.Count.STORAGE_NOOP);
+                metrics.inc(wrote?STORAGE_WRITE:STORAGE_NOOP);
             }catch(IOException failure){
-                metrics.inc(LuaEngineMetrics.Count.STORAGE_FAILURE);
-                if(failure.getCause() instanceof android.database.sqlite.SQLiteException){
+                metrics.inc(STORAGE_FAILURE);
+                if(failure.getCause() instanceof SQLiteException){
                     request.slot.preserveInbox=true;
-                    io.postDelayed(this::reload,1000L);
+                    String session=observationSession;
+                    io.postDelayed(()->{if(session.equals(observationSession))reloadActive();},1000L);
                 }else failEvent(request,"Lua persistent data commit failed: "+failure.getMessage());
                 return;
             }finally{metrics.storage(System.nanoTime()-begin);}
@@ -1886,19 +1932,19 @@ public final class LuaScriptDispatcher {
             if(s==null||!s.allowStorage||!s.isEnabledOn(server)||!s.inboxKey().equals(key))return;
             int count=journal.applyPlan(id,server,plan);
             for(int i=0;i<count;i++)journal.recordResult(id,server,true);
-            metrics.add(LuaEngineMetrics.Count.JOURNAL_WRITE,count);
+            metrics.add(JOURNAL_WRITE,count);
         }
     }
 
     private void finishCommitted(Pending request,ArrayList<String> actions,String plan){
-        if(!dispatchSlots.valid(request.slot))return;
+        if(!running||!dispatchSlots.valid(request.slot))return;
         try{
             deliverJournal(request.scriptId,request.server,request.scriptSnapshot.inboxKey(),plan);
         }catch(IOException failure){
-            metrics.inc(LuaEngineMetrics.Count.JOURNAL_FAILURE);
+            metrics.inc(JOURNAL_FAILURE);
             inboxError(failure);io.postDelayed(()->finishCommitted(request,actions,plan),1000L);return;
         }
-        // Retire the durable row before any non-replayable external effect.
+        // Retire before non-replayable effects.
         if(!removeInbox(request.slot.inboxId,true)){
             io.postDelayed(()->finishCommitted(request,actions,plan),1000L);return;
         }
@@ -1907,7 +1953,7 @@ public final class LuaScriptDispatcher {
         if(!main.post(()->deliverCommittedActions(request,actions)))finishSlot(request.slot);
     }
 
-    /** Worker-only enrichment after storage commit, and only for actual reports. */
+    /** Enrich only committed reports. */
     private void enrichNativeAutoModLogs(Pending request,ArrayList<String> actions) {
         if (request.archiveWire==null || !currentEvent(request)) return;
         try {
@@ -1920,34 +1966,34 @@ public final class LuaScriptDispatcher {
                 actions.set(i+2,LuaAutoModReport.withNativeAliases(line,request.nick,aliases));
             }
         } catch (RuntimeException ignored) {
-            // Diagnostics must not prevent delivery of already committed moderation.
+            // Reporting must not block moderation.
         }
     }
 
-    /** Coordinator-only continuation; no new event or second slot is enqueued. */
+    /** Same coordinator slot; no new ingress. */
     private void replayAutoModSamples(Pending request,String description) {
         String id=request.scriptId;
         LuaScriptStore.Script script=store.find(id);
         if(!currentEvent(request)||remote==null||script==null||
                 !script.isEnabledOn(request.server)||!script.allowUserInfo||!script.allowStorage||
-                !LuaModerationPolicy.v4Script(script)||!LuaArchiveIdentity.currentNative(context,request.archiveWire)) {
-            metrics.inc(LuaEngineMetrics.Count.EFFECTS_SKIPPED);
+                !v4Script(script)||!LuaArchiveIdentity.currentNative(context,request.archiveWire)) {
+            metrics.inc(EFFECTS_SKIPPED);
             finishSlot(request.slot);return;
         }
         try {
-            LuaScriptStorage.Snapshot revision=store.prepareAutoModSamples(id,request.server,
+            Snapshot revision=store.prepareAutoModSamples(id,request.server,
                     request.storageVersion,request.channel,description);
             if(!currentEvent(request)||!LuaArchiveIdentity.currentNative(context,request.archiveWire)) {
-                metrics.inc(LuaEngineMetrics.Count.EFFECTS_SKIPPED);
+                metrics.inc(EFFECTS_SKIPPED);
                 finishSlot(request.slot);return;
             }
             Bundle data=request.sampleReplay;
             request.sampleReplay=null;
-            Message message=Message.obtain(null,LuaDiagnosticService.REQUEST_EVENT);
+            Message message=Message.obtain(null,REQUEST_EVENT);
             message.setData(data);
             sendEvent(message,request,revision,true);
         } catch(IOException failure) {
-            metrics.inc(LuaEngineMetrics.Count.STORAGE_FAILURE);
+            metrics.inc(STORAGE_FAILURE);
             sentStorage.remove(id);
             failEvent(request,"AutoMod samples unavailable: "+failure.getMessage());
         }
@@ -1956,21 +2002,20 @@ public final class LuaScriptDispatcher {
     private void deliverCommittedActions(Pending request, ArrayList<String> actions) {
         try {
             LuaScriptStore.Script script = store.find(request.scriptId);
-            // A committed durable decision is independent of the sandbox load
-            // epoch. Unchanged consent and the live network still gate effects.
+            // Committed decision survives VM reload, not revoked consent or network.
             boolean committed=request.durableDecisionCommitted&&running&&
                     request.autoPolicy==currentInboxPolicy(request.scriptId)&&
                     !console.isPaused(request.server)&&console.generation(request.server)==request.generation;
             if ((!currentEvent(request)&&!committed) || script == null || !script.isEnabledOn(request.server)) {
-                metrics.inc(LuaEngineMetrics.Count.EFFECTS_SKIPPED);
+                metrics.inc(EFFECTS_SKIPPED);
                 return;
             }
             if (request.archiveWire != null && !LuaArchiveIdentity.currentNative(context, request.archiveWire)) {
-                metrics.inc(LuaEngineMetrics.Count.EFFECTS_SKIPPED);
+                metrics.inc(EFFECTS_SKIPPED);
                 return;
             }
             applyCommittedActions(request, script, actions);
-            metrics.inc(LuaEngineMetrics.Count.COMPLETED);
+            metrics.inc(COMPLETED);
             metrics.total(System.nanoTime() - request.receivedNanos);
         } finally {
             finishSlot(request.slot);
@@ -1992,15 +2037,12 @@ public final class LuaScriptDispatcher {
                 store.recordLog(id, value);
                 if(request.recovered)continue;
                 console.log(request.server, script.name, value);
-                // Automatic moderation decisions used to remain in /lua log only.
-                // Show a bounded, sender/channel-verified notice on the Server tab
-                // even when a warning is private or a requested action is denied.
+                // Bounded verified server-tab notice, including private warnings/denials.
                 LuaAutoModReport.Notice report = LuaAutoModReport.notice(
                         request.event, request.server, request.channel, request.nick, value,
                         request.eventTimestamp, request.eventText);
                 if (report != null) {
-                    // Publish a generic observed moderation report to enabled Lua
-                    // scripts; only an external script decides whether to archive it.
+                    // Generic report; external scripts decide archiving.
                     if (!"moderation_log".equals(request.event))
                         enqueueWithData("moderation_log", request.server, request.channel,
                                 request.nick, LuaAutoModReport.canonicalLine(value), script.name, request.eventTimestamp,
@@ -2016,15 +2058,15 @@ public final class LuaScriptDispatcher {
                             }
                         }
                     } catch (RuntimeException ignored) {
-                        // Local reporting must not interfere with IRC or moderation.
+                        // Reporting never blocks IRC.
                     }
                 }
             } else if ("send".equals(kind)) {
-                // All persistent writes for this reply have already committed.
+                // State already committed.
                 io.post(() -> main.post(() ->
                         sendAuthorized(script, request, target, value)));
             } else if ("closepm".equals(kind)) {
-                // Only a locally typed /lua mod close may clean up this script's tabs.
+                // Only local /lua mod close cleans its PVTs.
                 if ("command".equals(request.event) &&
                         "mod close".equals(request.commandText.trim().toLowerCase(Locale.ROOT)) &&
                         target.isEmpty() && "1".equals(value))
@@ -2035,15 +2077,15 @@ public final class LuaScriptDispatcher {
                 else io.post(() -> main.post(() ->
                         sendDirectAuthorized(script, request, target, value, notice)));
             } else if ("journal".equals(kind)) {
-                // Already delivered from the persisted plan before releasing effects.
+                // Journal plan already applied.
                 continue;
             } else if ("jstats".equals(kind)) {
                 if (!script.allowStorage || !"command".equals(request.event) || !target.isEmpty() || !"1".equals(value)) continue;
                 io.post(() -> {
                     String result = journal.status(script.id, request.server) + " " +
-                            metrics.count(LuaEngineMetrics.Count.INPUT_FULL) + " " +
-                            metrics.count(LuaEngineMetrics.Count.SLOT_FULL) + " " +
-                            metrics.count(LuaEngineMetrics.Count.IPC_FAILED);
+                            metrics.count(INPUT_FULL) + " " +
+                            metrics.count(SLOT_FULL) + " " +
+                            metrics.count(IPC_FAILED);
                     enqueueOnly("journal_status", request.server, "", "", result, "stats",
                             System.currentTimeMillis()/1000, script.id);
                 });
@@ -2069,7 +2111,7 @@ public final class LuaScriptDispatcher {
             } else if ("history".equals(kind)) {
                 lookupHistoryForScript(script, request, target, value);
             } else if ("store".equals(kind) || "erase".equals(kind)) {
-                // Already committed atomically before any action was released.
+                // Atomic state already committed.
                 continue;
             } else if ("show".equals(kind) || "list".equals(kind)) {
                 store.recordOutput(id, target, value, "list".equals(kind));
@@ -2090,12 +2132,11 @@ public final class LuaScriptDispatcher {
                                             StatusMessageInfo.MessageType.NOTICE, localText));
                         }
                     } catch (RuntimeException ignored) {
-                        // UI output is local only; disconnect must not interrupt scripts.
+                        // Local output, disconnect safe.
                     }
                 }
             } else if ("mask".equals(kind)) {
-                // Permit an explicitly named joined channel on this same network,
-                // never an unrequested channel, pattern or remote event.
+                // Only explicit joined channel on this network.
                 if (MaskFinderCommandPolicy.permits(script, request.server,
                         request.event, request.channel, request.commandText, target, value)) {
                     MaskFinderManager.get(context).startSearch(
@@ -2112,13 +2153,13 @@ public final class LuaScriptDispatcher {
                 } else if(automaticEffect(script,request)) {
                     automatic.add(new AutoEffect(request,script.sha256,operation,target,value,policy));
                 } else {
-                    // Other scripts and manual moderation retain their original safeguards.
+                    // Keep manual and generic safeguards.
                     io.post(() -> scheduleModeration(script.id, request,
                             operation, target, value));
                 }
             } else {
                 store.fail(id, "Lua returned an unsupported action");
-                reload();
+                reloadActive();
                 return true;
             }
         }
@@ -2188,21 +2229,19 @@ public final class LuaScriptDispatcher {
         try {
             ServerConnectionInfo conn = connection(request.server);
             if (conn == null || !conn.isConnected() || conn.getApiInstance() == null) return;
-            // No raw IRC commands and no arbitrary target: only reply to the
-            // incoming channel/private conversation on this explicitly approved server.
+            // Only reply to incoming conversation on approved server; no raw commands.
             conn.getApiInstance().sendMessage(target, text, null, null);
             lastScriptSend.put(scriptNetwork, now);
             lastServerSend.put(request.server, now);
         } catch (RuntimeException ignored) {
-            // Scripts must never crash or block the client.
+            // Contain script failures.
         }
     }
 
-    /** This check is deliberately repeated when each delayed effect is sent.
-     * History may survive a nick change, but a pending IRC command may not. */
+    /** Revalidate delayed effects; old nick history does not authorize commands. */
     private boolean currentAutoModSender(LuaScriptStore.Script script,Pending request,
                                          ServerConnectionInfo connection,IRCConnection api,String nick) {
-        if(!LuaModerationPolicy.v4Script(script)||!"message".equals(request.event))return true;
+        if(!v4Script(script)||!"message".equals(request.event))return true;
         ServerConnectionData live=api.getServerConnectionData();
         IrcIdentityCache cache=live.getIdentityCache();
         IrcIdentityCache.Identity current=cache.get(nick);
@@ -2217,19 +2256,19 @@ public final class LuaScriptDispatcher {
                         cache.membershipToken(request.channel,nick),captured,current.ident,current.host,
                         current.account,current.accountKnown);
         if(!valid) {
-            metrics.inc(LuaEngineMetrics.Count.STALE_MODERATION_TARGET);
+            metrics.inc(STALE_MODERATION_TARGET);
             store.recordLog(script.id,"AutoMod: destinatario non piu verificabile; azione non inviata");
         }
         return valid;
     }
 
-    /** Restricted outgoing PVT/NOTICE to the sender of a channel message. */
+    /** PVT/NOTICE only to channel sender. */
     private void sendDirectAuthorized(LuaScriptStore.Script snapshot, Pending request,
                                       String target, String text, boolean notice) {
         sendDirectAuthorized(snapshot,request,target,text,notice,false);
     }
 
-    /** Positive: retry after rate limiter; zero: requested send; negative: rejected. */
+    /** Positive=retry, zero=sent, negative=rejected. */
     private long sendDirectAuthorized(LuaScriptStore.Script snapshot, Pending request,
                                      String target, String text, boolean notice,boolean defer) {
         if (console.isPaused(request.server) ||
@@ -2258,7 +2297,7 @@ public final class LuaScriptDispatcher {
             boolean opened=conn.hasOpenConversation(target);
             io.mrarm.chatlib.ResponseCallback<Void> success=ignored -> {
                 if(automatic) {
-                    metrics.inc(LuaEngineMetrics.Count.AUTO_TRANSPORT_WRITTEN);
+                    metrics.inc(AUTO_TRANSPORT_WRITTEN);
                     logModerationSent(conn,current,request,request.channel,
                             notice?"NOTICE":"AVVISO PVT",target,"");
                 }
@@ -2274,17 +2313,17 @@ public final class LuaScriptDispatcher {
             };
             if(notice)api.sendNotice(target,text,success,failure);
             else api.sendMessage(target,text,success,failure);
-            if(automatic)metrics.inc(LuaEngineMetrics.Count.AUTO_TRANSPORT_REQUESTED);
+            if(automatic)metrics.inc(AUTO_TRANSPORT_REQUESTED);
             lastScriptSend.put(scriptNetwork, now);
             lastServerSend.put(request.server, now);
             return 0L;
         } catch (RuntimeException ignored) {
-            // A stale nick or disconnected server must not crash TIARCA.
+            // Handle stale nick/disconnect.
         }
         return -1L;
     }
 
-    /** Keep ownership accurate when the user closes a private tab manually. */
+    /** Track manual tab closure. */
     private void watchScriptPrivateTabs(ServerConnectionInfo connection, String server) {
         PrivateTabWatcher old = privateTabWatchers.get(server);
         if (old != null && old.connection == connection) return;
@@ -2313,8 +2352,8 @@ public final class LuaScriptDispatcher {
                 "automod_antiripetizione.lua".equals(owner.name));
     }
 
-    /** User-approved close selection across all networks; no IRC commands are sent. */
-    public void showPrivateCloseDialog(android.app.Activity activity) {
+    /** Approved cross-network tab close; no IRC. */
+    public void showPrivateCloseDialog(Activity activity) {
         main.post(() -> {
             if (activity.isFinishing() || activity.isDestroyed()) return;
             final List<ServerConnectionInfo> owners = new ArrayList<>();
@@ -2368,9 +2407,9 @@ public final class LuaScriptDispatcher {
             android.widget.LinearLayout actions = new android.widget.LinearLayout(dialogContext);
             actions.setOrientation(android.widget.LinearLayout.HORIZONTAL);
             actions.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            androidx.appcompat.widget.AppCompatButton selectAll = privateCloseButton(dialogContext);
-            androidx.appcompat.widget.AppCompatButton cancel = privateCloseButton(dialogContext);
-            androidx.appcompat.widget.AppCompatButton close = privateCloseButton(dialogContext);
+            AppCompatButton selectAll = privateCloseButton(dialogContext);
+            AppCompatButton cancel = privateCloseButton(dialogContext);
+            AppCompatButton close = privateCloseButton(dialogContext);
             cancel.setText(R.string.action_cancel);
             for (android.widget.Button button : new android.widget.Button[]{selectAll, cancel, close})
                 actions.addView(button, new android.widget.LinearLayout.LayoutParams(
@@ -2415,7 +2454,7 @@ public final class LuaScriptDispatcher {
                             if (!conn.hasOpenConversation(nick)) closed++;
                         }
                     } catch (RuntimeException ignored) {
-                        // Continue with the remaining user-approved tabs.
+                        // Continue approved selection.
                     }
                 }
                 for (ServerConnectionInfo conn : owners)
@@ -2430,8 +2469,8 @@ public final class LuaScriptDispatcher {
         });
     }
 
-    private static androidx.appcompat.widget.AppCompatButton privateCloseButton(android.content.Context context) {
-        androidx.appcompat.widget.AppCompatButton button = new androidx.appcompat.widget.AppCompatButton(
+    private static AppCompatButton privateCloseButton(android.content.Context context) {
+        AppCompatButton button = new AppCompatButton(
                 context, null, android.R.attr.borderlessButtonStyle);
         button.setMinWidth(0);
         button.setMinimumWidth(0);
@@ -2442,7 +2481,7 @@ public final class LuaScriptDispatcher {
         return button;
     }
 
-    /** Local-only cleanup. Does not send IRC messages or touch moderation history. */
+    /** Local close; no IRC/history changes. */
     private void closeScriptPrivateTabs(LuaScriptStore.Script script, String server) {
         try {
             ServerConnectionInfo connection = connection(server);
@@ -2455,14 +2494,11 @@ public final class LuaScriptDispatcher {
             emitConsole(connection, "[Lua: " + script.name + "] PVT aperti dallo script chiusi: " +
                     owned.size());
         } catch (RuntimeException ignored) {
-            // Closing an obsolete/disconnected tab must not interrupt Lua.
+            // Ignore obsolete tab errors.
         }
     }
 
-    /**
-     * Runs on ioThread. Bounded outstanding actions prevent untrusted scripts from
-     * building an unbounded backlog. Every queued action is revalidated on delivery.
-     */
+    /** Worker bounds and revalidates pending effects. */
 
     private static boolean automaticEffect(LuaScriptStore.Script script,Pending request) {
         return queuedAutoMod(script)&&"message".equals(request.event);
@@ -2470,22 +2506,22 @@ public final class LuaScriptDispatcher {
 
     private void clearModerationQueues() {
         moderationPacer.clear();
-        metrics.add(LuaEngineMetrics.Count.AUTO_EFFECT_INVALIDATED,autoEffects.clear());
+        metrics.add(AUTO_EFFECT_INVALIDATED,autoEffects.clear());
     }
 
     private void clearModerationQueues(String server) {
         moderationPacer.clearServer(server);
-        metrics.add(LuaEngineMetrics.Count.AUTO_EFFECT_INVALIDATED,autoEffects.clearServer(server));
+        metrics.add(AUTO_EFFECT_INVALIDATED,autoEffects.clearServer(server));
     }
 
     private void enqueueAutoEffects(LuaScriptStore.Script script,Pending request,List<AutoEffect> effects) {
         final boolean sanction=effects.stream().anyMatch(effect -> !effect.direct());
         if(!io.post(() -> {
             LuaAutoModEffectQueue.Entry<AutoEffect> head=autoEffects.offerBatch(request.server,sanction,effects);
-            metrics.add(LuaEngineMetrics.Count.AUTO_EFFECT_QUEUED,effects.size());
+            metrics.add(AUTO_EFFECT_QUEUED,effects.size());
             if(head!=null)runAutoEffect(head);
         })) {
-            metrics.add(LuaEngineMetrics.Count.AUTO_EFFECT_INVALIDATED,effects.size());
+            metrics.add(AUTO_EFFECT_INVALIDATED,effects.size());
             store.recordLog(script.id,"AutoMod: moderation worker unavailable");
         }
     }
@@ -2507,9 +2543,9 @@ public final class LuaScriptDispatcher {
 
     private void finishAutoEffect(LuaAutoModEffectQueue.Entry<AutoEffect> head,AutoEffectResult result) {
         if(!autoEffects.isHead(head))return;
-        metrics.inc(result==AutoEffectResult.SUBMITTED?LuaEngineMetrics.Count.AUTO_EFFECT_HANDLED:
-                result==AutoEffectResult.REJECTED?LuaEngineMetrics.Count.AUTO_EFFECT_REJECTED:
-                        LuaEngineMetrics.Count.AUTO_EFFECT_INVALIDATED);
+        metrics.inc(result==AutoEffectResult.SUBMITTED?AUTO_EFFECT_HANDLED:
+                result==AutoEffectResult.REJECTED?AUTO_EFFECT_REJECTED:
+                        AUTO_EFFECT_INVALIDATED);
         if(result!=AutoEffectResult.SUBMITTED) {
             Pending request=head.effect.request;
             String reason=result==AutoEffectResult.REJECTED?"non inviata":"invalidata";
@@ -2527,7 +2563,7 @@ public final class LuaScriptDispatcher {
 
     private void waitAutoEffect(LuaAutoModEffectQueue.Entry<AutoEffect> head,long delay) {
         if(!autoEffects.isHead(head))return;
-        metrics.inc(LuaEngineMetrics.Count.AUTO_EFFECT_WAIT);
+        metrics.inc(AUTO_EFFECT_WAIT);
         if(!io.postDelayed(() -> runAutoEffect(head),Math.max(1L,delay)))clearModerationQueues(head.server);
     }
 
@@ -2537,8 +2573,7 @@ public final class LuaScriptDispatcher {
         return priority!=null&&priority.effect.direct()&&currentAutoEffect(priority)!=null;
     }
 
-    /** One active head per network/lane. Only the warning belonging to the
-     * sanction takes precedence over standalone warnings on the same network. */
+    /** One head per lane; sanction warning precedes standalone warning. */
     private void runAutoEffect(LuaAutoModEffectQueue.Entry<AutoEffect> head) {
         if(!autoEffects.isHead(head))return;
         if(currentAutoEffect(head)==null) {finishAutoEffect(head,AutoEffectResult.INVALIDATED);return;}
@@ -2629,11 +2664,7 @@ public final class LuaScriptDispatcher {
         } finally {if(!deferred)moderationPacer.complete(slot);}
     }
 
-    /**
-     * Manual, atomic preflight of a multi-ban. All masks are derived from the
-     * currently observed identity while the target is still present; after KICK
-     * another membership lookup would lose the user.
-     */
+    /** Derive full manual plan before KICK removes live membership. */
     private void performEject(ServerConnectionInfo connection, IRCConnection api,
                               LuaScriptStore.Script script, String channel, String value,
                               boolean realMask, Pending request, LuaModerationPacer.Slot slot,
@@ -2682,8 +2713,7 @@ public final class LuaScriptDispatcher {
             killFailure(connection, script.id, "RealMask extbans unsupported");
             return;
         }
-        // The two host-wide restrictions are scoped acting extbans, each
-        // expiring after 6h. Never toggle the channel-wide +N mode.
+        // Scoped acting extbans expire after 6h; never toggle channel +N.
         List<String> timedHostMasks = realMask
                 ? LuaModerationPolicy.timedEjectRealMasks(dialect, suffix, identity.realname)
                 : LuaModerationPolicy.timedEjectHostMasks(dialect, suffix);
@@ -2702,16 +2732,14 @@ public final class LuaScriptDispatcher {
             ejectFailure(connection, script.id, realMask, "timed host extbans unsupported");
             return;
         }
-        // R: targets the observed NickServ account. These identity-based bans
-        // are intentionally permanent, unlike the two host-scoped TBANs.
+        // Observed account bans permanent; host TBANs expire.
         List<String> masks = new ArrayList<>();
         if (account != null) masks.add("R:" + account);
         masks.add(nick + "!*@*");
         if (account != null && !account.equalsIgnoreCase(nick))
             masks.add(account + "!*@*");
 
-        // Prepare the entire manual plan, but send nothing until the native
-        // foreground dialog explicitly approves the selected, edited commands.
+        // No manual sends before foreground approval of edited plan.
         List<String> commands = new ArrayList<>();
         for (String mask : timedHostMasks)
             commands.add("TBAN " + channel + " " + hostDuration + " " + mask);
@@ -2730,7 +2758,7 @@ public final class LuaScriptDispatcher {
         String extban = api.getServerConnectionData().getSupportList().getExtban();
         String accountExtban = api.getServerConnectionData().getSupportList().getAccountExtban();
         main.post(() -> {
-            android.app.Activity activity = WarningHelper.getActivity();
+            Activity activity = WarningHelper.getActivity();
             if (!LuaEjectConfirmation.show(activity, realMask, connection.getName(), channel,
                     nick, identity, commands, approved -> io.post(() -> scheduleConfirmedEject(
                             connection, api, script, request, channel, nick, realMask,
@@ -2757,7 +2785,7 @@ public final class LuaScriptDispatcher {
                 java.util.Objects.equals(accountExtban, api.getServerConnectionData().getSupportList().getAccountExtban());
     }
 
-    /** Re-enter pacing only after approval; waiting for the user holds no pacing slot. */
+    /** Reserve pacing only after approval. */
     private void scheduleConfirmedEject(ServerConnectionInfo connection, IRCConnection api,
                                         LuaScriptStore.Script script, Pending request, String channel,
                                         String nick, boolean realMask, IrcIdentityCache.Identity identity,
@@ -2800,8 +2828,7 @@ public final class LuaScriptDispatcher {
                 int sent = 0;
                 try {
                     for (String command : checked) {
-                        // Membership is checked once before the batch: our own KICK
-                        // removes it. Connection/permission checks still apply to every line.
+                        // KICK removes membership; check it once, recheck consent/connection per line.
                         if (!ejectContextCurrent(connection, api, script, request, channel,
                                 registration, extban, accountExtban) ||
                                 !ChannelOperatorUtils.hasOperatorPrivileges(connection, channel, false))
@@ -2845,7 +2872,7 @@ public final class LuaScriptDispatcher {
         main.post(() -> emitConsole(connection, error));
     }
 
-    /** Resume only the original, explicitly authorized local command, never a Lua callback. */
+    /** Resume only original approved local command. */
     private boolean killWhoisCurrent(ServerConnectionInfo connection, IRCConnection api,
                                      Pending request, LuaModerationPacer.Slot slot) {
         return moderationPacer.isCurrent(slot) &&
@@ -2884,7 +2911,7 @@ public final class LuaScriptDispatcher {
                 ejectFailure(connection, scriptId, realMask, "WHOIS did not confirm the original target");
                 return;
             }
-            // Re-enter the existing pacer: a delayed reply must not bypass ordering or limits.
+            // Delayed replies re-enter ordered pacer.
             LuaModerationPacer.Slot resume = moderationPacer.reserve(
                     request.server, scriptId, SystemClock.elapsedRealtime());
             if (resume == null) {
@@ -2908,7 +2935,7 @@ public final class LuaScriptDispatcher {
                         ejectFailure(connection, scriptId, realMask, "target identity changed or WHOIS data unavailable");
                         return;
                     }
-                    // Full live membership, OP, extban and mask validation again; no second WHOIS.
+                    // Recheck membership, OP, extbans, masks; no second WHOIS.
                     performEject(connection, api, current, channel, value, realMask, request, resume, false);
                 } catch (RuntimeException ignored) {
                     ejectFailure(connection, scriptId, realMask, "WHOIS continuation unavailable");
@@ -2923,7 +2950,7 @@ public final class LuaScriptDispatcher {
         }));
     }
 
-    /** Runs off the UI and IRC reader threads and rechecks consent at execution. */
+    /** Worker rechecks consent at execution. */
     private boolean performIrcAction(String scriptId, Pending request, String kind,
                                   String channel, String value, LuaModerationPacer.Slot slot) {
         if (console.isPaused(request.server) ||
@@ -2993,8 +3020,7 @@ public final class LuaScriptDispatcher {
             }
             boolean compound = "kban".equals(kind) || "ktban".equals(kind);
             if (blacklistOverride) {
-                // Parsed and validated above; permission checked against the
-                // live account below, never against only the Lua claim.
+                // Validate against live account, not Lua claim.
             } else if (compound) {
                 if (value == null) return false;
                 String[] fields = value.split("\\t", -1);
@@ -3025,10 +3051,7 @@ public final class LuaScriptDispatcher {
                             api.getServerConnectionData().getSupportList().getCaseMapping(),
                             nick, connection.getUserNick()),
                     nick)) return false;
-            // V4 may moderate its own voiced sender. Other ordinary scripts
-            // cannot moderate prefixed users. An explicit blacklist requires that
-            // the target is the event sender AND a live observed IRC account
-            // matches the claim, with user-info and moderation consent.
+            // Only V4 may moderate its voiced sender; blacklist needs exact live sender/account and both consents.
             IrcIdentityCache.Identity liveIdentity =
                     api.getServerConnectionData().getIdentityCache().get(nick);
             if(!currentAutoModSender(script,request,connection,api,nick))return false;
@@ -3064,13 +3087,13 @@ public final class LuaScriptDispatcher {
                 boolean mute="mute".equals(kind)||"tmute".equals(kind);
                 boolean timed="tban".equals(kind)||"tmute".equals(kind)||"ktban".equals(kind);
                 String mask="*!*@"+identity.host;
-                // Compound bans and permanent restrictions keep host masks.
-                if(timed&&!compound&&LuaModerationPolicy.v4Script(script)&&
+                // Keep host masks on compound/permanent bans.
+                if(timed&&!compound&&v4Script(script)&&
                         LuaModerationPolicy.validObservedAccount(identity.account,identity.accountKnown)&&
                         "R:".equals(dialect.matching('R')))mask="R:"+identity.account;
                 String[] ban=LuaModerationPolicy.restrictionArguments(dialect,channel,mask,mute,timed,mode);
                 if(ban==null)return false;
-                // Validate the entire restriction before KICK removes membership.
+                // Preflight before KICK.
                 if(compound)submitModerationCommand(connection,api,script,request,"KICK",true,
                         new String[]{channel,nick,reason},channel,"KICK",nick,"motivo: "+reason);
                 String operation=mute?"MUTE":"BAN";
@@ -3080,7 +3103,7 @@ public final class LuaScriptDispatcher {
             }
             return true;
         } catch (RuntimeException ignored) {
-            // IRC callbacks, disconnects and partial rosters must never crash TIARCA.
+            // Contain disconnect/partial-roster failures.
             return false;
         }
     }

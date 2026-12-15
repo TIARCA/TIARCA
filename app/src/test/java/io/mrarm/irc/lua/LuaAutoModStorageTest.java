@@ -94,6 +94,17 @@ public class LuaAutoModStorageTest {
         assertEquals("1",value(db.snapshot(SCRIPT),"count"));
     }
 
+    @Test public void admissionUsesCommittedChannelsAndMotorSettings() throws Exception {
+        assertFalse(db.observationAllowed(SCRIPT,SERVER,"#room"));
+        preference(SERVER,LuaAutoModConfig.ADD,"#room");
+        assertTrue(db.observationAllowed(SCRIPT,SERVER,"#ROOM"));
+        assertFalse(db.observationAllowed(SCRIPT,SERVER,"#other"));
+        preference(SERVER,LuaAutoModConfig.WRITE,SERVER+"\t0\t1\t1\t1\t0\t0");
+        assertFalse(db.observationAllowed(SCRIPT,SERVER,"#room"));
+        preference(SERVER,LuaAutoModConfig.WRITE,SERVER+"\t1\t1\t0\t0\t0\t0");
+        assertFalse(db.observationAllowed(SCRIPT,SERVER,"#room"));
+    }
+
     @Test public void liveDefaultsAndEditableWhitelistSurviveBackupAndReopen() throws Exception {
         LuaScriptStorage.Snapshot state=db.snapshot(SCRIPT,SERVER,null,NOW,false,"#room",null,"MICAELA");
         assertEquals(SERVER+"\t1\t1\t1\t1\t0\t0",value(state,LuaAutoModConfig.CONFIG));

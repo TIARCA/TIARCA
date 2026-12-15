@@ -14,7 +14,7 @@ final class LuaEngineMetrics {
         BIND_ATTEMPT, BIND_FAILURE, RECOVERED, OUTAGE_INGRESS, OUTAGE_SLOTS,
         INBOX_WRITTEN, INBOX_COMMITTED, INBOX_REPLAYED, INBOX_DISCARDED, INBOX_ABANDONED, INBOX_FAILURE,
         AUTO_EFFECT_QUEUED, AUTO_EFFECT_HANDLED, AUTO_EFFECT_INVALIDATED, AUTO_EFFECT_REJECTED, AUTO_EFFECT_WAIT,
-        AUTO_TRANSPORT_REQUESTED, AUTO_TRANSPORT_WRITTEN, AUTO_TRANSPORT_FAILED
+        AUTO_TRANSPORT_REQUESTED, AUTO_TRANSPORT_WRITTEN, AUTO_TRANSPORT_FAILED, SCOPE_FILTERED, NO_ACTION
     }
 
     private final long[] counts = new long[Count.values().length];
@@ -63,6 +63,21 @@ final class LuaEngineMetrics {
                 + "; slot annullati per arresto " + c(Count.OUTAGE_SLOTS);
     }
 
+    static final class Cpu {
+        long start=-1,at,cpu,window;
+        double recent=Double.NaN,peak;
+        String sample(String label,long origin,long now,long used,int cores) {
+            if(used<0||now<=origin||cores<=0)return label+": n/d";
+            if(start!=origin||used<cpu){start=origin;at=origin;cpu=0;peak=0;}
+            window=now-at;
+            if(window<=0)return label+": n/d";
+            recent=(used-cpu)*100d/window/cores;
+            peak=Math.max(peak,recent);
+            at=now;cpu=used;
+            return String.format(Locale.ROOT,"%s: %.2f%% (%.1fs); media %.2f%%; picco %.2f%%",
+                    label,recent,window/1000d,used*100d/(now-origin)/cores,peak);
+        }
+    }
     static final class Latency {
         long n, sum, max;
         void add(long nanos) {
@@ -119,6 +134,7 @@ final class LuaEngineMetrics {
             "Storage: snapshot IPC " + c(Count.STORAGE_SNAPSHOT) + "; transazioni " + c(Count.STORAGE_TRANSACTION)
                     + "; scritture riuscite " + c(Count.STORAGE_WRITE) + "; no-op " + c(Count.STORAGE_NOOP)
                     + "; errori " + c(Count.STORAGE_FAILURE),
+            "Filtro prima di Lua: "+c(Count.SCOPE_FILTERED)+"; callback vuote senza ricevuta: "+c(Count.NO_ACTION),
             "Storage media/max: " + storage.display(),
             "Journal: scritture " + c(Count.JOURNAL_WRITE) + "; errori " + c(Count.JOURNAL_FAILURE),
             "Allocazioni Lua (byte): ultimo campione " + (memory < 0 ? "n/d" : memory)

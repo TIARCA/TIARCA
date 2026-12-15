@@ -1,4 +1,5 @@
 package io.mrarm.irc.lua;
+import static io.mrarm.irc.lua.LuaModerationPolicy.v4Script;
 
 import android.content.Context;
 import android.database.Cursor;
@@ -39,18 +40,13 @@ import java.util.UUID;
 import io.mrarm.irc.config.ServerConfigData;
 import io.mrarm.irc.config.ServerConfigManager;
 
-/**
- * Main-process ownership of user-imported Lua scripts. Actual execution always
- * happens elsewhere in the Android isolated service. Metadata and sources are
- * app-private and bounded; no downloaded plugins or executable binaries.
- */
+/** Private bounded script store; execution only in isolated service. */
 public final class LuaScriptStore {
     public static final int MAX_SCRIPTS = 8;
     public static final int MAX_SOURCE_BYTES = 128 * 1024;
     public static final int MAX_NETWORKS_PER_SCRIPT = 16;
 
-    // Each entry can contain 16 UUIDs plus an escaped UTF-16 name/error.
-    // 4 KiB per script covers the worst legal JSON representation.
+    // 4 KiB covers 16 UUIDs and escaped names/errors.
     static final int MAX_INDEX_BYTES = MAX_SCRIPTS * 4096;
     private static final int MAX_ERROR_CHARS = 240;
 
@@ -67,7 +63,7 @@ public final class LuaScriptStore {
         public final String id;
         public final String name;
         public final String sha256;
-        // The sole per-script network allowlist. Old JSON is normalized on read.
+        // Single network allowlist; normalize old JSON.
         public final List<String> serverIds;
         public final boolean enabled;
         public final boolean allowSend;
@@ -115,8 +111,7 @@ public final class LuaScriptStore {
     private final Context context;
     private final File directory;
     private final File approvalMarker;
-    // Local recovery data must never be copied by Android Auto Backup:
-    // the previous index can contain same-device execution approvals.
+    // Exclude same-device approvals from Android Auto Backup.
     private final File previousDirectory;
     private final AtomicFile index;
     private final LuaScriptStorage storage;
@@ -133,7 +128,7 @@ public final class LuaScriptStore {
     private final Map<String, String> ephemeralLogs = new HashMap<>();
     private final Map<String, Output> ephemeralOutputs = new HashMap<>();
 
-    /** Local UI output; it is never an IRC message and is not restored from backup. */
+    /** Local output, not IRC or backup state. */
     public static final class Output {
         public final String title;
         public final String body;
@@ -164,8 +159,7 @@ public final class LuaScriptStore {
         for (Script script : scripts)
             pruneSources(script.id, currentSourceFile(script));
         if (!approvalMarker.exists()) {
-            // Android Auto Backup restores the script sources and index, but not
-            // files in getNoBackupFilesDir(). Never inherit script permissions.
+            // Auto Backup lacks approval markers; require consent.
             ArrayList<Script> copies = new ArrayList<>();
             for (Script script : scripts)
                 copies.add(script.withoutApprovals());
@@ -184,7 +178,7 @@ public final class LuaScriptStore {
 
     private void load() {
         try {
-            // openRead also recovers a legacy AtomicFile .bak when the base is absent.
+            // AtomicFile recovers legacy .bak.
             byte[] encoded = readIndex();
             JSONArray list = new JSONArray(new String(encoded, StandardCharsets.UTF_8));
             if (list.length() > MAX_SCRIPTS) throw new IOException("Too many Lua scripts");
@@ -196,13 +190,12 @@ public final class LuaScriptStore {
                 scripts.add(s);
             }
         } catch (IOException | JSONException | IllegalArgumentException error) {
-            // A malformed metadata file is never an excuse to enable a script.
+            // Malformed metadata cannot enable scripts.
             scripts.clear();
         }
     }
 
-    // Script filenames also appear in local server-tab notices: never accept
-    // separators, control characters or Unicode line separators from SAF/ZIP.
+    // Reject filename separators, controls and Unicode line breaks.
     static boolean validScriptName(String name) {
         if (name == null || name.isEmpty() || name.length() > 80 ||
                 !name.toLowerCase(Locale.ROOT).endsWith(".lua") ||
@@ -225,8 +218,7 @@ public final class LuaScriptStore {
         String name = obj.optString("name", "script.lua");
         if (!validScriptName(name))
             throw new JSONException("Invalid Lua filename");
-        // Metadata written by older versions has only "server". Read it
-        // without losing existing approvals during a same-device APK upgrade.
+        // Read legacy server field without losing same-device consent.
         ArrayList<String> servers = new ArrayList<>();
         JSONArray selected = obj.optJSONArray("servers");
         if (obj.has("servers") && selected == null)
@@ -386,8 +378,7 @@ public final class LuaScriptStore {
         }
     }
 
-    // Updated sources are staged under their digest. The atomic index is the
-    // commit point: a process death before it changes leaves the old source valid.
+    // Digest-staged source; atomic index is commit point.
     private File versionedSourceFile(Script script) {
         return new File(directory, script.id + "." + script.sha256 + ".lua");
     }
@@ -469,14 +460,14 @@ public final class LuaScriptStore {
     }
 
     public Script importFromUri(Uri uri) throws IOException {
-        // Read potentially remote SAF streams outside the store monitor.
+        // Read remote SAF off store lock.
         SourceDocument document = readDocument(uri);
         synchronized (this) {
             return importData(document.name, document.bytes, null);
         }
     }
 
-    /** Explicit, confirmed replacement: never remove or recreate the storage UUID. */
+    /** Confirmed replacement preserves storage UUID. */
     synchronized Script updateSource(Script expected, SourceDocument document) throws IOException {
         Script before = find(expected.id);
         if (before != expected) throw new IOException("Lua script changed; select it again");
@@ -492,14 +483,11 @@ public final class LuaScriptStore {
                 before.allowModeration, before.allowStorage, "");
         File staged = versionedSourceFile(after);
         writeSourceFile(staged, document.bytes);
-        // If metadata save fails, replace() restores the old in-memory entry.
-        // The previous source and all persistent state remain untouched.
+        // Failed replace restores entry and leaves state/source intact.
         replace(before, after);
         ephemeralLogs.remove(before.id);
         ephemeralOutputs.remove(before.id);
-        // A coordinator load may still hold the previous Script snapshot.
-        // Keep old sources until the next app process starts, rather than
-        // letting an in-flight read disable the newly updated script.
+        // Retain old sources until process restart for in-flight loads.
         return after;
     }
 
@@ -540,13 +528,13 @@ public final class LuaScriptStore {
             replace(s, s.configured(s.serverIds, false, false,
                     false, false, false, reason));
         } catch (IOException ignored) {
-            // An in-memory failure still disables execution in this process.
+            // Disable execution even if persistence fails.
             int i = scripts.indexOf(s);
             if (i >= 0) scripts.set(i, s.configured(s.serverIds, false, false,
                     false, false, false, reason));
             publishPolicies();
         }
-        // Only alert for an automatic transition from enabled to disabled.
+        // Alert only automatic disable.
         if (s.enabled) LuaFailureNotifications.post(context, s.id, s.name, reason);
     }
 
@@ -562,11 +550,11 @@ public final class LuaScriptStore {
         }
     }
 
-    /** Committed state is cached in the main process, shared across network VMs. */
+    /** Shared committed state across network VMs. */
     synchronized ArrayList<String> storageSnapshot(String id) throws IOException {
         Script script=find(id);
         if(script==null)return new ArrayList<>();
-        return LuaModerationPolicy.v4Script(script)
+        return v4Script(script)
                 ? storage.newSnapshot(autoModStorage.portable(id)).pairs()
                 : autoModStorage.snapshot(id).pairs();
     }
@@ -581,7 +569,7 @@ public final class LuaScriptStore {
     synchronized LuaScriptStorage.Snapshot storageRevision(String id,String server,String archiveWire,
                                                             long eventSeconds,boolean timer,String channel,String command,String account) throws IOException {
         Script script=requireStorage(id,server);
-        return LuaModerationPolicy.v4Script(script)
+        return v4Script(script)
                 ? autoModStorage.snapshot(id,server,archiveWire,eventSeconds,timer,channel,command,account)
                 : autoModStorage.snapshot(id);
     }
@@ -589,7 +577,7 @@ public final class LuaScriptStore {
     synchronized LuaScriptStorage.Snapshot prepareAutoModSamples(String id,String server,long revision,
                                                                  String channel,String description) throws IOException {
         Script script=requireStorage(id,server);
-        if(!LuaModerationPolicy.v4Script(script)||!script.allowUserInfo)
+        if(!v4Script(script)||!script.allowUserInfo)
             throw new IOException("AutoMod sample permission revoked");
         return autoModStorage.prepareSamples(id,revision,channel,description);
     }
@@ -597,10 +585,39 @@ public final class LuaScriptStore {
     synchronized boolean commitStorage(String id,String server,long revision,List<String> actions,String source)
             throws IOException {
         Script script=requireStorage(id,server);
-        return LuaModerationPolicy.v4Script(script)
+        return v4Script(script)
                 ? autoModStorage.commit(id,revision,actions,source)
                 : autoModStorage.applyBatch(id,revision,actions,source).version != revision;
     }
+    // Only the audited script revisions opt into host-side scope filtering.
+    synchronized boolean observationAllowed(Script script,String server,String channel,String event,String type) {
+        if(!script.allowStorage)return true;
+        try {
+            String hash=script.sha256;
+            if(("455d83fd538da40e91e65d7c29601130422fbaff54cac624c63c5145ee5e7902".equals(hash)||"2a53fce6adc48d84fbfe660ceb4e7e230dcf8452cf59a328b9cf65b447d02d56".equals(hash))&&v4Script(script)&&"message".equals(event))
+                return "normal".equals(type)&&autoModStorage.observationAllowed(script.id,server,channel);
+            if(("aa748208393e2dd61830559d66bf390df04ba45a090e751677927b3644e40100".equals(hash)||"0c7c2115bad825b75128203e9ecec561a1704297095bf5ba93714988fc6c401a".equals(hash))&&LuaScriptDispatcher.passiveObservation(event))
+                return harvesterScope(autoModStorage.snapshot(script.id).value("h.cfg."+server),channel)
+                        &&(!("message".equals(event)||"own_message".equals(event))||"normal".equals(type)||"notice".equals(type)||"me".equals(type));
+        }catch(IOException|RuntimeException failure) {
+            // Fail open; the callback reports storage/configuration errors.
+        }
+        return true;
+    }
+
+    static boolean harvesterScope(String raw,String channel) {
+        if(raw==null)return false;
+        if(!raw.startsWith("0;")&&!raw.startsWith("1;"))return true;
+        boolean match=false;
+        String selected=LuaAutoModConfig.lower(channel);
+        for(String ch:raw.substring(2).split(",")){
+            if(ch.isEmpty())continue;
+            if(!LuaAutoModConfig.channel(ch))return true;
+            match|=LuaAutoModConfig.lower(ch).equals(selected);
+        }
+        return raw.charAt(0)=='1'&&match;
+    }
+
     synchronized void compactStorageFreedPages() {
         autoModStorage.compactFreedPages();
     }
@@ -650,8 +667,7 @@ public final class LuaScriptStore {
         try {
             save();
         } catch (IOException error) {
-            // Do not show a script as removed when an I/O failure leaves its
-            // previous (possibly enabled) approval intact on disk.
+            // Failed removal preserves on-disk approval; report failure.
             scripts.add(position, s);
             throw error;
         }
@@ -668,8 +684,7 @@ public final class LuaScriptStore {
         try {
             save();
         } catch (IOException error) {
-            // An interrupted reset must not disagree with the persisted index
-            // and silently re-enable old script permissions on next launch.
+            // Interrupted reset must not silently restore approvals.
             scripts.addAll(previous);
             throw error;
         }
@@ -688,11 +703,11 @@ public final class LuaScriptStore {
         JSONArray manifest = new JSONArray();
         try {
             for (Script s : scripts) {
-                // Never export approvals: backup restoration always requires new consent.
+                // Backup restore always needs fresh consent.
                 JSONObject data = toJson(s.withoutApprovals());
                 manifest.put(data);
                 zip.put("lua_scripts/" + s.id + ".lua",sourceBytes(s));
-                if(LuaModerationPolicy.v4Script(s)) {
+                if(v4Script(s)) {
                     storage.exportValues(zip,s.id,autoModStorage.portable(s.id));
                     exportAutoModTable(zip,s.id,"config",autoModStorage::exportConfig);
                     exportAutoModTable(zip,s.id,"stats",autoModStorage::exportStats);
@@ -713,7 +728,7 @@ public final class LuaScriptStore {
         zip.write("lua_scripts/"+script+"."+type+".bin",out->export.write(script,out));
     }
 
-    /** Fully validated on-disk replacement, without execution permissions. */
+    /** Validated replacement, no execution approval. */
     public static final class PreparedRestore implements AutoCloseable {
         private final File directory;
         private final List<Script> scripts = new ArrayList<>();
@@ -760,7 +775,7 @@ public final class LuaScriptStore {
                         if (!hash(source).equals(safe.sha256))
                             throw new IOException("Lua backup integrity check failed");
                         writeSourceFile(new File(staged, safe.id + ".lua"), source);
-                        boolean autoMod=LuaModerationPolicy.v4Script(safe);
+                        boolean autoMod=v4Script(safe);
                         stagedAutoMod.restorePortable(safe.id,stagedStorage.inspectBackup(zip,safe.id),autoMod);
                         if (autoMod) {
                             if (zip.has(path+".config.bin")) {
@@ -797,14 +812,11 @@ public final class LuaScriptStore {
         if (!previousDirectory.isDirectory())
             throw new IOException("Invalid Lua recovery directory");
         if (!directory.exists()) {
-            // The process died after moving the old directory but before
-            // publishing the fully prepared replacement.
+            // Crash between old-directory move and publish.
             Files.move(previousDirectory.toPath(), directory.toPath(),
                     StandardCopyOption.ATOMIC_MOVE);
         } else {
-            // Both directories exist only after the complete replacement was
-            // published. Never discard the previous copy if the new index
-            // is missing or the active path is not a directory.
+            // Discard previous copy only with valid published directory/index.
             if (!directory.isDirectory() || !new File(directory, "index.json").isFile())
                 throw new IOException("Incomplete Lua replacement");
             FilePersistence.deleteTree(previousDirectory);
@@ -823,8 +835,7 @@ public final class LuaScriptStore {
                 Files.move(previousDirectory.toPath(), directory.toPath(),
                         StandardCopyOption.ATOMIC_MOVE);
             } catch (IOException recovery) {
-                // Keep the previous copy for next startup and prevent stale
-                // approvals from running against an unavailable active store.
+                // Retain recovery copy; prevent stale approvals.
                 scripts.clear();
                 publishPolicies();
                 ephemeralLogs.clear();
@@ -835,7 +846,7 @@ public final class LuaScriptStore {
         }
     }
 
-    /** Publish only after every script and its state have been staged. */
+    /** Stage all scripts/state before publish. */
     public synchronized void restorePrepared(PreparedRestore prepared) throws IOException {
         if (!new File(prepared.directory, "index.json").isFile())
             throw new IOException("Prepared Lua restore unavailable");

@@ -4,6 +4,18 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class LuaEngineMetricsTest {
+    @Test public void cpuUsesElapsedIntervalAndCoreCountAndResetsOnNewProcess() {
+        LuaEngineMetrics.Cpu c=new LuaEngineMetrics.Cpu();
+        c.sample("main",100,1100,400,4);
+        assertEquals(10,c.recent,0.001);
+        c.sample("main",100,2100,600,4);
+        assertEquals(5,c.recent,0.001);
+        assertEquals(10,c.peak,0.001);
+        c.sample("sandbox",2200,3200,800,4);
+        assertEquals(20,c.recent,0.001);
+        assertEquals(20,c.peak,0.001);
+    }
+
     @Test public void outageCountersExcludePausedIngressAndKeepSlotsSeparate() {
         LuaEngineMetrics m = new LuaEngineMetrics();
         m.unavailable(true);

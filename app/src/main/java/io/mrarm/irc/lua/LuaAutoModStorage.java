@@ -1,4 +1,8 @@
 package io.mrarm.irc.lua;
+import io.mrarm.irc.lua.LuaAutoModSamples.Summary;
+import io.mrarm.irc.lua.LuaScriptStorage.Snapshot;
+import java.io.OutputStream;
+import java.io.InputStream;
 
 import android.content.Context;
 import android.database.Cursor;
@@ -23,7 +27,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     private final Context context;
     private final LuaScriptStorage legacy;
     private final Map<String, Projection> pending = new HashMap<>();
-    private final Map<String,LuaScriptStorage.Snapshot> baseStates = new HashMap<>();
+    private final Map<String,Snapshot> baseStates = new HashMap<>();
     private long lastStatsPrune;
     // Memoized migrations; SQL is authoritative after close/remove/restore.
     private final java.util.Set<String> stateMigrated=new java.util.HashSet<>();
@@ -154,14 +158,14 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     private static final class Projection {
-        final LuaScriptStorage.Snapshot snapshot;
+        final Snapshot snapshot;
         final String server,instance;
         final long node,at,epoch;
         final List<Long> nodes;
-        final LuaAutoModSamples.Summary sample;
+        final Summary sample;
         final String channel;
-        Projection(LuaScriptStorage.Snapshot snapshot,String server,String instance,long node,long at,long epoch,
-                   List<Long> nodes,LuaAutoModSamples.Summary sample,String channel) {
+        Projection(Snapshot snapshot,String server,String instance,long node,long at,long epoch,
+                   List<Long> nodes,Summary sample,String channel) {
             this.snapshot=snapshot;this.server=server;this.instance=instance;this.node=node;
             this.at=at;this.epoch=epoch;this.nodes=nodes;this.sample=sample;this.channel=channel;
         }
@@ -248,15 +252,15 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     /** Ordinary scripts retain unchanged revisions. */
-    synchronized LuaScriptStorage.Snapshot snapshot(String script) throws IOException {
+    synchronized Snapshot snapshot(String script) throws IOException {
         try {
             SQLiteDatabase db=migrated(script,false);
             return baseState(db,script);
         }catch(RuntimeException failure){throw new IOException("Cannot read Lua storage",failure);}
     }
 
-    private LuaScriptStorage.Snapshot baseState(SQLiteDatabase db,String script) throws IOException {
-        LuaScriptStorage.Snapshot state=baseStates.get(script);
+    private Snapshot baseState(SQLiteDatabase db,String script) throws IOException {
+        Snapshot state=baseStates.get(script);
         if(state==null){
             Map<String,String> values=settings(db,script);
             LuaScriptStorage.checkTotal(values);
@@ -265,9 +269,9 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         return state;
     }
 
-    synchronized LuaScriptStorage.Snapshot applyBatch(String script,long revision,List<String> actions,String source)
+    synchronized Snapshot applyBatch(String script,long revision,List<String> actions,String source)
             throws IOException {
-        LuaScriptStorage.Snapshot state=snapshot(script);
+        Snapshot state=snapshot(script);
         if(state.version!=revision)throw new IOException("Stale Lua storage revision");
         validateActions(actions);
         Map<String,String> before=state.copyValues(),after=LuaStorageQuota.apply(before,actions);
@@ -281,7 +285,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                 db.setTransactionSuccessful();
             }finally{db.endTransaction();}
             if(before.equals(after))return state;
-            LuaScriptStorage.Snapshot committed=legacy.newSnapshot(after);
+            Snapshot committed=legacy.newSnapshot(after);
             baseStates.put(script,committed);
             return committed;
         }catch(RuntimeException failure){
@@ -334,7 +338,15 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         return best;
     }
 
-    synchronized LuaScriptStorage.Snapshot snapshot(String script,String server,String wire,long at,boolean timer,
+    synchronized boolean observationAllowed(String script,String server,String channel) throws IOException {
+        if(!LuaAutoModConfig.channel(channel))return false;
+        LuaAutoModConfigStorage rows=new LuaAutoModConfigStorage(migrated(script,true),script);
+        String[] f=rows.config(server).split("\\t",-1);
+        return f.length!=7||("1".equals(f[1])&&("1".equals(f[3])||"1".equals(f[4]))
+                &&rows.channel(server,LuaAutoModConfig.lower(channel)));
+    }
+
+    synchronized Snapshot snapshot(String script,String server,String wire,long at,boolean timer,
                                                     String channel,String command,String account) throws IOException {
         try {
             SQLiteDatabase db=migrated(script,true);
@@ -377,14 +389,14 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                 }
             }
             LuaScriptStorage.checkTotal(values);
-            LuaScriptStorage.Snapshot result=legacy.newSnapshot(values);
+            Snapshot result=legacy.newSnapshot(values);
             pending.put(script,new Projection(result,server,instance,node,at,currentEpoch,nodes,null,scope));
             return result;
         }catch(RuntimeException failure){throw new IOException("Cannot read AutoMod database",failure);}
     }
 
     /** Stream verified component rows into fixed-size callback statistics. */
-    synchronized LuaScriptStorage.Snapshot prepareSamples(String script,long revision,String channel,
+    synchronized Snapshot prepareSamples(String script,long revision,String channel,
                                                             String description) throws IOException {
         Projection p=pending.get(script);
         if(p==null||p.snapshot.version!=revision||p.sample!=null||
@@ -394,13 +406,13 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         try {
             SQLiteDatabase db=migrated(script,true);
             LuaAutoModSamples.Description d=LuaAutoModSamples.Description.parse(description,p.at);
-            LuaAutoModSamples.Summary summary=new LuaAutoModSamples.Summary(d,p.at,p.channel);
+            Summary summary=new Summary(d,p.at,p.channel);
             for(int offset=0;offset<p.nodes.size();offset+=NODE_BATCH)
                 readSamples(db,script,p,offset,summary);
             Map<String,String> values=p.snapshot.copyValues();
             values.put(LuaAutoModSamples.RESULT,summary.finish());
             LuaScriptStorage.checkTotal(values);
-            LuaScriptStorage.Snapshot result=legacy.newSnapshot(values);
+            Snapshot result=legacy.newSnapshot(values);
             pending.put(script,new Projection(result,p.server,p.instance,p.node,p.at,p.epoch,
                     p.nodes,summary,p.channel));
             return result;
@@ -422,7 +434,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     private static void readSamples(SQLiteDatabase db,String script,Projection p,
-                                    int offset,LuaAutoModSamples.Summary summary) throws IOException {
+                                    int offset,Summary summary) throws IOException {
         try(Cursor c=nodeQuery(db,"SELECT s.at,s.channel,s.slow,s.exact_hash,s.ad_hash,s.flags,s.family,s.form,s.c_talk,s.b_report,s.c_report "
                 +"FROM sample_owners o JOIN samples s ON s.owner=o.id WHERE o.script=? AND o.server=? AND o.instance=? AND o.epoch=? AND s.at>=? AND s.at<=? AND o.node IN ",
                 "",script,p.server,p.instance,p.epoch,p.at-LuaAutoModSamples.TTL,p.at,p.nodes,offset)) {
@@ -540,11 +552,11 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         catch(RuntimeException failure){throw new IOException("Cannot export AutoMod settings",failure);}
     }
 
-    synchronized void exportConfig(String script,java.io.OutputStream out) throws IOException {
+    synchronized void exportConfig(String script,OutputStream out) throws IOException {
         LuaAutoModConfigStorage.write(migrated(script,true),script,out);
     }
 
-    synchronized void restoreConfig(String script,java.io.InputStream in) throws IOException {
+    synchronized void restoreConfig(String script,InputStream in) throws IOException {
         pending.remove(script);
         SQLiteDatabase db=migrated(script,true);
         db.beginTransaction();
@@ -556,11 +568,11 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         }finally{db.endTransaction();}
     }
 
-    synchronized void exportStats(String script,java.io.OutputStream out) throws IOException {
+    synchronized void exportStats(String script,OutputStream out) throws IOException {
         LuaAutoModStatsStorage.write(migrated(script,true),script,out);
     }
 
-    synchronized void restoreStats(String script,java.io.InputStream in) throws IOException {
+    synchronized void restoreStats(String script,InputStream in) throws IOException {
         pending.remove(script);
         SQLiteDatabase db=migrated(script,true);
         db.beginTransaction();

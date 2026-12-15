@@ -348,8 +348,7 @@ end
 if not set[node]then return nil end
 return gen..":"..rev,direct
 end
-function native.observe(e)
-local revision,direct=native.parse(e)
+function native.observe(e,revision,direct)
 if not revision then native.missing=native.missing+1;return nil end
 local previous=native.revision[e.server]
 if previous and previous~=revision then native.changes=native.changes+1 end
@@ -566,6 +565,7 @@ end
 end
 api.storage.set("v4.sample.done",bit(bReport)..","..bit(cReport))
 end
+local prepared
 api.on("message",function(e)
 if e.message_type~="normal" or not e.channel or
 not e.channel:match("^[#&+!]")or not e.nick then return end
@@ -574,20 +574,32 @@ if not c or not c.on or api.storage.get("v4.channel")~="1"or(not c.c and not c.b
 local now=tonumber(e.timestamp)or 0
 if now<=0 then return end
 local raw=e.text or ""
+local result=api.storage.get("v4.sample.result")
+local sample,revision,direct,kind
+-- Continuation of the exact host-owned event; no second classification.
+if result and prepared and e.source_id and e.source_id==prepared.source and
+e.sender and e.sender.archive_identity==prepared.identity then
+sample,revision,direct=prepared.sample,prepared.revision,prepared.direct
+else
 local text=normB(raw)
 local toks=words(text)
-local kind,rule=classify(raw,text,toks)
+local rule
+kind,rule=classify(raw,text,toks)
 kind,rule=context(e,raw,kind,rule)
-local sample
-local result=api.storage.get("v4.sample.result")
-if kind~="ignore"and native.parse(e)and identify(e,true)then
+revision,direct=native.parse(e)
+if kind~="ignore"and revision and identify(e,true)then
 sample=slowDescribe(e,now,raw,text,toks,kind,rule,c)
+end
+end
+prepared=nil
 if sample and not result then
+if e.source_id and e.source_id~="" then
+prepared={source=e.source_id,identity=e.sender.archive_identity,sample=sample,revision=revision,direct=direct}
+end
 api.storage.set("v4.sample.request",sample.wire)
 return
 end
-end
-local obs=native.observe(e)
+local obs=native.observe(e,revision,direct)
 if kind=="ignore"then return end
 if not sample then
 if result then error("V4: campione senza mittente verificato")end

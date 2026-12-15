@@ -49,6 +49,8 @@ public class LuaAutoModInboxTest {
             inbox.close();inbox=new LuaAutoModInbox(context,file);
             assertEquals(0,inbox.beginSession("session",Arrays.asList(normal,mod)));
             assertEquals(5001,inbox.count());
+            assertTrue(inbox.hasPending("script"));assertTrue(inbox.hasPending("other"));
+            assertFalse(inbox.hasPending("absent"));
             LuaDispatchSlots slots=new LuaDispatchSlots();
             LuaDispatchSlots.Ticket other=slots.reserve("other",inbox.first("other").id,"session:0");
             for(int i=0;i<ids.length;i++){
@@ -68,6 +70,7 @@ public class LuaAutoModInboxTest {
                 slots.finish(ticket);assertFalse(slots.valid(ticket));
             }
             assertNull(inbox.first("script"));assertEquals(1,inbox.count());
+            assertFalse(inbox.hasPending("script"));assertTrue(inbox.hasPending("other"));
             assertEquals(2,slots.peak());assertTrue(slots.valid(other));
             assertEquals(1,inbox.beginSession("new-process",Arrays.asList(normal,mod)));
             assertEquals(0,inbox.count());

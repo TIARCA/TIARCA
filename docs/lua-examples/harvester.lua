@@ -231,8 +231,7 @@ tiarca.on("disconnected",function(e)
  lifecycle(e,"disconnect")
 end)
 
--- Explicit paginated snapshot. Eight users per callback; at most eight
--- journal appends and one next-page request, under the native action budget.
+-- Sixteen users per page: at most 18 journal actions plus the next query.
 local function requestSnapshot(e,ch)
  if pending[e.server] then tiarca.show("Harvester","Snapshot already running");return end
  querySeq=querySeq+1
@@ -242,7 +241,7 @@ local function requestSnapshot(e,ch)
  if not write({server=e.server,channel=ch,timestamp=e.timestamp},"snapshot_start",function()
   return field("token",token)
  end) then pending[e.server]=nil;return end
- tiarca.get_users(ch,{token=token,limit=8,state=true})
+ tiarca.get_users(ch,{token=token,limit=16,state=true})
 end
 tiarca.on("identity",function(e)
  local p=pending[e.server]
@@ -271,7 +270,7 @@ tiarca.on("identity",function(e)
   end) then p.failed=true end
  end
  if e.next_offset then
-  tiarca.get_users(p.ch,{token=p.token,limit=8,offset=e.next_offset,state=true})
+  tiarca.get_users(p.ch,{token=p.token,limit=16,offset=e.next_offset,state=true})
  else
   pending[e.server]=nil
   write(ev,"snapshot_end",function()

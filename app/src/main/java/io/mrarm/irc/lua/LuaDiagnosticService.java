@@ -1,4 +1,6 @@
 package io.mrarm.irc.lua;
+import android.os.SystemClock;
+import java.util.ArrayList;
 
 import android.app.Service;
 import android.content.Intent;
@@ -12,7 +14,7 @@ import android.os.Messenger;
 import android.os.Process;
 import android.os.RemoteException;
 
-/** Diagnostics only. No raw user script, file, network or IRC API is exposed. */
+/** Isolated host; no file/network/IRC API. */
 public final class LuaDiagnosticService extends Service {
     public static final int REQUEST_PROBE = 1;
     public static final int RESPONSE_PROBE = 2;
@@ -20,7 +22,7 @@ public final class LuaDiagnosticService extends Service {
     public static final int REQUEST_EVENT = 4;
     public static final int REQUEST_RESET = 5;
     public static final int RESPONSE_SCRIPT = 6;
-    public static final int RESPONSE_SCRIPT_STARTED = 7;
+    public static final int RESPONSE_SCRIPT_STARTED = 7, REQUEST_CPU = 8;
     public static final String EXTRA_SCRIPT_ID = "script_id";
     public static final String EXTRA_SOURCE = "source";
     public static final String EXTRA_EVENT = "event";
@@ -47,7 +49,7 @@ public final class LuaDiagnosticService extends Service {
     public static final String EXTRA_CAN_STORE = "can_store";
     public static final String EXTRA_REQUEST_ID = "request_id";
     public static final String EXTRA_ACTIONS = "actions";
-    // Keep in sync with MAX_ACTIONS in lua_script_runtime.c. Each action is a triple.
+    // Native action limit, triples.
     public static final int MAX_ACTIONS = 32;
     public static final String EXTRA_STATUS = "status";
     public static final String EXTRA_EVENT_MASK = "event_mask";
@@ -65,10 +67,10 @@ public final class LuaDiagnosticService extends Service {
     private final Handler watchdog = new Handler(Looper.getMainLooper());
     private final java.util.concurrent.atomic.AtomicInteger activeCall =
             new java.util.concurrent.atomic.AtomicInteger();
+    private final long workerStart=SystemClock.elapsedRealtime();
     private HandlerThread worker;
     private Messenger messenger;
-    // Only the isolated worker accesses these overrides; scripts on other
-    // networks continue using their original VM without interruption.
+    // Worker owns scoped overrides; other VMs uninterrupted.
     private final java.util.Map<String, String> scopedRuntimeIds =
             new java.util.HashMap<>();
     private final LuaStorageMirror storageMirror = new LuaStorageMirror();
@@ -87,6 +89,14 @@ public final class LuaDiagnosticService extends Service {
     }
 
     private boolean handle(Message message) {
+        if(message.what==REQUEST_CPU&&message.replyTo!=null){
+            Message response=Message.obtain(null,REQUEST_CPU);
+            response.getData().putLongArray("cpu",new long[]{Process.getStartElapsedRealtime(),
+                    SystemClock.elapsedRealtime(),Process.getElapsedCpuTime(),
+                    workerStart,Math.floorDiv(android.os.Debug.threadCpuTimeNanos(),1000000L)});
+            try{message.replyTo.send(response);}catch(RemoteException ignored){}
+            return true;
+        }
         if (message.what == REQUEST_RESET) {
             NativeLuaRuntime.clear();
             scopedRuntimeIds.clear();
@@ -116,7 +126,7 @@ public final class LuaDiagnosticService extends Service {
                 result = NativeLuaProbe.runProbe("result = string.rep('a', 32 * 1024 * 1024)");
                 break;
             case "crash":
-                // Kills *only* this isolated Android process. The IRC client must survive.
+                // Kill only sandbox, not IRC.
                 Process.killProcess(Process.myPid());
                 return true;
             default:
@@ -131,22 +141,21 @@ public final class LuaDiagnosticService extends Service {
         try {
             message.replyTo.send(response);
         } catch (RemoteException ignored) {
-            // The requesting Activity stopped.
+            // Activity gone.
         }
         return true;
     }
 
     private void handleUserScript(Message message) {
         if (message.replyTo == null) return;
-        // Confirm execution, not mere Binder queueing, for accurate crash
-        // attribution in the main process.
+        // Started means execution, not Binder enqueue.
         Message started = Message.obtain(null, RESPONSE_SCRIPT_STARTED);
         Bundle startedData = new Bundle();
         startedData.putString(EXTRA_SCRIPT_ID,
                 message.getData().getString(EXTRA_SCRIPT_ID));
         startedData.putInt(EXTRA_REQUEST_ID,
                 message.getData().getInt(EXTRA_REQUEST_ID));
-        // Host-only metadata; never read from Lua or exposed as script input.
+        // Host metadata, never Lua input.
         startedData.putInt(EXTRA_PID, Process.myPid());
         startedData.putInt(EXTRA_PROCESS_UID, Process.myUid());
         startedData.putString(EXTRA_PROCESS_NAME, android.app.Application.getProcessName());
@@ -157,14 +166,11 @@ public final class LuaDiagnosticService extends Service {
         } catch (RemoteException ignored) {
             return;
         }
-        // Lua runs on a worker. The independent main looper is the watchdog:
-        // a non-returning native function cannot bypass this by missing Lua
-        // instruction hooks. Only this isolated process is terminated.
+        // Independent main watchdog kills only the sandbox if native call sticks.
         final int generation = activeCall.incrementAndGet();
         Runnable timeout = () -> {
             if (activeCall.get() != generation) return;
-            // Best-effort precise timeout result before killing the stuck
-            // isolated process. The native call itself cannot be interrupted.
+            // Report timeout before killing non-interruptible native call.
             Message response = Message.obtain(null, RESPONSE_SCRIPT);
             Bundle payload = new Bundle();
             payload.putString(EXTRA_SCRIPT_ID,
@@ -172,12 +178,12 @@ public final class LuaDiagnosticService extends Service {
             payload.putInt(EXTRA_REQUEST_ID,
                     message.getData().getInt(EXTRA_REQUEST_ID));
             payload.putString(EXTRA_STATUS, "ERROR: Lua execution exceeded 3-second watchdog");
-            payload.putStringArrayList(EXTRA_ACTIONS, new java.util.ArrayList<>());
+            payload.putStringArrayList(EXTRA_ACTIONS, new ArrayList<>());
             response.setData(payload);
             try {
                 message.replyTo.send(response);
             } catch (RemoteException ignored) {
-                // Main process is gone; still terminate the isolated service.
+                // Host gone; still kill sandbox.
             } finally {
                 Process.killProcess(Process.myPid());
             }
@@ -197,7 +203,7 @@ public final class LuaDiagnosticService extends Service {
         if (scriptId == null || scriptId.length() != 36) return;
 
         String status;
-        java.util.ArrayList<String> actions = new java.util.ArrayList<>();
+        ArrayList<String> actions = new ArrayList<>();
         try {
             if (message.what == REQUEST_LOAD) {
                 byte[] source = request.getByteArray(EXTRA_SOURCE);
@@ -209,7 +215,7 @@ public final class LuaDiagnosticService extends Service {
                         if (!java.util.UUID.fromString(network).toString()
                                 .equalsIgnoreCase(network))
                             throw new IllegalArgumentException("invalid network");
-                        // Deterministic, 36-character VM ID accepted by the existing JNI.
+                        // Deterministic JNI UUID.
                         runtimeId = java.util.UUID.nameUUIDFromBytes(
                                 (scriptId + ":" + network).getBytes(
                                         java.nio.charset.StandardCharsets.UTF_8)).toString();
@@ -238,8 +244,8 @@ public final class LuaDiagnosticService extends Service {
         returnReply(message, scriptId, status, actions);
     }
 
-    /** Validate each IPC section before passing it to the isolated native VM. */
-    private String dispatchEvent(String scriptId, Bundle request, java.util.ArrayList<String> actions) {
+    /** Validate IPC before native VM. */
+    private String dispatchEvent(String scriptId, Bundle request, ArrayList<String> actions) {
         String event = request.getString(EXTRA_EVENT, "");
         String server = request.getString(EXTRA_SERVER, "");
         String channel = request.getString(EXTRA_CHANNEL, "");
@@ -254,10 +260,10 @@ public final class LuaDiagnosticService extends Service {
         if (channelBytes.length > 96 || nickBytes.length > 96 || textBytes.length > 2048)
             return "ERROR: invalid event";
 
-        java.util.ArrayList<String> names = request.getStringArrayList(EXTRA_CHANNEL_NAMES);
+        ArrayList<String> names = request.getStringArrayList(EXTRA_CHANNEL_NAMES);
         int[] counts = request.getIntArray(EXTRA_CHANNEL_COUNTS);
-        java.util.ArrayList<String> members = request.getStringArrayList(EXTRA_USER_FIELDS);
-        java.util.ArrayList<String> stored = request.getStringArrayList(EXTRA_STORAGE_PAIRS);
+        ArrayList<String> members = request.getStringArrayList(EXTRA_USER_FIELDS);
+        ArrayList<String> stored = request.getStringArrayList(EXTRA_STORAGE_PAIRS);
         boolean canStore = request.getBoolean(EXTRA_CAN_STORE, false);
         boolean canRead = request.getBoolean(EXTRA_CAN_READ_USERS, false);
         long version = request.getLong(EXTRA_STORAGE_VERSION, -1);
@@ -307,13 +313,13 @@ public final class LuaDiagnosticService extends Service {
                     if (identity == null) identity = new byte[0][];
                 }
             }
-            java.util.ArrayList<String> extra = request.getStringArrayList(EXTRA_ROSTER_REALNAMES);
+            ArrayList<String> extra = request.getStringArrayList(EXTRA_ROSTER_REALNAMES);
             if (extra != null && extra.size() == members.size() / LuaUserSnapshot.FIELDS && !extra.isEmpty()) {
                 realnames = new byte[extra.size()][];
                 for (int i = 0; i < extra.size(); i++)
                     realnames[i] = NativeLuaRuntime.utf8(LuaIdentityQuery.valid(extra.get(i), 257) ? extra.get(i) : "");
             }
-            java.util.ArrayList<String> modes = request.getStringArrayList(EXTRA_CHANNEL_STATE);
+            ArrayList<String> modes = request.getStringArrayList(EXTRA_CHANNEL_STATE);
             if ("identity".equals(event) && modes != null && modes.size() <= 64 * 3 && modes.size() % 3 == 0)
                 channelState = checkedFields(modes, new int[]{8,512,32});
         }
@@ -351,7 +357,7 @@ public final class LuaDiagnosticService extends Service {
     }
 
     private void returnReply(Message message, String scriptId, String status,
-                             java.util.ArrayList<String> actions) {
+                             ArrayList<String> actions) {
         Message response = Message.obtain(null, RESPONSE_SCRIPT);
         Bundle payload = new Bundle();
         payload.putString(EXTRA_SCRIPT_ID, scriptId);
@@ -366,12 +372,12 @@ public final class LuaDiagnosticService extends Service {
         try {
             message.replyTo.send(response);
         } catch (RemoteException ignored) {
-            // Requesting process has already gone away.
+            // Host gone.
         }
     }
 
     @Override public void onDestroy() {
-        if (worker != null) worker.quitSafely();
+        if (worker != null) worker.quit();
         super.onDestroy();
     }
 }

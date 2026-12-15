@@ -15,6 +15,21 @@ final class LuaIngressQueue {
     private final Consumer<RuntimeException> failure;
     private final ArrayDeque<BooleanSupplier> queue=new ArrayDeque<>();
     private final AtomicInteger pending=new AtomicInteger(),peak=new AtomicInteger();
+    private boolean scheduled,paused;
+    synchronized void pauseRetries(){paused=true;}
+    synchronized void resumeRetries(){
+        paused=false;
+        if(!scheduled&&!queue.isEmpty())scheduleDrain(0);
+    }
+    private synchronized boolean scheduleDrain(long delay){
+        if(scheduled)return true;
+        scheduled=true;
+        if(schedule.apply(()->{
+            synchronized(this){if(delay>0&&paused){scheduled=false;return;}}
+            drain();
+        },delay))return true;
+        scheduled=false;return false;
+    }
 
     LuaIngressQueue(int dataLimit,int controlLimit,BiFunction<Runnable,Long,Boolean> schedule,
                     Consumer<RuntimeException> failure){
@@ -30,25 +45,28 @@ final class LuaIngressQueue {
         Semaphore permits=background?data:control;
         if(!permits.tryAcquire())return false;
         peak.accumulateAndGet(pending.incrementAndGet(),Math::max);
-        if(schedule.apply(()->{
-            queue.add(()->{
-                if(!work.getAsBoolean())return false;
-                permits.release();return true;
-            });
-            if(queue.size()==1)drain();
-        },0L))return true;
-        pending.decrementAndGet();permits.release();return false;
+        synchronized(this){
+            boolean idle=queue.isEmpty();
+            queue.add(()->{if(!work.getAsBoolean())return false;permits.release();return true;});
+            if(scheduled||(!idle&&paused)||scheduleDrain(0))return true;
+            queue.removeLast();pending.decrementAndGet();permits.release();return false;
+        }
     }
 
     private void drain(){
-        for(int i=0;i<128&&!queue.isEmpty();i++){
-            try{
-                if(!queue.peek().getAsBoolean()){schedule.apply(this::drain,1000L);return;}
-            }catch(RuntimeException error){
-                failure.accept(error);schedule.apply(this::drain,1000L);return;
+        for(int i=0;i<128;i++){
+            BooleanSupplier work;
+            synchronized(this){
+                if(queue.isEmpty()){scheduled=false;return;}
+                work=queue.peek();
             }
-            queue.remove();pending.decrementAndGet();
+            boolean done=false;
+            try{done=work.getAsBoolean();}catch(RuntimeException error){failure.accept(error);}
+            synchronized(this){
+                if(!done){scheduled=false;if(!paused)scheduleDrain(1000L);return;}
+                queue.remove();pending.decrementAndGet();
+            }
         }
-        if(!queue.isEmpty())schedule.apply(this::drain,0L);
+        synchronized(this){scheduled=false;if(!queue.isEmpty())scheduleDrain(0);}
     }
 }
