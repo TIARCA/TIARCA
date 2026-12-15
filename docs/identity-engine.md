@@ -1,6 +1,42 @@
 # TIARCA Identity Engine — development history
 
-> Current branch: schema v18. The sections below document historical phases, not the current storage contract. Current technical observations are stored in `observed_nodes`, with independently dated aliases, recognition keys and explicit transitions. The old phase-1 recording API, duplicate `masks`/`accounts` tables, exact-case anchors without a trusted CASEMAPPING and `private_query_accounts` are removed. PVTs use the central engine's owner namespace in `tiarca_private_history_v2`; old nickname/channel message tables are reset once (daily schema v3). Valid account anchors and existing current owner IDs survive the v14/v15 upgrades. In v16, account anchors follow the configured 7/14/30-day identity retention unless referenced by an actual private-history owner (direct account ID or retained verified node evidence). Existing Candidate archives first reconcile stored private owners across configured and retained log directories before expiring old accounts. Failed inventories postpone account expiry rather than detach histories; deleting the last referencing PVT releases the retention pin. No change to PVT history retention itself. A bounded, separate in-memory LRU cache holds small (16 MiB) and large (8 MiB) SimosNap avatars with a 24-hour refresh-on-access interval. No persistent avatar files are created.
+## Current normative identity contract (2026-12-15)
+
+Within the same network, logical identity is the transitive closure of
+**C1 OR C2 OR C3 OR C4 OR C5 OR C6 OR C7 OR C8**. A single valid,
+unsuppressed criterion is sufficient; a failed criterion, a different
+authenticated account or simultaneous sessions never veto another valid match.
+
+1. Same authenticated account (IRC CASEMAPPING).
+2. Server-observed NICK continuity.
+3. Same non-generic nickname AND significant ident.
+4. Same non-generic nickname AND SimosNap provider suffix.
+5. Same non-generic nickname AND (IP1 OR IP2).
+6. Same complete non-generic host AND significant ident.
+7. Same significant ident AND SimosNap provider suffix.
+8. Same significant ident AND (IP1 OR IP2).
+
+IP1/IP2 use respectively one/two trailing labels for short cloaks and
+two/three for long cloaks (at least five before .IP); label count separates
+formats. These are cloak comparisons, not decoded IP prefixes.
+A significant ident has at least five characters and is not one of
+guest, webirc, android, user, ident, unknown, anonymous, irccloud, mibbit.
+Nickname/account matching uses negotiated CASEMAPPING; ident/host use
+case-insensitive comparison. Generic nick/host exclusions remain in
+IdentityRecognition. ACCOUNT and CHGHOST are explicit live continuity
+events, not new heuristic criteria.
+
+All consumers must use the same component, including PVT, AutoMod and
+identity search. A component is a logical equivalence class, not a physical
+database merge. Existing message IDs and account/node owners are preserved;
+PVT projects all reachable owners, including account anchors. Missing or
+expired evidence, suppressed edges and incomplete observations are not
+positive matches. Nickname alone never suffices. Technical nodes may still
+be distinct, and unresolved raw observations remain separate until resolved.
+Storage retention and live command authorization are separate concerns.
+This contract supersedes conflicting statements in the historical phases below.
+
+> Current branch: schema v20. The sections below document historical phases, not the current storage contract. Current technical observations are stored in `observed_nodes`, with independently dated aliases, recognition keys and explicit transitions. The old phase-1 recording API, duplicate `masks`/`accounts` tables, exact-case anchors without a trusted CASEMAPPING and `private_query_accounts` are removed. PVTs use the central engine's owner namespace in `tiarca_private_history_v2`; old nickname/channel message tables are reset once (daily schema v3). Valid account anchors and existing current owner IDs survive the v14/v15 upgrades. In v16, account anchors follow the configured 7/14/30-day identity retention unless referenced by an actual private-history owner (direct account ID or retained verified node evidence). Existing Candidate archives first reconcile stored private owners across configured and retained log directories before expiring old accounts. Failed inventories postpone account expiry rather than detach histories; deleting the last referencing PVT releases the retention pin. No change to PVT history retention itself. A bounded, separate in-memory LRU cache holds small (16 MiB) and large (8 MiB) SimosNap avatars with a 24-hour refresh-on-access interval. No persistent avatar files are created.
 
 **Current integration (2026-12-12):** v17 persists only verified links
 from temporary PVT sessions to actual owners. Historical messages retain

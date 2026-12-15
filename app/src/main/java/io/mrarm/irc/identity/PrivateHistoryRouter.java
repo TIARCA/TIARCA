@@ -217,9 +217,7 @@ public final class PrivateHistoryRouter {
         };
     }
 
-    /** Uses the same exact observation and active evidence graph as the archive.
-     * Weak network/provider keys alone cannot authorize disclosure of PVTs.
-     * Strong evidence is traversed independently of UI pagination. */
+    /** Use the shared OR component without UI limits. */
     static PrivateHistoryScope resolve(IdentityArchive archive,IdentityRecognition.Sample sample,long generation) {
         return resolve(archive,sample,generation,true,true);
     }
@@ -250,6 +248,12 @@ public final class PrivateHistoryRouter {
                 String linked=archive.privateSessionTarget(owner);
                 if(linked!=null)return storedScope(archive,linked,now);
             }
+            if(instance!=null&&owner!=null&&owner.startsWith(instance+"/account/")) {
+                try {
+                    long node=archive.accountNode(Long.parseLong(owner.substring((instance+"/account/").length())),now);
+                    if(node>0)return componentScope(archive,instance,owner,node,now);
+                } catch(NumberFormatException ignored) {}
+            }
             if(instance==null||owner==null||!owner.startsWith(instance+"/node/"))
                 return archive.withPrivateSessions(new PrivateHistoryScope(owner));
             try {
@@ -271,10 +275,15 @@ public final class PrivateHistoryRouter {
         String nodeOwner=instance+"/node/"+node;
         IdentityArchive.AccountAnchor anchor=archive.privateAccountAnchor(node,sample);
         String owner=anchor==null?nodeOwner:instance+"/account/"+anchor.id;
-        Set<String> read=new LinkedHashSet<>();
-        for(long id:archive.privateRelatedNodes(node,sample))
-            read.add(instance+"/node/"+id);
         if(generation!=IdentityArchive.generation())return null;
+        return componentScope(archive,instance,owner,node,sample.at);
+    }
+
+    private static PrivateHistoryScope componentScope(IdentityArchive archive,String instance,String owner,long node,long now) {
+        Set<String> read=new LinkedHashSet<>();
+        java.util.List<Long> nodes=archive.moderationComponentIds(node,now);
+        for(long id:nodes)read.add(instance+"/node/"+id);
+        archive.addAccountOwners(read,instance,nodes,now);
         return archive.withPrivateSessions(new PrivateHistoryScope(owner,read));
     }
 
