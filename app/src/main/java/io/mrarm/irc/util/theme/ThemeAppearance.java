@@ -293,7 +293,7 @@ final class ThemeAppearance {
         }
         if (appearancePreset != null)
             editor.putString(AppearancePresetManager.PREF_APPEARANCE_PRESET, appearancePreset);
-        AppearancePresetManager.publish(editor);
+        AppearancePresetManager.publish(prefs,editor);
         if (!image) ChatBackgroundSettings.clearImages(context);
     }
 

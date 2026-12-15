@@ -731,6 +731,7 @@ public class BackupManagerTest {
                 io.mrarm.irc.util.theme.AppearancePresetManager.getInstance(context);
         manager.applyPreset(io.mrarm.irc.util.theme.AppearancePreset.TERMINAL);
         File backup = new File(temporaryFolder.getRoot(), "appearance-roundtrip.zip");
+        assertEquals(io.mrarm.irc.util.theme.AppearancePreset.TERMINAL, manager.getCurrentPreset());
         BackupManager.createBackup(context, backup, null);
         manager.applyPreset(io.mrarm.irc.util.theme.AppearancePreset.GRAPHIC_LIGHT);
         BackupManager.restoreBackup(context, backup, null);

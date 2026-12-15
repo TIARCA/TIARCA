@@ -46,20 +46,35 @@ public final class AppearancePresetManager {
         publications.incrementAndGet();
     }
 
-    static void endPublication() {
+    private static volatile java.util.Map<String,Object> publishedVisuals;
+
+    static void endPublication(SharedPreferences prefs) {
+        java.util.Map<String,Object> values = new java.util.HashMap<>();
+        prefs.getAll().forEach((key,value) -> {
+            if (isAppearancePreference(key)) values.put(key,value);
+        });
+        publishedVisuals = values;
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper())
             publications.decrementAndGet();
         else new android.os.Handler(android.os.Looper.getMainLooper()).post(publications::decrementAndGet);
+    }
+
+    static boolean publishedChange(SharedPreferences prefs,String key) {
+        if (publishing()) return true;
+        java.util.Map<String,Object> values = publishedVisuals;
+        return values != null && java.util.Objects.equals(values.get(PREF_APPEARANCE_PRESET),
+                prefs.getString(PREF_APPEARANCE_PRESET,null))
+                && java.util.Objects.equals(values.get(key),prefs.getAll().get(key));
     }
 
     static boolean publishing() {
         return publications.get() != 0;
     }
 
-    static void publish(SharedPreferences.Editor editor) {
+    static void publish(SharedPreferences prefs,SharedPreferences.Editor editor) {
         beginPublication();
         try { editor.apply(); }
-        finally { endPublication(); }
+        finally { endPublication(prefs); }
     }
 
     private final SharedPreferences.OnSharedPreferenceChangeListener preferenceListener =
@@ -69,7 +84,7 @@ public final class AppearancePresetManager {
                         preferences.edit().remove(key).apply();
                     return;
                 }
-                if (publishing() || !isPresetVisualPreference(key))
+                if (!isPresetVisualPreference(key) || publishedChange(preferences,key))
                     return;
                 if (!AppearancePreset.CUSTOM.getId().equals(preferences.getString(
                         PREF_APPEARANCE_PRESET, AppearancePreset.CUSTOM.getId())))
@@ -153,7 +168,7 @@ public final class AppearancePresetManager {
             editor.putString(MessageFormatSettings.PREF_MESSAGE_FORMAT_ACTION_MENTION,
                     SettingsHelper.getGson().toJson(MessageBuilder.spannableToJson(actionMention)));
         }
-        editor.apply();
+        publish(preferences,editor);
     }
 
     private static CharSequence ensureMentionBodyBold(CharSequence format) {
@@ -196,7 +211,7 @@ public final class AppearancePresetManager {
         applyTheme(preset, editor);
         applySimplePreferences(preset, editor);
         applyMessageFormats(preset, editor);
-        publish(editor.putString(PREF_APPEARANCE_PRESET, preset.getId()));
+        publish(preferences,editor.putString(PREF_APPEARANCE_PRESET, preset.getId()));
         ChatBackgroundSettings.clearImages(context);
     }
 

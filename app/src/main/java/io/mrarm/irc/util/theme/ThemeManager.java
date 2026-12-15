@@ -92,10 +92,11 @@ public class ThemeManager {
         reloadThemes();
 
         appearancePreferenceListener = (prefs, key) -> {
-            if (restoringAppearance || AppearancePresetManager.publishing() || currentCustomTheme == null
+            if (restoringAppearance || currentCustomTheme == null
                     || UserPresetStore.contains(context, currentCustomTheme)
                     || !(PREF_THEME_CUSTOM_PREFIX + currentCustomTheme.uuid).equals(AppSettings.getTheme())
-                    || !ThemeAppearance.isVisualPreferenceKey(key))
+                    || !ThemeAppearance.isVisualPreferenceKey(key)
+                    || AppearancePresetManager.publishedChange(prefs,key))
                 return;
             ThemeAppearance.capture(this.context, currentCustomTheme);
             try {
@@ -129,7 +130,7 @@ public class ThemeManager {
                 }
                 onThemeSettingChanged();
             } finally {
-                AppearancePresetManager.endPublication();
+                AppearancePresetManager.endPublication(DefaultPreferences.get(context));
             }
         };
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper())
@@ -315,7 +316,7 @@ public class ThemeManager {
     }
 
     private void onThemeSettingChanged() {
-        String theme = AppSettings.getTheme();
+        String theme = DefaultPreferences.get(context).getString(AppSettings.PREF_THEME, AppSettings.getTheme());
         if (theme != null && theme.startsWith(PREF_THEME_CUSTOM_PREFIX)) {
             try {
                 UUID uuid = UUID.fromString(
@@ -368,6 +369,8 @@ public class ThemeManager {
             }
         }
         ThemeAppearance.apply(context, theme, PREF_THEME_CUSTOM_PREFIX + theme.uuid);
+        // Selection is synchronous even when preference notifications are queued.
+        if (currentCustomTheme != theme) onThemeSettingChanged();
     }
 
     public void invalidateCurrentCustomTheme() {
