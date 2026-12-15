@@ -811,8 +811,10 @@ public final class LuaScriptDispatcher {
 
     /** Local /lua only; enabled network scripts. False retains input for retry. */
     public void avatarPerf(ServerConnectionInfo connection){
-        io.post(()->{for(String line:SimosnapAvatarLoader.perf(context))
-            main.post(()->emitConsole(connection,"[Avatar] "+line));});
+        io.post(()->{for(String line:SimosnapAvatarLoader.perf(context)){
+            io.mrarm.irc.util.DiagnosticLog.i(context,"AVATAR",()->line);
+            main.post(()->emitConsole(connection,"[Avatar] "+line));
+        }});
     }
     public boolean onCommand(ServerConnectionInfo connection, String channel, String command) {
         if (connection == null || command == null || command.isEmpty())

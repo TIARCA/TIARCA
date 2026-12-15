@@ -1122,35 +1122,42 @@ public final class IdentityArchive {
         }
     }
 
-    /** Historical avatar: exact mask/time, unique owner, unblocked account; never nickname-only. */
-    public synchronized String historicalAvatarAccount(Sample sample) {
-        if(!sample.valid()||!file.exists()||sample.at<System.currentTimeMillis()
+    public synchronized String historicalAvatarAccount(Sample s){
+        String[] result=historicalAppearance(s,s.at,s.at);
+        return result==null?null:result[0];
+    }
+
+    /** Full interval proof; graph links are used for color, never to authorize an avatar. */
+    public synchronized String[] historicalAppearance(Sample s,long from,long to){
+        if(!s.valid()||!file.exists()||from>s.at||to<s.at||from<System.currentTimeMillis()
                 -IdentityArchiveSettings.retentionDays(context)*DAY_MS)return null;
         SQLiteDatabase db=store.getReadableDatabase();
-        String at=str(sample.at);
-        MaskRef mask=maskRef(db,null,sample);
+        MaskRef mask=maskRef(db,null,s);
         try(Cursor c=db.rawQuery("SELECT a.identity_id,raw.value,folded.value,EXISTS("
                 +"SELECT 1 FROM recognition_keys k JOIN atoms mapping ON mapping.id=k.p1"
                 +" WHERE k.identity_id=a.identity_id AND k.kind=1 AND k.p2=a.account_key"
-                +" AND mapping.value=? AND k.blocked=0 AND k.first_seen<=? AND k.last_seen>=?)"
+                +" AND mapping.value=? AND k.blocked=0 AND k.first_seen<=? AND k.last_seen>=?),a.first_seen,a.last_seen"
                 +" FROM identity_aliases a JOIN observed_nodes o ON o.identity_id=a.identity_id"
                 +" JOIN atoms raw ON raw.id=o.account JOIN atoms folded ON folded.id=a.account_key"
                 +" WHERE a.mask_id=? AND a.nick_key=? AND a.first_seen<=? AND a.last_seen>=?",
-                new String[]{sample.mapping.name(),at,at,str(mask.id),str(mask.nick),at,at})) {
+                new String[]{s.mapping.name(),str(from),str(to),str(mask.id),str(mask.nick),str(to),str(from)})){
             if(!c.moveToFirst())return null;
             long id=c.getLong(0);String account=c.getString(1),folded=c.getString(2);
-            boolean valid=c.getInt(3)==1&&authenticated(account)
-                    &&fold(account,sample.mapping).equals(folded);
-            if(!valid||c.moveToNext())return null;
-            try(Cursor event=db.rawQuery("SELECT a.value FROM identity_session_events e JOIN atoms a ON a.id=e.account"
-                    + " JOIN atoms b ON b.id=e.before_nick JOIN atoms n ON n.id=e.after_nick"
-                    + " WHERE e.identity_id=? AND e.kind='ACCOUNT_CHANGE' AND e.at<=?"
-                    + " ORDER BY e.at DESC,b.value DESC,n.value DESC,a.value DESC LIMIT 1",
-                    new String[]{str(id),at})) {
-                if(event.moveToFirst()&&!fold(event.getString(0),sample.mapping).equals(folded))
-                    return null;
+            boolean valid=c.getInt(3)==1&&authenticated(account)&&fold(account,s.mapping).equals(folded);
+            if(c.getLong(4)>from||c.getLong(5)<to||c.moveToNext()
+                    ||(!s.account.isEmpty()&&!accountKey(s).equals(folded)))return null;
+            if(valid)try(Cursor event=db.rawQuery("SELECT a.value,e.at FROM identity_session_events e JOIN atoms a ON a.id=e.account"
+                    +" JOIN atoms b ON b.id=e.before_nick JOIN atoms n ON n.id=e.after_nick"
+                    +" WHERE e.identity_id=? AND e.kind='ACCOUNT_CHANGE' AND e.at<=?"
+                    +" ORDER BY e.at DESC,b.value DESC,n.value DESC,a.value DESC LIMIT 1",new String[]{str(id),str(to)})){
+                if(event.moveToFirst()){
+                    if(event.getLong(1)>from)return null;
+                    valid=fold(event.getString(0),s.mapping).equals(folded);
+                }
             }
-            return account;
+            if(from!=to&&!valid&&!folded.isEmpty())return null;
+            List<Long> ids=moderationProjectionIds(id,System.currentTimeMillis(),64);
+            return new String[]{valid?account:null,ids==null||ids.isEmpty()?null:s.network+":"+Collections.min(ids)};
         }
     }
 

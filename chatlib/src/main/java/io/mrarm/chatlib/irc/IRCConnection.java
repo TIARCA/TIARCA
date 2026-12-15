@@ -355,13 +355,13 @@ public class IRCConnection extends ServerConnectionApi {
         }, callback, errorCallback);
     }
 
-    private void addLocalEcho(String cmd, String channel, String message, Map<String, String> tags,
+    private void addLocalEcho(MessagePrefix sender,String cmd,String channel,String message,Map<String,String> tags,
                               MessageInfo.DeliveryState state, String error) {
         try {
             List<String> params = new ArrayList<>();
             params.add(channel);
             params.add(message);
-            selfMessageHandler.handleLocal(getServerConnectionData(), new MessagePrefix(getServerConnectionData().getUserNick()), cmd, params, tags, state, error);
+            selfMessageHandler.handleLocal(getServerConnectionData(),sender,cmd,params,tags,state,error);
         } catch (Exception failure) {
             System.err.println("IRC local echo failed: "+failure.getClass().getSimpleName());
         }
@@ -371,12 +371,13 @@ public class IRCConnection extends ServerConnectionApi {
                               SimpleRequestExecutor.ExceptionRunnable send) throws Exception {
         synchronized(getServerConnectionData().getOutgoingMessages()) {
             boolean echo=getServerConnectionData().getCapabilityManager().isEnabled("echo-message");
+            MessagePrefix sender=new MessagePrefix(getServerConnectionData());
             try {send.run();}
             catch(IOException error){
-                addLocalEcho(cmd,channel,text,tags,MessageInfo.DeliveryState.FAILED,"IO");
+                addLocalEcho(sender,cmd,channel,text,tags,MessageInfo.DeliveryState.FAILED,"IO");
                 throw error;
             }
-            addLocalEcho(cmd,channel,text,tags,echo?MessageInfo.DeliveryState.PENDING:
+            addLocalEcho(sender,cmd,channel,text,tags,echo?MessageInfo.DeliveryState.PENDING:
                     MessageInfo.DeliveryState.UNCONFIRMED,null);
         }
     }

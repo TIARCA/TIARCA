@@ -1,6 +1,11 @@
 package io.mrarm.irc.util;
 import java.util.concurrent.ThreadPoolExecutor;
 import io.mrarm.chatlib.dto.MessageSenderInfo;
+import io.mrarm.chatlib.dto.MessageInfo;
+import io.mrarm.chatlib.irc.IRCCaseMapping;
+import android.content.Context;
+import java.util.Arrays;
+import java.util.function.Consumer;
 import io.mrarm.irc.identity.IdentityRecognition;
 import io.mrarm.irc.identity.IdentityArchive;
 import io.mrarm.irc.identity.IdentityArchiveSettings;
@@ -12,9 +17,7 @@ import android.os.SystemClock;
 import android.os.Handler;
 import android.os.Looper;
 
-import java.util.LinkedHashMap;
 import java.util.Locale;
-import java.util.Map;
 
 import io.mrarm.chatlib.irc.CommandHandlerList;
 import io.mrarm.chatlib.irc.IRCConnection;
@@ -36,22 +39,16 @@ public final class SimosnapAvatarManager {
                 return thread;
             });
     private static final class Resolved {
-        final String account;final long at=SystemClock.elapsedRealtime();
-        Resolved(String account){this.account=account;}
+        final String[] value;final long at=SystemClock.elapsedRealtime();
+        Resolved(String[] value){this.value=value;}
     }
     private static final LruCache<List<Object>,Resolved> HISTORY=new LruCache<>(2048);
     private static final AtomicLong historyHits=new AtomicLong(),
             historyReads=new AtomicLong();
     static String perf(){return "identita storiche: cache "+historyHits.get()+"; query "+historyReads.get()+"; annullate "+HISTORY_REQUESTS.cancellations();}
-    private static final AvatarRequestQueue<List<Object>,String> HISTORY_REQUESTS=
+    private static final AvatarRequestQueue<List<Object>,String[]> HISTORY_REQUESTS=
             new AvatarRequestQueue<>(HISTORY_WORKER,MAIN);
-    private static final int MAX_REQUEST_HISTORY = 512;
-    private static final Map<String, Long> LAST_REQUEST =
-            new LinkedHashMap<String, Long>(64, .75f, true) {
-                @Override protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) {
-                    return size() > MAX_REQUEST_HISTORY;
-                }
-            };
+    private static final LruCache<String,Long> LAST_REQUEST=new LruCache<>(512);
 
     private SimosnapAvatarManager() { }
 
@@ -83,43 +80,49 @@ public final class SimosnapAvatarManager {
                 .getServerConnectionData().getIdentityCache(),sender);
     }
 
-    /** Legacy rows without an account may consult the central historical archive
-     * on a worker; explicit logout is final, and no new observations are created. */
-    public static Runnable resolveHistoricalAccount(ServerConnectionInfo connection,
-            io.mrarm.chatlib.dto.MessageInfo message,java.util.function.Consumer<String> callback) {
+    public static Runnable resolveAppearance(ServerConnectionInfo connection,MessageInfo message,Consumer<String[]> callback){
         MessageSenderInfo sender=message.getSender();
-        if(sender==null||sender.getObservedAccount()!=null||sender.getUser()==null||sender.getHost()==null
-                ||!isSupported(connection)||!(connection.getApiInstance() instanceof ServerConnectionApi))return ()->{};
-        android.content.Context context=connection.getConnectionManager().getContext();
-        io.mrarm.chatlib.irc.IRCCaseMapping mapping=((ServerConnectionApi)connection.getApiInstance())
+        if(sender==null||message.getOutgoingId()!=null||sender.getUser()==null||sender.getHost()==null
+                ||!(connection.getApiInstance() instanceof ServerConnectionApi))return ()->{};
+        Context context=connection.getConnectionManager().getContext();
+        IRCCaseMapping mapping=((ServerConnectionApi)connection.getApiInstance())
                 .getServerConnectionData().getSupportList().getCaseMapping();
-        IdentityRecognition.Sample sample=new IdentityRecognition.Sample(
-                connection.getIdentityArchiveNetwork(),mapping,sender.getNick(),sender.getUser(),sender.getHost(),
-                null,message.getDate().getTime());
-        long generation=IdentityArchive.generation();
-        long revision=IdentityArchive.moderationRevision();
-        List<Object> key=java.util.Arrays.asList(connection.getIdentityArchiveNetwork(),mapping,
-                sender.getNick(),sender.getUser(),sender.getHost(),message.getDate().getTime(),generation,revision);
-        if(sample.at<System.currentTimeMillis()-IdentityArchiveSettings.retentionDays(context)*86400000L)return ()->{};
-        Resolved cached=HISTORY.get(key);
-        if(cached!=null&&SystemClock.elapsedRealtime()-cached.at<(cached.account==null?15000:60000)){
-            historyHits.incrementAndGet();
-            if(cached.account!=null&&generation==IdentityArchive.generation()&&revision==IdentityArchive.moderationRevision())
-                callback.accept(cached.account);
-            return ()->{};
-        }
+        long at=message.getDate().getTime(),start=at-at%30000;
+        IdentityRecognition.Sample s=new IdentityRecognition.Sample(connection.getIdentityArchiveNetwork(),
+                mapping,sender.getNick(),sender.getUser(),sender.getHost(),sender.getObservedAccount(),at);
+        long g=IdentityArchive.generation(),r=IdentityArchive.moderationRevision();
+        int days=IdentityArchiveSettings.retentionDays(context);
+        if(at<System.currentTimeMillis()-days*86400000L)return ()->{};
+        List<Object> range=Arrays.asList(s.network,mapping,s.nick,s.ident,s.host,s.account,start,g,r,days,true);
+        List<Object> key=Arrays.asList(range,at);
+        Resolved cached=lookup(range,key);
+        if(cached!=null){callback.accept(cached.value);return ()->{};}
         return HISTORY_REQUESTS.request(key,new Object(),cancelled->{
             if(cancelled.getAsBoolean())return null;
-            historyReads.incrementAndGet();
-            String account=IdentityArchive.get(context).historicalAvatarAccount(sample);
-            if(generation==IdentityArchive.generation()&&revision==IdentityArchive.moderationRevision())
-                HISTORY.put(key,new Resolved(account));
-            return account;
-        },account->{
-            if(account!=null&&generation==IdentityArchive.generation()
-                    &&revision==IdentityArchive.moderationRevision())
-                callback.accept(account);
+            Resolved hit=lookup(range,key);
+            if(hit!=null)return hit.value;
+            IdentityArchive archive=IdentityArchive.get(context);
+            String[] value=null;
+            if(start+29999<System.currentTimeMillis()){
+                historyReads.incrementAndGet();value=archive.historicalAppearance(s,start,start+29999);
+            }
+            if(value!=null)HISTORY.put(range,new Resolved(value));
+            else{
+                historyReads.incrementAndGet();value=archive.historicalAppearance(s,at,at);
+                HISTORY.put(key,new Resolved(value));
+            }
+            return value;
+        },value->{
+            if(g==IdentityArchive.generation()&&r==IdentityArchive.moderationRevision()
+                    &&days==IdentityArchiveSettings.retentionDays(context))callback.accept(value);
         });
+    }
+
+    private static Resolved lookup(List<Object> range,List<Object> key){
+        Resolved hit=HISTORY.get(range);
+        if(hit==null||SystemClock.elapsedRealtime()-hit.at>=60000)hit=HISTORY.get(key);
+        if(hit==null||SystemClock.elapsedRealtime()-hit.at>=(hit.value==null?15000:60000))return null;
+        historyHits.incrementAndGet();return hit;
     }
 
     static String observedMessageAccount(IrcIdentityCache cache,MessageSenderInfo sender) {
@@ -169,9 +172,10 @@ public final class SimosnapAvatarManager {
                 return;
             LAST_REQUEST.put(key, now);
         }
-        WhoXAccountHandler handler = getHandler(connection, true);
-        if (handler == null)
-            return;
+        CommandHandlerList handlers=((IRCConnection)connection.getApiInstance())
+                .getServerConnectionData().getCommandHandlerList();
+        WhoXAccountHandler handler=handlers.getHandler(WhoXAccountHandler.class);
+        if(handler==null){handler=new WhoXAccountHandler();handlers.registerHandler(handler);}
         String token = handler.begin(channel, () -> {
             if (callback != null)
                 MAIN.post(callback);
@@ -180,17 +184,5 @@ public final class SimosnapAvatarManager {
                 WhoXAccountHandler.query(channel,token), null, null);
     }
 
-    private static WhoXAccountHandler getHandler(ServerConnectionInfo connection,
-                                                 boolean create) {
-        if (connection == null || !(connection.getApiInstance() instanceof IRCConnection))
-            return null;
-        CommandHandlerList handlers = ((IRCConnection) connection.getApiInstance())
-                .getServerConnectionData().getCommandHandlerList();
-        WhoXAccountHandler handler = handlers.getHandler(WhoXAccountHandler.class);
-        if (handler == null && create) {
-            handler = new WhoXAccountHandler();
-            handlers.registerHandler(handler);
-        }
-        return handler;
-    }
+
 }

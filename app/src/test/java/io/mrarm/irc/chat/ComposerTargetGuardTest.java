@@ -19,4 +19,9 @@ public class ComposerTargetGuardTest {
         assertFalse(ComposerTargetGuard.canSend(true, true, false, null, null));
         assertFalse(ComposerTargetGuard.canSend(true, true, true, null, "PVT"));
     }
+    @Test public void centeredServerCannotAuthorizeChannelSend(){
+        assertFalse(ComposerTargetGuard.matchesPage(1,0,"#amicizia",null));
+        assertFalse(ComposerTargetGuard.matchesPage(1,1,"#amicizia",null));
+        assertTrue(ComposerTargetGuard.matchesPage(1,1,"#amicizia","#amicizia"));
+    }
 }

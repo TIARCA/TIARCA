@@ -194,18 +194,10 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
         return null;
     }
 
-    public int findMessageWithId(MessageId id) {
-        if (id == null)
-            return -1;
-        for (int i = mPrependedMessages.size() - 1; i >= 0; --i) {
-            Item it = mPrependedMessages.get(i);
-            if (it instanceof MessageItem && ((MessageItem) it).mMessageId.equals(id))
-                return mPrependedMessages.size() - 1 - i;
-        }
-        for (int i = mMessages.size() - 1; i >= 0; --i) {
-            Item it = mMessages.get(i);
-            if (it instanceof MessageItem && ((MessageItem) it).mMessageId.equals(id))
-                return mPrependedMessages.size() + i;
+    public int findMessageWithId(MessageId id){
+        if(id!=null)for(int i=getItemCount()-1;i>=0;i--){
+            Item item=getMessage(i);
+            if(item instanceof MessageItem&&id.equals(((MessageItem)item).mMessageId))return i;
         }
         return -1;
     }
@@ -248,34 +240,17 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
         }
     }
 
-    private int appendMessageInternal(MessageInfo m, MessageId mi) {
-        int ret = 0;
-        int day = getDayInt(m.getDate());
-        if (mFirstMessageDay == -1)
-            mFirstMessageDay = day;
-        if (day != mLastMessageDay) {
-            mMessages.add(new DayMarkerItem(day));
-            mLastMessageDay = day;
-            ret++;
-        }
-        mMessages.add(new MessageItem(m, mi));
-        ret++;
-        return ret;
-    }
-
-    private int prependMessageInternal(MessageInfo m, MessageId mi) {
-        int ret = 0;
-        int day = getDayInt(m.getDate());
-        if (mLastMessageDay == -1)
-            mLastMessageDay = day;
-        if (day != mFirstMessageDay) {
-            mPrependedMessages.add(new DayMarkerItem(day));
-            mFirstMessageDay = day;
-            ret++;
-        }
-        mPrependedMessages.add(new MessageItem(m, mi));
-        ret++;
-        return ret;
+    private int appendMessageInternal(MessageInfo m,MessageId mi){return insertMessage(m,mi,false);}
+    private int prependMessageInternal(MessageInfo m,MessageId mi){return insertMessage(m,mi,true);}
+    private int insertMessage(MessageInfo m,MessageId mi,boolean prepend){
+        int day=getDayInt(m.getDate());
+        List<Item> list=prepend?mPrependedMessages:mMessages;
+        boolean marker=day!=(prepend?mFirstMessageDay:mLastMessageDay);
+        if(marker)list.add(new DayMarkerItem(day));
+        if(prepend){if(mLastMessageDay==-1)mLastMessageDay=day;mFirstMessageDay=day;}
+        else{if(mFirstMessageDay==-1)mFirstMessageDay=day;mLastMessageDay=day;}
+        list.add(new MessageItem(m,mi));
+        return marker?2:1;
     }
 
     public void appendMessage(MessageInfo m, MessageId mi) {
@@ -334,10 +309,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
     }
 
     public void setMessages(List<MessageInfo> messages, List<MessageId> messageIds) {
-        clearReplyLookup();
-        mMessages = new ArrayList<>();
-        mPrependedMessages = new ArrayList<>();
-        mFirstMessageDay=-1;mLastMessageDay=-1;
+        resetLists();
         int n = messages.size();
         for (int i = 0; i < n; i++)
             appendMessageInternal(messages.get(i), messageIds.get(i));
@@ -347,13 +319,14 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
     /** Releases rendered message objects; the SQLite history remains untouched. */
     public void releaseMessages() {
         int previousCount = getItemCount();
-        clearReplyLookup();
-        mMessages = new ArrayList<>();
-        mPrependedMessages = new ArrayList<>();
-        mFirstMessageDay = -1;
-        mLastMessageDay = -1;
+        resetLists();
         if (previousCount > 0)
             notifyItemRangeRemoved(0, previousCount);
+    }
+
+    private void resetLists(){
+        clearReplyLookup();mMessages=new ArrayList<>();mPrependedMessages=new ArrayList<>();
+        mFirstMessageDay=mLastMessageDay=-1;
     }
 
     public void addMessagesToTop(List<MessageInfo> messages, List<MessageId> messageIds) {
@@ -468,18 +441,17 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
         if (msg instanceof MessageItem) {
             MessageInfo message = ((MessageItem) msg).mMessage;
             return RightClockMessageTextView.getDisplayedMessageText(
-                    mFragment.getContext(),renderMessage(message,null));
+                    mFragment.getContext(),renderMessage(message,null,null));
         } else if (msg instanceof DayMarkerItem) {
             return ((DayMarkerItem) msg).getMessageText(mFragment.getContext());
         }
         return null;
     }
 
-    private CharSequence renderMessage(MessageInfo message,MessageBuilder.NickClickSpanFactory factory){
-        MessageBuilder builder=MessageBuilder.getInstance(mFragment.getContext());
-        return NotificationManager.getInstance().shouldMessageUseMentionFormatting(
-                mFragment.getConnectionInfo(),mFragment.getChannelName(),message)
-                ?builder.buildMessageWithMention(message,factory):builder.buildMessage(message,factory);
+    private CharSequence renderMessage(MessageInfo m,MessageBuilder.NickClickSpanFactory f,String key){
+        return MessageBuilder.getInstance(mFragment.getContext()).buildChatAppearance(m,f,
+                NotificationManager.getInstance().shouldMessageUseMentionFormatting(
+                mFragment.getConnectionInfo(),mFragment.getChannelName(),m),key);
     }
 
     @Override
@@ -540,6 +512,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
         private Object mAvatarBinding;
         private Runnable mCancelHistoricalAvatar;
         private MessageInfo mHistoricalMessage;
+        private String[] mAppearance;
         private long mHistoricalGeneration,mHistoricalRevision,mHistoricalAt;
         private View mReplyQuote;
         private TextView mReplyText;
@@ -752,13 +725,12 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
             MessageInfo message = item.mMessage;
             if (mText instanceof RightClockMessageTextView)
                 ((RightClockMessageTextView) mText).setOutgoingStatus(message);
-            bindAvatar(message);
             if (mTypeface != null)
                 mText.setTypeface(mTypeface);
             if (mFontSize != -1)
                 mText.setTextSize(TypedValue.COMPLEX_UNIT_SP, mFontSize);
 
-            mText.setText(AlignToPointSpan.apply(mText,renderMessage(message,this::createNickClickSpan)));
+            bindAvatar(message);
 
             bindReplyQuote(item);
 
@@ -793,7 +765,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
             if (!nick.isEmpty()) {
                 quote.setSpan(new StyleSpan(Typeface.BOLD), 0, nick.length(),
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                quote.setSpan(new ForegroundColorSpan(IRCColorUtils.getNickColor(mText.getContext(), nick)),
+                quote.setSpan(new ForegroundColorSpan(IRCColorUtils.getMessageNickColor(mText.getContext(),original.message)),
                         0, nick.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 quote.append('\n');
             }
@@ -804,49 +776,60 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
             mReplyQuote.setFocusable(true);
         }
 
-        private void refreshAvatar(){
-            if(mBoundItem!=null&&!mBoundItem.mHidden&&mBoundItem.mMessage!=null)bindAvatar(mBoundItem.mMessage);
+        private boolean currentAppearance(MessageInfo message){
+            return mHistoricalMessage==message&&mHistoricalGeneration==IdentityArchive.generation()
+                    &&mHistoricalRevision==IdentityArchive.moderationRevision()
+                    &&android.os.SystemClock.elapsedRealtime()-mHistoricalAt<15000;
         }
-        private void cancelAvatar() {
-            mAvatarBinding=null;mHistoricalMessage=null;
-            if(mCancelHistoricalAvatar!=null) {
-                mCancelHistoricalAvatar.run();mCancelHistoricalAvatar=null;
-            }
+        private void refreshAvatar(){
+            if(mBoundItem!=null&&!mBoundItem.mHidden&&!currentAppearance(mBoundItem.mMessage))
+                bindAvatar(mBoundItem.mMessage);
+        }
+        private void cancelAvatar(){
+            mAvatarBinding=null;mHistoricalMessage=null;mAppearance=null;
+            if(mCancelHistoricalAvatar!=null)mCancelHistoricalAvatar.run();
+            mCancelHistoricalAvatar=null;
             SimosnapAvatarLoader.clear(mAvatar,null);
         }
-
-        private void bindAvatar(MessageInfo message) {
+        private void bindAvatar(MessageInfo message){
+            if(currentAppearance(message)){paintAppearance(message,mAppearance);return;}
+            if(mCancelHistoricalAvatar!=null)mCancelHistoricalAvatar.run();
+            mHistoricalMessage=message;mAppearance=null;
+            mHistoricalGeneration=IdentityArchive.generation();
+            mHistoricalRevision=IdentityArchive.moderationRevision();
+            mHistoricalAt=android.os.SystemClock.elapsedRealtime();
+            Object binding=new Object();mAvatarBinding=binding;
+            paintAppearance(message,null);
+            if(message.getSender()==null||message.getOutgoingId()!=null||!isChatAppearance(message))return;
+            mCancelHistoricalAvatar=SimosnapAvatarManager.resolveAppearance(mFragment.getConnectionInfo(),message,value->{
+                if(value!=null&&binding==mAvatarBinding&&mBoundItem!=null&&mBoundItem.mMessage==message){
+                    mAppearance=value;paintAppearance(message,value);
+                }
+            });
+        }
+        private boolean isChatAppearance(MessageInfo m){
+            return m.getType()==MessageType.NORMAL||m.getType()==MessageType.ME||m.getType()==MessageType.NOTICE;
+        }
+        private void paintAppearance(MessageInfo m,String[] value){
+            String key=value==null?null:value[1];
+            mText.setText(AlignToPointSpan.apply(mText,renderMessage(m,this::createNickClickSpan,key)));
             MessageBuilder formats=MessageBuilder.getInstance(mText.getContext());
-            String nick=message.getSender()==null?null:message.getSender().getNick();
-            boolean userMessage=message.getType()==MessageType.NORMAL||
-                    message.getType()==MessageType.ME||message.getType()==MessageType.NOTICE;
-            if(!formats.getMessageAvatars()||!userMessage||nick==null||nick.isEmpty()){
-                cancelAvatar();mAvatar.setTag(null);mAvatar.setAwayIndicatorVisible(false);return;
+            String nick=m.getSender()==null?null:m.getSender().getNick();
+            if(!formats.getMessageAvatars()||!isChatAppearance(m)||nick==null||nick.isEmpty()){
+                SimosnapAvatarLoader.clear(mAvatar,null);mAvatar.setTag(null);mAvatar.setAwayIndicatorVisible(false);return;
             }
             mAvatar.setTag(nick);refreshAwayIndicator();
-            InitialAvatarDrawable fallback=new InitialAvatarDrawable(nick,IRCColorUtils.getMessageNickColor(mText.getContext(),message));
+            int color=key==null?IRCColorUtils.getMessageNickColor(mText.getContext(),m):IRCColorUtils.getNickColor(mText.getContext(),key);
+            InitialAvatarDrawable fallback=new InitialAvatarDrawable(nick,color);
             ServerConnectionInfo connection=mFragment.getConnectionInfo();
-            String account=formats.getMessageCustomAvatars()?SimosnapAvatarManager.getMessageAccount(connection,message.getSender()):null;
-            long generation=IdentityArchive.generation(),revision=IdentityArchive.moderationRevision();
-            long now=android.os.SystemClock.elapsedRealtime();
-            boolean historical=formats.getMessageCustomAvatars()&&SimosnapAvatarManager.isSupported(connection)&&
-                    message.getSender().getObservedAccount()==null&&account==null;
-            if(historical&&mHistoricalMessage==message&&mHistoricalGeneration==generation&&mHistoricalRevision==revision
-                    &&now-mHistoricalAt<15000)return;
-            if(mCancelHistoricalAvatar!=null){mCancelHistoricalAvatar.run();mCancelHistoricalAvatar=null;}
-            Object binding=new Object();mAvatarBinding=binding;mHistoricalMessage=null;
-            if(account!=null){
-                SimosnapAvatarLoader.load(mAvatar,connection,account,false,fallback,null);
-                return;
+            String account=formats.getMessageCustomAvatars()?SimosnapAvatarManager.getMessageAccount(connection,m.getSender()):null;
+            if(account==null&&value!=null&&formats.getMessageCustomAvatars()&&m.getSender().getObservedAccount()==null)
+                account=value[0];
+            if(account!=null&&SimosnapAvatarManager.isSupported(connection)){
+                SimosnapAvatarLoader.load(mAvatar,connection,account,false,fallback,null);return;
             }
             SimosnapAvatarLoader.clear(mAvatar,null);
             mAvatar.setImageDrawable(fallback);mAvatar.setVisibility(View.VISIBLE);
-            if(!historical)return;
-            mHistoricalMessage=message;mHistoricalGeneration=generation;mHistoricalRevision=revision;mHistoricalAt=now;
-            mCancelHistoricalAvatar=SimosnapAvatarManager.resolveHistoricalAccount(connection,message,resolved->{
-                if(binding==mAvatarBinding&&formats.getMessageAvatars()&&formats.getMessageCustomAvatars())
-                    SimosnapAvatarLoader.load(mAvatar,connection,resolved,false,fallback,null);
-            });
         }
 
         void refreshAwayIndicator() {

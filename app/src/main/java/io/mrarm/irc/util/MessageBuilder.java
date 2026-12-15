@@ -565,7 +565,14 @@ public class MessageBuilder {
         return buildMessage(message,senderClickSpan,clickSpanFactory);
     }
 
+    public CharSequence buildChatAppearance(MessageInfo m,NickClickSpanFactory f,boolean mention,String key){
+        if(key==null)return mention?buildMessageWithMention(m,f):buildMessage(m,f);
+        return renderChat(m,getNickClickSpan(m.getSender().getNick(),f),mention,IRCColorUtils.getNickColor(mContext,key));
+    }
     private CharSequence renderChat(MessageInfo message,ClickableSpan senderClickSpan,boolean mention){
+        return renderChat(message,senderClickSpan,mention,IRCColorUtils.getMessageNickColor(mContext,message));
+    }
+    private CharSequence renderChat(MessageInfo message,ClickableSpan senderClickSpan,boolean mention,int color){
         CharSequence format;
         switch(message.getType()){
             case ME: format=mention?mActionMentionMessageFormat:mActionMessageFormat;break;
@@ -573,7 +580,7 @@ public class MessageBuilder {
             default: format=mention?mMentionMessageFormat:mMessageFormat;
         }
         return processFormat(format,message.getDate(),message.getSender(),
-                IRCColorUtils.getMessageNickColor(mContext,message),getChatMessageBody(message),senderClickSpan);
+                color,getChatMessageBody(message),senderClickSpan);
     }
 
     public CharSequence buildStatusMessage(StatusMessageInfo message) {

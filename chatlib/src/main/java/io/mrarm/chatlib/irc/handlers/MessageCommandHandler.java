@@ -116,7 +116,7 @@ public class MessageCommandHandler implements CommandHandler {
                         continue;
                 }
                 MessageInfo.Builder builder = new MessageInfo.Builder(
-                        observedSender(connection, sender, userUUID, channelData, automated), text, type);
+                        observedSender(connection,sender,userUUID,channelData,automated,state), text, type);
                 builder.setStatusMessage(connection.getSupportList()
                         .getStatusMessageChannel(rawChannel) != null);
                 channelData.addChatMessage(builder, tags, rawChannel, state, error);
@@ -127,12 +127,13 @@ public class MessageCommandHandler implements CommandHandler {
     }
 
     private MessageSenderInfo observedSender(ServerConnectionData connection, MessagePrefix sender,
-                                             UUID userUUID, ChannelData channel, boolean automated) {
+                                             UUID userUUID,ChannelData channel,boolean automated,MessageInfo.DeliveryState state) {
         ChannelData.Member member = channel == null || userUUID == null ? null :
                 channel.getMember(userUUID);
-        IrcIdentityCache.Identity identity = connection.getIdentityCache().get(sender.getNick());
-        boolean sameMask = identity != null && sender.getUser() != null && sender.getHost() != null &&
-                sender.getUser().equals(identity.ident) && sender.getHost().equalsIgnoreCase(identity.host);
+        boolean local=state!=MessageInfo.DeliveryState.NONE;
+        IrcIdentityCache.Identity identity=local?sender.getLocalIdentity():connection.getIdentityCache().get(sender.getNick());
+        boolean sameMask=identity!=null&&(local||(sender.getUser()!=null&&sender.getHost()!=null
+                &&sender.getUser().equals(identity.ident)&&sender.getHost().equalsIgnoreCase(identity.host)));
         String account = sameMask && identity.accountKnown ? (identity.account == null ? "*" : identity.account) : null;
         String realname = sameMask ? identity.realname : null;
         return new MessageSenderInfo(sender.getNick(), sender.getUser(), sender.getHost(),
@@ -174,7 +175,7 @@ public class MessageCommandHandler implements CommandHandler {
                 if (channelData == null)
                     continue;
                 MessageInfo.Builder builder = new MessageInfo.Builder(
-                        observedSender(connection, sender, userUUID, channelData, automated), args,
+                        observedSender(connection,sender,userUUID,channelData,automated,state), args,
                         MessageInfo.MessageType.ME);
                 builder.setStatusMessage(connection.getSupportList()
                         .getStatusMessageChannel(rawChannel) != null);

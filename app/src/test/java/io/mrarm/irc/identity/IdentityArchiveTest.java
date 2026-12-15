@@ -40,6 +40,18 @@ public class IdentityArchiveTest {
                 nick,"ident123","cloak.example","acct",at);
     }
 
+    @Test public void historicalAppearanceRequiresWholeVerifiedInterval(){
+        IdentityRecognition.Sample first=sample("Alice",now-20000),last=sample("Alice",now-10000);
+        archive.recordLiveRecognition(new IdentityRecognition.Event(first),IdentityArchive.generation());
+        archive.recordLiveRecognition(new IdentityRecognition.Event(last),IdentityArchive.generation());
+        IdentityRecognition.Sample middle=sample("Alice",now-15000);
+        String[] result=archive.historicalAppearance(middle,first.at,last.at);
+        assertNotNull(result);
+        assertEquals("acct",result[0]);
+        assertNull(archive.historicalAppearance(middle,first.at-1,last.at));
+        assertNull(archive.historicalAppearance(middle,first.at,last.at+1));
+    }
+
     @Test public void recordingDoesNotRunGlobalRetentionAndExplicitMaintenanceStillDoes() {
         IdentityRecognition.Sample old=sample("Old",now-31L*86400000L);
         assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(old)),

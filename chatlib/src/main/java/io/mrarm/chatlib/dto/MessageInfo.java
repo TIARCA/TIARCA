@@ -42,7 +42,10 @@ public class MessageInfo {
 
     /** Return a replacement, preserving reply metadata. */
     public MessageInfo withDelivery(DeliveryState state, String id, String error) {
-        Builder builder = new Builder(sender, message, type);
+        return withDelivery(state,id,error,sender);
+    }
+    public MessageInfo withDelivery(DeliveryState state,String id,String error,MessageSenderInfo source){
+        Builder builder=new Builder(source,message,type);
         builder.setDate(date);
         builder.setBatch(batch);
         builder.setIrcMessageId(ircMessageId);
