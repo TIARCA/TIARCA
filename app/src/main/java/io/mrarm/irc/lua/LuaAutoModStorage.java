@@ -314,7 +314,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         try {
             if(replace)deleteState(db,"script=?",new String[]{script});
             importValues(db,script,values,autoMod);
-            db.execSQL("INSERT INTO migrated(script,true) VALUES(?)",new Object[]{script});
+            db.execSQL("INSERT INTO migrated(script) VALUES(?)",new Object[]{script});
             db.setTransactionSuccessful();
         }finally{db.endTransaction();}
     }
