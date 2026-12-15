@@ -11,8 +11,7 @@ import java.io.File;
 import java.io.IOException;
 
 /** Private, non-backup spool of normal channel messages. The isolated VM may
- * die without losing the host's queue. A new host process cannot reconstruct
- * transport-local membership evidence; its abandoned rows are counted, never replayed. */
+ * die without losing the host's queue. A new host process retains only passive observations (empty session); live evidence is never reconstructed. */
 final class LuaAutoModInbox extends SQLiteOpenHelper {
 
 
@@ -32,7 +31,8 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
         String[] sender() throws IOException {
             try {
                 JSONArray a=new JSONArray(senderJson);
-                if(a.length()!=LuaArchiveIdentity.CAPTURE_FIELDS)throw new JSONException("Invalid capture");
+                if(a.length()==0)return null;
+                if(a.length()!=5&&a.length()!=LuaArchiveIdentity.CAPTURE_FIELDS)throw new JSONException("Invalid capture");
                 String[] fields=new String[a.length()];
                 for(int i=0;i<fields.length;i++)fields[i]=a.getString(i);
                 return fields;
@@ -76,12 +76,15 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
             db.execSQL("DROP INDEX IF EXISTS inbox_age");
         } else throw new IllegalStateException("Unsupported AutoMod inbox schema");
     }
-    int beginSession(String session) {
-        return getWritableDatabase().delete("inbox","session<>?",new String[]{session});
-    }
-    long add(String session,String script,String hash,String server,String channel,String nick,
-             String text,String source,long at,long generation,int policy,String[] sender) {
-        return add(session,script,hash,server,channel,nick,text,source,at,generation,policy,sender,"",0,0);
+    int beginSession(String session,java.util.List<LuaScriptStore.Script> scripts) {
+        java.util.ArrayList<String> args=new java.util.ArrayList<>();
+        args.add(session);
+        String where="session<>?";
+        for(LuaScriptStore.Script script:scripts)if(LuaScriptDispatcher.passiveInbox(script)){
+            where+=" AND NOT(session='' AND script=? AND hash=?)";
+            args.add(script.id);args.add(script.sha256);
+        }
+        return getWritableDatabase().delete("inbox",where,args.toArray(new String[0]));
     }
     long add(String session,String script,String hash,String server,String channel,String nick,
              String text,String source,long at,long generation,int policy,String[] sender,
@@ -91,7 +94,7 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
         v.put("channel",channel);v.put("nick",nick);v.put("text",text);v.put("source",source);
         v.put("at",at);v.put("generation",generation);v.put("policy",policy);
         JSONArray array=new JSONArray();
-        for(String field:sender)array.put(field==null?"":field);
+        if(sender!=null)for(String field:sender)array.put(field==null?"":field);
         v.put("sender",array.toString());
         v.put("anchor",anchor);v.put("membership",membership);v.put("received",receivedNanos);
         SQLiteDatabase db=getWritableDatabase();
@@ -104,8 +107,8 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
         throw new android.database.sqlite.SQLiteException("Inbox insert not committed");
     }
     long last(String script) {
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT coalesce(max(id),0) FROM inbox WHERE script=?",
-                new String[]{script})) {c.moveToFirst();return c.getLong(0);}
+        return android.database.DatabaseUtils.longForQuery(getReadableDatabase(),
+                "SELECT coalesce(max(id),0) FROM inbox WHERE script=?",new String[]{script});
     }
     Row next(String script,long after,long through) {
         try(Cursor c=getReadableDatabase().rawQuery("SELECT id,at,generation,policy,script,hash,server,channel,nick,text,source,session,sender,anchor,membership,received"
@@ -126,6 +129,6 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
         return getWritableDatabase().delete("inbox","server=? AND generation<>?",new String[]{server,Long.toString(generation)});
     }
     int count() {
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT count(*) FROM inbox",null)) {c.moveToFirst();return c.getInt(0);}
+        return (int)android.database.DatabaseUtils.longForQuery(getReadableDatabase(),"SELECT count(*) FROM inbox",null);
     }
 }

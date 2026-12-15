@@ -769,7 +769,7 @@ public final class LuaScriptDispatcher {
         Object senderMembership = null;
         if (running && !console.isPaused(server)) {
             for (LuaScriptStore.Script script : eventRecipients(server, event, null)) {
-                if ((remote!=null||queuedAutoMod(script)) && script.allowUserInfo) {
+                if ((remote!=null||script.allowStorage) && script.allowUserInfo) {
                     observed = captureSender(connection, channel, sender);
                     break;
                 }
@@ -1203,6 +1203,12 @@ public final class LuaScriptDispatcher {
         return script!=null&&"harvester.lua".equals(script.name)&&script.allowStorage;
     }
 
+    // Only storage-only scripts without live privileges may recover after host death.
+    static boolean passiveInbox(LuaScriptStore.Script s) {
+        return s!=null&&s.enabled&&s.allowStorage&&!s.allowSend&&!s.allowModeration&&!s.allowUserInfo&&
+                !LuaModerationPolicy.v4Script(s);
+    }
+
     private void inboxError(Throwable failure) {
         metrics.inc(LuaEngineMetrics.Count.INBOX_FAILURE);
         android.util.Log.e("TIARCA-Lua","AutoMod inbox unavailable",failure);
@@ -1219,7 +1225,7 @@ public final class LuaScriptDispatcher {
     private void initializeInbox() {
         if(inboxInitialized)return;
         try {
-            int abandoned=inbox.beginSession(observationSession);
+            int abandoned=inbox.beginSession(observationSession,store.list());
             metrics.add(LuaEngineMetrics.Count.INBOX_ABANDONED,abandoned);
             inboxDepth.set(inbox.count());
             inboxInitialized=true;
@@ -1291,15 +1297,17 @@ public final class LuaScriptDispatcher {
             int policy=policies.getOrDefault(snapshot.id,-1);
             if(!running||console.isPaused(input.server)||console.generation(input.server)!=input.generation||
                     policy<0||policy!=currentInboxPolicy(snapshot.id)||script==null||!script.isEnabledOn(input.server)||
-                    !queuedAutoMod(script)||!script.allowUserInfo||!LuaScriptPolicyEpochs.same(snapshot,script)) {
+                    !script.allowStorage||!LuaScriptPolicyEpochs.same(snapshot,script)) {
                 metrics.inc(LuaEngineMetrics.Count.INBOX_DISCARDED);
                 recipients.remove(0);continue;
             }
             if(!inboxInitialized)return false;
             try {
-                if(anchor==null)anchor=archiveIdentity.anchor(context,input.sender,input.nick,input.receivedAt,input.time);
-                long row=inbox.add(observationSession,script.id,script.sha256,input.server,input.channel,input.nick,
-                        input.text,input.source,input.time,input.generation,policy,input.sender,anchor,membershipId,input.receivedNanos);
+                boolean mod=queuedAutoMod(script);
+                if(mod&&anchor==null)anchor=archiveIdentity.anchor(context,input.sender,input.nick,input.receivedAt,input.time);
+                long row=inbox.add(passiveInbox(script)?"":observationSession,script.id,script.sha256,input.server,input.channel,input.nick,
+                        input.text,input.source,input.time,input.generation,policy,script.allowUserInfo?input.sender:null,
+                        mod?anchor:"",mod?membershipId:0,input.receivedNanos);
                 recipients.remove(0);
                 if(row>0){
                     inboxDepth.incrementAndGet();
@@ -1315,7 +1323,7 @@ public final class LuaScriptDispatcher {
     private void readyInbox(String scriptId,int epoch) {
         if(remote==null||epoch!=identityEpoch.get())return;
         LuaScriptStore.Script script=store.find(scriptId);
-        if(!queuedAutoMod(script)||!script.allowUserInfo)return;
+        if(script==null||!script.allowStorage)return;
         if(inboxReady(scriptId,epoch))return;
         initializeInbox();
         if(!inboxInitialized) {
@@ -1352,7 +1360,8 @@ public final class LuaScriptDispatcher {
         LuaInboxBatch batch=new LuaInboxBatch(scriptId,cursor.epoch,after,through,recovered?through:0);
         // Reserve ordering before reading any row. This placeholder has no
         // network and will be replaced by a fresh row ticket when activated.
-        LuaDispatchSlots.Ticket slot=dispatchSlots.reserve(scriptId,true,false);
+        LuaScriptStore.Script script=store.find(scriptId);
+        LuaDispatchSlots.Ticket slot=dispatchSlots.reserve(scriptId,queuedAutoMod(script),queuedHarvester(script));
         slot.inboxBatch=batch;
         cursor.tail=batch;
         Runnable ready=dispatchSlots.submit(slot,()->startInboxBatch(slot));
@@ -1435,18 +1444,21 @@ public final class LuaScriptDispatcher {
         }
         try {
             LuaScriptStore.Script script=store.find(row.script);
-            if(script==null||!script.isEnabledOn(row.server)||!queuedAutoMod(script)||
-                    !script.allowUserInfo||!script.sha256.equals(row.hash)||
-                    !observationSession.equals(row.session)||row.policy!=currentInboxPolicy(row.script)||
-                    !running||console.isPaused(row.server)||console.generation(row.server)!=row.generation||
-                    !subscriptions.confirmed(row.script,row.server)||
+            boolean previous=row.session.isEmpty()&&!row.source.startsWith(observationSession+":");
+            int policy=currentInboxPolicy(row.script);
+            long generation=console.generation(row.server);
+            if(script==null||!script.isEnabledOn(row.server)||!script.allowStorage||!script.sha256.equals(row.hash)||
+                    (row.session.isEmpty()&&!passiveInbox(script))||
+                    (!previous&&(row.policy!=policy||generation!=row.generation))||
+                    (!row.session.isEmpty()&&!observationSession.equals(row.session))||
+                    !running||console.isPaused(row.server)||!subscriptions.confirmed(row.script,row.server)||
                     !subscriptions.accepts(row.script,row.server,"message")) {
                 finishSlot(slot);return;
             }
             EventInput input=new EventInput("message",row.server,row.channel,row.nick,row.text,"normal",
-                    row.at,row.source,null,null,row.sender(),null,inboxMembership.token(row.membership),
-                    row.generation,epoch,row.receivedNanos==0?System.nanoTime():row.receivedNanos,0,row.anchor);
-            prepareEvent(input,script,slot,row.policy);
+                    row.at,row.source,null,null,previous?null:row.sender(),null,inboxMembership.token(row.membership),
+                    generation,epoch,previous||row.receivedNanos==0?System.nanoTime():row.receivedNanos,0,row.anchor);
+            prepareEvent(input,script,slot,policy);
         } catch(android.database.sqlite.SQLiteException failure){
             inboxError(failure);
             io.postDelayed(()->dispatchInboxMessage(row,slot,epoch),1000L);
@@ -1504,84 +1516,53 @@ public final class LuaScriptDispatcher {
         EventInput input=new EventInput(event,server,channel,nick,text,messageType,time,sourceId,
                 historyIdent,historyHost,sender,query,senderMembership,currentGeneration,currentEpoch,
                 receivedNanos,receivedAt,null);
-        // Only genuine captured channel messages, not commands, history or synthetic callbacks.
-        final List<LuaScriptStore.Script> durable=new ArrayList<>();
-        if("message".equals(event)&&"normal".equals(messageType)&&
-                sender!=null&&sender.length==LuaArchiveIdentity.CAPTURE_FIELDS&&
-                query==null&&LuaAutoModStats.scope(channel)) {
-            for(LuaScriptStore.Script script:recipients) {
-                if(queuedAutoMod(script)&&script.allowUserInfo) {
-                    durable.add(script);
-                }
+        // Normal public messages use the shared disk queue; AutoMod requires a native capture.
+        List<LuaScriptStore.Script> durable=new ArrayList<>();
+        if("message".equals(event)&&"normal".equals(messageType)&&query==null&&LuaAutoModStats.scope(channel)){
+            for(LuaScriptStore.Script script:recipients)
+                if(script.allowStorage&&(!queuedAutoMod(script)||(script.allowUserInfo&&
+                        sender!=null&&sender.length==LuaArchiveIdentity.CAPTURE_FIELDS)))durable.add(script);
+        }
+        recipients.removeAll(durable);
+        Map<String,Integer> policies=new HashMap<>();
+        for(LuaScriptStore.Script script:durable)policies.put(script.id,captureInboxPolicy(script));
+        if(engineAbsent){
+            if(!recipients.isEmpty()||durable.isEmpty())metrics.unavailable(true);
+            recipients.clear();
+        }else for(java.util.Iterator<LuaScriptStore.Script> it=recipients.iterator();it.hasNext();){
+            LuaScriptStore.Script script=it.next();
+            if(script.allowStorage&&!inboxReady(script.id,currentEpoch)){
+                if("command".equals(event)){metrics.unavailable(false);return false;}
+                if(queuedAutoMod(script))it.remove();
             }
         }
-        boolean savedToWorker=false;
-        if(!durable.isEmpty()) {
-            final Map<String,Integer> policies=new HashMap<>();
-            for(LuaScriptStore.Script script:durable)policies.put(script.id,captureInboxPolicy(script));
-            ingressPeak.accumulateAndGet(queuedEvents.incrementAndGet(),Math::max);
-            savedToWorker=postIngress(()->{
-                if(!persistInbox(durable,input,policies))return false;
-                queuedEvents.decrementAndGet();return true;
-            });
-            if(!savedToWorker){
-                queuedEvents.decrementAndGet();metrics.inc(LuaEngineMetrics.Count.POST_FAILED);
-            }
-            else recipients.removeIf(s -> policies.containsKey(s.id));
-        }
-        final boolean durableAccepted=savedToWorker;
-        if(!engineAbsent) {
-            for(java.util.Iterator<LuaScriptStore.Script> it=recipients.iterator();it.hasNext();) {
-                LuaScriptStore.Script script=it.next();
-                if(queuedAutoMod(script)&&script.allowUserInfo&&
-                        !inboxReady(script.id,currentEpoch)) {
-                    // Commands must remain available for retry after replay.
-                    if("command".equals(event)) {
-                        metrics.unavailable(false);
-                        return false;
-                    }
-                    it.remove();
-                }
-            }
-        }
-        if(engineAbsent) {
-            if(!recipients.isEmpty()||!durableAccepted)metrics.unavailable(true);
-            if(durableAccepted)metrics.inc(LuaEngineMetrics.Count.ENQUEUED);
-            return durableAccepted;
-        }
-        if(recipients.isEmpty()) {
-            if(durableAccepted)metrics.inc(LuaEngineMetrics.Count.ENQUEUED);
-            else metrics.inc(LuaEngineMetrics.Count.FILTERED);
-            return durableAccepted;
+        if(recipients.isEmpty()&&durable.isEmpty()){
+            if(!engineAbsent)metrics.inc(LuaEngineMetrics.Count.FILTERED);
+            return false;
         }
         ingressPeak.accumulateAndGet(queuedEvents.incrementAndGet(),Math::max);
-        Runnable process=()->{
+        boolean accepted=postIngress(()->{
+            if(!durable.isEmpty()&&!persistInbox(durable,input,policies))return false;
             try{
-                if(!currentInput(input)){
-                    metrics.inc(LuaEngineMetrics.Count.STALE_INPUT);
-                    return;
+                if(!recipients.isEmpty()){
+                    boolean eligible=false;
+                    if(currentInput(input))for(LuaScriptStore.Script snapshot:recipients){
+                        LuaScriptStore.Script script=store.find(snapshot.id);
+                        if(!eligible(input,snapshot,script))continue;
+                        eligible=true;
+                        LuaDispatchSlots.Ticket slot=dispatchSlots.reserve(script.id,queuedAutoMod(script),queuedHarvester(script));
+                        sealInbox(script.id);
+                        Runnable ready=dispatchSlots.submit(slot,()->prepareEvent(input,script,slot,-1));
+                        if(ready!=null)ready.run();
+                    }
+                    if(!eligible)metrics.inc(LuaEngineMetrics.Count.STALE_INPUT);
                 }
-                boolean eligible=false;
-                for(LuaScriptStore.Script snapshot:recipients){
-                    LuaScriptStore.Script script=store.find(snapshot.id);
-                    if(!eligible(input,snapshot,script))continue;
-                    eligible=true;
-                    boolean mod=queuedAutoMod(script),collector=queuedHarvester(script);
-                    LuaDispatchSlots.Ticket slot=dispatchSlots.reserve(script.id,mod,collector);
-                    if(mod)sealInbox(script.id);
-                    Runnable ready=dispatchSlots.submit(slot,()->prepareEvent(input,script,slot,-1));
-                    if(ready!=null)ready.run();
-                }
-                if(!eligible)metrics.inc(LuaEngineMetrics.Count.STALE_INPUT);
             }finally{queuedEvents.decrementAndGet();}
-        };
-        boolean accepted=postIngress(()->{process.run();return true;});
-        if (!accepted) {
-            queuedEvents.decrementAndGet();
-            metrics.inc(LuaEngineMetrics.Count.POST_FAILED);
-        }
-        if(accepted||durableAccepted)metrics.inc(LuaEngineMetrics.Count.ENQUEUED);
-        return accepted||durableAccepted;
+            return true;
+        });
+        if(accepted)metrics.inc(LuaEngineMetrics.Count.ENQUEUED);
+        else{queuedEvents.decrementAndGet();metrics.inc(LuaEngineMetrics.Count.POST_FAILED);}
+        return accepted;
     }
 
     private boolean currentInput(EventInput input){

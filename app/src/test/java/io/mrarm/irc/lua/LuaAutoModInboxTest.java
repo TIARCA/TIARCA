@@ -19,14 +19,14 @@ public class LuaAutoModInboxTest {
         File file=new File(context.getCacheDir(),"inbox-"+UUID.randomUUID()+".sqlite");
         LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
         try {
-            assertEquals(0,inbox.beginSession("session"));
+            assertEquals(0,inbox.beginSession("session",java.util.Collections.emptyList()));
             long[] ids=new long[150];
             for(int i=0;i<ids.length;i++)
                 ids[i]=inbox.add("session","script","hash",i%2==0?"net1":"net2",
                         "#room","Nick","message "+i,"session:"+i,1000+i,1,2,SENDER,"anchor-"+i,5,123+i);
-            inbox.add("session","other","hash","net1","#room","Nick","other","session:0",1000,1,2,SENDER);
+            inbox.add("session","other","hash","net1","#room","Nick","other","session:0",1000,1,2,SENDER,"",0,0);
             inbox.close();inbox=new LuaAutoModInbox(context,file);
-            assertEquals(0,inbox.beginSession("session"));
+            assertEquals(0,inbox.beginSession("session",java.util.Collections.emptyList()));
             assertEquals(151,inbox.count());
             assertNull(inbox.next("script",0,ids[0]-1));
             assertEquals(ids[0],inbox.next("script",0,ids[0]).id);
@@ -45,7 +45,26 @@ public class LuaAutoModInboxTest {
                 last=row.id;assertTrue(inbox.remove(row.id));assertFalse(inbox.remove(row.id));
             }
             assertNull(inbox.next("script",last,Long.MAX_VALUE));assertEquals(1,inbox.count());
-            assertEquals(1,inbox.beginSession("new-process")); // No synthetic live membership.
+            assertEquals(1,inbox.beginSession("new-process",java.util.Collections.emptyList())); // No synthetic live membership.
+            assertEquals(0,inbox.count());
+        } finally {inbox.close();deleteDatabase(file);}
+    }
+
+    @Test public void passiveRowsSurviveHostRestartWithoutSenderEvidence() throws Exception {
+        Context context=ApplicationProvider.getApplicationContext();
+        File file=new File(context.getCacheDir(),"inbox-"+UUID.randomUUID()+".sqlite");
+        LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
+        try {
+            long passive=inbox.add("","reader","hash","net","#room","N","data","old:1",100,1,1,null,"",0,0);
+            inbox.add("old","mod","hash","net","#room","N","data","old:1",100,1,1,SENDER,"",0,0);
+            inbox.close();inbox=new LuaAutoModInbox(context,file);
+            LuaScriptStore.Script reader=new LuaScriptStore.Script("reader","reader.lua","hash",
+                    java.util.Collections.singletonList("net"),true,false,false,false,true,"");
+            assertEquals(1,inbox.beginSession("new",java.util.Collections.singletonList(reader)));
+            assertEquals(1,inbox.count());
+            LuaAutoModInbox.Row row=inbox.next("reader",0,Long.MAX_VALUE);
+            assertEquals(passive,row.id);assertEquals("data",row.text);assertNull(row.sender());
+            assertEquals(1,inbox.beginSession("newer",java.util.Collections.emptyList()));
             assertEquals(0,inbox.count());
         } finally {inbox.close();deleteDatabase(file);}
     }
@@ -58,14 +77,14 @@ public class LuaAutoModInboxTest {
             android.database.sqlite.SQLiteDatabase db=inbox.getWritableDatabase();
             db.execSQL("CREATE TRIGGER reject_insert BEFORE INSERT ON inbox BEGIN SELECT RAISE(ABORT,'temporary failure'); END");
             try {
-                inbox.add("s","script","hash","net","#room","N","message","s:1",100,1,1,SENDER);
+                inbox.add("s","script","hash","net","#room","N","message","s:1",100,1,1,SENDER,"",0,0);
                 fail("Expected insert failure");
             } catch(android.database.sqlite.SQLiteException expected) {}
             assertEquals(0,inbox.count());
             db.execSQL("DROP TRIGGER reject_insert");
-            long first=inbox.add("s","script","hash","net","#room","N","message","s:1",100,1,1,SENDER);
+            long first=inbox.add("s","script","hash","net","#room","N","message","s:1",100,1,1,SENDER,"",0,0);
             assertTrue(first>0);
-            assertEquals(-first,inbox.add("s","script","hash","net","#room","N","message","s:1",100,1,1,SENDER));
+            assertEquals(-first,inbox.add("s","script","hash","net","#room","N","message","s:1",100,1,1,SENDER,"",0,0));
             assertEquals(1,inbox.count());
             assertEquals(first,inbox.next("script",0,Long.MAX_VALUE).id);
         } finally {inbox.close();deleteDatabase(file);}
@@ -82,16 +101,16 @@ public class LuaAutoModInboxTest {
             android.database.sqlite.SQLiteDatabase raw=inbox.getWritableDatabase();
             raw.execSQL("PRAGMA auto_vacuum=0");
             raw.execSQL("VACUUM");
-            long first=inbox.add("s","script","hash","net","#room","N","old","s:1",100,1,1,SENDER);
+            long first=inbox.add("s","script","hash","net","#room","N","old","s:1",100,1,1,SENDER,"",0,0);
             raw.execSQL("UPDATE inbox SET text=zeroblob(14*1024*1024) WHERE id=?",new Object[]{first});
-            long live=inbox.add("s","script","hash","net","#room","N","keep","s:2",101,1,1,SENDER);
+            long live=inbox.add("s","script","hash","net","#room","N","keep","s:2",101,1,1,SENDER,"",0,0);
             assertTrue(inbox.remove(first));
             assertTrue(inbox.compactFreedPages());
             assertFalse(inbox.compactFreedPages());
             assertEquals(1,inbox.count());
             assertEquals(live,inbox.next("script",0,Long.MAX_VALUE).id);
             assertEquals("keep",inbox.next("script",live-1,live).text);
-            assertTrue(inbox.add("s","script","hash","net","#room","N","new","s:3",102,1,1,SENDER)>live);
+            assertTrue(inbox.add("s","script","hash","net","#room","N","new","s:3",102,1,1,SENDER,"",0,0)>live);
         } finally {inbox.close();deleteDatabase(file);}
     }
 
@@ -100,11 +119,11 @@ public class LuaAutoModInboxTest {
         File file=new File(context.getCacheDir(),"inbox-"+UUID.randomUUID()+".sqlite");
         LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
         try {
-            long a=inbox.add("s","script","hash","one","#room","N","old policy","s:1",100,1,1,SENDER);
-            long b=inbox.add("s","script","hash","one","#room","N","old generation","s:2",200,1,2,SENDER);
-            long c=inbox.add("s","script","hash","two","#room","N","old observation","s:3",300,1,2,SENDER);
-            long d=inbox.add("s","script","hash","one","#room","N","current","s:4",500,2,2,SENDER);
-            long other=inbox.add("s","other","hash","two","#room","N","unrelated script","s:1",100,1,1,SENDER);
+            long a=inbox.add("s","script","hash","one","#room","N","old policy","s:1",100,1,1,SENDER,"",0,0);
+            long b=inbox.add("s","script","hash","one","#room","N","old generation","s:2",200,1,2,SENDER,"",0,0);
+            long c=inbox.add("s","script","hash","two","#room","N","old observation","s:3",300,1,2,SENDER,"",0,0);
+            long d=inbox.add("s","script","hash","one","#room","N","current","s:4",500,2,2,SENDER,"",0,0);
+            long other=inbox.add("s","other","hash","two","#room","N","unrelated script","s:1",100,1,1,SENDER,"",0,0);
             assertEquals(1,inbox.invalidateScriptPolicy("script",2));assertNull(inbox.next("script",a-1,a));
             assertNotNull(inbox.next("other",other-1,other));
             assertTrue(inbox.remove(other));
@@ -137,7 +156,7 @@ public class LuaAutoModInboxTest {
             LuaAutoModInbox.Row row=inbox.next("script",0,1);
             assertNotNull(row);assertEquals("old row",row.text);
             assertEquals("",row.anchor);assertEquals(0,row.membership);assertEquals(0,row.receivedNanos);
-            assertEquals(1,inbox.beginSession("new-process"));assertEquals(0,inbox.count());
+            assertEquals(1,inbox.beginSession("new-process",java.util.Collections.emptyList()));assertEquals(0,inbox.count());
         } finally {inbox.close();deleteDatabase(file);}
     }
 

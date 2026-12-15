@@ -273,20 +273,22 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         return state;
     }
 
-    synchronized LuaScriptStorage.Snapshot applyBatch(String script,long revision,List<String> actions)
+    synchronized LuaScriptStorage.Snapshot applyBatch(String script,long revision,List<String> actions,String source)
             throws IOException {
         LuaScriptStorage.Snapshot state=snapshot(script);
         if(state.version!=revision)throw new IOException("Stale Lua storage revision");
         validateActions(actions);
         Map<String,String> before=state.copyValues(),after=LuaStorageQuota.apply(before,actions);
-        if(before.equals(after))return state;
+        if(source==null&&before.equals(after))return state;
         try {
             SQLiteDatabase db=migrated(script,false);
             db.beginTransaction();
             try {
+                claimReceipt(db,script,source);
                 writeDelta(db,script,before,after);
                 db.setTransactionSuccessful();
             }finally{db.endTransaction();}
+            if(before.equals(after))return state;
             LuaScriptStorage.Snapshot committed=legacy.newSnapshot(after);
             baseStates.put(script,committed);
             return committed;
@@ -475,6 +477,12 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                 new String[]{script,source})) {return c.moveToFirst();}
     }
 
+    private static void claimReceipt(SQLiteDatabase db,String script,String source) throws IOException {
+        if(source==null)return;
+        if(source.isEmpty()||inboxAcked(db,script,source))throw new IOException("Invalid or committed inbox receipt");
+        db.execSQL("INSERT OR REPLACE INTO inbox_acks(script,source) VALUES(?,?)",new Object[]{script,source});
+    }
+
     synchronized boolean inboxAcked(String script,String source) {
         return inboxAcked(getReadableDatabase(),script,source);
     }
@@ -490,8 +498,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
             SQLiteDatabase db=migrated(script);
             db.beginTransaction();
             try {
-                if(source!=null&&(source.isEmpty()||inboxAcked(db,script,source)))
-                    throw new IOException("AutoMod event already committed or invalid receipt");
+                claimReceipt(db,script,source);
                 // Sample/infraction/statistic actions cannot touch generic
                 // settings. Read them only for an actual generic mutation.
                 LuaStorageQuota.Editor editor=null;
@@ -547,8 +554,6 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                         writeSample(db,script,p,completedSample);changed=true;
                     }
                 }
-                if(source!=null)db.execSQL("INSERT OR REPLACE INTO inbox_acks(script,source) VALUES(?,?)",
-                        new Object[]{script,source});
                 db.setTransactionSuccessful();
                 return changed;
             }finally{db.endTransaction();}

@@ -41,7 +41,7 @@ public class LuaScriptStorageTest {
     }
 
     private static void apply(LuaAutoModStorage db,String id,String op,String key,String value) throws IOException {
-        db.applyBatch(id,db.snapshot(id).version,java.util.Arrays.asList(op,key,value));
+        db.applyBatch(id,db.snapshot(id).version,java.util.Arrays.asList(op,key,value),null);
     }
 
     private static void exportState(LuaAutoModStorage db,File dir,File file) throws IOException {
@@ -310,13 +310,13 @@ public class LuaScriptStorageTest {
             }
             Collections.addAll(actions, "store", "count", "1");
             LuaScriptStorage.Snapshot committed =
-                    storage.applyBatch(ID, storage.snapshot(ID).version, actions);
+                    storage.applyBatch(ID, storage.snapshot(ID).version, actions,null);
             assertEquals(Collections.singletonMap("count", "1"),
                     readDisk(dir));
 
             Collections.addAll(actions, "store", "count", "2");
             try {
-                storage.applyBatch(ID, committed.version, actions);
+                storage.applyBatch(ID, committed.version, actions,null);
                 fail("Batch above the runtime action budget committed");
             } catch (IOException expected) {
                 assertEquals("Invalid Lua storage transaction", expected.getMessage());
@@ -338,21 +338,21 @@ public class LuaScriptStorageTest {
             LuaScriptStorage.Snapshot empty = storage.snapshot(ID);
             for (int i = 0; i < 1000; i++) assertSame(empty, storage.snapshot(ID));
             LuaScriptStorage.Snapshot first = storage.applyBatch(ID, empty.version,
-                    java.util.Arrays.asList("store", "count", "1", "store", "level", "2"));
+                    java.util.Arrays.asList("store", "count", "1", "store", "level", "2"),null);
             assertTrue(first.version > empty.version);
             assertEquals("2", readDisk(dir).get("level"));
             assertSame(first, storage.applyBatch(ID, first.version,
-                    java.util.Arrays.asList("store", "count", "1", "erase", "missing", "1")));
+                    java.util.Arrays.asList("store", "count", "1", "erase", "missing", "1"),null));
             try {
                 storage.applyBatch(ID, first.version, java.util.Arrays.asList(
-                        "store", "count", "2", "store", "bad/key", "x"));
+                        "store", "count", "2", "store", "bad/key", "x"),null);
                 fail("Invalid batch committed");
             } catch (IOException expected) { }
             assertSame(first, storage.snapshot(ID));
             assertEquals("1", readDisk(dir).get("count"));
             try {
                 storage.applyBatch(ID, empty.version,
-                        java.util.Arrays.asList("store", "count", "9"));
+                        java.util.Arrays.asList("store", "count", "9"),null);
                 fail("Stale revision accepted");
             } catch (IOException expected) { }
             assertEquals("1", storage.snapshot(ID).copyValues().get("count"));

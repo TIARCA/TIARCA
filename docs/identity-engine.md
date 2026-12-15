@@ -12,8 +12,14 @@ same observations. PVT inventory groups use the same component projection.
 
 Lua dispatch uses a single FIFO per installed script, at most eight
 installed scripts; obsolete replies cannot finish a replacement ticket.
-The ordinary backlog is still memory-resident. This change does not
-establish crash durability or measured Android resource improvements.
+Normal public messages for storage-consenting scripts share the private
+SQLite inbox and atomic storage receipts. Only storage-only scripts without
+user-info, network-send or moderation privileges may resume committed inbox
+rows after host restart; the source hash, current consent, network and
+subscription are checked again. AutoMod never reconstructs old live tokens.
+Commands, non-message callbacks, scripts without storage consent and ingress
+awaiting a failed write are not crash-durable. Android resource measurements
+and complete outage recovery remain unverified.
 
 Within the same network, logical identity is the transitive closure of
 **C1 OR C2 OR C3 OR C4 OR C5 OR C6 OR C7 OR C8**. A single valid,

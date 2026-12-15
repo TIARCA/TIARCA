@@ -76,6 +76,24 @@ public class LuaAutoModStorageTest {
         return null;
     }
 
+    @Test public void ordinaryStorageCommitsReceiptWithMutationAndNoop() throws Exception {
+        LuaScriptStorage.Snapshot before=db.snapshot(SCRIPT);
+        LuaScriptStorage.Snapshot after=db.applyBatch(SCRIPT,before.version,Arrays.asList("store","count","1"),"s:1");
+        assertEquals("1",value(after,"count"));
+        assertTrue(db.inboxAcked(SCRIPT,"s:1"));
+        assertEquals(after.version,db.applyBatch(SCRIPT,after.version,java.util.Collections.emptyList(),"s:2").version);
+        assertTrue(db.inboxAcked(SCRIPT,"s:2"));
+        db.close();db=new LuaAutoModStorage(context,directory,legacy);
+        assertTrue(db.inboxAcked(SCRIPT,"s:2"));
+        LuaScriptStorage.Snapshot reopened=db.snapshot(SCRIPT);
+        assertEquals("1",value(reopened,"count"));
+        try {
+            db.applyBatch(SCRIPT,reopened.version,Arrays.asList("store","count","2"),"s:2");
+            fail("Receipt must prevent duplicate mutation");
+        } catch(IOException expected) {}
+        assertEquals("1",value(db.snapshot(SCRIPT),"count"));
+    }
+
     @Test public void compactEventPreferencesMatchCommandProjectionAndObserveChanges() throws Exception {
         LuaScriptStorage.Snapshot defaults=db.snapshot(SCRIPT,SERVER,null,NOW,false,"#room",null,"ACCT");
         assertEquals("0",value(defaults,LuaAutoModConfig.CHANNEL));

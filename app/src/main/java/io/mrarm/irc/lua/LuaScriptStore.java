@@ -578,11 +578,9 @@ public final class LuaScriptStore {
     synchronized boolean commitStorage(String id,String server,long revision,List<String> actions,String source)
             throws IOException {
         Script script=requireStorage(id,server);
-        if(source!=null&&!LuaModerationPolicy.v4Script(script))
-            throw new IOException("Invalid AutoMod inbox receipt");
         return LuaModerationPolicy.v4Script(script)
                 ? autoModStorage.commit(id,revision,actions,source)
-                : autoModStorage.applyBatch(id,revision,actions).version != revision;
+                : autoModStorage.applyBatch(id,revision,actions,source).version != revision;
     }
     synchronized void compactStorageFreedPages() {
         autoModStorage.compactFreedPages();
