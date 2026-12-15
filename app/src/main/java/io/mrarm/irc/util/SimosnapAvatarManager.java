@@ -3,6 +3,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import io.mrarm.chatlib.dto.MessageSenderInfo;
 import io.mrarm.irc.identity.IdentityRecognition;
 import io.mrarm.irc.identity.IdentityArchive;
+import io.mrarm.irc.identity.IdentityArchiveSettings;
 import java.util.concurrent.atomic.AtomicLong;
 import android.util.LruCache;
 import java.util.List;

@@ -883,7 +883,7 @@ public final class LuaScriptDispatcher {
             ((ServerConnectionApi) connection.getApiInstance())
                     .getServerConnectionData().getServerStatusData()
                     .addMessage(new StatusMessageInfo(null, new Date(),
-                            MessageType.NOTICE, text));
+                            StatusMessageInfo.MessageType.NOTICE, text));
         } catch (RuntimeException ignored) {
             // Diagnostics never affect IRC.
         }
