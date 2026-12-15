@@ -101,6 +101,24 @@ public class PrivateHistoryRouterTest {
                 PrivateHistoryRouter.resolve(archive,b,g).visibleOwners);
     }
 
+    @Test public void referencedDifferentAccountsKeepTheirProviderBridgeAfterExpiry() {
+        long g=IdentityArchive.generation(),later=now+31L*86400000L;
+        IdentityRecognition.Sample a=new IdentityRecognition.Sample(IdentityRecognition.SIMOSNAP,RFC,
+                "Clarice","firstIdent","SimosNap-a.example.net","account_a",now);
+        IdentityRecognition.Sample b=new IdentityRecognition.Sample(IdentityRecognition.SIMOSNAP,RFC,
+                "Clarice","secondIdent","SimosNap-b.example.net","account_b",now+1);
+        io.mrarm.chatlib.android.storage.PrivateHistoryScope first=PrivateHistoryRouter.resolve(archive,a,g);
+        io.mrarm.chatlib.android.storage.PrivateHistoryScope second=PrivateHistoryRouter.resolve(archive,b,g);
+        archive.pinPrivateOwner("server",first.owner);
+        archive.pinPrivateOwner("server",second.owner);
+        archive.maintain(later,true);
+        archive.close();
+        assertTrue(PrivateHistoryRouter.storedScope(archive,first.owner,later).visibleOwners.contains(second.owner));
+        archive.reconcilePrivateOwners("server",Collections.singleton(first.owner));
+        archive.maintain(later,true);
+        assertFalse(PrivateHistoryRouter.storedScope(archive,first.owner,later).visibleOwners.contains(second.owner));
+    }
+
     @Test public void merelyResolvingPrivateScopeDoesNotKeepUnusedAccountForever() {
         io.mrarm.chatlib.android.storage.PrivateHistoryScope first=PrivateHistoryRouter.resolve(archive,
                 sample("one",RFC,"Marylean","Marylean",now),IdentityArchive.generation());

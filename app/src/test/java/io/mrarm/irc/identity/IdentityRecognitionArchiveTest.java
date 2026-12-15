@@ -40,6 +40,16 @@ public class IdentityRecognitionArchiveTest {
         for(IdentityRecognition.Sample sample:samples)events.add(new IdentityRecognition.Event(sample));
         assertTrue(archive.recordRecognitionBatch(events,IdentityArchive.generation()));
     }
+    @Test public void describeEveryLongCloakKeyWithoutUsingOldArity() {
+        IdentityRecognition.Sample sample=s(IdentityRecognition.SIMOSNAP,"Clarice","abcdef",
+                "SimosNap-a.b.c.d.e.IP",null,now);
+        for(IdentityRecognition.Key key:IdentityRecognition.keys(sample)){
+            String description=IdentityArchive.describeKey(key.kind.name(),key.value());
+            if(key.kind.name().endsWith("IP1"))assertTrue(description.endsWith("d.e.IP"));
+            if(key.kind.name().endsWith("IP2"))assertTrue(description.endsWith("c.d.e.IP"));
+        }
+    }
+
     @Test public void candidatesPreserveDistinctAccountsAndNetworkBoundaries() {
         IdentityRecognition.Sample a=s("one","Alice","abcdef","host1","account1",now);
         IdentityRecognition.Sample b=s("one","Alice","abcdef","host2","account2",now);

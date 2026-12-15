@@ -877,8 +877,10 @@ public final class IdentityArchive {
         if(kind==IdentityRecognition.Kind.NICK_IP1||kind==IdentityRecognition.Kind.NICK_IP2
                 ||kind==IdentityRecognition.Kind.IDENT_IP1||kind==IdentityRecognition.Kind.IDENT_IP2) {
             int n=(kind==IdentityRecognition.Kind.NICK_IP2||kind==IdentityRecognition.Kind.IDENT_IP2)?3:2;
-            String[] suffix=IdentityRecognition.unpack(parts[parts.length-1],n);
-            parts[parts.length-1]=n==3?suffix[1]+"."+suffix[2]+".IP":suffix[1]+".IP";
+            String value=parts[parts.length-1];
+            if(value.startsWith("2:")||value.charAt(2)>='6')n++;
+            String[] suffix=IdentityRecognition.unpack(value,n);
+            parts[parts.length-1]=String.join(".",java.util.Arrays.copyOfRange(suffix,1,n))+".IP";
         }
         return android.text.TextUtils.join(" + ",java.util.Arrays.copyOfRange(parts,start,parts.length));
     }
@@ -941,7 +943,11 @@ public final class IdentityArchive {
     // A pin is a storage reference to a real private owner, not recognition evidence.
     // Retain every criterion of referenced technical nodes.
     private static String pinned(String id) {
-        return "EXISTS(SELECT 1 FROM private_history_pins p WHERE p.identity_id="+id+")";
+        return "EXISTS(SELECT 1 FROM private_history_pins p WHERE p.identity_id="+id
+                +" UNION ALL SELECT 1 FROM recognition_keys r JOIN identities t ON t.id=r.identity_id"
+                +" JOIN account_anchors x ON x.network=t.network AND x.account=r.p2"
+                +" JOIN atoms m ON m.id=r.p1 AND m.value=CASE x.mapping WHEN 1 THEN 'ASCII' WHEN 2 THEN 'RFC1459' ELSE 'STRICT_RFC1459' END"
+                +" JOIN private_account_pins p ON p.account_id=x.id WHERE r.identity_id="+id+" AND r.kind=1 AND r.blocked=0)";
     }
     private static String activeKey(String alias) {
         return "("+alias+".last_seen>=? OR "+pinned(alias+".identity_id")+")";
@@ -1000,8 +1006,9 @@ public final class IdentityArchive {
         }
         long account=privateOwnerId(owner,"account");
         if(account>0) {
-            store.getWritableDatabase().execSQL("INSERT OR IGNORE INTO private_account_pins(server,account_id)"
-                    +" SELECT ?,id FROM account_anchors WHERE id=?",new Object[]{server,account});
+            if(updateRows(store.getWritableDatabase(),"INSERT OR IGNORE INTO private_account_pins(server,account_id)"
+                    +" SELECT ?,id FROM account_anchors WHERE id=?",server,account)>0)
+                invalidateModerationEvidence();
             return;
         }
         long id=privateOwnerId(owner,"node");
@@ -1047,7 +1054,7 @@ public final class IdentityArchive {
             for(String owner:owners)pinPrivateOwner(server,owner);
             db.setTransactionSuccessful();
         } finally {db.endTransaction();}
-        if(!remove.isEmpty())invalidateModerationEvidence();
+        if(!remove.isEmpty()||!removeAccounts.isEmpty())invalidateModerationEvidence();
         if(!remove.isEmpty()||!removeAccounts.isEmpty())lastPrune=0;
     }
 

@@ -13,7 +13,6 @@ public class LuaDispatchSlotsTest {
         LuaDispatchSlots.Ticket b = slots.reserve("mod", "network2", true);
         LuaDispatchSlots.Ticket c = slots.reserve("mod", "network1", true);
         LuaDispatchSlots.Ticket d = slots.reserve("mask", "network1", false);
-        assertNull(slots.reserve("another", "network1", true));
         slots.submit(a, () -> events.add("a")).run();
         assertNull(slots.submit(b, () -> events.add("b")));
         assertNull(slots.submit(c, () -> events.add("c")));
@@ -28,13 +27,35 @@ public class LuaDispatchSlotsTest {
         assertEquals(0, slots.size());
     }
 
+    @Test public void ordinaryBurstRetainsAllEventsAndLimitsActiveWork() {
+        LuaDispatchSlots slots=new LuaDispatchSlots(2);
+        ArrayList<LuaDispatchSlots.Ticket> tickets=new ArrayList<>();
+        ArrayList<Integer> delivered=new ArrayList<>();
+        for(int i=0;i<5000;i++){
+            int index=i;
+            LuaDispatchSlots.Ticket ticket=slots.reserve("script"+i%3,"net",true);
+            tickets.add(ticket);
+            Runnable ready=slots.submit(ticket,()->delivered.add(index));
+            if(ready!=null)ready.run();
+        }
+        assertEquals(5000,slots.ordinarySize());
+        assertEquals(2,delivered.size());
+        for(int i=0;i<5000;i++){
+            assertEquals(i,delivered.get(i).intValue());
+            Runnable ready=slots.finish(tickets.get(i));
+            if(ready!=null)ready.run();
+            assertTrue(delivered.size()<=Math.min(5000,i+3));
+        }
+        assertEquals(5000,delivered.size());
+        assertEquals(0,slots.size());
+    }
+
     @Test public void autoModBurstsRetainRawFifoWorkBeyondOrdinaryQuota() {
         LuaDispatchSlots slots = new LuaDispatchSlots(32);
         ArrayList<LuaDispatchSlots.Ticket> tickets = new ArrayList<>();
         ArrayList<Integer> prepared = new ArrayList<>();
         for (int i=0;i<32;i++)
             assertNotNull(slots.reserve("other"+i,"n1",false));
-        assertNull(slots.reserve("full","n1",false));
         for (int i=0;i<5000;i++) {
             final int index=i;
             LuaDispatchSlots.Ticket ticket=slots.reserve("automod",i%2==0?"n1":"n2",true,true);
@@ -61,7 +82,6 @@ public class LuaDispatchSlotsTest {
     @Test public void harvesterHasIndependentFifoBeyondBothOtherQueues() {
         LuaDispatchSlots slots=new LuaDispatchSlots(32);
         for(int i=0;i<32;i++)assertNotNull(slots.reserve("ordinary"+i,"net",false));
-        assertNull(slots.reserve("overflow","net",false));
         LuaDispatchSlots.Ticket mod=slots.reserve("mod","net",true,true);
         slots.submit(mod,()->{}).run();
         ArrayList<LuaDispatchSlots.Ticket> tickets=new ArrayList<>();

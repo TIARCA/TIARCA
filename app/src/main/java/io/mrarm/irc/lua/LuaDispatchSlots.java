@@ -6,12 +6,14 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
-/** Ordinary reservations are bounded; AutoMod and Harvester retain independent serial deferred work. */
+/** Raw reservations wait; only active ordinary work is bounded. */
 final class LuaDispatchSlots {
     static final class Ticket {
         final String script, server;
         final boolean serial, autoMod, harvester;
         Runnable task;
+        boolean started;
+        boolean ordinary(){return !autoMod&&!harvester;}
         long inboxId;
         String inboxSource;
         boolean preserveInbox;
@@ -23,7 +25,8 @@ final class LuaDispatchSlots {
     }
 
     private final int capacity;
-    private int ordinary, autoMod, autoModPeak, harvester, harvesterPeak;
+    private int ordinary, runningOrdinary, autoMod, autoModPeak, harvester, harvesterPeak;
+    private final ArrayDeque<Ticket> readyOrdinary=new ArrayDeque<>();
     private final Set<Ticket> live = new HashSet<>();
     private final Map<String, Ticket> active = new HashMap<>();
     private final Map<String, ArrayDeque<Ticket>> waiting = new HashMap<>();
@@ -41,7 +44,6 @@ final class LuaDispatchSlots {
     synchronized Ticket reserve(String script,String server,boolean serial,boolean autoMod,boolean harvester) {
         if(autoMod&&harvester)throw new IllegalArgumentException("Conflicting queue classes");
         if((autoMod||harvester)&&!serial)throw new IllegalArgumentException("Deferred scripts must be serialized");
-        if(!autoMod&&!harvester&&ordinary>=capacity)return null;
         Ticket ticket=new Ticket(script,server,serial,autoMod,harvester);
         live.add(ticket);
         if(autoMod)autoModPeak=Math.max(autoModPeak,++this.autoMod);
@@ -62,13 +64,32 @@ final class LuaDispatchSlots {
     /** Returns work ready to run now, or retains it in the per-script FIFO. */
     synchronized Runnable submit(Ticket ticket, Runnable task) {
         if (!live.contains(ticket)) return null;
-        if (!ticket.serial) return task;
-        if (active.containsKey(ticket.script)) {
-            ticket.task = task;
-            waiting.computeIfAbsent(ticket.script, ignored -> new ArrayDeque<>()).add(ticket);
-            return null;
+        if(ticket.serial){
+            if(active.containsKey(ticket.script)){
+                ticket.task=task;
+                waiting.computeIfAbsent(ticket.script,ignored->new ArrayDeque<>()).add(ticket);
+                return null;
+            }
+            active.put(ticket.script,ticket);
         }
-        active.put(ticket.script, ticket);
+        return admit(ticket,task);
+    }
+
+    private Runnable admit(Ticket ticket,Runnable task){
+        if(!ticket.ordinary())return task;
+        if(runningOrdinary<capacity&&readyOrdinary.isEmpty()){
+            ticket.started=true;runningOrdinary++;
+            return task;
+        }
+        ticket.task=task;readyOrdinary.add(ticket);
+        return null;
+    }
+
+    private Runnable nextOrdinary(){
+        if(runningOrdinary>=capacity||readyOrdinary.isEmpty())return null;
+        Ticket next=readyOrdinary.removeFirst();
+        next.started=true;runningOrdinary++;
+        Runnable task=next.task;next.task=null;
         return task;
     }
 
@@ -83,35 +104,34 @@ final class LuaDispatchSlots {
 
     /** Idempotent, including stale replies after reset. */
     synchronized Runnable finish(Ticket ticket) {
-        if (!live.remove(ticket)) return null;
+        if(!live.remove(ticket))return null;
         if(ticket.autoMod)autoMod--;
         else if(ticket.harvester)harvester--;
-        else ordinary--;
-        if (!ticket.serial) return null;
-        if (active.get(ticket.script) != ticket) {
-            ArrayDeque<Ticket> queue = waiting.get(ticket.script);
-            if (queue != null) {
-                queue.remove(ticket);
-                if (queue.isEmpty()) waiting.remove(ticket.script);
-            }
-            ticket.task = null;
-            return null;
+        else {
+            ordinary--;
+            if(ticket.started)runningOrdinary--;
+            else readyOrdinary.remove(ticket);
         }
-        active.remove(ticket.script);
-        ArrayDeque<Ticket> queue = waiting.get(ticket.script);
-        if (queue == null) return null;
-        while (!queue.isEmpty()) {
-            Ticket next = queue.removeFirst();
-            if (live.contains(next)) {
-                active.put(next.script, next);
-                Runnable task = next.task;
-                next.task = null;
-                if (queue.isEmpty()) waiting.remove(ticket.script);
-                return task;
-            }
+        Runnable next=null;
+        if(ticket.serial){
+            ArrayDeque<Ticket> queue=waiting.get(ticket.script);
+            if(active.get(ticket.script)==ticket){
+                active.remove(ticket.script);
+                if(queue!=null&&!queue.isEmpty()){
+                    Ticket head=queue.removeFirst();
+                    active.put(ticket.script,head);
+                    Runnable task=head.task;head.task=null;
+                    next=admit(head,task);
+                }
+            }else if(queue!=null)queue.remove(ticket);
+            if(queue!=null&&queue.isEmpty())waiting.remove(ticket.script);
         }
-        waiting.remove(ticket.script);
-        return null;
+        ticket.task=null;
+        Runnable ready=nextOrdinary();
+        if(next==null)return ready;
+        if(ready==null)return next;
+        Runnable first=next;
+        return ()->{first.run();ready.run();};
     }
 
     synchronized void clear() { clearAndCount(); }
@@ -119,7 +139,8 @@ final class LuaDispatchSlots {
     synchronized int clearAndCount() {
         int count = live.size();
         live.clear(); active.clear(); waiting.clear();
-        ordinary=0; autoMod=0; harvester=0;
+        readyOrdinary.clear();
+        ordinary=runningOrdinary=autoMod=harvester=0;
         return count;
     }
 }
