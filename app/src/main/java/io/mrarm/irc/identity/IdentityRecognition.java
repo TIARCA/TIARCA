@@ -169,7 +169,7 @@ public final class IdentityRecognition {
         List<Key> result=new ArrayList<>(9);
         String n=fold(s.nick,s.mapping), a=fold(s.account,s.mapping);
         String i=s.ident.toLowerCase(Locale.ROOT), h=s.host.toLowerCase(Locale.ROOT);
-        boolean nick=!n.isEmpty()&&!GENERIC_NICK.matcher(n).matches(), ident=distinct(i), host=!h.isEmpty()&&!GENERIC_HOST.contains(h);
+        boolean nick=!GENERIC_NICK.matcher(n).matches(), ident=distinct(i), host=!GENERIC_HOST.contains(h);
         // Keep separate namespace for different server CASEMAPPING settings.
         String m=s.mapping.name();
         if(authenticated(a)) add(result,Kind.ACCOUNT,m,a);
@@ -177,11 +177,12 @@ public final class IdentityRecognition {
         if(host&&ident) add(result,Kind.HOST_IDENT,h,i);
         if(host&&SIMOSNAP.equals(s.network)&&CLOAK.matcher(h).matches()) {
             String[] labels=h.split("\\.",-1);
-            if(labels.length>=4 && labels[labels.length-1].equals("ip")) {
-                // Equality of last one/two cloak labels only. No IP decoding, no CIDR claims.
+            if(labels.length>=4 && h.endsWith(".ip")) {
+                // Longer (IPv6-like) cloaks require two/three suffix labels.
                 int end=labels.length-1;
-                String one=pack(Integer.toString(labels.length),labels[end-1]);
-                String two=pack(Integer.toString(labels.length),labels[end-2],labels[end-1]);
+                String count=Integer.toString(labels.length), last=labels[end-1], prev=labels[end-2];
+                String one=end>=5?pack(count,prev,last):pack(count,last);
+                String two=end>=5?pack(count,labels[end-3],prev,last):pack(count,prev,last);
                 if(nick) { add(result,Kind.NICK_IP1,m,n,one); add(result,Kind.NICK_IP2,m,n,two); }
                 if(ident) { add(result,Kind.IDENT_IP1,i,one); add(result,Kind.IDENT_IP2,i,two); }
             } else if(labels.length>=3 && !h.endsWith(".ip")) {

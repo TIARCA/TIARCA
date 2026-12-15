@@ -60,6 +60,24 @@ public class IdentityRecognitionTest {
         assertNotEquals(key(x,NICK_IP2),key(y,NICK_IP2));
         assertNotEquals(key(x,NICK_IP1),key(sample("Alice","abcdef","SimosNap-b.z.w.y.IP",null),NICK_IP1));
     }
+    @Test public void longCloaksRequireTwoOrThreeMatchingSuffixLabels() {
+        IdentityRecognition.Sample a=sample("Alice","abcdef","SimosNap-a.b.c.d.e.IP",null);
+        IdentityRecognition.Sample b=sample("Alice","abcdef","SimosNap-x.y.z.q.e.IP",null);
+        IdentityRecognition.Sample c=sample("Alice","abcdef","SimosNap-x.y.z.d.e.IP",null);
+        IdentityRecognition.Sample d=sample("Alice","abcdef","SimosNap-x.y.c.d.e.IP",null);
+        for(IdentityRecognition.Kind k:Arrays.asList(NICK_IP1,IDENT_IP1,NICK_IP2,IDENT_IP2))
+            assertNotEquals(key(a,k),key(b,k));
+        for(IdentityRecognition.Kind k:Arrays.asList(NICK_IP1,IDENT_IP1)){
+            assertEquals(key(a,k),key(c,k));
+            assertEquals(key(a,k),key(d,k));
+        }
+        for(IdentityRecognition.Kind k:Arrays.asList(NICK_IP2,IDENT_IP2)){
+            assertNotEquals(key(a,k),key(c,k));
+            assertEquals(key(a,k),key(d,k));
+        }
+        assertNotEquals(key(a,NICK_IP1),key(sample("Alice","abcdef","SimosNap-x.c.d.e.IP",null),NICK_IP1));
+    }
+
     @Test public void caseMappingAndNetworkIsolation() {
         assertEquals(key(sample("A[ce","abcdef","host",null),NICK_IDENT),
                 key(sample("a{ce","abcdef","host",null),NICK_IDENT));

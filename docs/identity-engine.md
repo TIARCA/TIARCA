@@ -77,7 +77,12 @@ ambiguities and component sizes before consumers are connected.
   other keys and explicit continuity edges expire individually after the selected
   retention interval. IRC CASEMAPPING is applied to nickname/account keys.
 * SimosNap provider extraction follows the previous AutoMod heuristic. IP1/IP2
-  compare the last one/two labels before .IP, with total label count as part of the key.
+  compare the last one/two labels before .IP for shorter cloaks, and the last
+  two/three labels for long cloaks (at least five labels before .IP). Total label
+  count remains part of the key. Schema 20 removes obsolete broad long-cloak
+  IP1 keys and migrates old long-cloak IP2 keys to new IP1, preserving dates and
+  blocks. New IP2 keys are generated on subsequent observation; raw masks and
+  other criteria remain unchanged.
   These are cloak equality heuristics, not decoded IPs or verified CIDR/provider.
   See https://www.unrealircd.org/docs/Cloaking; SimosNap-specific mapping is unverified.
 * The official irc.simosnap.com and legacy .org endpoint share a scope; other endpoints

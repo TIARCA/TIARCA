@@ -314,7 +314,7 @@ public class IdentityRecognitionArchiveTest {
         archive.close();
         try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
                 file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY)) {
-            assertEquals(19,db.getVersion());
+            assertEquals(20,db.getVersion());
             try(android.database.Cursor c=db.rawQuery("SELECT count(*) FROM technical_masks",null)) {
                 assertTrue(c.moveToFirst());assertEquals(1,c.getInt(0));
             }
@@ -322,6 +322,44 @@ public class IdentityRecognitionArchiveTest {
                 assertTrue(c.moveToFirst());assertEquals(2,c.getInt(0));
             }
             try(android.database.Cursor c=db.rawQuery("PRAGMA foreign_key_check",null)){assertFalse(c.moveToFirst());}
+        }
+    }
+
+    @Test public void upgrade19NarrowsLongCloaksWithoutLosingDatesOrBlocks() {
+        IdentityRecognition.Sample sample=s(IdentityRecognition.SIMOSNAP,"Alice","abcdef",
+                "SimosNap-a.b.c.d.e.IP",null,now);
+        write(sample);
+        long node=archive.findObservationNode(sample);
+        archive.close();
+        java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+            // Current IP1 has the old IP2 representation. Restore old layout.
+            db.execSQL("DELETE FROM recognition_keys WHERE kind IN(6,10)");
+            db.execSQL("UPDATE recognition_keys SET kind=kind+1,blocked=1 WHERE kind IN(5,9)");
+            db.execSQL("INSERT OR IGNORE INTO atoms(value) VALUES(?)",
+                    new Object[]{IdentityRecognition.pack("6","e")});
+            db.execSQL("INSERT INTO recognition_keys SELECT identity_id,kind-1,p1,"
+                    +"CASE WHEN kind=10 THEN (SELECT id FROM atoms WHERE value=?) ELSE p2 END,"
+                    +"CASE WHEN kind=6 THEN (SELECT id FROM atoms WHERE value=?) ELSE p3 END,"
+                    +"0,first_seen,last_seen FROM recognition_keys WHERE kind IN(6,10)",
+                    new Object[]{IdentityRecognition.pack("6","e"),IdentityRecognition.pack("6","e")});
+            db.setVersion(19);
+        }
+        assertEquals(node,archive.findObservationNode(sample));
+        archive.close();
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
+            android.database.Cursor c=db.rawQuery("SELECT k.kind,a.value,k.blocked,k.first_seen,k.last_seen"
+                    +" FROM recognition_keys k JOIN atoms a ON a.id=CASE WHEN k.kind<7 THEN k.p3 ELSE k.p2 END"
+                    +" WHERE k.kind IN(5,6,9,10) ORDER BY k.kind",null)) {
+            assertEquals(20,db.getVersion());
+            for(int kind:new int[]{5,9}){
+                assertTrue(c.moveToNext());assertEquals(kind,c.getInt(0));
+                assertEquals(IdentityRecognition.pack("6","d","e"),c.getString(1));
+                assertEquals(1,c.getInt(2));assertEquals(now,c.getLong(3));assertEquals(now,c.getLong(4));
+            }
+            assertFalse(c.moveToNext());
         }
     }
 

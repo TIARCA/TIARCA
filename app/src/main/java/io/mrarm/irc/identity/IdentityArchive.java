@@ -1514,7 +1514,7 @@ public final class IdentityArchive {
     }
 
     private static final class Store extends SQLiteOpenHelper {
-        Store(Context context, String path) { super(context,path,null,19); }
+        Store(Context context, String path) { super(context,path,null,20); }
         @Override public void onConfigure(SQLiteDatabase db) {
             db.setForeignKeyConstraintsEnabled(true);
         }
@@ -1647,12 +1647,17 @@ public final class IdentityArchive {
         }
 
         @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {
-            if(newVersion!=19||oldVersion<1||oldVersion>18)
+            if(newVersion!=20||oldVersion<1||oldVersion>19)
                 throw new IllegalStateException("Unsupported identity archive schema");
-            if(oldVersion==18){createUnassigned(db);return;}
-            db.execSQL("DROP TABLE IF EXISTS unassigned_observations");
-            upgradeLegacy(db,oldVersion);
+            if(oldVersion<18){
+                db.execSQL("DROP TABLE IF EXISTS unassigned_observations");
+                upgradeLegacy(db,oldVersion);
+            }
             createUnassigned(db);
+            // Old IP2 is exactly the new IP1 for long cloaks.
+            String suffix=" AND CASE WHEN kind<7 THEN p3 ELSE p2 END IN(SELECT id FROM atoms WHERE value GLOB '1:[6-9]*' OR value GLOB '2:*')";
+            db.delete("recognition_keys","kind IN(5,9)"+suffix,null);
+            db.execSQL("UPDATE recognition_keys SET kind=kind-1 WHERE kind IN(6,10)"+suffix);
         }
         private void upgradeLegacy(SQLiteDatabase db,int oldVersion) {
             createSessionLinks(db);
