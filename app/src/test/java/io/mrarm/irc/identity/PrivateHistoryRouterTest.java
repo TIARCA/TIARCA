@@ -319,6 +319,28 @@ public class PrivateHistoryRouterTest {
         assertEquals(known.owner,PrivateHistoryRouter.resolve(archive,replay,IdentityArchive.generation(),false).owner);
     }
 
+    @Test public void allCriteriaOfReferencedNodeSurviveExpiryAndRelease() {
+        long g=IdentityArchive.generation(),later=now+31L*86400000L;
+        IdentityRecognition.Sample first=new IdentityRecognition.Sample(IdentityRecognition.SIMOSNAP,RFC,
+                "Clarice","guest","SimosNap-a.example.net",null,now);
+        io.mrarm.chatlib.android.storage.PrivateHistoryScope a=PrivateHistoryRouter.resolve(archive,first,g);
+        assertTrue(a.owner.contains("/node/"));
+        archive.pinPrivateOwner("server1",a.owner);
+        archive.pinPrivateOwner("server2",a.owner);
+        archive.maintain(later,true);
+        IdentityRecognition.Sample second=new IdentityRecognition.Sample(IdentityRecognition.SIMOSNAP,RFC,
+                "Clarice","android","SimosNap-b.example.net",null,later);
+        assertTrue(PrivateHistoryRouter.resolve(archive,second,g).visibleOwners.contains(a.owner));
+        archive.close();
+        assertTrue(PrivateHistoryRouter.resolve(archive,second,g).visibleOwners.contains(a.owner));
+        archive.reconcilePrivateOwners("server1",Collections.emptySet());
+        archive.maintain(later,true);
+        assertTrue(PrivateHistoryRouter.resolve(archive,second,g).visibleOwners.contains(a.owner));
+        archive.reconcilePrivateOwners("server2",Collections.emptySet());
+        archive.maintain(later,true);
+        assertFalse(PrivateHistoryRouter.resolve(archive,second,g).visibleOwners.contains(a.owner));
+    }
+
     @Test public void privateOwnerSurvivesExpiryUntilLastHistoryReferenceIsReleased() {
         IdentityRecognition.Sample first=sample("one",RFC,"First","*",now);
         io.mrarm.chatlib.android.storage.PrivateHistoryScope a=PrivateHistoryRouter.resolve(archive,first,IdentityArchive.generation());

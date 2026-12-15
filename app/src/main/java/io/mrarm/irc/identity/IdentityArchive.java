@@ -859,7 +859,7 @@ public final class IdentityArchive {
         }
         long[] k=keyRefs(db,null,parseKey(m.kind,m.key));
         boolean changed = db.update("recognition_keys",update,"identity_id=? AND kind=? AND p1=? AND p2=? AND p3=? AND blocked=?"
-                        +" AND (last_seen>=? OR (kind IN (1,7) AND "+pinned("recognition_keys.identity_id")+"))",
+                        +" AND "+activeKey("recognition_keys"),
                 new String[]{str(m.node),str(k[0]),str(k[1]),str(k[2]),str(k[3]),previous,cutoff})==1;
         if(changed) invalidateModerationEvidence();
         return changed;
@@ -939,12 +939,12 @@ public final class IdentityArchive {
     }
 
     // A pin is a storage reference to a real private owner, not recognition evidence.
-    // Only the central engine's existing nodes and strong keys are retained.
+    // Retain every criterion of referenced technical nodes.
     private static String pinned(String id) {
         return "EXISTS(SELECT 1 FROM private_history_pins p WHERE p.identity_id="+id+")";
     }
     private static String activeKey(String alias) {
-        return "("+alias+".last_seen>=? OR ("+alias+".kind IN (1,7) AND "+pinned(alias+".identity_id")+"))";
+        return "("+alias+".last_seen>=? OR "+pinned(alias+".identity_id")+")";
     }
     private long privateOwnerId(String owner,String kind) {
         String instance=archiveInstance();
@@ -1004,7 +1004,7 @@ public final class IdentityArchive {
         }
         long id=privateOwnerId(owner,"node");
         if(id<=0)return;
-        // A newly retained old strong edge can connect cached components.
+        // A newly retained edge can connect cached components.
         // Existing pins do not change the graph.
         SQLiteDatabase db=store.getWritableDatabase();
         try(Cursor c=db.rawQuery("SELECT 1 FROM private_history_pins WHERE server=? AND identity_id=?",
@@ -1012,9 +1012,9 @@ public final class IdentityArchive {
             if(c.moveToFirst())return;
         }
         clearComponents();
-        // Generic/ambiguous masks without a strong criterion do not become permanent.
+        // Unkeyed masks do not become permanent.
         db.execSQL("INSERT OR IGNORE INTO private_history_pins(server,identity_id)"
-                +" SELECT ?,identity_id FROM recognition_keys WHERE identity_id=? AND kind IN (1,7) LIMIT 1",
+                +" SELECT ?,identity_id FROM recognition_keys WHERE identity_id=? AND blocked=0 LIMIT 1",
                 new Object[]{server,id});
     }
     public synchronized void reconcilePrivateOwners(String server,java.util.Set<String> owners) {
@@ -1089,8 +1089,7 @@ public final class IdentityArchive {
     }
 
     private static String retainedLink() {
-        return "(kind IN ('NICK_CHANGE','CHGHOST') AND "+pinned("identity_links.left_id")
-                +" AND "+pinned("identity_links.right_id")+")";
+        return "("+pinned("identity_links.left_id")+" AND "+pinned("identity_links.right_id")+")";
     }
 
     private static final String ACCOUNT_ANCHOR_SELECT="SELECT x.id,x.network,x.mapping,a.value,x.first_seen,x.last_seen"
@@ -1425,12 +1424,10 @@ public final class IdentityArchive {
         db.beginTransaction();
         try {
             db.delete("observed_nodes","last_seen < ? AND NOT "+pinned("observed_nodes.identity_id"),new String[]{str(cutoff)});
-            // Old weak evidence and all session events still expire normally.
-            db.delete("recognition_keys","last_seen < ? AND (kind NOT IN (1,7) OR NOT "
-                    +pinned("recognition_keys.identity_id")+")",new String[]{str(cutoff)});
+            db.delete("recognition_keys","last_seen < ? AND NOT "
+                    +pinned("recognition_keys.identity_id"),new String[]{str(cutoff)});
             db.delete("identity_aliases","last_seen < ? AND NOT "+pinned("identity_aliases.identity_id"),new String[]{str(cutoff)});
-            // Strong evidence and exact aliases of PVT-pinned nodes are retained
-            // until the final stored history reference is removed, not by arbitrary counts.
+            // PVT-pinned keys and aliases survive until their last reference is removed.
             db.delete("identity_session_events","at < ?",new String[]{str(cutoff)});
             db.delete("identity_links","last_seen < ? AND NOT "+retainedLink(),new String[]{str(cutoff)});
             db.execSQL("DELETE FROM identities WHERE last_seen < ?"

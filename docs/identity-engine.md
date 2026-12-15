@@ -34,6 +34,13 @@ expired evidence, suppressed edges and incomplete observations are not
 positive matches. Nickname alone never suffices. Technical nodes may still
 be distinct, and unresolved raw observations remain separate until resolved.
 Storage retention and live command authorization are separate concerns.
+For technical-node owners with actual retained PVTs, every recorded
+criterion and transition between pinned nodes is retained under the same
+policy, including provider and IP suffix evidence. Suppression still applies.
+Unreferenced nodes expire normally; the last stored reference releases
+the pin. This retention applies to the shared graph, not just the PVT view.
+Account-owned cross-account continuity and unassigned observations still
+need further validation; no irreversible component merge is performed.
 This contract supersedes conflicting statements in the historical phases below.
 
 > Current branch: schema v20. The sections below document historical phases, not the current storage contract. Current technical observations are stored in `observed_nodes`, with independently dated aliases, recognition keys and explicit transitions. The old phase-1 recording API, duplicate `masks`/`accounts` tables, exact-case anchors without a trusted CASEMAPPING and `private_query_accounts` are removed. PVTs use the central engine's owner namespace in `tiarca_private_history_v2`; old nickname/channel message tables are reset once (daily schema v3). Valid account anchors and existing current owner IDs survive the v14/v15 upgrades. In v16, account anchors follow the configured 7/14/30-day identity retention unless referenced by an actual private-history owner (direct account ID or retained verified node evidence). Existing Candidate archives first reconcile stored private owners across configured and retained log directories before expiring old accounts. Failed inventories postpone account expiry rather than detach histories; deleting the last referencing PVT releases the retention pin. No change to PVT history retention itself. A bounded, separate in-memory LRU cache holds small (16 MiB) and large (8 MiB) SimosNap avatars with a 24-hour refresh-on-access interval. No persistent avatar files are created.
