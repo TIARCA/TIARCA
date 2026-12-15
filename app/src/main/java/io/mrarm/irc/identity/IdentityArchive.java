@@ -992,11 +992,11 @@ public final class IdentityArchive {
     // A pin is a storage reference to a real private owner, not recognition evidence.
     // Retain every criterion of referenced technical nodes.
     private static String pinned(String id) {
-        return "EXISTS(SELECT 1 FROM private_history_pins WHERE identity_id="+id
-                +" UNION ALL SELECT 1 FROM recognition_keys pk CROSS JOIN identities pt ON pt.id=pk.identity_id"
+        return "(EXISTS(SELECT 1 FROM private_history_pins pp WHERE pp.identity_id="+id
+                +") OR EXISTS(SELECT 1 FROM recognition_keys pk CROSS JOIN identities pt ON pt.id=pk.identity_id"
                 +" CROSS JOIN atoms pm ON pm.id=pk.p1 CROSS JOIN account_anchors px ON px.network=pt.network"
                 +" AND px.account=pk.p2 AND px.mapping=CASE pm.value WHEN 'ASCII' THEN 1 WHEN 'RFC1459' THEN 2 WHEN 'STRICT_RFC1459' THEN 3 END"
-                +" CROSS JOIN private_account_pins pr ON pr.account_id=px.id WHERE pk.identity_id="+id+" AND pk.kind=1)";
+                +" CROSS JOIN private_account_pins pr ON pr.account_id=px.id WHERE pk.identity_id="+id+" AND pk.kind=1))";
     }
     private static String activeKey(String alias) {
         return "("+alias+".last_seen>=? OR "+pinned(alias+".identity_id")+")";
