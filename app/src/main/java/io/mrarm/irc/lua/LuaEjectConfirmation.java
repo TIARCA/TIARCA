@@ -5,6 +5,7 @@ import android.content.DialogInterface;
 import android.graphics.Typeface;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.Window;
 import android.view.WindowManager;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -18,6 +19,7 @@ import java.util.function.Consumer;
 import io.mrarm.chatlib.irc.IrcIdentityCache;
 import io.mrarm.irc.R;
 import io.mrarm.irc.util.WarningHelper;
+import io.mrarm.irc.view.DialogImeInsets;
 
 /** Main-thread-only, foreground manual moderation confirmation. */
 public final class LuaEjectConfirmation {
@@ -146,13 +148,13 @@ public final class LuaEjectConfirmation {
                 confirm.accept(checked);
             });
         });
-        if (dialog.getWindow() != null)
-            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN |
-                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        Window window = dialog.getWindow();
+        DialogImeInsets.prepare(window);
         try {
             active = dialog;
             owner = activity;
             dialog.show();
+            DialogImeInsets.attach(window, scroll, dp(activity, 16));
             content.requestFocus();
             return true;
         } catch (WindowManager.BadTokenException unavailable) {

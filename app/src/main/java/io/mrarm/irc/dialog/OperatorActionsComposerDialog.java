@@ -7,9 +7,7 @@ import android.text.TextWatcher;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.graphics.Rect;
 import android.view.Window;
-import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.ViewGroup;
 import android.view.View;
@@ -26,10 +24,6 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowCompat;
-import androidx.core.view.WindowInsetsCompat;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -44,6 +38,7 @@ import io.mrarm.irc.R;
 import io.mrarm.irc.ServerConnectionInfo;
 import io.mrarm.irc.config.OperatorReasonSettings;
 import io.mrarm.irc.util.ChannelOperatorUtils;
+import io.mrarm.irc.view.DialogImeInsets;
 
 /**
  * Scrollable operator action editor. Each line in the preview is what OK sends to the
@@ -735,56 +730,12 @@ public final class OperatorActionsComposerDialog {
                     dialog.dismiss();
                 }));
         Window window = dialog.getWindow();
-        if (window != null) {
-            // The IME adjustment flag was deprecated in API 30. Keep the initial
-            // keyboard hidden and handle keyboard/system-bar insets in the dialog
-            // itself instead of relying on the framework to resize the window.
-            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
-            WindowCompat.setDecorFitsSystemWindows(window, false);
-        }
+        DialogImeInsets.prepare(window);
         dialog.show();
-        if (window != null) {
-            // Include the action buttons in the inset-aware content so they
-            // remain above the IME along with the scrollable fields.
-            View root = window.findViewById(android.R.id.content);
-            if (root != null) {
-                final int leftPadding = root.getPaddingLeft();
-                final int topPadding = root.getPaddingTop();
-                final int rightPadding = root.getPaddingRight();
-                final int bottomPadding = root.getPaddingBottom();
-                ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> {
-                    Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-                    Insets cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout());
-                    Insets keyboard = insets.getInsets(WindowInsetsCompat.Type.ime());
-                    view.setPadding(leftPadding + Math.max(bars.left, cutout.left),
-                            topPadding + Math.max(bars.top, cutout.top),
-                            rightPadding + Math.max(bars.right, cutout.right),
-                            bottomPadding + Math.max(Math.max(bars.bottom, cutout.bottom),
-                                    keyboard.bottom));
-                    return insets;
-                });
-                ViewCompat.requestApplyInsets(root);
-            }
-            // WRAP_CONTENT rather than MATCH_PARENT is essential: the latter extends
-            // under the status bar and keyboard on some Android/HyperOS versions.
+        DialogImeInsets.attach(window, scroll, dp(16));
+        if (window != null)
             window.setLayout(context.getResources().getDisplayMetrics().widthPixels - dp(16),
                     ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
-        // When the IME limits the available content area, ScrollView remeasures.
-        // Bring the edited field back into view if it was near the bottom.
-        scroll.addOnLayoutChangeListener((v, left, top, right, bottom,
-                                          oldLeft, oldTop, oldRight, oldBottom) -> {
-            if (bottom - top >= oldBottom - oldTop) return;
-            View focused = content.findFocus();
-            if (!(focused instanceof EditText)) return;
-            focused.post(() -> {
-                Rect rect = new Rect();
-                focused.getDrawingRect(rect);
-                scroll.offsetDescendantRectToMyCoords(focused, rect);
-                int desired = Math.max(0, rect.bottom - scroll.getHeight() + dp(16));
-                if (desired > scroll.getScrollY()) scroll.smoothScrollTo(0, desired);
-            });
-        });
         // Do not focus an EditText on open: opening the keyboard would immediately
         // shrink the usable area before the operator has chosen an action.
         scroll.requestFocus();
