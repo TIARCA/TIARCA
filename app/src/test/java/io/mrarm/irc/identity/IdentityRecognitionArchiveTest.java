@@ -488,7 +488,7 @@ public class IdentityRecognitionArchiveTest {
         archive.close();assertEquals(id,archive.findObservationNode(b));
     }
 
-    @Test public void distinctAccountsSeparateButUnknownNeverCreatesThirdOwner() {
+    @Test public void distinctAccountsAndNeutralObservationShareOneLogicalIdentity() {
         IdentityRecognition.Sample a=s("one","Alice","abcdef","host","acct",now);
         IdentityRecognition.Sample unknown=s("one","Alice","abcdef","host",null,now);
         IdentityRecognition.Sample b=s("one","Alice","abcdef","host","other",now);
@@ -496,13 +496,19 @@ public class IdentityRecognitionArchiveTest {
         assertEquals(ai,archive.findObservationNode(unknown));
         write(b,unknown);long bi=archive.findObservationNode(b);
         assertTrue(bi>0);assertNotEquals(ai,bi);
-        assertEquals(0,archive.findObservationNode(unknown));
-        assertEquals(2,archive.searchLocal("one",IdentityArchive.SearchField.NICK,"Alice",now,0,50).observations.size());
+        long neutral=archive.findObservationNode(unknown);
+        assertTrue(neutral>0&&neutral!=ai&&neutral!=bi);
+        assertEquals(new java.util.HashSet<>(java.util.Arrays.asList(ai,bi,neutral)),
+                new java.util.HashSet<>(archive.moderationComponentIds(neutral,now)));
+        write(unknown);archive.close();
+        assertEquals(neutral,archive.findObservationNode(unknown));
+        assertFalse(IdentityRecognition.authenticated(archive.readMasks(neutral,0,50).get(0).account));
+        assertEquals(3,archive.searchLocal("one",IdentityArchive.SearchField.NICK,"Alice",now,0,50).observations.size());
     }
 
     @Test public void ambiguousEvidenceSurvivesReopenWithoutCreatingAnOwner() {
-        IdentityRecognition.Sample a=s("one","Alice","abcdef","host","acct",now-1000);
-        IdentityRecognition.Sample b=s("one","Alice","abcdef","host","other",now-900);
+        IdentityRecognition.Sample a=s("one","Alice","guest","host","acct",now-1000);
+        IdentityRecognition.Sample b=s("one","Alice","guest","host","other",now-900);
         write(a,b);
         long ai=archive.findObservationNode(a),bi=archive.findObservationNode(b);
         archive.close();
@@ -513,9 +519,9 @@ public class IdentityRecognitionArchiveTest {
             db.execSQL("DROP TABLE unassigned_observations");
             db.setVersion(18);
         }
-        IdentityRecognition.Sample unknown=s("one","Alice","abcdef","host",null,now);
-        write(unknown,s("one","Alice","abcdef","host",null,now+1000),
-                s("one","Alice","abcdef","host",null,now-500));
+        IdentityRecognition.Sample unknown=s("one","Alice","guest","host",null,now);
+        write(unknown,s("one","Alice","guest","host",null,now+1000),
+                s("one","Alice","guest","host",null,now-500));
         assertEquals(0,archive.findObservationNode(unknown));
         assertEquals(ai,archive.findObservationNode(a));
         assertEquals(bi,archive.findObservationNode(b));

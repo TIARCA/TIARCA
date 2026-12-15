@@ -405,9 +405,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     private HistoryInventory aggregateInventory(Map<Long,HistoryInventory> days) {
         HistoryInventory result=new HistoryInventory();
         for(HistoryInventory day:days.values())result.merge(day);
-        reconcilePrivateInventory(result.owners);
-        if(channelInventoryListener!=null)channelInventoryListener.accept(result.channels.keySet());
-        return result;
+        return publishInventory(result,true,true);
     }
 
     private void reconcilePrivateInventory(Map<String,PrivateHistoryEntry> owners) {
@@ -424,6 +422,10 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             result.channels.merge(slice.entry.owner,slice.entry,PrivateHistoryEntry::combine));
         if(owners)store().inventory(true,slice->
             result.owners.merge(slice.entry.owner,slice.entry,PrivateHistoryEntry::combine));
+        return publishInventory(result,channels,owners);
+    }
+
+    private HistoryInventory publishInventory(HistoryInventory result,boolean channels,boolean owners) {
         if(owners)reconcilePrivateInventory(result.owners);
         if(channels&&channelInventoryListener!=null)channelInventoryListener.accept(result.channels.keySet());
         return result;
@@ -442,9 +444,8 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             Supplier<Set<String>> protections) {
         Set<String> requested=new HashSet<>(selected);
         return executor.queue(()->{
-            Map<Long,HistoryInventory> days=dailyInventory();
-            Map<String,PrivateHistoryEntry> current=aggregateInventory(days).channels;
-            return deleteHistoriesNow(days,selectHistories(current,requested,inactiveBefore,protections),Collections.emptySet(),false);
+            HistoryInventory current=inventory(true,true);
+            return deleteHistoriesNow(current,selectHistories(current.channels,requested,inactiveBefore,protections),Collections.emptySet(),false);
         },null,null);
     }
 
@@ -462,9 +463,8 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             Supplier<Set<String>> protections,
             Function<Map<String,PrivateHistoryEntry>,List<Set<String>>> groups) {
         return executor.queue(()->{
-            Map<Long,HistoryInventory> days=dailyInventory();
-            Map<String,PrivateHistoryEntry> current=aggregateInventory(days).owners;
-            return deleteHistoriesNow(days,Collections.emptySet(),inactivePrivateOwners(current,cutoff,protections.get(),groups),false);
+            HistoryInventory current=inventory(true,true);
+            return deleteHistoriesNow(current,Collections.emptySet(),inactivePrivateOwners(current.owners,cutoff,protections.get(),groups),false);
         },null,null);
     }
 
@@ -503,35 +503,30 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             Supplier<Set<String>> privateProtections,
             Function<Map<String,PrivateHistoryEntry>,List<Set<String>>> groups) {
         return executor.queue(()->{
-            Map<Long,HistoryInventory> days=dailyInventory();
-            HistoryInventory current=aggregateInventory(days);
+            HistoryInventory current=inventory(true,true);
             Set<String> channels=selectHistories(current.channels,Collections.emptySet(),channelCutoff,channelProtections);
             Set<String> owners=privateCutoff>0
                     ?inactivePrivateOwners(current.owners,privateCutoff,privateProtections.get(),groups)
                     :Collections.emptySet();
-            return deleteHistoriesNow(days,channels,owners,true);
+            return deleteHistoriesNow(current,channels,owners,true);
         },null,null);
     }
 
-    /** Apply a selection to its daily inventory, including orphan peer metadata.
-     * The storage executor serializes this entire operation with message writes. */
-    private int deleteHistoriesNow(Map<Long,HistoryInventory> days,Set<String> channels,Set<String> owners,
+    /** Whole-history deletion needs only the aggregate, not daily slices. */
+    private int deleteHistoriesNow(HistoryInventory current,Set<String> channels,Set<String> owners,
                                    boolean maintenance) {
-        boolean changed=!channels.isEmpty()||!owners.isEmpty();
-        if(changed){
+        int count=channels.size()+owners.size();
+        if(count>0){
             store().deleteHistories(-1,channels,owners);
-            for(HistoryInventory day:days.values()){
-                day.channels.keySet().removeAll(channels);
-                day.owners.keySet().removeAll(owners);
-                day.peers.removeAll(owners);
-            }
+            current.channels.keySet().removeAll(channels);
+            current.owners.keySet().removeAll(owners);
         }
-        if(maintenance||changed)pruneEmptyDailyFilesNow();
-        if(changed){
-            aggregateInventory(days);
+        if(maintenance||count>0)pruneEmptyDailyFilesNow();
+        if(count>0){
+            publishInventory(current,true,true);
             notifyHistoriesDeleted();
         }
-        return channels.size()+owners.size();
+        return count;
     }
 
     private boolean deleteDay(long id,HistoryInventory day,Set<String> channels,Set<String> owners){
@@ -637,9 +632,8 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
      * unlink a current file behind an active connection's storage worker. */
     public Future<Integer> clearHistories() {
         return executor.queue(()->{
-            Map<Long,HistoryInventory> days=dailyInventory();
-            HistoryInventory inventory=aggregateInventory(days);
-            return deleteHistoriesNow(days,inventory.channels.keySet(),inventory.owners.keySet(),true);
+            HistoryInventory current=inventory(true,true);
+            return deleteHistoriesNow(current,current.channels.keySet(),current.owners.keySet(),true);
         },null,null);
     }
 
@@ -670,10 +664,9 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         Set<String> requested=new HashSet<>(selected);
         Set<String> protectedCopy=new HashSet<>(protectedOwners);
         return executor.queue(()->{
-            Map<Long,HistoryInventory> days=dailyInventory();
-            Map<String,PrivateHistoryEntry> current=aggregateInventory(days).owners;
-            return deleteHistoriesNow(days,Collections.emptySet(),
-                    selectHistories(current,requested,inactiveBefore,()->protectedCopy),false);
+            HistoryInventory current=inventory(true,true);
+            return deleteHistoriesNow(current,Collections.emptySet(),
+                    selectHistories(current.owners,requested,inactiveBefore,()->protectedCopy),false);
         },null,null);
     }
 
@@ -683,9 +676,9 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             PrivateHistoryScope scope=capture.get();
             if(scope==null)return 0;
             Set<String> remove=new HashSet<>(scope.visibleOwners);
-            Map<Long,HistoryInventory> days=dailyInventory();
-            remove.retainAll(aggregateInventory(days).owners.keySet());
-            return deleteHistoriesNow(days,Collections.emptySet(),remove,false);
+            HistoryInventory current=inventory(true,true);
+            remove.retainAll(current.owners.keySet());
+            return deleteHistoriesNow(current,Collections.emptySet(),remove,false);
         },null,null);
     }
 

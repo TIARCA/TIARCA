@@ -982,8 +982,10 @@ public final class IdentityArchive {
         if(!file.exists())return scope;
         java.util.Set<String> owners=new java.util.LinkedHashSet<>(scope.visibleOwners);
         SQLiteDatabase db=store.getReadableDatabase();
-        for(String owner:scope.visibleOwners) {
-            try(Cursor c=db.rawQuery("SELECT session FROM private_session_links WHERE owner=?",new String[]{owner})) {
+        for(int i=0;i<scope.visibleOwners.size();i+=128) {
+            List<String> batch=scope.visibleOwners.subList(i,Math.min(i+128,scope.visibleOwners.size()));
+            try(Cursor c=db.rawQuery("SELECT session FROM private_session_links WHERE owner IN("
+                    +String.join(",",Collections.nCopies(batch.size(),"?"))+")",batch.toArray(new String[0]))) {
                 while(c.moveToNext())owners.add(c.getString(0));
             }
         }
@@ -1219,8 +1221,10 @@ public final class IdentityArchive {
                 // another account. Add an alias to the live owner, not theirs.
                 return readOnly?0:hint;
             }
+            if(anonymous>0)return anonymous;
             if(owners==1)return only;
-            if(owners>1)return AMBIGUOUS; // never guess between known accounts
+            // Keep unknown-account evidence neutral; OR keys join its component.
+            if(owners>1)return IdentityRecognition.keys(s).isEmpty()?AMBIGUOUS:0;
         }
         if(!readOnly&&hintedAccount!=null)return hint;
         return 0;

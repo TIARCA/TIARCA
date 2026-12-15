@@ -340,11 +340,27 @@ public class SQLitePrivateHistoryTest {
                 .getMessages().stream().map(MessageInfo::getMessage).collect(Collectors.toList()));
         assertTrue(storage.listQuotaSegments(()->java.util.Collections.singleton("#protected"),
                 ()->java.util.Collections.singleton("protectedPeer"),groups).get().isEmpty());
-        storage.clearHistories().get();
+        int histories=storage.listChannelHistories().get().size()+storage.listPrivateHistories().get().size();
+        assertEquals(Integer.valueOf(histories),storage.clearHistories().get());
         assertTrue(storage.listChannelHistories().get().isEmpty());
         assertTrue(storage.listPrivateHistories().get().isEmpty());
         assertTrue(today.exists());
         assertEquals(1,unifiedFileCount());
+    }
+
+    @Test public void wholeHistoryClearPublishesEmptyInventoriesAndExactCount() throws Exception {
+        storage.setPrivateHistoryRouter((nick,message)->()->nick.startsWith("#")?null:new PrivateHistoryScope(nick));
+        java.util.Set<String> channels=new java.util.HashSet<>(),owners=new java.util.HashSet<>();
+        storage.setChannelInventoryListener(values->{channels.clear();channels.addAll(values);});
+        storage.setPrivateHistoryListeners(scope->owners.add(scope.owner),values->{owners.clear();owners.addAll(values);});
+        for(String target:new String[]{"#one","#two","peer1","peer2"})
+            for(int i=0;i<3;i++)storage.addMessage(target,new MessageInfo(null,new Date(),"row",
+                    MessageInfo.MessageType.NORMAL),null,null).get();
+        storage.listChannelHistories().get();
+        assertEquals(2,channels.size());assertEquals(2,owners.size());
+        assertEquals(Integer.valueOf(4),storage.clearHistories().get());
+        assertTrue(channels.isEmpty());assertTrue(owners.isEmpty());
+        assertEquals(Integer.valueOf(0),storage.clearHistories().get());
     }
 
     @Test public void deletingLastPrivateMessageReleasesItsInventoryReference() throws Exception {

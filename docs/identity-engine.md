@@ -39,8 +39,17 @@ criterion and transition between pinned nodes is retained under the same
 policy, including provider and IP suffix evidence. Suppression still applies.
 Unreferenced nodes expire normally; the last stored reference releases
 the pin. This retention applies to the shared graph, not just the PVT view.
-Account-owned cross-account continuity and unassigned observations still
-need further validation; no irreversible component merge is performed.
+Account-owned cross-account continuity beyond evidence expiry still
+needs further validation; no irreversible component merge is performed.
+When multiple exact-mask account observations exist, an account-less
+sample with valid recognition keys is recorded as a neutral technical
+node, not assigned to a guessed account. Its OR component is visible
+to all consumers. Account-less samples with no valid keys remain
+unassigned. Previously stored unassigned observations retain their
+original dates and expiry; they are not silently attributed to accounts.
+Whole-history deletion/maintenance uses aggregate inventories; only
+quota deletion builds daily snapshots. Temporary-session lookups are
+batched without limiting the number of related histories.
 This contract supersedes conflicting statements in the historical phases below.
 
 > Current branch: schema v20. The sections below document historical phases, not the current storage contract. Current technical observations are stored in `observed_nodes`, with independently dated aliases, recognition keys and explicit transitions. The old phase-1 recording API, duplicate `masks`/`accounts` tables, exact-case anchors without a trusted CASEMAPPING and `private_query_accounts` are removed. PVTs use the central engine's owner namespace in `tiarca_private_history_v2`; old nickname/channel message tables are reset once (daily schema v3). Valid account anchors and existing current owner IDs survive the v14/v15 upgrades. In v16, account anchors follow the configured 7/14/30-day identity retention unless referenced by an actual private-history owner (direct account ID or retained verified node evidence). Existing Candidate archives first reconcile stored private owners across configured and retained log directories before expiring old accounts. Failed inventories postpone account expiry rather than detach histories; deleting the last referencing PVT releases the retention pin. No change to PVT history retention itself. A bounded, separate in-memory LRU cache holds small (16 MiB) and large (8 MiB) SimosNap avatars with a 24-hour refresh-on-access interval. No persistent avatar files are created.

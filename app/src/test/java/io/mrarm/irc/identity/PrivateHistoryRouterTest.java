@@ -76,6 +76,31 @@ public class PrivateHistoryRouterTest {
         assertFalse(PrivateHistoryRouter.resolve(archive,other,g).visibleOwners.contains(first.owner));
     }
 
+    @Test public void neutralMessagesAndMoreThanOneBatchOfSessionsRemainVisible() {
+        long g=IdentityArchive.generation();
+        IdentityRecognition.Sample a=sample("one",RFC,"Clarice","account_a",now);
+        IdentityRecognition.Sample b=sample("one",RFC,"Clarice","account_b",now+1);
+        IdentityRecognition.Sample unknown=sample("one",RFC,"Clarice",null,now+2);
+        io.mrarm.chatlib.android.storage.PrivateHistoryScope first=PrivateHistoryRouter.resolve(archive,a,g);
+        io.mrarm.chatlib.android.storage.PrivateHistoryScope second=PrivateHistoryRouter.resolve(archive,b,g);
+        io.mrarm.chatlib.android.storage.PrivateHistoryScope neutral=PrivateHistoryRouter.resolve(archive,unknown,g);
+        assertNotNull(neutral);assertTrue(neutral.owner.contains("/node/"));
+        assertTrue(neutral.visibleOwners.contains(first.owner));
+        assertTrue(neutral.visibleOwners.contains(second.owner));
+        java.util.Set<String> sessions=new java.util.HashSet<>();
+        for(int i=0;i<130;i++){
+            IdentityRecognition.Sample peer=sample("one",RFC,"Other"+i,"*",now+3);
+            io.mrarm.chatlib.android.storage.PrivateHistoryScope scope=PrivateHistoryRouter.resolve(archive,peer,g);
+            String session="session/"+i;
+            assertTrue(archive.linkPrivateSession("server",session,scope.owner));
+            sessions.add(session);
+        }
+        archive.close();
+        assertTrue(PrivateHistoryRouter.resolve(archive,unknown,g).visibleOwners.containsAll(sessions));
+        assertEquals(PrivateHistoryRouter.resolve(archive,a,g).visibleOwners,
+                PrivateHistoryRouter.resolve(archive,b,g).visibleOwners);
+    }
+
     @Test public void merelyResolvingPrivateScopeDoesNotKeepUnusedAccountForever() {
         io.mrarm.chatlib.android.storage.PrivateHistoryScope first=PrivateHistoryRouter.resolve(archive,
                 sample("one",RFC,"Marylean","Marylean",now),IdentityArchive.generation());
