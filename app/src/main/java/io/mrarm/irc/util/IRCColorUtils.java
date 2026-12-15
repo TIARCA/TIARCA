@@ -130,6 +130,14 @@ public class IRCColorUtils {
         return getIrcColor(context, NICK_COLORS[sum % NICK_COLORS.length]);
     }
 
+    public static int getMessageNickColor(Context context,io.mrarm.chatlib.dto.MessageInfo message) {
+        if(message.getSender()==null)return 0;
+        String account=message.getSender().getObservedAccount();
+        String key=message.getOutgoingId()!=null?"self":account!=null&&!account.isEmpty()
+                &&!"*".equals(account)&&!"0".equals(account)?account.toLowerCase(java.util.Locale.ROOT):message.getSender().getNick();
+        return key==null?0:getNickColor(context,key);
+    }
+
     public static int findNearestIRCColor(Context context, int color) {
         int ret = -1;
         int retDiff = -1;

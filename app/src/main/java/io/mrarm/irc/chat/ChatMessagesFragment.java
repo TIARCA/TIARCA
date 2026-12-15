@@ -107,7 +107,6 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
     private MessageId mUnreadCheckFor;
     private volatile boolean mIsResumed;
     private volatile boolean mMessagesChangedWhilePaused;
-    private volatile boolean mStatusChangedWhilePaused;
     private boolean mMessagesReleased;
     private final Runnable mReleaseOffscreenMessages = () -> {
         if (mIsResumed)
@@ -174,10 +173,8 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
             mAdapter = new ChatMessagesAdapter(this, new ArrayList<>(), new ArrayList<>());
             mAdapter.setMessageFont(ChatSettings.getFont(), ChatSettings.getFontSize());
 
-            Log.i(TAG, "Request message list for: " + mChannelName);
             connectionInfo.getApiInstance().getChannelInfo(mChannelName,
                     (ChannelInfo channelInfo) -> {
-                        Log.i(TAG, "Got channel info " + mChannelName);
                         mChannelTopic = channelInfo.getTopic();
                         mChannelTopicSetBy = channelInfo.getTopicSetBy();
                         mChannelTopicSetOn = channelInfo.getTopicSetOn();
@@ -201,22 +198,9 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
             mStatusAdapter = new ServerStatusMessagesAdapter(mConnection, new StatusMessageList(new ArrayList<>()));
             mStatusAdapter.setMessageFont(ChatSettings.getFont(), ChatSettings.getFontSize());
 
-            Log.i(TAG, "Request status message list");
-            connectionInfo.getApiInstance().getStatusMessages(100, null,
-                    (StatusMessageList messages) -> {
-                        Log.i(TAG, "Got server status message list: " +
-                                messages.getMessages().size() + " messages");
-                        updateMessageList(() -> {
-                            mStatusMessages = messages.getMessages();
-                            mStatusAdapter.setMessages(messages);
-                            if (mRecyclerView != null)
-                                mRecyclerView.scrollToPosition(mStatusAdapter.getItemCount() - 1);
-                            if (!mNeedsUnsubscribeStatusMessages) {
-                                connectionInfo.getApiInstance().subscribeStatusMessages(ChatMessagesFragment.this, null, null);
-                                mNeedsUnsubscribeStatusMessages = true;
-                            }
-                        });
-                    }, null);
+            connectionInfo.getApiInstance().subscribeStatusMessages(this,null,null);
+            mNeedsUnsubscribeStatusMessages=true;
+            reloadStatusMessages();
         }
 
         SettingsHelper.registerCallbacks(this);
@@ -270,7 +254,6 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
                 int firstVisible = mLayoutManager.findFirstVisibleItemPosition();
                 if (firstVisible >= 0 && firstVisible < LOAD_MORE_BEFORE_INDEX &&
                         !mIsLoadingMore && mLoadOlderIdentifier!=null && mAdapter.hasMessages()) {
-                    Log.i(TAG, "Load more (older): " + mChannelName);
                     mIsLoadingMore = true;
                     final int generation = mMessageWindowGeneration;
                     mConnection.getApiInstance().getMessageStorageApi().getMessages(mChannelName,
@@ -296,7 +279,6 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
                         lastVisible > mAdapter.getItemCount() - LOAD_MORE_BEFORE_INDEX) {
                     if (mIsLoadingMore || mLoadNewerIdentifier == null || !mAdapter.hasMessages())
                         return;
-                    Log.i(TAG, "Load more (newer): " + mChannelName);
                     mIsLoadingMore = true;
                     final int generation = mMessageWindowGeneration;
                     mConnection.getApiInstance().getMessageStorageApi().getMessages(mChannelName,
@@ -563,8 +545,6 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
         ResponseCallback<MessageList> cb = (MessageList messages) -> {
             if (generation != mMessageWindowGeneration)
                 return;
-            Log.i(TAG, "Got message list for " + mChannelName + ": " +
-                    messages.getMessages().size() + " messages");
             updateMessageList(() -> {
                 if (generation != mMessageWindowGeneration)
                     return;
@@ -730,6 +710,15 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
         }
     }
 
+    private void reloadStatusMessages() {
+        mConnection.getApiInstance().getStatusMessages(100,null,messages->{
+            if(messages.getMessages().equals(mStatusMessages))return;
+            mStatusMessages=messages.getMessages();
+            mStatusAdapter.setMessages(messages);
+            if(mRecyclerView!=null)mRecyclerView.scrollToPosition(mStatusAdapter.getItemCount()-1);
+        },null);
+    }
+
     @Override
     public void onResume() {
         super.onResume();
@@ -747,16 +736,7 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
             mMessagesChangedWhilePaused = false;
             reloadMessages(null);
         }
-        if (mStatusChangedWhilePaused && mStatusAdapter != null) {
-            mStatusChangedWhilePaused = false;
-            mConnection.getApiInstance().getStatusMessages(100, null,
-                    (StatusMessageList messages) -> updateMessageList(() -> {
-                        mStatusMessages = messages.getMessages();
-                        mStatusAdapter.setMessages(messages);
-                        if (mRecyclerView != null)
-                            mRecyclerView.scrollToPosition(mStatusAdapter.getItemCount() - 1);
-                    }), null);
-        }
+        if(mStatusAdapter!=null)reloadStatusMessages();
         if (mChannelName != null && getParentFragment() instanceof ChatFragment) {
             // Existing offscreen tabs do not call onCreate again. Consume the pending
             // jump when the pager makes this tab visible and reuse its 3-second flash.
@@ -876,7 +856,7 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
             if(mChannelName!=null&&mAdapter!=null) {
                 if(mIsResumed)reloadMessages(null);
                 else mMessagesChangedWhilePaused=true;
-            } else if(mChannelName==null&&mStatusAdapter!=null)mStatusChangedWhilePaused=true;
+            }
         });
     }
 
@@ -957,12 +937,10 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
     @Override
     public void onStatusMessageChanged(StatusMessageInfo statusMessageInfo) {
         if (!mIsResumed || mRecyclerView == null) {
-            mStatusChangedWhilePaused = true;
             return;
         }
         updateMessageList(() -> {
             if (!mIsResumed || mRecyclerView == null || mStatusAdapter == null || mStatusMessages == null) {
-                mStatusChangedWhilePaused = true;
                 return;
             }
             int position = mStatusMessages.indexOf(statusMessageInfo);
@@ -973,14 +951,13 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
     @Override
     public void onStatusMessage(StatusMessageInfo statusMessageInfo) {
         if (!mIsResumed || mRecyclerView == null) {
-            mStatusChangedWhilePaused = true;
             return;
         }
         updateMessageList(() -> {
             if (!mIsResumed || mRecyclerView == null || mStatusAdapter == null || mStatusMessages == null) {
-                mStatusChangedWhilePaused = true;
                 return;
             }
+            if(mStatusMessages.contains(statusMessageInfo))return;
             mStatusAdapter.appendLiveMessage(statusMessageInfo, MAX_LIVE_STATUS_MESSAGES);
             if (statusMessageInfo instanceof MaskFinderStatusMessageInfo) {
                 MaskFinderStatusMessageInfo maskRow =

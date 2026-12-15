@@ -187,7 +187,7 @@ public final class IdentityCollector implements PassiveIdentityObserver {
             queuePeak=Math.max(queuePeak,queue.size());
             if(!running) {
                 running=true;
-                scheduler.accept(this::drain,200L);
+                scheduler.accept(this::drain,1000L);
             }
         }
 

@@ -218,6 +218,33 @@ public class PrivateHistoryRouterTest {
         assertNotEquals(first,router.capture("Nick0",null).get().owner);
     }
 
+    @Test public void offlineReconnectRestoresOnlyThePriorTabAndNeverRoutesNewWritesToIt() {
+        IdentityArchive shared=IdentityArchive.get(context);
+        try {
+            io.mrarm.chatlib.irc.ServerConnectionData data=new io.mrarm.chatlib.irc.ServerConnectionData();
+            io.mrarm.chatlib.irc.IrcIdentityCache cache=data.getIdentityCache();
+            String[] network={"one"};
+            PrivateHistoryRouter router=new PrivateHistoryRouter(context,data,()->network[0],"server");
+            cache.note("Peer","ident","host","acct");
+            String owner=router.captureVerifiedPeer("Peer").get().owner;
+            router.reset();
+            cache.clear();
+            assertNotEquals(owner,router.capture("Peer",null).get().owner);
+            network[0]="two";
+            assertFalse(router.restoreOfflineView("Peer"));
+            network[0]="one";
+            assertTrue(router.restoreOfflineView("Peer"));
+            assertEquals(owner,router.capture("Peer",null).get().owner);
+            io.mrarm.chatlib.dto.MessageInfo outgoing=new io.mrarm.chatlib.dto.MessageInfo(
+                    new io.mrarm.chatlib.dto.MessageSenderInfo("Me",null,null,null,null),
+                    new java.util.Date(),"test",io.mrarm.chatlib.dto.MessageInfo.MessageType.NORMAL);
+            assertNotEquals(owner,router.capture("Peer",outgoing).get().owner);
+            cache.memberJoined("#room","Peer");
+            assertNotEquals(owner,router.capture("Peer",null).get().owner);
+            assertFalse(router.restoreOfflineView("Peer"));
+        } finally {shared.clear();}
+    }
+
     @Test public void liveMembershipRecoversTemporaryHistoryButNickReuseDoesNot() {
         IdentityArchive shared=IdentityArchive.get(context);
         shared.clear();

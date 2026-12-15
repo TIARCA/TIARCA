@@ -573,7 +573,7 @@ public class MessageBuilder {
             default: format=mention?mMentionMessageFormat:mMessageFormat;
         }
         return processFormat(format,message.getDate(),message.getSender(),
-                getChatMessageBody(message),senderClickSpan);
+                IRCColorUtils.getMessageNickColor(mContext,message),getChatMessageBody(message),senderClickSpan);
     }
 
     public CharSequence buildStatusMessage(StatusMessageInfo message) {

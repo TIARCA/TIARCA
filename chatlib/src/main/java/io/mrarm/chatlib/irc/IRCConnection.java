@@ -362,9 +362,8 @@ public class IRCConnection extends ServerConnectionApi {
             params.add(channel);
             params.add(message);
             selfMessageHandler.handleLocal(getServerConnectionData(), new MessagePrefix(getServerConnectionData().getUserNick()), cmd, params, tags, state, error);
-        } catch (Exception ignored) {
-            // it failed, but we don't really care - the message might have been sent to a channel which we have not
-            // joined, which is perfectly valid but will cause the code above to raise an exception
+        } catch (Exception failure) {
+            System.err.println("IRC local echo failed: "+failure.getClass().getSimpleName());
         }
     }
 

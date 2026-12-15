@@ -194,8 +194,8 @@ public class NotificationManager {
                 info.getType() == MessageInfo.MessageType.ME ||
                 info.getType() == MessageInfo.MessageType.NOTICE;
 
-        boolean messageFromOtherUser = info.getMessage() != null && info.getSender() != null &&
-                !info.getSender().getNick().equals(connection.getUserNick());
+        boolean messageFromOtherUser = info.getMessage()!=null && info.getSender()!=null &&
+                info.getOutgoingId()==null && !info.getSender().getNick().equalsIgnoreCase(connection.getUserNick());
         String normalizedChannel = messageFromOtherUser ? normalizeRuleChannel(connection, channel) : channel;
         RuleEvaluation evaluation = messageFromOtherUser
                 ? evaluateRules(connection, normalizedChannel, info) : null;
@@ -237,8 +237,9 @@ public class NotificationManager {
 
     public boolean shouldMessageUseMentionFormatting(ServerConnectionInfo connection,
                                                      String channel, MessageInfo info) {
-        if (info.getMessage() == null || info.getSender() == null ||
-                info.getSender().getNick().equals(connection.getUserNick()))
+        if (info.getMessage()==null || info.getSender()==null || info.getOutgoingId()!=null ||
+                (info.getSender().hasLiveIdentityObservation() &&
+                info.getSender().getNick().equalsIgnoreCase(connection.getUserNick())))
             return false;
         return evaluateRules(connection, normalizeRuleChannel(connection, channel), info).isMention();
     }

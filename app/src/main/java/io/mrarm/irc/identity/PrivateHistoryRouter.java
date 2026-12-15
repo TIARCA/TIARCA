@@ -49,15 +49,32 @@ public final class PrivateHistoryRouter {
     public synchronized void reset() {
         // Keep only stable owners as UI routing hints across automatic reconnect.
         // Never use them to assign messages to a nickname on the new transport.
+        priorVerified.clear();
         priorVerified.putAll(lastVerified);
         unresolved.clear();pendingSessions.clear();lastVerified.clear();transport++;
     }
     public synchronized String priorAccountOwner(String nick,IRCCaseMapping mapping) {
-        Remembered old=priorVerified.get(IdentityRecognition.fold(nick,mapping));
-        if(old==null||old.generation!=IdentityArchive.generation()
-                ||old.revision!=IdentityArchive.moderationRevision()||!old.scope.owner.contains("/account/"))return null;
+        Remembered old=priorVerified.get(historyKey(nick,mapping));
+        if(!current(old)||!old.scope.owner.contains("/account/"))return null;
         return old.scope.owner;
     }
+    private static boolean current(Remembered old) {
+        return old!=null&&old.generation==IdentityArchive.generation()&&old.revision==IdentityArchive.moderationRevision();
+    }
+
+    private String historyKey(String nick,IRCCaseMapping mapping) {
+        return IdentityRecognition.pack(network.get(),mapping.name(),IdentityRecognition.fold(nick,mapping));
+    }
+
+    /** Restore an open tab only after the server confirms the peer is offline. */
+    public synchronized boolean restoreOfflineView(String nick) {
+        String key=historyKey(nick,data.getSupportList().getCaseMapping());
+        Remembered old=priorVerified.get(key);
+        if(!current(old)||lastVerified.containsKey(key)||data.getIdentityCache().privateSessionToken(nick)!=null)return false;
+        lastVerified.put(key,old);
+        return true;
+    }
+
     private synchronized Remembered remembered(String key) {return lastVerified.get(key);}
     private synchronized long transport() {return transport;}
     private synchronized void remember(String key,PrivateHistoryScope result,long generation,long revision,long epoch,Object token) {
@@ -77,7 +94,7 @@ public final class PrivateHistoryRouter {
     public synchronized void closeConversation(String nick) {
         if(nick==null)return;
         forget(nick);
-        String key=IdentityRecognition.fold(nick,data.getSupportList().getCaseMapping());
+        String key=historyKey(nick,data.getSupportList().getCaseMapping());
         lastVerified.remove(key);
         priorVerified.remove(key);
     }
@@ -110,7 +127,7 @@ public final class PrivateHistoryRouter {
         return ()->{
             synchronized (this) {
                 if(epoch!=transport||g!=IdentityArchive.generation())return;
-                String key=IdentityRecognition.fold(oldNick,mapping);
+                String key=historyKey(oldNick,mapping);
                 lastVerified.remove(key);
                 priorVerified.remove(key);
             }
@@ -179,7 +196,7 @@ public final class PrivateHistoryRouter {
                 account,System.currentTimeMillis(),scope);
         long generation=IdentityArchive.generation();
         long revision=IdentityArchive.moderationRevision(),epoch=transport();
-        String key=IdentityRecognition.fold(nick,mapping);
+        String key=historyKey(nick,mapping);
         // Keep the last confirmed conversation visible when its peer quits.
         // This is read-only UI continuity; it never assigns new messages.
         Remembered previous=message==null&&!sample.valid()?remembered(key):null;
@@ -206,8 +223,7 @@ public final class PrivateHistoryRouter {
             } catch(RuntimeException e) {
                 Log.w("PrivateHistory","Identity unavailable; keeping private history isolated");
             }
-            if(previous!=null&&previous.generation==IdentityArchive.generation()
-                    &&previous.revision==IdentityArchive.moderationRevision()&&epoch==transport()
+            if(current(previous)&&epoch==transport()&&token==cache.privateSessionToken(nick)
                     &&(token==null?peer==null:token==previous.token))
                 return previous.scope;
             if(!replay&&message!=null&&pending!=null&&epoch==transport()

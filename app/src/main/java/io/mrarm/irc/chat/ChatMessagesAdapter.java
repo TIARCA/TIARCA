@@ -824,7 +824,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
                 cancelAvatar();mAvatar.setTag(null);mAvatar.setAwayIndicatorVisible(false);return;
             }
             mAvatar.setTag(nick);refreshAwayIndicator();
-            InitialAvatarDrawable fallback=new InitialAvatarDrawable(nick,IRCColorUtils.getNickColor(mText.getContext(),nick));
+            InitialAvatarDrawable fallback=new InitialAvatarDrawable(nick,IRCColorUtils.getMessageNickColor(mText.getContext(),message));
             ServerConnectionInfo connection=mFragment.getConnectionInfo();
             String account=formats.getMessageCustomAvatars()?SimosnapAvatarManager.getMessageAccount(connection,message.getSender()):null;
             long generation=IdentityArchive.generation(),revision=IdentityArchive.moderationRevision();

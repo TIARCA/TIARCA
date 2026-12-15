@@ -39,7 +39,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     private final SimpleRequestExecutor executor = new SimpleRequestExecutor();
     private final List<MessageListener> globalListeners = new ArrayList<>();
-    private final Map<String, List<MessageListener>> listeners = new HashMap<>();
+    private final Map<String, List<MessageListener>> listeners = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private final File directory;
     private final SQLiteMessageStorageFile store;
     private boolean imported;
@@ -645,6 +645,14 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     private int pruneEmptyDailyFilesNow(){
         return store().prune(getDateIdentifier(new Date()));
+    }
+
+    public void refreshPrivateHistory(String channel) {
+        List<MessageListener> notify;
+        synchronized(listeners) {
+            notify=new ArrayList<>(listeners.getOrDefault(channel,Collections.emptyList()));
+        }
+        for(MessageListener listener:notify)listener.onPrivateHistoriesDeleted();
     }
 
     private void notifyHistoriesDeleted() {

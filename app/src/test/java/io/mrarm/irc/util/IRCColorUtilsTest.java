@@ -17,6 +17,23 @@ import static org.junit.Assert.*;
 public class IRCColorUtilsTest {
     private final Context context=ApplicationProvider.getApplicationContext();
 
+    @Test public void ownMessagesAndVerifiedAccountKeepColorAfterRename(){
+        io.mrarm.chatlib.dto.MessageInfo first=message("Alice","acct");
+        io.mrarm.chatlib.dto.MessageInfo second=message("Other","ACCT");
+        assertEquals(IRCColorUtils.getMessageNickColor(context,first),
+                IRCColorUtils.getMessageNickColor(context,second));
+        first=first.withDelivery(io.mrarm.chatlib.dto.MessageInfo.DeliveryState.UNCONFIRMED,"1",null);
+        second=second.withDelivery(io.mrarm.chatlib.dto.MessageInfo.DeliveryState.CONFIRMED,"2",null);
+        assertEquals(IRCColorUtils.getMessageNickColor(context,first),
+                IRCColorUtils.getMessageNickColor(context,second));
+    }
+
+    private io.mrarm.chatlib.dto.MessageInfo message(String nick,String account){
+        return new io.mrarm.chatlib.dto.MessageInfo(
+                new io.mrarm.chatlib.dto.MessageSenderInfo(nick,"ident","host",null,null,false,true,false,account),
+                new java.util.Date(),"test",io.mrarm.chatlib.dto.MessageInfo.MessageType.NORMAL);
+    }
+
     @Test public void plainTextDoesNotAllocateFormattingObjects(){
         String text="ordinary Unicode text é 🙂";
         assertSame(text,IRCColorUtils.getFormattedString(context,text));

@@ -88,6 +88,22 @@ public class IdentityCollectorWriterTest {
         assertEquals(IdentityRecognition.keys(raw).size(),IdentityRecognition.keys(scoped).size());
     }
 
+    @Test public void ordinaryTrafficCoalescesWithinOneSecond() {
+        Context context=ApplicationProvider.getApplicationContext();
+        ArrayDeque<Runnable> jobs=new ArrayDeque<>();
+        List<Long> delays=new ArrayList<>();
+        List<IdentityRecognition.Event> saved=new ArrayList<>();
+        IdentityCollector.Writer writer=new IdentityCollector.Writer(context,(job,delay)->{
+            jobs.add(job);delays.add(delay);
+        },(events,g)->{saved.addAll(events);return true;});
+        long g=IdentityArchive.generation(),now=System.currentTimeMillis();
+        for(int i=0;i<5;i++)writer.offer(event(i,now+i*150),g);
+        assertEquals(java.util.Collections.singletonList(1000L),delays);
+        jobs.remove().run();
+        assertEquals(5,saved.size());
+        for(int i=0;i<5;i++)assertEquals("Nick"+i,saved.get(i).before.nick);
+    }
+
     @Test public void burstBeyondOldQueueLimitPreservesEveryDistinctObservation() {
         Context context=ApplicationProvider.getApplicationContext();
         ArrayDeque<Runnable> jobs=new ArrayDeque<>();
