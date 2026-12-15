@@ -256,3 +256,10 @@ Baseline `0d98f7b`: CI #1618, audit #117 e riproducibilità #789 verdi. Blocco 9
 - Test di regressione del clock semantico, colore coincidente, template senza ora, messaggi/eventi reali, selezione, codice colore terminale, virgola, reset, decorazione senza allocazioni inutili. Test esistenti dei clock usano un marcatore esplicito nella fixture, mantenendo le asserzioni di layout e testo.
 
 Sorgenti Java produzione 3.922.586 → 3.920.410 byte (−2.176); guardia 3.922.604 invariata, riferimento 3.700.000 non raggiunto. Compilazione e CI del nuovo commit non ancora verificate. Misure CPU/RAM e prove visive (chiaro/scuro, layout e accessibilità) nella validazione reale. Nessuna versione, tag o release. Prossimo blocco 11 dopo CI verde.
+
+
+## Blocco 11 — Interfaccia e sottosistemi secondari (15 dicembre 2026)
+
+Baseline `85d1e44`: CI #1619, audit #118 e riproducibilità #790 verdi. Intervento su proprietà dei dati e ciclo di vita della UI: lista canali con snapshot separati dai dati di ingresso, un solo ordinamento attivo, richieste accorpate, controllo di generazione e query prima della pubblicazione, nessun accesso dell'adapter al buffer modificato in background. La chiusura della ricerca mantiene l'ordinamento scelto; SECURELIST e chiusura schermata invalidano risultati obsoleti. Callback di chat/pager legate alla vista che le ha richieste, distacco adapter, selezione e compositore protetti durante distruzione/ricreazione. Aggiornamenti utenti monitorati accorpati e disattivati alla chiusura, anche per navigazione PVT ritardata. Nessun cambio a protocolli, contenuti, configurazioni, permessi, versione o release.
+
+Test aggiunti: indipendenza degli snapshot, ordinamento, filtri, invalidazione query/ordinamento. Java di produzione 3.920.410 → 3.922.259 byte; guardia 3.922.604 invariata, riferimento 3.700.000 non raggiunto. Compilazione e CI nuove non verificate; comportamento su dispositivo, saturazione UI, consumi e regressioni visive da misurare nella fase 12. Il perimetro di questa fase è il consolidamento delle responsabilità e dei difetti concreti individuati, non una riscrittura indiscriminata di tutte le schermate.

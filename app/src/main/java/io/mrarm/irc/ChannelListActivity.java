@@ -78,7 +78,19 @@ public class ChannelListActivity extends ThemedActivity {
     private UpdateListTask mUpdateListTask;
 
     private List<ChannelList.Entry> mEntries = new ArrayList<>();
-    private List<ChannelList.Entry> mFilteredEntries = new ArrayList<>();
+    private List<ChannelList.Entry> mFilteredEntries = Collections.emptyList();
+    private volatile long mListGeneration;
+    private volatile boolean mClosed;
+    private final java.util.concurrent.atomic.AtomicBoolean mUpdatePosted =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    private void scheduleListUpdate(){
+        if(!mClosed&&mUpdatePosted.compareAndSet(false,true))
+            mSecureListHandler.post(()->{
+                mUpdatePosted.set(false);
+                requestListUpdate();
+            });
+    }
 
     private final List<ChannelList.Entry> mAppendEntries = new ArrayList<>();
     private List<ChannelList.Entry> mAssignEntries = null;
@@ -189,26 +201,26 @@ public class ChannelListActivity extends ThemedActivity {
     private void requestServerChannelList() {
         if (mConnection == null)
             return;
-        mSecureListBlocked = false;
-        mConnection.getApiInstance().listChannels((ChannelList list) -> {
-            if (mSecureListBlocked)
-                return;
-            synchronized (mAppendEntries) {
+        mSecureListBlocked=false;
+        long generation=++mListGeneration;
+        mConnection.getApiInstance().listChannels(list->{
+            synchronized(mAppendEntries){
+                if(!acceptList(generation))return;
                 mAppendEntries.clear();
-                mAssignEntries = list.getEntries();
+                mAssignEntries=new ArrayList<>(list.getEntries());
             }
-            runOnUiThread(() -> {
-                hideSecureListMessage();
-                requestListUpdate();
-            });
-        }, (ChannelList.Entry entry) -> {
-            if (mSecureListBlocked)
-                return;
-            synchronized (mAppendEntries) {
+            scheduleListUpdate();
+        },entry->{
+            synchronized(mAppendEntries){
+                if(!acceptList(generation))return;
                 mAppendEntries.add(entry);
             }
-            runOnUiThread(this::requestListUpdate);
-        }, null);
+            scheduleListUpdate();
+        },null);
+    }
+
+    private boolean acceptList(long generation){
+        return !mClosed&&!mSecureListBlocked&&generation==mListGeneration;
     }
 
     private void onServerNotice(String text) {
@@ -218,17 +230,19 @@ public class ChannelListActivity extends ThemedActivity {
         int waitSeconds = mConnectionData.getSupportList().getSecureListWaitSeconds();
         if (waitSeconds < 0)
             return;
-        mSecureListBlocked = true;
-        runOnUiThread(() -> showSecureListBlocked(waitSeconds));
+        mSecureListBlocked=true;
+        runOnUiThread(()->{
+            if(!mClosed&&!isFinishing())showSecureListBlocked(waitSeconds);
+        });
     }
 
     private void showSecureListBlocked(int waitSeconds) {
         synchronized (mAppendEntries) {
             mAppendEntries.clear();
-            mAssignEntries = null;
+            mAssignEntries=null;
+            mEntries=new ArrayList<>();
         }
-        mEntries.clear();
-        mFilteredEntries = new ArrayList<>();
+        mFilteredEntries=Collections.emptyList();
         if (mListAdapter != null)
             mListAdapter.notifyDataSetChanged();
         if (mListContainer != null)
@@ -276,10 +290,15 @@ public class ChannelListActivity extends ThemedActivity {
 
     @Override
     protected void onDestroy() {
-        mSecureListHandler.removeCallbacks(mSecureListCountdown);
+        mClosed=true;
+        mSecureListHandler.removeCallbacksAndMessages(null);
         if (mConnectionData != null)
             mConnectionData.removeServerNoticeListener(mServerNoticeListener);
         super.onDestroy();
+    }
+
+    static boolean sameQuery(String previous,int previousSort,String current,int currentSort){
+        return previousSort==currentSort&&java.util.Objects.equals(previous,current);
     }
 
     private static boolean filterEntry(ChannelList.Entry entry, String query) {
@@ -287,8 +306,19 @@ public class ChannelListActivity extends ThemedActivity {
                 entry.getChannel().toLowerCase(Locale.ROOT).contains(query);
     }
 
+    static List<ChannelList.Entry> filterAndSort(List<ChannelList.Entry> entries,String query,int sort){
+        List<ChannelList.Entry> result=new ArrayList<>();
+        for(ChannelList.Entry entry:entries)
+            if(filterEntry(entry,query))result.add(entry);
+        if(sort==SORT_NAME)
+            result.sort((l,r)->l.getChannel().compareToIgnoreCase(r.getChannel()));
+        else if(sort==SORT_MEMBER_COUNT)
+            result.sort((l,r)->Integer.compare(r.getMemberCount(),l.getMemberCount()));
+        return result;
+    }
+
     private void requestListUpdate() {
-        if (mUpdateListTask == null) {
+        if (!mClosed&&!isFinishing()&&!mSecureListBlocked&&mUpdateListTask == null) {
             mUpdateListTask = new UpdateListTask(this);
             AppExecutors.IO.execute(mUpdateListTask);
         }
@@ -349,9 +379,8 @@ public class ChannelListActivity extends ThemedActivity {
         controller.setAppearanceLightStatusBars(searchMode);
         if (!searchMode) {
             mFilterQuery = null;
-            mFilteredEntries = null;
             mSearchView.setQuery(null, false);
-            mListAdapter.notifyDataSetChanged();
+            requestListUpdate();
         }
     }
 
@@ -367,22 +396,20 @@ public class ChannelListActivity extends ThemedActivity {
 
         @Override
         public void onBindViewHolder(ListEntry holder, int position) {
-            holder.bind(mFilteredEntries == null ? mEntries.get(position)
-                    : mFilteredEntries.get(position));
+            holder.bind(mFilteredEntries.get(position));
         }
 
         @Override
         public String getLetterFor(int position) {
             if (mSortMode != SORT_NAME)
                 return null;
-            List<ChannelList.Entry> source = mFilteredEntries == null ? mEntries : mFilteredEntries;
-            String channel = source.get(position).getChannel();
+            String channel=mFilteredEntries.get(position).getChannel();
             return channel.length() >= 2 ? channel.substring(1, 2).toUpperCase(Locale.ROOT) : "?";
         }
 
         @Override
         public int getItemCount() {
-            return mFilteredEntries == null ? mEntries.size() : mFilteredEntries.size();
+            return mFilteredEntries.size();
         }
     }
 
@@ -412,6 +439,7 @@ public class ChannelListActivity extends ThemedActivity {
                 channels.add(channel);
                 mConnection.getApiInstance().joinChannels(channels, (Void v) -> {
                     runOnUiThread(() -> {
+                        if(mClosed||isFinishing())return;
                         finish();
                         startActivity(MainActivity.getLaunchIntent(ChannelListActivity.this,
                                 mConnection, channels.get(0)));
@@ -438,38 +466,31 @@ public class ChannelListActivity extends ThemedActivity {
         private final WeakReference<ChannelListActivity> mActivity;
         private final String mStartFilterQuery;
         private final int mStartSortMode;
+        private final long generation;
 
         public UpdateListTask(ChannelListActivity activity) {
             mActivity = new WeakReference<>(activity);
             mStartFilterQuery = activity.mFilterQuery;
-            mStartSortMode = activity.mSortMode;
+            mStartSortMode=activity.mSortMode;
+            generation=activity.mListGeneration;
         }
 
         private List<ChannelList.Entry> buildFilteredList() {
             ChannelListActivity activity = mActivity.get();
             if (activity == null)
                 return null;
-            synchronized (activity.mAppendEntries) {
+            List<ChannelList.Entry> entries;
+            synchronized(activity.mAppendEntries){
+                if(!activity.acceptList(generation))return Collections.emptyList();
+                if(activity.mAssignEntries!=null){
+                    activity.mEntries=activity.mAssignEntries;
+                    activity.mAssignEntries=null;
+                }
                 activity.mEntries.addAll(activity.mAppendEntries);
                 activity.mAppendEntries.clear();
-                if (activity.mAssignEntries != null) {
-                    activity.mEntries = activity.mAssignEntries;
-                    activity.mAssignEntries = null;
-                }
+                entries=activity.mEntries;
             }
-            List<ChannelList.Entry> ret = new ArrayList<>();
-            for (ChannelList.Entry entry : activity.mEntries) {
-                if (filterEntry(entry, mStartFilterQuery))
-                    ret.add(entry);
-            }
-            if (mStartSortMode == SORT_NAME) {
-                Collections.sort(ret, (ChannelList.Entry l, ChannelList.Entry r) ->
-                        l.getChannel().compareToIgnoreCase(r.getChannel()));
-            } else if (mStartSortMode == SORT_MEMBER_COUNT) {
-                Collections.sort(ret, (ChannelList.Entry l, ChannelList.Entry r) ->
-                        Integer.compare(r.getMemberCount(), l.getMemberCount()));
-            }
-            return ret;
+            return filterAndSort(entries,mStartFilterQuery,mStartSortMode);
         }
 
         @Override
@@ -485,17 +506,16 @@ public class ChannelListActivity extends ThemedActivity {
             ChannelListActivity activity = mActivity.get();
             if (activity == null || activity.isFinishing() || activity.isDestroyed())
                 return;
-            activity.mFilteredEntries = ret;
-            activity.mListAdapter.notifyDataSetChanged();
-            activity.mUpdateListTask = null;
-            if ((mStartFilterQuery != null && !mStartFilterQuery.equals(activity.mFilterQuery)) ||
-                    mStartSortMode != activity.mSortMode) {
-                activity.requestListUpdate();
+            activity.mUpdateListTask=null;
+            if(activity.acceptList(generation)&&sameQuery(mStartFilterQuery,mStartSortMode,
+                    activity.mFilterQuery,activity.mSortMode)){
+                activity.mFilteredEntries=ret;
+                activity.mListAdapter.notifyDataSetChanged();
+                synchronized(activity.mAppendEntries){
+                    if(activity.mAppendEntries.isEmpty()&&activity.mAssignEntries==null)return;
+                }
             }
-            synchronized (activity.mAppendEntries) {
-                if (activity.mAppendEntries.size() > 0)
-                    activity.requestListUpdate();
-            }
+            activity.requestListUpdate();
         }
     }
 }

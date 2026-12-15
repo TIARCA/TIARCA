@@ -160,8 +160,9 @@ public class ChatFragment extends Fragment implements
         rootView.addOnLayoutChangeListener((View v, int left, int top, int right, int bottom,
                                             int oldLeft, int oldTop, int oldRight, int oldBottom) -> {
             int height = bottom - top;
-            mAppBar.post(() -> {
-                if (!isAdded())
+            AppBarLayout appBar=mAppBar;
+            appBar.post(() -> {
+                if(!isAdded()||mSendHelper==null||mAppBar!=appBar||getView()!=rootView)
                     return;
                 if (height < getResources().getDimensionPixelSize(R.dimen.collapse_toolbar_activate_height)) {
                     mAppBar.setVisibility(View.GONE);
@@ -172,7 +173,7 @@ public class ChatFragment extends Fragment implements
             });
         });
         mTabLayout.addOnLayoutChangeListener((View v, int left, int top, int right, int bottom, int oldLeft, int oldTop, int oldRight, int oldBottom) -> {
-            if (left == oldLeft && top == oldTop && right == oldRight && bottom == oldBottom)
+            if (v!=mTabLayout||(left == oldLeft && top == oldTop && right == oldRight && bottom == oldBottom))
                 return;
             mTabLayout.setScrollPosition(mTabLayout.getSelectedTabPosition(), 0.f, false);
         });
@@ -202,14 +203,13 @@ public class ChatFragment extends Fragment implements
             mSendHelper.saveDraft();
             mSendHelper = null;
         }
-        if (mConnectionInfo == null) {
-            super.onDestroyView();
-            return;
+        if(mConnectionInfo!=null){
+            mConnectionInfo.removeOnChannelListChangeListener(this);
+            mConnectionInfo.removeOnChannelInfoChangeListener(this);
+            mConnectionInfo.getNotificationManager().removeUnreadMessageCountCallback(this);
+            SettingsHelper.unregisterCallbacks(this);
         }
-        mConnectionInfo.removeOnChannelListChangeListener(this);
-        mConnectionInfo.removeOnChannelInfoChangeListener(this);
-        mConnectionInfo.getNotificationManager().removeUnreadMessageCountCallback(this);
-        SettingsHelper.unregisterCallbacks(this);
+        if(mViewPager!=null)mViewPager.setAdapter(null);
         super.onDestroyView();
     }
 
@@ -303,7 +303,11 @@ public class ChatFragment extends Fragment implements
         FragmentActivity activity = getActivity();
         if (activity instanceof MainActivity) {
             activity.invalidateOptionsMenu();
-            mTabLayout.post(() -> ((MainActivity) activity).getToolbar().showOverflowMenu());
+            TabLayout tabs=mTabLayout;
+            tabs.post(()->{
+                if(tabs==mTabLayout&&mSendHelper!=null&&getView()!=null)
+                    ((MainActivity)activity).getToolbar().showOverflowMenu();
+            });
         }
     }
 
@@ -325,6 +329,7 @@ public class ChatFragment extends Fragment implements
             ChatSettings.PREF_SEND_BOX_ALWAYS_MULTILINE
     })
     private void onSettingChange() {
+        if(mSendHelper==null)return;
         if (getView() != null)
             updateToolbarCompactLayoutStatus(getView().getBottom() - getView().getTop());
         mSendHelper.setTabButtonVisible(true);
@@ -497,8 +502,9 @@ public class ChatFragment extends Fragment implements
     public void closePrivateConversationAndSelectAdjacent(String channel, String reason) {
         final int targetPosition = targetPositionAfterClose(mViewPager.getCurrentItem());
         mConnectionInfo.closePrivateConversation(channel, reason);
-        mViewPager.post(() -> {
-            if (!isAdded() || mSectionsPagerAdapter == null)
+        ViewPager2 pager=mViewPager;
+        pager.post(() -> {
+            if(!isAdded()||mSendHelper==null||getView()==null||mViewPager!=pager)
                 return;
             int itemCount = mSectionsPagerAdapter.getItemCount();
             if (itemCount > 0)
@@ -616,10 +622,10 @@ public class ChatFragment extends Fragment implements
      */
     private void runOnUiThreadIfViewAttached(Runnable action) {
         FragmentActivity activity = getActivity();
-        if (activity == null)
-            return;
+        View view=getView();
+        if(activity==null||view==null)return;
         activity.runOnUiThread(() -> {
-            if (!isAdded() || getActivity() != activity || getView() == null)
+            if(!isAdded()||getActivity()!=activity||getView()!=view||mSendHelper==null)
                 return;
             action.run();
         });

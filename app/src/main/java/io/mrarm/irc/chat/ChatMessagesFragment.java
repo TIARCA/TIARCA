@@ -84,7 +84,7 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
     private String mChannelTopic;
     private MessageSenderInfo mChannelTopicSetBy;
     private Date mChannelTopicSetOn;
-    private RecyclerView mRecyclerView;
+    private volatile RecyclerView mRecyclerView;
     private ChatSelectTouchListener mSelectTouchListener;
     private volatile boolean mDestroyed;
     private ScrollPosLinearLayoutManager mLayoutManager;
@@ -348,8 +348,9 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
 
         // A near-message load can finish before this RecyclerView is created.
         // Finish any pending highlight once the view can actually scroll and flash.
-        mRecyclerView.post(() -> {
-            if (mPendingHighlightMessage != null && mAdapter != null && mRecyclerView != null)
+        RecyclerView recycler=mRecyclerView;
+        recycler.post(() -> {
+            if(mRecyclerView==recycler&&mPendingHighlightMessage!=null&&mAdapter!=null)
                 jumpToMessage(mPendingHighlightMessage, true);
         });
 
@@ -448,8 +449,9 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
                 mRecyclerView.getPaddingBottom());
         mLayoutManager.scrollToPositionWithOffset(index,
                 mRecyclerView.getPaddingTop() + available / 2);
-        mRecyclerView.post(() -> {
-            if (mRecyclerView == null || mAdapter == null || mLayoutManager == null)
+        RecyclerView recycler=mRecyclerView;
+        recycler.post(() -> {
+            if (mRecyclerView != recycler || mAdapter == null || mLayoutManager == null)
                 return;
             int current = mAdapter.findMessageWithId(id);
             if (current == -1)
