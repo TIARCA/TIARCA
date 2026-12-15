@@ -75,6 +75,8 @@ android {
     }
     buildTypes {
         release {
+            // Only the manual Candidate workflow opts in; ordinary releases remain non-debuggable.
+            debuggable = providers.gradleProperty('tiarcaCandidateDebuggable').map { it == 'true' }.getOrElse(false)
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
