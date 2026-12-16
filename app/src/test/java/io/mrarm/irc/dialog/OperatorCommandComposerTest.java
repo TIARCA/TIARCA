@@ -22,6 +22,20 @@ public class OperatorCommandComposerTest {
         return Action.ban(Target.HOST, acting, matching, false, duration);
     }
 
+    @Test public void modeButtonsDescribeNextActionIncludingQueuedChanges() {
+        State s = state();
+        s.currentModes.put('v', true);
+        s.currentModes.put('o', false);
+        assertEquals("-v", nextMode(s, Collections.emptyList(), 'v'));
+        assertEquals("+o", nextMode(s, Collections.emptyList(), 'o'));
+        assertEquals("+v", nextMode(s, Collections.singletonList(Action.mode("-v")), 'v'));
+        assertEquals("-o", nextMode(s, Collections.singletonList(Action.mode("+o")), 'o'));
+        assertEquals("-v", nextMode(s, Arrays.asList(Action.mode("-v"), Action.mode("+v")), 'v'));
+        assertNull(nextMode(s, Collections.singletonList(Action.kick("reason")), 'v'));
+        assertNull(nextMode(s, Collections.emptyList(), 'q'));
+        assertTrue(s.currentModes.get('v'));
+    }
+
     @Test public void explicitIndependentActionsPreserveOrder() {
         State s = state();
         s.currentModes.put('v', true);

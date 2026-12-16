@@ -268,6 +268,17 @@ public final class OperatorCommandComposer {
         }
     }
 
+    static String nextMode(State s, List<Action> actions, char mode) {
+        if(!s.currentModes.containsKey(mode)) return null;
+        boolean enabled=Boolean.TRUE.equals(s.currentModes.get(mode));
+        for(Action a:actions) {
+            if(a.kind==Kind.KICK) return null;
+            if(a.kind==Kind.MODE&&a.mode.length()==2&&a.mode.charAt(1)==mode)
+                enabled=a.mode.charAt(0)=='+';
+        }
+        return (enabled?"-":"+")+mode;
+    }
+
     /** The Kill preset is built from the same rules in Lua and the operator panel. */
     public static List<Action> killActions(String nick, String account, boolean voice, String reason) {
         List<Action> actions = new ArrayList<>();
