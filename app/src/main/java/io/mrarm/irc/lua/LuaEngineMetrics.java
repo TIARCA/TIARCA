@@ -20,7 +20,7 @@ final class LuaEngineMetrics {
         BIND_ATTEMPT, BIND_FAILURE, RECOVERED, OUTAGE_INGRESS, OUTAGE_SLOTS,
         INBOX_WRITTEN, INBOX_COMMITTED, INBOX_REPLAYED, INBOX_DISCARDED, INBOX_ABANDONED, INBOX_FAILURE,
         AUTO_EFFECT_QUEUED, AUTO_EFFECT_HANDLED, AUTO_EFFECT_INVALIDATED, AUTO_EFFECT_REJECTED, AUTO_EFFECT_WAIT,
-        AUTO_TRANSPORT_REQUESTED, AUTO_TRANSPORT_WRITTEN, AUTO_TRANSPORT_FAILED, SCOPE_FILTERED, NO_ACTION, INBOX_BATCH, JOURNAL_PLANNED, JOURNAL_SYNC, INBOX_HEAD_BATCH
+        AUTO_TRANSPORT_REQUESTED, AUTO_TRANSPORT_WRITTEN, AUTO_TRANSPORT_FAILED, SCOPE_FILTERED, NO_ACTION, INBOX_BATCH, JOURNAL_PLANNED, JOURNAL_SYNC, INBOX_HEAD_BATCH, IPC_REQUEST_TRANSACTIONS, IPC_REQUEST_BATCHES
     }
 
     private final long[] counts = new long[Count.values().length];
@@ -175,6 +175,8 @@ final class LuaEngineMetrics {
                 +"; righe inbox "+delta(before,after,INBOX_WRITTEN)+"; commit "+delta(before,after,INBOX_BATCH)
                 +"; letture teste FIFO "+delta(before,after,INBOX_HEAD_BATCH)
                 +"; IPC "+delta(before,after,IPC_SENT)+"/"+delta(before,after,REPLIED)
+                +"; Binder richieste "+delta(before,after,IPC_REQUEST_TRANSACTIONS)
+                +" (batch "+delta(before,after,IPC_REQUEST_BATCHES)+")"
                 +"; snapshot "+delta(before,after,STORAGE_SNAPSHOT)
                 +"; scritture "+delta(before,after,STORAGE_WRITE)+"; errori inbox "+delta(before,after,INBOX_FAILURE);
     }
@@ -186,6 +188,7 @@ final class LuaEngineMetrics {
             counters("Ingressi persi: coda piena %d; post fallito %d; invalidati %d",INPUT_FULL,POST_FAILED,STALE_INPUT),
             counters("Consegne script: preparate %d; saturazioni slot %d; rifiuti %d; slot annullati %d",PREPARED,SLOT_FULL,DISPATCH_REJECTED,CANCELLED_SLOTS),
             counters("IPC: inviati %d; errori invio %d; risposte %d",IPC_SENT,IPC_FAILED,REPLIED),
+            counters("Binder eventi: transazioni richieste %d; batch %d",IPC_REQUEST_TRANSACTIONS,IPC_REQUEST_BATCHES),
             counters("Consegne completate %d; callback fallite %d; effetti scartati %d; destinatari AutoMod non piu verificabili %d",COMPLETED,CALLBACK_FAILED,EFFECTS_SKIPPED,STALE_MODERATION_TARGET),
             counters("Sandbox: arresti osservati %d; LOW_MEMORY %d; sistema %d; crash/ANR %d; incerti %d",SANDBOX_EXIT,EXIT_LOW_MEMORY,EXIT_SYSTEM,EXIT_CRASH,EXIT_UNKNOWN),
             counters("Sandbox: tentativi bind %d; falliti %d; connessioni ripristinate %d",BIND_ATTEMPT,BIND_FAILURE,RECOVERED),

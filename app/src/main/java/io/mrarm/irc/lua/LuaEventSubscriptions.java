@@ -59,9 +59,11 @@ final class LuaEventSubscriptions {
     }
 
     synchronized boolean accepts(String script, String network, String event) {
-        Entry entry = entryFor(script, network);
-        if (entry == null || entry.mask == UNKNOWN) return true;
-        int i = eventIndex(event);
-        return i < 0 || (entry.mask & (1 << i)) != 0; // Future kinds are not silently suppressed.
+        return accepts(script,network,eventIndex(event));
+    }
+    synchronized boolean accepts(String script,String network,int index) {
+        Entry entry=entryFor(script,network);
+        return entry==null||entry.mask==UNKNOWN||index<0||index>=EVENTS.length
+                ||(entry.mask&(1<<index))!=0; // Future kinds are not silently suppressed.
     }
 }

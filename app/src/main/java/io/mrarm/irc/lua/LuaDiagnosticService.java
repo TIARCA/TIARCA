@@ -23,7 +23,8 @@ public final class LuaDiagnosticService extends Service {
             REQUEST_EVENT = 4,
             REQUEST_RESET = 5,
             RESPONSE_SCRIPT = 6,
-            RESPONSE_SCRIPT_STARTED = 7, REQUEST_CPU = 8;
+            RESPONSE_SCRIPT_STARTED = 7, REQUEST_CPU = 8, REQUEST_EVENT_BATCH = 9;
+    static final String EXTRA_BATCH_EVENTS="events";
     public static final String EXTRA_SCRIPT_ID = "script_id",
             EXTRA_SOURCE = "source",
             EXTRA_EVENT = "event",
@@ -101,6 +102,18 @@ public final class LuaDiagnosticService extends Service {
             NativeLuaRuntime.clear();
             scopedRuntimeIds.clear();
             storageMirror.clear();
+            return true;
+        }
+        if(message.what==REQUEST_EVENT_BATCH){
+            ArrayList<Bundle> batch=message.getData().getParcelableArrayList(EXTRA_BATCH_EVENTS);
+            if(message.replyTo==null||batch==null||batch.size()<2||batch.size()>LuaIpcBatch.MAX_EVENTS)return true;
+            for(Object entry:batch)if(!(entry instanceof Bundle))return true;
+            // Each event still has its own watchdog, STARTED, response and storage revision.
+            for(Bundle data:batch){
+                Message event=Message.obtain(null,REQUEST_EVENT);
+                event.replyTo=message.replyTo;event.setData(data);
+                handleUserScript(event);
+            }
             return true;
         }
         if (message.what == REQUEST_LOAD || message.what == REQUEST_EVENT) {
