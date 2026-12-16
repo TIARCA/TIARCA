@@ -23,11 +23,18 @@ jobs:
   benchmark:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    env:
-      ANDROID_USER_HOME: ${{ runner.temp }}/tiarca-android
-      ANDROID_EMULATOR_HOME: ${{ runner.temp }}/tiarca-android
-      ANDROID_AVD_HOME: ${{ runner.temp }}/tiarca-android/avd
     steps:
+      - name: Initialize shared Android directories
+        shell: bash
+        run: |
+          set -euo pipefail
+          android_dir="$RUNNER_TEMP/tiarca-android"
+          mkdir -p "$android_dir/avd"
+          {
+            echo "ANDROID_USER_HOME=$android_dir"
+            echo "ANDROID_EMULATOR_HOME=$android_dir"
+            echo "ANDROID_AVD_HOME=$android_dir/avd"
+          } >> "$GITHUB_ENV"
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
