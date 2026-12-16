@@ -5,7 +5,10 @@ import subprocess
 
 FINAL_LIMIT = 3_700_000
 # Guard against uncontrolled growth of the complete production source inventory.
-REVIEW_LIMIT = 3_924_911
+# Temporary review allowance for the approved 2026-12-16 structural performance
+# block (PR #346, +15,611 bytes versus the previous measured baseline).
+# Keep FINAL_LIMIT unchanged; do not add unallocated growth headroom.
+REVIEW_LIMIT = 3_940_515
 
 
 def count_java(ref):
