@@ -45,8 +45,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash tools/install_pinned_gradle.sh
+      - name: Configure Android SDK command-line tools
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - name: Prepare SDK
+        shell: bash
         run: |
+          set -euo pipefail
+          mkdir -p benchmark-output
+          command -v sdkmanager
+          command -v avdmanager
           sdkmanager "platforms;android-36" "ndk;28.2.13676358" "cmake;3.22.1" "emulator" "system-images;android-35;google_apis;x86_64"
       - name: Build unsigned-by-release-key debug and instrumentation APKs
         run: python tools/ci_gradle.py :app:assembleFdroidDebug :app:assembleFdroidDebugAndroidTest
