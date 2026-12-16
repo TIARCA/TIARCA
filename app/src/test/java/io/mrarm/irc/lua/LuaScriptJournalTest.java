@@ -67,6 +67,29 @@ public class LuaScriptJournalTest {
         assertEquals(java.util.Arrays.asList("{\"a\":1}","{\"a\":2}"),Files.readAllLines(file.toPath()));
     }
 
+    @Test public void groupedAppendChecksPartialUtf8ReplayAndConflictingPrefix() throws Exception {
+        String first="{\"text\":\"è\"}", second="{\"text\":\"漢字\"}", third="{\"text\":\"last\"}";
+        String one=LuaScriptJournal.planAt(0,java.util.Collections.singletonList(first));
+        String two=LuaScriptJournal.planAt(LuaScriptJournal.planEnd(one),java.util.Collections.singletonList(second));
+        String three=LuaScriptJournal.planAt(LuaScriptJournal.planEnd(two),java.util.Collections.singletonList(third));
+        File file=new File(((Context)ApplicationProvider.getApplicationContext()).getFilesDir(),
+                "lua_journals/"+SCRIPT+"/"+A+".jsonl");
+        assertTrue(file.getParentFile().isDirectory()||file.getParentFile().mkdirs());
+        byte[] partial=(first+"\n"+second).getBytes(StandardCharsets.UTF_8);
+        Files.write(file.toPath(),java.util.Arrays.copyOf(partial,partial.length-2));
+        List<String> plans=java.util.Arrays.asList(one,two,three);
+        assertEquals(3,journal.applyPlans(SCRIPT,A,plans));
+        assertEquals(3,journal.applyPlans(SCRIPT,A,plans));
+        assertEquals(java.util.Arrays.asList(first,second,third),Files.readAllLines(file.toPath(),StandardCharsets.UTF_8));
+        byte[] before=Files.readAllBytes(file.toPath());
+        String conflict=LuaScriptJournal.planAt(0,java.util.Collections.singletonList("{\"x\":1}"));
+        try {
+            journal.applyPlan(SCRIPT,A,conflict);
+            fail("Conflicting journal prefix accepted");
+        } catch(IOException expected) { }
+        assertArrayEquals(before,Files.readAllBytes(file.toPath()));
+    }
+
     @Before public void setup() {
         Context app = ApplicationProvider.getApplicationContext();
         journal = new LuaScriptJournal(app);

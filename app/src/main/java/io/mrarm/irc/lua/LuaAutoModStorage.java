@@ -274,17 +274,24 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         Snapshot state=snapshot(script);
         if(state.version!=revision)throw new IOException("Stale Lua storage revision");
         validateActions(actions);
-        Map<String,String> before=state.copyValues(),after=LuaStorageQuota.apply(before,actions);
-        if(source==null&&before.equals(after))return state;
+        // A callback with only external actions still needs a durable receipt,
+        // but no storage projection, quota scan or map copy.
+        boolean mutation=false;
+        for(int i=0;i<actions.size();i+=3)
+            if("store".equals(actions.get(i))||"erase".equals(actions.get(i))){mutation=true;break;}
+        Map<String,String> before=mutation?state.copyValues():null;
+        Map<String,String> after=mutation?LuaStorageQuota.apply(before,actions):null;
+        boolean changed=mutation&&!before.equals(after);
+        if(source==null&&!changed)return state;
         try {
             SQLiteDatabase db=migrated(script,false);
             db.beginTransaction();
             try {
                 claimReceipt(db,script,source);
-                writeDelta(db,script,before,after);
+                if(changed)writeDelta(db,script,before,after);
                 db.setTransactionSuccessful();
             }finally{db.endTransaction();}
-            if(before.equals(after))return state;
+            if(!changed)return state;
             Snapshot committed=legacy.newSnapshot(after);
             baseStates.put(script,committed);
             return committed;

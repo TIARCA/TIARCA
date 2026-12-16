@@ -125,6 +125,11 @@ public final class LuaScriptDispatcher {
     private final HandlerThread ingressThread=new HandlerThread("tiarca-lua-ingress");
     private final Handler writer;
     private final LuaIngressQueue ingress;
+    // At 4 events/s, 80 ms admitted almost every observation separately.
+    // The writer's fixed, non-sliding window keeps FIFO order and control permits.
+    static final long INGRESS_COALESCE_MS=300L;
+    private static final long PUMP_COALESCE_MS=24L, RECEIPT_COALESCE_MS=24L,
+            JOURNAL_COALESCE_MS=1000L;
     private boolean postIngress(BooleanSupplier work){
         boolean background=Looper.myLooper()!=main.getLooper()&&Looper.myLooper()!=io.getLooper()&&
                 Looper.myLooper()!=writer.getLooper();
@@ -361,7 +366,7 @@ public final class LuaScriptDispatcher {
         io = new Handler(ioThread.getLooper());
         ingressThread.start();writer=new Handler(ingressThread.getLooper());
         ingress=new LuaIngressQueue(4096,8*MAX_ACTIONS+32,
-                (task,delay)->writer.postDelayed(task,delay),this::inboxError,this::persistBatch,80L);
+                (task,delay)->writer.postDelayed(task,delay),this::inboxError,this::persistBatch,INGRESS_COALESCE_MS);
     }
 
     public void start() {
@@ -1365,7 +1370,7 @@ public final class LuaScriptDispatcher {
     }
 
     private void requestPump(){
-        if(running&&remote!=null&&pumping.compareAndSet(false,true)&&!io.postDelayed(this::pumpInbox,8L))pumping.set(false);
+        if(running&&remote!=null&&pumping.compareAndSet(false,true)&&!io.postDelayed(this::pumpInbox,PUMP_COALESCE_MS))pumping.set(false);
     }
 
     private void pumpInbox(){
@@ -1668,7 +1673,7 @@ public final class LuaScriptDispatcher {
         if(Looper.myLooper()!=io.getLooper()){io.post(()->finishSlot(slot));return;}
         if(!dispatchSlots.valid(slot)||slot.preserveInbox||remote==null)return;
         if(finishedSlots.add(slot)&&finishedSlots.size()==1)
-            io.postDelayed(this::flushFinishedSlots,12L);
+            io.postDelayed(this::flushFinishedSlots,RECEIPT_COALESCE_MS);
     }
 
     private void flushFinishedSlots(){
@@ -2155,7 +2160,7 @@ public final class LuaScriptDispatcher {
     private final Runnable journalFlush=this::flushJournals;
     private boolean journalScheduled;
     private void scheduleJournalFlush(){
-        if(!journalScheduled)journalScheduled=io.postDelayed(journalFlush,250L);
+        if(!journalScheduled)journalScheduled=io.postDelayed(journalFlush,JOURNAL_COALESCE_MS);
     }
     private void flushJournals(){
         io.removeCallbacks(journalFlush);journalScheduled=false;
@@ -2235,6 +2240,17 @@ public final class LuaScriptDispatcher {
             metrics.inc(JOURNAL_FAILURE);
             inboxError(failure);io.postDelayed(()->finishCommitted(request,actions,plan),1000L);return;
         }
+        // A storage-only callback has no UI or external IRC effect. Its receipt
+        // was committed atomically with state; batch its retirement with the
+        // other finished slots instead of a separate delete and main-thread hop.
+        if(plan.isEmpty()&&storageOnly(actions)){
+            if(currentEvent(request)){
+                metrics.inc(COMPLETED);
+                metrics.total(System.nanoTime()-request.receivedNanos);
+            }else metrics.inc(EFFECTS_SKIPPED);
+            finishSlot(request.slot);
+            return;
+        }
         // Retire before non-replayable effects.
         if(!removeInbox(request.slot.inboxId,true)){
             io.postDelayed(()->finishCommitted(request,actions,plan),1000L);return;
@@ -2242,6 +2258,13 @@ public final class LuaScriptDispatcher {
         request.slot.removed=true;
         enrichNativeAutoModLogs(request,actions);
         if(!main.post(()->deliverCommittedActions(request,actions)))finishSlot(request.slot);
+    }
+
+    static boolean storageOnly(List<String> actions){
+        if(actions.isEmpty()||actions.size()%3!=0)return false;
+        for(int i=0;i<actions.size();i+=3)
+            if(!"store".equals(actions.get(i))&&!"erase".equals(actions.get(i)))return false;
+        return true;
     }
 
     /** Enrich only committed reports. */

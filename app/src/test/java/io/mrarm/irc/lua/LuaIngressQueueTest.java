@@ -70,6 +70,38 @@ public class LuaIngressQueueTest {
         assertEquals(0,q.pending());
     }
 
+    @Test public void fixedProductionWindowBatchesObservationsWithoutMovingControlAhead(){
+        ArrayDeque<Runnable> jobs=new ArrayDeque<>();
+        List<Long> delays=new ArrayList<>();
+        List<Integer> written=new ArrayList<>();
+        List<Integer> sizes=new ArrayList<>();
+        LuaIngressQueue q=new LuaIngressQueue(3,1,(job,delay)->{jobs.add(job);delays.add(delay);return true;},
+                e->{throw new AssertionError(e);},work->{
+                    sizes.add(work.size());
+                    for(java.util.function.BooleanSupplier item:work)assertTrue(item.getAsBoolean());
+                    return work.size();
+                },LuaScriptDispatcher.INGRESS_COALESCE_MS);
+        assertTrue(q.offer(()->{written.add(1);return true;},true));
+        assertTrue(q.offer(()->{written.add(2);return true;},true));
+        assertTrue(q.offer(()->{written.add(3);return true;},false));
+        assertEquals(Collections.singletonList(300L),delays);
+        jobs.remove().run();
+        assertEquals(Arrays.asList(1,2,3),written);
+        assertEquals(Collections.singletonList(3),sizes);
+        assertEquals(0,q.pending());
+        assertEquals(1,q.controlAvailable());
+        assertTrue(q.offer(()->true,false));
+        assertEquals(Arrays.asList(300L,0L),delays);
+    }
+
+    @Test public void storageOnlyFastPathNeverIncludesAnExternalEffect(){
+        assertTrue(LuaScriptDispatcher.storageOnly(Arrays.asList("store","key","value","erase","old","1")));
+        for(String kind:Arrays.asList("log","journal","send","kick","query","show","unknown"))
+            assertFalse(LuaScriptDispatcher.storageOnly(Arrays.asList("store","key","value",kind,"","x")));
+        assertFalse(LuaScriptDispatcher.storageOnly(Collections.emptyList()));
+        assertFalse(LuaScriptDispatcher.storageOnly(Arrays.asList("store","key")));
+    }
+
     @Test public void rejectedSchedulerReturnsPermit(){
         LuaIngressQueue q=new LuaIngressQueue(1,1,(task,delay)->false,e->{});
         assertFalse(q.offer(()->true,true));assertEquals(0,q.pending());

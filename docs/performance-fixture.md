@@ -81,3 +81,20 @@ condivisi introducono variabilità. Le metriche UI sono stime per thread.
 Il workflow si avvia al push di modifiche al benchmark sui branch indicati;
 la scheda Run workflow è disponibile quando il workflow è sul branch
 predefinito. Nessun aggiornamento automatico di main per abilitarla.
+
+### Tranche di ottimizzazione Lua host
+
+Finestre fisse non scorrevoli: ammissione delle osservazioni asincrone 300 ms
+(prima 80), pump IPC e ritiro ricevute 24 ms (prima 8/12), sincronizzazione
+journal 1000 ms (prima 250). Le osservazioni non sono ancora durevoli fino al
+commit dell'inbox; la finestra di ammissione aumenta di 220 ms. I comandi a
+coda vuota rimangono immediati e l'ordine FIFO resta invariato. Le decisioni
+solo storage non attraversano il thread UI dopo il commit atomico; i loro
+ritiri sono aggregati. Nessuna modifica alle autorizzazioni, alle revisioni
+decisionali o ai sorgenti Lua. Le scritture journal restano recuperabili dalle
+ricevute persistenti, con verifica del prefisso durante il replay.
+
+Confrontare con 98721e8/00c13bd a parità di scenario e hash: INBOX_BATCH,
+IPC_REQUEST_TRANSACTIONS, IPC_REQUEST_BATCHES, JOURNAL_SYNC, STORAGE_TRANSACTION,
+COMPLETED, errori, latenza di coda e CPU host. Il maggior ritardo di accodamento
+è un compromesso da misurare, non una riduzione CPU già dimostrata.
