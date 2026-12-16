@@ -65,29 +65,47 @@ def parse_stat(line):
     return int(line[:left].strip()), line[left+1:right], int(fields[19]), int(fields[11])+int(fields[12])
 
 
-def sample():
-    cmd = (
-        "cat /proc/uptime; "
-        "for p in $(ps -A -o PID,NAME | awk '$2==\"" + PKG +
-        "\" || $2==\"" + SANDBOX + "\" {print $1}'); do "
-        "n=$(ps -p $p -o NAME | tail -n 1); "
-        "printf 'P %s ' \"$n\"; cat /proc/$p/stat || exit 1; "
-        "for t in /proc/$p/task/*/stat; do "
-        "s=$(cat \"$t\" 2>/dev/null) || continue; printf 'T %s %s\\n' \"$n\" \"$s\"; done; done"
-    )
-    lines = adb("shell", cmd).splitlines()
+def process_key(name):
+    if name == PKG:
+        return PKG
+    # Android 15 appends the isolated service class to its process name.
+    if name == SANDBOX or name == SANDBOX + ":io.mrarm.irc.lua.LuaDiagnosticService":
+        return SANDBOX
+    return None
+
+
+def parse_sample(lines):
     out = {"uptime_s": float(lines[0].split()[0]), "processes": {}, "threads": {}}
     for line in lines[1:]:
-        kind, process, stat = line.split(" ", 2)
+        kind, android_name, stat = line.split(" ", 2)
+        process = process_key(android_name)
+        if process is None:
+            continue
         pid, name, start, ticks = parse_stat(stat)
         entry = dict(pid=pid, name=name, start=start, ticks=ticks)
         if kind == "P":
-            out["processes"][process] = entry
+            if process in out["processes"]:
+                raise RuntimeError("Multiple live processes for " + process)
+            out["processes"][process] = dict(android_name=android_name, **entry)
         elif kind == "T":
             out["threads"][f"{process}:{pid}:{start}"] = dict(process=process, **entry)
     if PKG not in out["processes"]:
         raise RuntimeError("Application process missing")
     return out
+
+
+def sample():
+    cmd = (
+        "cat /proc/uptime; "
+        "ps -A -o PID,NAME | awk '$2==\"" + PKG +
+        "\" || $2==\"" + SANDBOX + "\" || $2==\"" +
+        SANDBOX + ":io.mrarm.irc.lua.LuaDiagnosticService" +
+        "\" {print $1, $2}' | while read -r p n; do "
+        "printf 'P %s ' \"$n\"; cat /proc/$p/stat || exit 1; "
+        "for t in /proc/$p/task/*/stat; do "
+        "s=$(cat \"$t\" 2>/dev/null) || continue; printf 'T %s %s\\n' \"$n\" \"$s\"; done; done"
+    )
+    return parse_sample(adb("shell", cmd).splitlines())
 
 
 def pss(snapshot):
@@ -318,7 +336,33 @@ def self_test():
         pass
     else:
         raise AssertionError("Restart must fail")
-    print("Benchmark parser self-test passed")
+    # Exact process name seen in the Android 15 benchmark artifact.
+    android_name = SANDBOX + ":io.mrarm.irc.lua.LuaDiagnosticService"
+    assert process_key(android_name) == SANDBOX
+    assert process_key(SANDBOX) == SANDBOX
+    assert process_key(SANDBOX + "_unrelated") is None
+    stat = " (isolated service) S " + " ".join(map(str, range(1,21)))
+    sample_lines = ["100.0 0.0", "P " + PKG + " 12" + stat,
+                    "P " + android_name + " 13" + stat,
+                    "T " + android_name + " 14" + stat]
+    snapshot = parse_sample(sample_lines)
+    assert set(snapshot["processes"]) == {PKG, SANDBOX}
+    assert snapshot["processes"][SANDBOX]["pid"] == 13
+    assert snapshot["processes"][SANDBOX]["android_name"] == android_name
+    assert snapshot["threads"][SANDBOX + ":14:19"]["process"] == SANDBOX
+    try:
+        parse_sample(sample_lines + ["P " + SANDBOX + " 15" + stat])
+    except RuntimeError as error:
+        assert "Multiple live processes" in str(error)
+    else:
+        raise AssertionError("Multiple sandbox processes must not be silently merged")
+    # CPU intervals must include the isolated service, not just the host.
+    before = parse_sample(sample_lines)
+    after = parse_sample(["102.0 0.0", *sample_lines[1:]])
+    after["processes"][PKG]["ticks"] += 4
+    after["processes"][SANDBOX]["ticks"] += 12
+    assert interval(before, after, 100)["total_pct"] == 8.0
+    print("Benchmark parser self-test passed (main and isolated service)")
 
 
 def main():
