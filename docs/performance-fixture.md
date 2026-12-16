@@ -41,3 +41,38 @@ Al termine scollegare il profilo di test ed eseguire:
 ```powershell
 adb reverse --remove tcp:16667
 ```
+
+## Benchmark Android su GitHub Actions
+
+Il workflow `.github/workflows/performance-benchmark.yml` usa un emulatore
+disponibile esclusivamente nel runner, API 35 x86_64, due vCPU e 3072 MiB,
+APK FdroidDebug e APK instrumentation. Non usa segreti di firma e non crea
+Candidate, tag o release. L'APK F-Droid disattiva l'updater GitHub; debug ed
+emulatore non sono equivalenti alla Candidate firmata sul telefono.
+
+Esegue quattro scenari, con dati dell'app azzerati **solo sull'emulatore
+usa e getta**: senza script/con AutoMod V4 e Harvester, in foreground/background.
+La fixture aspetta che canale, configurazione degli script e visibilità siano
+verificati. Ogni scenario invia 480 eventi a 4/s (420 messaggi numerati più
+60 JOIN/PART). L'instrumentation confronta identificativi ricevuti e persistiti,
+rileva duplicati e verifica attivazione, lavoro ed errori Lua. La fixture deve
+completare tutti gli eventi; non simula l'applicazione delle sanzioni.
+
+Il runner registra CPU principale e sandbox via contatori kernel, 100%=un core,
+media della finestra di carico, picco degli intervalli campionati circa ogni 2 s,
+stime per gruppi di thread e PSS iniziale/finale/massimo campionato ogni 15 s.
+I thread non presenti ai due estremi non sono attribuiti; il residuo va
+interpretato come tale. La PSS è in KiB e il suo campionamento può perturbare
+lievemente la misura. Il report app include delta di contatori Lua, cronologie e
+identità dopo 10 s di drenaggio; le latenze Lua sono diagnostica di processo
+inclusiva del setup, non latenze IRC end-to-end. Nessuna soglia CPU fissa finché
+non esiste una baseline ripetuta; le verifiche di correttezza falliscono il job.
+
+Gli artifact contengono risultati JSON, campioni grezzi, log sintetici e
+strumentazione anche in caso di fallimento; conservazione 30 giorni. Confrontare
+solo stessa variante, immagine emulator, vCPU, sequenza, rate, hash degli script
+e scenario. Ripetere le misure prima di dichiarare una regressione; i runner
+condivisi introducono variabilità. Le metriche UI sono stime per thread.
+Il workflow si avvia al push di modifiche al benchmark sui branch indicati;
+la scheda Run workflow è disponibile quando il workflow è sul branch
+predefinito. Nessun aggiornamento automatico di main per abilitarla.

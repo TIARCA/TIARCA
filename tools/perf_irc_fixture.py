@@ -31,7 +31,7 @@ def event(index):
     return f":{mask(nick)} PRIVMSG {CHANNEL} :fixture message {index:06d} hello bench00"
 
 
-def serve_connection(sock, rate, count, delay, report=print):
+def serve_connection(sock, rate, count, delay, report=print, start_gate=None):
     nick = "testclient"
     got_nick = got_user = registered = cap = joined = False
     pending = b""
@@ -56,6 +56,8 @@ def serve_connection(sock, rate, count, delay, report=print):
 
     while True:
         now = time.monotonic()
+        if joined and start is None and (start_gate is None or start_gate.is_set()):
+            start = now + delay
         due = None if start is None or emitted >= count else start + emitted / rate
         if due is not None and now >= due:
             if emitted == 0:
@@ -103,8 +105,10 @@ def serve_connection(sock, rate, count, delay, report=print):
                     send(f":{nick}!client@localhost JOIN {CHANNEL}")
                     numeric("331", f"{CHANNEL} :No topic")
                     names()
-                    start = time.monotonic() + delay
-                    report(f"JOIN {CHANNEL}; workload starts in {delay}s")
+                    if start_gate is None:
+                        start = time.monotonic() + delay
+                    report(f"JOIN {CHANNEL}; workload starts in {delay}s" if start_gate is None
+                           else f"JOIN {CHANNEL}; waiting for benchmark gate")
             elif registered and command == "NAMES":
                 names()
             elif registered and command == "MODE" and args and args[0] == CHANNEL:

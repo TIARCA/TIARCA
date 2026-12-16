@@ -1,0 +1,81 @@
+name: TIARCA Android benchmark
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/identity-engine-complete
+      - main
+    paths:
+      - '.github/workflows/performance-benchmark.yml'
+      - 'tools/run_android_benchmark.py'
+      - 'tools/perf_irc_fixture.py'
+      - 'app/src/androidTest/java/io/mrarm/irc/lua/IrcBenchmarkInstrumentedTest.java'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tiarca-benchmark-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - name: Validate benchmark helpers
+        run: |
+          python tools/perf_irc_fixture.py --self-test
+          python tools/run_android_benchmark.py --self-test
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+      - name: Install checksum-verified Gradle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/install_pinned_gradle.sh
+      - name: Prepare SDK
+        run: |
+          sdkmanager "platforms;android-36" "ndk;28.2.13676358" "cmake;3.22.1" "emulator" "system-images;android-35;google_apis;x86_64"
+      - name: Build unsigned-by-release-key debug and instrumentation APKs
+        run: python tools/ci_gradle.py :app:assembleFdroidDebug :app:assembleFdroidDebugAndroidTest
+      - name: Boot disposable emulator and run four scenarios
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p benchmark-output
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+          echo no | avdmanager create avd --force --name tiarca-bench --package "system-images;android-35;google_apis;x86_64"
+          emulator -avd tiarca-bench -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -gpu swiftshader_indirect -cores 2 -memory 3072 > benchmark-output/emulator.log 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          timeout 240 bash -c 'adb wait-for-device; until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done'
+          adb root
+          adb wait-for-device
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell svc power stayon true
+          adb install -t app/build/outputs/apk/fdroid/debug/app-fdroid-debug.apk
+          adb install -t app/build/outputs/apk/androidTest/fdroid/debug/app-fdroid-debug-androidTest.apk
+          python tools/run_android_benchmark.py --rate 4 --events 480
+      - name: Upload benchmark results even on failure
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: tiarca-benchmark-${{ github.sha }}
+          path: benchmark-output/
+          if-no-files-found: warn
+          retention-days: 30
