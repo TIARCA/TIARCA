@@ -44,6 +44,7 @@ import io.mrarm.chatlib.dto.TopicWhoTimeMessageInfo;
 import io.mrarm.chatlib.dto.WhoisStatusMessageInfo;
 import io.mrarm.irc.MessageFormatSettingsActivity;
 import io.mrarm.irc.R;
+import static io.mrarm.irc.R.string.*;
 import io.mrarm.irc.config.AutomatedSenderSettings;
 import io.mrarm.irc.config.EventDisplaySettings;
 import io.mrarm.irc.config.MessageFormatSettings;
@@ -451,7 +452,7 @@ public class MessageBuilder {
             case ME:
                 return renderChat(message,senderClickSpan,false);
             case JOIN: {
-                CharSequence event = SpannableStringHelper.getText(mContext, R.string.message_join,
+                CharSequence event = SpannableStringHelper.getText(mContext, message_join,
                         buildColoredNickWithHostname(message.getSender(), clickSpanFactory));
                 if (isNeutralEventEnabled(EventDisplaySettings.PREF_MONOCHROME_JOIN_PART))
                     event = makeEventNeutral(event);
@@ -459,7 +460,7 @@ public class MessageBuilder {
             }
             case PART: {
                 CharSequence event = SpannableStringHelper.getText(mContext,
-                        message.getMessage() == null ? R.string.message_part_no_message : R.string.message_part,
+                        message.getMessage() == null ? message_part_no_message : message_part,
                         buildColoredNickWithHostname(message.getSender(), clickSpanFactory),
                         message.getMessage());
                 if (isNeutralEventEnabled(EventDisplaySettings.PREF_MONOCHROME_JOIN_PART))
@@ -469,7 +470,7 @@ public class MessageBuilder {
             case KICK: {
                 String kickedNick = ((KickMessageInfo) message).getKickedNick();
                 CharSequence event = SpannableStringHelper.getText(mContext,
-                        R.string.message_kick,
+                        message_kick,
                         buildClickableColoredNickWithPrefix(message.getSender(), clickSpanFactory),
                         buildClickableColoredNick(kickedNick, clickSpanFactory),
                         message.getMessage());
@@ -480,7 +481,7 @@ public class MessageBuilder {
             case QUIT: {
                 CharSequence event = SpannableStringHelper.getText(mContext,
                         message.getMessage() == null || message.getMessage().isEmpty()
-                                ? R.string.message_quit_no_message : R.string.message_quit,
+                                ? message_quit_no_message : message_quit,
                         buildColoredNickWithHostname(message.getSender(), clickSpanFactory),
                         message.getMessage());
                 if (isNeutralEventEnabled(EventDisplaySettings.PREF_MONOCHROME_QUIT))
@@ -489,7 +490,7 @@ public class MessageBuilder {
             }
             case PRIVATE_PRESENCE_OFFLINE: {
                 CharSequence event = SpannableStringHelper.getText(mContext,
-                        R.string.message_pvt_offline,
+                        message_pvt_offline,
                         buildColoredNickWithHostname(message.getSender(), clickSpanFactory));
                 if (isNeutralEventEnabled(EventDisplaySettings.PREF_MONOCHROME_QUIT))
                     event = makeEventNeutral(event);
@@ -498,7 +499,7 @@ public class MessageBuilder {
             case NICK_CHANGE: {
                 String newNick = ((NickChangeMessageInfo) message).getNewNick();
                 SpannableStringBuilder ssb = (SpannableStringBuilder)
-                        SpannableStringHelper.getText(mContext, R.string.message_nick_change,
+                        SpannableStringHelper.getText(mContext, message_nick_change,
                                 buildClickableColoredNickWithPrefix(message.getSender(), clickSpanFactory),
                                 buildClickableColoredNick(newNick, clickSpanFactory));
                 return processFormat(mEventMessageFormat, message.getDate(), null,
@@ -514,15 +515,15 @@ public class MessageBuilder {
             case TOPIC: {
                 if (message.getMessage() == null)
                     return processFormat(mEventMessageFormat, message.getDate(), null,
-                            SpannableStringHelper.getText(mContext, R.string.message_topic_none));
+                            SpannableStringHelper.getText(mContext, message_topic_none));
                 CharSequence topicText = buildColoredMessage(LinkHelper.addLinks(
                         IRCColorUtils.getFormattedString(mContext, message.getMessage())),
                         IRCColorUtils.getTopicTextColor(mContext), true);
                 if (message.getSender() == null)
                     return processFormat(mEventMessageFormat, message.getDate(), null,
-                            SpannableStringHelper.getText(mContext, R.string.message_topic, topicText));
+                            SpannableStringHelper.getText(mContext, message_topic, topicText));
                 return processFormat(mEventMessageFormat, message.getDate(), null,
-                        SpannableStringHelper.getText(mContext, R.string.message_topic_by,
+                        SpannableStringHelper.getText(mContext, message_topic_by,
                                 topicText, buildClickableColoredNickWithPrefix(message.getSender(),
                                         clickSpanFactory)));
             }
@@ -532,7 +533,7 @@ public class MessageBuilder {
                         topicMessage.getSetOnDate().getTime(),
                         DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_SHOW_TIME);
                 return processFormat(mEventMessageFormat, message.getDate(), null,
-                        SpannableStringHelper.getText(mContext, R.string.message_topic_whotime,
+                        SpannableStringHelper.getText(mContext, message_topic_whotime,
                                 buildClickableColoredNickWithPrefix(topicMessage.getSetBy(),
                                         clickSpanFactory),
                                 topicSetOnStr));
@@ -595,7 +596,7 @@ public class MessageBuilder {
         if (message.getType() == StatusMessageInfo.MessageType.HOST_INFO) {
             HostInfoMessageInfo hostInfo = (HostInfoMessageInfo) message;
             SpannableString str = new SpannableString(mContext.getString(
-                    R.string.message_host_info, hostInfo.getServerName(), hostInfo.getVersion(),
+                    message_host_info, hostInfo.getServerName(), hostInfo.getVersion(),
                     hostInfo.getUserModes(), hostInfo.getChannelModes()));
             str.setSpan(new ForegroundColorSpan(IRCColorUtils.getStatusTextColor(mContext)),
                     0, str.length(), Spanned.SPAN_INCLUSIVE_INCLUSIVE);
@@ -616,16 +617,16 @@ public class MessageBuilder {
             }
             text = IRCColorUtils.getFormattedString(mContext, msg);
         } else if (message.getType() == StatusMessageInfo.MessageType.MOTD) {
-            SpannableString str = new SpannableString(mContext.getString(R.string.message_motd));
+            SpannableString str = new SpannableString(mContext.getString(message_motd));
             str.setSpan(new ForegroundColorSpan(ContextCompat.getColor(mContext,
                     R.color.motdColor)), 0, str.length(), Spanned.SPAN_INCLUSIVE_INCLUSIVE);
             text = str;
         } else if (message.getType() == StatusMessageInfo.MessageType.CTCP_PING) {
-            text = mContext.getString(R.string.message_ctcp_ping);
+            text = mContext.getString(message_ctcp_ping);
         } else if (message.getType() == StatusMessageInfo.MessageType.CTCP_VERSION) {
-            text = mContext.getString(R.string.message_ctcp_version);
+            text = mContext.getString(message_ctcp_version);
         } else if (message.getType() == StatusMessageInfo.MessageType.WHOIS) {
-            SpannableString str = new SpannableString(mContext.getString(R.string.message_whois,
+            SpannableString str = new SpannableString(mContext.getString(message_whois,
                     ((WhoisStatusMessageInfo) message).getWhoisInfo().getNick()));
             str.setSpan(new ForegroundColorSpan(ContextCompat.getColor(mContext,
                     R.color.motdColor)), 0, str.length(), Spanned.SPAN_INCLUSIVE_INCLUSIVE);
@@ -719,7 +720,7 @@ public class MessageBuilder {
                 setBuilder.append(SpannableStringHelper.format(mContext.getResources().getQuantityString(R.plurals.message_mode_channel, flagModes.size()), setToString(flagModes)));
             buildValueModeList(setBuilder, valueModes);
             if (setBuilder.length() > 0)
-                appendDelim(msg, SpannableStringHelper.getText(mContext, R.string.message_mode_set, setBuilder));
+                appendDelim(msg, SpannableStringHelper.getText(mContext, message_mode_set, setBuilder));
         }
         if (unsetModes.size() > 0 || removeValueModes.size() > 0) {
             SpannableStringBuilder setBuilder = new SpannableStringBuilder();
@@ -727,31 +728,31 @@ public class MessageBuilder {
                 setBuilder.append(SpannableStringHelper.format(mContext.getResources().getQuantityString(R.plurals.message_mode_channel, unsetModes.size()), setToString(unsetModes)));
             buildValueModeList(setBuilder, removeValueModes);
             if (setBuilder.length() > 0)
-                appendDelim(msg, SpannableStringHelper.getText(mContext, R.string.message_mode_unset, setBuilder));
+                appendDelim(msg, SpannableStringHelper.getText(mContext, message_mode_unset, setBuilder));
         }
         if (addNickModes.size() > 0) {
             SpannableStringBuilder setBuilder = new SpannableStringBuilder();
             for (Map.Entry<String, Set<Character>> entry : addNickModes.entrySet()) {
                 if (entry.getValue().size() > 0)
                     appendDelim(setBuilder, SpannableStringHelper.getText(mContext,
-                            R.string.message_mode_gave_to, buildNickModeList(entry.getValue()),
+                            message_mode_gave_to, buildNickModeList(entry.getValue()),
                             buildClickableColoredNick(entry.getKey(), clickSpanFactory)));
             }
             if (setBuilder.length() > 0)
-                appendDelim(msg, SpannableStringHelper.getText(mContext, R.string.message_mode_gave, setBuilder));
+                appendDelim(msg, SpannableStringHelper.getText(mContext, message_mode_gave, setBuilder));
         }
         if (removeNickModes.size() > 0) {
             SpannableStringBuilder setBuilder = new SpannableStringBuilder();
             for (Map.Entry<String, Set<Character>> entry : removeNickModes.entrySet()) {
                 if (entry.getValue().size() > 0)
                     appendDelim(setBuilder, SpannableStringHelper.getText(mContext,
-                            R.string.message_mode_removed_from, buildNickModeList(entry.getValue()),
+                            message_mode_removed_from, buildNickModeList(entry.getValue()),
                             buildClickableColoredNick(entry.getKey(), clickSpanFactory)));
             }
             if (setBuilder.length() > 0)
-                appendDelim(msg, SpannableStringHelper.getText(mContext, R.string.message_mode_removed, setBuilder));
+                appendDelim(msg, SpannableStringHelper.getText(mContext, message_mode_removed, setBuilder));
         }
-        return SpannableStringHelper.getText(mContext, R.string.message_mode,
+        return SpannableStringHelper.getText(mContext, message_mode,
                 buildClickableColoredNickWithPrefix(sender, clickSpanFactory), msg);
     }
 
@@ -795,9 +796,9 @@ public class MessageBuilder {
         for (Map.Entry<Character, Set<String>> mode : modes.entrySet()) {
             for (String val : mode.getValue()) {
                 if (mode.getKey() == 'b')
-                    appendDelim(builder, SpannableStringHelper.getText(mContext, R.string.message_mode_channel_ban, buildColoredMessage(val, IRCColorUtils.getBanMaskColor(mContext), false)));
+                    appendDelim(builder, SpannableStringHelper.getText(mContext, message_mode_channel_ban, buildColoredMessage(val, IRCColorUtils.getBanMaskColor(mContext), false)));
                 else
-                    appendDelim(builder, SpannableStringHelper.getText(mContext, R.string.message_mode_channel_value, String.valueOf(mode.getKey()), val));
+                    appendDelim(builder, SpannableStringHelper.getText(mContext, message_mode_channel_value, String.valueOf(mode.getKey()), val));
             }
         }
     }
@@ -808,19 +809,19 @@ public class MessageBuilder {
         for (char c : s) {
             switch (c) {
                 case 'v':
-                    b.append(mContext.getString(R.string.message_mode_nick_voice), new ForegroundColorSpan(IRCColorUtils.getColorById(mContext, IRCColorUtils.COLOR_MEMBER_VOICE)));
+                    b.append(mContext.getString(message_mode_nick_voice), new ForegroundColorSpan(IRCColorUtils.getColorById(mContext, IRCColorUtils.COLOR_MEMBER_VOICE)));
                     break;
                 case 'h':
-                    b.append(mContext.getString(R.string.message_mode_nick_half_op), new ForegroundColorSpan(IRCColorUtils.getColorById(mContext, IRCColorUtils.COLOR_MEMBER_HALF_OP)));
+                    b.append(mContext.getString(message_mode_nick_half_op), new ForegroundColorSpan(IRCColorUtils.getColorById(mContext, IRCColorUtils.COLOR_MEMBER_HALF_OP)));
                     break;
                 case 'o':
-                    b.append(mContext.getString(R.string.message_mode_nick_op), new ForegroundColorSpan(IRCColorUtils.getColorById(mContext, IRCColorUtils.COLOR_MEMBER_OP)));
+                    b.append(mContext.getString(message_mode_nick_op), new ForegroundColorSpan(IRCColorUtils.getColorById(mContext, IRCColorUtils.COLOR_MEMBER_OP)));
                     break;
                 case 'a':
-                    b.append(mContext.getString(R.string.message_mode_nick_admin), new ForegroundColorSpan(IRCColorUtils.getColorById(mContext, IRCColorUtils.COLOR_MEMBER_ADMIN)));
+                    b.append(mContext.getString(message_mode_nick_admin), new ForegroundColorSpan(IRCColorUtils.getColorById(mContext, IRCColorUtils.COLOR_MEMBER_ADMIN)));
                     break;
                 case 'q':
-                    b.append(mContext.getString(R.string.message_mode_nick_owner), new ForegroundColorSpan(IRCColorUtils.getColorById(mContext, IRCColorUtils.COLOR_MEMBER_OWNER)));
+                    b.append(mContext.getString(message_mode_nick_owner), new ForegroundColorSpan(IRCColorUtils.getColorById(mContext, IRCColorUtils.COLOR_MEMBER_OWNER)));
                     break;
                 default:
                     b.append("'" + c + "'");
@@ -828,16 +829,16 @@ public class MessageBuilder {
 
             --l;
             if (l == s.size() - 1 && l > 0)
-                b.append(mContext.getString(R.string.text_and));
+                b.append(mContext.getString(text_and));
             else if (l > 0)
-                b.append(mContext.getString(R.string.text_comma));
+                b.append(mContext.getString(text_comma));
         }
         return b.getSpannable();
     }
 
     private void appendDelim(SpannableStringBuilder builder, CharSequence seq) {
         if (builder.length() > 0)
-            builder.append(mContext.getString(R.string.text_comma));
+            builder.append(mContext.getString(text_comma));
         builder.append(seq);
     }
 
@@ -930,13 +931,13 @@ public class MessageBuilder {
         public static String getTextFor(Context context, int type) {
             String text = null;
             if (type == TYPE_SENDER)
-                text = context.getString(R.string.message_format_sender);
+                text = context.getString(message_format_sender);
             else if (type == TYPE_MESSAGE)
-                text = context.getString(R.string.message_format_message);
+                text = context.getString(message_format_message);
             else if (type == TYPE_TIME)
-                text = context.getString(R.string.message_format_time);
+                text = context.getString(message_format_time);
             else if (type == TYPE_SENDER_PREFIX)
-                text = context.getString(R.string.message_format_sender_prefix);
+                text = context.getString(message_format_sender_prefix);
             return text;
         }
 

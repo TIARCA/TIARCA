@@ -26,7 +26,6 @@ import android.util.Log;
 import androidx.appcompat.widget.AppCompatButton;
 import android.app.Activity;
 import android.database.sqlite.SQLiteException;
-import android.os.Process;
 import io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -66,20 +65,19 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import io.mrarm.chatlib.NoSuchChannelException;
-import io.mrarm.chatlib.android.storage.SQLiteCompactionPolicy;
 import io.mrarm.chatlib.dto.MessageInfo;
 import io.mrarm.chatlib.dto.StatusMessageInfo;
 import java.util.Date;
 import io.mrarm.chatlib.dto.NickChangeMessageInfo;
 import io.mrarm.chatlib.dto.KickMessageInfo;
 import io.mrarm.chatlib.dto.ChannelModeMessageInfo;
-import io.mrarm.chatlib.dto.MessageList;
 import io.mrarm.chatlib.dto.MessageFilterOptions;
 import java.util.Arrays;
 import io.mrarm.chatlib.irc.IrcIdentityCache;
 import io.mrarm.chatlib.irc.IRCConnection;
 import io.mrarm.chatlib.irc.ServerConnectionData;
 import io.mrarm.irc.R;
+import static io.mrarm.irc.R.string.*;
 import io.mrarm.irc.identity.IdentityArchive;
 import io.mrarm.irc.util.WarningHelper;
 import io.mrarm.irc.util.StyledAttributesHelper;
@@ -958,7 +956,7 @@ public final class LuaScriptDispatcher {
     }
     public void perf(ServerConnectionInfo conn){
         int run=++perfRun;
-        emitConsole(conn,"[Perf] CPU 100%=1 core; campioni 10/60 s");
+        emitConsole(conn,"[Perf] CPU 100%=1 core; campioni 5/60 s");
         io.post(()->samplePerf(conn,run,null,null));
     }
     private void samplePerf(ServerConnectionInfo conn,int run,Cpu base,long[] old){
@@ -975,7 +973,7 @@ public final class LuaScriptDispatcher {
             if(base==null){
                 long q=child==null||child[0]!=0&&child[3]<=0?-1:child[3];
                 report+="\nPSS KiB principale "+(p<=0?"n/d":p)+"; Lua "+(q<0?"n/d":q)+"; totale "+(p<=0||q<0?"n/d":p+q);
-                io.postDelayed(()->samplePerf(conn,run,host,child),10000);
+                io.postDelayed(()->samplePerf(conn,run,host,child),5000);
                 io.postDelayed(()->samplePerf(conn,run,host,child),60000);
             }
             String text="[Perf] "+report;
@@ -2478,8 +2476,8 @@ public final class LuaScriptDispatcher {
             }
             if (nicks.isEmpty()) {
                 new AlertDialog.Builder(activity)
-                        .setTitle(R.string.lua_close_pvt_title)
-                        .setMessage(R.string.lua_close_pvt_empty)
+                        .setTitle(lua_close_pvt_title)
+                        .setMessage(lua_close_pvt_empty)
                         .setPositiveButton("OK", null).show();
                 return;
             }
@@ -2489,7 +2487,7 @@ public final class LuaScriptDispatcher {
                         owners.get(i).getUUID().toString(), nicks.get(i));
             AlertDialog.Builder builder =
                     new AlertDialog.Builder(activity)
-                            .setTitle(R.string.lua_close_pvt_title);
+                            .setTitle(lua_close_pvt_title);
             Context dialogContext = builder.getContext();
             LinearLayout root = new LinearLayout(dialogContext);
             root.setOrientation(LinearLayout.VERTICAL);
@@ -2513,7 +2511,7 @@ public final class LuaScriptDispatcher {
             AppCompatButton selectAll = privateCloseButton(dialogContext);
             AppCompatButton cancel = privateCloseButton(dialogContext);
             AppCompatButton close = privateCloseButton(dialogContext);
-            cancel.setText(R.string.action_cancel);
+            cancel.setText(action_cancel);
             for (Button button : new Button[]{selectAll, cancel, close})
                 actions.addView(button, new LinearLayout.LayoutParams(
                         0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -2524,9 +2522,9 @@ public final class LuaScriptDispatcher {
             Runnable refresh = () -> {
                 int count = 0;
                 for (boolean item : selection) if (item) count++;
-                selectAll.setText(count == selection.length ? R.string.lua_close_pvt_deselect_all
-                        : R.string.lua_close_pvt_select_all);
-                close.setText(activity.getString(R.string.lua_close_pvt_selected_count, count));
+                selectAll.setText(count == selection.length ? lua_close_pvt_deselect_all
+                        : lua_close_pvt_select_all);
+                close.setText(activity.getString(lua_close_pvt_selected_count, count));
                 close.setEnabled(count > 0);
             };
             for (int i = 0; i < selection.length; i++) list.setItemChecked(i, selection[i]);
@@ -2563,7 +2561,7 @@ public final class LuaScriptDispatcher {
                 for (ServerConnectionInfo conn : owners)
                     privateTabs.prune(conn.getUUID().toString(), conn.getChannels());
                 Toast.makeText(activity,
-                        activity.getString(R.string.lua_close_pvt_result,
+                        activity.getString(lua_close_pvt_result,
                                 closed, attempted - closed), Toast.LENGTH_LONG).show();
                 dialog.dismiss();
             });
@@ -2887,7 +2885,7 @@ public final class LuaScriptDispatcher {
                             connection, api, script, request, channel, nick, realMask,
                             identity, membership, registration, extban, accountExtban, approved)),
                     () -> emitConsole(connection, (realMask ? "Kill: " : "Espelli: ") +
-                            context.getString(R.string.lua_eject_cancelled)))) {
+                            context.getString(lua_eject_cancelled)))) {
                 ejectFailure(connection, script.id, realMask,
                         "confirmation unavailable or another confirmation is open");
             }
@@ -2967,7 +2965,7 @@ public final class LuaScriptDispatcher {
                 }
                 final int completed = sent;
                 String result = "[Lua: " + script.name + "] " + channel + " - " + nick +
-                        ": " + context.getString(R.string.lua_eject_sent, completed, checked.size()) +
+                        ": " + context.getString(lua_eject_sent, completed, checked.size()) +
                         "\n" + String.join("\n", checked.subList(0, completed));
                 postConsole(connection,result);
             } catch (RuntimeException failure) {

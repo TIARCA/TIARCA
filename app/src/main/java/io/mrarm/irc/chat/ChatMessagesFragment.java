@@ -1,8 +1,6 @@
 package io.mrarm.irc.chat;
 
-import android.app.Activity;
 import android.app.AlertDialog;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -49,6 +47,9 @@ import io.mrarm.irc.ChannelNotificationManager;
 import io.mrarm.irc.MainActivity;
 import io.mrarm.irc.NotificationManager;
 import io.mrarm.irc.R;
+import android.view.ActionMode;
+import java.util.Objects;
+import io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi;
 import io.mrarm.irc.ServerConnectionInfo;
 import io.mrarm.irc.ServerConnectionManager;
 import io.mrarm.irc.lua.MaskFinderStatusMessageInfo;
@@ -309,9 +310,9 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
 
             ChatSelectTouchListener selectTouchListener = new ChatSelectTouchListener(mRecyclerView);
             mSelectTouchListener = selectTouchListener;
-            selectTouchListener.setActionModeStateCallback((android.view.ActionMode actionMode,
+            selectTouchListener.setActionModeStateCallback((ActionMode actionMode,
                                                             boolean visible) -> {
-                if (actionMode.getType() == android.view.ActionMode.TYPE_FLOATING)
+                if (actionMode.getType() == ActionMode.TYPE_FLOATING)
                     return;
                 ((ChatFragment) getParentFragment()).setTabsHidden(visible);
             });
@@ -479,10 +480,10 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
     private boolean isPrivateConversation() {
         if (mChannelName == null || mChannelName.isEmpty() || mConnection == null)
             return false;
-        if (!(mConnection.getApiInstance() instanceof io.mrarm.chatlib.irc.ServerConnectionApi))
+        if (!(mConnection.getApiInstance() instanceof ServerConnectionApi))
             return false;
         io.mrarm.chatlib.irc.ServerConnectionData data =
-                ((io.mrarm.chatlib.irc.ServerConnectionApi) mConnection.getApiInstance())
+                ((ServerConnectionApi) mConnection.getApiInstance())
                         .getServerConnectionData();
         return !data.getSupportList().getSupportedChannelTypes().contains(mChannelName.charAt(0));
     }
@@ -503,8 +504,8 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
     private boolean acceptPage(MessageList messages) {
         if(mAdapter==null||mRecyclerView==null) {mIsLoadingMore=false;return false;}
         if(isPrivateConversation())for(MessageId id:messages.getMessageIds())
-            if(!java.util.Objects.equals(mPrivateHistoryViewToken,
-                    io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi.privateHistoryViewToken(id))) {
+            if(!Objects.equals(mPrivateHistoryViewToken,
+                    SQLiteMessageStorageApi.privateHistoryViewToken(id))) {
                 reloadMessages(null);return false;
             }
         return true;
@@ -514,10 +515,10 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
         if(mAdapter.getItemCount()<=ChatMessagesAdapter.WINDOW_ITEMS)return;
         // Do not discard a physical boundary that cannot be paged back.
         if(!(mConnection.getApiInstance().getMessageStorageApi() instanceof
-                io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi))return;
+                SQLiteMessageStorageApi))return;
         if(mSelectTouchListener!=null&&mSelectTouchListener.hasActiveSelection())mSelectTouchListener.clearSelection();
         if(!mAdapter.trimWindow(fromStart))return;
-        MessageListAfterIdentifier cursor=io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi
+        MessageListAfterIdentifier cursor=SQLiteMessageStorageApi
                 .historyCursor(mAdapter.boundaryMessage(fromStart),!fromStart);
         if(fromStart)mLoadOlderIdentifier=cursor;
         else mLoadNewerIdentifier=cursor;
@@ -550,7 +551,7 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
                     return;
                 java.util.List<MessageId> ids=messages.getMessageIds();
                 mPrivateHistoryViewToken=ids.isEmpty()?null:
-                        io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi.privateHistoryViewToken(ids.get(ids.size()-1));
+                        SQLiteMessageStorageApi.privateHistoryViewToken(ids.get(ids.size()-1));
                 if(mSelectTouchListener!=null&&mSelectTouchListener.hasActiveSelection())mSelectTouchListener.clearSelection();
                 mAdapter.setMessages(messages.getMessages(), ids);
                 if (mRecyclerView != null) {
@@ -811,7 +812,7 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
             if (!isAdded() || !(parent instanceof ChatFragment))
                 return;
             ChatFragment chatFragment = (ChatFragment) parent;
-            if (!java.util.Objects.equals(mChannelName, chatFragment.getCurrentChannel()))
+            if (!Objects.equals(mChannelName, chatFragment.getCurrentChannel()))
                 return;
             chatFragment.setCurrentChannelInfo(mChannelTopic,
                     mChannelTopicSetBy != null ? mChannelTopicSetBy.getNick() : null,
@@ -880,8 +881,8 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
                 return;
             }
             if (isPrivateConversation()
-                    && !java.util.Objects.equals(mPrivateHistoryViewToken,
-                    io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi.privateHistoryViewToken(messageId))) {
+                    && !Objects.equals(mPrivateHistoryViewToken,
+                    SQLiteMessageStorageApi.privateHistoryViewToken(messageId))) {
                 // A new live occupant or newly resolved identity may change the
                 // authorized row set. Replace the window, never append to an old owner's view.
                 reloadMessages(null);
@@ -901,12 +902,12 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
 
             if(mAdapter.getItemCount()>=ChatMessagesAdapter.WINDOW_ITEMS&&
                     mConnection.getApiInstance().getMessageStorageApi() instanceof
-                            io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi&&
+                            SQLiteMessageStorageApi&&
                     (mIsLoadingMore||mLayoutManager.findFirstVisibleItemPosition()<120)) {
                 // Keep the viewport untouched while reading old messages.
                 // The new row is already on disk; continue from the last
                 // retained ID when scrolling forward or jumping to latest.
-                mLoadNewerIdentifier=io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi
+                mLoadNewerIdentifier=SQLiteMessageStorageApi
                         .historyCursor(mAdapter.boundaryMessage(false),true);
                 updateReadPosition();
                 return;

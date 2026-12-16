@@ -70,7 +70,7 @@ final class LuaEngineMetrics {
     }
 
     static final class Cpu {
-        static final String[] LABELS={"Totale","Principale","IRC + parser/eventi","Worker identita","Worker cronologie","Lua host","Main/UI","Lua sandbox","Altro/non attribuito"};
+        static final String[] LABELS={"Totale","Principale","IRC + parser/eventi","Worker identita","Worker cronologie","Lua host","Main/UI","Lua sandbox","Residuo","RenderThread","GC/ART","JIT","Altri thread"};
         final long at,used;
         final Map<String,long[]> threads=new HashMap<>();
         boolean available=true;
@@ -80,7 +80,10 @@ final class LuaEngineMetrics {
             if(name.startsWith("IRC Connection")||name.equals("TiarcaIRC"))return 2;
             if(name.startsWith("IdentityArchive")||name.equals("PrivateRoute")||name.startsWith("HistoricalAvata"))return 3;
             if(name.equals("TiarcaStorage"))return 4;
-            return name.startsWith("tiarca-lua-")?5:-1;
+            if(name.startsWith("tiarca-lua-"))return 5;
+            if(name.startsWith("RenderThread"))return 9;
+            if(name.matches("HeapTaskDaemon|GC.*|ReferenceQueue.*|Finalizer.*"))return 10;
+            return name.startsWith("Jit")||name.startsWith("JIT")?11:12;
         }
         Cpu(long at,long used){this.at=at;this.used=used;}
         Cpu(){
@@ -91,10 +94,10 @@ final class LuaEngineMetrics {
                     try(BufferedReader in=new BufferedReader(new FileReader(new File(task,"stat")))){
                         String stat=in.readLine();
                         int end=stat.lastIndexOf(')');
-                        int g=group(stat.substring(stat.indexOf('(')+1,end),task.getName().equals(""+Process.myPid()));
-                        if(g<0)continue;
+                        String name=stat.substring(stat.indexOf('(')+1,end);
+                        int g=group(name,task.getName().equals(""+Process.myPid()));
                         String[] v=stat.substring(end+2).split(" +");
-                        threads.put(task.getName()+":"+v[19],new long[]{g,(Long.parseLong(v[11])+Long.parseLong(v[12]))*1000/hz});
+                        threads.put(task.getName()+":"+v[19]+":"+name,new long[]{g,(Long.parseLong(v[11])+Long.parseLong(v[12]))*1000/hz});
                     }catch(FileNotFoundException gone){if(task.exists())available=false;}
                 }
             }catch(IOException|RuntimeException e){available=false;}
@@ -108,17 +111,25 @@ final class LuaEngineMetrics {
                     old!=null&&child[0]==old[0]&&Math.abs(old[1]-base.at)<1000?child[2]-old[2]:-1;
             long[] totals=new long[LABELS.length];
             totals[0]=lua<0?-1:app+lua;totals[1]=totals[8]=app;totals[7]=lua;
+            Map<String,Long> byName=new HashMap<>();
             for(String key:threads.keySet()){
                 long[] v=threads.get(key),prior=base==null?null:base.threads.get(key);
                 if(base==null||prior!=null){
                     long n=Math.max(0,v[1]-(prior==null?0:prior[1]));
                     totals[(int)v[0]]+=n;totals[8]-=n;
+                    if(n>0)byName.merge(key.substring(key.indexOf(':',key.indexOf(':')+1)+1),n,Long::sum);
                 }
             }
-            if(!available||base!=null&&!base.available){Arrays.fill(totals,2,7,-1);totals[8]=-1;}
+            boolean ok=available&&(base==null||base.available);
+            if(!ok){Arrays.fill(totals,2,7,-1);Arrays.fill(totals,8,totals.length,-1);}
             StringBuilder out=new StringBuilder(base==null?"dall'avvio (processi attuali)":(ms/1000d)+" s");
             for(int j=0;j<totals.length;j++)
                 out.append('\n').append(LABELS[j]).append(": ").append(pct(totals[j],ms));
+            if(ok){
+                out.append("\nThread (per nome):");
+                byName.entrySet().stream().sorted(Map.Entry.<String,Long>comparingByValue().reversed()).forEach(x->
+                        out.append('\n').append(x.getKey()).append(": ").append(pct(x.getValue(),ms)));
+            }
             return out.toString();
         }
     }

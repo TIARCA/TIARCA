@@ -28,6 +28,7 @@ import io.mrarm.irc.DirectShareManager;
 import io.mrarm.irc.MainActivity;
 import io.mrarm.irc.NotificationManager;
 import io.mrarm.irc.R;
+import android.os.Trace;
 import io.mrarm.irc.ServerConnectionInfo;
 import io.mrarm.irc.ServerConnectionManager;
 import io.mrarm.irc.config.ChatSettings;
@@ -440,6 +441,7 @@ public class ChatFragment extends Fragment implements
         mSendHelper.setTargetReady(false);
         ViewPager2 pager = mViewPager;
         pager.post(() -> {
+            Trace.beginSection("TIARCA.composer");try {
             if (!isAdded() || getView() == null || mViewPager != pager || mSendHelper == null)
                 return;
             String selected = getCurrentChannel();
@@ -458,6 +460,7 @@ public class ChatFragment extends Fragment implements
                     }
                 }
             }
+            }finally{Trace.endSection();}
         });
     }
 

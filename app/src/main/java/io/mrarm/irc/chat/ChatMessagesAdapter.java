@@ -44,6 +44,8 @@ import io.mrarm.irc.MainActivity;
 import io.mrarm.irc.ServerConnectionInfo;
 import io.mrarm.chatlib.user.UserInfo;
 import io.mrarm.irc.R;
+import android.os.Trace;
+import android.os.SystemClock;
 import io.mrarm.irc.config.ChatSettings;
 import io.mrarm.irc.config.ReplySwipeSettings;
 import io.mrarm.irc.irc.CallerIdAcceptManager;
@@ -426,6 +428,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
 
     @Override
     public void onBindViewHolder(ViewHolder holder, int position) {
+        Trace.beginSection("TIARCA.bind");try {
         int viewType = holder.getItemViewType();
         Object msg = getMessage(position);
         if (viewType == TYPE_MESSAGE || viewType == TYPE_MESSAGE_WITH_NEW_MESSAGE_MARKER) {
@@ -433,7 +436,8 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
         } else if (viewType == TYPE_DAY_MARKER) {
             ((DayMarkerHolder) holder).bind((DayMarkerItem) msg);
         }
-    }
+    } finally {Trace.endSection();}
+        }
 
     @Override
     public CharSequence getTextAt(int position) {
@@ -781,7 +785,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
         private boolean currentAppearance(MessageInfo message){
             return mHistoricalMessage==message&&mHistoricalGeneration==IdentityArchive.generation()
                     &&mHistoricalRevision==IdentityArchive.moderationRevision()
-                    &&android.os.SystemClock.elapsedRealtime()-mHistoricalAt<15000;
+                    &&SystemClock.elapsedRealtime()-mHistoricalAt<15000;
         }
         private void refreshAvatar(){
             if(mBoundItem!=null&&!mBoundItem.mHidden&&!currentAppearance(mBoundItem.mMessage))
@@ -799,7 +803,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
             mHistoricalMessage=message;mAppearance=null;
             mHistoricalGeneration=IdentityArchive.generation();
             mHistoricalRevision=IdentityArchive.moderationRevision();
-            mHistoricalAt=android.os.SystemClock.elapsedRealtime();
+            mHistoricalAt=SystemClock.elapsedRealtime();
             mAvatarBinding=null;mCancelHistoricalAvatar=null;
             boolean photo=paintAvatar(message,null);
             if(message.getSender()==null||message.getOutgoingId()!=null||!message.isChatMessage()
@@ -820,6 +824,8 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
             mText.setText(AlignToPointSpan.apply(mText,renderMessage(m,this::createNickClickSpan)));
         }
         private boolean paintAvatar(MessageInfo m,String[] value){
+            Trace.beginSection("TIARCA.avatar");
+            try {
             MessageBuilder formats=MessageBuilder.getInstance(mText.getContext());
             String nick=m.getSender()==null?null:m.getSender().getNick();
             if(!formats.getMessageAvatars()||!m.isChatMessage()||nick==null||nick.isEmpty()){
@@ -839,6 +845,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
             SimosnapAvatarLoader.clear(mAvatar,null);
             mAvatar.setImageDrawable(fallback);mAvatar.setVisibility(View.VISIBLE);
             return unknown;
+            } finally {Trace.endSection();}
         }
 
         void refreshAwayIndicator() {
