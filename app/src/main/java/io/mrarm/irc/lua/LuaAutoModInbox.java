@@ -25,6 +25,11 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
     private static final long RECOVERY_ID=1L<<62;
     private final LuaAutoModInbox recovery;
     private boolean spill;
+    // Negative results remain valid until local admission or a session/plan change.
+    private final java.util.Set<String> emptyScripts=new java.util.HashSet<>();
+    private long headQueries,emptyHits;
+    private void rememberEmpty(String script){if(emptyScripts.size()>=64)emptyScripts.clear();emptyScripts.add(script);}
+    synchronized long[] headCounters(){return new long[]{headQueries,emptyHits};}
     // Private commands and other session-only events must not be readable
     // from residual SQLite pages after process death.
     private static final SecretKey transientKey=newTransientKey();
@@ -114,7 +119,7 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
         setWriteAheadLoggingEnabled(true);
     }
     @Override public synchronized void close(){
-        super.close();
+        emptyScripts.clear();super.close();
         if(recovery!=null)recovery.close();
     }
     synchronized boolean recovering(){return spill;}
@@ -157,6 +162,7 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
         else throw new IllegalStateException("Unsupported inbox schema");
     }
     synchronized int beginSession(String session,List<LuaScriptStore.Script> scripts) {
+        emptyScripts.clear();
         ArrayList<String> args=new ArrayList<>();
         String where="1";
         for(LuaScriptStore.Script script:scripts)if(script.enabled){
@@ -200,6 +206,8 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
         android.util.Log.w("TIARCA-Lua","Primary inbox unavailable; using recovery spool",failure);
     }
     synchronized long[] insertBatch(List<ContentValues> batch){
+        // Invalidate before any possible commit, including uncertain commit failures.
+        for(ContentValues row:batch)emptyScripts.remove(row.getAsString("script"));
         if(spill)return recovery.insertBatch(batch);
         boolean commitRequested=false;
         try{
@@ -229,8 +237,11 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
     }
 
     synchronized boolean hasPending(String script){
+        if(emptyScripts.contains(script)){emptyHits++;return false;}
+        headQueries++;
         try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM inbox WHERE script=? AND plan NOT LIKE 'J:%' LIMIT 1",new String[]{script})){
-            return c.moveToFirst()||(spill&&recovery.hasPending(script));
+            if(c.moveToFirst()||spill&&recovery.hasPending(script))return true;
+            rememberEmpty(script);return false;
         }
     }
 
@@ -244,19 +255,27 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
                 +" FROM inbox WHERE script=? AND plan "+(journal?"LIKE":"NOT LIKE")+" 'J:%' ORDER BY id LIMIT "+limit,new String[]{script});
     }
     synchronized Row first(String script){
+        if(emptyScripts.contains(script)){emptyHits++;return null;}
+        headQueries++;
         try(Cursor c=rows(script,false,1)){if(c.moveToFirst())return row(c);}
-        return spill?recovery.first(script):null;
+        Row result=spill?recovery.first(script):null;
+        if(result==null)rememberEmpty(script);
+        return result;
     }
     /** One indexed head lookup per eligible script in one SQLite cursor.
      * Primary FIFO always precedes the recovery spool; journal-only receipts are excluded. */
     synchronized java.util.Map<String,Row> firsts(List<String> scripts){
         java.util.Map<String,Row> result=new java.util.HashMap<>();
+        List<String> unknown=new ArrayList<>(scripts.size());
+        for(String script:scripts)if(emptyScripts.contains(script))emptyHits++;else unknown.add(script);
+        scripts=unknown;
         if(scripts.isEmpty())return result;
         if(scripts.size()==1){
             Row head=first(scripts.get(0));
             if(head!=null)result.put(head.script,head);
             return result;
         }
+        headQueries++;
         String head="SELECT (SELECT id FROM inbox WHERE script=? AND plan NOT LIKE 'J:%' ORDER BY id LIMIT 1)";
         String ids=String.join(" UNION ALL ",java.util.Collections.nCopies(scripts.size(),head));
         try(Cursor c=getReadableDatabase().rawQuery("SELECT id,at,generation,policy,script,hash,server,channel,nick,text,source,session,sender,anchor,membership,received,plan"
@@ -268,6 +287,7 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
             missing.removeAll(result.keySet());
             result.putAll(recovery.firsts(missing));
         }
+        for(String script:scripts)if(!result.containsKey(script))rememberEmpty(script);
         return result;
     }
     // A J: plan is itself the durable receipt, exclusively for journal-only callbacks.
@@ -293,6 +313,7 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
         return count;
     }
     synchronized void plan(long id,String plan){
+        emptyScripts.clear();
         if(recovery!=null&&id>=RECOVERY_ID){recovery.plan(id,plan);return;}
         ContentValues v=new ContentValues();v.put("plan",plan);
         if(getWritableDatabase().update("inbox",v,"id=?",new String[]{Long.toString(id)})!=1)

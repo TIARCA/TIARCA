@@ -96,6 +96,26 @@ public class LuaAutoModInboxTest {
         }finally{inbox.close();deleteDatabase(file);}
     }
 
+    @Test public void emptyHeadCacheIsInvalidatedByAdmissionAndJournalPlan(){
+        File file=file();LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
+        try{
+            assertNull(inbox.first("reader"));
+            long reads=inbox.headCounters()[0];
+            assertFalse(inbox.hasPending("reader"));
+            assertTrue(inbox.firsts(Collections.singletonList("reader")).isEmpty());
+            assertEquals(reads,inbox.headCounters()[0]);
+            long id=add(inbox,"","reader","hash","net","text","s:1",1,1,1,SENDER,"",0,0);
+            assertEquals(id,inbox.first("reader").id);
+            inbox.plan(id,"J:[0,\"{}\"]");
+            assertNull(inbox.first("reader"));
+            inbox.plan(id,"");
+            assertEquals(id,inbox.first("reader").id);
+            assertTrue(inbox.remove(id));assertNull(inbox.first("reader"));
+            long next=add(inbox,"","reader","hash","net","next","s:2",2,1,1,SENDER,"",0,0);
+            assertEquals(next,inbox.first("reader").id);
+        }finally{inbox.close();deleteDatabase(file);}
+    }
+
     @Test public void failedMiddleInsertRollsBackWholeBatchBeforeRecovery() throws Exception {
         File file=file();LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
         try{

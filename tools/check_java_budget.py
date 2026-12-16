@@ -9,7 +9,8 @@ FINAL_LIMIT = 3_700_000
 # block (PR #346, +15,611 bytes versus the previous measured baseline).
 # Keep FINAL_LIMIT unchanged; do not add unallocated growth headroom.
 # Typed Lua IPC compatibility correction: +1073 bytes, no spare headroom.
-REVIEW_LIMIT = 3_941_588
+# CPU-first FIFO workload reduction, exact source inventory.
+REVIEW_LIMIT = 3_943_062
 
 
 def count_java(ref):

@@ -361,7 +361,7 @@ public final class LuaScriptDispatcher {
         io = new Handler(ioThread.getLooper());
         ingressThread.start();writer=new Handler(ingressThread.getLooper());
         ingress=new LuaIngressQueue(4096,8*MAX_ACTIONS+32,
-                (task,delay)->writer.postDelayed(task,delay),this::inboxError,this::persistBatch,24L);
+                (task,delay)->writer.postDelayed(task,delay),this::inboxError,this::persistBatch,80L);
     }
 
     public void start() {
@@ -965,13 +965,14 @@ public final class LuaScriptDispatcher {
     public void perf(ServerConnectionInfo conn){
         int run=++perfRun;
         emitConsole(conn,"[Perf] CPU 100%=1 core; campioni 5/60 s");
-        io.post(()->samplePerf(conn,run,null,null,null,null));
+        io.post(()->samplePerf(conn,run,null,null,null,null,null));
     }
-    private void samplePerf(ServerConnectionInfo conn,int run,Cpu base,long[] old,long[] oldWork,long[] oldIdentity){
+    private void samplePerf(ServerConnectionInfo conn,int run,Cpu base,long[] old,long[] oldWork,long[] oldIdentity,long[] oldHeads){
         if(run!=perfRun)return;
         Cpu host=new Cpu();
         long[] work=metrics.snapshotCounts();
         long[] identity=IdentityCollector.performanceCounters(context);
+        long[] heads=inbox.headCounters();
         long p=base==null?Debug.getPss():-1;
         Messenger target=remote;
         boolean[] done={false};
@@ -981,12 +982,13 @@ public final class LuaScriptDispatcher {
             final long[] child=remote==target?c:null;
             String report=host.report(base,child,old);
             if(base!=null)report+="\n"+LuaEngineMetrics.workloadDelta(oldWork,work)
-                    +"\n"+IdentityCollector.performanceDelta(oldIdentity,identity);
+                    +"\n"+IdentityCollector.performanceDelta(oldIdentity,identity)
+                    +"\nFIFO SQL: interrogazioni "+(heads[0]-oldHeads[0])+"; cache vuote "+(heads[1]-oldHeads[1]);
             if(base==null){
                 long q=child==null||child[0]!=0&&child[3]<=0?-1:child[3];
                 report+="\nPSS KiB principale "+(p<=0?"n/d":p)+"; Lua "+(q<0?"n/d":q)+"; totale "+(p<=0||q<0?"n/d":p+q);
-                io.postDelayed(()->samplePerf(conn,run,host,child,work,identity),5000);
-                io.postDelayed(()->samplePerf(conn,run,host,child,work,identity),60000);
+                io.postDelayed(()->samplePerf(conn,run,host,child,work,identity,heads),5000);
+                io.postDelayed(()->samplePerf(conn,run,host,child,work,identity,heads),60000);
             }
             String text="[Perf] "+report;
             main.post(()->{if(run==perfRun)emitConsole(conn,text);});
@@ -1348,7 +1350,7 @@ public final class LuaScriptDispatcher {
     }
 
     private void requestPump(){
-        if(running&&remote!=null&&pumping.compareAndSet(false,true)&&!io.post(this::pumpInbox))pumping.set(false);
+        if(running&&remote!=null&&pumping.compareAndSet(false,true)&&!io.postDelayed(this::pumpInbox,8L))pumping.set(false);
     }
 
     private void pumpInbox(){
