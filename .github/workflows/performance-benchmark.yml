@@ -67,13 +67,10 @@ jobs:
           test -x "$ANDROID_HOME/platform-tools/adb"
           echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          # Check the real QEMU executable before building the app. Preserve diagnostics.
-          ldd "$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64" | tee benchmark-output/emulator-libraries.log
-          if grep -q "not found" benchmark-output/emulator-libraries.log; then
-            echo "::error::Unresolved emulator runtime libraries"
-            exit 1
-          fi
+          # The SDK launcher configures its private library paths before starting QEMU.
+          # A bare ldd on QEMU is not a valid readiness check.
           "$ANDROID_HOME/emulator/emulator" -version 2>&1 | tee benchmark-output/emulator-version.log
+          "$ANDROID_HOME/emulator/emulator" -accel-check 2>&1 | tee benchmark-output/emulator-acceleration.log
       - name: Build unsigned-by-release-key debug and instrumentation APKs
         run: python tools/ci_gradle.py :app:assembleFdroidDebug :app:assembleFdroidDebugAndroidTest
       - name: Boot disposable emulator and run four scenarios
