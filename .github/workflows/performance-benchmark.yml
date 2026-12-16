@@ -123,18 +123,49 @@ jobs:
             fi
             sleep 2
           done
-          adb root
-          timeout 60 adb wait-for-device
-          test "$(adb shell id -u | tr -d '\r')" = 0
+          echo "Android boot completed; waiting for stable root ADB"
+          # adbd may close the transport while restarting. Only the verified UID
+          # and working package manager count as success, not adb root's exit code.
+          root_deadline=$((SECONDS + 120))
+          while true; do
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              echo "::error::Emulator exited before root ADB became ready"
+              exit 1
+            fi
+            uid="$(timeout 5 adb shell id -u 2>/dev/null | tr -d '\r' || true)"
+            if [[ "$uid" == 0 ]]; then
+              if timeout 5 adb shell pm path android 2>/dev/null | grep -q '^package:'; then
+                break
+              fi
+            elif [[ "$uid" == 2000 ]]; then
+              timeout 10 adb root || true
+            fi
+            if (( SECONDS >= root_deadline )); then
+              adb devices -l || true
+              echo "::error::Root ADB or Android package manager did not become ready"
+              exit 1
+            fi
+            sleep 3
+          done
+          adb shell id
+          adb shell getprop ro.debuggable
+          echo "Root ADB and package manager verified"
           adb shell wm dismiss-keyguard
           adb shell input keyevent 82
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
           adb shell svc power stayon true
+          echo "Installing application and instrumentation APKs"
+          test -s app/build/outputs/apk/fdroid/debug/app-fdroid-debug.apk
+          test -s app/build/outputs/apk/androidTest/fdroid/debug/app-fdroid-debug-androidTest.apk
           adb install -t app/build/outputs/apk/fdroid/debug/app-fdroid-debug.apk
           adb install -t app/build/outputs/apk/androidTest/fdroid/debug/app-fdroid-debug-androidTest.apk
-          python tools/run_android_benchmark.py --rate 4 --events 480
+          adb shell pm list instrumentation | tee benchmark-output/instrumentation-list.log
+          grep -Fq 'io.tiarca.irc.test/androidx.test.runner.AndroidJUnitRunner' benchmark-output/instrumentation-list.log
+          adb shell run-as io.tiarca.irc id
+          echo "Starting four benchmark scenarios"
+          python -u tools/run_android_benchmark.py --rate 4 --events 480
       - name: Upload benchmark results even on failure
         if: always()
         uses: actions/upload-artifact@v6
