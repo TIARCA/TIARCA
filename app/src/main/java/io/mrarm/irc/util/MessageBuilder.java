@@ -565,10 +565,6 @@ public class MessageBuilder {
         return buildMessage(message,senderClickSpan,clickSpanFactory);
     }
 
-    public CharSequence buildChatAppearance(MessageInfo m,NickClickSpanFactory f,boolean mention,String key){
-        if(key==null)return mention?buildMessageWithMention(m,f):buildMessage(m,f);
-        return renderChat(m,getNickClickSpan(m.getSender().getNick(),f),mention,IRCColorUtils.getNickColor(mContext,key));
-    }
     private CharSequence renderChat(MessageInfo message,ClickableSpan senderClickSpan,boolean mention){
         return renderChat(message,senderClickSpan,mention,IRCColorUtils.getMessageNickColor(mContext,message));
     }

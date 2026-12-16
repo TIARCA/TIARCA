@@ -129,9 +129,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         return executor.queue(() -> {
             PrivateHistoryScope scope=history.get();
             if(scope!=null&&privateWriteListener!=null
-                    &&(messageInfo.getType()==MessageInfo.MessageType.NORMAL
-                    ||messageInfo.getType()==MessageInfo.MessageType.NOTICE
-                    ||messageInfo.getType()==MessageInfo.MessageType.ME))privateWriteListener.accept(scope);
+                    &&messageInfo.isChatMessage())privateWriteListener.accept(scope);
             long msgId=store().addMessage(day,channel,messageInfo,scope);
             MessageId mgsIdObj=new MyMessageId(day,(int)msgId,scope);
             if (messageInfo.getOutgoingId() != null) messageInfo.setStorageId(mgsIdObj);

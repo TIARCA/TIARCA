@@ -87,7 +87,10 @@ class MessageStorageHelper {
         if (o != null && o.has(PROP_BATCH)) {
             // TODO: find the batch
         }
-        return builder.build();
+        MessageInfo result=builder.build();
+        if(o!=null&&o.has("colorId"))try {result.setColorIdentityId(o.get("colorId").getAsLong());}
+        catch(RuntimeException ignored) { /* Optional display metadata. */ }
+        return result;
     }
 
     static String replyLookupNeedle(String ircId) {
@@ -129,6 +132,7 @@ class MessageStorageHelper {
 
     static String serializeExtraData(MessageInfo info) {
         JsonObject object = new JsonObject();
+        if(info.getColorIdentityId()>0)object.addProperty("colorId",info.getColorIdentityId());
         if(info.getSender()!=null&&info.getSender().getObservedAccount()!=null)
             object.addProperty("observedAccount",info.getSender().getObservedAccount());
         if (info.getDeliveryState() != MessageInfo.DeliveryState.NONE) {

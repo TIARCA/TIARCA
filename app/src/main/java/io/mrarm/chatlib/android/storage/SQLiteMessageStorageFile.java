@@ -203,8 +203,7 @@ public final class SQLiteMessageStorageFile {
             bindMessage(insert,message);
             insert.bindString(7,stream);insert.bindLong(8,day);insert.bindString(9,scope==null?"":scope.owner);
             insert.bindLong(10,id);insert.execute();
-            if(scope!=null&&(message.getType()==MessageInfo.MessageType.NORMAL
-                    ||message.getType()==MessageInfo.MessageType.NOTICE||message.getType()==MessageInfo.MessageType.ME)){
+            if(scope!=null&&message.isChatMessage()){
                 long at=message.getDate().getTime();
                 try(SQLiteStatement peer=db.compileStatement(
                         "UPDATE tiarca_private_peers SET nick=?,at=? WHERE day=? AND owner=? AND at<=?")){

@@ -40,6 +40,19 @@ public class IdentityArchiveTest {
                 nick,"ident123","cloak.example","acct",at);
     }
 
+    @Test public void liveColorDoesNotNeedTheNextObservationOrRefreshItsDates() {
+        long g=IdentityArchive.generation();
+        IdentityRecognition.Sample first=sample("Alice",now-10000).withScope("live-one");
+        long id=archive.liveColorId(first,g);
+        assertTrue(id>0);
+        IdentityRecognition.Sample latest=sample("Alice",now).withScope("live-one");
+        assertNull(archive.historicalAppearance(latest,now,now));
+        assertEquals(id,archive.liveColorId(latest,g));
+        assertEquals(first.at,archive.readIdentity(archive.findObservationNode(first)).lastSeen);
+        assertEquals(0,archive.liveColorId(latest,g-1));
+        assertEquals(0,archive.liveColorId(sample("Alice",now),g));
+    }
+
     @Test public void historicalAppearanceRequiresWholeVerifiedInterval(){
         IdentityRecognition.Sample first=sample("Alice",now-20000),last=sample("Alice",now-10000);
         archive.recordLiveRecognition(new IdentityRecognition.Event(first),IdentityArchive.generation());
@@ -48,6 +61,10 @@ public class IdentityArchiveTest {
         String[] result=archive.historicalAppearance(middle,first.at,last.at);
         assertNotNull(result);
         assertEquals("acct",result[0]);
+        assertEquals(archive.findObservationNode(middle),Long.parseLong(result[1]));
+        String[] photoOnly=archive.historicalAppearance(middle,first.at,last.at,false);
+        assertEquals("acct",photoOnly[0]);
+        assertNull(photoOnly[1]);
         assertNull(archive.historicalAppearance(middle,first.at-1,last.at));
         assertNull(archive.historicalAppearance(middle,first.at,last.at+1));
     }

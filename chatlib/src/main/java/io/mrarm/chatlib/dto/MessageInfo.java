@@ -33,6 +33,10 @@ public class MessageInfo {
     private String outgoingId;
     private String deliveryError;
     private transient MessageId storageId;
+    // Display snapshot only; never used for identity or history authorization.
+    private long colorIdentityId;
+    public long getColorIdentityId() { return colorIdentityId; }
+    public void setColorIdentityId(long id) { colorIdentityId = Math.max(0,id); }
 
     public DeliveryState getDeliveryState() { return deliveryState; }
     public String getOutgoingId() { return outgoingId; }
@@ -54,6 +58,7 @@ public class MessageInfo {
         builder.setDelivery(state, id, error);
         MessageInfo result = builder.build();
         result.setStorageId(storageId);
+        result.setColorIdentityId(colorIdentityId);
         return result;
     }
 
@@ -74,6 +79,10 @@ public class MessageInfo {
 
     public String getMessage() {
         return message;
+    }
+
+    public boolean isChatMessage() {
+        return type==MessageType.NORMAL||type==MessageType.ME||type==MessageType.NOTICE;
     }
 
     public MessageType getType() {

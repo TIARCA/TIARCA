@@ -148,6 +148,28 @@ public final class PrivateHistoryRouter {
         return capture(nick,message,false);
     }
 
+    private Supplier<PrivateHistoryScope> captureColor(MessageInfo message) {
+        if(!liveColorMessage(message))return null;
+        MessageSenderInfo sender=message.getSender();
+        IRCCaseMapping mapping=data.getSupportList().getCaseMapping();
+        String scope=liveScope(mapping,sender.getNick(),sender.getUser(),sender.getHost(),sender.getObservedAccount());
+        if(scope==null)return null;
+        long g=IdentityArchive.generation();
+        IdentityRecognition.Sample sample=new IdentityRecognition.Sample(network.get(),mapping,sender.getNick(),
+                sender.getUser(),sender.getHost(),sender.getObservedAccount(),System.currentTimeMillis(),scope);
+        return ()->{
+            try {message.setColorIdentityId(IdentityArchive.get(context).liveColorId(sample,g));}
+            catch(RuntimeException ignored) { /* Display must not prevent message storage. */ }
+            return null;
+        };
+    }
+
+    private static boolean liveColorMessage(MessageInfo m) {
+        return m!=null&&m.getOutgoingId()==null&&m.getSender()!=null&&m.getSender().hasLiveIdentityObservation()
+                &&Math.abs(System.currentTimeMillis()-m.getDate().getTime())<=300_000L
+                &&m.isChatMessage()&&m.getBatch()==null;
+    }
+
     /** Called only after a fresh server-confirmed WHOIS, not when opening a local tab. */
     public Supplier<PrivateHistoryScope> captureVerifiedPeer(String nick) {
         return capture(nick,null,true);
@@ -155,7 +177,7 @@ public final class PrivateHistoryRouter {
 
     private Supplier<PrivateHistoryScope> capture(String nick,MessageInfo message,boolean verifiedPeer) {
         if(nick==null||nick.isEmpty()||data.getSupportList().getStatusMessageChannel(nick)!=null
-                ||data.getSupportList().getSupportedChannelTypes().contains(nick.charAt(0)))return null;
+                ||data.getSupportList().getSupportedChannelTypes().contains(nick.charAt(0)))return captureColor(message);
         IRCCaseMapping mapping=data.getSupportList().getCaseMapping();
         IrcIdentityCache cache=data.getIdentityCache();
         final IrcIdentityCache.Identity peer;
@@ -200,12 +222,15 @@ public final class PrivateHistoryRouter {
         // Keep the last confirmed conversation visible when its peer quits.
         // This is read-only UI continuity; it never assigns new messages.
         Remembered previous=message==null&&!sample.valid()?remembered(key):null;
+        boolean color=liveColorMessage(message)&&mapping.equals(nick,sender.getNick());
         return ()->{
             try {
                 if(sample.valid()&&generation==IdentityArchive.generation()) {
                     IdentityArchive archive=IdentityArchive.get(context);
                     PrivateHistoryScope result=resolve(archive,sample,generation,!replay,refresh);
                     if(result!=null) {
+                        if(color)
+                            message.setColorIdentityId(result.colorId);
                         if(pending!=null&&pending.written&&epoch==transport()&&generation==IdentityArchive.generation()
                                 &&token==data.getIdentityCache().privateSessionToken(nick)) {
                             synchronized(archive) {
@@ -233,7 +258,6 @@ public final class PrivateHistoryRouter {
         };
     }
 
-    /** Use the shared OR component without UI limits. */
     static PrivateHistoryScope resolve(IdentityArchive archive,IdentityRecognition.Sample sample,long generation) {
         return resolve(archive,sample,generation,true,true);
     }
@@ -293,7 +317,7 @@ public final class PrivateHistoryRouter {
         java.util.List<Long> nodes=archive.moderationComponentIds(node,now);
         for(long id:nodes)read.add(instance+"/node/"+id);
         archive.addAccountOwners(read,instance,nodes,now);
-        return archive.withPrivateSessions(new PrivateHistoryScope(owner,read));
+        return archive.withPrivateSessions(new PrivateHistoryScope(owner,read,IdentityArchive.canonicalColorId(nodes)));
     }
 
 }

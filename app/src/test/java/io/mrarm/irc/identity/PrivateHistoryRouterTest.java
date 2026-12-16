@@ -350,6 +350,33 @@ public class PrivateHistoryRouterTest {
         assertNull(archive.findAccountAnchor("one",RFC,"acct"));
     }
 
+    @Test public void channelAndPrivateMessagesShareCanonicalColorBeforeRendering() {
+        IdentityArchive shared=IdentityArchive.get(context);
+        shared.clear();
+        try {
+            io.mrarm.chatlib.irc.ServerConnectionData data=new io.mrarm.chatlib.irc.ServerConnectionData();
+            io.mrarm.chatlib.irc.IrcIdentityCache cache=data.getIdentityCache();
+            IdentityCollector.Writer writer=new IdentityCollector.Writer(context,(task,delay)->{},(events,g)->true);
+            IdentityCollector collector=new IdentityCollector(context,"one",writer,cache);
+            data.setPassiveIdentityObserver(collector);
+            PrivateHistoryRouter router=new PrivateHistoryRouter(context,data,()->"one","server");
+            cache.note("Nick","distinctIdent","host","*");
+            collector.observe(RFC,"Nick","distinctIdent","host","*",null,null,null,null,null,now);
+            io.mrarm.chatlib.dto.MessageSenderInfo sender=new io.mrarm.chatlib.dto.MessageSenderInfo(
+                    "Nick","distinctIdent","host",null,null,false,true,false,"*");
+            io.mrarm.chatlib.dto.MessageInfo first=new io.mrarm.chatlib.dto.MessageInfo(sender,
+                    new java.util.Date(),"public",io.mrarm.chatlib.dto.MessageInfo.MessageType.NORMAL);
+            assertNull(router.capture("#room",first).get());
+            assertTrue(first.getColorIdentityId()>0);
+            for(int i=0;i<3;i++) {
+                io.mrarm.chatlib.dto.MessageInfo pvt=new io.mrarm.chatlib.dto.MessageInfo(sender,
+                        new java.util.Date(),"private",io.mrarm.chatlib.dto.MessageInfo.MessageType.NORMAL);
+                assertNotNull(router.capture("Nick",pvt).get());
+                assertEquals(first.getColorIdentityId(),pvt.getColorIdentityId());
+            }
+        } finally {shared.clear();}
+    }
+
     @Test public void directPrivateRecognitionWorksWithoutPassiveCollection() {
         IdentityArchiveSettings.setEnabled(context,false);
         long g=IdentityArchive.generation();

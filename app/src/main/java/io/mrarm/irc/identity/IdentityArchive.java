@@ -430,6 +430,23 @@ public final class IdentityArchive {
         public boolean ambiguous() { return !complete || ids.size()>1; }
     }
 
+    static long canonicalColorId(List<Long> ids) {
+        return ids==null||ids.isEmpty()?0:Collections.min(ids);
+    }
+
+    private long appearanceColorId(long node) {
+        return canonicalColorId(moderationProjectionIds(node,System.currentTimeMillis(),64));
+    }
+
+    /** Worker-only: reuse the live scope. */
+    synchronized long liveColorId(Sample s,long g) {
+        if(g!=generation()||!s.valid()||s.sessionScope.isEmpty())return 0;
+        checkLiveGeneration();
+        Long known=liveScopes.get(s.sessionScope);
+        long node=known==null?ensureModerationObservation(s,g):known;
+        return node<=0?0:appearanceColorId(node);
+    }
+
     /** Exact raw observation anchor, not a recognized identity. Worker-only. */
     public synchronized long findObservationNode(Sample sample) {
         if(!sample.valid()||!file.exists())return 0;
@@ -1006,7 +1023,7 @@ public final class IdentityArchive {
                 while(c.moveToNext())owners.add(c.getString(0));
             }
         }
-        return new PrivateHistoryScope(scope.owner,owners);
+        return new PrivateHistoryScope(scope.owner,owners,scope.colorId);
     }
 
     public synchronized void pinPrivateOwner(String server,String owner) {
@@ -1123,12 +1140,14 @@ public final class IdentityArchive {
     }
 
     public synchronized String historicalAvatarAccount(Sample s){
-        String[] result=historicalAppearance(s,s.at,s.at);
+        String[] result=historicalAppearance(s,s.at,s.at,false);
         return result==null?null:result[0];
     }
 
+    public String[] historicalAppearance(Sample s,long from,long to){return historicalAppearance(s,from,to,true);}
+
     /** Full interval proof; graph links are used for color, never to authorize an avatar. */
-    public synchronized String[] historicalAppearance(Sample s,long from,long to){
+    public synchronized String[] historicalAppearance(Sample s,long from,long to,boolean color){
         if(!s.valid()||!file.exists()||from>s.at||to<s.at||from<System.currentTimeMillis()
                 -IdentityArchiveSettings.retentionDays(context)*DAY_MS)return null;
         SQLiteDatabase db=store.getReadableDatabase();
@@ -1156,8 +1175,8 @@ public final class IdentityArchive {
                 }
             }
             if(from!=to&&!valid&&!folded.isEmpty())return null;
-            List<Long> ids=moderationProjectionIds(id,System.currentTimeMillis(),64);
-            return new String[]{valid?account:null,ids==null||ids.isEmpty()?null:s.network+":"+Collections.min(ids)};
+            long colorId=color?appearanceColorId(id):0;
+            return new String[]{valid?account:null,colorId==0?null:Long.toString(colorId)};
         }
     }
 

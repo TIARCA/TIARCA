@@ -12,7 +12,12 @@ public final class PrivateHistoryScope {
     public final String owner;
     public final List<String> visibleOwners;
     public final String viewToken;
+    public final long colorId;
     public PrivateHistoryScope(String owner, Collection<String> related) {
+        this(owner,related,0);
+    }
+    public PrivateHistoryScope(String owner, Collection<String> related,long colorId) {
+        this.colorId=colorId;
         if (owner == null || owner.isEmpty()) throw new IllegalArgumentException("Missing private history owner");
         this.owner = owner;
         LinkedHashSet<String> keys = new LinkedHashSet<>();

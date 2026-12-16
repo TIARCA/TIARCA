@@ -34,9 +34,7 @@ public final class SimosnapAvatarManager {
     private static final ThreadPoolExecutor HISTORY_WORKER =
             new ThreadPoolExecutor(1,1,0L,java.util.concurrent.TimeUnit.MILLISECONDS,
                     new java.util.concurrent.LinkedBlockingQueue<>(),r -> {
-                Thread thread=new Thread(r,"HistoricalAvatarIdentity");
-                thread.setDaemon(true);
-                return thread;
+                Thread t=new Thread(r,"HistoricalAvatarIdentity");t.setDaemon(true);return t;
             });
     private static final class Resolved {
         final String[] value;final long at=SystemClock.elapsedRealtime();
@@ -74,8 +72,8 @@ public final class SimosnapAvatarManager {
     /** A historical message must not inherit the avatar of a new nick occupant. */
     public static String getMessageAccount(ServerConnectionInfo connection,MessageSenderInfo sender) {
         if(sender==null||!isSupported(connection))return null;
-        if(sender.getObservedAccount()!=null)return chooseAccount(null,sender.getObservedAccount());
-        if(!(connection.getApiInstance() instanceof ServerConnectionApi))return null;
+        if(!(connection.getApiInstance() instanceof ServerConnectionApi))
+            return chooseAccount(null,sender.getObservedAccount());
         return observedMessageAccount(((ServerConnectionApi)connection.getApiInstance())
                 .getServerConnectionData().getIdentityCache(),sender);
     }
@@ -87,30 +85,23 @@ public final class SimosnapAvatarManager {
         Context context=connection.getConnectionManager().getContext();
         IRCCaseMapping mapping=((ServerConnectionApi)connection.getApiInstance())
                 .getServerConnectionData().getSupportList().getCaseMapping();
-        long at=message.getDate().getTime(),start=at-at%30000;
+        boolean color=message.getColorIdentityId()==0;
+        long at=message.getDate().getTime();
         IdentityRecognition.Sample s=new IdentityRecognition.Sample(connection.getIdentityArchiveNetwork(),
                 mapping,sender.getNick(),sender.getUser(),sender.getHost(),sender.getObservedAccount(),at);
         long g=IdentityArchive.generation(),r=IdentityArchive.moderationRevision();
         int days=IdentityArchiveSettings.retentionDays(context);
         if(at<System.currentTimeMillis()-days*86400000L)return ()->{};
-        List<Object> range=Arrays.asList(s.network,mapping,s.nick,s.ident,s.host,s.account,start,g,r,days,true);
-        List<Object> key=Arrays.asList(range,at);
-        Resolved cached=lookup(range,key);
+        List<Object> key=Arrays.asList(s.network,mapping,s.nick,s.ident,s.host,s.account,at,g,r,days,color);
+        Resolved cached=lookup(key);
         if(cached!=null){callback.accept(cached.value);return ()->{};}
         return HISTORY_REQUESTS.request(key,new Object(),cancelled->{
             if(cancelled.getAsBoolean())return null;
-            Resolved hit=lookup(range,key);
+            Resolved hit=lookup(key);
             if(hit!=null)return hit.value;
-            IdentityArchive archive=IdentityArchive.get(context);
-            String[] value=null;
-            if(start+29999<System.currentTimeMillis()){
-                historyReads.incrementAndGet();value=archive.historicalAppearance(s,start,start+29999);
-            }
-            if(value!=null)HISTORY.put(range,new Resolved(value));
-            else{
-                historyReads.incrementAndGet();value=archive.historicalAppearance(s,at,at);
-                HISTORY.put(key,new Resolved(value));
-            }
+            historyReads.incrementAndGet();
+            String[] value=IdentityArchive.get(context).historicalAppearance(s,at,at,color);
+            HISTORY.put(key,new Resolved(value));
             return value;
         },value->{
             if(g==IdentityArchive.generation()&&r==IdentityArchive.moderationRevision()
@@ -118,9 +109,8 @@ public final class SimosnapAvatarManager {
         });
     }
 
-    private static Resolved lookup(List<Object> range,List<Object> key){
-        Resolved hit=HISTORY.get(range);
-        if(hit==null||SystemClock.elapsedRealtime()-hit.at>=60000)hit=HISTORY.get(key);
+    private static Resolved lookup(List<Object> key){
+        Resolved hit=HISTORY.get(key);
         if(hit==null||SystemClock.elapsedRealtime()-hit.at>=(hit.value==null?15000:60000))return null;
         historyHits.incrementAndGet();return hit;
     }
@@ -140,16 +130,11 @@ public final class SimosnapAvatarManager {
         return identity!=null&&identity.accountKnown?identity.account:null;
     }
 
-    /**
-     * Prefers the account reported by WHOIS, but falls back to the account already learned via
-     * WHOX. This keeps avatar resolution stable on servers that omit RPL_WHOISACCOUNT for some
-     * users while their channel WHOX data is still available.
-     */
+    /** WHOIS account takes precedence over WHOX. */
     public static String resolveAccount(ServerConnectionInfo connection, String nick,
                                         String whoisAccount) {
         if (!isSupported(connection))
             return null;
-        // WHOIS numerics are already ingested into the live identity cache by chatlib.
         return chooseAccount(getAccount(connection, nick), whoisAccount);
     }
 

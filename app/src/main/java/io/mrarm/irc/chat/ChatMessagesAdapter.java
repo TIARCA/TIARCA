@@ -441,17 +441,18 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
         if (msg instanceof MessageItem) {
             MessageInfo message = ((MessageItem) msg).mMessage;
             return RightClockMessageTextView.getDisplayedMessageText(
-                    mFragment.getContext(),renderMessage(message,null,null));
+                    mFragment.getContext(),renderMessage(message,null));
         } else if (msg instanceof DayMarkerItem) {
             return ((DayMarkerItem) msg).getMessageText(mFragment.getContext());
         }
         return null;
     }
 
-    private CharSequence renderMessage(MessageInfo m,MessageBuilder.NickClickSpanFactory f,String key){
-        return MessageBuilder.getInstance(mFragment.getContext()).buildChatAppearance(m,f,
-                NotificationManager.getInstance().shouldMessageUseMentionFormatting(
-                mFragment.getConnectionInfo(),mFragment.getChannelName(),m),key);
+    private CharSequence renderMessage(MessageInfo m,MessageBuilder.NickClickSpanFactory f){
+        MessageBuilder b=MessageBuilder.getInstance(mFragment.getContext());
+        return NotificationManager.getInstance().shouldMessageUseMentionFormatting(
+                mFragment.getConnectionInfo(),mFragment.getChannelName(),m)?
+                b.buildMessageWithMention(m,f):b.buildMessage(m,f);
     }
 
     @Override
@@ -730,6 +731,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
             if (mFontSize != -1)
                 mText.setTextSize(TypedValue.COMPLEX_UNIT_SP, mFontSize);
 
+            renderText(message);
             bindAvatar(message);
 
             bindReplyQuote(item);
@@ -792,44 +794,51 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
             SimosnapAvatarLoader.clear(mAvatar,null);
         }
         private void bindAvatar(MessageInfo message){
-            if(currentAppearance(message)){paintAppearance(message,mAppearance);return;}
+            if(currentAppearance(message)){paintAvatar(message,mAppearance);return;}
             if(mCancelHistoricalAvatar!=null)mCancelHistoricalAvatar.run();
             mHistoricalMessage=message;mAppearance=null;
             mHistoricalGeneration=IdentityArchive.generation();
             mHistoricalRevision=IdentityArchive.moderationRevision();
             mHistoricalAt=android.os.SystemClock.elapsedRealtime();
+            mAvatarBinding=null;mCancelHistoricalAvatar=null;
+            boolean photo=paintAvatar(message,null);
+            if(message.getSender()==null||message.getOutgoingId()!=null||!message.isChatMessage()
+                    ||(message.getColorIdentityId()>0&&!photo))return;
             Object binding=new Object();mAvatarBinding=binding;
-            paintAppearance(message,null);
-            if(message.getSender()==null||message.getOutgoingId()!=null||!isChatAppearance(message))return;
             mCancelHistoricalAvatar=SimosnapAvatarManager.resolveAppearance(mFragment.getConnectionInfo(),message,value->{
                 if(value!=null&&binding==mAvatarBinding&&mBoundItem!=null&&mBoundItem.mMessage==message){
-                    mAppearance=value;paintAppearance(message,value);
+                    mAppearance=value;
+                    if(message.getColorIdentityId()==0&&value[1]!=null){
+                        message.setColorIdentityId(Long.parseLong(value[1]));
+                        renderText(message);
+                    }
+                    paintAvatar(message,value);
                 }
             });
         }
-        private boolean isChatAppearance(MessageInfo m){
-            return m.getType()==MessageType.NORMAL||m.getType()==MessageType.ME||m.getType()==MessageType.NOTICE;
+        private void renderText(MessageInfo m){
+            mText.setText(AlignToPointSpan.apply(mText,renderMessage(m,this::createNickClickSpan)));
         }
-        private void paintAppearance(MessageInfo m,String[] value){
-            String key=value==null?null:value[1];
-            mText.setText(AlignToPointSpan.apply(mText,renderMessage(m,this::createNickClickSpan,key)));
+        private boolean paintAvatar(MessageInfo m,String[] value){
             MessageBuilder formats=MessageBuilder.getInstance(mText.getContext());
             String nick=m.getSender()==null?null:m.getSender().getNick();
-            if(!formats.getMessageAvatars()||!isChatAppearance(m)||nick==null||nick.isEmpty()){
-                SimosnapAvatarLoader.clear(mAvatar,null);mAvatar.setTag(null);mAvatar.setAwayIndicatorVisible(false);return;
+            if(!formats.getMessageAvatars()||!m.isChatMessage()||nick==null||nick.isEmpty()){
+                SimosnapAvatarLoader.clear(mAvatar,null);mAvatar.setTag(null);mAvatar.setAwayIndicatorVisible(false);return false;
             }
             mAvatar.setTag(nick);refreshAwayIndicator();
-            int color=key==null?IRCColorUtils.getMessageNickColor(mText.getContext(),m):IRCColorUtils.getNickColor(mText.getContext(),key);
+            int color=IRCColorUtils.getMessageNickColor(mText.getContext(),m);
             InitialAvatarDrawable fallback=new InitialAvatarDrawable(nick,color);
             ServerConnectionInfo connection=mFragment.getConnectionInfo();
-            String account=formats.getMessageCustomAvatars()?SimosnapAvatarManager.getMessageAccount(connection,m.getSender()):null;
-            if(account==null&&value!=null&&formats.getMessageCustomAvatars()&&m.getSender().getObservedAccount()==null)
-                account=value[0];
-            if(account!=null&&SimosnapAvatarManager.isSupported(connection)){
-                SimosnapAvatarLoader.load(mAvatar,connection,account,false,fallback,null);return;
+            boolean custom=formats.getMessageCustomAvatars()&&SimosnapAvatarManager.isSupported(connection);
+            String account=custom?SimosnapAvatarManager.getMessageAccount(connection,m.getSender()):null;
+            boolean unknown=custom&&m.getSender().getObservedAccount()==null;
+            if(account==null&&value!=null&&unknown)account=value[0];
+            if(account!=null){
+                SimosnapAvatarLoader.load(mAvatar,connection,account,false,fallback,null);return false;
             }
             SimosnapAvatarLoader.clear(mAvatar,null);
             mAvatar.setImageDrawable(fallback);mAvatar.setVisibility(View.VISIBLE);
+            return unknown;
         }
 
         void refreshAwayIndicator() {

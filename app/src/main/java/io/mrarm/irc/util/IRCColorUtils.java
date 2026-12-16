@@ -132,6 +132,8 @@ public class IRCColorUtils {
 
     public static int getMessageNickColor(Context context,io.mrarm.chatlib.dto.MessageInfo message) {
         if(message.getSender()==null)return 0;
+        if(message.getOutgoingId()==null&&message.getColorIdentityId()>0)
+            return getIrcColor(context,NICK_COLORS[(int)(message.getColorIdentityId()%NICK_COLORS.length)]);
         String account=message.getSender().getObservedAccount();
         String key=message.getOutgoingId()!=null?"self":account!=null&&!account.isEmpty()
                 &&!"*".equals(account)&&!"0".equals(account)?account.toLowerCase(java.util.Locale.ROOT):message.getSender().getNick();
