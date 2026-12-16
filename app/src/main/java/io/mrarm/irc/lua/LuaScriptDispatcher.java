@@ -3,6 +3,7 @@ import static io.mrarm.irc.lua.LuaModerationPolicy.*;
 import static io.mrarm.irc.util.ChannelOperatorUtils.*;
 import static io.mrarm.irc.lua.LuaScriptJournal.planEnd;
 import static io.mrarm.irc.lua.LuaScriptJournal.planAt;
+import io.mrarm.irc.dialog.OperatorCommandComposer;
 import io.mrarm.irc.dialog.OperatorCommandComposer.Dialect;
 import io.mrarm.irc.lua.LuaEngineMetrics.Cpu;
 import io.mrarm.chatlib.irc.IrcIdentityCache.Identity;
@@ -2854,8 +2855,8 @@ public final class LuaScriptDispatcher {
         // No manual sends before foreground approval of edited plan.
         List<String> commands = new ArrayList<>();
         if (realMask) {
-            io.mrarm.irc.dialog.OperatorCommandComposer.State state =
-                    new io.mrarm.irc.dialog.OperatorCommandComposer.State();
+            OperatorCommandComposer.State state =
+                    new OperatorCommandComposer.State();
             state.channel = channel;
             state.nick = nick;
             state.ident = identity.ident;
@@ -2864,8 +2865,8 @@ public final class LuaScriptDispatcher {
             state.account = account;
             boolean voice = targetHasVoice(member);
             state.currentModes.put('v', voice);
-            io.mrarm.irc.dialog.OperatorCommandComposer.Result plan =
-                    io.mrarm.irc.dialog.OperatorCommandComposer.buildKill(state, dialect, voice, reason);
+            OperatorCommandComposer.Result plan =
+                    OperatorCommandComposer.buildKill(state, dialect, voice, reason);
             if (plan.error != null) {
                 killFailure(connection, script.id, plan.error);
                 return;
