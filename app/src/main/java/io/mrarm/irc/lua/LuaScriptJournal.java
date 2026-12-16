@@ -42,15 +42,13 @@ final class LuaScriptJournal {
         if (line == null || line.length() == 0 || line.length()>8192 ||
                 line.indexOf('\n') >= 0 || line.indexOf('\r') >= 0)
             throw new IOException("Invalid journal line");
-        byte[] encoded=line.getBytes(StandardCharsets.UTF_8);
-        if(encoded.length>8192)throw new IOException("Invalid journal line");
+        byte[] record=(line+"\n").getBytes(StandardCharsets.UTF_8);
+        if(record.length>8193)throw new IOException("Invalid journal line");
         try {
             new JSONObject(line); // Enforce a single JSON object per line.
         } catch (JSONException error) {
             throw new IOException("Journal line must be a JSON object", error);
         }
-        byte[] record=java.util.Arrays.copyOf(encoded,encoded.length+1);
-        record[encoded.length]='\n';
         return record;
     }
 
@@ -82,18 +80,16 @@ final class LuaScriptJournal {
             if(!f.getParentFile().isDirectory()&&!f.getParentFile().mkdirs())
                 throw new IOException("Cannot create journal directory");
             try(RandomAccessFile out=new RandomAccessFile(f,"rw")){
-                long length=out.length(),position=0;
-                // Normal appends never read or allocate a prefix. Only replay
-                // after interruption compares existing bytes, with bounded scratch.
+                long length=out.length();
                 byte[] prefix=null;
                 for(String plan:plans){
                     JSONArray p=new JSONArray(plan);
                     long offset=p.getLong(0);
                     if(offset<0||length<offset)throw new IOException("Journal prefix missing");
-                    if(position!=offset){out.seek(offset);position=offset;}
+                    out.seek(offset);
                     for(int i=1;i<p.length();i++){
                         byte[] data=lineBytes(p.getString(i));
-                        int matched=(int)Math.min(data.length,length-position);
+                        int matched=(int)Math.min(data.length,length-offset);
                         if(matched>0){
                             if(prefix==null)prefix=new byte[8193];
                             out.readFully(prefix,0,matched);
@@ -101,7 +97,7 @@ final class LuaScriptJournal {
                                 throw new IOException("Journal plan conflict");
                         }
                         if(matched<data.length)out.write(data,matched,data.length-matched);
-                        position+=data.length;length=Math.max(length,position);
+                        offset+=data.length;length=Math.max(length,offset);
                         count++;
                     }
                 }
