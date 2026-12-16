@@ -152,8 +152,37 @@ public class IrcBenchmarkInstrumentedTest {
         LuaScriptDispatcher dispatcher = LuaScriptDispatcher.get(app);
         LuaEngineMetrics metric = metrics(dispatcher);
         if (scripts) {
-            // The real script commands configure the channel; no modified Lua sources.
-            await("Lua IPC ready",20000,() -> metric.count(LuaEngineMetrics.Count.REPLIED)>0);
+            // An event reply is not a readiness signal: scripts can load after the
+            // initial IRC events and receive no callback before the workload gate.
+            // Wait for the same conditions the dispatcher checks for command ingress.
+            Field remoteField = LuaScriptDispatcher.class.getDeclaredField("remote");
+            remoteField.setAccessible(true);
+            Field subscriptionsField = LuaScriptDispatcher.class.getDeclaredField("subscriptions");
+            subscriptionsField.setAccessible(true);
+            LuaEventSubscriptions subscriptions = (LuaEventSubscriptions) subscriptionsField.get(dispatcher);
+            try {
+                await("Lua sandbox and both script load acknowledgements",30000,() -> {
+                    for (LuaScriptStore.Script script : store.list()) {
+                        assertTrue("Script disabled during setup: "+script.name+" "+script.error,script.enabled);
+                        assertTrue("Script setup error: "+script.name+" "+script.error,script.error.isEmpty());
+                    }
+                    return remoteField.get(dispatcher) != null &&
+                            subscriptions.confirmed(AUTO,NETWORK) &&
+                            subscriptions.confirmed(HARVEST,NETWORK);
+                });
+                assertTrue("AutoMod command subscription missing",subscriptions.accepts(AUTO,NETWORK,"command"));
+                assertTrue("Harvester command subscription missing",subscriptions.accepts(HARVEST,NETWORK,"command"));
+            } catch (AssertionError failure) {
+                write(app,"benchmark-setup-failure.json",new JSONObject()
+                        .put("remote",remoteField.get(dispatcher)!=null)
+                        .put("auto_confirmed",subscriptions.confirmed(AUTO,NETWORK))
+                        .put("harvester_confirmed",subscriptions.confirmed(HARVEST,NETWORK))
+                        .put("lua_counts",delta(new long[metric.snapshotCounts().length],metric.snapshotCounts(),
+                                Arrays.stream(LuaEngineMetrics.Count.values()).map(Enum::name).toArray(String[]::new)))
+                        .toString(2));
+                throw failure;
+            }
+            // Real commands, unchanged Lua sources; committed storage proves they ran.
             inst.runOnMainSync(() -> assertTrue(dispatcher.onCommand(connection,CHANNEL,"mod canali add #bench")));
             await("AutoMod scope committed",20000,() -> {
                 LuaScriptStorage.Snapshot state=store.storageRevision(AUTO,NETWORK,null,

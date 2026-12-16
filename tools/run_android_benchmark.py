@@ -302,6 +302,9 @@ def run_scenario(args, scripts, background):
             (out / "samples.json").write_text(json.dumps({"cpu": samples,"memory":memory},indent=2))
             (out / "result.json").write_text(json.dumps(summary,indent=2))
             (out / "logcat.txt").write_text(adb("logcat", "-d", check=False))
+            setup_failure = private_read("benchmark-setup-failure.json", check=False)
+            if setup_failure:
+                (out / "setup-failure.json").write_text(setup_failure)
             for diagnostic in ("tiarca-debug.log", "tiarca-debug.1.log"):
                 data = private_read("diagnostics/" + diagnostic, check=False)
                 if data:
