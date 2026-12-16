@@ -270,12 +270,12 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
     }
 
     void setTargetReady(boolean ready) {
-        if (mTargetReady == ready && mSendIcon.isEnabled() == ready
-                && mSendText.isEnabled() == ready)
+        // Pager/layout changes must not invalidate the editor's IME connection.
+        // Draft text stays bound to its current conversation until setCurrentChannel.
+        if (mTargetReady == ready && mSendIcon.isEnabled() == ready)
             return;
         mTargetReady = ready;
         mSendIcon.setEnabled(ready);
-        mSendText.setEnabled(ready);
     }
 
     public void setCurrentChannelMembers(List<NickWithPrefix> members) {

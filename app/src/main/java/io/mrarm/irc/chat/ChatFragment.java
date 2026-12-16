@@ -436,7 +436,7 @@ public class ChatFragment extends Fragment implements
     void scheduleComposerSync() {
         if (mViewPager == null || mSendHelper == null)
             return;
-        // Freeze both input and send until the pager and child lifecycle settle.
+        // Block sending, not editing, until the pager and child lifecycle settle.
         mSendHelper.setTargetReady(false);
         ViewPager2 pager = mViewPager;
         pager.post(() -> {
