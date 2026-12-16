@@ -103,6 +103,9 @@ public class IrcBenchmarkInstrumentedTest {
         boolean background = Boolean.parseBoolean(InstrumentationRegistry.getArguments().getString("background","false"));
         int events = Integer.parseInt(InstrumentationRegistry.getArguments().getString("events","480"));
         assertTrue(events >= 16 && events <= 10000);
+        int fixturePort = Integer.parseInt(InstrumentationRegistry.getArguments().getString("fixturePort", "0"));
+        assertTrue("Fixture port missing", fixturePort >= 1024 && fixturePort <= 65535);
+        io.mrarm.irc.util.DiagnosticLog.setEnabled(app, true);
         ServerConfigManager configs = ServerConfigManager.getInstance(app);
         // The freshly cleared emulator may contain the built-in starter server.
         // Create the fixture via the same validated persistence API used by the app.
@@ -113,8 +116,9 @@ public class IrcBenchmarkInstrumentedTest {
         ServerConfigData config = new ServerConfigData();
         config.uuid = UUID.fromString(NETWORK);
         config.name = "Synthetic IRC";
-        config.address = "127.0.0.1";
-        config.port = 16667;
+        // Emulator's documented alias for the host loopback interface.
+        config.address = "10.0.2.2";
+        config.port = fixturePort;
         config.ssl = false;
         config.charset = "UTF-8";
         config.nicks = Collections.singletonList("testclient");
@@ -140,7 +144,8 @@ public class IrcBenchmarkInstrumentedTest {
         ServerConnectionInfo[] ref = new ServerConnectionInfo[1];
         inst.runOnMainSync(() -> ref[0] = ServerConnectionManager.getInstance(app).createConnection(config));
         ServerConnectionInfo connection = ref[0];
-        await("connected and joined",30000,() -> connection.isConnected() && connection.hasChannel(CHANNEL));
+        await("IRC registration",30000,connection::isConnected);
+        await("IRC channel joined",30000,() -> connection.hasChannel(CHANNEL));
         inst.runOnMainSync(() -> activity.openServer(connection,CHANNEL));
         await("channel visible",20000,() -> visible(inst,activity,false));
 
@@ -177,6 +182,8 @@ public class IrcBenchmarkInstrumentedTest {
         storage.subscribeChannelMessages(CHANNEL,listener,null,null).get(10,TimeUnit.SECONDS);
         if(background) inst.runOnMainSync(() -> assertTrue(activity.moveTaskToBack(true)));
         await("requested visibility",15000,() -> visible(inst,activity,background));
+        // Diagnostics are for setup only; exclude their I/O from measured CPU.
+        io.mrarm.irc.util.DiagnosticLog.setEnabled(app, false);
         // Let initialization, storage commands and the visibility transition settle.
         SystemClock.sleep(3000);
         long[] luaBefore=metric.snapshotCounts(), historyBefore=SQLiteMessageStorageApi.performanceCounters();

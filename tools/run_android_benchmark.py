@@ -163,7 +163,7 @@ def run_scenario(args, scripts, background):
     server.bind(("127.0.0.1", 0))
     server.listen(1)
     server.settimeout(0.5)
-    adb("reverse", "tcp:16667", f"tcp:{server.getsockname()[1]}")
+    port = server.getsockname()[1]
 
     def report(line):
         print(name, line, flush=True)
@@ -175,6 +175,8 @@ def run_scenario(args, scripts, background):
             emitted.append(args.events)
             complete.set()
 
+    report(f"LISTEN host=127.0.0.1 port={port}; emulator alias=10.0.2.2")
+
     def fixture():
         try:
             with server:
@@ -184,6 +186,7 @@ def run_scenario(args, scripts, background):
                     except socket.timeout:
                         continue
                     accepted.append(client)
+                    report("ACCEPT TCP connection")
                     with client:
                         count = serve_connection(client, args.rate, args.events, 0, report, gate)
                         if count != args.events and not stop.is_set():
@@ -203,6 +206,7 @@ def run_scenario(args, scripts, background):
     proc = subprocess.Popen(["adb", "shell", "am", "instrument", "-w", "-r",
                              "-e", "class", TEST, "-e", "scripts", str(scripts).lower(),
                              "-e", "background", str(background).lower(), "-e", "events", str(args.events),
+                             "-e", "fixturePort", str(port),
                              PKG + ".test/androidx.test.runner.AndroidJUnitRunner"],
                             stdout=instrument_log, stderr=subprocess.STDOUT)
     samples, memory = [], []
@@ -210,7 +214,7 @@ def run_scenario(args, scripts, background):
                "source": subprocess.check_output(["git","rev-parse","HEAD"], text=True).strip(),
                "script_sources": [{"name": s["name"], "sha256": s["sha256"]} for s in index],
                "device": adb("shell", "getprop", "ro.build.fingerprint"),
-               "variant": "fdroidDebug", "status": "incomplete"}
+               "variant": "fdroidDebug", "fixture_port": port, "status": "incomplete"}
     try:
         deadline = time.monotonic() + 180
         while time.monotonic() < deadline:
@@ -279,8 +283,11 @@ def run_scenario(args, scripts, background):
             instrument_log.close()
             (out / "samples.json").write_text(json.dumps({"cpu": samples,"memory":memory},indent=2))
             (out / "result.json").write_text(json.dumps(summary,indent=2))
-            (out / "logcat.txt").write_text(adb("logcat", "-d", "-t", "5000", check=False))
-            adb("reverse", "--remove", "tcp:16667", check=False)
+            (out / "logcat.txt").write_text(adb("logcat", "-d", check=False))
+            for diagnostic in ("tiarca-debug.log", "tiarca-debug.1.log"):
+                data = private_read("diagnostics/" + diagnostic, check=False)
+                if data:
+                    (out / diagnostic).write_text(data)
             stop.set()
             for client in accepted:
                 try:

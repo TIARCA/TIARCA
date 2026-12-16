@@ -82,6 +82,10 @@ def serve_connection(sock, rate, count, delay, report=print, start_gate=None):
             line = raw.rstrip(b"\r").decode("utf-8", errors="replace")
             parts = line.split(" ")
             command, args = parts[0].upper(), parts[1:]
+            if start_gate is not None and not start_gate.is_set():
+                # Only protocol verbs from the synthetic client, never arguments or credentials.
+                report("CLIENT " + (command if command in {"CAP", "NICK", "USER", "PING",
+                       "JOIN", "NAMES", "MODE", "WHO", "WHOIS", "QUIT", "PONG", "AWAY"} else "OTHER"))
             if command == "CAP" and args:
                 if args[0].upper() == "LS":
                     cap = True
@@ -136,6 +140,8 @@ def serve_connection(sock, rate, count, delay, report=print, start_gate=None):
             if got_nick and got_user and not cap and not registered:
                 registered = True
                 welcome()
+                if start_gate is not None:
+                    report("REGISTERED")
     return emitted
 
 

@@ -54,7 +54,9 @@ Esegue quattro scenari, con dati dell'app azzerati **solo sull'emulatore
 usa e getta**: senza script/con AutoMod V4 e Harvester, in foreground/background.
 L'instrumentation crea la rete sintetica tramite ServerConfigManager e importa
 le copie delle sorgenti Lua incluse solo nell'APK di test. Ogni scenario usa
-una porta host effimera mappata sulla porta 16667 dell'emulatore.
+una porta host effimera raggiungibile dall'emulatore tramite l'alias 10.0.2.2
+(la fixture resta in ascolto esclusivamente sul loopback host). I log di
+diagnostica sono attivi solo durante il setup e vengono conservati negli artifact.
 La fixture aspetta che canale, configurazione degli script e visibilità siano
 verificati. Ogni scenario invia 480 eventi a 4/s (420 messaggi numerati più
 60 JOIN/PART). L'instrumentation confronta identificativi ricevuti e persistiti,
