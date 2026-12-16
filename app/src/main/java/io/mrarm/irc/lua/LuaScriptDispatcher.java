@@ -628,7 +628,7 @@ public final class LuaScriptDispatcher {
         try {
             target.send(message);
             return true;
-        } catch (RemoteException error) {
+        } catch (RemoteException | RuntimeException error) {
             pending.remove(id);
             if (identity.isEvent) sentStorage.remove(identity.scriptId);
             return false;

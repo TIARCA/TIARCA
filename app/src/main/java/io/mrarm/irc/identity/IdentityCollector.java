@@ -248,7 +248,7 @@ public final class IdentityCollector implements PassiveIdentityObserver {
                     retryDelay=1000;
                     // Full backlogs drain immediately; small arrivals during a commit
                     // join the next window rather than opening a transaction each.
-                    if(outcome==1&&g==generation&&!queue.isEmpty()&&queue.size()<BATCH) {
+                    if(outcome==1&&g==generation&&batch.size()<BATCH&&!queue.isEmpty()&&queue.size()<BATCH) {
                         scheduler.accept(this::drain,COALESCE_MS);return;
                     }
                 }
