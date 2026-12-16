@@ -14,6 +14,7 @@ import android.os.Message;
 import android.os.Messenger;
 import android.os.Process;
 import android.os.RemoteException;
+import androidx.core.os.BundleCompat;
 
 /** Isolated host; no file/network/IRC API. */
 public final class LuaDiagnosticService extends Service {
@@ -89,6 +90,13 @@ public final class LuaDiagnosticService extends Service {
         return messenger.getBinder();
     }
 
+    static ArrayList<Bundle> readEventBatch(Bundle data){
+        ArrayList<Bundle> batch=BundleCompat.getParcelableArrayList(data,EXTRA_BATCH_EVENTS,Bundle.class);
+        if(batch==null||batch.size()<2||batch.size()>LuaIpcBatch.MAX_EVENTS)return null;
+        for(Object entry:batch)if(!(entry instanceof Bundle))return null;
+        return batch;
+    }
+
     private boolean handle(Message message) {
         if(message.what==REQUEST_CPU&&message.replyTo!=null){
             Message response=Message.obtain(null,REQUEST_CPU);
@@ -105,9 +113,8 @@ public final class LuaDiagnosticService extends Service {
             return true;
         }
         if(message.what==REQUEST_EVENT_BATCH){
-            ArrayList<Bundle> batch=message.getData().getParcelableArrayList(EXTRA_BATCH_EVENTS);
-            if(message.replyTo==null||batch==null||batch.size()<2||batch.size()>LuaIpcBatch.MAX_EVENTS)return true;
-            for(Object entry:batch)if(!(entry instanceof Bundle))return true;
+            ArrayList<Bundle> batch=readEventBatch(message.getData());
+            if(message.replyTo==null||batch==null)return true;
             // Each event still has its own watchdog, STARTED, response and storage revision.
             for(Bundle data:batch){
                 Message event=Message.obtain(null,REQUEST_EVENT);

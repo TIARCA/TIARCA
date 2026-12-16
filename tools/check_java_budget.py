@@ -8,7 +8,8 @@ FINAL_LIMIT = 3_700_000
 # Temporary review allowance for the approved 2026-12-16 structural performance
 # block (PR #346, +15,611 bytes versus the previous measured baseline).
 # Keep FINAL_LIMIT unchanged; do not add unallocated growth headroom.
-REVIEW_LIMIT = 3_940_515
+# Typed Lua IPC compatibility correction: +1073 bytes, no spare headroom.
+REVIEW_LIMIT = 3_941_588
 
 
 def count_java(ref):

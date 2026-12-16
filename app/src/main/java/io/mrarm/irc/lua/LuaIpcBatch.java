@@ -1,11 +1,11 @@
 package io.mrarm.irc.lua;
 
 import android.os.Bundle;
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import static io.mrarm.irc.lua.LuaDiagnosticService.*;
 
-/** Conservative small-envelope budget; never serialize twice merely to measure a Parcel.
- * The bound is intentionally far below Binder's shared transaction buffer. */
+/** Conservative envelope budget without a second Parcel serialization. */
 final class LuaIpcBatch {
     static final int MAX_EVENTS=8;
     private static final long MAX_BYTES=64*1024L;
@@ -17,31 +17,46 @@ final class LuaIpcBatch {
             if(event==null)return false;
             bytes+=256;
             for(String key:event.keySet()){
-                bytes+=128L+stringBytes(key)+valueBytes(event.get(key));
+                bytes+=144L+2L*key.length()+valueBytes(event,key);
                 if(bytes>MAX_BYTES)return false;
             }
         }
-        return bytes<=MAX_BYTES;
+        return true;
     }
-    private static long stringBytes(String value){return value==null?16:16L+2L*value.length();}
-    private static long valueBytes(Object value){
-        if(value==null||value instanceof Integer||value instanceof Long||value instanceof Boolean)return 32;
-        if(value instanceof String)return stringBytes((String)value);
-        if(value instanceof int[])return 32L+4L*((int[])value).length;
-        if(value instanceof String[]){
-            long n=32;
-            for(String s:(String[])value){n+=stringBytes(s);if(n>MAX_BYTES)break;}
-            return n;
+    private static long valueBytes(Bundle b,String key){
+        switch(key){
+            case EXTRA_SCRIPT_ID:case EXTRA_EVENT:case EXTRA_SERVER:case EXTRA_CHANNEL:
+            case EXTRA_NICK:case EXTRA_TEXT:case EXTRA_MESSAGE_TYPE:case EXTRA_SOURCE_ID:
+            case EXTRA_HISTORY_IDENT:case EXTRA_HISTORY_HOST:
+                String s=b.getString(key);
+                return s==null?MAX_BYTES:16L+2L*s.length();
+            case EXTRA_TIME:case EXTRA_STORAGE_VERSION:
+                return b.getLong(key,Long.MIN_VALUE)==Long.MIN_VALUE?MAX_BYTES:32;
+            case EXTRA_REQUEST_ID:
+                return b.getInt(key,Integer.MIN_VALUE)==Integer.MIN_VALUE?MAX_BYTES:32;
+            case EXTRA_CHANNELS_TRUNCATED:case EXTRA_USERS_TRUNCATED:
+            case EXTRA_CAN_READ_USERS:case EXTRA_CAN_STORE:
+                return b.getBoolean(key,true)==b.getBoolean(key,false)?32:MAX_BYTES;
+            case EXTRA_CHANNEL_COUNTS:
+                int[] counts=b.getIntArray(key);
+                return counts==null?MAX_BYTES:32L+4L*counts.length;
+            case EXTRA_SENDER:
+                String[] sender=b.getStringArray(key);
+                return sender==null?MAX_BYTES:strings(Arrays.asList(sender));
+            case EXTRA_CHANNEL_NAMES:case EXTRA_USER_FIELDS:case EXTRA_ROSTER_REALNAMES:
+            case EXTRA_STORAGE_PAIRS:case EXTRA_CHANNEL_STATE:
+                return strings(b.getStringArrayList(key));
+            default:return MAX_BYTES; // Unknown fields use single-request transport.
         }
-        if(value instanceof ArrayList){
-            long n=32;
-            for(Object item:(ArrayList<?>)value){
-                if(item!=null&&!(item instanceof String))return MAX_BYTES+1;
-                n+=stringBytes((String)item);if(n>MAX_BYTES)break;
-            }
-            return n;
+    }
+    private static long strings(List<?> values){
+        if(values==null)return MAX_BYTES;
+        long n=32;
+        for(Object value:values){
+            if(value!=null&&!(value instanceof String))return MAX_BYTES;
+            n+=value==null?16:16L+2L*((String)value).length();
+            if(n>MAX_BYTES)break;
         }
-        // New/unknown wire types take the existing single-request path.
-        return MAX_BYTES+1;
+        return n;
     }
 }
