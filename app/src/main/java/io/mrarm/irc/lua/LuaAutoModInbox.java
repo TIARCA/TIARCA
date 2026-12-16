@@ -57,6 +57,11 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
     private void forgetRemoved(List<Long> ids){
         for(java.util.ArrayDeque<Row> queue:known.values())queue.removeIf(row->ids.contains(row.id));
     }
+    private void rememberComplete(String script,List<Row> rows){
+        if(spill||rows.size()>8)return;
+        for(Row row:rows)if(row.senderJson.length()+row.text.length()>8192)return;
+        known.put(script,new java.util.ArrayDeque<>(rows));
+    }
     // Private commands and other session-only events must not be readable
     // from residual SQLite pages after process death.
     private static final SecretKey transientKey=newTransientKey();
@@ -288,10 +293,10 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
         java.util.ArrayDeque<Row> queue=known.get(script);
         if(queue!=null)return cachedHead(queue);
         headQueries++;
-        try(Cursor c=rows(script,false,1)){if(c.moveToFirst())return row(c);}
-        Row result=spill?recovery.first(script):null;
-        if(result==null)rememberEmpty(script);
-        return result;
+        List<Row> fetched=new ArrayList<>(9);
+        try(Cursor c=rows(script,false,spill?1:9)){while(c.moveToNext())fetched.add(row(c));}
+        rememberComplete(script,fetched);
+        return !fetched.isEmpty()?fetched.get(0):spill?recovery.first(script):null;
     }
     /** One indexed head lookup per eligible script in one SQLite cursor.
      * Primary FIFO always precedes the recovery spool; journal-only receipts are excluded. */
@@ -311,12 +316,17 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
             return result;
         }
         headQueries++;
-        String head="SELECT (SELECT id FROM inbox WHERE script=? AND plan NOT LIKE 'J:%' ORDER BY id LIMIT 1)";
+        String head="SELECT id FROM (SELECT id FROM inbox WHERE script=? AND plan NOT LIKE 'J:%' ORDER BY id LIMIT "+(spill?1:9)+")";
         String ids=String.join(" UNION ALL ",java.util.Collections.nCopies(scripts.size(),head));
+        java.util.Map<String,List<Row>> fetched=new java.util.HashMap<>();
         try(Cursor c=getReadableDatabase().rawQuery("SELECT id,at,generation,policy,script,hash,server,channel,nick,text,source,session,sender,anchor,membership,received,plan"
-                +" FROM inbox WHERE id IN ("+ids+")",scripts.toArray(new String[0]))){
-            while(c.moveToNext()){Row r=row(c);result.put(r.script,r);}
+                +" FROM inbox WHERE id IN ("+ids+") ORDER BY id",scripts.toArray(new String[0]))){
+            while(c.moveToNext()){
+                Row r=row(c);result.putIfAbsent(r.script,r);
+                fetched.computeIfAbsent(r.script,key->new ArrayList<>(9)).add(r);
+            }
         }
+        for(String script:scripts)rememberComplete(script,fetched.getOrDefault(script,java.util.Collections.emptyList()));
         if(spill){
             List<String> missing=new ArrayList<>(scripts);
             missing.removeAll(result.keySet());
@@ -359,13 +369,19 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
         }
     }
     synchronized void plan(long id,String plan){
-        // A plan may move a journal-only row back into the FIFO. Never retain
-        // a projection whose order cannot be proved from the cached complete queue.
-        known.clear();
-        if(recovery!=null&&id>=RECOVERY_ID){recovery.plan(id,plan);return;}
-        ContentValues v=new ContentValues();v.put("plan",plan);
-        if(getWritableDatabase().update("inbox",v,"id=?",new String[]{Long.toString(id)})!=1)
-            throw new SQLiteException("Inbox row missing");
+        // A journal-only plan removes an item from the visible FIFO. Other
+        // plans may reintroduce a previously hidden row: invalidate conservatively.
+        boolean journal=plan.startsWith("J:")||plan.startsWith("j:");
+        if(!journal)known.clear();
+        try{
+            if(recovery!=null&&id>=RECOVERY_ID)recovery.plan(id,plan);
+            else{
+                ContentValues v=new ContentValues();v.put("plan",plan);
+                if(getWritableDatabase().update("inbox",v,"id=?",new String[]{Long.toString(id)})!=1)
+                    throw new SQLiteException("Inbox row missing");
+            }
+            if(journal)forgetRemoved(java.util.Collections.singletonList(id));
+        }catch(RuntimeException failure){known.clear();throw failure;}
     }
     synchronized boolean remove(long id) {
         try{

@@ -95,6 +95,19 @@ public class IdentityRecognitionArchiveTest {
         assertEquals(1,archive.readMasks(id,0,50).size());
         assertTrue(archive.findCandidates(a,32).ids.isEmpty());
     }
+    @Test public void committedMaskCacheCannotSurviveRetentionOrCrossNetworks(){
+        IdentityRecognition.Sample old=s("one","Alice","abcdef","host1","account1",now-31L*86400000L);
+        write(old);
+        assertTrue(archive.findObservationNode(old)>0);
+        archive.maintain(now,true,false);
+        assertEquals(0,archive.findObservationNode(old));
+        IdentityRecognition.Sample other=s("two","Alice","abcdef","host1","account1",now);
+        IdentityRecognition.Sample fresh=s("one","Alice","abcdef","host1","account2",now);
+        write(other,fresh);
+        long a=archive.findObservationNode(other),b=archive.findObservationNode(fresh);
+        assertTrue(a>0&&b>0);assertNotEquals(a,b);
+        assertEquals(0,archive.findObservationNode(old));
+    }
     @Test public void technicalExpiryDoesNotRefreshUnobservedKeysAndExpiresUnpinnedAccounts() {
         long old=now-20L*86400000L, future=now+11L*86400000L;
         IdentityRecognition.Sample a=s("one","Alice","abcdef","host1","account1",old);

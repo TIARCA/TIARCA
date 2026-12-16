@@ -14,7 +14,8 @@ FINAL_LIMIT = 3_700_000
 # CPU-first UI, network and workload diagnostics, exact source inventory.
 # Batched receipts and transaction-local history IDs, exact source inventory.
 # CPU-first committed FIFO and prepared statements, exact source inventory.
-REVIEW_LIMIT = 3_965_204
+# Bounded FIFO read-ahead and diagnostic cache counts.
+REVIEW_LIMIT = 3_966_363
 
 
 def count_java(ref):

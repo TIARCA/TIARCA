@@ -25,13 +25,13 @@ final class LuaEngineMetrics {
     }
 
     private final long[] counts = new long[Count.values().length];
-    private volatile long phaseDeadline;
+    private final java.util.concurrent.atomic.AtomicLong phaseDeadline=new java.util.concurrent.atomic.AtomicLong();
     private final ThreadLocal<Boolean> measuringPhase=new ThreadLocal<>();
-    void startPhaseWindow(){phaseDeadline=SystemClock.elapsedRealtime()+70_000L;}
+    void startPhaseWindow(){phaseDeadline.set(SystemClock.elapsedRealtime()+70_000L);}
     long beginPhase(){
-        long deadline=phaseDeadline;
+        long deadline=phaseDeadline.get();
         if(deadline==0)return -1;
-        if(SystemClock.elapsedRealtime()>deadline)return -1;
+        if(SystemClock.elapsedRealtime()>deadline){phaseDeadline.compareAndSet(deadline,0);return -1;}
         if(measuringPhase.get()!=null)return -1;
         long start=android.os.Debug.threadCpuTimeNanos();
         if(start>=0)measuringPhase.set(Boolean.TRUE);

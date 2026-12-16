@@ -995,7 +995,7 @@ public final class LuaScriptDispatcher {
                     +"; chiamate "+(archive[1]-oldArchive[1])+"; cache grafo hit/miss "
                     +(archive[7]-oldArchive[7])+"/"+(archive[8]-oldArchive[8]);
             report+="\nIdentity cache stima snapshot KiB "+archive[2]/1024+"; snapshot "+archive[3]
-                    +"; atomi "+archive[4]+"; nodi cache "+archive[5]+"; scope "+archive[6];
+                    +"; atomi "+archive[4]+"; maschere "+archive[9]+"; nodi cache "+archive[5]+"; scope "+archive[6];
             if(base==null){
                 long q=child==null||child[0]!=0&&child[3]<=0?-1:child[3];
                 report+="\nPSS KiB principale "+(p<=0?"n/d":p)+"; Lua "+(q<0?"n/d":q)+"; totale "+(p<=0||q<0?"n/d":p+q);

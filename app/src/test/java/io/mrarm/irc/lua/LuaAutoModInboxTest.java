@@ -140,6 +140,25 @@ public class LuaAutoModInboxTest {
         }finally{inbox.close();deleteDatabase(file);}
     }
 
+    @Test public void coldSmallQueuesAreReadOnceAndJournalPlanOnlyRemovesOwnRow(){
+        File file=file();LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
+        try{
+            long a=add(inbox,"","a","hash","net","first","s:1",1,1,1,SENDER,"",0,0);
+            long b=add(inbox,"","b","hash","net","second","s:2",2,1,1,SENDER,"",0,0);
+            long c=add(inbox,"","a","hash","net","third","s:3",3,1,1,SENDER,"",0,0);
+            inbox.close();inbox=new LuaAutoModInbox(context,file);
+            assertEquals(a,inbox.firsts(Arrays.asList("a","b")).get("a").id);
+            long queries=inbox.headCounters()[0];
+            inbox.plan(a,"J:[0,\"{}\"]");
+            assertEquals(c,inbox.first("a").id);
+            assertEquals(b,inbox.first("b").id);
+            assertEquals(queries,inbox.headCounters()[0]);
+            inbox.plan(a,"");
+            assertEquals(a,inbox.first("a").id);
+            assertTrue(inbox.headCounters()[0]>queries);
+        }finally{inbox.close();deleteDatabase(file);}
+    }
+
     @Test public void receiptDeletionLeavesOtherScriptsAndRowsIntact(){
         File file=file();LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
         try{

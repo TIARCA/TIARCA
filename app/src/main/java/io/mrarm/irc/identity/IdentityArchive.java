@@ -65,11 +65,11 @@ public final class IdentityArchive {
     public static long[] performanceStats(Context context){
         IdentityArchive archive;
         synchronized(IdentityArchive.class){archive=instance;}
-        long[] result={perfCpu.get(),perfCalls.get(),0,0,0,0,0,0,0};
+        long[] result={perfCpu.get(),perfCalls.get(),0,0,0,0,0,0,0,0};
         if(archive!=null&&archive.context==context.getApplicationContext())synchronized(archive){
             result[2]=archive.cacheBytes;result[3]=archive.cache.size();result[4]=archive.committedAtoms.size();
             result[5]=archive.componentCache.members.size();result[6]=archive.liveScopes.size();
-            result[7]=archive.componentHits;result[8]=archive.componentMisses;
+            result[7]=archive.componentHits;result[8]=archive.componentMisses;result[9]=archive.committedMasks.size();
         }
         return result;
     }

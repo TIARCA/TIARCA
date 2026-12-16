@@ -133,6 +133,10 @@ jobs:
         if: matrix.flavor == 'Standard'
         run: python tools/check_java_budget.py
 
+      - name: Test deterministic IRC performance fixture
+        if: matrix.flavor == 'Standard'
+        run: python tools/perf_irc_fixture.py --self-test
+
       - name: Test reproducibility audit classifier
         if: matrix.flavor == 'Standard'
         run: python tools/test_ci_reproducibility.py
