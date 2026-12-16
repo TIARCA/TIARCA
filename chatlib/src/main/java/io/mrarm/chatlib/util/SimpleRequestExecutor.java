@@ -10,7 +10,9 @@ import java.util.concurrent.Future;
 
 public class SimpleRequestExecutor {
 
-    private ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ExecutorService executor;
+    public SimpleRequestExecutor(){executor=Executors.newSingleThreadExecutor();}
+    public SimpleRequestExecutor(String name){executor=Executors.newSingleThreadExecutor(r->new Thread(r,name));}
 
     public void shutdown() { executor.shutdown(); }
 

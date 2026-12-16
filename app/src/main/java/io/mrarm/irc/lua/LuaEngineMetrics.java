@@ -1,7 +1,12 @@
 package io.mrarm.irc.lua;
 import static io.mrarm.irc.lua.LuaEngineMetrics.Count.*;
 
-import java.util.Locale;
+import java.util.*;
+import java.io.*;
+import android.os.Process;
+import android.os.SystemClock;
+import android.system.Os;
+import android.system.OsConstants;
 
 /** Process-wide, bounded, in-memory diagnostic counters. No IRC text or identities. */
 final class LuaEngineMetrics {
@@ -37,8 +42,8 @@ final class LuaEngineMetrics {
     synchronized void beginOutage(long now) {
         if (outageSince >= 0) return;
         outageSince = now;
-        outageIngressStart = count(Count.OUTAGE_INGRESS);
-        outageSlotsStart = count(Count.OUTAGE_SLOTS);
+        outageIngressStart = count(OUTAGE_INGRESS);
+        outageSlotsStart = count(OUTAGE_SLOTS);
     }
 
     synchronized void unavailable(boolean engineAbsent) {
@@ -53,8 +58,8 @@ final class LuaEngineMetrics {
         outageSince = -1;
         if (!recovered) return null;
         inc(RECOVERED);
-        return new Gap(duration, count(Count.OUTAGE_INGRESS) - outageIngressStart,
-                count(Count.OUTAGE_SLOTS) - outageSlotsStart);
+        return new Gap(duration, count(OUTAGE_INGRESS) - outageIngressStart,
+                count(OUTAGE_SLOTS) - outageSlotsStart);
     }
 
     synchronized String outageLine(long now) {
@@ -65,18 +70,56 @@ final class LuaEngineMetrics {
     }
 
     static final class Cpu {
-        long start=-1,at,cpu,window;
-        double recent=Double.NaN,peak;
-        String sample(String label,long origin,long now,long used,int cores) {
-            if(used<0||now<=origin||cores<=0)return label+": n/d";
-            if(start!=origin||used<cpu){start=origin;at=origin;cpu=0;peak=0;}
-            window=now-at;
-            if(window<=0)return label+": n/d";
-            recent=(used-cpu)*100d/window/cores;
-            peak=Math.max(peak,recent);
-            at=now;cpu=used;
-            return String.format(Locale.ROOT,"%s: %.2f%% (%.1fs); media %.2f%%; picco %.2f%%",
-                    label,recent,window/1000d,used*100d/(now-origin)/cores,peak);
+        static final String[] LABELS={"Totale","Principale","IRC + parser/eventi","Worker identita","Worker cronologie","Lua host","Main/UI","Lua sandbox","Altro/non attribuito"};
+        final long at,used;
+        final Map<String,long[]> threads=new HashMap<>();
+        boolean available=true;
+
+        static int group(String name,boolean main){
+            if(main)return 6;
+            if(name.startsWith("IRC Connection")||name.equals("TiarcaIRC"))return 2;
+            if(name.startsWith("IdentityArchive")||name.equals("PrivateRoute")||name.startsWith("HistoricalAvata"))return 3;
+            if(name.equals("TiarcaStorage"))return 4;
+            return name.startsWith("tiarca-lua-")?5:-1;
+        }
+        Cpu(long at,long used){this.at=at;this.used=used;}
+        Cpu(){
+            this(SystemClock.elapsedRealtime(),Process.getElapsedCpuTime());
+            try{
+                long hz=Os.sysconf(OsConstants._SC_CLK_TCK);
+                for(File task:new File("/proc/self/task").listFiles()){
+                    try(BufferedReader in=new BufferedReader(new FileReader(new File(task,"stat")))){
+                        String stat=in.readLine();
+                        int end=stat.lastIndexOf(')');
+                        int g=group(stat.substring(stat.indexOf('(')+1,end),task.getName().equals(""+Process.myPid()));
+                        if(g<0)continue;
+                        String[] v=stat.substring(end+2).split(" +");
+                        threads.put(task.getName()+":"+v[19],new long[]{g,(Long.parseLong(v[11])+Long.parseLong(v[12]))*1000/hz});
+                    }catch(FileNotFoundException gone){if(task.exists())available=false;}
+                }
+            }catch(IOException|RuntimeException e){available=false;}
+        }
+        static String pct(long cpu,long ms){
+            return cpu<0||ms<=0?"n/d":String.format(Locale.ROOT,"%.2f%%",100d*cpu/ms);
+        }
+        String report(Cpu base,long[] child,long[] old){
+            long ms=at-(base==null?Process.getStartElapsedRealtime():base.at),app=used-(base==null?0:base.used);
+            long lua=child==null||Math.abs(child[1]-at)>=1000?-1:base==null?child[2]:
+                    old!=null&&child[0]==old[0]&&Math.abs(old[1]-base.at)<1000?child[2]-old[2]:-1;
+            long[] totals=new long[LABELS.length];
+            totals[0]=lua<0?-1:app+lua;totals[1]=totals[8]=app;totals[7]=lua;
+            for(String key:threads.keySet()){
+                long[] v=threads.get(key),prior=base==null?null:base.threads.get(key);
+                if(base==null||prior!=null){
+                    long n=Math.max(0,v[1]-(prior==null?0:prior[1]));
+                    totals[(int)v[0]]+=n;totals[8]-=n;
+                }
+            }
+            if(!available||base!=null&&!base.available){Arrays.fill(totals,2,7,-1);totals[8]=-1;}
+            StringBuilder out=new StringBuilder(base==null?"dall'avvio (processi attuali)":(ms/1000d)+" s");
+            for(int j=0;j<totals.length;j++)
+                out.append('\n').append(LABELS[j]).append(": ").append(pct(totals[j],ms));
+            return out.toString();
         }
     }
     static final class Latency {
@@ -93,7 +136,7 @@ final class LuaEngineMetrics {
         }
     }
 
-    synchronized void inc(Count c) { counts[c.ordinal()]++; }
+    void inc(Count c) { add(c,1); }
     synchronized void add(Count c, long n) { counts[c.ordinal()] += n; }
     synchronized long count(Count c) { return counts[c.ordinal()]; }
     synchronized void queue(long n) { queue.add(n); }
@@ -107,38 +150,31 @@ final class LuaEngineMetrics {
         peak = Math.max(peak, bytes);
     }
     synchronized void memoryUnavailable() { memory = -1; }
-    private String c(Count k) { return Long.toString(counts[k.ordinal()]); }
+    private long c(Count k) { return counts[k.ordinal()]; }
+    synchronized String counters(String format,Count... keys){
+        Object[] values=new Object[keys.length];
+        for(int i=0;i<keys.length;i++)values[i]=c(keys[i]);
+        return String.format(Locale.ROOT,format,values);
+    }
 
     synchronized String[] lines() {
         return new String[]{
             "Motore Lua globale (tutte le reti), da " + Math.max(0, (System.nanoTime()-since)/1000000000L) + " s",
-            "Eventi ingresso: ricevuti " + c(RECEIVED) + "; accodati " + c(ENQUEUED)
-                    + "; senza destinatari " + c(FILTERED) + "; sospesi/assenti " + c(UNAVAILABLE),
-            "Ingressi persi: coda piena " + c(INPUT_FULL) + "; post fallito " + c(POST_FAILED)
-                    + "; invalidati " + c(STALE_INPUT),
-            "Consegne script: preparate " + c(PREPARED) + "; saturazioni slot " + c(SLOT_FULL)
-                    + "; rifiuti " + c(DISPATCH_REJECTED) + "; slot annullati " + c(CANCELLED_SLOTS),
-            "IPC: inviati " + c(IPC_SENT) + "; errori invio " + c(IPC_FAILED)
-                    + "; risposte " + c(REPLIED),
-            "Consegne completate " + c(COMPLETED) + "; callback fallite " + c(CALLBACK_FAILED)
-                    + "; effetti scartati " + c(EFFECTS_SKIPPED)
-                    + "; destinatari AutoMod non piu verificabili " + c(STALE_MODERATION_TARGET),
-            "Sandbox: arresti osservati " + c(SANDBOX_EXIT)
-                    + "; LOW_MEMORY " + c(EXIT_LOW_MEMORY) + "; sistema " + c(EXIT_SYSTEM)
-                    + "; crash/ANR " + c(EXIT_CRASH) + "; incerti " + c(EXIT_UNKNOWN),
-            "Sandbox: tentativi bind " + c(BIND_ATTEMPT) + "; falliti "
-                    + c(BIND_FAILURE) + "; connessioni ripristinate " + c(RECOVERED),
+            counters("Eventi ingresso: ricevuti %d; accodati %d; senza destinatari %d; sospesi/assenti %d",RECEIVED,ENQUEUED,FILTERED,UNAVAILABLE),
+            counters("Ingressi persi: coda piena %d; post fallito %d; invalidati %d",INPUT_FULL,POST_FAILED,STALE_INPUT),
+            counters("Consegne script: preparate %d; saturazioni slot %d; rifiuti %d; slot annullati %d",PREPARED,SLOT_FULL,DISPATCH_REJECTED,CANCELLED_SLOTS),
+            counters("IPC: inviati %d; errori invio %d; risposte %d",IPC_SENT,IPC_FAILED,REPLIED),
+            counters("Consegne completate %d; callback fallite %d; effetti scartati %d; destinatari AutoMod non piu verificabili %d",COMPLETED,CALLBACK_FAILED,EFFECTS_SKIPPED,STALE_MODERATION_TARGET),
+            counters("Sandbox: arresti osservati %d; LOW_MEMORY %d; sistema %d; crash/ANR %d; incerti %d",SANDBOX_EXIT,EXIT_LOW_MEMORY,EXIT_SYSTEM,EXIT_CRASH,EXIT_UNKNOWN),
+            counters("Sandbox: tentativi bind %d; falliti %d; connessioni ripristinate %d",BIND_ATTEMPT,BIND_FAILURE,RECOVERED),
             "Latenza media/max: coda " + queue.display() + "; IPC " + ipc.display(),
             "Latenza media/max: JNI " + nativeCall.display() + "; totale " + total.display(),
-            "Roster: righe inviate " + c(ROSTER_ROWS)
-                    + "; query identita " + c(IDENTITY_QUERY),
-            "Storage: snapshot IPC " + c(STORAGE_SNAPSHOT) + "; transazioni " + c(STORAGE_TRANSACTION)
-                    + "; scritture riuscite " + c(STORAGE_WRITE) + "; no-op " + c(STORAGE_NOOP)
-                    + "; errori " + c(STORAGE_FAILURE),
+            counters("Roster: righe inviate %d; query identita %d",ROSTER_ROWS,IDENTITY_QUERY),
+            counters("Storage: snapshot IPC %d; transazioni %d; scritture riuscite %d; no-op %d; errori %d",STORAGE_SNAPSHOT,STORAGE_TRANSACTION,STORAGE_WRITE,STORAGE_NOOP,STORAGE_FAILURE),
             "Filtro prima di Lua: "+c(SCOPE_FILTERED)+"; callback vuote senza ricevuta: "+c(NO_ACTION),
             "Storage media/max: " + storage.display(),
-            "Journal: scritture " + c(JOURNAL_WRITE) + "; errori " + c(JOURNAL_FAILURE),
-            "Batch: commit ingressi "+c(INBOX_BATCH)+"; callback journal accodate "+c(JOURNAL_PLANNED)+"; sync batch "+c(JOURNAL_SYNC),
+            counters("Journal: scritture %d; errori %d",JOURNAL_WRITE,JOURNAL_FAILURE),
+            counters("Batch: commit ingressi %d; callback journal accodate %d; sync batch %d",INBOX_BATCH,JOURNAL_PLANNED,JOURNAL_SYNC),
             "Allocazioni Lua (byte): ultimo campione " + (memory < 0 ? "n/d" : memory)
                     + "; massimo campionato " + (peak < 0 ? "n/d" : peak)
         };

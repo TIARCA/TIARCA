@@ -37,7 +37,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     private static final SimpleDateFormat fileNameFormat = new SimpleDateFormat("'messages-'yyyy-MM-dd'.db'", Locale.getDefault());
 
-    private final SimpleRequestExecutor executor = new SimpleRequestExecutor();
+    private final SimpleRequestExecutor executor = new SimpleRequestExecutor("TiarcaStorage");
     private final List<MessageListener> globalListeners = new ArrayList<>();
     private final Map<String, List<MessageListener>> listeners = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private final File directory;

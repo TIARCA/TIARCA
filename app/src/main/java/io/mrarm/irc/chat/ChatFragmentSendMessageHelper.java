@@ -366,6 +366,10 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
         }
         final SpannableString draft = new SpannableString(mSendText.getText());
         String text = draft.toString().trim();
+        if("/perf".equalsIgnoreCase(text)){
+            LuaScriptDispatcher.get(mContext).perf(mFragment.getConnectionInfo());
+            onMessageSent();return;
+        }
         if(text.regionMatches(true,0,"/avatar",0,7)&&(text.length()==7||Character.isWhitespace(text.charAt(7)))){
             if(!"perf".equalsIgnoreCase(text.substring(7).trim())){onClientCommandError("Uso: /avatar perf");return;}
             LuaScriptDispatcher.get(mContext).avatarPerf(mFragment.getConnectionInfo());

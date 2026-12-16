@@ -29,7 +29,7 @@ public class IRCConnection extends ServerConnectionApi {
     private boolean disposed;
     private final MessageHandler inputHandler;
     private final List<DisconnectListener> disconnectListeners = new ArrayList<>();
-    private final SimpleRequestExecutor executor = new SimpleRequestExecutor();
+    private final SimpleRequestExecutor executor = new SimpleRequestExecutor("TiarcaIRC");
 
     private static final class Attempt {
         final IRCConnectionRequest request;

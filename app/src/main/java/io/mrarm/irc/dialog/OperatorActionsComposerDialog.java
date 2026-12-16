@@ -1,6 +1,7 @@
 package io.mrarm.irc.dialog;
 
 import android.content.Context;
+import android.graphics.Typeface;
 import android.content.DialogInterface;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -20,7 +21,7 @@ import io.mrarm.chatlib.dto.NickWithPrefix;
 import io.mrarm.chatlib.irc.IRCConnection;
 import io.mrarm.chatlib.irc.IrcIdentityCache;
 import io.mrarm.chatlib.irc.ServerSupportList;
-import io.mrarm.irc.R;
+import static io.mrarm.irc.R.string.*;
 import io.mrarm.irc.ServerConnectionInfo;
 import io.mrarm.irc.config.OperatorReasonSettings;
 import io.mrarm.irc.util.ChannelOperatorUtils;
@@ -120,7 +121,7 @@ public final class OperatorActionsComposerDialog {
         TextView t=new TextView(context);t.setText(value);t.setTextSize(size);return t;
     }
     private void section(LinearLayout l,String title) {
-        TextView t=text(title,14);t.setTypeface(null,android.graphics.Typeface.BOLD);
+        TextView t=text(title,14);t.setTypeface(null,Typeface.BOLD);
         t.setPadding(0,dp(8),0,dp(2));l.addView(t);
     }
     private Button button(LinearLayout row,String label,Runnable action) {
@@ -155,20 +156,20 @@ public final class OperatorActionsComposerDialog {
         };
     }
     private void confirm(int message,Runnable r) {
-        new AlertDialog.Builder(context).setMessage(message).setNegativeButton(R.string.action_cancel,null)
-                .setPositiveButton(R.string.action_ok,(d,w)->r.run()).show();
+        new AlertDialog.Builder(context).setMessage(message).setNegativeButton(action_cancel,null)
+                .setPositiveButton(action_ok,(d,w)->r.run()).show();
     }
     private void menu(String title,String[] labels,Consumer<Integer> choose) {
         new AlertDialog.Builder(context).setTitle(title).setItems(labels,(d,i)->choose.accept(i))
-                .setNegativeButton(R.string.action_cancel,null).show();
+                .setNegativeButton(action_cancel,null).show();
     }
 
     private String kindLabel(Kind kind) {
         switch (kind) {
-            case KICK: return tr(R.string.operator_composer_kick);
-            case UNBAN: return tr(R.string.operator_composer_remove_ban);
+            case KICK: return tr(operator_composer_kick);
+            case UNBAN: return tr(operator_composer_remove_ban);
             case MODE: return "MODE";
-            default: return tr(R.string.operator_composer_ban);
+            default: return tr(operator_composer_ban);
         }
     }
 
@@ -179,49 +180,49 @@ public final class OperatorActionsComposerDialog {
                 (a.unauthenticated ? "U:" : "") + (a.matching == '\0' ? "" : a.matching + ":");
         return kindLabel(a.kind) + (prefix.isEmpty() ? "" : " · " + prefix) +
                 (a.kind == Kind.UNBAN ? "" : " · " +
-                        (a.duration.isEmpty() ? tr(R.string.operator_seq_permanent) : a.duration));
+                        (a.duration.isEmpty() ? tr(operator_seq_permanent) : a.duration));
     }
 
     private String targetLabel(Target target) {
         switch (target) {
-            case HOST: return tr(R.string.operator_composer_host);
-            case REDUCED_HOST: return tr(R.string.operator_seq_reduced);
-            case NICK: return tr(R.string.operator_composer_nickname);
-            case IDENT: return tr(R.string.operator_composer_ident);
+            case HOST: return tr(operator_composer_host);
+            case REDUCED_HOST: return tr(operator_seq_reduced);
+            case NICK: return tr(operator_composer_nickname);
+            case IDENT: return tr(operator_composer_ident);
             case IDENT_HOST: return "Ident + Host";
             case NICK_HOST: return "Nick + Host";
             case FULL_MASK: return "Nick + Ident + Host";
-            case ACCOUNT_NICK: return tr(R.string.operator_seq_account_nick);
-            default: return tr(R.string.operator_seq_custom);
+            case ACCOUNT_NICK: return tr(operator_seq_account_nick);
+            default: return tr(operator_seq_custom);
         }
     }
 
     private String codeLabel(char c, boolean acting) {
-        if (c == '\0') return acting ? tr(R.string.operator_composer_ban) : tr(R.string.operator_seq_standard);
+        if (c == '\0') return acting ? tr(operator_composer_ban) : tr(operator_seq_standard);
         switch (c) {
-            case 'm': return tr(R.string.operator_composer_mute);
-            case 'N': return tr(R.string.operator_composer_nonick);
-            case 'u': return tr(R.string.operator_composer_auditorium);
-            case 'R': return tr(R.string.operator_composer_account);
-            case 'U': return tr(R.string.operator_composer_unauth);
-            case 'G': return tr(R.string.operator_composer_country);
+            case 'm': return tr(operator_composer_mute);
+            case 'N': return tr(operator_composer_nonick);
+            case 'u': return tr(operator_composer_auditorium);
+            case 'R': return tr(operator_composer_account);
+            case 'U': return tr(operator_composer_unauth);
+            case 'G': return tr(operator_composer_country);
             case 'a': return "a: RealMask";
             case 'r': return "r: Realname";
             case 'A': return "A: INVITE";
-            case 'c': return "c: " + tr(R.string.operator_seq_block_colors);
+            case 'c': return "c: " + tr(operator_seq_block_colors);
             case 'C': return "C: CTCP";
-            case 'S': return "S: " + tr(R.string.operator_seq_strip_colors);
+            case 'S': return "S: " + tr(operator_seq_strip_colors);
             case 'T': return "T: NOTICE";
             case 'Q': return "Q: KICK";
-            case 'j': return "j: " + tr(R.string.operator_seq_channel);
+            case 'j': return "j: " + tr(operator_seq_channel);
             case 's': return "s: Server";
-            case 'z': return "z: " + tr(R.string.operator_seq_certificate);
+            case 'z': return "z: " + tr(operator_seq_certificate);
             case 'B': return "B: Bot";
             case 'o': return "o: IRCop";
             case 'O': return "O: IRCop";
-            case 'n': return "n: " + tr(R.string.operator_seq_class);
+            case 'n': return "n: " + tr(operator_seq_class);
             case 'w': return "w: Gateway";
-            case 'b': return "b: " + tr(R.string.operator_seq_shared);
+            case 'b': return "b: " + tr(operator_seq_shared);
             default: return c + ":";
         }
     }
@@ -229,7 +230,7 @@ public final class OperatorActionsComposerDialog {
 
     private boolean put(int index,Action a) {
         if(index<0) {
-            if(actions.size()>=MAX_ACTIONS) {toast(tr(R.string.operator_seq_limit));return false;}
+            if(actions.size()>=MAX_ACTIONS) {toast(tr(operator_seq_limit));return false;}
             actions.add(a);
         } else actions.set(index,a);
         return true;
@@ -240,24 +241,24 @@ public final class OperatorActionsComposerDialog {
             if(index<0)resetEditor();else loadEditor(index,list.get(index));
             refresh();
         };
-        if(actions.isEmpty()&&!manual&&editingIndex<0) r.run();else confirm(R.string.operator_seq_replace,r);
+        if(actions.isEmpty()&&!manual&&editingIndex<0) r.run();else confirm(operator_seq_replace,r);
     }
     private void refresh() {
         refreshModes();
         sequence.removeAllViews();
-        if(actions.isEmpty()) sequence.addView(text(tr(R.string.operator_seq_empty),13));
+        if(actions.isEmpty()) sequence.addView(text(tr(operator_seq_empty),13));
         for(int i=0;i<actions.size();i++) {
             final int index=i;
             Action a=actions.get(i);
             String detail=a.kind==Kind.KICK?a.reason:a.kind==Kind.MODE?state.nick:actionMask(a,state,dialect);
-            TextView label=text((i+1)+". "+actionLabel(a)+"\n"+(detail==null?tr(R.string.operator_seq_invalid):detail),13);
+            TextView label=text((i+1)+". "+actionLabel(a)+"\n"+(detail==null?tr(operator_seq_invalid):detail),13);
             label.setPadding(dp(4),dp(6),dp(4),dp(4));
             if(editingIndex<0) label.setOnClickListener(v->edit(index,a));
             sequence.addView(label);
             LinearLayout row=group(true);
-            button(row,tr(R.string.operator_seq_edit),()->edit(index,a)).setEnabled(editingIndex<0);
-            Button more=button(row,"⋮",()->menu(actionLabel(a),new String[]{tr(R.string.operator_seq_up),
-                    tr(R.string.operator_seq_down),tr(R.string.operator_seq_duplicate),tr(R.string.operator_seq_delete)},choice->{
+            button(row,tr(operator_seq_edit),()->edit(index,a)).setEnabled(editingIndex<0);
+            Button more=button(row,"⋮",()->menu(actionLabel(a),new String[]{tr(operator_seq_up),
+                    tr(operator_seq_down),tr(operator_seq_duplicate),tr(operator_seq_delete)},choice->{
                 if(linkedIndex>=0)resetEditor();
                 if(choice==0&&index>0) Collections.swap(actions,index,index-1);
                 if(choice==1&&index+1<actions.size()) Collections.swap(actions,index,index+1);
@@ -265,7 +266,7 @@ public final class OperatorActionsComposerDialog {
                 if(choice==3) actions.remove(index);
                 refresh();
             }));
-            more.setContentDescription(tr(R.string.operator_seq_more));
+            more.setContentDescription(tr(operator_seq_more));
             more.setEnabled(editingIndex<0);
             sequence.addView(row);
             View line=new View(context);line.setBackgroundColor(0xFF808080);
@@ -280,9 +281,9 @@ public final class OperatorActionsComposerDialog {
     private void buildReason(LinearLayout content) {
         reasons=OperatorReasonSettings.getReasons(context);
         List<String> labels=new ArrayList<>(reasons);
-        labels.add(tr(R.string.operator_custom_reason));
-        reasonChoice=select(content,tr(R.string.operator_reason_optional),labels,0);
-        reasonText=field(content,tr(R.string.operator_reason_optional),"");
+        labels.add(tr(operator_custom_reason));
+        reasonChoice=select(content,tr(operator_reason_optional),labels,0);
+        reasonText=field(content,tr(operator_reason_optional),"");
         Runnable update=()->{
             reasonText.setVisibility(reasonChoice.getSelectedItemPosition()==reasons.size()?View.VISIBLE:View.GONE);
             if(linkedIndex>=0)for(int i=0;i<actions.size();i++)
@@ -320,14 +321,14 @@ public final class OperatorActionsComposerDialog {
         boolean linked=linkedIndex>=0;
         editingIndex=linked?-1:index;
         editor.removeAllViews();
-        if(index>=0&&!linked) section(editor,tr(R.string.operator_seq_edit)+" #"+(index+1));
+        if(index>=0&&!linked) section(editor,tr(operator_seq_edit)+" #"+(index+1));
         List<Kind> kinds=new ArrayList<>(Arrays.asList(Kind.BAN,Kind.UNBAN));
         if(present) kinds.add(Kind.KICK);
         if(!memberModes().isEmpty()) kinds.add(Kind.MODE);
         if(!kinds.contains(a.kind)) kinds.add(a.kind);
         List<String> labels=new ArrayList<>();
         for(Kind k:kinds) labels.add(kindLabel(k));
-        Spinner kind=select(editor,tr(R.string.operator_seq_type),labels,kinds.indexOf(a.kind));
+        Spinner kind=select(editor,tr(operator_seq_type),labels,kinds.indexOf(a.kind));
         kind.setEnabled(!linked);
         LinearLayout fields=group(false);editor.addView(fields);
         if(a.kind==Kind.KICK&&!linked) chooseReason(a.reason);
@@ -344,16 +345,16 @@ public final class OperatorActionsComposerDialog {
             }
         });
         LinearLayout row=group(true);
-        button(row,index<0?"+ "+tr(R.string.operator_seq_add):tr(R.string.action_ok),()->{
+        button(row,index<0?"+ "+tr(operator_seq_add):tr(action_ok),()->{
             if(kind.getSelectedItemPosition()<0||kinds.get(kind.getSelectedItemPosition())!=shown[0]) return;
             Action x=readAction.get();
             Result r=buildSequence(state,dialect,Collections.singletonList(x));
             if(r.error!=null||(x.kind==Kind.KICK&&!present)||(x.kind==Kind.MODE&&!memberModes().contains(x.mode))) {
-                error.setText(r.error==null?tr(R.string.operator_seq_invalid):r.error);return;
+                error.setText(r.error==null?tr(operator_seq_invalid):r.error);return;
             }
             if(linked||put(index,x)) {resetEditor();refresh();}
         });
-        if(index>=0&&!linked) button(row,tr(R.string.action_cancel),()->{resetEditor();refresh();});
+        if(index>=0&&!linked) button(row,tr(action_cancel),()->{resetEditor();refresh();});
         editor.addView(row);editor.addView(error);
     }
     private void renderFields(LinearLayout fields,Action a) {
@@ -392,16 +393,16 @@ public final class OperatorActionsComposerDialog {
         for(char c:matches) ml.add(codeLabel(c,false));
         List<Target> targets=Arrays.asList(Target.values());
         for(Target t:targets) tl.add(targetLabel(t));
-        Spinner acting=select(form,tr(R.string.operator_composer_acting),al,acts.indexOf(a.acting));
-        Spinner matching=select(form,tr(R.string.operator_composer_matching),ml,matches.indexOf(a.matching));
-        CheckBox unauth=new CheckBox(context);unauth.setText(R.string.operator_composer_unauth);
+        Spinner acting=select(form,tr(operator_composer_acting),al,acts.indexOf(a.acting));
+        Spinner matching=select(form,tr(operator_composer_matching),ml,matches.indexOf(a.matching));
+        CheckBox unauth=new CheckBox(context);unauth.setText(operator_composer_unauth);
         unauth.setChecked(a.unauthenticated);form.addView(unauth);
         LinearLayout masks=group(false);form.addView(masks);
-        Spinner target=select(masks,tr(R.string.operator_composer_mask_match),tl,targets.indexOf(a.target));
-        EditText custom=field(masks,tr(R.string.operator_mask),a.customMask);
-        EditText value=field(form,tr(R.string.operator_seq_match_value),a.value);
+        Spinner target=select(masks,tr(operator_composer_mask_match),tl,targets.indexOf(a.target));
+        EditText custom=field(masks,tr(operator_mask),a.customMask);
+        EditText value=field(form,tr(operator_seq_match_value),a.value);
         LinearLayout timing=group(false);form.addView(timing);
-        EditText duration=field(timing,tr(R.string.operator_seq_permanent)+" / 15m / 3h / 24h",a.duration);
+        EditText duration=field(timing,tr(operator_seq_permanent)+" / 15m / 3h / 24h",a.duration);
         LinearLayout row=group(true);
         for(String d:new String[]{"","15m","1h","3h","6h","24h"})
             button(row,d.isEmpty()?"∞":d,()->duration.setText(d));
@@ -428,7 +429,7 @@ public final class OperatorActionsComposerDialog {
             String selected=x.duration.isEmpty()?"∞":x.duration;
             for(int i=0;i<row.getChildCount();i++){
                 Button b=(Button)row.getChildAt(i);
-                b.setTypeface(null,selected.contentEquals(b.getText())?1:0);
+                b.setTypeface(null,selected.contentEquals(b.getText())?Typeface.BOLD:Typeface.NORMAL);
             }
             if(linkedIndex>=0){
                 actions.set(linkedIndex,x);refresh();
@@ -442,10 +443,10 @@ public final class OperatorActionsComposerDialog {
 
     private void kill() {
         if(!present||!targetCurrent()||!ChannelOperatorUtils.hasOperatorPrivileges(connection,state.channel,false)) {
-            toast(tr(R.string.operator_seq_stale));return;
+            toast(tr(operator_seq_stale));return;
         }
         for(Map.Entry<Character,Boolean> e:state.currentModes.entrySet())
-            if(e.getValue()&&e.getKey()!='v') {toast(tr(R.string.operator_seq_protected));return;}
+            if(e.getValue()&&e.getKey()!='v') {toast(tr(operator_seq_protected));return;}
         boolean voice=Boolean.TRUE.equals(state.currentModes.get('v'));
         String reason=defaultReason();
         Result r=buildKill(state,dialect,voice,reason);
@@ -458,10 +459,10 @@ public final class OperatorActionsComposerDialog {
         replace(plan,plan.size()-1);
     }
     private void quick(LinearLayout content) {
-        section(content,tr(R.string.operator_seq_presets));
+        section(content,tr(operator_seq_presets));
         LinearLayout row=group(true);
-        button(row,tr(R.string.operator_composer_kick),()->quickPlan(true,false)).setEnabled(present);
-        button(row,tr(R.string.operator_composer_ban),()->quickPlan(false,true));
+        button(row,tr(operator_composer_kick),()->quickPlan(true,false)).setEnabled(present);
+        button(row,tr(operator_composer_ban),()->quickPlan(false,true));
         button(row,"Kick + Ban",()->quickPlan(true,true)).setEnabled(present);
         button(row,"Kill",this::kill).setEnabled(present && dialect.supportsActing('N') &&
                 dialect.supportsActing('m') && dialect.supportsMatching('a') && dialect.supportsMatching('U'));
@@ -474,8 +475,8 @@ public final class OperatorActionsComposerDialog {
         }
         content.addView(restrictions);
         LinearLayout saved=group(true);
-        button(saved,tr(R.string.operator_seq_saved),this::presets);
-        button(saved,tr(R.string.operator_seq_save),this::savePreset);content.addView(saved);
+        button(saved,tr(operator_seq_saved),this::presets);
+        button(saved,tr(operator_seq_save),this::savePreset);content.addView(saved);
     }
 
     // Versioned rules contain only selectors, not the current user's mask or matching value.
@@ -510,33 +511,33 @@ public final class OperatorActionsComposerDialog {
     }
     private void savePreset() {
         if(editingIndex>=0||manual||actions.isEmpty()||buildSequence(state,dialect,actions).error!=null) {
-            toast(tr(R.string.operator_seq_save_structured));return;
+            toast(tr(operator_seq_save_structured));return;
         }
         try {namePreset(readPresets(),-1,encode());}
-        catch(JSONException e) {toast(tr(R.string.operator_seq_save_literal));}
+        catch(JSONException e) {toast(tr(operator_seq_save_literal));}
     }
     private void namePreset(JSONArray list,int index,JSONArray rules) throws JSONException {
-        EditText name=new EditText(context);name.setSingleLine(true);name.setHint(R.string.operator_seq_name);
+        EditText name=new EditText(context);name.setSingleLine(true);name.setHint(operator_seq_name);
         if(index>=0) name.setText(list.getJSONObject(index).getString("name"));
-        AlertDialog dialog=new AlertDialog.Builder(context).setTitle(R.string.operator_seq_name).setView(name)
-                .setNegativeButton(R.string.action_cancel,null).setPositiveButton(R.string.action_ok,null).create();
+        AlertDialog dialog=new AlertDialog.Builder(context).setTitle(operator_seq_name).setView(name)
+                .setNegativeButton(action_cancel,null).setPositiveButton(action_ok,null).create();
         dialog.setOnShowListener(v->dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(b->{
             String title=name.getText().toString().trim();
-            if(title.isEmpty()||title.length()>60) {name.setError(tr(R.string.operator_seq_name));return;}
+            if(title.isEmpty()||title.length()>60) {name.setError(tr(operator_seq_name));return;}
             try {
                 int slot=index;
                 for(int i=0;i<list.length();i++) if(title.equalsIgnoreCase(list.getJSONObject(i).getString("name"))) {
-                    if(index>=0&&index!=i) {name.setError(tr(R.string.operator_seq_replace));return;}slot=i;
+                    if(index>=0&&index!=i) {name.setError(tr(operator_seq_replace));return;}slot=i;
                 }
-                if(slot<0&&list.length()>=30) {toast(tr(R.string.operator_seq_limit));return;}
+                if(slot<0&&list.length()>=30) {toast(tr(operator_seq_limit));return;}
                 JSONObject item=new JSONObject().put("name",title).put("actions",rules);
                 int destination=slot;
                 Runnable save=()->{
                     try {if(destination<0) list.put(item);else list.put(destination,item);store(list);dialog.dismiss();}
-                    catch(JSONException e) {toast(tr(R.string.operator_seq_invalid));}
+                    catch(JSONException e) {toast(tr(operator_seq_invalid));}
                 };
-                if(index<0&&slot>=0) confirm(R.string.operator_seq_replace,save);else save.run();
-            } catch(JSONException e) {toast(tr(R.string.operator_seq_invalid));}
+                if(index<0&&slot>=0) confirm(operator_seq_replace,save);else save.run();
+            } catch(JSONException e) {toast(tr(operator_seq_invalid));}
         }));dialog.show();
     }
     private void presets() {
@@ -544,40 +545,40 @@ public final class OperatorActionsComposerDialog {
             JSONArray list=readPresets();
             String[] names=new String[list.length()+1];
             for(int i=0;i<list.length();i++) names[i]=list.getJSONObject(i).getString("name");
-            names[list.length()]=tr(R.string.operator_seq_reset);
-            menu(tr(R.string.operator_seq_saved),names,i->{
-                if(i==list.length()) confirm(R.string.operator_seq_reset_confirm,
+            names[list.length()]=tr(operator_seq_reset);
+            menu(tr(operator_seq_saved),names,i->{
+                if(i==list.length()) confirm(operator_seq_reset_confirm,
                         ()->DefaultPreferences.get(context).edit().remove(PRESETS).apply());
                 else presetMenu(list,i,names[i]);
             });
-        } catch(JSONException e) {confirm(R.string.operator_seq_reset_confirm,
+        } catch(JSONException e) {confirm(operator_seq_reset_confirm,
                 ()->DefaultPreferences.get(context).edit().remove(PRESETS).apply());}
     }
     private void presetMenu(JSONArray list,int i,String name) {
-        menu(name,new String[]{tr(R.string.operator_seq_load),tr(R.string.operator_seq_name),
-                tr(R.string.operator_seq_delete),tr(R.string.operator_seq_up),tr(R.string.operator_seq_down)},choice->{
+        menu(name,new String[]{tr(operator_seq_load),tr(operator_seq_name),
+                tr(operator_seq_delete),tr(operator_seq_up),tr(operator_seq_down)},choice->{
             try {
                 JSONArray rules=list.getJSONObject(i).getJSONArray("actions");
                 if(choice==0) replace(decode(rules),-1);
                 else if(choice==1) namePreset(list,i,rules);
-                else if(choice==2) confirm(R.string.operator_seq_delete_confirm,()->{list.remove(i);store(list);});
+                else if(choice==2) confirm(operator_seq_delete_confirm,()->{list.remove(i);store(list);});
                 else {
                     int j=choice==3?i-1:i+1;
                     if(j>=0&&j<list.length()) {Object tmp=list.get(i);list.put(i,list.get(j));list.put(j,tmp);store(list);}
                 }
-            } catch(JSONException|IllegalArgumentException e) {toast(tr(R.string.operator_seq_invalid));}
+            } catch(JSONException|IllegalArgumentException e) {toast(tr(operator_seq_invalid));}
         });
     }
 
     private void updatePreview() {
         if(preview==null) return;
         Result result=buildSequence(state,dialect,actions);
-        if(manual) warning.setText(R.string.operator_composer_modified);
+        if(manual) warning.setText(operator_composer_modified);
         else {updating=true;preview.setText(result.preview());updating=false;warning.setText(result.error==null?"":result.error);}
         regenerate.setVisibility(manual?View.VISIBLE:View.GONE);
         if(execute!=null) {
             Result parsed=parsePreview(preview.getText().toString(),state.channel);
-            execute.setText(context.getString(R.string.operator_seq_execute,parsed.commands.size()));
+            execute.setText(context.getString(operator_seq_execute,parsed.commands.size()));
             execute.setEnabled(editingIndex<0&&parsed.error==null&&(manual||result.error==null));
         }
     }
@@ -630,10 +631,10 @@ public final class OperatorActionsComposerDialog {
     }
     private void execute(AlertDialog dialog) {
         if(editingIndex>=0) return;
-        if(!targetCurrent()) {toast(tr(R.string.operator_seq_stale));return;}
+        if(!targetCurrent()) {toast(tr(operator_seq_stale));return;}
         Result generated=buildSequence(state,dialect,actions),parsed=parsePreview(preview.getText().toString(),state.channel);
         if((!manual&&generated.error!=null)||parsed.error!=null||!validSelected(parsed.commands)) {
-            warning.setText(tr(R.string.operator_seq_invalid));return;
+            warning.setText(tr(operator_seq_invalid));return;
         }
         execute.setEnabled(false);dialog.dismiss();
         new Thread(()->{
@@ -646,7 +647,7 @@ public final class OperatorActionsComposerDialog {
             } catch(Exception failure) {if(failure instanceof InterruptedException) Thread.currentThread().interrupt();}
             int completed=sent;
             new android.os.Handler(android.os.Looper.getMainLooper()).post(()->
-                    toast(context.getString(R.string.lua_eject_sent,completed,parsed.commands.size())));
+                    toast(context.getString(lua_eject_sent,completed,parsed.commands.size())));
         },"operator-sequence").start();
     }
 
@@ -658,29 +659,29 @@ public final class OperatorActionsComposerDialog {
     public void show() {
         LinearLayout content=group(false);content.setPadding(dp(8),dp(2),dp(8),dp(6));
         scroll=new ScrollView(context);scroll.setFocusableInTouchMode(true);scroll.addView(content);
-        section(content,context.getString(R.string.operator_composer_user_modes,state.channel));
+        section(content,context.getString(operator_composer_user_modes,state.channel));
         TextView identity=text(state.nick+"!"+(state.ident==null?"*":state.ident)+"@"+(state.host==null?"*":state.host),14);
         identity.setTextIsSelectable(true);content.addView(identity);
-        content.addView(text(context.getString(R.string.operator_composer_details,
+        content.addView(text(context.getString(operator_composer_details,
                 state.realname==null?"—":state.realname,state.account==null?"—":state.account),12));
         modeRow=group(true);content.addView(modeRow);
         buildReason(content);quick(content);
         editor=group(false);content.addView(editor);resetEditor();
-        section(content,tr(R.string.operator_seq_sequence));
+        section(content,tr(operator_seq_sequence));
         sequence=group(false);content.addView(sequence);
         LinearLayout row=group(true);
-        button(row,tr(R.string.operator_seq_clear),()->replace(Collections.emptyList(),-1));content.addView(row);
-        preview=new EditText(context);preview.setTextSize(12);preview.setTypeface(android.graphics.Typeface.MONOSPACE);
+        button(row,tr(operator_seq_clear),()->replace(Collections.emptyList(),-1));content.addView(row);
+        preview=new EditText(context);preview.setTextSize(12);preview.setTypeface(Typeface.MONOSPACE);
         preview.setMinLines(2);preview.setMaxLines(8);preview.setGravity(Gravity.TOP|Gravity.START);
         preview.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI);preview.setHorizontallyScrolling(false);
-        LinearLayout header=group(true);button(header,tr(R.string.operator_composer_preview)+" ▾",()->
+        LinearLayout header=group(true);button(header,tr(operator_composer_preview)+" ▾",()->
                 preview.setVisibility(preview.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
         content.addView(header);content.addView(preview);warning=text("",12);content.addView(warning);
-        regenerate=new Button(context);regenerate.setText(R.string.operator_composer_regenerate);
+        regenerate=new Button(context);regenerate.setText(operator_composer_regenerate);
         regenerate.setOnClickListener(v->{manual=false;updatePreview();});content.addView(regenerate);
         preview.addTextChangedListener(watch(()->{if(!updating){manual=true;updatePreview();}}));
-        AlertDialog dialog=new AlertDialog.Builder(context).setTitle(context.getString(R.string.operator_actions_for,state.channel))
-                .setView(scroll).setNegativeButton(R.string.action_cancel,null).setPositiveButton(R.string.action_ok,null).create();
+        AlertDialog dialog=new AlertDialog.Builder(context).setTitle(context.getString(operator_actions_for,state.channel))
+                .setView(scroll).setNegativeButton(action_cancel,null).setPositiveButton(action_ok,null).create();
         dialog.setOnShowListener(v->{execute=dialog.getButton(DialogInterface.BUTTON_POSITIVE);
             execute.setOnClickListener(b->execute(dialog));updatePreview();});
         Window window=dialog.getWindow();

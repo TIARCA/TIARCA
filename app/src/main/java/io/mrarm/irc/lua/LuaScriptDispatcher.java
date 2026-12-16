@@ -116,9 +116,7 @@ public final class LuaScriptDispatcher {
     private final AtomicLong observationSequence = new AtomicLong();
     private final LuaDispatchSlots dispatchSlots = new LuaDispatchSlots();
     private final LuaEngineMetrics metrics = new LuaEngineMetrics();
-    private final Cpu appCpu=new Cpu(),sandboxCpu=new Cpu(),
-            sandboxWorkerCpu=new Cpu(),ioCpu=new Cpu(),writerCpu=new Cpu();
-    private final long workerStart=SystemClock.elapsedRealtime();
+    private volatile int perfRun;
     private final LuaAutoModInbox inbox;
     private final LuaScriptPolicyEpochs inboxPolicies = new LuaScriptPolicyEpochs();
     private String initializedSession;
@@ -372,6 +370,7 @@ public final class LuaScriptDispatcher {
             running = true;
             writer.post(()->{ingress.resumeRetries();initializeInbox();});
             reconcileBinding();
+            perfRun++;
             main.removeCallbacks(timerTick);
             main.postDelayed(timerTick, TICK_INTERVAL_MS);
         });
@@ -815,7 +814,7 @@ public final class LuaScriptDispatcher {
     public void avatarPerf(ServerConnectionInfo connection){
         io.post(()->{for(String line:SimosnapAvatarLoader.perf(context)){
             DiagnosticLog.i(context,"AVATAR",()->line);
-            main.post(()->emitConsole(connection,"[Avatar] "+line));
+            postConsole(connection,"[Avatar] "+line);
         }});
     }
     public boolean onCommand(ServerConnectionInfo connection, String channel, String command) {
@@ -927,7 +926,7 @@ public final class LuaScriptDispatcher {
             logModerationSent(connection,script,request,channel,action,nick,detail);
         },ignored -> {
             if(automatic)autoTransportFailed(connection,script,request,action);
-            else main.post(() -> emitConsole(connection,"[Lua: "+script.name+"] "+action+": scrittura IRC fallita"));
+            else postConsole(connection,"[Lua: "+script.name+"] "+action+": scrittura IRC fallita");
         });
         moderationPacer.dispatched(request.server,SystemClock.elapsedRealtime());
         if(automatic)metrics.inc(AUTO_TRANSPORT_REQUESTED);
@@ -954,33 +953,43 @@ public final class LuaScriptDispatcher {
         });
     }
 
-    private void reportCpu(ServerConnectionInfo connection){
-        int cores=Runtime.getRuntime().availableProcessors();
-        long now=SystemClock.elapsedRealtime();
-        emitConsole(connection,"[Lua] "+appCpu.sample("CPU principale (100%= "+cores+" core)",Process.getStartElapsedRealtime(),now,Process.getElapsedCpuTime(),cores));
-        double app=appCpu.recent;long window=appCpu.window;
-        workerCpu(connection,io,ioCpu,"CPU coordinatore",cores);
-        workerCpu(connection,writer,writerCpu,"CPU ingressi",cores);
-        Messenger target=remote;
-        if(target==null){emitConsole(connection,"[Lua] CPU sandbox: non connesso");return;}
-        Message request=Message.obtain(null,REQUEST_CPU);
-        request.replyTo=new Messenger(new Handler(main.getLooper(),reply->{
-            long[] c=reply.getData().getLongArray("cpu");
-            if(remote==target&&running&&c!=null&&c.length==5){
-                emitConsole(connection,"[Lua] "+sandboxCpu.sample("CPU sandbox",c[0],c[1],c[2],cores));
-                emitConsole(connection,"[Lua] "+sandboxWorkerCpu.sample("CPU worker sandbox",c[3],c[1],c[4],cores));
-                if(Math.abs(window-sandboxCpu.window)<1000&&window>=1000&&Math.abs(now-c[1])<1000)
-                    emitConsole(connection,String.format(Locale.ROOT,"[Lua] CPU totale (intervalli allineati circa): %.2f%%",app+sandboxCpu.recent));
-            }
-            return true;
-        }));
-        try{target.send(request);}catch(RemoteException ignored){emitConsole(connection,"[Lua] CPU sandbox: n/d");}
+    private void postConsole(ServerConnectionInfo conn,String... lines){
+        main.post(()->{for(String line:lines)emitConsole(conn,line);});
     }
-    private void workerCpu(ServerConnectionInfo connection,Handler handler,Cpu meter,String label,int cores){
-        handler.post(()->{
-            String line=meter.sample(label,workerStart,SystemClock.elapsedRealtime(),Math.floorDiv(Debug.threadCpuTimeNanos(),1000000L),cores);
-            main.post(()->{if(running)emitConsole(connection,"[Lua] "+line);});
-        });
+    public void perf(ServerConnectionInfo conn){
+        int run=++perfRun;
+        emitConsole(conn,"[Perf] CPU 100%=1 core; campioni 10/60 s");
+        io.post(()->samplePerf(conn,run,null,null));
+    }
+    private void samplePerf(ServerConnectionInfo conn,int run,Cpu base,long[] old){
+        if(run!=perfRun)return;
+        Cpu host=new Cpu();
+        long p=base==null?Debug.getPss():-1;
+        Messenger target=remote;
+        boolean[] done={false};
+        java.util.function.Consumer<long[]> finish=c->{
+            if(done[0]||run!=perfRun)return;
+            done[0]=true;
+            final long[] child=remote==target?c:null;
+            String report=host.report(base,child,old);
+            if(base==null){
+                long q=child==null||child[0]!=0&&child[3]<=0?-1:child[3];
+                report+="\nPSS KiB principale "+(p<=0?"n/d":p)+"; Lua "+(q<0?"n/d":q)+"; totale "+(p<=0||q<0?"n/d":p+q);
+                io.postDelayed(()->samplePerf(conn,run,host,child),10000);
+                io.postDelayed(()->samplePerf(conn,run,host,child),60000);
+            }
+            String text="[Perf] "+report;
+            main.post(()->{if(run==perfRun)emitConsole(conn,text);});
+        };
+        if(target==null){finish.accept(new long[]{0,host.at,0,0});return;}
+        Message req=Message.obtain(null,REQUEST_CPU);
+        req.arg1=base==null?1:0;
+        req.replyTo=new Messenger(new Handler(io.getLooper(),reply->{
+            long[] c=reply.getData().getLongArray("cpu");
+            finish.accept(c!=null&&c.length==4?c:null);return true;
+        }));
+        io.postDelayed(()->finish.accept(null),4000);
+        try{target.send(req);}catch(RemoteException ignored){finish.accept(null);}
     }
 
     private void showBuiltinCommand(ServerConnectionInfo connection, String builtin) {
@@ -991,43 +1000,31 @@ public final class LuaScriptDispatcher {
                     "status - motore, script, errori e coda","perf - contatori e latenze del motore globale",
                     "stop | start - sospende o riprende sulla rete","restart - reinizializza gli script di questa rete",
                     "log - ultimi messaggi degli script sulla rete","mask help | mod help - guida degli script",
-                    "avatar perf - cache e download avatar"})lines.add("[Lua] /lua "+help);
+                    "avatar perf - cache e download avatar"})lines.add("/lua "+help);
         } else if ("list".equals(builtin)) {
             List<Script> scripts = store.enabledOn(server);
-            lines.add("[Lua] " + connection.getName() + " - script abilitati: " +
+            lines.add(connection.getName() + " - script abilitati: " +
                     scripts.size() + (console.isRestarting(server) ?
                             " (riavvio in corso)" :
                             console.isPaused(server) ? " (sospesi)" : ""));
             for (Script script : scripts)
-                lines.add("[Lua] " + script.name);
+                lines.add(script.name);
         } else if ("log".equals(builtin)) {
             List<LuaConsoleState.LogLine> history = console.logs(server);
-            lines.add("[Lua] " + connection.getName() + " - ultimi log: " + history.size());
-            if (history.isEmpty()) lines.add("[Lua] Nessun log disponibile");
+            lines.add(connection.getName() + " - ultimi log: " + history.size());
+            if (history.isEmpty()) lines.add("Nessun log disponibile");
             for (LuaConsoleState.LogLine line : history)
-                lines.add("[Lua] " + line.script + ": " + line.message);
+                lines.add(line.script + ": " + line.message);
         } else if ("perf".equals(builtin)) {
-            reportCpu(connection);
-            for (String line : metrics.lines()) lines.add("[Lua] " + line);
-            lines.add("[Lua] " + metrics.outageLine(SystemClock.elapsedRealtime()));
-            lines.add("[Lua] Ingressi: "+ingress.pending()+"; picco "+ingress.peak()
+            perf(connection);
+            for (String line : metrics.lines()) lines.add(line);
+            lines.add(metrics.outageLine(SystemClock.elapsedRealtime()));
+            lines.add("Ingressi: "+ingress.pending()+"; picco "+ingress.peak()
                     +"; callback attivi "+dispatchSlots.size()+"/"+dispatchSlots.peak());
-            lines.add("[Lua] AutoMod azioni in attesa: "+autoEffects.size()+"; picco "+autoEffects.peak()
-                    +"; accodate "+metrics.count(AUTO_EFFECT_QUEUED)
-                    +"; consegnate al trasporto "+metrics.count(AUTO_EFFECT_HANDLED)
-                    +"; rifiutate "+metrics.count(AUTO_EFFECT_REJECTED)
-                    +"; invalidate "+metrics.count(AUTO_EFFECT_INVALIDATED)
-                    +"; attese anti-flood "+metrics.count(AUTO_EFFECT_WAIT));
-            lines.add("[Lua] AutoMod trasporto (richieste, non conferme IRC): "
-                    +metrics.count(AUTO_TRANSPORT_REQUESTED)
-                    +"; scritture riuscite "+metrics.count(AUTO_TRANSPORT_WRITTEN)
-                    +"; fallite "+metrics.count(AUTO_TRANSPORT_FAILED));
-            lines.add("[Lua] FIFO SQLite: salvati " + metrics.count(INBOX_WRITTEN)
-                    + "; completati " + metrics.count(INBOX_COMMITTED)
-                    + "; recuperati " + metrics.count(INBOX_REPLAYED)
-                    + "; invalidati " + metrics.count(INBOX_DISCARDED)
-                    + "; residui da processi precedenti " + metrics.count(INBOX_ABANDONED)
-                    + "; errori " + metrics.count(INBOX_FAILURE));
+            lines.add("AutoMod azioni in attesa: "+autoEffects.size()+"; picco "+autoEffects.peak()
+                    +metrics.counters("; accodate %d; consegnate al trasporto %d; rifiutate %d; invalidate %d; attese anti-flood %d",AUTO_EFFECT_QUEUED,AUTO_EFFECT_HANDLED,AUTO_EFFECT_REJECTED,AUTO_EFFECT_INVALIDATED,AUTO_EFFECT_WAIT));
+            lines.add(metrics.counters("AutoMod trasporto (richieste, non conferme IRC): %d; scritture riuscite %d; fallite %d",AUTO_TRANSPORT_REQUESTED,AUTO_TRANSPORT_WRITTEN,AUTO_TRANSPORT_FAILED));
+            lines.add(metrics.counters("FIFO SQLite: salvati %d; completati %d; recuperati %d; invalidati %d; residui da processi precedenti %d; errori %d",INBOX_WRITTEN,INBOX_COMMITTED,INBOX_REPLAYED,INBOX_DISCARDED,INBOX_ABANDONED,INBOX_FAILURE));
             io.post(() -> {
                 try {
                     long identities=IdentityArchive.diskBytes(context);
@@ -1035,21 +1032,14 @@ public final class LuaScriptDispatcher {
                     long queue=inbox.diskBytes();
                     Runtime runtime=Runtime.getRuntime();
                     long heap=runtime.totalMemory()-runtime.freeMemory();
-                    long pss=Debug.getPss();
                     String disk="[Lua] SQLite su disco (byte, inclusi WAL/SHM/journal): identita "
                             +identities+"; storage Lua "+moderation+"; inbox "+queue
                             +"; totale "+(identities+moderation+queue);
-                    String memory="[Lua] Processo principale: heap Java usato "+heap
-                            +" byte; PSS "+(pss>0?pss+" KiB":"n/d")
-                            +" (non include il processo Lua isolato)";
+                    String memory="[Lua] Heap Java principale: "+heap+" byte";
                     String spool="[Lua] Inbox: "+inbox.count()+" righe; recovery "+inbox.recovering();
-                    main.post(() -> {
-                        emitConsole(connection,disk);
-                        emitConsole(connection,memory);
-                        emitConsole(connection,spool);
-                    });
+                    postConsole(connection,disk,memory,spool);
                 } catch(RuntimeException failure) {
-                    main.post(() -> emitConsole(connection,"[Lua] Misure SQLite/RAM non disponibili"));
+                    postConsole(connection,"[Lua] Misure SQLite/RAM non disponibili");
                 }
             });
         } else if ("status".equals(builtin)) {
@@ -1064,7 +1054,7 @@ public final class LuaScriptDispatcher {
             });
             return;
         }
-        for (String line : lines) emitConsole(connection, line);
+        for (String line : lines) emitConsole(connection, "[Lua] "+line);
     }
 
     private void showNetworkStatus(ServerConnectionInfo connection, int queued) {
@@ -2979,7 +2969,7 @@ public final class LuaScriptDispatcher {
                 String result = "[Lua: " + script.name + "] " + channel + " - " + nick +
                         ": " + context.getString(R.string.lua_eject_sent, completed, checked.size()) +
                         "\n" + String.join("\n", checked.subList(0, completed));
-                main.post(() -> emitConsole(connection, result));
+                postConsole(connection,result);
             } catch (RuntimeException failure) {
                 ejectFailure(connection, script.id, realMask, "confirmation unavailable");
             } finally {
@@ -3002,7 +2992,7 @@ public final class LuaScriptDispatcher {
                 "; no moderation commands sent." +
                 (realMask ? " Use Espelli manually if appropriate." : "");
         store.recordLog(scriptId, error);
-        main.post(() -> emitConsole(connection, error));
+        postConsole(connection,error);
     }
 
     /** Resume only original approved local command. */
@@ -3031,8 +3021,7 @@ public final class LuaScriptDispatcher {
             return;
         }
         final long registration = api.getServerConnectionData().getRegistrationTimeMillis();
-        main.post(() -> emitConsole(connection, (realMask ? "Kill" : "Espelli") +
-                ": WHOIS " + nick + " (identity incomplete)"));
+        postConsole(connection,(realMask?"Kill":"Espelli")+": WHOIS "+nick+" (identity incomplete)");
         api.sendWhois(nick, info -> io.post(() -> {
             if (!killWhoisCurrent(connection, api, request, originalSlot) ||
                     api.getServerConnectionData().getRegistrationTimeMillis() != registration) return;

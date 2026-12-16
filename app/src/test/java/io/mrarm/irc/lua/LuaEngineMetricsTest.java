@@ -4,16 +4,34 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class LuaEngineMetricsTest {
-    @Test public void cpuUsesElapsedIntervalAndCoreCountAndResetsOnNewProcess() {
-        LuaEngineMetrics.Cpu c=new LuaEngineMetrics.Cpu();
-        c.sample("main",100,1100,400,4);
-        assertEquals(10,c.recent,0.001);
-        c.sample("main",100,2100,600,4);
-        assertEquals(5,c.recent,0.001);
-        assertEquals(10,c.peak,0.001);
-        c.sample("sandbox",2200,3200,800,4);
-        assertEquals(20,c.recent,0.001);
-        assertEquals(20,c.peak,0.001);
+    @Test public void cpuUsesOneCoreAndNamesWorkers() {
+        assertEquals("4.00%",LuaEngineMetrics.Cpu.pct(400,10000));
+        assertEquals("150.00%",LuaEngineMetrics.Cpu.pct(15000,10000));
+        assertEquals("n/d",LuaEngineMetrics.Cpu.pct(-1,10000));
+        assertEquals(2,LuaEngineMetrics.Cpu.group("IRC Connection ",false));
+        assertEquals(4,LuaEngineMetrics.Cpu.group("TiarcaStorage",false));
+        assertEquals(6,LuaEngineMetrics.Cpu.group("app",true));
+    }
+
+    @Test public void performanceReportAccountsForKnownThreadsAndSandbox(){
+        LuaEngineMetrics.Cpu before=new LuaEngineMetrics.Cpu(10000,500);
+        LuaEngineMetrics.Cpu after=new LuaEngineMetrics.Cpu(20000,2000);
+        before.threads.put("reader",new long[]{2,100});
+        after.threads.put("reader",new long[]{2,500});
+        after.threads.put("new",new long[]{4,200});
+        long[] old={1,10000,100,0},child={1,20000,300,0};
+        String report=after.report(before,child,old);
+        assertTrue(report.contains("Totale: 17.00%"));
+        assertTrue(report.contains("Principale: 15.00%"));
+        assertTrue(report.contains("IRC + parser/eventi: 4.00%"));
+        assertTrue(report.contains("Lua sandbox: 2.00%"));
+        assertTrue(report.contains("Altro/non attribuito: 11.00%"));
+        child[0]=2;
+        assertTrue(after.report(before,child,old).contains("Totale: n/d"));
+        child[0]=1;child[1]=22000;
+        assertTrue(after.report(before,child,old).contains("Lua sandbox: n/d"));
+        after.available=false;
+        assertTrue(after.report(before,child,old).contains("Worker identita: n/d"));
     }
 
     @Test public void outageCountersExcludePausedIngressAndKeepSlotsSeparate() {

@@ -68,7 +68,6 @@ public final class LuaDiagnosticService extends Service {
     private final Handler watchdog = new Handler(Looper.getMainLooper());
     private final AtomicInteger activeCall =
             new AtomicInteger();
-    private final long workerStart=SystemClock.elapsedRealtime();
     private HandlerThread worker;
     private Messenger messenger;
     // Worker owns scoped overrides; other VMs uninterrupted.
@@ -94,8 +93,8 @@ public final class LuaDiagnosticService extends Service {
             Message response=Message.obtain(null,REQUEST_CPU);
             response.getData().putLongArray("cpu",new long[]{Process.getStartElapsedRealtime(),
                     SystemClock.elapsedRealtime(),Process.getElapsedCpuTime(),
-                    workerStart,Math.floorDiv(android.os.Debug.threadCpuTimeNanos(),1000000L)});
-            try{message.replyTo.send(response);}catch(RemoteException ignored){}
+                    message.arg1==1?android.os.Debug.getPss():-1});
+            send(message,response);
             return true;
         }
         if (message.what == REQUEST_RESET) {
@@ -134,57 +133,36 @@ public final class LuaDiagnosticService extends Service {
                 result = "ERROR: unsupported diagnostic";
         }
         Message response = Message.obtain(null, RESPONSE_PROBE);
-        Bundle payload = new Bundle();
+        Bundle payload = response.getData();
         payload.putString(EXTRA_RESULT, result);
         payload.putBoolean(EXTRA_ISOLATED, Process.isIsolated());
         payload.putInt(EXTRA_PID, Process.myPid());
-        response.setData(payload);
-        try {
-            message.replyTo.send(response);
-        } catch (RemoteException ignored) {
-            // Activity gone.
-        }
+        send(message,response);
         return true;
     }
 
     private void handleUserScript(Message message) {
         if (message.replyTo == null) return;
         // Started means execution, not Binder enqueue.
-        Message started = Message.obtain(null, RESPONSE_SCRIPT_STARTED);
-        Bundle startedData = new Bundle();
-        startedData.putString(EXTRA_SCRIPT_ID,
-                message.getData().getString(EXTRA_SCRIPT_ID));
-        startedData.putInt(EXTRA_REQUEST_ID,
-                message.getData().getInt(EXTRA_REQUEST_ID));
+        Message started = scriptReply(message,RESPONSE_SCRIPT_STARTED);
+        Bundle startedData = started.getData();
         // Host metadata, never Lua input.
         startedData.putInt(EXTRA_PID, Process.myPid());
         startedData.putInt(EXTRA_PROCESS_UID, Process.myUid());
         startedData.putString(EXTRA_PROCESS_NAME, android.app.Application.getProcessName());
         startedData.putLong(EXTRA_STARTED_AT, System.currentTimeMillis());
-        started.setData(startedData);
-        try {
-            message.replyTo.send(started);
-        } catch (RemoteException ignored) {
-            return;
-        }
+        if(!send(message,started))return;
         // Independent main watchdog kills only the sandbox if native call sticks.
         final int generation = activeCall.incrementAndGet();
         Runnable timeout = () -> {
             if (activeCall.get() != generation) return;
             // Report timeout before killing non-interruptible native call.
-            Message response = Message.obtain(null, RESPONSE_SCRIPT);
-            Bundle payload = new Bundle();
-            payload.putString(EXTRA_SCRIPT_ID,
-                    message.getData().getString(EXTRA_SCRIPT_ID));
-            payload.putInt(EXTRA_REQUEST_ID,
-                    message.getData().getInt(EXTRA_REQUEST_ID));
+            Message response = scriptReply(message,RESPONSE_SCRIPT);
+            Bundle payload=response.getData();
             payload.putString(EXTRA_STATUS, "ERROR: Lua execution exceeded 3-second watchdog");
             payload.putStringArrayList(EXTRA_ACTIONS, new ArrayList<>());
-            response.setData(payload);
             try {
-                message.replyTo.send(response);
-            } catch (RemoteException ignored) {
-                // Host gone; still kill sandbox.
+                send(message,response);
             } finally {
                 Process.killProcess(Process.myPid());
             }
@@ -208,7 +186,7 @@ public final class LuaDiagnosticService extends Service {
         try {
             if (message.what == REQUEST_LOAD) {
                 byte[] source = request.getByteArray(EXTRA_SOURCE);
-                String network = request.getString(EXTRA_SERVER, "");
+                String network = request.getString(EXTRA_SERVER, ""),key=scriptId+":"+network;
                 boolean scoped = !network.isEmpty();
                 String runtimeId = scriptId;
                 if (scoped) {
@@ -218,11 +196,11 @@ public final class LuaDiagnosticService extends Service {
                             throw new IllegalArgumentException("invalid network");
                         // Deterministic JNI UUID.
                         runtimeId = java.util.UUID.nameUUIDFromBytes(
-                                (scriptId + ":" + network).getBytes(
+                                key.getBytes(
                                         java.nio.charset.StandardCharsets.UTF_8)).toString();
                     } catch (IllegalArgumentException invalid) {
                         status = "ERROR: invalid restart network";
-                        returnReply(message, scriptId, status, actions);
+                        returnReply(message,status,actions);
                         return;
                     }
                 }
@@ -232,8 +210,8 @@ public final class LuaDiagnosticService extends Service {
                 if ("OK".equals(status))
                     request.putInt(EXTRA_EVENT_MASK, NativeLuaRuntime.eventMask(runtimeId));
                 if (scoped) {
-                    if ("OK".equals(status)) scopedRuntimeIds.put(scriptId + ":" + network, runtimeId);
-                    else scopedRuntimeIds.remove(scriptId + ":" + network);
+                    if ("OK".equals(status)) scopedRuntimeIds.put(key,runtimeId);
+                    else scopedRuntimeIds.remove(key);
                 }
             } else {
                 status = dispatchEvent(scriptId, request, actions);
@@ -242,7 +220,7 @@ public final class LuaDiagnosticService extends Service {
             status = "ERROR: Lua runtime exception";
         }
 
-        returnReply(message, scriptId, status, actions);
+        returnReply(message,status,actions);
     }
 
     /** Validate IPC before native VM. */
@@ -357,24 +335,29 @@ public final class LuaDiagnosticService extends Service {
         return result;
     }
 
-    private void returnReply(Message message, String scriptId, String status,
-                             ArrayList<String> actions) {
-        Message response = Message.obtain(null, RESPONSE_SCRIPT);
-        Bundle payload = new Bundle();
-        payload.putString(EXTRA_SCRIPT_ID, scriptId);
-        payload.putInt(EXTRA_REQUEST_ID, message.getData().getInt(EXTRA_REQUEST_ID));
+    private void returnReply(Message message,String status,ArrayList<String> actions) {
+        Message response=scriptReply(message,RESPONSE_SCRIPT);
+        Bundle payload=response.getData();
         payload.putString(EXTRA_STATUS, status);
         payload.putLong(EXTRA_LUA_BYTES, NativeLuaRuntime.allocatedBytes());
         payload.putLong(EXTRA_NATIVE_NANOS, message.getData().getLong(EXTRA_NATIVE_NANOS, -1));
         if (message.what == REQUEST_LOAD && "OK".equals(status))
             payload.putInt(EXTRA_EVENT_MASK, message.getData().getInt(EXTRA_EVENT_MASK, -1));
         payload.putStringArrayList(EXTRA_ACTIONS, actions);
-        response.setData(payload);
-        try {
-            message.replyTo.send(response);
-        } catch (RemoteException ignored) {
-            // Host gone.
-        }
+        send(message,response);
+    }
+
+    private static Message scriptReply(Message request,int type){
+        Message response=Message.obtain(null,type);
+        Bundle data=response.getData();
+        Bundle source=request.getData();
+        data.putString(EXTRA_SCRIPT_ID,source.getString(EXTRA_SCRIPT_ID));
+        data.putInt(EXTRA_REQUEST_ID,source.getInt(EXTRA_REQUEST_ID));
+        return response;
+    }
+    private static boolean send(Message request,Message response){
+        try{request.replyTo.send(response);return true;}
+        catch(RemoteException ignored){return false;}
     }
 
     @Override public void onDestroy() {
