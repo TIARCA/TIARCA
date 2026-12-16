@@ -19,7 +19,6 @@ public final class OperatorCommandComposer {
     public static final class Dialect {
         private final String prefix;
         private final String advertised;
-        private final String accountAdvertised;
         private final boolean named;
 
         public Dialect(String extban, String accountExtban) {
@@ -33,7 +32,6 @@ public final class OperatorCommandComposer {
                 advertised = extban.substring(comma + 1);
                 named = "~".equals(prefix);
             }
-            accountAdvertised = accountExtban == null ? "" : accountExtban;
         }
 
         public boolean isInspStyle() { return prefix != null && prefix.isEmpty(); }
@@ -69,13 +67,11 @@ public final class OperatorCommandComposer {
             if (!named) return null;
             String name;
             switch (code) {
-                case 'R': name = "account"; break;
-                case 'U': name = "account"; break;
+                case 'R': case 'U': name = "account"; break;
                 case 'G': name = "country"; break;
                 case 'r': name = "realname"; break;
                 case 'j': name = "channel"; break;
                 case 'z': name = "certfp"; break;
-                case 's': name = null; break;
                 default: return null;
             }
             return hasName(name) ? "~" + name + ":" : null;
@@ -92,18 +88,13 @@ public final class OperatorCommandComposer {
                                    Map<Character, String> values) {
             String token = matching(code);
             if (token == null) return null;
-            String value;
             if (code == 'U') {
                 // UnrealIRCd uses ~account:0 for every unauthenticated user.
                 // It cannot preserve a host mask, so never silently broaden a host-specific ban.
                 if (named) return "*!*@*".equals(hostMask) ? "~account:0" : null;
                 return token + hostMask;
             }
-            if (code == 'R') {
-                value = account;
-            } else {
-                value = values.get(code);
-            }
+            String value = code == 'R' ? account : values.get(code);
             if (!validParameter(value)) return null;
             return token + value;
         }
@@ -112,9 +103,7 @@ public final class OperatorCommandComposer {
             if (duration == null || !duration.matches("(?i)[1-9][0-9]{0,8}[smhdw]")) return null;
             if (isInspStyle()) return "TBAN " + channel + " " + duration + " " + mask;
             if (!hasName("time")) return null;
-            long count;
-            try { count = Long.parseLong(duration.substring(0, duration.length() - 1)); }
-            catch (NumberFormatException ex) { return null; }
+            long count = Long.parseLong(duration.substring(0, duration.length() - 1));
             char unit = Character.toLowerCase(duration.charAt(duration.length() - 1));
             long multiplier = unit == 's' ? 0 : unit == 'm' ? 1 :
                     unit == 'h' ? 60 : unit == 'd' ? 1440 : 10080;
@@ -138,23 +127,20 @@ public final class OperatorCommandComposer {
             this.error = error;
         }
         public String preview() {
-            StringBuilder text = new StringBuilder();
-            for (String command : commands) {
-                if (text.length() != 0) text.append('\n');
-                text.append('/').append(command);
-            }
-            return text.toString();
+            return commands.isEmpty()?"":"/"+String.join("\n/",commands);
         }
     }
 
+    private static Result invalid(String reason) {
+        return new Result(Collections.emptyList(),reason);
+    }
+
     public static boolean validBanHost(String host) {
-        if (host == null || host.isEmpty() || host.length() > 192 ||
-                host.getBytes(StandardCharsets.UTF_8).length > 220)
+        if (host == null || host.isEmpty() || host.length() > 192)
             return false;
         for (int i = 0; i < host.length(); i++) {
             char c = host.charAt(i);
-            if (c <= 0x20 || c >= 0x7f || c == '*' || c == '?' ||
-                    c == '@' || c == '!' || c == ',' || c == ':')
+            if (c <= 0x20 || c >= 0x7f || "*?@!,:".indexOf(c) >= 0)
                 return false;
         }
         return true;
@@ -279,6 +265,13 @@ public final class OperatorCommandComposer {
         return (enabled?"-":"+")+mode;
     }
 
+    static List<Action> quickActions(boolean kick,boolean ban,String reason,Action draft){
+        List<Action> plan=new ArrayList<>(2);
+        if(kick)plan.add(Action.kick(reason));
+        if(ban)plan.add(draft);
+        return plan;
+    }
+
     /** The Kill preset is built from the same rules in Lua and the operator panel. */
     public static List<Action> killActions(String nick, String account, boolean voice, String reason) {
         List<Action> actions = new ArrayList<>();
@@ -373,19 +366,19 @@ public final class OperatorCommandComposer {
         List<String> commands = new ArrayList<>();
         if (!validParameter(s.channel) || !nicknameAtom(s.nick) || actions == null ||
                 actions.size() > MAX_ACTIONS)
-            return new Result(commands, "Invalid target or too many actions");
+            return invalid("Invalid target or too many actions");
         boolean kicked = false;
         for (Action a : actions) {
             if (a == null || a.kind == null || a.target == null)
-                return new Result(Collections.emptyList(), "Invalid action");
+                return invalid("Invalid action");
             String command;
             switch (a.kind) {
                 case KICK:
-                    if (kicked) return new Result(Collections.emptyList(), "Multiple kicks");
+                    if (kicked) return invalid("Multiple kicks");
                     String reason = a.reason == null ? "" : a.reason.trim();
                     if (reason.matches(".*[\\p{Cntrl}].*") || reason.indexOf('\n') >= 0 ||
                             reason.indexOf('\r') >= 0)
-                        return new Result(Collections.emptyList(), "Invalid kick reason");
+                        return invalid("Invalid kick reason");
                     command = "KICK " + s.channel + " " + s.nick +
                             (reason.isEmpty() ? "" : " :" + reason);
                     kicked = true;
@@ -393,38 +386,39 @@ public final class OperatorCommandComposer {
                 case MODE:
                     if (kicked || a.mode == null || !a.mode.matches("[+-][A-Za-z]") ||
                             !s.currentModes.containsKey(a.mode.charAt(1)))
-                        return new Result(Collections.emptyList(), "Invalid member mode or order");
+                        return invalid("Invalid member mode or order");
                     command = "MODE " + s.channel + " " + a.mode + " " + s.nick;
                     break;
                 case BAN:
                 case UNBAN:
                     String mask = actionMask(a, s, dialect);
-                    if (mask == null) return new Result(Collections.emptyList(), "Unsupported or incomplete mask");
+                    if (mask == null) return invalid("Unsupported or incomplete mask");
                     if (a.kind == Kind.UNBAN) {
                         if (a.duration != null && !a.duration.isEmpty())
-                            return new Result(Collections.emptyList(), "Unban cannot have a duration");
+                            return invalid("Unban cannot have a duration");
                         command = "MODE " + s.channel + " -b " + mask;
                     } else if (a.duration == null || a.duration.isEmpty()) {
                         command = "MODE " + s.channel + " +b " + mask;
                     } else {
                         command = dialect.timedCommand(s.channel, a.duration, mask);
                         if (command == null)
-                            return new Result(Collections.emptyList(), "Unsupported or invalid duration");
+                            return invalid("Unsupported or invalid duration");
                     }
                     break;
-                default: return new Result(Collections.emptyList(), "Invalid action");
+                default: return invalid("Invalid action");
             }
             commands.add(command);
         }
-        if (commands.isEmpty()) return new Result(commands, null);
-        Result parsed = parsePreview(new Result(commands, null).preview(), s.channel);
-        return parsed.error == null ? parsed : new Result(Collections.emptyList(), parsed.error);
+        Result result=new Result(commands,null);
+        if(commands.isEmpty())return result;
+        Result parsed=parsePreview(result.preview(),s.channel);
+        return parsed.error==null?parsed:invalid(parsed.error);
     }
 
     public static Result buildKill(State s, Dialect dialect, boolean voice, String reason) {
         if (s.account != null && !s.account.isEmpty() && !"*".equals(s.account) &&
                 !"0".equals(s.account) && !observedAccount(s.account))
-            return new Result(Collections.emptyList(), "Invalid observed account");
+            return invalid("Invalid observed account");
         return buildSequence(s, dialect, killActions(s.nick, s.account, voice, reason));
     }
 
@@ -455,7 +449,7 @@ public final class OperatorCommandComposer {
                       parts[0].equalsIgnoreCase("TBAN")))
                 return new Result(commands, "Only channel MODE, KICK or TBAN commands are allowed");
             commands.add(line);
-            if (commands.size() > 20)
+            if (commands.size() > MAX_ACTIONS)
                 return new Result(commands, "Too many commands");
         }
         if (commands.isEmpty()) return new Result(commands, "No commands selected");

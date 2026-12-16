@@ -36,6 +36,15 @@ public class OperatorCommandComposerTest {
         assertTrue(s.currentModes.get('v'));
     }
 
+    @Test public void quickKickBanUsesSelectedReasonDurationAndOrder() {
+        Action draft=ban('\0','\0',"3h");
+        assertEquals(Arrays.asList("KICK #canale nickname :no annunci","TBAN #canale 3h *!*@host"),
+                buildSequence(state(),insp(),quickActions(true,true,"no annunci",draft)).commands);
+        assertEquals(Arrays.asList("KICK #canale nickname :no hot","MODE #canale +b *!*@host"),
+                buildSequence(state(),insp(),quickActions(true,true,"no hot",ban('\0','\0',""))).commands);
+        assertSame(draft,quickActions(false,true,"ignored",draft).get(0));
+    }
+
     @Test public void explicitIndependentActionsPreserveOrder() {
         State s = state();
         s.currentModes.put('v', true);
