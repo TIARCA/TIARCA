@@ -31,6 +31,16 @@ def event(index):
     return f":{mask(nick)} PRIVMSG {CHANNEL} :fixture message {index:06d} hello bench00"
 
 
+def parse_command(line):
+    # IRC permits a trailing parameter prefixed with ':' even when it contains
+    # only one word, e.g. TIARCA's JOIN :#bench and CAP :END.
+    head, separator, trailing = line.partition(" :")
+    parts = head.split()
+    if not parts:
+        return "", []
+    return parts[0].upper(), parts[1:] + ([trailing] if separator else [])
+
+
 def serve_connection(sock, rate, count, delay, report=print, start_gate=None):
     nick = "testclient"
     got_nick = got_user = registered = cap = joined = False
@@ -80,8 +90,7 @@ def serve_connection(sock, rate, count, delay, report=print, start_gate=None):
         while b"\n" in pending:
             raw, pending = pending.split(b"\n", 1)
             line = raw.rstrip(b"\r").decode("utf-8", errors="replace")
-            parts = line.split(" ")
-            command, args = parts[0].upper(), parts[1:]
+            command, args = parse_command(line)
             if start_gate is not None and not start_gate.is_set():
                 # Only protocol verbs from the synthetic client, never arguments or credentials.
                 report("CLIENT " + (command if command in {"CAP", "NICK", "USER", "PING",
@@ -145,15 +154,21 @@ def serve_connection(sock, rate, count, delay, report=print, start_gate=None):
     return emitted
 
 
-def self_test():
+def check_wire(join_command, gated):
     server, client = socket.socketpair()
+    gate = threading.Event() if gated else None
+    joined = threading.Event()
+
+    def report(line):
+        if line.startswith("JOIN "):
+            joined.set()
     result = []
     errors = []
 
     def worker():
         try:
             with server:
-                result.append(serve_connection(server, 1000, 16, 0, lambda _: None))
+                result.append(serve_connection(server, 1000, 16, 0, report, gate))
         except Exception as error:
             errors.append(error)
 
@@ -162,9 +177,20 @@ def self_test():
     try:
         with client:
             client.settimeout(3)
-            client.sendall(b"CAP LS 302\r\nNICK test\r\nUSER test 0 * :test\r\nCAP END\r\nJOIN #bench\r\n")
+            client.sendall(b"CAP LS 302\r\nNICK test\r\nUSER test 0 * :test\r\nCAP END\r\n" + join_command + b"\r\n")
+            assert joined.wait(2), "Fixture did not accept JOIN"
+            if gate is not None:
+                # The fixture must not send workload events until the host is ready.
+                before = b""
+                while select.select([client], [], [], 0.1)[0]:
+                    before += client.recv(4096)
+                assert b" 366 test #bench " in before
+                assert not any((event(i) + "\r\n").encode() in before for i in range(16))
+                gate.set()
+            else:
+                before = b""
             expected = [(event(i) + "\r\n").encode() for i in range(16)]
-            wire = b""
+            wire = before
             while expected[-1] not in wire:
                 chunk = client.recv(4096)
                 if not chunk:
@@ -177,7 +203,19 @@ def self_test():
     finally:
         thread.join(6)
     assert not thread.is_alive() and not errors and result == [16], (errors, result)
-    print("Fixture self-test passed: registration, join and exact 16-event wire sequence")
+    print("Fixture wire check passed:", join_command.decode(), "gated=", gated)
+
+
+def self_test():
+    assert parse_command("JOIN :#bench") == ("JOIN", ["#bench"])
+    assert parse_command("JOIN #bench") == ("JOIN", ["#bench"])
+    assert parse_command("CAP :END") == ("CAP", ["END"])
+    assert parse_command("WHO :#bench") == ("WHO", ["#bench"])
+    assert parse_command("USER test 0 * :Fixture client") == ("USER", ["test", "0", "*", "Fixture client"])
+    assert parse_command("PING :a b") == ("PING", ["a b"])
+    assert parse_command(" ") == ("", [])
+    check_wire(b"JOIN #bench", False)
+    check_wire(b"JOIN :#bench", True)
 
 
 def main():
