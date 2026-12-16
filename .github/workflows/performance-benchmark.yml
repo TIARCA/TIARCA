@@ -11,6 +11,7 @@ on:
       - 'tools/run_android_benchmark.py'
       - 'tools/perf_irc_fixture.py'
       - 'app/src/androidTest/java/io/mrarm/irc/lua/IrcBenchmarkInstrumentedTest.java'
+      - 'app/src/main/java/io/mrarm/irc/lua/**'
 
 permissions:
   contents: read
