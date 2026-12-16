@@ -77,7 +77,19 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
 
     private static final MessageFilterOptions sFilterJoinParts;
 
-    private List<NickWithPrefix> mMembers = null;
+    private volatile MemberSnapshot mMembers = new MemberSnapshot(Collections.emptyList());
+
+    /** One published roster snapshot for both completion and incoming-message membership checks. */
+    static final class MemberSnapshot {
+        final List<NickWithPrefix> members;
+        private final java.util.Set<String> nicks=new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        MemberSnapshot(List<NickWithPrefix> members){
+            this.members=Collections.unmodifiableList(new ArrayList<>(members));
+            for(NickWithPrefix member:this.members)
+                if(member!=null&&member.getNick()!=null)nicks.add(member.getNick());
+        }
+        boolean contains(String nick){return nick!=null&&nicks.contains(nick);}
+    }
 
     private ServerConnectionInfo mConnection;
     private String mChannelName;
@@ -805,19 +817,35 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
         }
     }
 
+    private boolean mChannelRefreshScheduled,mParentRefreshPending,mAwayRefreshPending;
     private final Runnable mRefreshChannel=()->{
+        final boolean parentPending,awayPending;
+        synchronized(this){
+            parentPending=mParentRefreshPending;awayPending=mAwayRefreshPending;
+            mChannelRefreshScheduled=mParentRefreshPending=mAwayRefreshPending=false;
+        }
+        if(mDestroyed||!isAdded())return;
         Fragment parent=getParentFragment();
-        if(mDestroyed||!isAdded()||!(parent instanceof ChatFragment))return;
-        ChatFragment chat=(ChatFragment)parent;
-        if(Objects.equals(mChannelName,chat.getCurrentChannel()))
-            chat.setCurrentChannelInfo(mChannelTopic,mChannelTopicSetBy==null?null:mChannelTopicSetBy.getNick(),
-                    mChannelTopicSetOn,getMergedMembers());
+        if(parentPending&&parent instanceof ChatFragment){
+            ChatFragment chat=(ChatFragment)parent;
+            if(Objects.equals(mChannelName,chat.getCurrentChannel()))
+                chat.setCurrentChannelInfo(mChannelTopic,mChannelTopicSetBy==null?null:mChannelTopicSetBy.getNick(),
+                        mChannelTopicSetOn,getMergedMembers());
+        }
+        RecyclerView recyclerView=mRecyclerView;
+        if(awayPending&&mIsResumed&&recyclerView!=null&&mAdapter!=null)
+            mAdapter.refreshVisibleAwayIndicators(recyclerView);
     };
-    synchronized void updateParentCurrentChannel(){
+    // Coalesce roster-derived UI work within one frame-sized window. Never queue each update.
+    private synchronized void scheduleChannelRefresh(boolean parent,boolean away){
         if(mConnection==null||mDestroyed)return;
-        mMainHandler.removeCallbacks(mRefreshChannel);
-        mMainHandler.post(mRefreshChannel);
+        mParentRefreshPending|=parent;mAwayRefreshPending|=away;
+        if(!mChannelRefreshScheduled){
+            mChannelRefreshScheduled=true;
+            if(!mMainHandler.postDelayed(mRefreshChannel,16L))mChannelRefreshScheduled=false;
+        }
     }
+    void updateParentCurrentChannel(){scheduleChannelRefresh(true,false);}
 
     private void updateMessageList(Runnable r) {
         // Chatlib callbacks may arrive from its network thread. Keep every adapter and view
@@ -978,27 +1006,15 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
     void refreshVisibleAvatars(ChatMessagesAdapter adapter){
         if(mAdapter==adapter&&mRecyclerView!=null)adapter.refreshVisibleAvatars(mRecyclerView);
     }
-    private void refreshVisibleAwayIndicators() {
-        RecyclerView recyclerView = mRecyclerView;
-        if (recyclerView == null || mAdapter == null)
-            return;
-        // Channel callbacks can arrive off the UI thread; do not mutate attached rows there.
-        recyclerView.post(() -> {
-            if (mIsResumed && mRecyclerView == recyclerView && mAdapter != null)
-                mAdapter.refreshVisibleAwayIndicators(recyclerView);
-        });
-    }
+    private void refreshVisibleAwayIndicators(){scheduleChannelRefresh(false,true);}
 
     @Override
     public void onMemberListChanged(List<NickWithPrefix> list) {
         if (mDestroyed) return;
         List<NickWithPrefix> sorted = list != null ? new ArrayList<>(list) : new ArrayList<>();
         sortMembers(sorted);
-        this.mMembers = sorted;
-        if (mIsResumed) {
-            updateParentCurrentChannel();
-            refreshVisibleAwayIndicators();
-        }
+        this.mMembers=new MemberSnapshot(sorted);
+        if(mIsResumed)scheduleChannelRefresh(true,true);
     }
 
     private void sortMembers(List<NickWithPrefix> list) {
@@ -1021,11 +1037,9 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
 
     private List<NickWithPrefix> getMergedMembers() {
         Map<String, NickWithPrefix> merged = new LinkedHashMap<>();
-        if (mMembers != null) {
-            for (NickWithPrefix member : mMembers) {
-                if (member != null && member.getNick() != null)
-                    merged.put(member.getNick().toLowerCase(Locale.ROOT), member);
-            }
+        for(NickWithPrefix member:mMembers.members){
+            if(member!=null&&member.getNick()!=null)
+                merged.put(member.getNick().toLowerCase(Locale.ROOT),member);
         }
         if (mConnection != null && mChannelName != null) {
             for (String nick : mConnection.getChatUIData().getOrCreateChannelData(mChannelName)
@@ -1074,13 +1088,7 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
     }
 
     private boolean isNickInMemberList(String nick) {
-        if (mMembers == null || nick == null)
-            return false;
-        for (NickWithPrefix member : mMembers) {
-            if (member != null && member.getNick() != null && member.getNick().equalsIgnoreCase(nick))
-                return true;
-        }
-        return false;
+        return mMembers.contains(nick);
     }
 
     private void requestMemberRefreshIfNeeded() {
