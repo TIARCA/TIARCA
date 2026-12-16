@@ -15,6 +15,8 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.io.InputStream;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ConcurrentHashMap;
@@ -78,6 +80,22 @@ public class IrcBenchmarkInstrumentedTest {
         return result.get();
     }
 
+    private static void importBenchmarkScript(Instrumentation inst, LuaScriptStore store,
+                                              String name, String id) throws Exception {
+        byte[] source;
+        try (InputStream input = inst.getContext().getAssets().open("benchmark/" + name)) {
+            source = LuaScriptStore.readBounded(input, LuaScriptStore.MAX_SOURCE_BYTES);
+        }
+        // Test-only invocation of the real import implementation, including checksum,
+        // source validation and atomic metadata persistence; never bypass enable().
+        Method method = LuaScriptStore.class.getDeclaredMethod("importData",
+                String.class, byte[].class, String.class);
+        method.setAccessible(true);
+        synchronized (store) {
+            method.invoke(store, name, source, id);
+        }
+    }
+
     @Test public void benchmark() throws Exception {
         Instrumentation inst = InstrumentationRegistry.getInstrumentation();
         Context app = inst.getTargetContext();
@@ -86,13 +104,32 @@ public class IrcBenchmarkInstrumentedTest {
         int events = Integer.parseInt(InstrumentationRegistry.getArguments().getString("events","480"));
         assertTrue(events >= 16 && events <= 10000);
         ServerConfigManager configs = ServerConfigManager.getInstance(app);
-        ServerConfigData config = configs.findServer(UUID.fromString(NETWORK));
-        assertNotNull("Synthetic network must be seeded",config);
-        assertEquals("127.0.0.1",config.address);
-        assertFalse(config.ssl);
+        // The freshly cleared emulator may contain the built-in starter server.
+        // Create the fixture via the same validated persistence API used by the app.
+        for (ServerConfigData existing : configs.getServers()) {
+            assertEquals("Unexpected pre-existing server in disposable test", "Simosnap", existing.name);
+            configs.deleteServer(existing, false);
+        }
+        ServerConfigData config = new ServerConfigData();
+        config.uuid = UUID.fromString(NETWORK);
+        config.name = "Synthetic IRC";
+        config.address = "127.0.0.1";
+        config.port = 16667;
+        config.ssl = false;
+        config.charset = "UTF-8";
+        config.nicks = Collections.singletonList("testclient");
+        config.user = "fixture";
+        config.realname = "Fixture client";
+        config.autojoinChannels = Collections.singletonList(CHANNEL);
+        config.hideJoinPartMessages = true;
+        configs.saveServer(config);
+        assertNotNull("Synthetic network saved",configs.findServer(config.uuid));
         assertEquals(1,configs.getServers().size());
         LuaScriptStore store = LuaScriptStore.get(app);
+        assertTrue("Disposable test must start with no scripts", store.list().isEmpty());
         if (scripts) {
+            importBenchmarkScript(inst, store, "automod_v4.lua", AUTO);
+            importBenchmarkScript(inst, store, "harvester.lua", HARVEST);
             assertEquals(2,store.list().size());
             store.enable(AUTO,Collections.singletonList(NETWORK),true,true,true,true);
             store.enable(HARVEST,Collections.singletonList(NETWORK),false,true,false,true);

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Disposable Android emulator benchmark. Never run against a physical device."""
 import argparse
+import base64
+import shlex
 import hashlib
 import json
 import re
@@ -33,7 +35,12 @@ def adb(*args, check=True, data=None, timeout=30):
 def private_write(name, data):
     if not re.fullmatch(r"[a-zA-Z0-9._/-]+", name):
         raise ValueError(name)
-    adb("shell", "-T", f"run-as {PKG} sh -c 'cat > files/{name}'", data=data)
+    # No stdin forwarding or nested unquoted shell redirection.
+    encoded = base64.b64encode(data).decode("ascii")
+    command = f"printf %s {shlex.quote(encoded)} | base64 -d > files/{name}"
+    adb("shell", f"run-as {PKG} sh -c {shlex.quote(command)}")
+    if private_read(name) != data.decode("utf-8").strip():
+        raise RuntimeError(f"Device write verification failed: {name}")
 
 
 def private_read(name, check=True):
@@ -44,22 +51,11 @@ def seed(scripts):
     if adb("shell", "pm", "clear", PKG) != "Success":
         raise RuntimeError("Cannot clear disposable app")
     adb("shell", "pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS")
-    adb("shell", "run-as", PKG, "mkdir", "-p", "files/servers", "files/lua_scripts")
-    cfg = dict(uuid=NETWORK, name="Synthetic IRC", address="127.0.0.1", port=16667,
-               ssl=False, charset="UTF-8", nicks=["testclient"], user="fixture",
-               realname="Fixture client", autojoinChannels=["#bench"], rejoinChannels=True,
-               hideJoinPartMessages=True)
-    private_write(f"servers/server-{NETWORK}.json", json.dumps(cfg).encode())
-    index = []
-    if scripts:
-        for ident, name in SCRIPTS:
-            data = (ROOT / "docs/lua-examples" / name).read_bytes()
-            private_write(f"lua_scripts/{ident}.lua", data)
-            index.append(dict(id=ident, name=name, sha256=hashlib.sha256(data).hexdigest(),
-                              servers=[], enabled=False, send=False, users=False,
-                              moderation=False, storage=False, error=""))
-    private_write("lua_scripts/index.json", json.dumps(index).encode())
-    return index
+    # The instrumentation configures the app using its own storage API.
+    # Record hashes of the identical sources packaged in the test APK.
+    return [dict(name=name, sha256=hashlib.sha256(
+        (ROOT / "docs/lua-examples" / name).read_bytes()).hexdigest())
+        for _, name in SCRIPTS] if scripts else []
 
 
 def parse_stat(line):
@@ -160,14 +156,14 @@ def run_scenario(args, scripts, background):
     out.mkdir(parents=True, exist_ok=True)
     index = seed(scripts)
     adb("logcat", "-c")
-    adb("reverse", "tcp:16667", "tcp:16667")
-    gate, joined, complete = threading.Event(), threading.Event(), threading.Event()
-    errors, emitted = [], []
+    gate, joined, complete, stop = (threading.Event() for _ in range(4))
+    errors, emitted, accepted = [], [], []
     server = socket.socket()
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    server.bind(("127.0.0.1", 16667))
+    server.bind(("127.0.0.1", 0))
     server.listen(1)
-    server.settimeout(180)
+    server.settimeout(0.5)
+    adb("reverse", "tcp:16667", f"tcp:{server.getsockname()[1]}")
 
     def report(line):
         print(name, line, flush=True)
@@ -175,15 +171,29 @@ def run_scenario(args, scripts, background):
             log.write(line + "\n")
         if line.startswith("JOIN "):
             joined.set()
-        if line.startswith("COMPLETE "):
+        if line == f"COMPLETE emitted={args.events}/{args.events}":
+            emitted.append(args.events)
             complete.set()
 
     def fixture():
         try:
             with server:
-                client, _ = server.accept()
-                with client:
-                    emitted.append(serve_connection(client, args.rate, args.events, 0, report, gate))
+                while not stop.is_set():
+                    try:
+                        client, _ = server.accept()
+                    except socket.timeout:
+                        continue
+                    accepted.append(client)
+                    with client:
+                        count = serve_connection(client, args.rate, args.events, 0, report, gate)
+                        if count != args.events and not stop.is_set():
+                            errors.append(f"Fixture disconnected after {count}/{args.events} events")
+                    return
+        except OSError as error:
+            # Android stops the target process at instrumentation completion.
+            # A reset after COMPLETE does not invalidate already emitted events.
+            if not stop.is_set() and not complete.is_set():
+                errors.append(str(error))
         except Exception as error:
             errors.append(str(error))
 
@@ -205,7 +215,10 @@ def run_scenario(args, scripts, background):
         deadline = time.monotonic() + 180
         while time.monotonic() < deadline:
             if proc.poll() is not None or errors:
-                raise RuntimeError("Instrumentation or fixture stopped during setup")
+                instrument_log.flush()
+                detail = (out / "instrumentation.txt").read_text(errors="replace")[-3000:]
+                raise RuntimeError("Instrumentation or fixture stopped during setup: " + detail +
+                                   "; fixture errors=" + repr(errors))
             ready = private_read("benchmark-ready", check=False)
             if joined.is_set() and ready.isdigit():
                 hz = int(ready)
@@ -253,6 +266,7 @@ def run_scenario(args, scripts, background):
             raise RuntimeError("Missing application benchmark result")
         summary["status"] = "passed"
     except Exception as error:
+        summary["status"] = "failed"
         summary["error"] = str(error)
         raise
     finally:
@@ -267,8 +281,16 @@ def run_scenario(args, scripts, background):
             (out / "result.json").write_text(json.dumps(summary,indent=2))
             (out / "logcat.txt").write_text(adb("logcat", "-d", "-t", "5000", check=False))
             adb("reverse", "--remove", "tcp:16667", check=False)
-            server.close()
+            stop.set()
+            for client in accepted:
+                try:
+                    client.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
             worker.join(timeout=10)
+            server.close()
+            if worker.is_alive():
+                errors.append("Fixture worker did not stop")
     if emitted != [args.events] or errors:
         summary["status"] = "failed"
         summary["error"] = f"Fixture completion not verified: emitted={emitted}, errors={errors}"

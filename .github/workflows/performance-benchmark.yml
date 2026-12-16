@@ -100,7 +100,10 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -list-avds | tee benchmark-output/avd-list.log
           grep -Fxq tiarca-bench benchmark-output/avd-list.log
       - name: Build unsigned-by-release-key debug and instrumentation APKs
-        run: python tools/ci_gradle.py :app:assembleFdroidDebug :app:assembleFdroidDebugAndroidTest
+        run: |
+          mkdir -p app/src/androidTest/assets/benchmark
+          cp docs/lua-examples/{automod_v4,harvester}.lua app/src/androidTest/assets/benchmark/
+          python tools/ci_gradle.py :app:assembleFdroidDebug :app:assembleFdroidDebugAndroidTest
       - name: Boot disposable emulator and run four scenarios
         shell: bash
         run: |
