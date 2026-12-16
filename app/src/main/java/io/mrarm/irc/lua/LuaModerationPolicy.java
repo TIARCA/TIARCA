@@ -3,7 +3,6 @@ package io.mrarm.irc.lua;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 import io.mrarm.irc.dialog.OperatorCommandComposer;
 import io.mrarm.chatlib.irc.IRCCaseMapping;
 import io.mrarm.chatlib.dto.NickWithPrefix;
@@ -67,16 +66,7 @@ final class LuaModerationPolicy {
     }
 
     static boolean validBanHost(String host) {
-        if (host == null || host.isEmpty() || host.length() > 192 ||
-                host.getBytes(StandardCharsets.UTF_8).length > 220)
-            return false;
-        for (int i = 0; i < host.length(); i++) {
-            char c = host.charAt(i);
-            if (c <= 0x20 || c >= 0x7f || c == '*' || c == '?' ||
-                    c == '@' || c == '!' || c == ',' || c == ':')
-                return false;
-        }
-        return true;
+        return OperatorCommandComposer.validBanHost(host);
     }
 
     static boolean isSelf(IRCCaseMapping mapping, String targetNick, String ownNick) {
@@ -198,50 +188,11 @@ final class LuaModerationPolicy {
 
     /** Preserve literal IRC hosts when a safe reduction cannot be inferred. */
     static boolean validEjectHost(String host) {
-        if (host == null || host.isEmpty() || host.indexOf('+') >= 0) return false;
-        if (host.indexOf(':') >= 0) {
-            // Numeric IPv6 only: no DNS lookups, scopes, or extban syntax.
-            if (host.length() > 45 || !host.matches("[0-9A-Fa-f:.]+")) return false;
-            try {
-                java.net.InetAddress.getByName(host);
-                return true;
-            } catch (java.net.UnknownHostException ex) {
-                return false;
-            }
-        }
-        if (!validBanHost(host) || host.startsWith(".") || host.endsWith(".") ||
-                host.contains("..")) return false;
-        if (host.matches("[0-9.]+") && host.indexOf('.') >= 0) {
-            String[] parts = host.split("\\.", -1);
-            if (parts.length != 4) return false;
-            for (String part : parts) {
-                if (part.length() > 3 || Integer.parseInt(part) > 255) return false;
-            }
-        }
-        return true;
+        return OperatorCommandComposer.validEjectHost(host);
     }
 
     static String revisedHost(String host) {
-        if (!validEjectHost(host)) return null;
-        // Recognize the observed SimosNap cloak layouts. Manual Kill/Espelli
-        // deliberately target the retained provider or IP-cloak suffix.
-        // Unknown layouts keep the complete host instead of guessing.
-        if (host.regionMatches(true, 0, "SimosNap-", 0, 9)) {
-            String lower = host.toLowerCase(Locale.ROOT);
-            if (lower.matches("simosnap-[a-z0-9]{6}(?:net|subs)(?:\\.[a-z0-9-]+){2,}"))
-                return "*" + host.substring("SimosNap-".length() + 6);
-            // Short cloaks ending in e.g. 37.IP are valid too. Keep every
-            // suffix label after the opaque first component; never reduce to *.IP.
-            if (lower.matches("simosnap-[a-z0-9]+(?:\\.[a-z0-9]{1,8}){1,4}\\.ip"))
-                return "*" + host.substring(host.indexOf('.'));
-            return host;
-        }
-        if (host.indexOf(':') >= 0) return host;
-        if (host.matches("[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+"))
-            return "*" + host.substring(host.indexOf('.') + 1);
-        int firstDot = host.indexOf('.');
-        if (firstDot < 1 || firstDot == host.lastIndexOf('.')) return host;
-        return "*." + host.substring(firstDot + 1);
+        return OperatorCommandComposer.revisedHost(host);
     }
 
     /** A timed mute must use the server-advertised quiet extban; never a plain ban. */
@@ -315,19 +266,8 @@ final class LuaModerationPolicy {
                 !"a:".equals(dialect.matching('a')) || realname == null ||
                 realname.trim().isEmpty() || realname.length() > 256)
             return null;
-        StringBuilder pattern = new StringBuilder(realname.length());
-        boolean literal = false;
-        for (int i = 0; i < realname.length(); i++) {
-            char ch = realname.charAt(i);
-            if (ch < 32 || ch >= 127) return null;
-            if (ch == ' ' || ch == '*' || ch == '?' || ch == '+') {
-                pattern.append('?');
-            } else {
-                pattern.append(ch);
-                literal = true;
-            }
-        }
-        if (!literal) return null;
+        String pattern = OperatorCommandComposer.realnamePattern(realname);
+        if (pattern == null) return null;
         String mask = "a:*!*@" + hostSuffix + "+" + pattern;
         return Arrays.asList("N:" + mask, "m:U:" + mask);
     }

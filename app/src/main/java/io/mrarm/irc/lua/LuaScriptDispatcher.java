@@ -2853,13 +2853,33 @@ public final class LuaScriptDispatcher {
 
         // No manual sends before foreground approval of edited plan.
         List<String> commands = new ArrayList<>();
-        for (String mask : timedHostMasks)
-            commands.add("TBAN " + channel + " " + hostDuration + " " + mask);
-        if (targetHasVoice(member))
-            commands.add("MODE " + channel + " -v " + nick);
-        commands.add("KICK " + channel + " " + nick + " :" + reason);
-        for (String mask : masks)
-            commands.add("MODE " + channel + " +b " + mask);
+        if (realMask) {
+            io.mrarm.irc.dialog.OperatorCommandComposer.State state =
+                    new io.mrarm.irc.dialog.OperatorCommandComposer.State();
+            state.channel = channel;
+            state.nick = nick;
+            state.ident = identity.ident;
+            state.host = identity.host;
+            state.realname = identity.realname;
+            state.account = account;
+            boolean voice = targetHasVoice(member);
+            state.currentModes.put('v', voice);
+            io.mrarm.irc.dialog.OperatorCommandComposer.Result plan =
+                    io.mrarm.irc.dialog.OperatorCommandComposer.buildKill(state, dialect, voice, reason);
+            if (plan.error != null) {
+                killFailure(connection, script.id, plan.error);
+                return;
+            }
+            commands.addAll(plan.commands);
+        } else {
+            for (String mask : timedHostMasks)
+                commands.add("TBAN " + channel + " " + hostDuration + " " + mask);
+            if (targetHasVoice(member))
+                commands.add("MODE " + channel + " -v " + nick);
+            commands.add("KICK " + channel + " " + nick + " :" + reason);
+            for (String mask : masks)
+                commands.add("MODE " + channel + " +b " + mask);
+        }
         IrcIdentityCache cache = api.getServerConnectionData().getIdentityCache();
         Object membership = cache.membershipToken(channel, nick);
         if (membership == null) {

@@ -287,6 +287,25 @@ public class BackupManagerTest {
     }
 
     @Test
+    public void moderationPresetsSurviveBackupAndRestore() throws Exception {
+        android.content.SharedPreferences prefs = DefaultPreferences.get(context);
+        String key = "operator_sequence_presets_v1";
+        String value = "[{\"name\":\"Test\",\"actions\":[[\"BAN\",\"HOST\",78,97,false,\"6h\",\"\",\"\"]]}]";
+        try {
+            prefs.edit().remove(key).commit();
+            assertEquals("[]", prefs.getString(key, "[]"));
+            prefs.edit().putString(key, value).commit();
+            File archive = new File(temporaryFolder.getRoot(), "moderation-presets.zip");
+            BackupManager.createBackup(context, archive, null);
+            prefs.edit().remove(key).commit();
+            BackupManager.restoreBackup(context, archive, null);
+            assertEquals(value, prefs.getString(key, null));
+        } finally {
+            prefs.edit().remove(key).commit();
+        }
+    }
+
+    @Test
     public void roundTripBackupAndRestorePreservesGamePreferences() throws Exception {
         DefaultPreferences.get(context).edit()
                 .putBoolean(QuickCommandSettings.PREF_DICE_ENABLED, false)
