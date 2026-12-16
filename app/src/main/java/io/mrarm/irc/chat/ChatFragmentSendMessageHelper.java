@@ -108,7 +108,7 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
         mSendText.setFormatBar(mFormatBar);
         mSendText.setCustomSelectionActionModeCallback(new FormatItemActionMode());
 
-        mFormatBar.setExtraButton(R.drawable.ic_close, mContext.getString(action_close), (View v) -> {
+        mFormatBar.setExtraButton(R.drawable.ic_close, mContext.getString(R.string.action_close), (View v) -> {
             setFormatBarVisible(false);
         });
 
