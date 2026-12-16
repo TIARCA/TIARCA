@@ -267,7 +267,8 @@ public final class PrivateHistoryRouter {
     }
     static PrivateHistoryScope resolve(IdentityArchive archive,IdentityRecognition.Sample sample,long generation,
                                        boolean recordIfMissing,boolean refreshExisting) {
-        synchronized(archive) {
+        long cpu=IdentityArchive.beginCpu();
+        try{synchronized(archive) {
             if(generation!=IdentityArchive.generation()||!sample.valid())return null;
             long node=archive.findObservationNode(sample);
             if(node==0&&!recordIfMissing)return null;
@@ -277,7 +278,7 @@ public final class PrivateHistoryRouter {
                 if(node==0)return null;
             }
             return scopeForNode(archive,node,sample,generation);
-        }
+        }}finally{IdentityArchive.endCpu(cpu);}
     }
 
     /** Reuse the exact same projection for closed histories. No WHOIS, no new observation. */

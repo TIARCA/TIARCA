@@ -53,8 +53,8 @@ public class IRCService extends Service implements ServerConnectionManager.Conne
                 mConnectivityManager.getActiveNetwork();
         NetworkCapabilities capabilities = activeNetwork == null ? null :
                 mConnectivityManager.getNetworkCapabilities(activeNetwork);
-        boolean connected = hasInternetConnectivity();
-        boolean wifi = ServerConnectionManager.isWifiConnected(this);
+        boolean connected=hasCapability(capabilities,NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        boolean wifi=hasTransport(capabilities,NetworkCapabilities.TRANSPORT_WIFI);
         DiagnosticLog.d(this, "NETWORK", () -> "Active network connected=" + connected +
                 ", validated=" + hasCapability(capabilities,
                 NetworkCapabilities.NET_CAPABILITY_VALIDATED) + ", wifi=" + wifi +
@@ -68,7 +68,7 @@ public class IRCService extends Service implements ServerConnectionManager.Conne
         mLastWifiConnectivity = wifi;
         DiagnosticLog.i(this, "NETWORK", () -> "Connectivity changed connected=" + connected +
                 ", wifi=" + wifi);
-        ServerConnectionManager.getInstance(this).notifyConnectivityChanged(connected);
+        ServerConnectionManager.getInstance(this).notifyConnectivityChanged(connected,wifi);
         ServerPingScheduler.getInstance(this).onWifiStateChanged(wifi);
     };
 
@@ -330,14 +330,18 @@ public class IRCService extends Service implements ServerConnectionManager.Conne
         mLastWifiConnectivity = null;
         if (mConnectivityManager != null) {
             mNetworkCallback = new ConnectivityManager.NetworkCallback() {
+                private Network lastNetwork;
+                private int lastSignature=-1;
                 @Override
                 public void onAvailable(Network network) {
+                    lastNetwork=null;lastSignature=-1;
                     DiagnosticLog.d(IRCService.this, "NETWORK", () -> "Network became available");
                     scheduleConnectivityChanged();
                 }
 
                 @Override
                 public void onLost(Network network) {
+                    if(network.equals(lastNetwork)){lastNetwork=null;lastSignature=-1;}
                     DiagnosticLog.d(IRCService.this, "NETWORK", () -> "Network was lost");
                     // Re-read the active network: another transport may already have replaced it.
                     scheduleConnectivityChanged();
@@ -346,6 +350,9 @@ public class IRCService extends Service implements ServerConnectionManager.Conne
                 @Override
                 public void onCapabilitiesChanged(Network network,
                                                   NetworkCapabilities capabilities) {
+                    int signature=capabilitySignature(capabilities);
+                    if(network.equals(lastNetwork)&&signature==lastSignature)return;
+                    lastNetwork=network;lastSignature=signature;
                     DiagnosticLog.d(IRCService.this, "NETWORK", () ->
                             "Capabilities changed internet=" + hasCapability(capabilities,
                             NetworkCapabilities.NET_CAPABILITY_INTERNET) + ", validated=" +
@@ -380,14 +387,12 @@ public class IRCService extends Service implements ServerConnectionManager.Conne
         mMainHandler.postDelayed(mConnectivityChangedRunnable, 150L);
     }
 
-    private boolean hasInternetConnectivity() {
-        if (mConnectivityManager == null)
-            return false;
-        Network activeNetwork = mConnectivityManager.getActiveNetwork();
-        NetworkCapabilities capabilities = activeNetwork == null ? null :
-                mConnectivityManager.getNetworkCapabilities(activeNetwork);
-        return capabilities != null &&
-                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+    private static int capabilitySignature(NetworkCapabilities c){
+        return (hasCapability(c,NetworkCapabilities.NET_CAPABILITY_INTERNET)?1:0)
+                |(hasCapability(c,NetworkCapabilities.NET_CAPABILITY_VALIDATED)?2:0)
+                |(hasTransport(c,NetworkCapabilities.TRANSPORT_WIFI)?4:0)
+                |(hasTransport(c,NetworkCapabilities.TRANSPORT_CELLULAR)?8:0)
+                |(hasTransport(c,NetworkCapabilities.TRANSPORT_VPN)?16:0);
     }
 
     private static boolean hasCapability(NetworkCapabilities capabilities, int capability) {

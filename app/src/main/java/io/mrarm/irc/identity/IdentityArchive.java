@@ -42,6 +42,37 @@ public final class IdentityArchive {
     private static final long DAY_MS = 86_400_000L;
     private static final String FILE_NAME = "irc-identities.db";
     private static IdentityArchive instance;
+    private static final java.util.concurrent.atomic.AtomicLong perfDeadline=new java.util.concurrent.atomic.AtomicLong(),
+            perfCpu=new java.util.concurrent.atomic.AtomicLong(),perfCalls=new java.util.concurrent.atomic.AtomicLong();
+    private static final ThreadLocal<Boolean> perfInside=new ThreadLocal<>();
+    public static void startPerformanceWindow(){perfDeadline.set(android.os.SystemClock.elapsedRealtime()+70_000L);}
+    static long beginCpu(){
+        long until=perfDeadline.get();
+        if(until==0)return -1;
+        if(android.os.SystemClock.elapsedRealtime()>until){perfDeadline.compareAndSet(until,0);return -1;}
+        if(perfInside.get()!=null)return -1;
+        long start=android.os.Debug.threadCpuTimeNanos();
+        if(start>=0)perfInside.set(Boolean.TRUE);
+        return start;
+    }
+    static void endCpu(long start){
+        if(start<0)return;
+        long elapsed=android.os.Debug.threadCpuTimeNanos()-start;
+        perfInside.remove();
+        if(elapsed>=0){perfCpu.addAndGet(elapsed);perfCalls.incrementAndGet();}
+    }
+    /** Cache estimates, not process RSS or SQLite native heap attribution. */
+    public static long[] performanceStats(Context context){
+        IdentityArchive archive;
+        synchronized(IdentityArchive.class){archive=instance;}
+        long[] result={perfCpu.get(),perfCalls.get(),0,0,0,0,0,0,0};
+        if(archive!=null&&archive.context==context.getApplicationContext())synchronized(archive){
+            result[2]=archive.cacheBytes;result[3]=archive.cache.size();result[4]=archive.committedAtoms.size();
+            result[5]=archive.componentCache.members.size();result[6]=archive.liveScopes.size();
+            result[7]=archive.componentHits;result[8]=archive.componentMisses;
+        }
+        return result;
+    }
 
     private final Context context;
     private final File file;
@@ -55,7 +86,7 @@ public final class IdentityArchive {
     // Membership-only cache; UI reads full evidence. Budget limits cache, not recognition.
     private static final int COMPONENT_CACHE_NODES=4096;
     private final ComponentCache componentCache=new ComponentCache(COMPONENT_CACHE_NODES);
-    private long componentGeneration=-1,componentRevision=-1,componentLatestAt;
+    private long componentGeneration=-1,componentRevision=-1,componentLatestAt,componentHits,componentMisses;
     private int componentDays;
     static final class ComponentEntry {
         final List<Long> ids;
@@ -204,6 +235,8 @@ public final class IdentityArchive {
     }
 
     private boolean recordRecognition(List<Event> events,long expectedGeneration) {
+        long cpu=beginCpu();
+        try{
         if (expectedGeneration != generation()) return false;
         if (events.size() > BATCH_LIMIT) throw new IllegalArgumentException("Batch too large");
         if (events.isEmpty()) return true;
@@ -268,6 +301,7 @@ public final class IdentityArchive {
         for (Long id : changed) invalidate(id);
         // Retention is owned by the history maintenance worker, never by a live observation.
         return true;
+        }finally{endCpu(cpu);}
     }
 
     private long recordSample(SQLiteDatabase db,Map<String,Long> atoms,Sample s,long hint) {
@@ -451,25 +485,33 @@ public final class IdentityArchive {
 
     /** Worker-only: reuse the live scope. */
     synchronized long liveColorId(Sample s,long g) {
+        long cpu=beginCpu();
+        try{
         if(g!=generation()||!s.valid()||s.sessionScope.isEmpty())return 0;
         checkLiveGeneration();
         Long known=liveScopes.get(s.sessionScope);
         long node=known==null?ensureModerationObservation(s,g):known;
         return node<=0?0:appearanceColorId(node);
+        }finally{endCpu(cpu);}
     }
 
     /** Exact raw observation anchor, not a recognized identity. Worker-only. */
     public synchronized long findObservationNode(Sample sample) {
+        long cpu=beginCpu();
+        try{
         if(!sample.valid()||!file.exists())return 0;
         long cutoff=sample.at-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
         SQLiteDatabase db=store.getReadableDatabase();
         checkLiveGeneration();
         long id=resolveNode(db,sample,maskRef(db,null,sample),cutoff,0,true);
         return id>0?id:0;
+        }finally{endCpu(cpu);}
     }
 
     /** Live moderation refreshes exact alias/account even if passive off; coalesce repeated writes, never distinct identities. */
     public synchronized long ensureModerationObservation(Sample sample,long expectedGeneration) {
+        long cpu=beginCpu();
+        try{
         if(expectedGeneration!=generation()||!sample.valid())return 0;
         long node=0;
         boolean refresh=true;
@@ -487,6 +529,7 @@ public final class IdentityArchive {
         }
         if(node>0&&!sample.sessionScope.isEmpty())liveScopes.put(sample.sessionScope,node);
         return node;
+        }finally{endCpu(cpu);}
     }
 
     /** One alias/account freshness query; no hot-path key generation or repeated mask/dictionary reads. */
@@ -556,6 +599,8 @@ public final class IdentityArchive {
     }
 
     private List<Long> moderationIds(long id,long now,int limit) {
+        long cpu=beginCpu();
+        try{
         int days=IdentityArchiveSettings.retentionDays(context);
         long g=generation(),r=moderationRevision();
         if(g!=componentGeneration||r!=componentRevision||days!=componentDays) {
@@ -563,7 +608,8 @@ public final class IdentityArchive {
         }
         if(!file.exists()){clearComponents();return Collections.emptyList();}
         ComponentEntry entry=componentCache.get(id,now);
-        if(entry!=null)return entry.ids;
+        if(entry!=null){componentHits++;return entry.ids;}
+        componentMisses++;
         GraphWalk result=walkComponent(id,now,limit,limit<0?-1:Math.min(4096,limit*16),false);
         if(!result.seen.contains(id)||g!=generation()||r!=moderationRevision()
                 ||days!=IdentityArchiveSettings.retentionDays(context))
@@ -577,6 +623,7 @@ public final class IdentityArchive {
             componentLatestAt=Math.max(componentLatestAt,now);
         }
         return ids;
+        }finally{endCpu(cpu);}
     }
 
     /** Shared walk: moderation needs complete membership/expiry; UI also needs evidence. */

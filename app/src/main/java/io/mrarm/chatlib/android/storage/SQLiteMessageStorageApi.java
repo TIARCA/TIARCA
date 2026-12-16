@@ -45,6 +45,10 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     private final File directory;
     private final SQLiteMessageStorageFile store;
     private boolean imported;
+    private static final java.util.concurrent.atomic.AtomicLong historyTransactions=new java.util.concurrent.atomic.AtomicLong(),
+            historyRows=new java.util.concurrent.atomic.AtomicLong(),historyBatches=new java.util.concurrent.atomic.AtomicLong(),
+            historyRollbacks=new java.util.concurrent.atomic.AtomicLong();
+    public static long[] performanceCounters(){return new long[]{historyTransactions.get(),historyRows.get(),historyBatches.get(),historyRollbacks.get()};}
 
     long databaseOpenCount(){return store.openCount();}
     private volatile BiFunction<String,MessageInfo,Supplier<PrivateHistoryScope>> privateRouter;
@@ -195,8 +199,10 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         for(PendingWrite item:pending)rows.add(item.row);
         try{
             long[] ids=store().addBatch(rows);
+            historyTransactions.incrementAndGet();historyRows.addAndGet(ids.length);historyBatches.incrementAndGet();
             for(int i=0;i<ids.length;i++)completeWrite(pending.get(i),ids[i]);
         }catch(SQLiteMessageStorageFile.BatchRollback knownRollback){
+            historyRollbacks.incrementAndGet();
             for(PendingWrite item:pending)writeOne(item);
         }catch(RuntimeException e){
             // COMMIT status may be unknown. Report, do not duplicate rows by retrying.
@@ -205,7 +211,10 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     }
 
     private void writeOne(PendingWrite item){
-        try{completeWrite(item,store().addMessage(item.day,item.channel,item.message,item.row.scope));}
+        try{
+            long id=store().addMessage(item.day,item.channel,item.message,item.row.scope);
+            historyTransactions.incrementAndGet();historyRows.incrementAndGet();completeWrite(item,id);
+        }
         catch(RuntimeException e){failWrite(item,e);}
     }
 

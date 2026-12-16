@@ -11,7 +11,8 @@ FINAL_LIMIT = 3_700_000
 # Typed Lua IPC compatibility correction: +1073 bytes, no spare headroom.
 # CPU-first FIFO workload reduction, exact source inventory.
 # Ordered history write batching, exact source inventory.
-REVIEW_LIMIT = 3_948_764
+# CPU-first UI, network and workload diagnostics, exact source inventory.
+REVIEW_LIMIT = 3_954_678
 
 
 def count_java(ref):

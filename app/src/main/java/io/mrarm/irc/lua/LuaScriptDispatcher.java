@@ -965,14 +965,17 @@ public final class LuaScriptDispatcher {
     public void perf(ServerConnectionInfo conn){
         int run=++perfRun;
         emitConsole(conn,"[Perf] CPU 100%=1 core; campioni 5/60 s");
-        io.post(()->samplePerf(conn,run,null,null,null,null,null));
+        io.post(()->samplePerf(conn,run,null,null,null,null,null,null,null));
     }
-    private void samplePerf(ServerConnectionInfo conn,int run,Cpu base,long[] old,long[] oldWork,long[] oldIdentity,long[] oldHeads){
+    private void samplePerf(ServerConnectionInfo conn,int run,Cpu base,long[] old,long[] oldWork,long[] oldIdentity,long[] oldHeads,long[] oldArchive,long[] oldHistory){
         if(run!=perfRun)return;
+        if(base==null)IdentityArchive.startPerformanceWindow();
         Cpu host=new Cpu();
         long[] work=metrics.snapshotCounts();
         long[] identity=IdentityCollector.performanceCounters(context);
         long[] heads=inbox.headCounters();
+        long[] archive=IdentityArchive.performanceStats(context);
+        long[] history=SQLiteMessageStorageApi.performanceCounters();
         long p=base==null?Debug.getPss():-1;
         Messenger target=remote;
         boolean[] done={false};
@@ -983,12 +986,19 @@ public final class LuaScriptDispatcher {
             String report=host.report(base,child,old);
             if(base!=null)report+="\n"+LuaEngineMetrics.workloadDelta(oldWork,work)
                     +"\n"+IdentityCollector.performanceDelta(oldIdentity,identity)
-                    +"\nFIFO SQL: interrogazioni "+(heads[0]-oldHeads[0])+"; cache vuote "+(heads[1]-oldHeads[1]);
+                    +"\nFIFO SQL: interrogazioni "+(heads[0]-oldHeads[0])+"; cache vuote "+(heads[1]-oldHeads[1])
+                    +"\nCronologie: righe "+(history[1]-oldHistory[1])+"; commit "+(history[0]-oldHistory[0])
+                    +"; batch "+(history[2]-oldHistory[2])+"; rollback "+(history[3]-oldHistory[3])
+                    +"\nIdentity CPU operazioni campionate ms "+((archive[0]-oldArchive[0])/1_000_000L)
+                    +"; chiamate "+(archive[1]-oldArchive[1])+"; cache grafo hit/miss "
+                    +(archive[7]-oldArchive[7])+"/"+(archive[8]-oldArchive[8]);
+            report+="\nIdentity cache stima snapshot KiB "+archive[2]/1024+"; snapshot "+archive[3]
+                    +"; atomi "+archive[4]+"; nodi cache "+archive[5]+"; scope "+archive[6];
             if(base==null){
                 long q=child==null||child[0]!=0&&child[3]<=0?-1:child[3];
                 report+="\nPSS KiB principale "+(p<=0?"n/d":p)+"; Lua "+(q<0?"n/d":q)+"; totale "+(p<=0||q<0?"n/d":p+q);
-                io.postDelayed(()->samplePerf(conn,run,host,child,work,identity,heads),5000);
-                io.postDelayed(()->samplePerf(conn,run,host,child,work,identity,heads),60000);
+                io.postDelayed(()->samplePerf(conn,run,host,child,work,identity,heads,archive,history),5000);
+                io.postDelayed(()->samplePerf(conn,run,host,child,work,identity,heads,archive,history),60000);
             }
             String text="[Perf] "+report;
             main.post(()->{if(run==perfRun)emitConsole(conn,text);});

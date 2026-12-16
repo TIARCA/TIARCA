@@ -433,7 +433,10 @@ public class ServerConnectionManager {
     }
 
     public void notifyConnectivityChanged(boolean hasAnyConnectivity) {
-        boolean hasWifi = isWifiConnected(mContext);
+        notifyConnectivityChanged(hasAnyConnectivity,isWifiConnected(mContext));
+    }
+
+    public void notifyConnectivityChanged(boolean hasAnyConnectivity,boolean hasWifi){
         for(ServerConnectionInfo server:getConnections())
             server.notifyConnectivityChanged(hasAnyConnectivity,hasWifi);
     }

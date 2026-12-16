@@ -468,6 +468,7 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
 
     @Override
     public void onDestroyView() {
+        cancelLivePosition();
         if (mSelectTouchListener != null) {
             mSelectTouchListener.dispose();
             mSelectTouchListener = null;
@@ -649,6 +650,30 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
                 ((ChatMessagesAdapter.MessageItem) item).mMessageId.toString() : null;
     }
 
+    // Live appends share one viewport/read update per frame. Never apply an old
+    // scroll request to a newly loaded private-history window.
+    private boolean mLivePositionQueued,mLiveFollow;
+    private int mLivePositionGeneration;
+    private final Runnable mLivePositionUpdate=()->{
+        boolean follow=mLiveFollow;
+        mLivePositionQueued=mLiveFollow=false;
+        if(!mIsResumed||mRecyclerView==null||mAdapter==null
+                ||mLivePositionGeneration!=mMessageWindowGeneration)return;
+        if(follow&&mLoadNewerIdentifier==null&&mAdapter.getItemCount()>0)
+            mRecyclerView.scrollToPosition(mAdapter.getItemCount()-1);
+        updateReadPosition();
+    };
+    private void cancelLivePosition(){
+        mMainHandler.removeCallbacks(mLivePositionUpdate);
+        mLivePositionQueued=mLiveFollow=false;
+    }
+    private void scheduleLivePosition(boolean follow){
+        if(mLivePositionGeneration!=mMessageWindowGeneration)cancelLivePosition();
+        mLivePositionGeneration=mMessageWindowGeneration;
+        mLiveFollow|=follow;
+        if(!mLivePositionQueued)mLivePositionQueued=mMainHandler.postDelayed(mLivePositionUpdate,16L);
+    }
+
     private void updateReadPosition() {
         if (mConnection == null || mChannelName == null || mRecyclerView == null ||
                 mAdapter == null || mLayoutManager == null)
@@ -777,6 +802,7 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
     @Override
     public void onPause() {
         mIsResumed = false;
+        cancelLivePosition();
         mMainHandler.removeCallbacks(mReleaseOffscreenMessages);
         if (mAdapter != null)
             mMainHandler.postDelayed(mReleaseOffscreenMessages, OFFSCREEN_RELEASE_DELAY_MS);
@@ -935,15 +961,15 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
                 // retained ID when scrolling forward or jumping to latest.
                 mLoadNewerIdentifier=SQLiteMessageStorageApi
                         .historyCursor(mAdapter.boundaryMessage(false),true);
-                updateReadPosition();
+                scheduleLivePosition(false);
                 return;
             }
-            boolean atBottom=Math.max(mLayoutManager.findLastVisibleItemPosition(),
+            boolean atBottom=(mLiveFollow&&mLivePositionGeneration==mMessageWindowGeneration)
+                    ||Math.max(mLayoutManager.findLastVisibleItemPosition(),
                     mLayoutManager.getPendingScrollPosition())>=mAdapter.getItemCount()-2;
             mAdapter.appendMessage(messageInfo, messageId);
             trimMessageWindow(true);
-            if(atBottom&&mAdapter.getItemCount()>0)mRecyclerView.scrollToPosition(mAdapter.getItemCount()-1);
-            updateReadPosition();
+            scheduleLivePosition(atBottom);
         });
     }
 
