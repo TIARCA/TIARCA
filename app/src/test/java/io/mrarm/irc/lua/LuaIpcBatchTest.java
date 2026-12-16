@@ -21,6 +21,7 @@ public class LuaIpcBatchTest {
         a.putString(EXTRA_EVENT,"message");a.putStringArray(EXTRA_SENDER,new String[]{"Nick","host"});
         a.putLong(EXTRA_TIME,123L);a.putBoolean(EXTRA_CAN_STORE,true);
         b.putStringArrayList(EXTRA_STORAGE_PAIRS,new ArrayList<>(Arrays.asList("key","value")));
+        b.putLong(EXTRA_STORAGE_BASE,1L);
         b.putIntArray(EXTRA_CHANNEL_COUNTS,new int[]{1,2});
         assertTrue(LuaIpcBatch.fits(Arrays.asList(a,b)));
         assertFalse(LuaIpcBatch.fits(Collections.singletonList(a)));

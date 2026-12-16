@@ -21,7 +21,7 @@ final class LuaEngineMetrics {
         INBOX_WRITTEN, INBOX_COMMITTED, INBOX_REPLAYED, INBOX_DISCARDED, INBOX_ABANDONED, INBOX_FAILURE,
         AUTO_EFFECT_QUEUED, AUTO_EFFECT_HANDLED, AUTO_EFFECT_INVALIDATED, AUTO_EFFECT_REJECTED, AUTO_EFFECT_WAIT,
         AUTO_TRANSPORT_REQUESTED, AUTO_TRANSPORT_WRITTEN, AUTO_TRANSPORT_FAILED, SCOPE_FILTERED, NO_ACTION, INBOX_BATCH, JOURNAL_PLANNED, JOURNAL_SYNC, INBOX_HEAD_BATCH, IPC_REQUEST_TRANSACTIONS, IPC_REQUEST_BATCHES,
-        CPU_INGRESS_NS, CPU_PREPARE_NS, CPU_SEND_NS, CPU_REPLY_NS
+        CPU_INGRESS_NS, CPU_PREPARE_NS, CPU_SEND_NS, CPU_REPLY_NS, STORAGE_DELTA
     }
 
     private final long[] counts = new long[Count.values().length];
@@ -196,7 +196,7 @@ final class LuaEngineMetrics {
                 +"; IPC "+delta(before,after,IPC_SENT)+"/"+delta(before,after,REPLIED)
                 +"; Binder richieste "+delta(before,after,IPC_REQUEST_TRANSACTIONS)
                 +" (batch "+delta(before,after,IPC_REQUEST_BATCHES)+")"
-                +"; snapshot "+delta(before,after,STORAGE_SNAPSHOT)
+                +"; snapshot "+delta(before,after,STORAGE_SNAPSHOT)+"; delta "+delta(before,after,STORAGE_DELTA)
                 +"; scritture "+delta(before,after,STORAGE_WRITE)+"; errori inbox "+delta(before,after,INBOX_FAILURE)
                 +"\nLua CPU host ms: ingresso "+delta(before,after,CPU_INGRESS_NS)/1_000_000L
                 +"; preparazione "+delta(before,after,CPU_PREPARE_NS)/1_000_000L
@@ -218,7 +218,7 @@ final class LuaEngineMetrics {
             "Latenza media/max: coda " + queue.display() + "; IPC " + ipc.display(),
             "Latenza media/max: JNI " + nativeCall.display() + "; totale " + total.display(),
             counters("Roster: righe inviate %d; query identita %d",ROSTER_ROWS,IDENTITY_QUERY),
-            counters("Storage: snapshot IPC %d; transazioni %d; scritture riuscite %d; no-op %d; errori %d",STORAGE_SNAPSHOT,STORAGE_TRANSACTION,STORAGE_WRITE,STORAGE_NOOP,STORAGE_FAILURE),
+            counters("Storage: snapshot IPC %d; delta %d; transazioni %d; scritture riuscite %d; no-op %d; errori %d",STORAGE_SNAPSHOT,STORAGE_DELTA,STORAGE_TRANSACTION,STORAGE_WRITE,STORAGE_NOOP,STORAGE_FAILURE),
             "Filtro prima di Lua: "+c(SCOPE_FILTERED)+"; callback vuote senza ricevuta: "+c(NO_ACTION),
             "Storage media/max: " + storage.display(),
             counters("Journal: scritture %d; errori %d",JOURNAL_WRITE,JOURNAL_FAILURE),

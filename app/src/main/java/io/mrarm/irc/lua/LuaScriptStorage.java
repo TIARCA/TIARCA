@@ -50,6 +50,31 @@ final class LuaScriptStorage {
             return previous!=null&&values.equals(previous.values)?previous:this;
         }
 
+        /** Small ordered patch, or null when the full revision is cheaper. */
+        ArrayList<String> deltaFrom(Snapshot base) {
+            if(base==null||version<=base.version)return null;
+            java.util.Iterator<String> order=values.keySet().iterator();
+            ArrayList<String> delta=new ArrayList<>();
+            int full=0,patch=32;
+            for(String key:base.values.keySet()){
+                if(values.containsKey(key)){
+                    if(!key.equals(order.next()))return null;
+                }else{
+                    delta.add(key);delta.add(null);patch+=32+2*key.length();
+                }
+            }
+            for(Map.Entry<String,String> entry:values.entrySet()){
+                String key=entry.getKey(),value=entry.getValue();
+                if(!base.values.containsKey(key)&&!key.equals(order.next()))return null;
+                int bytes=32+2*(key.length()+value.length());
+                full+=bytes;
+                if(!value.equals(base.values.get(key))){
+                    delta.add(key);delta.add(value);patch+=bytes;
+                }
+            }
+            return !delta.isEmpty()&&delta.size()<=MAX_KEYS*2&&patch<full?delta:null;
+        }
+
         String value(String key){return values.get(key);}
         LinkedHashMap<String,String> copyValues() {
             return new LinkedHashMap<>(values);

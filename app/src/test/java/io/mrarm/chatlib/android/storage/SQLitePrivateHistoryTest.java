@@ -99,6 +99,14 @@ public class SQLitePrivateHistoryTest {
         }
     }
 
+    @Test public void sustainedBackgroundPublicWritesCanShareTransaction() {
+        assertEquals(0,SQLiteMessageStorageApi.historyWaitMillis(Long.MAX_VALUE,true));
+        assertEquals(24,SQLiteMessageStorageApi.historyWaitMillis(40_000_000L,true));
+        assertEquals(275,SQLiteMessageStorageApi.historyWaitMillis(250_000_000L,true));
+        assertEquals(0,SQLiteMessageStorageApi.historyWaitMillis(250_000_000L,false));
+        assertEquals(0,SQLiteMessageStorageApi.historyWaitMillis(301_000_000L,true));
+    }
+
     @Test public void writeBatchRespectsReadAndPrivateTransitionBarriers() throws Exception {
         java.util.concurrent.CountDownLatch release=new java.util.concurrent.CountDownLatch(1);
         storage.queuePrivateTransition(()->{

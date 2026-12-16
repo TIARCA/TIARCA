@@ -145,38 +145,56 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         }
     }
 
-    /** Consecutive writes share a batch; every read, update, transition or maintenance
-     * request seals it before entering the same ordered executor. */
+    // Background public traffic at 4 Hz needs a wider window than dense bursts.
+    static int historyWaitMillis(long gap,boolean backgroundPublic){
+        if(gap<=80_000_000L)return 24;
+        return backgroundPublic&&gap<=300_000_000L?275:0;
+    }
+
+    /** Reads, updates and ownership transitions seal and wake the batch. */
     private final class HistoryExecutor extends SimpleRequestExecutor {
         private List<PendingWrite> pending;
         private long previousArrival;
+        private int pendingWait;
         HistoryExecutor(){super("TiarcaStorage");}
+        private void seal(){pending=null;notifyAll();}
         @Override public synchronized void queue(Runnable task){
             if(pending!=null)historyRunnableBarriers.incrementAndGet();
-            pending=null;super.queue(task);
+            seal();super.queue(task);
         }
         @Override public synchronized <T> Future<T> queue(Callable<T> task,ResponseCallback<T> callback,
                 ResponseErrorCallback error){
             if(pending!=null)historyCallableBarriers.incrementAndGet();
-            pending=null;return super.queue(task,callback,error);
+            seal();return super.queue(task,callback,error);
         }
         synchronized Future<Void> write(PendingWrite item){
             long now=System.nanoTime();
-            boolean burst=previousArrival!=0&&now-previousArrival<=80_000_000L;
+            boolean relaxed=io.mrarm.irc.IRCApplication.isInBackground()&&item.channel!=null&&
+                    item.channel.startsWith("#")&&item.message.getOutgoingId()==null;
+            int delay=historyWaitMillis(previousArrival==0?Long.MAX_VALUE:now-previousArrival,relaxed);
             previousArrival=now;
+            if(pending!=null&&pendingWait>24&&!relaxed)seal();
             if(pending==null){
-                List<PendingWrite> group=new ArrayList<>(burst?16:2);
-                super.queue(()->drain(group,burst));pending=group;
+                List<PendingWrite> group=new ArrayList<>(delay>0?16:2);
+                long deadline=now+delay*1_000_000L;
+                super.queue(()->drain(group,deadline));pending=group;pendingWait=delay;
             }
             pending.add(item);
-            if(pending.size()==64)pending=null;
+            if(pending.size()==64)seal();
             return item.future;
         }
-        private void drain(List<PendingWrite> group,boolean burst){
-            boolean gather;
-            synchronized(this){gather=burst&&pending==group;}
-            if(gather)try{historyWaits.incrementAndGet();Thread.sleep(24);}catch(InterruptedException e){Thread.currentThread().interrupt();}
-            synchronized(this){if(pending==group)pending=null;}
+        private void drain(List<PendingWrite> group,long deadline){
+            synchronized(this){
+                long remaining=deadline-System.nanoTime();
+                if(pending==group&&remaining>0){
+                    historyWaits.incrementAndGet();
+                    try{
+                        while(pending==group&&(remaining=deadline-System.nanoTime())>0)
+                            java.util.concurrent.TimeUnit.NANOSECONDS.timedWait(this,remaining);
+                    }catch(InterruptedException e){Thread.currentThread().interrupt();}
+                }
+                if(pending==group)seal();
+            }
             processWrites(group);
         }
     }

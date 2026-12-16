@@ -15,7 +15,8 @@ FINAL_LIMIT = 3_700_000
 # Batched receipts and transaction-local history IDs, exact source inventory.
 # CPU-first committed FIFO and prepared statements, exact source inventory.
 # Bounded FIFO read-ahead and diagnostic cache counts.
-REVIEW_LIMIT = 3_966_363
+# CPU-first incremental IPC and bounded background history batching (exact inventory).
+REVIEW_LIMIT = 3_970_270
 
 
 def count_java(ref):

@@ -49,6 +49,7 @@ public final class LuaDiagnosticService extends Service {
             EXTRA_CAN_READ_USERS = "can_read_users",
             EXTRA_STORAGE_PAIRS = "storage_pairs",
             EXTRA_STORAGE_VERSION = "storage_version",
+            EXTRA_STORAGE_BASE = "storage_base",
             EXTRA_CAN_STORE = "can_store",
             EXTRA_REQUEST_ID = "request_id",
             EXTRA_ACTIONS = "actions";
@@ -292,7 +293,8 @@ public final class LuaDiagnosticService extends Service {
             users[i] = NativeLuaRuntime.utf8(value);
             if (users[i].length >= limit) return "ERROR: invalid user snapshot";
         }
-        byte[][] storagePairs = storageMirror.resolve(scriptId, version, canStore, stored);
+        byte[][] storagePairs = storageMirror.resolve(scriptId,version,canStore,stored,
+                request.getLong(EXTRA_STORAGE_BASE,0));
         if (storagePairs == null) return "ERROR: invalid or missing Lua storage revision";
 
         byte[][] identity = new byte[0][];

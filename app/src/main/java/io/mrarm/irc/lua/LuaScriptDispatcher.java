@@ -1651,11 +1651,13 @@ public final class LuaScriptDispatcher {
     }
 
     private boolean currentEvent(Pending request) {
-        return running&&dispatchSlots.valid(request.slot)&&request.epoch==identityEpoch.get()&&
-                !console.isPaused(request.server)&&console.generation(request.server)==request.generation&&
-                sameEventPolicy(request.scriptSnapshot,store.find(request.scriptId),request.server,
-                        request.event,request.identityQuery)&&
-                (request.autoPolicy<0||request.autoPolicy==currentInboxPolicy(request.scriptId));
+        if(!running||!dispatchSlots.valid(request.slot)||request.epoch!=identityEpoch.get()||
+                console.isPaused(request.server)||console.generation(request.server)!=request.generation)return false;
+        synchronized(store){
+            Script current=store.find(request.scriptId);
+            return sameEventPolicy(request.scriptSnapshot,current,request.server,request.event,request.identityQuery)&&
+                    (request.autoPolicy<0||request.autoPolicy==inboxPolicies.current(request.scriptId,current));
+        }
     }
 
     // Keep each script's slot until its individual receipt is durably removed.
@@ -1663,11 +1665,10 @@ public final class LuaScriptDispatcher {
     private final java.util.Set<Ticket> finishedSlots=new java.util.LinkedHashSet<>();
     private void finishSlot(Ticket slot){
         if(slot==null)return;
-        io.post(()->{
-            if(!dispatchSlots.valid(slot)||slot.preserveInbox||remote==null)return;
-            if(finishedSlots.add(slot)&&finishedSlots.size()==1)
-                io.postDelayed(this::flushFinishedSlots,12L);
-        });
+        if(Looper.myLooper()!=io.getLooper()){io.post(()->finishSlot(slot));return;}
+        if(!dispatchSlots.valid(slot)||slot.preserveInbox||remote==null)return;
+        if(finishedSlots.add(slot)&&finishedSlots.size()==1)
+            io.postDelayed(this::flushFinishedSlots,12L);
     }
 
     private void flushFinishedSlots(){
@@ -1755,10 +1756,10 @@ public final class LuaScriptDispatcher {
     // One prepared request per script. Batch transport never combines Lua decisions or receipts.
     private static final class OutboundEvent {
         final Message message;final Pending request;final Snapshot payload;
-        final boolean replay,fullStorage;final int rowCount;
-        OutboundEvent(Message message,Pending request,Snapshot payload,boolean replay,boolean fullStorage,int rowCount){
+        final boolean replay,fullStorage,deltaStorage;final int rowCount;
+        OutboundEvent(Message message,Pending request,Snapshot payload,boolean replay,boolean fullStorage,boolean deltaStorage,int rowCount){
             this.message=message;this.request=request;this.payload=payload;
-            this.replay=replay;this.fullStorage=fullStorage;this.rowCount=rowCount;
+            this.replay=replay;this.fullStorage=fullStorage;this.deltaStorage=deltaStorage;this.rowCount=rowCount;
         }
     }
 
@@ -1774,17 +1775,22 @@ public final class LuaScriptDispatcher {
         // Commit exact decision revision, not cached IPC payload version.
         Snapshot previous=sentStorage.get(request.scriptId);
         Snapshot payload=revision==null?null:revision.payload(previous);
-        boolean fullStorage=payload!=null&&payload!=previous;
+        boolean changed=payload!=null&&payload!=previous;
+        ArrayList<String> delta=changed?payload.deltaFrom(previous):null;
+        data.remove(EXTRA_STORAGE_BASE);
         if(payload==null){
             sentStorage.remove(request.scriptId);
             data.putStringArrayList(EXTRA_STORAGE_PAIRS,new ArrayList<>());
         }else{
             request.storageVersion=revision.version;
             data.putLong(EXTRA_STORAGE_VERSION,payload.version);
-            if(fullStorage)data.putStringArrayList(EXTRA_STORAGE_PAIRS,payload.pairs());
+            if(delta!=null){
+                data.putLong(EXTRA_STORAGE_BASE,previous.version);
+                data.putStringArrayList(EXTRA_STORAGE_PAIRS,delta);
+            }else if(changed)data.putStringArrayList(EXTRA_STORAGE_PAIRS,payload.pairs());
             else data.remove(EXTRA_STORAGE_PAIRS);
         }
-        OutboundEvent event=new OutboundEvent(message,request,payload,replay,fullStorage,rowCount);
+        OutboundEvent event=new OutboundEvent(message,request,payload,replay,changed&&delta==null,delta!=null,rowCount);
         if(outgoing==null)sendOutbounds(java.util.Collections.singletonList(event));
         else outgoing.add(event);
     }
@@ -1798,6 +1804,7 @@ public final class LuaScriptDispatcher {
         metrics.inc(IPC_SENT);
         if(!event.replay)metrics.add(ROSTER_ROWS,event.rowCount);
         if(event.fullStorage)metrics.inc(STORAGE_SNAPSHOT);
+        if(event.deltaStorage)metrics.inc(STORAGE_DELTA);
         if(event.payload!=null)sentStorage.put(event.request.scriptId,event.payload);
     }
 
@@ -1812,6 +1819,7 @@ public final class LuaScriptDispatcher {
         long phase=metrics.beginPhase();
         try{
         if(outgoing.isEmpty())return;
+        if(outgoing.size()==1){sendSingle(outgoing.get(0));return;}
         List<OutboundEvent> ready=new ArrayList<>(outgoing.size());
         ArrayList<Bundle> payloads=new ArrayList<>(outgoing.size());
         for(OutboundEvent event:outgoing){
@@ -1847,18 +1855,20 @@ public final class LuaScriptDispatcher {
             }
             return;
         }
-        // Large envelopes and solitary requests keep the established transport.
-        for(OutboundEvent event:ready){
-            if(!currentEvent(event.request)){
-                metrics.inc(DISPATCH_REJECTED);finishSlot(event.request.slot);continue;
-            }
-            destination=remote;
-            noteSend(event);
-            if(sendMessage(event.message,event.request)){
-                metrics.inc(IPC_REQUEST_TRANSACTIONS);sendSucceeded(event);
-            }else sendFailed(event,destination);
-        }
+        for(OutboundEvent event:ready)sendSingle(event);
         }finally{metrics.endPhase(CPU_SEND_NS,phase);}
+    }
+
+    private void sendSingle(OutboundEvent event){
+        if(!currentEvent(event.request)){
+            metrics.inc(DISPATCH_REJECTED);sentStorage.remove(event.request.scriptId);
+            finishSlot(event.request.slot);return;
+        }
+        Messenger destination=remote;
+        noteSend(event);
+        if(sendMessage(event.message,event.request)){
+            metrics.inc(IPC_REQUEST_TRANSACTIONS);sendSucceeded(event);
+        }else sendFailed(event,destination);
     }
 
     private static String safeHistoricIdentity(String value, int limit) {

@@ -21,6 +21,9 @@ public class IRCApplication extends Application implements Application.ActivityL
     private static final String PREF_INTENTIONAL_EXIT = "intentional_exit";
 
     private List<Activity> mActivities = new ArrayList<>();
+    private int visibleActivities;
+    private static volatile boolean background;
+    public static boolean isInBackground(){return background;}
     private List<PreExitCallback> mPreExitCallbacks = new ArrayList<>();
     private List<ExitCallback> mExitCallbacks = new ArrayList<>();
 
@@ -158,6 +161,7 @@ public class IRCApplication extends Application implements Application.ActivityL
 
     @Override
     public void onActivityStarted(Activity activity) {
+        visibleActivities++;background=false;
         DiagnosticLog.d(this, "LIFECYCLE", () ->
                 activity.getClass().getSimpleName() + " started");
     }
@@ -193,6 +197,7 @@ public class IRCApplication extends Application implements Application.ActivityL
 
     @Override
     public void onActivityStopped(Activity activity) {
+        visibleActivities=Math.max(0,visibleActivities-1);background=visibleActivities==0;
         DiagnosticLog.d(this, "LIFECYCLE", () ->
                 activity.getClass().getSimpleName() + " stopped");
     }

@@ -30,7 +30,7 @@ final class LuaIpcBatch {
             case EXTRA_HISTORY_IDENT:case EXTRA_HISTORY_HOST:
                 String s=b.getString(key);
                 return s==null?MAX_BYTES:16L+2L*s.length();
-            case EXTRA_TIME:case EXTRA_STORAGE_VERSION:
+            case EXTRA_TIME:case EXTRA_STORAGE_VERSION:case EXTRA_STORAGE_BASE:
                 return b.getLong(key,Long.MIN_VALUE)==Long.MIN_VALUE?MAX_BYTES:32;
             case EXTRA_REQUEST_ID:
                 return b.getInt(key,Integer.MIN_VALUE)==Integer.MIN_VALUE?MAX_BYTES:32;
