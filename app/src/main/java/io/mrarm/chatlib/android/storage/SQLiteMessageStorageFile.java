@@ -203,17 +203,22 @@ public final class SQLiteMessageStorageFile {
         BatchRollback(RuntimeException cause){super(cause);}
     }
 
-    private long insertRow(Write row){
+    private long insertRow(Write row,Map<String,Long> highWater){
         long day=row.day;String channel=row.channel;MessageInfo message=row.message;PrivateHistoryScope scope=row.scope;
         String stream=stream(channel,scope);
         if(insert==null)insert=db.compileStatement("INSERT INTO "+HISTORY+" ("+COLUMNS+",stream,day,private_owner,_id)"
                 +" VALUES(?,?,?,?,?,?,?,?,?,?)");
         try {
-            long id=DatabaseUtils.longForQuery(db,"SELECT coalesce(max(_id),0)+1 FROM "+HISTORY+" WHERE stream=? AND day=?",
+            // SQLite NOCASE folds only ASCII. Never reuse IDs across non-equivalent streams.
+            String key=highWater==null||stream.indexOf('\0')>=0?null:day+":"+asciiFold(stream);
+            Long last=key==null?null:highWater.get(key);
+            long id=last!=null?last+1:DatabaseUtils.longForQuery(db,
+                    "SELECT coalesce(max(_id),0)+1 FROM "+HISTORY+" WHERE stream=? AND day=?",
                     new String[]{stream,Long.toString(day)});
             bindMessage(insert,message);
             insert.bindString(7,stream);insert.bindLong(8,day);insert.bindString(9,scope==null?"":scope.owner);
             insert.bindLong(10,id);insert.execute();
+            if(key!=null)highWater.put(key,id);
             if(scope!=null&&message.isChatMessage()){
                 long at=message.getDate().getTime();
                 try(SQLiteStatement peer=db.compileStatement(
@@ -229,10 +234,22 @@ public final class SQLiteMessageStorageFile {
         }finally{insert.clearBindings();}
     }
 
+    private static String asciiFold(String stream){
+        char[] chars=null;
+        for(int i=0;i<stream.length();i++){
+            char c=stream.charAt(i);
+            if(c>='A'&&c<='Z'){
+                if(chars==null)chars=stream.toCharArray();
+                chars[i]=(char)(c+('a'-'A'));
+            }
+        }
+        return chars==null?stream:new String(chars);
+    }
+
     synchronized long addMessage(long day,String channel,MessageInfo message,PrivateHistoryScope scope) {
         open();db.beginTransaction();
         try{
-            long id=insertRow(new Write(day,channel,message,scope));
+            long id=insertRow(new Write(day,channel,message,scope),null);
             db.setTransactionSuccessful();return id;
         }finally{db.endTransaction();}
     }
@@ -242,7 +259,8 @@ public final class SQLiteMessageStorageFile {
         RuntimeException failure=null;
         db.beginTransaction();
         try{
-            for(int i=0;i<ids.length;i++)ids[i]=insertRow(rows.get(i));
+            Map<String,Long> highWater=new HashMap<>();
+            for(int i=0;i<ids.length;i++)ids[i]=insertRow(rows.get(i),highWater);
             db.setTransactionSuccessful();
         }catch(RuntimeException e){failure=e;}
         finally{db.endTransaction();}

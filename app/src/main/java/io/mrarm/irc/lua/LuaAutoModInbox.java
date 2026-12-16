@@ -299,14 +299,19 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
         return result;
     }
     synchronized int removeRows(List<Row> rows){
+        List<Long> ids=new ArrayList<>(rows.size());
+        for(Row row:rows)ids.add(row.id);
+        return removeIds(ids);
+    }
+    synchronized int removeIds(List<Long> rows){
         int count=0;
         for(boolean secondary:new boolean[]{false,true}){
             LuaAutoModInbox target=secondary?recovery:this;
             if(target==null)continue;
             StringBuilder ids=new StringBuilder();
-            for(Row r:rows)if(recovery==null||secondary==(r.id>=RECOVERY_ID)){
+            for(long id:rows)if(recovery==null||secondary==(id>=RECOVERY_ID)){
                 if(ids.length()>0)ids.append(',');
-                ids.append(r.id);
+                ids.append(id);
             }
             if(ids.length()>0)count+=target.getWritableDatabase().delete("inbox","id IN ("+ids+")",null);
         }

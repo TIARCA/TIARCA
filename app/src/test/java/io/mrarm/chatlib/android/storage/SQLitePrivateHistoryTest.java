@@ -119,6 +119,24 @@ public class SQLitePrivateHistoryTest {
         }finally{release.countDown();}
     }
 
+    @Test public void batchIdsFollowSqliteStreamCollationAndRollbackIsAtomic(){
+        MessageInfo m=new MessageInfo(null,new Date(1000),"message",MessageInfo.MessageType.NORMAL);
+        long day=1;
+        long[] ids=file.store.addBatch(java.util.Arrays.asList(
+                new SQLiteMessageStorageFile.Write(day,"#Room",m,null),
+                new SQLiteMessageStorageFile.Write(day,"#ROOM",m,null),
+                new SQLiteMessageStorageFile.Write(day,"#other",m,null),
+                new SQLiteMessageStorageFile.Write(day,"#room",m,null)));
+        org.junit.Assert.assertArrayEquals(new long[]{1,2,1,3},ids);
+        try{
+            file.store.addBatch(java.util.Arrays.asList(
+                    new SQLiteMessageStorageFile.Write(day,"#room",m,null),
+                    new SQLiteMessageStorageFile.Write(day,"#room",null,null)));
+            org.junit.Assert.fail("Expected atomic rollback");
+        }catch(SQLiteMessageStorageFile.BatchRollback expected){}
+        assertEquals(4,file.store.addMessage(day,"#room",m,null));
+    }
+
     @Test public void inventoryVisitsEveryLogicalDayAndPreservesTotals() {
         PrivateHistoryScope owner=new PrivateHistoryScope("owner");
         MessageInfo message=new MessageInfo(null,new Date(1000),"message",MessageInfo.MessageType.NORMAL);

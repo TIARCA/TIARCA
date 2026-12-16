@@ -382,7 +382,7 @@ public final class LuaScriptDispatcher {
             main.removeCallbacks(timerTick);
             reconcileBinding();
             io.removeCallbacksAndMessages(null);
-            io.post(()->{clearModerationQueues();sentStorage.clear();pumping.set(false);flushJournals();});
+            io.post(()->{finishedSlots.clear();clearModerationQueues();sentStorage.clear();pumping.set(false);flushJournals();});
             writer.post(ingress::pauseRetries);
             for(String server:new ArrayList<>(privateTabWatchers.keySet()))unwatchScriptPrivateTabs(server);
         };
@@ -1650,18 +1650,51 @@ public final class LuaScriptDispatcher {
                 (request.autoPolicy<0||request.autoPolicy==currentInboxPolicy(request.scriptId));
     }
 
+    // Keep each script's slot until its individual receipt is durably removed.
+    // Independent scripts may share the same SQLite deletion transaction.
+    private final java.util.Set<Ticket> finishedSlots=new java.util.LinkedHashSet<>();
     private void finishSlot(Ticket slot){
         if(slot==null)return;
         io.post(()->{
             if(!dispatchSlots.valid(slot)||slot.preserveInbox||remote==null)return;
+            if(finishedSlots.add(slot)&&finishedSlots.size()==1)
+                io.postDelayed(this::flushFinishedSlots,12L);
+        });
+    }
+
+    private void flushFinishedSlots(){
+        List<Ticket> batch=new ArrayList<>(finishedSlots);
+        finishedSlots.clear();
+        List<Ticket> committed=new ArrayList<>(),discarded=new ArrayList<>();
+        boolean freed=false;
+        for(Ticket slot:batch){
+            if(!dispatchSlots.valid(slot)||slot.preserveInbox||remote==null)continue;
             liveQueries.remove(slot.inboxSource);
             boolean retry=slot.recoverable&&!slot.committed&&!console.isPaused(slot.server)&&
                     slot.generation!=console.generation(slot.server);
-            if(!retry&&!slot.removed&&!removeInbox(slot.inboxId,slot.committed)){
-                io.postDelayed(()->finishSlot(slot),1000L);return;
-            }
-            dispatchSlots.finish(slot);requestPump();
-        });
+            if(retry||slot.removed){dispatchSlots.finish(slot);freed=true;}
+            else (slot.committed?committed:discarded).add(slot);
+        }
+        freed|=removeFinished(committed,true);
+        freed|=removeFinished(discarded,false);
+        if(freed)requestPump();
+    }
+
+    private boolean removeFinished(List<Ticket> slots,boolean committed){
+        if(slots.isEmpty())return false;
+        List<Long> ids=new ArrayList<>(slots.size());
+        for(Ticket slot:slots)if(dispatchSlots.valid(slot)&&!slot.preserveInbox)ids.add(slot.inboxId);
+        if(ids.isEmpty())return false;
+        try{
+            metrics.add(committed?INBOX_COMMITTED:INBOX_DISCARDED,inbox.removeIds(ids));
+            for(Ticket slot:slots)if(ids.contains(slot.inboxId))dispatchSlots.finish(slot);
+            return true;
+        }catch(RuntimeException failure){
+            inboxError(failure);
+            // Deletion retries are idempotent even if the primary spool committed first.
+            for(Ticket slot:slots)io.postDelayed(()->finishSlot(slot),1000L);
+            return false;
+        }
     }
 
     /** Per-script serialization across networks. */

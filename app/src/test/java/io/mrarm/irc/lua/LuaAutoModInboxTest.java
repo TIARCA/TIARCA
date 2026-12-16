@@ -116,6 +116,19 @@ public class LuaAutoModInboxTest {
         }finally{inbox.close();deleteDatabase(file);}
     }
 
+    @Test public void receiptDeletionLeavesOtherScriptsAndRowsIntact(){
+        File file=file();LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
+        try{
+            long a=add(inbox,"","a","hash","net","one","s:1",1,1,1,SENDER,"",0,0);
+            long b=add(inbox,"","b","hash","net","two","s:2",2,1,1,SENDER,"",0,0);
+            long c=add(inbox,"","a","hash","net","three","s:3",3,1,1,SENDER,"",0,0);
+            assertEquals(2,inbox.removeIds(java.util.Arrays.asList(a,b)));
+            assertEquals(0,inbox.removeIds(java.util.Arrays.asList(a,b)));
+            assertEquals(c,inbox.first("a").id);
+            assertNull(inbox.first("b"));
+        }finally{inbox.close();deleteDatabase(file);}
+    }
+
     @Test public void failedMiddleInsertRollsBackWholeBatchBeforeRecovery() throws Exception {
         File file=file();LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
         try{
