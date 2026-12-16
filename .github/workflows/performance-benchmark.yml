@@ -70,6 +70,10 @@ jobs:
           # The SDK launcher configures its private library paths before starting QEMU.
           # A bare ldd on QEMU is not a valid readiness check.
           "$ANDROID_HOME/emulator/emulator" -version 2>&1 | tee benchmark-output/emulator-version.log
+          test -c /dev/kvm
+          sudo chown "$(id -u):$(id -g)" /dev/kvm
+          sudo chmod u+rw /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
           "$ANDROID_HOME/emulator/emulator" -accel-check 2>&1 | tee benchmark-output/emulator-acceleration.log
       - name: Build unsigned-by-release-key debug and instrumentation APKs
         run: python tools/ci_gradle.py :app:assembleFdroidDebug :app:assembleFdroidDebugAndroidTest
@@ -78,11 +82,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p benchmark-output
-          test -e /dev/kvm
-          sudo chmod 666 /dev/kvm
+          adb start-server
           echo no | avdmanager create avd --force --name tiarca-bench --package "system-images;android-35;google_apis;x86_64"
           "$ANDROID_HOME/emulator/emulator" -accel-check
-          "$ANDROID_HOME/emulator/emulator" -avd tiarca-bench -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -gpu swiftshader_indirect -cores 2 -memory 3072 > benchmark-output/emulator.log 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd tiarca-bench -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -gpu swiftshader -accel on -cores 2 -memory 3072 > benchmark-output/emulator.log 2>&1 &
           emulator_pid=$!
           trap 'status=$?; if [[ $status != 0 ]]; then tail -n 100 benchmark-output/emulator.log; fi; adb emu kill || true; kill "$emulator_pid" 2>/dev/null || true' EXIT
           deadline=$((SECONDS + 240))
@@ -98,7 +101,9 @@ jobs:
             sleep 2
           done
           adb root
-          adb wait-for-device
+          timeout 60 adb wait-for-device
+          test "$(adb shell id -u | tr -d '\r')" = 0
+          adb shell wm dismiss-keyguard
           adb shell input keyevent 82
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
