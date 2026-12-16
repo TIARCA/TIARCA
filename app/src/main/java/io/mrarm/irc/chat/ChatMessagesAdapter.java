@@ -77,6 +77,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
     private ChatMessagesFragment mFragment;
     private List<Item> mMessages;
     private List<Item> mPrependedMessages;
+    private final java.util.Map<MessageId,Integer> mMessagePositions=new java.util.HashMap<>();
     private ChatSelectTouchListener mSelectListener;
     private Drawable mMessageFlashBackground;
     private Typeface mTypeface;
@@ -198,11 +199,17 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
     }
 
     public int findMessageWithId(MessageId id){
-        if(id!=null)for(int i=getItemCount()-1;i>=0;i--){
+        Integer position=id==null?null:mMessagePositions.get(id);
+        return position==null?-1:position;
+    }
+
+    // Only structural window changes rebuild the bounded index; live appends are O(1).
+    private void rebuildMessagePositions(){
+        mMessagePositions.clear();
+        for(int i=0;i<getItemCount();i++){
             Item item=getMessage(i);
-            if(item instanceof MessageItem&&id.equals(((MessageItem)item).mMessageId))return i;
+            if(item instanceof MessageItem)mMessagePositions.put(((MessageItem)item).mMessageId,i);
         }
-        return -1;
     }
 
     public void updateMessage(MessageId id, MessageInfo message) {
@@ -243,7 +250,11 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
         }
     }
 
-    private int appendMessageInternal(MessageInfo m,MessageId mi){return insertMessage(m,mi,false);}
+    private int appendMessageInternal(MessageInfo m,MessageId mi){
+        int added=insertMessage(m,mi,false);
+        if(mi!=null)mMessagePositions.put(mi,getItemCount()-1);
+        return added;
+    }
     private int prependMessageInternal(MessageInfo m,MessageId mi){return insertMessage(m,mi,true);}
     private int insertMessage(MessageInfo m,MessageId mi,boolean prepend){
         int day=getDayInt(m.getDate());
@@ -284,6 +295,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
         if(retained.isEmpty())return false;
         mPrependedMessages=new ArrayList<>();
         mMessages=retained;
+        rebuildMessagePositions();
         mFirstMessageDay=-1;mLastMessageDay=-1;
         for(Item item:retained)if(item instanceof MessageItem) {
             int day=getDayInt(((MessageItem)item).mMessage.getDate());
@@ -295,6 +307,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
             notifyItemRangeRemoved(0,start);
             if(mMessages.get(0) instanceof MessageItem) {
                 mMessages.add(0,new DayMarkerItem(mFirstMessageDay));
+                rebuildMessagePositions();
                 mItemIdOffset++;
                 notifyItemInserted(0);
             }
@@ -328,7 +341,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
     }
 
     private void resetLists(){
-        clearReplyLookup();mMessages=new ArrayList<>();mPrependedMessages=new ArrayList<>();
+        clearReplyLookup();mMessages=new ArrayList<>();mPrependedMessages=new ArrayList<>();mMessagePositions.clear();
         mFirstMessageDay=mLastMessageDay=-1;
     }
 
@@ -337,6 +350,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
             return;
         if (getMessage(0) instanceof DayMarkerItem) {
             deleteMessageInternal(0);
+            rebuildMessagePositions();
             notifyItemRangeRemoved(0, 1);
             mItemIdOffset -= 1;
         }
@@ -344,6 +358,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
         for (int i = messages.size() - 1; i >= 0; --i)
             cnt += prependMessageInternal(messages.get(i), messageIds.get(i));
         mPrependedMessages.add(new DayMarkerItem(mFirstMessageDay));
+        rebuildMessagePositions();
         ++cnt;
         mItemIdOffset += cnt;
         notifyItemRangeInserted(0, cnt);

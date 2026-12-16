@@ -247,6 +247,29 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
         try(Cursor c=rows(script,false,1)){if(c.moveToFirst())return row(c);}
         return spill?recovery.first(script):null;
     }
+    /** One indexed head lookup per eligible script in one SQLite cursor.
+     * Primary FIFO always precedes the recovery spool; journal-only receipts are excluded. */
+    synchronized java.util.Map<String,Row> firsts(List<String> scripts){
+        java.util.Map<String,Row> result=new java.util.HashMap<>();
+        if(scripts.isEmpty())return result;
+        if(scripts.size()==1){
+            Row head=first(scripts.get(0));
+            if(head!=null)result.put(head.script,head);
+            return result;
+        }
+        String head="SELECT (SELECT id FROM inbox WHERE script=? AND plan NOT LIKE 'J:%' ORDER BY id LIMIT 1)";
+        String ids=String.join(" UNION ALL ",java.util.Collections.nCopies(scripts.size(),head));
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT id,at,generation,policy,script,hash,server,channel,nick,text,source,session,sender,anchor,membership,received,plan"
+                +" FROM inbox WHERE id IN ("+ids+")",scripts.toArray(new String[0]))){
+            while(c.moveToNext()){Row r=row(c);result.put(r.script,r);}
+        }
+        if(spill){
+            List<String> missing=new ArrayList<>(scripts);
+            missing.removeAll(result.keySet());
+            result.putAll(recovery.firsts(missing));
+        }
+        return result;
+    }
     // A J: plan is itself the durable receipt, exclusively for journal-only callbacks.
     synchronized List<Row> journalRows(String script){
         List<Row> result=new ArrayList<>();

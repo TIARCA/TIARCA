@@ -20,7 +20,7 @@ final class LuaEngineMetrics {
         BIND_ATTEMPT, BIND_FAILURE, RECOVERED, OUTAGE_INGRESS, OUTAGE_SLOTS,
         INBOX_WRITTEN, INBOX_COMMITTED, INBOX_REPLAYED, INBOX_DISCARDED, INBOX_ABANDONED, INBOX_FAILURE,
         AUTO_EFFECT_QUEUED, AUTO_EFFECT_HANDLED, AUTO_EFFECT_INVALIDATED, AUTO_EFFECT_REJECTED, AUTO_EFFECT_WAIT,
-        AUTO_TRANSPORT_REQUESTED, AUTO_TRANSPORT_WRITTEN, AUTO_TRANSPORT_FAILED, SCOPE_FILTERED, NO_ACTION, INBOX_BATCH, JOURNAL_PLANNED, JOURNAL_SYNC
+        AUTO_TRANSPORT_REQUESTED, AUTO_TRANSPORT_WRITTEN, AUTO_TRANSPORT_FAILED, SCOPE_FILTERED, NO_ACTION, INBOX_BATCH, JOURNAL_PLANNED, JOURNAL_SYNC, INBOX_HEAD_BATCH
     }
 
     private final long[] counts = new long[Count.values().length];
@@ -166,6 +166,17 @@ final class LuaEngineMetrics {
         Object[] values=new Object[keys.length];
         for(int i=0;i<keys.length;i++)values[i]=c(keys[i]);
         return String.format(Locale.ROOT,format,values);
+    }
+
+    synchronized long[] snapshotCounts(){return counts.clone();}
+    private static long delta(long[] before,long[] after,Count c){return after[c.ordinal()]-before[c.ordinal()];}
+    static String workloadDelta(long[] before,long[] after){
+        return "Lua: eventi "+delta(before,after,RECEIVED)+"; accodati "+delta(before,after,ENQUEUED)
+                +"; righe inbox "+delta(before,after,INBOX_WRITTEN)+"; commit "+delta(before,after,INBOX_BATCH)
+                +"; letture teste FIFO "+delta(before,after,INBOX_HEAD_BATCH)
+                +"; IPC "+delta(before,after,IPC_SENT)+"/"+delta(before,after,REPLIED)
+                +"; snapshot "+delta(before,after,STORAGE_SNAPSHOT)
+                +"; scritture "+delta(before,after,STORAGE_WRITE)+"; errori inbox "+delta(before,after,INBOX_FAILURE);
     }
 
     synchronized String[] lines() {

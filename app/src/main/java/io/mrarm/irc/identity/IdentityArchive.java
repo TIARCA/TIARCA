@@ -48,6 +48,10 @@ public final class IdentityArchive {
     private final Store store;
     private final LinkedHashMap<Long, Snapshot> cache = new LinkedHashMap<>(16, .75f, true);
     private int cacheBytes;
+    // Only committed dictionary IDs; transaction-local inserts are published after COMMIT.
+    private final Map<String,Long> committedAtoms=new LinkedHashMap<String,Long>(64,.75f,true){
+        @Override protected boolean removeEldestEntry(Map.Entry<String,Long> eldest){return size()>4096;}
+    };
     // Membership-only cache; UI reads full evidence. Budget limits cache, not recognition.
     private static final int COMPONENT_CACHE_NODES=4096;
     private final ComponentCache componentCache=new ComponentCache(COMPONENT_CACHE_NODES);
@@ -102,7 +106,7 @@ public final class IdentityArchive {
     private final Map<String,Long> liveScopes=new java.util.WeakHashMap<>();
     private void checkLiveGeneration() {
         long g=generation();
-        if(liveGeneration!=g) {liveScopes.clear();liveGeneration=g;}
+        if(liveGeneration!=g) {liveScopes.clear();committedAtoms.clear();liveGeneration=g;}
     }
     private long lastPrune;
     private static final AtomicLong generation = new AtomicLong();
@@ -205,7 +209,12 @@ public final class IdentityArchive {
         if (events.isEmpty()) return true;
         checkLiveGeneration();
         SQLiteDatabase db = store.getWritableDatabase();
-        Map<String, Long> atoms = new HashMap<>();
+        Map<String, Long> atoms = new HashMap<String,Long>() {
+            @Override public Long get(Object key) {
+                Long value=super.get(key);
+                return value!=null?value:committedAtoms.get(key);
+            }
+        };
         Set<Long> changed = new HashSet<>();
         db.beginTransaction();
         try {
@@ -251,9 +260,11 @@ public final class IdentityArchive {
             db.setTransactionSuccessful();
         } catch(RuntimeException e) {
             liveScopes.clear();
+            committedAtoms.clear();
             clearComponents();
             throw e;
         } finally { db.endTransaction(); }
+        committedAtoms.putAll(atoms);
         for (Long id : changed) invalidate(id);
         // Retention is owned by the history maintenance worker, never by a live observation.
         return true;
@@ -1223,7 +1234,8 @@ public final class IdentityArchive {
             Long live=liveScopes.get(s.sessionScope);
             if(live!=null)hint=live;
         }
-        String hintedAccount=compatibleAccount(db,hint,s,cutoff);
+        // Authenticated exact matches do not depend on the session hint.
+        String hintedAccount=account.isEmpty()?compatibleAccount(db,hint,s,cutoff):null;
         long exact=0,anonymous=0,only=0,hintedMatch=0;
         int owners=0;
         try(Cursor rows=db.rawQuery("SELECT a.identity_id,k.value FROM identity_aliases a"
@@ -1254,7 +1266,7 @@ public final class IdentityArchive {
             // Keep unknown-account evidence neutral; OR keys join its component.
             if(owners>1)return keys(s).isEmpty()?AMBIGUOUS:0;
         }
-        if(!readOnly&&hintedAccount!=null)return hint;
+        if(!readOnly&&(account.isEmpty()?hintedAccount!=null:compatibleAccount(db,hint,s,cutoff)!=null))return hint;
         return 0;
     }
     private static String compatibleAccount(SQLiteDatabase db,long id,Sample s,long cutoff) {
@@ -1459,6 +1471,8 @@ public final class IdentityArchive {
         if (now <= 0) throw new IllegalArgumentException("Invalid timestamp");
         if (!file.exists() || (!force && lastPrune != 0 && now >= lastPrune && now-lastPrune < DAY_MS)) return;
         long cutoff = now - IdentityArchiveSettings.retentionDays(context)*DAY_MS;
+        // Retention can delete and later reuse dictionary IDs.
+        committedAtoms.clear();
         SQLiteDatabase db = store.getWritableDatabase();
         db.beginTransaction();
         try {
@@ -1525,6 +1539,7 @@ public final class IdentityArchive {
     public synchronized void close() {
         store.close();
         archiveInstance = null;
+        committedAtoms.clear();
         liveScopes.clear();
         clearCache();
         clearComponents();

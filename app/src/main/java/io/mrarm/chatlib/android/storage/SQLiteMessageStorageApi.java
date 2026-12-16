@@ -755,6 +755,12 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                         && privateHistory==((MyMessageId)obj).privateHistory;
             return false;
         }
+
+        @Override public int hashCode() {
+            int hash=Long.hashCode(fileDateId);
+            hash=31*hash+id;
+            return 31*hash+Boolean.hashCode(privateHistory);
+        }
     }
 
     static class MyMessageIdParser implements MessageId.Parser {

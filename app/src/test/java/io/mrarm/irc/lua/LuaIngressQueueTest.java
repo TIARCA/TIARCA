@@ -52,6 +52,24 @@ public class LuaIngressQueueTest {
         ready.set(true);tasks.remove().run();assertEquals(Arrays.asList(1,2,3),written);assertEquals(0,q.pending());
     }
 
+    @Test public void productionCoalescingKeepsFifoAndIsNotARetry(){
+        ArrayDeque<Runnable> jobs=new ArrayDeque<>();
+        List<Long> delays=new ArrayList<>();
+        List<Integer> written=new ArrayList<>();
+        LuaIngressQueue q=new LuaIngressQueue(3,1,(job,delay)->{jobs.add(job);delays.add(delay);return true;},
+                e->{throw new AssertionError(e);},work->{
+                    for(java.util.function.BooleanSupplier item:work)assertTrue(item.getAsBoolean());
+                    return work.size();
+                },24);
+        assertTrue(q.offer(()->{written.add(1);return true;},true));
+        assertTrue(q.offer(()->{written.add(2);return true;},false));
+        assertEquals(Collections.singletonList(24L),delays);
+        q.pauseRetries();
+        jobs.remove().run();
+        assertEquals(Arrays.asList(1,2),written);
+        assertEquals(0,q.pending());
+    }
+
     @Test public void rejectedSchedulerReturnsPermit(){
         LuaIngressQueue q=new LuaIngressQueue(1,1,(task,delay)->false,e->{});
         assertFalse(q.offer(()->true,true));assertEquals(0,q.pending());

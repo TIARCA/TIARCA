@@ -79,6 +79,7 @@ import io.mrarm.chatlib.irc.ServerConnectionData;
 import io.mrarm.irc.R;
 import static io.mrarm.irc.R.string.*;
 import io.mrarm.irc.identity.IdentityArchive;
+import io.mrarm.irc.identity.IdentityCollector;
 import io.mrarm.irc.util.WarningHelper;
 import io.mrarm.irc.util.StyledAttributesHelper;
 import io.mrarm.chatlib.dto.MessageSenderInfo;
@@ -360,7 +361,7 @@ public final class LuaScriptDispatcher {
         io = new Handler(ioThread.getLooper());
         ingressThread.start();writer=new Handler(ingressThread.getLooper());
         ingress=new LuaIngressQueue(4096,8*MAX_ACTIONS+32,
-                (task,delay)->writer.postDelayed(task,delay),this::inboxError,this::persistBatch);
+                (task,delay)->writer.postDelayed(task,delay),this::inboxError,this::persistBatch,24L);
     }
 
     public void start() {
@@ -957,11 +958,13 @@ public final class LuaScriptDispatcher {
     public void perf(ServerConnectionInfo conn){
         int run=++perfRun;
         emitConsole(conn,"[Perf] CPU 100%=1 core; campioni 5/60 s");
-        io.post(()->samplePerf(conn,run,null,null));
+        io.post(()->samplePerf(conn,run,null,null,null,null));
     }
-    private void samplePerf(ServerConnectionInfo conn,int run,Cpu base,long[] old){
+    private void samplePerf(ServerConnectionInfo conn,int run,Cpu base,long[] old,long[] oldWork,long[] oldIdentity){
         if(run!=perfRun)return;
         Cpu host=new Cpu();
+        long[] work=metrics.snapshotCounts();
+        long[] identity=IdentityCollector.performanceCounters(context);
         long p=base==null?Debug.getPss():-1;
         Messenger target=remote;
         boolean[] done={false};
@@ -970,11 +973,13 @@ public final class LuaScriptDispatcher {
             done[0]=true;
             final long[] child=remote==target?c:null;
             String report=host.report(base,child,old);
+            if(base!=null)report+="\n"+LuaEngineMetrics.workloadDelta(oldWork,work)
+                    +"\n"+IdentityCollector.performanceDelta(oldIdentity,identity);
             if(base==null){
                 long q=child==null||child[0]!=0&&child[3]<=0?-1:child[3];
                 report+="\nPSS KiB principale "+(p<=0?"n/d":p)+"; Lua "+(q<0?"n/d":q)+"; totale "+(p<=0||q<0?"n/d":p+q);
-                io.postDelayed(()->samplePerf(conn,run,host,child),5000);
-                io.postDelayed(()->samplePerf(conn,run,host,child),60000);
+                io.postDelayed(()->samplePerf(conn,run,host,child,work,identity),5000);
+                io.postDelayed(()->samplePerf(conn,run,host,child,work,identity),60000);
             }
             String text="[Perf] "+report;
             main.post(()->{if(run==perfRun)emitConsole(conn,text);});
@@ -1340,16 +1345,28 @@ public final class LuaScriptDispatcher {
         pumping.set(false);
         if(remote==null||!running)return;
         boolean retry=!initializeInbox();
-        if(!retry)for(Script script:store.list()){
-            if(!script.enabled||!subscriptions.confirmed(script.id,"")||dispatchSlots.busy(script.id))continue;
-            if(ingress.controlAvailable()<(dispatchSlots.size()+1)*MAX_ACTIONS){retry=true;continue;}
-            // Throttle dispatch, not ingress.
-            if(queuedAutoMod(script)&&autoEffects.size()>=256){retry=true;continue;}
+        if(!retry){
+            List<Script> ready=new ArrayList<>();
+            List<String> ids=new ArrayList<>();
+            for(Script script:store.list()){
+                if(!script.enabled||!subscriptions.confirmed(script.id,"")||dispatchSlots.busy(script.id))continue;
+                if(ingress.controlAvailable()<(dispatchSlots.size()+1)*MAX_ACTIONS
+                        ||queuedAutoMod(script)&&autoEffects.size()>=256){retry=true;continue;}
+                ready.add(script);ids.add(script.id);
+            }
             try{
-                Row row=inbox.first(script.id);
-                if(row==null)continue;
-                Ticket slot=dispatchSlots.reserve(script.id,row.id,row.source);
-                if(slot!=null)dispatchInboxMessage(row,slot,identityEpoch.get());
+                Map<String,Row> heads=inbox.firsts(ids);
+                if(!ids.isEmpty())metrics.inc(INBOX_HEAD_BATCH);
+                for(Script script:ready){
+                    Row row=heads.get(script.id);
+                    if(row==null)continue;
+                    // Recheck capacity after earlier reservations in this same pass.
+                    if(!running||remote==null||!subscriptions.confirmed(script.id,"")||dispatchSlots.busy(script.id))continue;
+                    if(ingress.controlAvailable()<(dispatchSlots.size()+1)*MAX_ACTIONS
+                            ||queuedAutoMod(script)&&autoEffects.size()>=256){retry=true;continue;}
+                    Ticket slot=dispatchSlots.reserve(script.id,row.id,row.source);
+                    if(slot!=null)dispatchInboxMessage(row,slot,identityEpoch.get());
+                }
             }catch(RuntimeException failure){inboxError(failure);retry=true;}
         }
         if(retry&&pumping.compareAndSet(false,true)&&!io.postDelayed(this::pumpInbox,1000L))pumping.set(false);

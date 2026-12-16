@@ -77,6 +77,25 @@ public class LuaAutoModInboxTest {
         }finally{inbox.close();deleteDatabase(file);}
     }
 
+    @Test public void multipleHeadsPreservePrimaryAndRecoveryOrderAndSkipJournal(){
+        File file=file();LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
+        try{
+            long a=add(inbox,"","a","hash","net","first","a:1",1,1,1,SENDER,"",0,0);
+            long b=add(inbox,"","b","hash","net","second","b:1",2,1,1,SENDER,"",0,0);
+            long next=add(inbox,"","a","hash","net","next","a:2",3,1,1,SENDER,"",0,0);
+            assertEquals(a,inbox.firsts(Arrays.asList("a","b","absent")).get("a").id);
+            assertEquals(b,inbox.firsts(Arrays.asList("a","b")).get("b").id);
+            inbox.plan(a,"J:[0,\"{}\"]");
+            assertEquals(next,inbox.firsts(Arrays.asList("a","b")).get("a").id);
+            inbox.getWritableDatabase().execSQL("CREATE TRIGGER reject_batch BEFORE INSERT ON inbox WHEN NEW.source='c:1' BEGIN SELECT RAISE(ABORT,'temporary failure'); END");
+            long c=add(inbox,"","c","hash","net","recovery","c:1",4,1,1,SENDER,"",0,0);
+            assertTrue(inbox.recovering());
+            java.util.Map<String,LuaAutoModInbox.Row> heads=inbox.firsts(Arrays.asList("a","b","c","absent"));
+            assertEquals(3,heads.size());assertEquals(next,heads.get("a").id);
+            assertEquals(b,heads.get("b").id);assertEquals(c,heads.get("c").id);
+        }finally{inbox.close();deleteDatabase(file);}
+    }
+
     @Test public void failedMiddleInsertRollsBackWholeBatchBeforeRecovery() throws Exception {
         File file=file();LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
         try{

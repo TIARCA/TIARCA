@@ -17,7 +17,7 @@ import java.util.Map;
  */
 public final class IdentityCollector implements PassiveIdentityObserver {
     private static final int RECENT_LIMIT=4096, BATCH=128;
-    private static final long REFRESH_MS=60_000L;
+    private static final long REFRESH_MS=60_000L, COALESCE_MS=2000L;
     private static Writer sharedWriter;
     private static final java.util.concurrent.ScheduledExecutorService executor =
             java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
@@ -139,6 +139,18 @@ public final class IdentityCollector implements PassiveIdentityObserver {
         writer.offer(event,g);
     }
 
+    /** Snapshot of process-lifetime passive archive work, without opening SQLite. */
+    public static synchronized long[] performanceCounters(Context context) {
+        return sharedWriter!=null&&sharedWriter.context==context.getApplicationContext()
+                ?sharedWriter.counters():new long[7];
+    }
+    public static String performanceDelta(long[] before,long[] after) {
+        return "Identity: ricevute "+(after[0]-before[0])+"; deduplicate "+(after[1]-before[1])
+                +"; scritte "+(after[2]-before[2])+"; batch "+(after[3]-before[3])
+                +"; ms batch "+((after[4]-before[4])/1_000_000L)
+                +"; errori "+(after[5]-before[5])+"; coda "+after[6];
+    }
+
     static final class Writer {
         private final Context context;
         private final ArrayDeque<IdentityRecognition.Event> queue=new ArrayDeque<>();
@@ -187,7 +199,7 @@ public final class IdentityCollector implements PassiveIdentityObserver {
             queuePeak=Math.max(queuePeak,queue.size());
             if(!running) {
                 running=true;
-                scheduler.accept(this::drain,1000L);
+                scheduler.accept(this::drain,COALESCE_MS);
             }
         }
 
@@ -234,9 +246,16 @@ public final class IdentityCollector implements PassiveIdentityObserver {
                     }
                     if(outcome==-1)invalidated+=batch.size();
                     retryDelay=1000;
+                    // Full backlogs drain immediately; small arrivals during a commit
+                    // join the next window rather than opening a transaction each.
+                    if(outcome==1&&g==generation&&!queue.isEmpty()&&queue.size()<BATCH) {
+                        scheduler.accept(this::drain,COALESCE_MS);return;
+                    }
                 }
             }
         }
+        synchronized long[] counters(){return new long[]{offered,deduplicated,written,batches,writeNanos,failed,queue.size()};}
+
         /** Process-lifetime aggregate counters, no raw identities or message text. */
         private synchronized String noteBatch(int size,int outcome,long nanos) {
             batches++;

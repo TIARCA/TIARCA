@@ -88,7 +88,7 @@ public class IdentityCollectorWriterTest {
         assertEquals(IdentityRecognition.keys(raw).size(),IdentityRecognition.keys(scoped).size());
     }
 
-    @Test public void ordinaryTrafficCoalescesWithinOneSecond() {
+    @Test public void ordinaryTrafficCoalescesWithinTwoSeconds() {
         Context context=ApplicationProvider.getApplicationContext();
         ArrayDeque<Runnable> jobs=new ArrayDeque<>();
         List<Long> delays=new ArrayList<>();
@@ -98,10 +98,33 @@ public class IdentityCollectorWriterTest {
         },(events,g)->{saved.addAll(events);return true;});
         long g=IdentityArchive.generation(),now=System.currentTimeMillis();
         for(int i=0;i<5;i++)writer.offer(event(i,now+i*150),g);
-        assertEquals(java.util.Collections.singletonList(1000L),delays);
+        assertEquals(java.util.Collections.singletonList(2000L),delays);
         jobs.remove().run();
         assertEquals(5,saved.size());
         for(int i=0;i<5;i++)assertEquals("Nick"+i,saved.get(i).before.nick);
+    }
+
+    @Test public void arrivalsDuringCommitJoinNextWindow(){
+        Context context=ApplicationProvider.getApplicationContext();
+        ArrayDeque<Runnable> jobs=new ArrayDeque<>();
+        List<Long> delays=new ArrayList<>();
+        List<Integer> sizes=new ArrayList<>();
+        long g=IdentityArchive.generation(),now=System.currentTimeMillis();
+        IdentityCollector.Writer[] holder=new IdentityCollector.Writer[1];
+        holder[0]=new IdentityCollector.Writer(context,(job,delay)->{jobs.add(job);delays.add(delay);},
+                (events,epoch)->{
+                    sizes.add(events.size());
+                    if(sizes.size()==1)holder[0].offer(event(1,now+1),g);
+                    return true;
+                });
+        holder[0].offer(event(0,now),g);
+        jobs.remove().run();
+        assertEquals(java.util.Collections.singletonList(1),sizes);
+        holder[0].offer(event(2,now+2),g);
+        jobs.remove().run();
+        assertEquals(java.util.Arrays.asList(1,2),sizes);
+        assertEquals(java.util.Arrays.asList(2000L,2000L),delays);
+        assertTrue(jobs.isEmpty());
     }
 
     @Test public void burstBeyondOldQueueLimitPreservesEveryDistinctObservation() {
