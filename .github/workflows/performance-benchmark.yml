@@ -23,6 +23,10 @@ jobs:
   benchmark:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      ANDROID_USER_HOME: ${{ runner.temp }}/tiarca-android
+      ANDROID_EMULATOR_HOME: ${{ runner.temp }}/tiarca-android
+      ANDROID_AVD_HOME: ${{ runner.temp }}/tiarca-android/avd
     steps:
       - uses: actions/checkout@v5
         with:
@@ -75,6 +79,19 @@ jobs:
           sudo chmod u+rw /dev/kvm
           test -r /dev/kvm && test -w /dev/kvm
           "$ANDROID_HOME/emulator/emulator" -accel-check 2>&1 | tee benchmark-output/emulator-acceleration.log
+      - name: Create and validate disposable AVD
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$ANDROID_AVD_HOME" benchmark-output
+          printf 'no\n' | avdmanager create avd --force --name tiarca-bench --package "system-images;android-35;google_apis;x86_64" --path "$ANDROID_AVD_HOME/tiarca-bench.avd"
+          find "$ANDROID_USER_HOME" -maxdepth 3 -type f | tee benchmark-output/avd-files.log
+          test -s "$ANDROID_AVD_HOME/tiarca-bench.avd/config.ini"
+          if [[ ! -s "$ANDROID_AVD_HOME/tiarca-bench.ini" ]]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/tiarca-bench.avd" > "$ANDROID_AVD_HOME/tiarca-bench.ini"
+          fi
+          "$ANDROID_HOME/emulator/emulator" -list-avds | tee benchmark-output/avd-list.log
+          grep -Fxq tiarca-bench benchmark-output/avd-list.log
       - name: Build unsigned-by-release-key debug and instrumentation APKs
         run: python tools/ci_gradle.py :app:assembleFdroidDebug :app:assembleFdroidDebugAndroidTest
       - name: Boot disposable emulator and run four scenarios
@@ -83,7 +100,6 @@ jobs:
           set -euo pipefail
           mkdir -p benchmark-output
           adb start-server
-          echo no | avdmanager create avd --force --name tiarca-bench --package "system-images;android-35;google_apis;x86_64"
           "$ANDROID_HOME/emulator/emulator" -accel-check
           "$ANDROID_HOME/emulator/emulator" -avd tiarca-bench -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -gpu swiftshader -accel on -cores 2 -memory 3072 > benchmark-output/emulator.log 2>&1 &
           emulator_pid=$!
