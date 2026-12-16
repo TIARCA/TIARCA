@@ -341,9 +341,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     synchronized boolean observationAllowed(String script,String server,String channel) throws IOException {
         if(!LuaAutoModConfig.channel(channel))return false;
         LuaAutoModConfigStorage rows=new LuaAutoModConfigStorage(migrated(script,true),script);
-        String[] f=rows.config(server).split("\\t",-1);
-        return f.length!=7||("1".equals(f[1])&&("1".equals(f[3])||"1".equals(f[4]))
-                &&rows.channel(server,LuaAutoModConfig.lower(channel)));
+        return rows.observationAllowed(server,channel);
     }
 
     synchronized Snapshot snapshot(String script,String server,String wire,long at,boolean timer,

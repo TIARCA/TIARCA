@@ -443,8 +443,10 @@ public class ChatFragment extends Fragment implements
         if (mViewPager == null || mSendHelper == null)
             return;
         ViewPager2 pager = mViewPager;
-        if(!canSendTo(getCurrentChannel()))mSendHelper.setTargetReady(false);
+        // A pending synchronization already revalidates the target on the UI
+        // thread. Never repeat the expensive centered-page scan on duplicate requests.
         if(mSyncPager==pager)return;
+        if(!canSendTo(getCurrentChannel()))mSendHelper.setTargetReady(false);
         mSyncPager=pager;
         pager.post(() -> {
             if(mSyncPager!=pager)return;

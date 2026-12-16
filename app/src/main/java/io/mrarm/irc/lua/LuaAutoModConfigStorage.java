@@ -82,6 +82,21 @@ final class LuaAutoModConfigStorage implements LuaAutoModConfig.Rows {
         return LuaAutoModConfig.project(this,values,server,channel,account,null);
     }
 
+    boolean observationAllowed(String server,String channel) throws IOException {
+        String selected=LuaAutoModConfig.lower(channel);
+        try(Cursor c=db.rawQuery("SELECT (SELECT wire FROM mod_config WHERE script=? AND server=?),"
+                +"EXISTS(SELECT 1 FROM mod_channels WHERE script=? AND server=? AND channel=?)",
+                new String[]{script,server,script,server,selected})){
+            if(!c.moveToFirst())throw new IOException("Missing AutoMod preferences");
+            if(!c.isNull(0)){
+                String[] f=c.getString(0).split("\\t",-1);
+                return f.length!=7||("1".equals(f[1])&&("1".equals(f[3])||"1".equals(f[4]))&&c.getInt(1)!=0);
+            }
+        }
+        String[] f=config(server).split("\\t",-1);
+        return f.length!=7||("1".equals(f[1])&&("1".equals(f[3])||"1".equals(f[4]))&&channel(server,selected));
+    }
+
     private String scalar(String sql,String...args) {
         try(Cursor c=db.rawQuery(sql,args)){return c.moveToFirst()?c.getString(0):null;}
     }

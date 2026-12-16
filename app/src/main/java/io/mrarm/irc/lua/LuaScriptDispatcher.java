@@ -969,7 +969,7 @@ public final class LuaScriptDispatcher {
     }
     private void samplePerf(ServerConnectionInfo conn,int run,Cpu base,long[] old,long[] oldWork,long[] oldIdentity,long[] oldHeads,long[] oldArchive,long[] oldHistory){
         if(run!=perfRun)return;
-        if(base==null)IdentityArchive.startPerformanceWindow();
+        if(base==null){IdentityArchive.startPerformanceWindow();metrics.startPhaseWindow();}
         Cpu host=new Cpu();
         long[] work=metrics.snapshotCounts();
         long[] identity=IdentityCollector.performanceCounters(context);
@@ -986,9 +986,11 @@ public final class LuaScriptDispatcher {
             String report=host.report(base,child,old);
             if(base!=null)report+="\n"+LuaEngineMetrics.workloadDelta(oldWork,work)
                     +"\n"+IdentityCollector.performanceDelta(oldIdentity,identity)
-                    +"\nFIFO SQL: interrogazioni "+(heads[0]-oldHeads[0])+"; cache vuote "+(heads[1]-oldHeads[1])
+                    +"\nFIFO SQL: interrogazioni "+(heads[0]-oldHeads[0])+"; cache vuote "+(heads[1]-oldHeads[1])+"; righe cache "+(heads[2]-oldHeads[2])
                     +"\nCronologie: righe "+(history[1]-oldHistory[1])+"; commit "+(history[0]-oldHistory[0])
                     +"; batch "+(history[2]-oldHistory[2])+"; rollback "+(history[3]-oldHistory[3])
+                    +"; barriere task "+(history[4]-oldHistory[4])+"/"+(history[5]-oldHistory[5])
+                    +"; attese "+(history[6]-oldHistory[6])
                     +"\nIdentity CPU operazioni campionate ms "+((archive[0]-oldArchive[0])/1_000_000L)
                     +"; chiamate "+(archive[1]-oldArchive[1])+"; cache grafo hit/miss "
                     +(archive[7]-oldArchive[7])+"/"+(archive[8]-oldArchive[8]);
@@ -1307,6 +1309,8 @@ public final class LuaScriptDispatcher {
     private final List<String> rejectedQueries=new ArrayList<>();
     private int stagedFiltered,stagedDiscarded;
     private int persistBatch(List<BooleanSupplier> work){
+        long phase=metrics.beginPhase();
+        try{
         if(work.isEmpty()||!initializeInbox())return 0;
         staged.clear();rejectedQueries.clear();stagedFiltered=stagedDiscarded=0;
         try{
@@ -1322,6 +1326,7 @@ public final class LuaScriptDispatcher {
             return work.size();
         }catch(RuntimeException failure){inboxError(failure);return 0;}
         finally{staged.clear();rejectedQueries.clear();}
+        }finally{metrics.endPhase(CPU_INGRESS_NS,phase);}
     }
     private boolean persistInbox(List<Script> recipients,EventInput input,Map<String,Integer> policies) {
         String anchor=null;
@@ -1425,6 +1430,8 @@ public final class LuaScriptDispatcher {
     }
 
     private void dispatchInboxMessage(Row row,Ticket slot,int epoch,List<OutboundEvent> outgoing){
+        long phase=metrics.beginPhase();
+        try{
         if(!running||!dispatchSlots.valid(slot)||remote==null||epoch!=identityEpoch.get())return;
         try{
             Script script=store.find(row.script);
@@ -1469,6 +1476,7 @@ public final class LuaScriptDispatcher {
             if(slot.committed)io.postDelayed(()->dispatchInboxMessage(row,slot,epoch),1000L);
             else finishSlot(slot);
         }
+        }finally{metrics.endPhase(CPU_PREPARE_NS,phase);}
     }
 
     private Object membership(Row row,LuaAutoModInbox.Payload p){
@@ -1801,6 +1809,8 @@ public final class LuaScriptDispatcher {
     }
 
     private void sendOutbounds(List<OutboundEvent> outgoing){
+        long phase=metrics.beginPhase();
+        try{
         if(outgoing.isEmpty())return;
         List<OutboundEvent> ready=new ArrayList<>(outgoing.size());
         ArrayList<Bundle> payloads=new ArrayList<>(outgoing.size());
@@ -1848,6 +1858,7 @@ public final class LuaScriptDispatcher {
                 metrics.inc(IPC_REQUEST_TRANSACTIONS);sendSucceeded(event);
             }else sendFailed(event,destination);
         }
+        }finally{metrics.endPhase(CPU_SEND_NS,phase);}
     }
 
     private static String safeHistoricIdentity(String value, int limit) {
@@ -1994,6 +2005,8 @@ public final class LuaScriptDispatcher {
     }
 
     private void completeEvent(Pending request,Bundle data){
+        long phase=metrics.beginPhase();
+        try{
         if(!currentEvent(request)){
             metrics.inc(EFFECTS_SKIPPED);
             finishSlot(request.slot);
@@ -2126,6 +2139,7 @@ public final class LuaScriptDispatcher {
             }
         }
         finishCommitted(request,actions,journalPlan);
+        }finally{metrics.endPhase(CPU_REPLY_NS,phase);}
     }
 
     private final Runnable journalFlush=this::flushJournals;

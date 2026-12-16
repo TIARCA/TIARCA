@@ -83,6 +83,10 @@ public final class IdentityArchive {
     private final Map<String,Long> committedAtoms=new LinkedHashMap<String,Long>(64,.75f,true){
         @Override protected boolean removeEldestEntry(Map.Entry<String,Long> eldest){return size()>4096;}
     };
+    // Positive technical mask references only; never cache recognition decisions.
+    private final Map<List<String>,MaskRef> committedMasks=new LinkedHashMap<List<String>,MaskRef>(64,.75f,true){
+        @Override protected boolean removeEldestEntry(Map.Entry<List<String>,MaskRef> e){return size()>4096;}
+    };
     // Membership-only cache; UI reads full evidence. Budget limits cache, not recognition.
     private static final int COMPONENT_CACHE_NODES=4096;
     private final ComponentCache componentCache=new ComponentCache(COMPONENT_CACHE_NODES);
@@ -137,7 +141,7 @@ public final class IdentityArchive {
     private final Map<String,Long> liveScopes=new java.util.WeakHashMap<>();
     private void checkLiveGeneration() {
         long g=generation();
-        if(liveGeneration!=g) {liveScopes.clear();committedAtoms.clear();liveGeneration=g;}
+        if(liveGeneration!=g) {liveScopes.clear();committedAtoms.clear();committedMasks.clear();liveGeneration=g;}
     }
     private long lastPrune;
     private static final AtomicLong generation = new AtomicLong();
@@ -249,6 +253,7 @@ public final class IdentityArchive {
             }
         };
         Set<Long> changed = new HashSet<>();
+        Map<List<String>,MaskRef> masks=new HashMap<>();
         db.beginTransaction();
         try {
             for (Event event : events) {
@@ -260,12 +265,12 @@ public final class IdentityArchive {
                                 atom(db,atoms,fold(s.account,s.mapping)),s.at,s.at);
                     continue;
                 }
-                long from = recordSample(db, atoms, event.before,0);
+                long from = recordSample(db, atoms,masks, event.before,0);
                 if(from>0)changed.add(from);
                 if (event.after != null && event.after.valid()) {
                     long hint=event.transition==Kind.NICK_CHANGE
                             ||event.transition==Kind.ACCOUNT_CHANGE?from:0;
-                    long to = recordSample(db, atoms, event.after,hint);
+                    long to = recordSample(db, atoms,masks, event.after,hint);
                     if(to>0)changed.add(to);
                     if(from<=0||to<=0)continue;
                     if (from == to) {
@@ -293,20 +298,23 @@ public final class IdentityArchive {
             db.setTransactionSuccessful();
         } catch(RuntimeException e) {
             liveScopes.clear();
-            committedAtoms.clear();
+            committedAtoms.clear();committedMasks.clear();
             clearComponents();
             throw e;
         } finally { db.endTransaction(); }
-        committedAtoms.putAll(atoms);
+        committedAtoms.putAll(atoms);committedMasks.putAll(masks);
         for (Long id : changed) invalidate(id);
         // Retention is owned by the history maintenance worker, never by a live observation.
         return true;
         }finally{endCpu(cpu);}
     }
 
-    private long recordSample(SQLiteDatabase db,Map<String,Long> atoms,Sample s,long hint) {
+    private long recordSample(SQLiteDatabase db,Map<String,Long> atoms,Map<List<String>,MaskRef> masks,Sample s,long hint) {
         long cutoff=s.at-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
-        MaskRef mask=maskRef(db,atoms,s);
+        List<String> key=maskKey(s);
+        MaskRef mask=masks.get(key);
+        if(mask==null)mask=committedMasks.get(key);
+        if(mask==null){mask=maskRef(db,atoms,s);masks.put(key,mask);}
         String accountKey=accountKey(s);
         db.delete("identity_aliases","mask_id=? AND nick_key=? AND last_seen<? AND NOT "+pinned("identity_aliases.identity_id"),
                 new String[]{str(mask.id),str(mask.nick),str(cutoff)});
@@ -503,7 +511,7 @@ public final class IdentityArchive {
         long cutoff=sample.at-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
         SQLiteDatabase db=store.getReadableDatabase();
         checkLiveGeneration();
-        long id=resolveNode(db,sample,maskRef(db,null,sample),cutoff,0,true);
+        long id=resolveNode(db,sample,readMask(db,sample),cutoff,0,true);
         return id>0?id:0;
         }finally{endCpu(cpu);}
     }
@@ -518,7 +526,7 @@ public final class IdentityArchive {
         if(file.exists()) {
             SQLiteDatabase db=store.getReadableDatabase();
             checkLiveGeneration();
-            MaskRef mask=maskRef(db,null,sample);
+            MaskRef mask=readMask(db,sample);
             node=resolveNode(db,sample,mask,sample.at-IdentityArchiveSettings.retentionDays(context)*DAY_MS,0,true);
             if(node<0)node=0;
             if(node>0)refresh=!observationFresh(db,node,mask,sample);
@@ -1209,7 +1217,7 @@ public final class IdentityArchive {
         if(!s.valid()||!file.exists()||from>s.at||to<s.at||from<System.currentTimeMillis()
                 -IdentityArchiveSettings.retentionDays(context)*DAY_MS)return null;
         SQLiteDatabase db=store.getReadableDatabase();
-        MaskRef mask=maskRef(db,null,s);
+        MaskRef mask=readMask(db,s);
         try(Cursor c=db.rawQuery("SELECT a.identity_id,raw.value,folded.value,EXISTS("
                 +"SELECT 1 FROM recognition_keys k JOIN atoms mapping ON mapping.id=k.p1"
                 +" WHERE k.identity_id=a.identity_id AND k.kind=1 AND k.p2=a.account_key"
@@ -1244,6 +1252,19 @@ public final class IdentityArchive {
         MaskRef(long id,long nick){this.id=id;this.nick=nick;}
     }
 
+    private static List<String> maskKey(Sample s){
+        return Arrays.asList(s.network,s.mapping.name(),fold(s.nick,s.mapping),s.ident,s.host.toLowerCase(java.util.Locale.ROOT));
+    }
+    private MaskRef readMask(SQLiteDatabase db,Sample s){
+        checkLiveGeneration();
+        List<String> key=maskKey(s);
+        MaskRef mask=committedMasks.get(key);
+        if(mask==null){
+            mask=maskRef(db,null,s);
+            if(mask.id>0&&mask.nick>0)committedMasks.put(key,mask);
+        }
+        return mask;
+    }
     private static MaskRef maskRef(SQLiteDatabase db,Map<String,Long> batch,Sample s) {
         return maskRef(db,batch,s.network,mappingCode(s.mapping),
                 fold(s.nick,s.mapping),s.ident,s.host.toLowerCase(java.util.Locale.ROOT));
@@ -1519,7 +1540,7 @@ public final class IdentityArchive {
         if (!file.exists() || (!force && lastPrune != 0 && now >= lastPrune && now-lastPrune < DAY_MS)) return;
         long cutoff = now - IdentityArchiveSettings.retentionDays(context)*DAY_MS;
         // Retention can delete and later reuse dictionary IDs.
-        committedAtoms.clear();
+        committedAtoms.clear();committedMasks.clear();
         SQLiteDatabase db = store.getWritableDatabase();
         db.beginTransaction();
         try {
@@ -1586,7 +1607,7 @@ public final class IdentityArchive {
     public synchronized void close() {
         store.close();
         archiveInstance = null;
-        committedAtoms.clear();
+        committedAtoms.clear();committedMasks.clear();
         liveScopes.clear();
         clearCache();
         clearComponents();

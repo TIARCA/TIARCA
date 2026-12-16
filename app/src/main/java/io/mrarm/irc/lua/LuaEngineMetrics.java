@@ -20,10 +20,29 @@ final class LuaEngineMetrics {
         BIND_ATTEMPT, BIND_FAILURE, RECOVERED, OUTAGE_INGRESS, OUTAGE_SLOTS,
         INBOX_WRITTEN, INBOX_COMMITTED, INBOX_REPLAYED, INBOX_DISCARDED, INBOX_ABANDONED, INBOX_FAILURE,
         AUTO_EFFECT_QUEUED, AUTO_EFFECT_HANDLED, AUTO_EFFECT_INVALIDATED, AUTO_EFFECT_REJECTED, AUTO_EFFECT_WAIT,
-        AUTO_TRANSPORT_REQUESTED, AUTO_TRANSPORT_WRITTEN, AUTO_TRANSPORT_FAILED, SCOPE_FILTERED, NO_ACTION, INBOX_BATCH, JOURNAL_PLANNED, JOURNAL_SYNC, INBOX_HEAD_BATCH, IPC_REQUEST_TRANSACTIONS, IPC_REQUEST_BATCHES
+        AUTO_TRANSPORT_REQUESTED, AUTO_TRANSPORT_WRITTEN, AUTO_TRANSPORT_FAILED, SCOPE_FILTERED, NO_ACTION, INBOX_BATCH, JOURNAL_PLANNED, JOURNAL_SYNC, INBOX_HEAD_BATCH, IPC_REQUEST_TRANSACTIONS, IPC_REQUEST_BATCHES,
+        CPU_INGRESS_NS, CPU_PREPARE_NS, CPU_SEND_NS, CPU_REPLY_NS
     }
 
     private final long[] counts = new long[Count.values().length];
+    private volatile long phaseDeadline;
+    private final ThreadLocal<Boolean> measuringPhase=new ThreadLocal<>();
+    void startPhaseWindow(){phaseDeadline=SystemClock.elapsedRealtime()+70_000L;}
+    long beginPhase(){
+        long deadline=phaseDeadline;
+        if(deadline==0)return -1;
+        if(SystemClock.elapsedRealtime()>deadline)return -1;
+        if(measuringPhase.get()!=null)return -1;
+        long start=android.os.Debug.threadCpuTimeNanos();
+        if(start>=0)measuringPhase.set(Boolean.TRUE);
+        return start;
+    }
+    void endPhase(Count phase,long start){
+        if(start<0)return;
+        long elapsed=android.os.Debug.threadCpuTimeNanos()-start;
+        measuringPhase.remove();
+        if(elapsed>=0)add(phase,elapsed);
+    }
     private final Latency queue = new Latency(), ipc = new Latency(),
             nativeCall = new Latency(), total = new Latency(), storage = new Latency();
     private final long since = System.nanoTime();
@@ -178,7 +197,11 @@ final class LuaEngineMetrics {
                 +"; Binder richieste "+delta(before,after,IPC_REQUEST_TRANSACTIONS)
                 +" (batch "+delta(before,after,IPC_REQUEST_BATCHES)+")"
                 +"; snapshot "+delta(before,after,STORAGE_SNAPSHOT)
-                +"; scritture "+delta(before,after,STORAGE_WRITE)+"; errori inbox "+delta(before,after,INBOX_FAILURE);
+                +"; scritture "+delta(before,after,STORAGE_WRITE)+"; errori inbox "+delta(before,after,INBOX_FAILURE)
+                +"\nLua CPU host ms: ingresso "+delta(before,after,CPU_INGRESS_NS)/1_000_000L
+                +"; preparazione "+delta(before,after,CPU_PREPARE_NS)/1_000_000L
+                +"; invio "+delta(before,after,CPU_SEND_NS)/1_000_000L
+                +"; risposte "+delta(before,after,CPU_REPLY_NS)/1_000_000L;
     }
 
     synchronized String[] lines() {

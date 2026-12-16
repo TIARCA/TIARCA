@@ -116,6 +116,30 @@ public class LuaAutoModInboxTest {
         }finally{inbox.close();deleteDatabase(file);}
     }
 
+    @Test public void committedRowsReuseKnownCompleteFifoAndOverflowFallsBack(){
+        File file=file();LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
+        try{
+            assertNull(inbox.first("reader"));
+            long queries=inbox.headCounters()[0];
+            long a=add(inbox,"","reader","hash","net","first","s:1",1,1,1,SENDER,"",0,0);
+            long b=add(inbox,"","reader","hash","net","second","s:2",2,1,1,SENDER,"",0,0);
+            assertEquals(a,inbox.first("reader").id);
+            assertTrue(inbox.remove(a));assertEquals(b,inbox.first("reader").id);
+            assertTrue(inbox.remove(b));assertNull(inbox.first("reader"));
+            assertEquals(queries,inbox.headCounters()[0]);
+            assertEquals(2,inbox.headCounters()[2]);
+            long first=0;
+            for(int i=3;i<13;i++){
+                long id=add(inbox,"","reader","hash","net","overflow","s:"+i,i,1,1,SENDER,"",0,0);
+                if(i==3)first=id;
+            }
+            assertEquals(first,inbox.first("reader").id);
+            assertTrue(inbox.headCounters()[0]>queries);
+            inbox.close();inbox=new LuaAutoModInbox(context,file);
+            assertEquals(first,inbox.first("reader").id);
+        }finally{inbox.close();deleteDatabase(file);}
+    }
+
     @Test public void receiptDeletionLeavesOtherScriptsAndRowsIntact(){
         File file=file();LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
         try{

@@ -47,8 +47,12 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     private boolean imported;
     private static final java.util.concurrent.atomic.AtomicLong historyTransactions=new java.util.concurrent.atomic.AtomicLong(),
             historyRows=new java.util.concurrent.atomic.AtomicLong(),historyBatches=new java.util.concurrent.atomic.AtomicLong(),
-            historyRollbacks=new java.util.concurrent.atomic.AtomicLong();
-    public static long[] performanceCounters(){return new long[]{historyTransactions.get(),historyRows.get(),historyBatches.get(),historyRollbacks.get()};}
+            historyRollbacks=new java.util.concurrent.atomic.AtomicLong(),
+            historyRunnableBarriers=new java.util.concurrent.atomic.AtomicLong(),
+            historyCallableBarriers=new java.util.concurrent.atomic.AtomicLong(),
+            historyWaits=new java.util.concurrent.atomic.AtomicLong();
+    public static long[] performanceCounters(){return new long[]{historyTransactions.get(),historyRows.get(),historyBatches.get(),historyRollbacks.get(),
+            historyRunnableBarriers.get(),historyCallableBarriers.get(),historyWaits.get()};}
 
     long databaseOpenCount(){return store.openCount();}
     private volatile BiFunction<String,MessageInfo,Supplier<PrivateHistoryScope>> privateRouter;
@@ -145,23 +149,33 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
      * request seals it before entering the same ordered executor. */
     private final class HistoryExecutor extends SimpleRequestExecutor {
         private List<PendingWrite> pending;
+        private long previousArrival;
         HistoryExecutor(){super("TiarcaStorage");}
-        @Override public synchronized void queue(Runnable task){pending=null;super.queue(task);}
+        @Override public synchronized void queue(Runnable task){
+            if(pending!=null)historyRunnableBarriers.incrementAndGet();
+            pending=null;super.queue(task);
+        }
         @Override public synchronized <T> Future<T> queue(Callable<T> task,ResponseCallback<T> callback,
-                ResponseErrorCallback error){pending=null;return super.queue(task,callback,error);}
+                ResponseErrorCallback error){
+            if(pending!=null)historyCallableBarriers.incrementAndGet();
+            pending=null;return super.queue(task,callback,error);
+        }
         synchronized Future<Void> write(PendingWrite item){
+            long now=System.nanoTime();
+            boolean burst=previousArrival!=0&&now-previousArrival<=80_000_000L;
+            previousArrival=now;
             if(pending==null){
-                List<PendingWrite> group=new ArrayList<>(64);
-                super.queue(()->drain(group));pending=group;
+                List<PendingWrite> group=new ArrayList<>(burst?16:2);
+                super.queue(()->drain(group,burst));pending=group;
             }
             pending.add(item);
             if(pending.size()==64)pending=null;
             return item.future;
         }
-        private void drain(List<PendingWrite> group){
+        private void drain(List<PendingWrite> group,boolean burst){
             boolean gather;
-            synchronized(this){gather=pending==group;}
-            if(gather)try{Thread.sleep(24);}catch(InterruptedException e){Thread.currentThread().interrupt();}
+            synchronized(this){gather=burst&&pending==group;}
+            if(gather)try{historyWaits.incrementAndGet();Thread.sleep(24);}catch(InterruptedException e){Thread.currentThread().interrupt();}
             synchronized(this){if(pending==group)pending=null;}
             processWrites(group);
         }

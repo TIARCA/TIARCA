@@ -19,7 +19,13 @@ public final class SQLiteMessageStorageFile {
     private static final int VERSION=5;
     private final File file;
     private SQLiteDatabase db;
-    private SQLiteStatement insert;
+    private SQLiteStatement insert,nextId,peerUpdate,peerInsert;
+    private void closeStatements(){
+        if(insert!=null){insert.close();insert=null;}
+        if(nextId!=null){nextId.close();nextId=null;}
+        if(peerUpdate!=null){peerUpdate.close();peerUpdate=null;}
+        if(peerInsert!=null){peerInsert.close();peerInsert=null;}
+    }
     private long opened;
 
     SQLiteMessageStorageFile(File file) {this.file=file;}
@@ -56,7 +62,7 @@ public final class SQLiteMessageStorageFile {
     }
 
     synchronized void close() {
-        if(insert!=null){insert.close();insert=null;}
+        closeStatements();
         if(db!=null){db.close();db=null;}
     }
 
@@ -212,23 +218,33 @@ public final class SQLiteMessageStorageFile {
             // SQLite NOCASE folds only ASCII. Never reuse IDs across non-equivalent streams.
             String key=highWater==null||stream.indexOf('\0')>=0?null:day+":"+asciiFold(stream);
             Long last=key==null?null:highWater.get(key);
-            long id=last!=null?last+1:DatabaseUtils.longForQuery(db,
-                    "SELECT coalesce(max(_id),0)+1 FROM "+HISTORY+" WHERE stream=? AND day=?",
-                    new String[]{stream,Long.toString(day)});
+            long id;
+            if(last!=null)id=last+1;
+            else{
+                if(nextId==null)nextId=db.compileStatement("SELECT coalesce(max(_id),0)+1 FROM "+HISTORY+" WHERE stream=? AND day=?");
+                try{
+                    nextId.bindString(1,stream);nextId.bindLong(2,day);id=nextId.simpleQueryForLong();
+                }finally{nextId.clearBindings();}
+            }
             bindMessage(insert,message);
             insert.bindString(7,stream);insert.bindLong(8,day);insert.bindString(9,scope==null?"":scope.owner);
             insert.bindLong(10,id);insert.execute();
             if(key!=null)highWater.put(key,id);
             if(scope!=null&&message.isChatMessage()){
                 long at=message.getDate().getTime();
-                try(SQLiteStatement peer=db.compileStatement(
-                        "UPDATE tiarca_private_peers SET nick=?,at=? WHERE day=? AND owner=? AND at<=?")){
-                    peer.bindString(1,channel);peer.bindLong(2,at);peer.bindLong(3,day);
-                    peer.bindString(4,scope.owner);peer.bindLong(5,at);
-                    if(peer.executeUpdateDelete()==0)
-                        db.execSQL("INSERT OR IGNORE INTO tiarca_private_peers VALUES(?,?,?,?)",
-                                new Object[]{day,scope.owner,channel,at});
-                }
+                if(peerUpdate==null)peerUpdate=db.compileStatement(
+                        "UPDATE tiarca_private_peers SET nick=?,at=? WHERE day=? AND owner=? AND at<=?");
+                try{
+                    peerUpdate.bindString(1,channel);peerUpdate.bindLong(2,at);peerUpdate.bindLong(3,day);
+                    peerUpdate.bindString(4,scope.owner);peerUpdate.bindLong(5,at);
+                    if(peerUpdate.executeUpdateDelete()==0){
+                        if(peerInsert==null)peerInsert=db.compileStatement("INSERT OR IGNORE INTO tiarca_private_peers VALUES(?,?,?,?)");
+                        try{
+                            peerInsert.bindLong(1,day);peerInsert.bindString(2,scope.owner);
+                            peerInsert.bindString(3,channel);peerInsert.bindLong(4,at);peerInsert.execute();
+                        }finally{peerInsert.clearBindings();}
+                    }
+                }finally{peerUpdate.clearBindings();}
             }
             return id;
         }finally{insert.clearBindings();}
@@ -440,7 +456,7 @@ public final class SQLiteMessageStorageFile {
     private void compact(){
         try{
             if(!SQLiteCompactionPolicy.shouldCompact(db))return;
-            if(insert!=null){insert.close();insert=null;}
+            closeStatements();
             db.execSQL("VACUUM");
         }catch(SQLiteException e){android.util.Log.w("PrivateHistory","Compaction deferred",e);}
     }

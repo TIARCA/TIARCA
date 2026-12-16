@@ -25,11 +25,38 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
     private static final long RECOVERY_ID=1L<<62;
     private final LuaAutoModInbox recovery;
     private boolean spill;
-    // Negative results remain valid until local admission or a session/plan change.
-    private final java.util.Set<String> emptyScripts=new java.util.HashSet<>();
-    private long headQueries,emptyHits;
-    private void rememberEmpty(String script){if(emptyScripts.size()>=64)emptyScripts.clear();emptyScripts.add(script);}
-    synchronized long[] headCounters(){return new long[]{headQueries,emptyHits};}
+    // Complete, bounded FIFO projections. A cache entry exists only if every
+    // pending row is known; SQLite remains authoritative on cold/overflow/recovery paths.
+    private final java.util.LinkedHashMap<String,java.util.ArrayDeque<Row>> known=new java.util.LinkedHashMap<String,java.util.ArrayDeque<Row>>(16,.75f,true){
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String,java.util.ArrayDeque<Row>> e){return size()>32;}
+    };
+    private long headQueries,emptyHits,rowHits;
+    private void rememberEmpty(String script){if(!spill)known.put(script,new java.util.ArrayDeque<>());}
+    private Row cachedHead(java.util.ArrayDeque<Row> queue){
+        Row row=queue.peekFirst();
+        if(row==null)emptyHits++;else rowHits++;
+        return row;
+    }
+    synchronized long[] headCounters(){return new long[]{headQueries,emptyHits,rowHits};}
+    private void publishRows(List<ContentValues> batch,long[] ids){
+        for(int i=0;i<ids.length;i++){
+            ContentValues v=batch.get(i);
+            String script=v.getAsString("script");
+            java.util.ArrayDeque<Row> queue=known.get(script);
+            if(queue==null)continue;
+            String sender=v.getAsString("sender"),text=v.getAsString("text");
+            if(ids[i]<=0||queue.size()>=8||sender.length()+text.length()>8192){
+                known.remove(script);continue;
+            }
+            queue.addLast(new Row(ids[i],v.getAsLong("at"),v.getAsLong("generation"),v.getAsInteger("policy"),
+                    script,v.getAsString("hash"),v.getAsString("server"),v.getAsString("channel"),v.getAsString("nick"),
+                    text,v.getAsString("source"),v.getAsString("session"),sender,v.getAsString("anchor"),
+                    v.getAsLong("membership"),v.getAsLong("received"),""));
+        }
+    }
+    private void forgetRemoved(List<Long> ids){
+        for(java.util.ArrayDeque<Row> queue:known.values())queue.removeIf(row->ids.contains(row.id));
+    }
     // Private commands and other session-only events must not be readable
     // from residual SQLite pages after process death.
     private static final SecretKey transientKey=newTransientKey();
@@ -119,7 +146,7 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
         setWriteAheadLoggingEnabled(true);
     }
     @Override public synchronized void close(){
-        emptyScripts.clear();super.close();
+        known.clear();super.close();
         if(recovery!=null)recovery.close();
     }
     synchronized boolean recovering(){return spill;}
@@ -162,7 +189,7 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
         else throw new IllegalStateException("Unsupported inbox schema");
     }
     synchronized int beginSession(String session,List<LuaScriptStore.Script> scripts) {
-        emptyScripts.clear();
+        known.clear();
         ArrayList<String> args=new ArrayList<>();
         String where="1";
         for(LuaScriptStore.Script script:scripts)if(script.enabled){
@@ -202,12 +229,10 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
     }
     private void switchToRecovery(RuntimeException failure){
         if(spill)return;
-        spill=true;
+        spill=true;known.clear();
         android.util.Log.w("TIARCA-Lua","Primary inbox unavailable; using recovery spool",failure);
     }
     synchronized long[] insertBatch(List<ContentValues> batch){
-        // Invalidate before any possible commit, including uncertain commit failures.
-        for(ContentValues row:batch)emptyScripts.remove(row.getAsString("script"));
         if(spill)return recovery.insertBatch(batch);
         boolean commitRequested=false;
         try{
@@ -218,12 +243,16 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
                 for(int i=0;i<ids.length;i++)ids[i]=insert(db,batch.get(i));
                 db.setTransactionSuccessful();commitRequested=true;
             }finally{db.endTransaction();}
+            publishRows(batch,ids);
             return ids;
         }catch(SQLiteException failure){
+            known.clear();
             // An uncertain COMMIT is retried on the same spool, using its unique source key.
             if(recovery==null||commitRequested)throw failure;
             switchToRecovery(failure);
             return recovery.insertBatch(batch);
+        }catch(RuntimeException failure){
+            known.clear();throw failure;
         }
     }
     private static long insert(SQLiteDatabase db,ContentValues v){
@@ -237,7 +266,8 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
     }
 
     synchronized boolean hasPending(String script){
-        if(emptyScripts.contains(script)){emptyHits++;return false;}
+        java.util.ArrayDeque<Row> queue=known.get(script);
+        if(queue!=null)return cachedHead(queue)!=null;
         headQueries++;
         try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM inbox WHERE script=? AND plan NOT LIKE 'J:%' LIMIT 1",new String[]{script})){
             if(c.moveToFirst()||spill&&recovery.hasPending(script))return true;
@@ -255,7 +285,8 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
                 +" FROM inbox WHERE script=? AND plan "+(journal?"LIKE":"NOT LIKE")+" 'J:%' ORDER BY id LIMIT "+limit,new String[]{script});
     }
     synchronized Row first(String script){
-        if(emptyScripts.contains(script)){emptyHits++;return null;}
+        java.util.ArrayDeque<Row> queue=known.get(script);
+        if(queue!=null)return cachedHead(queue);
         headQueries++;
         try(Cursor c=rows(script,false,1)){if(c.moveToFirst())return row(c);}
         Row result=spill?recovery.first(script):null;
@@ -267,7 +298,11 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
     synchronized java.util.Map<String,Row> firsts(List<String> scripts){
         java.util.Map<String,Row> result=new java.util.HashMap<>();
         List<String> unknown=new ArrayList<>(scripts.size());
-        for(String script:scripts)if(emptyScripts.contains(script))emptyHits++;else unknown.add(script);
+        for(String script:scripts){
+            java.util.ArrayDeque<Row> queue=known.get(script);
+            if(queue==null)unknown.add(script);
+            else {Row row=cachedHead(queue);if(row!=null)result.put(script,row);}
+        }
         scripts=unknown;
         if(scripts.isEmpty())return result;
         if(scripts.size()==1){
@@ -304,6 +339,7 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
         return removeIds(ids);
     }
     synchronized int removeIds(List<Long> rows){
+        try{
         int count=0;
         for(boolean secondary:new boolean[]{false,true}){
             LuaAutoModInbox target=secondary?recovery:this;
@@ -315,24 +351,35 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
             }
             if(ids.length()>0)count+=target.getWritableDatabase().delete("inbox","id IN ("+ids+")",null);
         }
+        forgetRemoved(rows);
+        if(recovery!=null)recovery.forgetRemoved(rows);
         return count;
+        }catch(RuntimeException failure){
+            known.clear();if(recovery!=null)recovery.known.clear();throw failure;
+        }
     }
     synchronized void plan(long id,String plan){
-        emptyScripts.clear();
+        // A plan may move a journal-only row back into the FIFO. Never retain
+        // a projection whose order cannot be proved from the cached complete queue.
+        known.clear();
         if(recovery!=null&&id>=RECOVERY_ID){recovery.plan(id,plan);return;}
         ContentValues v=new ContentValues();v.put("plan",plan);
         if(getWritableDatabase().update("inbox",v,"id=?",new String[]{Long.toString(id)})!=1)
             throw new SQLiteException("Inbox row missing");
     }
     synchronized boolean remove(long id) {
-        return recovery!=null&&id>=RECOVERY_ID?recovery.remove(id):
-                getWritableDatabase().delete("inbox","id=?",new String[]{Long.toString(id)})!=0;
+        try{
+            boolean removed=recovery!=null&&id>=RECOVERY_ID?recovery.remove(id):
+                    getWritableDatabase().delete("inbox","id=?",new String[]{Long.toString(id)})!=0;
+            forgetRemoved(java.util.Collections.singletonList(id));return removed;
+        }catch(RuntimeException failure){known.clear();throw failure;}
     }
     private int delete(String where,String[] args){
         int n=spill?recovery.delete(where,args):0;
         return n+getWritableDatabase().delete("inbox",where,args);
     }
     synchronized int invalidateNetwork(String server,long generation) {
+        known.clear();if(recovery!=null)recovery.known.clear();
         return delete("server=? AND generation<>? AND plan=''",new String[]{server,Long.toString(generation)});
     }
     synchronized int count() {
