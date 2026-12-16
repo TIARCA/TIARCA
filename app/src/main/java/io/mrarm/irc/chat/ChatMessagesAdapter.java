@@ -168,6 +168,7 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
     }
 
     public void setNewMessagesStart(MessageId start) {
+        if(java.util.Objects.equals(start,mNewMessagesStart))return;
         int oldi = findMessageWithId(mNewMessagesStart);
         mNewMessagesStart = start;
         int i = findMessageWithId(start);

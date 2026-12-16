@@ -54,6 +54,7 @@ public class ChatFragment extends Fragment implements
     private TabLayoutMediator mTabLayoutMediator;
     private ViewPager2.OnPageChangeCallback mPageChangeCallback;
     private long mRepairId=-1;
+    private ViewPager2 mSyncPager;
     private ChatFragmentSendMessageHelper mSendHelper;
     private int mNormalToolbarInset;
     private OneTimeMessageJump mMessageJump;
@@ -156,6 +157,7 @@ public class ChatFragment extends Fragment implements
         rootView.addOnLayoutChangeListener((View v, int left, int top, int right, int bottom,
                                             int oldLeft, int oldTop, int oldRight, int oldBottom) -> {
             int height = bottom - top;
+            if(height==oldBottom-oldTop)return;
             AppBarLayout appBar=mAppBar;
             appBar.post(() -> {
                 if(!isAdded()||mSendHelper==null||mAppBar!=appBar||getView()!=rootView)
@@ -183,6 +185,7 @@ public class ChatFragment extends Fragment implements
 
     @Override
     public void onDestroyView() {
+        mSyncPager=null;
         if (mViewPager != null && mPageChangeCallback != null)
             mViewPager.unregisterOnPageChangeCallback(mPageChangeCallback);
         if (mTabLayoutMediator != null)
@@ -267,6 +270,8 @@ public class ChatFragment extends Fragment implements
             });
         }
     }
+
+    static boolean unreadVisibilityChanged(int before,int after){return (before>0)!=(after>0);}
 
     private void updateTabLayoutTab(TabLayout.Tab tab) {
         String channel = (String) tab.getTag();
@@ -437,10 +442,13 @@ public class ChatFragment extends Fragment implements
     void scheduleComposerSync() {
         if (mViewPager == null || mSendHelper == null)
             return;
-        // Block sending, not editing, until the pager and child lifecycle settle.
-        mSendHelper.setTargetReady(false);
         ViewPager2 pager = mViewPager;
+        if(!canSendTo(getCurrentChannel()))mSendHelper.setTargetReady(false);
+        if(mSyncPager==pager)return;
+        mSyncPager=pager;
         pager.post(() -> {
+            if(mSyncPager!=pager)return;
+            mSyncPager=null;
             Trace.beginSection("TIARCA.composer");try {
             if (!isAdded() || getView() == null || mViewPager != pager || mSendHelper == null)
                 return;
@@ -448,7 +456,9 @@ public class ChatFragment extends Fragment implements
             if (canSendTo(selected)) {
                 mSendHelper.setCurrentChannel(selected);
                 mSendHelper.setTargetReady(true);mRepairId=-1;
-            }else if(!mChangingChannels&&isResumed()&&pager.getScrollState()==ViewPager2.SCROLL_STATE_IDLE){
+            }else {
+                mSendHelper.setTargetReady(false);
+                if(mChangingChannels||!isResumed()||pager.getScrollState()!=ViewPager2.SCROLL_STATE_IDLE)return;
                 RecyclerView rv=(RecyclerView)pager.getChildAt(0);
                 View center=rv.findChildViewUnder(rv.getWidth()/2f,rv.getHeight()/2f);
                 int pos=pager.getCurrentItem();
@@ -567,16 +577,13 @@ public class ChatFragment extends Fragment implements
     @Override
     public void onUnreadMessageCountChanged(ServerConnectionInfo info, String channel,
                                             int messageCount, int oldMessageCount) {
+        if(channel==null||!unreadVisibilityChanged(oldMessageCount,messageCount))return;
         runOnUiThreadIfViewAttached(() -> {
-            int tabNumber = mSectionsPagerAdapter.findExactChannel(channel);
-            if (channel != null && tabNumber == 0)
-                return;
-            TabLayout.Tab tab = mTabLayout.getTabAt(tabNumber);
-            if (tab != null)
-                updateTabLayoutTab(tab);
-            FragmentActivity activity = getActivity();
-            if (activity != null)
-                activity.invalidateOptionsMenu();
+            int tabNumber=mSectionsPagerAdapter.findExactChannel(channel);
+            if(tabNumber==0)return;
+            TabLayout.Tab tab=mTabLayout.getTabAt(tabNumber);
+            if(tab!=null)updateTabLayoutTab(tab);
+            if(tabNumber==mViewPager.getCurrentItem())requireActivity().invalidateOptionsMenu();
         });
     }
 

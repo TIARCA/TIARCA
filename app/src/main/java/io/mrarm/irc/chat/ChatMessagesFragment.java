@@ -244,6 +244,7 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
         mLayoutManager = new ScrollPosLinearLayoutManager(getContext());
         mLayoutManager.setStackFromEnd(true);
         mRecyclerView.setLayoutManager(mLayoutManager);
+        mRecyclerView.setItemAnimator(null);
 
         mRecyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
@@ -804,20 +805,18 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
         }
     }
 
-    void updateParentCurrentChannel() {
-        if (mConnection == null)
-            return;
-        mMainHandler.post(() -> {
-            Fragment parent = getParentFragment();
-            if (!isAdded() || !(parent instanceof ChatFragment))
-                return;
-            ChatFragment chatFragment = (ChatFragment) parent;
-            if (!Objects.equals(mChannelName, chatFragment.getCurrentChannel()))
-                return;
-            chatFragment.setCurrentChannelInfo(mChannelTopic,
-                    mChannelTopicSetBy != null ? mChannelTopicSetBy.getNick() : null,
-                    mChannelTopicSetOn, getMergedMembers());
-        });
+    private final Runnable mRefreshChannel=()->{
+        Fragment parent=getParentFragment();
+        if(mDestroyed||!isAdded()||!(parent instanceof ChatFragment))return;
+        ChatFragment chat=(ChatFragment)parent;
+        if(Objects.equals(mChannelName,chat.getCurrentChannel()))
+            chat.setCurrentChannelInfo(mChannelTopic,mChannelTopicSetBy==null?null:mChannelTopicSetBy.getNick(),
+                    mChannelTopicSetOn,getMergedMembers());
+    };
+    synchronized void updateParentCurrentChannel(){
+        if(mConnection==null||mDestroyed)return;
+        mMainHandler.removeCallbacks(mRefreshChannel);
+        mMainHandler.post(mRefreshChannel);
     }
 
     private void updateMessageList(Runnable r) {
@@ -846,8 +845,7 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
     private void scrollToBottom() {
         int i = Math.max(mLayoutManager.findLastVisibleItemPosition(), mLayoutManager.getPendingScrollPosition());
         int count = mAdapter == null ? mStatusAdapter.getItemCount() : mAdapter.getItemCount();
-        if (i >= count - 2)
-            mRecyclerView.scrollToPosition(count - 1);
+        if(count>0&&i>=count-2)mRecyclerView.scrollToPosition(count-1);
     }
 
     @Override
@@ -912,7 +910,8 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
                 updateReadPosition();
                 return;
             }
-            boolean atBottom=mLayoutManager.findLastVisibleItemPosition()>=mAdapter.getItemCount()-2;
+            boolean atBottom=Math.max(mLayoutManager.findLastVisibleItemPosition(),
+                    mLayoutManager.getPendingScrollPosition())>=mAdapter.getItemCount()-2;
             mAdapter.appendMessage(messageInfo, messageId);
             trimMessageWindow(true);
             if(atBottom&&mAdapter.getItemCount()>0)mRecyclerView.scrollToPosition(mAdapter.getItemCount()-1);

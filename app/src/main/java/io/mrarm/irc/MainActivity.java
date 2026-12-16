@@ -748,12 +748,10 @@ public class MainActivity extends ThemedActivity implements IRCApplication.ExitC
     }
 
     public void setChannelInfoDrawerVisible(boolean visible) {
-        if (visible) {
-            mDrawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED, GravityCompat.END);
-        } else {
-            mDrawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED, GravityCompat.END);
-            mDrawerLayout.closeDrawer(GravityCompat.END);
-        }
+        int mode=visible?DrawerLayout.LOCK_MODE_UNLOCKED:DrawerLayout.LOCK_MODE_LOCKED_CLOSED;
+        if(mDrawerLayout.getDrawerLockMode(GravityCompat.END)!=mode)
+            mDrawerLayout.setDrawerLockMode(mode,GravityCompat.END);
+        if(!visible&&mDrawerLayout.isDrawerVisible(GravityCompat.END))mDrawerLayout.closeDrawer(GravityCompat.END);
     }
 
     private boolean handleMainBackPressed() {
@@ -801,17 +799,10 @@ public class MainActivity extends ThemedActivity implements IRCApplication.ExitC
             boolean connected = fragment.getConnectionInfo().isConnected();
             boolean wasConnected = !menu.findItem(R.id.action_reconnect).isVisible();
             if (connected != wasConnected) {
-                if (connected) {
-                    menu.findItem(R.id.action_reconnect).setVisible(false);
-                    menu.findItem(R.id.action_close).setVisible(false);
-                    menu.findItem(R.id.action_disconnect).setVisible(true);
-                    menu.findItem(R.id.action_disconnect_and_close).setVisible(true);
-                } else {
-                    menu.findItem(R.id.action_reconnect).setVisible(true);
-                    menu.findItem(R.id.action_close).setVisible(true);
-                    menu.findItem(R.id.action_disconnect).setVisible(false);
-                    menu.findItem(R.id.action_disconnect_and_close).setVisible(false);
-                }
+                menu.findItem(R.id.action_reconnect).setVisible(!connected);
+                menu.findItem(R.id.action_close).setVisible(!connected);
+                menu.findItem(R.id.action_disconnect).setVisible(connected);
+                menu.findItem(R.id.action_disconnect_and_close).setVisible(connected);
                 hasChanges = true;
             }
             menu.findItem(R.id.action_members).setVisible(
@@ -822,34 +813,25 @@ public class MainActivity extends ThemedActivity implements IRCApplication.ExitC
                         .hasSendMessageTextSelection());
                 hasChanges = true;
             }
-            MenuItem partItem = menu.findItem(R.id.action_part_channel);
-            boolean inDirectChat = false;
-            if (fragment.getCurrentChannel() == null) {
-                if (partItem.isVisible())
-                    hasChanges = true;
-                partItem.setVisible(false);
-            } else if (fragment.getCurrentChannel().length() > 0 && !api.getServerConnectionData()
-                    .getSupportList().getSupportedChannelTypes().contains(fragment.getCurrentChannel().charAt(0))) {
-                if (partItem.isVisible() || !partItem.getTitle().equals(getString(R.string.action_close_direct)))
-                    hasChanges = true;
-                partItem.setVisible(true);
-                partItem.setTitle(R.string.action_close_direct);
-                inDirectChat = true;
-            } else {
-                if (partItem.isVisible() || !partItem.getTitle().equals(getString(R.string.action_part_channel)))
-                    hasChanges = true;
-                partItem.setVisible(true);
-                partItem.setTitle(R.string.action_part_channel);
+            MenuItem partItem=menu.findItem(R.id.action_part_channel);
+            String current=fragment.getCurrentChannel();
+            boolean hasChannel=current!=null;
+            boolean inDirectChat=hasChannel&&!current.isEmpty()&&!api.getServerConnectionData()
+                    .getSupportList().getSupportedChannelTypes().contains(current.charAt(0));
+            if(partItem.isVisible()!=hasChannel){
+                partItem.setVisible(hasChannel);hasChanges=true;
+            }
+            int title=inDirectChat?R.string.action_close_direct:R.string.action_part_channel;
+            if(hasChannel&&!android.text.TextUtils.equals(getString(title),partItem.getTitle())){
+                partItem.setTitle(title);hasChanges=true;
             }
             menu.findItem(R.id.action_send_media).setVisible(connected && inDirectChat &&
                     SharingSettings.hasAnySendOption(this));
             menu.findItem(R.id.action_direct_ignore).setVisible(inDirectChat);
             menu.findItem(R.id.action_close_private_conversation).setVisible(inDirectChat);
-            boolean privateHistory=inDirectChat;
-            boolean channelHistory=fragment.getCurrentChannel()!=null&&!inDirectChat;
-            menu.findItem(R.id.action_private_history_delete).setVisible(privateHistory||channelHistory)
-                    .setTitle(channelHistory?R.string.channel_history_delete:R.string.private_history_delete);
-            menu.findItem(R.id.action_private_history_protect).setVisible(privateHistory||channelHistory);
+            menu.findItem(R.id.action_private_history_delete).setVisible(hasChannel)
+                    .setTitle(hasChannel&&!inDirectChat?R.string.channel_history_delete:R.string.private_history_delete);
+            menu.findItem(R.id.action_private_history_protect).setVisible(hasChannel);
             menu.findItem(R.id.action_direct_whois).setVisible(connected && inDirectChat);
             MenuItem acceptToggle = menu.findItem(R.id.action_callerid_accept_toggle);
             boolean showAcceptToggle = connected && inDirectChat &&
@@ -863,7 +845,6 @@ public class MainActivity extends ThemedActivity implements IRCApplication.ExitC
                 acceptToggle.setTitle(accepted ? R.string.callerid_accept_remove :
                         R.string.callerid_accept_add);
             }
-            String current = fragment.getCurrentChannel();
             menu.findItem(R.id.action_list_channels).setVisible(connected && current == null);
             menu.findItem(R.id.action_whowas).setVisible(connected && current == null);
             menu.findItem(R.id.action_change_nickname).setVisible(connected && current == null);
@@ -871,9 +852,7 @@ public class MainActivity extends ThemedActivity implements IRCApplication.ExitC
             ChannelNotificationManager notificationManager = current == null ? null :
                     fragment.getConnectionInfo().getNotificationManager()
                             .getChannelManager(current, true);
-            boolean channelContext = connected && current != null && !current.isEmpty() &&
-                    api.getServerConnectionData().getSupportList().getSupportedChannelTypes()
-                            .contains(current.charAt(0));
+            boolean channelContext=connected&&hasChannel&&!current.isEmpty()&&!inDirectChat;
             menu.findItem(R.id.action_mentions).setVisible(channelContext);
             menu.findItem(R.id.action_mark_read).setVisible(notificationManager != null &&
                     notificationManager.getUnreadMessageCount() > 0);
