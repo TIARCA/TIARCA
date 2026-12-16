@@ -99,6 +99,26 @@ public class SQLitePrivateHistoryTest {
         }
     }
 
+    @Test public void writeBatchRespectsReadAndPrivateTransitionBarriers() throws Exception {
+        java.util.concurrent.CountDownLatch release=new java.util.concurrent.CountDownLatch(1);
+        storage.queuePrivateTransition(()->{
+            try{release.await();}catch(InterruptedException e){Thread.currentThread().interrupt();}
+        });
+        try{
+            java.util.List<java.util.concurrent.Future<Void>> writes=new java.util.ArrayList<>();
+            for(int i=0;i<20;i++)writes.add(storage.addMessage("#room",new MessageInfo(null,new Date(),"row"+i,
+                    MessageInfo.MessageType.NORMAL),null,null));
+            java.util.concurrent.Future<io.mrarm.chatlib.dto.MessageList> read=storage.getMessages("#room",50,null,null,null,null);
+            writes.add(storage.addMessage("#ROOM",new MessageInfo(null,new Date(),"later",MessageInfo.MessageType.NORMAL),null,null));
+            release.countDown();
+            assertEquals(20,read.get().getMessages().size());
+            for(java.util.concurrent.Future<Void> write:writes)write.get();
+            io.mrarm.chatlib.dto.MessageList finalRows=storage.getMessages("#room",50,null,null,null,null).get();
+            assertEquals(21,finalRows.getMessages().size());
+            assertEquals("later",finalRows.getMessages().get(20).getMessage());
+        }finally{release.countDown();}
+    }
+
     @Test public void inventoryVisitsEveryLogicalDayAndPreservesTotals() {
         PrivateHistoryScope owner=new PrivateHistoryScope("owner");
         MessageInfo message=new MessageInfo(null,new Date(1000),"message",MessageInfo.MessageType.NORMAL);

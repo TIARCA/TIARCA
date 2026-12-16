@@ -26,6 +26,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Future;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Callable;
 import java.util.function.Supplier;
 import java.util.function.Function;
 import java.util.function.Consumer;
@@ -37,7 +39,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     private static final SimpleDateFormat fileNameFormat = new SimpleDateFormat("'messages-'yyyy-MM-dd'.db'", Locale.getDefault());
 
-    private final SimpleRequestExecutor executor = new SimpleRequestExecutor("TiarcaStorage");
+    private final HistoryExecutor executor = new HistoryExecutor();
     private final List<MessageListener> globalListeners = new ArrayList<>();
     private final Map<String, List<MessageListener>> listeners = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private final File directory;
@@ -122,25 +124,111 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     /** Only for a temporary offline inventory/storage session, not a reconnect. */
     public void dispose() { close(); executor.shutdown(); }
 
+    private static final class PendingWrite {
+        final long day;final String channel;final MessageInfo message;
+        final Supplier<PrivateHistoryScope> history;
+        final ResponseCallback<Void> callback;final ResponseErrorCallback error;
+        final CompletableFuture<Void> future=new CompletableFuture<>();
+        SQLiteMessageStorageFile.Write row;
+        PendingWrite(long day,String channel,MessageInfo message,Supplier<PrivateHistoryScope> history,
+                     ResponseCallback<Void> callback,ResponseErrorCallback error){
+            this.day=day;this.channel=channel;this.message=message;this.history=history;
+            this.callback=callback;this.error=error;
+        }
+    }
+
+    /** Consecutive writes share a batch; every read, update, transition or maintenance
+     * request seals it before entering the same ordered executor. */
+    private final class HistoryExecutor extends SimpleRequestExecutor {
+        private List<PendingWrite> pending;
+        HistoryExecutor(){super("TiarcaStorage");}
+        @Override public synchronized void queue(Runnable task){pending=null;super.queue(task);}
+        @Override public synchronized <T> Future<T> queue(Callable<T> task,ResponseCallback<T> callback,
+                ResponseErrorCallback error){pending=null;return super.queue(task,callback,error);}
+        synchronized Future<Void> write(PendingWrite item){
+            if(pending==null){
+                List<PendingWrite> group=new ArrayList<>(64);
+                super.queue(()->drain(group));pending=group;
+            }
+            pending.add(item);
+            if(pending.size()==64)pending=null;
+            return item.future;
+        }
+        private void drain(List<PendingWrite> group){
+            boolean gather;
+            synchronized(this){gather=pending==group;}
+            if(gather)try{Thread.sleep(24);}catch(InterruptedException e){Thread.currentThread().interrupt();}
+            synchronized(this){if(pending==group)pending=null;}
+            processWrites(group);
+        }
+    }
+
     @Override
     public Future<Void> addMessage(String channel, MessageInfo messageInfo, ResponseCallback<Void> callback, ResponseErrorCallback errorCallback) {
-        final long day=getDateIdentifier(new Date());
-        Supplier<PrivateHistoryScope> history=captureHistory(channel,messageInfo);
-        return executor.queue(() -> {
-            PrivateHistoryScope scope=history.get();
-            if(scope!=null&&privateWriteListener!=null
-                    &&messageInfo.isChatMessage())privateWriteListener.accept(scope);
-            long msgId=store().addMessage(day,channel,messageInfo,scope);
-            MessageId mgsIdObj=new MyMessageId(day,(int)msgId,scope);
-            if (messageInfo.getOutgoingId() != null) messageInfo.setStorageId(mgsIdObj);
+        long day=getDateIdentifier(new Date());
+        return executor.write(new PendingWrite(day,channel,messageInfo,captureHistory(channel,messageInfo),callback,errorCallback));
+    }
+
+    private void processWrites(List<PendingWrite> group){
+        List<PendingWrite> publicRows=new ArrayList<>(group.size());
+        for(PendingWrite item:group){
+            if(item.future.isCancelled())continue;
+            try{
+                PrivateHistoryScope scope=item.history.get();
+                item.row=new SQLiteMessageStorageFile.Write(item.day,item.channel,item.message,scope);
+                // Private ownership transitions and notifications remain individually ordered.
+                if(scope!=null){
+                    flushPublic(publicRows);
+                    Consumer<PrivateHistoryScope> listener=privateWriteListener;
+                    if(listener!=null&&item.message.isChatMessage())listener.accept(scope);
+                    writeOne(item);
+                }else publicRows.add(item);
+            }catch(RuntimeException e){flushPublic(publicRows);failWrite(item,e);}
+        }
+        flushPublic(publicRows);
+    }
+
+    private void flushPublic(List<PendingWrite> pending){
+        if(pending.isEmpty())return;
+        if(pending.size()==1){writeOne(pending.remove(0));return;}
+        List<SQLiteMessageStorageFile.Write> rows=new ArrayList<>(pending.size());
+        for(PendingWrite item:pending)rows.add(item.row);
+        try{
+            long[] ids=store().addBatch(rows);
+            for(int i=0;i<ids.length;i++)completeWrite(pending.get(i),ids[i]);
+        }catch(SQLiteMessageStorageFile.BatchRollback knownRollback){
+            for(PendingWrite item:pending)writeOne(item);
+        }catch(RuntimeException e){
+            // COMMIT status may be unknown. Report, do not duplicate rows by retrying.
+            for(PendingWrite item:pending)failWrite(item,e);
+        }finally{pending.clear();}
+    }
+
+    private void writeOne(PendingWrite item){
+        try{completeWrite(item,store().addMessage(item.day,item.channel,item.message,item.row.scope));}
+        catch(RuntimeException e){failWrite(item,e);}
+    }
+
+    private void completeWrite(PendingWrite item,long id){
+        try{
+            MessageId messageId=new MyMessageId(item.day,(int)id,item.row.scope);
+            if(item.message.getOutgoingId()!=null)item.message.setStorageId(messageId);
             List<MessageListener> notify;
             synchronized(listeners){
                 notify=new ArrayList<>(globalListeners);
-                if(listeners.containsKey(channel))notify.addAll(listeners.get(channel));
+                if(listeners.containsKey(item.channel))notify.addAll(listeners.get(item.channel));
             }
-            for(MessageListener listener:notify)listener.onMessage(channel,messageInfo,mgsIdObj);
-            return null;
-        }, callback, errorCallback);
+            for(MessageListener listener:notify)listener.onMessage(item.channel,item.message,messageId);
+            if(item.callback!=null)item.callback.onResponse(null);
+            item.future.complete(null);
+        }catch(RuntimeException e){failWrite(item,e);}
+    }
+
+    private static void failWrite(PendingWrite item,RuntimeException failure){
+        item.future.completeExceptionally(failure);
+        android.util.Log.e("TiarcaStorage","History write failed",failure);
+        if(item.error!=null)try{item.error.onError(failure);}
+        catch(RuntimeException callbackError){android.util.Log.e("TiarcaStorage","History error callback failed",callbackError);}
     }
 
     @Override

@@ -10,7 +10,8 @@ FINAL_LIMIT = 3_700_000
 # Keep FINAL_LIMIT unchanged; do not add unallocated growth headroom.
 # Typed Lua IPC compatibility correction: +1073 bytes, no spare headroom.
 # CPU-first FIFO workload reduction, exact source inventory.
-REVIEW_LIMIT = 3_943_062
+# Ordered history write batching, exact source inventory.
+REVIEW_LIMIT = 3_948_764
 
 
 def count_java(ref):

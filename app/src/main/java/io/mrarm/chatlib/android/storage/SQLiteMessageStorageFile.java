@@ -191,12 +191,23 @@ public final class SQLiteMessageStorageFile {
     }
 
 
-    synchronized long addMessage(long day,String channel,MessageInfo message,PrivateHistoryScope scope) {
-        open();
+    static final class Write {
+        final long day;final String channel;final MessageInfo message;final PrivateHistoryScope scope;
+        Write(long day,String channel,MessageInfo message,PrivateHistoryScope scope){
+            this.day=day;this.channel=channel;this.message=message;this.scope=scope;
+        }
+    }
+
+    /** Only thrown after a confirmed rollback. Never retry an uncertain COMMIT. */
+    static final class BatchRollback extends RuntimeException {
+        BatchRollback(RuntimeException cause){super(cause);}
+    }
+
+    private long insertRow(Write row){
+        long day=row.day;String channel=row.channel;MessageInfo message=row.message;PrivateHistoryScope scope=row.scope;
         String stream=stream(channel,scope);
         if(insert==null)insert=db.compileStatement("INSERT INTO "+HISTORY+" ("+COLUMNS+",stream,day,private_owner,_id)"
                 +" VALUES(?,?,?,?,?,?,?,?,?,?)");
-        db.beginTransaction();
         try {
             long id=DatabaseUtils.longForQuery(db,"SELECT coalesce(max(_id),0)+1 FROM "+HISTORY+" WHERE stream=? AND day=?",
                     new String[]{stream,Long.toString(day)});
@@ -214,9 +225,29 @@ public final class SQLiteMessageStorageFile {
                                 new Object[]{day,scope.owner,channel,at});
                 }
             }
-            db.setTransactionSuccessful();
             return id;
-        } finally {insert.clearBindings();db.endTransaction();}
+        }finally{insert.clearBindings();}
+    }
+
+    synchronized long addMessage(long day,String channel,MessageInfo message,PrivateHistoryScope scope) {
+        open();db.beginTransaction();
+        try{
+            long id=insertRow(new Write(day,channel,message,scope));
+            db.setTransactionSuccessful();return id;
+        }finally{db.endTransaction();}
+    }
+
+    synchronized long[] addBatch(List<Write> rows){
+        open();long[] ids=new long[rows.size()];
+        RuntimeException failure=null;
+        db.beginTransaction();
+        try{
+            for(int i=0;i<ids.length;i++)ids[i]=insertRow(rows.get(i));
+            db.setTransactionSuccessful();
+        }catch(RuntimeException e){failure=e;}
+        finally{db.endTransaction();}
+        if(failure!=null)throw new BatchRollback(failure);
+        return ids;
     }
 
     /** One range query across retained days; return messages in display order. */
