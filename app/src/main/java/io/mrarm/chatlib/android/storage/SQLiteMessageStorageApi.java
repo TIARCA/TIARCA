@@ -49,10 +49,9 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             historyRows=new java.util.concurrent.atomic.AtomicLong(),historyBatches=new java.util.concurrent.atomic.AtomicLong(),
             historyRollbacks=new java.util.concurrent.atomic.AtomicLong(),
             historyRunnableBarriers=new java.util.concurrent.atomic.AtomicLong(),
-            historyCallableBarriers=new java.util.concurrent.atomic.AtomicLong(),
-            historyWaits=new java.util.concurrent.atomic.AtomicLong();
+            historyCallableBarriers=new java.util.concurrent.atomic.AtomicLong();
     public static long[] performanceCounters(){return new long[]{historyTransactions.get(),historyRows.get(),historyBatches.get(),historyRollbacks.get(),
-            historyRunnableBarriers.get(),historyCallableBarriers.get(),historyWaits.get()};}
+            historyRunnableBarriers.get(),historyCallableBarriers.get(),0};} // legacy waits slot
 
     long databaseOpenCount(){return store.openCount();}
     private volatile BiFunction<String,MessageInfo,Supplier<PrivateHistoryScope>> privateRouter;
@@ -145,19 +144,12 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         }
     }
 
-    // Background public traffic at 4 Hz needs a wider window than dense bursts.
-    static int historyWaitMillis(long gap,boolean backgroundPublic){
-        if(gap<=80_000_000L)return 24;
-        return backgroundPublic&&gap<=300_000_000L?275:0;
-    }
-
-    /** Reads, updates and ownership transitions seal and wake the batch. */
+    /** Batch already queued writes; never delay a synchronous IRC producer.
+     * Reads, updates and ownership transitions seal the batch. */
     private final class HistoryExecutor extends SimpleRequestExecutor {
         private List<PendingWrite> pending;
-        private long previousArrival;
-        private int pendingWait;
         HistoryExecutor(){super("TiarcaStorage");}
-        private void seal(){pending=null;notifyAll();}
+        private void seal(){pending=null;}
         @Override public synchronized void queue(Runnable task){
             if(pending!=null)historyRunnableBarriers.incrementAndGet();
             seal();super.queue(task);
@@ -168,33 +160,16 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             seal();return super.queue(task,callback,error);
         }
         synchronized Future<Void> write(PendingWrite item){
-            long now=System.nanoTime();
-            boolean relaxed=io.mrarm.irc.IRCApplication.isInBackground()&&item.channel!=null&&
-                    item.channel.startsWith("#")&&item.message.getOutgoingId()==null;
-            int delay=historyWaitMillis(previousArrival==0?Long.MAX_VALUE:now-previousArrival,relaxed);
-            previousArrival=now;
-            if(pending!=null&&pendingWait>24&&!relaxed)seal();
             if(pending==null){
-                List<PendingWrite> group=new ArrayList<>(delay>0?16:2);
-                long deadline=now+delay*1_000_000L;
-                super.queue(()->drain(group,deadline));pending=group;pendingWait=delay;
+                List<PendingWrite> group=new ArrayList<>(2);
+                super.queue(()->drain(group));pending=group;
             }
             pending.add(item);
             if(pending.size()==64)seal();
             return item.future;
         }
-        private void drain(List<PendingWrite> group,long deadline){
-            synchronized(this){
-                long remaining=deadline-System.nanoTime();
-                if(pending==group&&remaining>0){
-                    historyWaits.incrementAndGet();
-                    try{
-                        while(pending==group&&(remaining=deadline-System.nanoTime())>0)
-                            java.util.concurrent.TimeUnit.NANOSECONDS.timedWait(this,remaining);
-                    }catch(InterruptedException e){Thread.currentThread().interrupt();}
-                }
-                if(pending==group)seal();
-            }
+        private void drain(List<PendingWrite> group){
+            synchronized(this){if(pending==group)seal();}
             processWrites(group);
         }
     }

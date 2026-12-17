@@ -99,12 +99,23 @@ public class SQLitePrivateHistoryTest {
         }
     }
 
-    @Test public void sustainedBackgroundPublicWritesCanShareTransaction() {
-        assertEquals(0,SQLiteMessageStorageApi.historyWaitMillis(Long.MAX_VALUE,true));
-        assertEquals(24,SQLiteMessageStorageApi.historyWaitMillis(40_000_000L,true));
-        assertEquals(275,SQLiteMessageStorageApi.historyWaitMillis(250_000_000L,true));
-        assertEquals(0,SQLiteMessageStorageApi.historyWaitMillis(250_000_000L,false));
-        assertEquals(0,SQLiteMessageStorageApi.historyWaitMillis(301_000_000L,true));
+    @Test public void serialBackgroundWritesDoNotWaitForAnImpossibleBatch() throws Exception {
+        // ChannelData.addMessage waits on each write before reading the next IRC event.
+        java.lang.reflect.Field background=io.mrarm.irc.IRCApplication.class.getDeclaredField("background");
+        background.setAccessible(true);
+        boolean previous=background.getBoolean(null);
+        background.setBoolean(null,true);
+        try {
+            long[] before=SQLiteMessageStorageApi.performanceCounters();
+            for(int i=0;i<20;i++)storage.addMessage("#room",new MessageInfo(null,new Date(),"row"+i,
+                    MessageInfo.MessageType.NORMAL),null,null).get(5,java.util.concurrent.TimeUnit.SECONDS);
+            long[] after=SQLiteMessageStorageApi.performanceCounters();
+            assertEquals(20,after[0]-before[0]);
+            assertEquals(20,after[1]-before[1]);
+            assertEquals(0,after[2]-before[2]);
+            assertEquals("No artificial writer waits",0,after[6]-before[6]);
+            assertEquals(20,storage.getMessages("#room",50,null,null,null,null).get().getMessages().size());
+        } finally {background.setBoolean(null,previous);}
     }
 
     @Test public void writeBatchRespectsReadAndPrivateTransitionBarriers() throws Exception {
@@ -113,6 +124,7 @@ public class SQLitePrivateHistoryTest {
             try{release.await();}catch(InterruptedException e){Thread.currentThread().interrupt();}
         });
         try{
+            long[] before=SQLiteMessageStorageApi.performanceCounters();
             java.util.List<java.util.concurrent.Future<Void>> writes=new java.util.ArrayList<>();
             for(int i=0;i<20;i++)writes.add(storage.addMessage("#room",new MessageInfo(null,new Date(),"row"+i,
                     MessageInfo.MessageType.NORMAL),null,null));
@@ -124,6 +136,10 @@ public class SQLitePrivateHistoryTest {
             io.mrarm.chatlib.dto.MessageList finalRows=storage.getMessages("#room",50,null,null,null,null).get();
             assertEquals(21,finalRows.getMessages().size());
             assertEquals("later",finalRows.getMessages().get(20).getMessage());
+            long[] after=SQLiteMessageStorageApi.performanceCounters();
+            assertEquals("Queued writes share one transaction before read barrier",2,after[0]-before[0]);
+            assertEquals(21,after[1]-before[1]);
+            assertEquals(1,after[2]-before[2]);
         }finally{release.countDown();}
     }
 

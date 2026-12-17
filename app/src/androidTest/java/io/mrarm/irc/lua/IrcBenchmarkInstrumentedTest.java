@@ -274,8 +274,29 @@ public class IrcBenchmarkInstrumentedTest {
         }
         assertTrue("Host workload timeout",finished.isFile());
         // Host measures ten seconds of recovery before signalling completion.
-        await("all numbered chat messages observed",30000,() -> observed.keySet().containsAll(expected.keySet()));
-        await("final channel membership",30000,() -> rosterMatches(connection, manifest, "final"));
+        try {
+            await("all numbered chat messages observed",30000,() -> observed.keySet().containsAll(expected.keySet()));
+            await("final channel membership",30000,() -> rosterMatches(connection, manifest, "final"));
+        } catch (AssertionError failure) {
+            // Preserve evidence at the original deadline, without relaxing the gate.
+            Set<Integer> missing=new TreeSet<>(expected.keySet());
+            missing.removeAll(observed.keySet());
+            JSONObject progress=new JSONObject()
+                    .put("failure",failure.getMessage())
+                    .put("events_expected",events)
+                    .put("numbered_messages_expected",expected.size())
+                    .put("numbered_messages_observed",observed.size())
+                    .put("missing_message_numbers",new JSONArray(missing))
+                    .put("live_duplicates",duplicates.get())
+                    .put("connected",connection.isConnected())
+                    .put("history_delta",delta(historyBefore,SQLiteMessageStorageApi.performanceCounters(),
+                            new String[]{"transactions","rows","batches","rollbacks","barriers_requested",
+                                    "barriers_completed","waits"}))
+                    .put("lua_delta",delta(luaBefore,metric.snapshotCounts(),
+                            Arrays.stream(LuaEngineMetrics.Count.values()).map(Enum::name).toArray(String[]::new)));
+            write(app,"benchmark-result.json",progress.toString(2));
+            throw failure;
+        }
         assertEquals("Lost, unexpected or misrouted live messages",expected,observed);
         assertEquals("Duplicate live delivery",0,duplicates.get());
         assertTrue(connection.isConnected());

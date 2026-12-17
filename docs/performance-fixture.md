@@ -157,3 +157,24 @@ Confrontare con 98721e8/00c13bd a parità di scenario e hash: INBOX_BATCH,
 IPC_REQUEST_TRANSACTIONS, IPC_REQUEST_BATCHES, JOURNAL_SYNC, STORAGE_TRANSACTION,
 COMPLETED, errori, latenza di coda e CPU host. Il maggior ritardo di accodamento
 è un compromesso da misurare, non una riduzione CPU già dimostrata.
+
+
+### Correzione del primo benchmark calibrato (17 dicembre 2026)
+
+Run 49955183817 su 6ddb29d: 5/6 scenari riusciti; il solo picco in
+background con AutoMod ha emesso tutte le 1850 righe IRC ma non ha visto tutti
+i 444 messaggi numerati entro il termine (10 s di recupero + 30 s di attesa).
+I quattro scenari normali hanno visto/persistito 35/35 messaggi ciascuno.
+In background lo storico registrava 120 transazioni per 120 righe e 119
+attese artificiali, nessun batch. Anche il picco foreground ha contato
+2150 transazioni per 2150 righe e 1723 attese: il timer non raggruppava
+le scritture sincrone del lettore IRC. L'attesa fino a 275 ms in background
+poteva limitare il consumo a circa 3,6 eventi/s, accumulando arretrato.
+Rimossa la finestra temporizzata; il writer raggruppa solo scritture già
+in coda (max 64 per gruppo), mantiene l'ordine FIFO, le barriere e la
+conclusione della scrittura prima del ritorno a ChannelData. Il campo
+storico waits resta nel formato diagnostico, ora zero. Nessuna modifica
+a timeout, profili, script, criteri di correttezza o schema dati.
+In caso di mancato drenaggio il prossimo artifact include contatori e
+identificativi numerici sintetici mancanti al termine. CPU del picco
+background fallito non costituisce una baseline valida.
