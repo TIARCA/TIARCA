@@ -229,6 +229,8 @@ public class PrivateHistoryRouterTest {
             String owner=router.captureVerifiedPeer("Peer").get().owner;
             router.reset();
             cache.clear();
+            router.reset(); // another failed connection before WHOIS completes
+            router.reset();
             assertNotEquals(owner,router.capture("Peer",null).get().owner);
             network[0]="two";
             assertFalse(router.restoreOfflineView("Peer"));

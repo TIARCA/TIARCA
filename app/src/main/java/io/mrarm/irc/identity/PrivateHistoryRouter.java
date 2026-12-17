@@ -49,7 +49,7 @@ public final class PrivateHistoryRouter {
     public synchronized void reset() {
         // Keep only stable owners as UI routing hints across automatic reconnect.
         // Never use them to assign messages to a nickname on the new transport.
-        priorVerified.clear();
+        priorVerified.values().removeIf(old -> !current(old));
         priorVerified.putAll(lastVerified);
         unresolved.clear();pendingSessions.clear();lastVerified.clear();transport++;
     }
@@ -221,7 +221,7 @@ public final class PrivateHistoryRouter {
         String key=historyKey(nick,mapping);
         // Keep the last confirmed conversation visible when its peer quits.
         // This is read-only UI continuity; it never assigns new messages.
-        Remembered previous=message==null&&!sample.valid()?remembered(key):null;
+        Remembered previous=message==null?remembered(key):null;
         boolean color=liveColorMessage(message)&&mapping.equals(nick,sender.getNick());
         return ()->{
             try {

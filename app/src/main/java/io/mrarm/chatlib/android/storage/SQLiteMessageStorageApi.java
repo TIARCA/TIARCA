@@ -285,9 +285,8 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     @Override
     public Future<MessageList> getMessages(String channel, int count, MessageFilterOptions options, MessageListAfterIdentifier after, ResponseCallback<MessageList> callback, ResponseErrorCallback errorCallback) {
-        Supplier<PrivateHistoryScope> history=captureHistory(channel,null);
         return executor.queue(() -> {
-            PrivateHistoryScope scope=history.get();
+            PrivateHistoryScope scope=captureHistory(channel,null).get();
             if(after instanceof MyMessageListOlderIdentifier) {
                 String expected=((MyMessageListOlderIdentifier)after).view;
                 if(expected!=null&&!expected.equals(searchViewKey(scope)))
@@ -299,9 +298,8 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     @Override
     public Future<MessageList> getMessagesNear(String s, MessageId messageId, MessageFilterOptions filter, ResponseCallback<MessageList> callback, ResponseErrorCallback errorCallback) {
-        Supplier<PrivateHistoryScope> history=captureHistory(s,null);
         return executor.queue(() -> {
-            PrivateHistoryScope scope=history.get();
+            PrivateHistoryScope scope=captureHistory(s,null).get();
             if (!(messageId instanceof MyMessageId))
                 throw new RuntimeException("Invalid message id type");
             MyMessageId m = (MyMessageId) messageId;
