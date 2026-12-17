@@ -12,6 +12,7 @@ on:
       - 'tools/perf_irc_fixture.py'
       - 'app/src/androidTest/java/io/mrarm/irc/lua/IrcBenchmarkInstrumentedTest.java'
       - 'app/src/main/java/io/mrarm/irc/lua/**'
+      - 'docs/lua-examples/automod_v4.lua'
 
 permissions:
   contents: read
@@ -103,9 +104,9 @@ jobs:
       - name: Build unsigned-by-release-key debug and instrumentation APKs
         run: |
           mkdir -p app/src/androidTest/assets/benchmark
-          cp docs/lua-examples/{automod_v4,harvester}.lua app/src/androidTest/assets/benchmark/
+          cp docs/lua-examples/automod_v4.lua app/src/androidTest/assets/benchmark/
           python tools/ci_gradle.py :app:assembleFdroidDebug :app:assembleFdroidDebugAndroidTest
-      - name: Boot disposable emulator and run four scenarios
+      - name: Boot disposable emulator and run six scenarios
         shell: bash
         run: |
           set -euo pipefail
@@ -168,8 +169,8 @@ jobs:
           adb shell pm list instrumentation | tee benchmark-output/instrumentation-list.log
           grep -Fq 'io.tiarca.irc.test/androidx.test.runner.AndroidJUnitRunner' benchmark-output/instrumentation-list.log
           adb shell run-as io.tiarca.irc id
-          echo "Starting four benchmark scenarios"
-          python -u tools/run_android_benchmark.py --rate 4 --events 480
+          echo "Starting four normal and two peak benchmark scenarios"
+          python -u tools/run_android_benchmark.py --suite all
       - name: Upload benchmark results even on failure
         if: always()
         uses: actions/upload-artifact@v6

@@ -9,6 +9,7 @@ import android.system.OsConstants;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import org.json.JSONObject;
+import org.json.JSONArray;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import java.io.File;
@@ -39,8 +40,8 @@ import static org.junit.Assert.*;
 public class IrcBenchmarkInstrumentedTest {
     private static final String NETWORK = "2598f719-dfb6-4bad-a69f-ff78cecb9315";
     private static final String AUTO = "31f369c3-a99f-4ce1-bd2c-5b5d984b24ab";
-    private static final String HARVEST = "32f369c3-a99f-4ce1-bd2c-5b5d984b24ab";
     private static final String CHANNEL = "#bench";
+    private static final List<String> CHANNELS = Arrays.asList(CHANNEL, "#bench2", "#bench3");
     private static final Pattern TEXT = Pattern.compile("^fixture (?:message|notice|action) (\\d{6})(?: .*)?$");
     private interface Condition { boolean ready() throws Exception; }
 
@@ -96,13 +97,54 @@ public class IrcBenchmarkInstrumentedTest {
         }
     }
 
+    private static Set<String> expectedMembers(JSONObject manifest, String stage, String channel) throws Exception {
+        JSONArray array = manifest.getJSONObject(stage).getJSONArray(channel);
+        Set<String> result = new HashSet<>();
+        for (int i=0; i<array.length(); i++) assertTrue(result.add(array.getString(i)));
+        return result;
+    }
+
+    private static Set<String> members(ServerConnectionInfo connection, String channel) throws Exception {
+        ChannelInfo info = connection.getApiInstance().getChannelInfo(channel, null, null)
+                .get(5, TimeUnit.SECONDS);
+        Set<String> result = new HashSet<>();
+        for (NickWithPrefix member : info.getMembers()) {
+            assertNotNull("Missing member nick in " + channel, member.getNick());
+            assertTrue("Duplicate member in " + channel, result.add(member.getNick()));
+        }
+        return result;
+    }
+
+    private static boolean rosterMatches(ServerConnectionInfo connection, JSONObject manifest, String stage)
+            throws Exception {
+        for (String channel : CHANNELS) {
+            if (!connection.hasChannel(channel) ||
+                    !members(connection, channel).equals(expectedMembers(manifest, stage, channel))) return false;
+        }
+        return true;
+    }
+
     @Test public void benchmark() throws Exception {
         Instrumentation inst = InstrumentationRegistry.getInstrumentation();
         Context app = inst.getTargetContext();
         boolean scripts = Boolean.parseBoolean(InstrumentationRegistry.getArguments().getString("scripts","false"));
         boolean background = Boolean.parseBoolean(InstrumentationRegistry.getArguments().getString("background","false"));
-        int events = Integer.parseInt(InstrumentationRegistry.getArguments().getString("events","480"));
+        int events = Integer.parseInt(InstrumentationRegistry.getArguments().getString("events","120"));
         assertTrue(events >= 16 && events <= 10000);
+        String encodedManifest = InstrumentationRegistry.getArguments().getString("manifest");
+        assertNotNull("Host expectation manifest missing", encodedManifest);
+        JSONObject manifest = new JSONObject(new String(android.util.Base64.decode(encodedManifest,
+                android.util.Base64.DEFAULT), StandardCharsets.UTF_8));
+        Map<Integer,String> expected = new HashMap<>();
+        for (String channel : CHANNELS) {
+            JSONArray messages = manifest.getJSONObject("messages").getJSONArray(channel);
+            for (int i=0; i<messages.length(); i++) {
+                int number = messages.getInt(i);
+                assertTrue(number >= 0 && number < events);
+                assertNull("Duplicate expected message number", expected.put(number, channel));
+            }
+        }
+        assertFalse("Empty workload message expectation", expected.isEmpty());
         int fixturePort = Integer.parseInt(InstrumentationRegistry.getArguments().getString("fixturePort", "0"));
         assertTrue("Fixture port missing", fixturePort >= 1024 && fixturePort <= 65535);
         io.mrarm.irc.util.DiagnosticLog.setEnabled(app, true);
@@ -124,7 +166,7 @@ public class IrcBenchmarkInstrumentedTest {
         config.nicks = Collections.singletonList("testclient");
         config.user = "fixture";
         config.realname = "Fixture client";
-        config.autojoinChannels = Collections.singletonList(CHANNEL);
+        config.autojoinChannels = new ArrayList<>(CHANNELS);
         config.hideJoinPartMessages = true;
         configs.saveServer(config);
         assertNotNull("Synthetic network saved",configs.findServer(config.uuid));
@@ -133,10 +175,8 @@ public class IrcBenchmarkInstrumentedTest {
         assertTrue("Disposable test must start with no scripts", store.list().isEmpty());
         if (scripts) {
             importBenchmarkScript(inst, store, "automod_v4.lua", AUTO);
-            importBenchmarkScript(inst, store, "harvester.lua", HARVEST);
-            assertEquals(2,store.list().size());
+            assertEquals(1,store.list().size());
             store.enable(AUTO,Collections.singletonList(NETWORK),true,true,true,true);
-            store.enable(HARVEST,Collections.singletonList(NETWORK),false,true,false,true);
         } else assertTrue(store.list().isEmpty());
 
         MainActivity activity = (MainActivity) inst.startActivitySync(new Intent(app,MainActivity.class)
@@ -145,7 +185,8 @@ public class IrcBenchmarkInstrumentedTest {
         inst.runOnMainSync(() -> ref[0] = ServerConnectionManager.getInstance(app).createConnection(config));
         ServerConnectionInfo connection = ref[0];
         await("IRC registration",30000,connection::isConnected);
-        await("IRC channel joined",30000,() -> connection.hasChannel(CHANNEL));
+        await("IRC joined channels and complete initial rosters",60000,
+                () -> rosterMatches(connection, manifest, "initial"));
         inst.runOnMainSync(() -> activity.openServer(connection,CHANNEL));
         await("channel visible",20000,() -> visible(inst,activity,false));
 
@@ -161,22 +202,19 @@ public class IrcBenchmarkInstrumentedTest {
             subscriptionsField.setAccessible(true);
             LuaEventSubscriptions subscriptions = (LuaEventSubscriptions) subscriptionsField.get(dispatcher);
             try {
-                await("Lua sandbox and both script load acknowledgements",30000,() -> {
+                await("Lua sandbox and AutoMod load acknowledgement",30000,() -> {
                     for (LuaScriptStore.Script script : store.list()) {
                         assertTrue("Script disabled during setup: "+script.name+" "+script.error,script.enabled);
                         assertTrue("Script setup error: "+script.name+" "+script.error,script.error.isEmpty());
                     }
                     return remoteField.get(dispatcher) != null &&
-                            subscriptions.confirmed(AUTO,NETWORK) &&
-                            subscriptions.confirmed(HARVEST,NETWORK);
+                            subscriptions.confirmed(AUTO,NETWORK);
                 });
                 assertTrue("AutoMod command subscription missing",subscriptions.accepts(AUTO,NETWORK,"command"));
-                assertTrue("Harvester command subscription missing",subscriptions.accepts(HARVEST,NETWORK,"command"));
             } catch (AssertionError failure) {
                 write(app,"benchmark-setup-failure.json",new JSONObject()
                         .put("remote",remoteField.get(dispatcher)!=null)
                         .put("auto_confirmed",subscriptions.confirmed(AUTO,NETWORK))
-                        .put("harvester_confirmed",subscriptions.confirmed(HARVEST,NETWORK))
                         .put("lua_counts",delta(new long[metric.snapshotCounts().length],metric.snapshotCounts(),
                                 Arrays.stream(LuaEngineMetrics.Count.values()).map(Enum::name).toArray(String[]::new)))
                         .toString(2));
@@ -190,25 +228,33 @@ public class IrcBenchmarkInstrumentedTest {
                 return "1".equals(state.value("v4.channel")) &&
                         state.value("v4.config") != null && state.value("v4.config").startsWith(NETWORK+"\t1\t");
             });
-            inst.runOnMainSync(() -> assertTrue(dispatcher.onCommand(connection,CHANNEL,"harvester add #bench")));
-            await("Harvester channel saved",20000,() -> "0;#bench".equals(store.storageRevision(HARVEST,NETWORK,null,
-                    System.currentTimeMillis()/1000,false,CHANNEL,"","").value("h.cfg."+NETWORK)));
-            inst.runOnMainSync(() -> assertTrue(dispatcher.onCommand(connection,CHANNEL,"harvester on")));
-            await("Harvester enabled",20000,() -> "1;#bench".equals(store.storageRevision(HARVEST,NETWORK,null,
-                    System.currentTimeMillis()/1000,false,CHANNEL,"","").value("h.cfg."+NETWORK)));
+            assertEquals("Unexpected script registered", 1, store.list().size());
+            // Only #bench may enter AutoMod's scope.
+            LuaScriptStorage.Snapshot state=store.storageRevision(AUTO,NETWORK,null,
+                    System.currentTimeMillis()/1000,false,CHANNEL,"mod whitelist list","");
+            assertEquals("AutoMod scope count", "1", state.value("v4.channel.count"));
+            assertEquals("AutoMod target", CHANNEL, state.value("v4.channel.only"));
+            for (String channel : CHANNELS) {
+                LuaScriptStorage.Snapshot scope=store.storageRevision(AUTO,NETWORK,null,
+                        System.currentTimeMillis()/1000,false,channel,"","");
+                assertEquals("AutoMod scope " + channel, CHANNEL.equals(channel) ? "1" : "0",
+                        scope.value("v4.channel"));
+            }
         }
 
         MessageStorageApi storage = connection.getApiInstance().getMessageStorageApi();
-        Set<Integer> expected = new HashSet<>();
-        for(int i=0;i<events;i++) if(i%16<14) expected.add(i);
-        Map<Integer,Long> observed = new ConcurrentHashMap<>();
+        Map<Integer,String> observed = new ConcurrentHashMap<>();
+        Map<Integer,Long> observedTimes = new ConcurrentHashMap<>();
         java.util.concurrent.atomic.AtomicInteger duplicates = new java.util.concurrent.atomic.AtomicInteger();
         MessageListener listener = (channel,message,id) -> {
             Integer number=index(message);
-            if(number!=null && observed.putIfAbsent(number,SystemClock.elapsedRealtime())!=null)
-                duplicates.incrementAndGet();
+            if(number!=null) {
+                if(observed.putIfAbsent(number,channel)!=null) duplicates.incrementAndGet();
+                else observedTimes.put(number,SystemClock.elapsedRealtime());
+            }
         };
-        storage.subscribeChannelMessages(CHANNEL,listener,null,null).get(10,TimeUnit.SECONDS);
+        for (String channel : CHANNELS)
+            storage.subscribeChannelMessages(channel,listener,null,null).get(10,TimeUnit.SECONDS);
         if(background) inst.runOnMainSync(() -> assertTrue(activity.moveTaskToBack(true)));
         await("requested visibility",15000,() -> visible(inst,activity,background));
         // Diagnostics are for setup only; exclude their I/O from measured CPU.
@@ -219,31 +265,45 @@ public class IrcBenchmarkInstrumentedTest {
         long[] identityBefore=IdentityCollector.performanceCounters(app), archiveBefore=IdentityArchive.performanceStats(app);
         write(app,"benchmark-ready",Long.toString(Os.sysconf(OsConstants._SC_CLK_TCK)));
         File finished=new File(app.getFilesDir(),"benchmark-finished");
-        await("host workload complete",600000,() -> {
+        long deadline=SystemClock.elapsedRealtime()+600000;
+        while(!finished.isFile() && SystemClock.elapsedRealtime()<deadline) {
             assertTrue("Connection lost during workload",connection.isConnected());
             assertTrue("Unexpected foreground/background transition",visible(inst,activity,background));
-            return finished.isFile();
-        });
-        await("all numbered chat messages observed",30000,() -> observed.keySet().containsAll(expected));
-        // Fixed post-load drain, excluded from host load CPU interval.
-        SystemClock.sleep(10000);
-        assertEquals(expected,observed.keySet());
+            // Avoid repeatedly waking the main thread ten times each second.
+            SystemClock.sleep(1000);
+        }
+        assertTrue("Host workload timeout",finished.isFile());
+        // Host measures ten seconds of recovery before signalling completion.
+        await("all numbered chat messages observed",30000,() -> observed.keySet().containsAll(expected.keySet()));
+        await("final channel membership",30000,() -> rosterMatches(connection, manifest, "final"));
+        assertEquals("Lost, unexpected or misrouted live messages",expected,observed);
         assertEquals("Duplicate live delivery",0,duplicates.get());
         assertTrue(connection.isConnected());
         assertTrue(visible(inst,activity,background));
 
-        Set<Integer> persisted=new HashSet<>();
+        Map<Integer,String> persisted=new HashMap<>();
         int persistedDuplicates=0;
-        MessageListAfterIdentifier after=null;
-        do {
-            MessageList page=storage.getMessages(CHANNEL,200,new MessageFilterOptions(),after,null,null)
-                    .get(20,TimeUnit.SECONDS);
-            for(MessageInfo m:page.getMessages()) {
-                Integer number=index(m);
-                if(number!=null && !persisted.add(number)) persistedDuplicates++;
-            }
-            after=page.getOlder();
-        } while(after!=null);
+        JSONObject channelsReport=new JSONObject();
+        for (String channel : CHANNELS) {
+            MessageListAfterIdentifier after=null;
+            do {
+                MessageList page=storage.getMessages(channel,200,new MessageFilterOptions(),after,null,null)
+                        .get(20,TimeUnit.SECONDS);
+                for(MessageInfo m:page.getMessages()) {
+                    Integer number=index(m);
+                    if(number!=null && persisted.putIfAbsent(number,channel)!=null) persistedDuplicates++;
+                }
+                after=page.getOlder();
+            } while(after!=null);
+            Set<String> actual=members(connection,channel);
+            assertEquals("Final roster " + channel,expectedMembers(manifest,"final",channel),actual);
+            channelsReport.put(channel,new JSONObject()
+                    .put("expected_messages",Collections.frequency(expected.values(),channel))
+                    .put("observed_messages",Collections.frequency(observed.values(),channel))
+                    .put("persisted_messages",Collections.frequency(persisted.values(),channel))
+                    .put("initial_members",expectedMembers(manifest,"initial",channel).size())
+                    .put("final_members",actual.size()));
+        }
         long[] luaAfter=metric.snapshotCounts();
         String[] names=Arrays.stream(LuaEngineMetrics.Count.values()).map(Enum::name).toArray(String[]::new);
         JSONObject report=new JSONObject();
@@ -258,14 +318,19 @@ public class IrcBenchmarkInstrumentedTest {
                 new String[]{"transactions","rows","batches","rollbacks","barriers_requested","barriers_completed","waits"}));
         report.put("identity_delta",IdentityCollector.performanceDelta(identityBefore,IdentityCollector.performanceCounters(app)));
         report.put("identity_archive_delta",delta(archiveBefore,IdentityArchive.performanceStats(app),null));
-        if(!observed.isEmpty()) report.put("observed_span_ms",Collections.max(observed.values())-Collections.min(observed.values()));
+        if(!observedTimes.isEmpty()) report.put("observed_span_ms",
+                Collections.max(observedTimes.values())-Collections.min(observedTimes.values()));
+        report.put("channels",channelsReport);
+        report.put("harvester_enabled",false);
+        report.put("automod_channel",scripts ? CHANNEL : JSONObject.NULL);
         write(app,"benchmark-result.json",report.toString(2));
         assertEquals("Lost or unexpected persisted messages",expected,persisted);
         assertEquals("Duplicate persisted messages",0,persistedDuplicates);
+        JSONObject lua=report.getJSONObject("lua_delta");
+        assertEquals("Unexpected journal writing",0,lua.getLong("JOURNAL_WRITE"));
         if(scripts) {
-            JSONObject lua=report.getJSONObject("lua_delta");
+            assertEquals(1, store.list().size());
             assertTrue("No AutoMod durable work",lua.getLong("INBOX_WRITTEN")>0);
-            assertTrue("No Harvester journal work",lua.getLong("JOURNAL_WRITE")>0);
             assertTrue("No Lua callbacks completed",lua.getLong("COMPLETED")>0);
             for(String error:Arrays.asList("INPUT_FULL","POST_FAILED","SLOT_FULL","IPC_FAILED",
                     "CALLBACK_FAILED","INBOX_FAILURE","JOURNAL_FAILURE","SANDBOX_EXIT"))
@@ -274,7 +339,11 @@ public class IrcBenchmarkInstrumentedTest {
                 assertTrue(s.enabled);
                 assertTrue("Script error: "+s.name+" "+s.error,s.error.isEmpty());
             }
+        } else {
+            assertTrue(store.list().isEmpty());
+            assertEquals("Unexpected Lua callback",0,lua.getLong("COMPLETED"));
         }
-        storage.unsubscribeChannelMessages(CHANNEL,listener,null,null).get(10,TimeUnit.SECONDS);
+        for (String channel : CHANNELS)
+            storage.unsubscribeChannelMessages(channel,listener,null,null).get(10,TimeUnit.SECONDS);
     }
 }

@@ -12,14 +12,13 @@ import threading
 import time
 from pathlib import Path
 
-from perf_irc_fixture import serve_connection
+from perf_irc_fixture import workload, serve_connection, CHANNELS
 
 PKG = "io.tiarca.irc"
 SANDBOX = PKG + ":lua_sandbox"
 NETWORK = "2598f719-dfb6-4bad-a69c-ff78cecb9315"
 SCRIPTS = (
     ("31f369c3-a99f-4ce1-bd2c-5b5d984b24ab", "automod_v4.lua"),
-    ("32f369c3-a99f-4ce1-bd2c-5b5d984b24ab", "harvester.lua"),
 )
 TEST = "io.mrarm.irc.lua.IrcBenchmarkInstrumentedTest"
 ROOT = Path(__file__).resolve().parents[1]
@@ -105,7 +104,9 @@ def sample():
         "for t in /proc/$p/task/*/stat; do "
         "s=$(cat \"$t\" 2>/dev/null) || continue; printf 'T %s %s\\n' \"$n\" \"$s\"; done; done"
     )
-    return parse_sample(adb("shell", cmd).splitlines())
+    snapshot = parse_sample(adb("shell", cmd).splitlines())
+    snapshot["host_monotonic_s"] = time.monotonic()
+    return snapshot
 
 
 def pss(snapshot):
@@ -168,14 +169,15 @@ def interval(first, last, hz):
                 thread_pct=groups, unattributed_pct=total-sum(groups.values()))
 
 
-def run_scenario(args, scripts, background):
-    name = ("scripts" if scripts else "no-scripts") + ("-background" if background else "-foreground")
+def run_scenario(args, trace, profile, scripts, background):
+    name = profile + "-" + ("automod" if scripts else "no-scripts") + ("-background" if background else "-foreground")
+    event_count = len(trace.events)
     out = args.output / name
     out.mkdir(parents=True, exist_ok=True)
     index = seed(scripts)
     adb("logcat", "-c")
     gate, joined, complete, stop = (threading.Event() for _ in range(4))
-    errors, emitted, accepted = [], [], []
+    errors, emitted, accepted, phase_times = [], [], [], []
     server = socket.socket()
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     server.bind(("127.0.0.1", 0))
@@ -187,10 +189,12 @@ def run_scenario(args, scripts, background):
         print(name, line, flush=True)
         with (out / "fixture.log").open("a") as log:
             log.write(line + "\n")
-        if line.startswith("JOIN "):
+        if line == "READY all channels joined":
             joined.set()
-        if line == f"COMPLETE emitted={args.events}/{args.events}":
-            emitted.append(args.events)
+        if line.startswith("PHASE "):
+            phase_times.append({"line": line, "host_monotonic_s": time.monotonic()})
+        if line == f"COMPLETE emitted={event_count}/{event_count}":
+            emitted.append(event_count)
             complete.set()
 
     report(f"LISTEN host=127.0.0.1 port={port}; emulator alias=10.0.2.2")
@@ -206,9 +210,9 @@ def run_scenario(args, scripts, background):
                     accepted.append(client)
                     report("ACCEPT TCP connection")
                     with client:
-                        count = serve_connection(client, args.rate, args.events, 0, report, gate)
-                        if count != args.events and not stop.is_set():
-                            errors.append(f"Fixture disconnected after {count}/{args.events} events")
+                        count = serve_connection(client, trace, 0, report, gate)
+                        if count != event_count and not stop.is_set():
+                            errors.append(f"Fixture disconnected after {count}/{event_count} events")
                     return
         except OSError as error:
             # Android stops the target process at instrumentation completion.
@@ -221,14 +225,21 @@ def run_scenario(args, scripts, background):
     worker = threading.Thread(target=fixture, daemon=True)
     worker.start()
     instrument_log = (out / "instrumentation.txt").open("w")
+    manifest = base64.b64encode(json.dumps(trace.manifest(), separators=(",", ":")).encode()).decode("ascii")
+    (out / "expectations.json").write_text(json.dumps(trace.manifest(), indent=2))
     proc = subprocess.Popen(["adb", "shell", "am", "instrument", "-w", "-r",
                              "-e", "class", TEST, "-e", "scripts", str(scripts).lower(),
-                             "-e", "background", str(background).lower(), "-e", "events", str(args.events),
+                             "-e", "background", str(background).lower(), "-e", "events", str(event_count),
+                             "-e", "manifest", manifest,
                              "-e", "fixturePort", str(port),
                              PKG + ".test/androidx.test.runner.AndroidJUnitRunner"],
                             stdout=instrument_log, stderr=subprocess.STDOUT)
     samples, memory = [], []
-    summary = {"scenario": name, "rate": args.rate, "events": args.events,
+    summary = {"scenario": name, "profile": profile, "events": event_count,
+               "channels": list(CHANNELS), "visible_channel": None if background else CHANNELS[0],
+               "automod_channel": CHANNELS[0] if scripts else None, "harvester": False,
+               "workload_sha256": trace.digest, "phases": trace.summary(),
+               "phase_times": phase_times,
                "source": subprocess.check_output(["git","rev-parse","HEAD"], text=True).strip(),
                "script_sources": [{"name": s["name"], "sha256": s["sha256"]} for s in index],
                "device": adb("shell", "getprop", "ro.build.fingerprint"),
@@ -255,8 +266,9 @@ def run_scenario(args, scripts, background):
             raise RuntimeError("Lua sandbox not running")
         memory.append({"uptime_s": first["uptime_s"], "pss_kib": pss(first)})
         samples.append(sample())
+        summary["gate_host_monotonic_s"] = time.monotonic()
         gate.set()
-        deadline = time.monotonic() + args.events / args.rate + 30
+        deadline = time.monotonic() + trace.duration + 30
         next_pss = time.monotonic() + 15
         while not complete.wait(2):
             if time.monotonic() > deadline or proc.poll() is not None or errors:
@@ -270,11 +282,44 @@ def run_scenario(args, scripts, background):
         last = sample()
         samples.append(last)
         windows = [interval(x,y,hz) for x,y in zip(samples,samples[1:])]
-        memory.append({"uptime_s": last["uptime_s"], "pss_kib": pss(last)})
         summary["cpu"] = interval(samples[0],last,hz)
         summary["cpu"]["sample_peak_pct"] = max(x["total_pct"] for x in windows)
+        # Do not pretend a ~2 s kernel sample resolves the 1 s mass quit.
+        # Report mean only for wholly contained intervals, and the maximum
+        # of overlapping intervals as an explicitly approximate peak.
+        for phase in summary["phases"]:
+            records = [t for t in phase_times if t["line"].startswith("PHASE " + phase["phase"] + " ")]
+            if len(records) != 2:
+                raise RuntimeError("Missing phase timestamps: " + phase["phase"])
+            start, end = [t["host_monotonic_s"] for t in records]
+            contained, overlapping = [], []
+            for a, b, window in zip(samples, samples[1:], windows):
+                lo, hi = a["host_monotonic_s"], b["host_monotonic_s"]
+                if start <= lo and hi <= end:
+                    contained.append(window)
+                if lo <= end and hi >= start:
+                    overlapping.append(window)
+            covered = sum(w["seconds"] for w in contained)
+            phase["cpu_sampled_seconds"] = covered
+            phase["cpu_mean_pct_contained"] = (sum(w["total_pct"] * w["seconds"]
+                    for w in contained) / covered if covered else None)
+            phase["cpu_peak_pct_overlapping"] = max(
+                (w["total_pct"] for w in overlapping), default=None)
+            phase["actual_send_span_s"] = end - start
+        memory.append({"uptime_s": last["uptime_s"], "pss_kib": pss(last)})
+        # Sample recovery separately, including work queued by the final burst.
+        recovery_deadline = time.monotonic() + 10
+        while time.monotonic() < recovery_deadline:
+            time.sleep(min(2, max(0, recovery_deadline - time.monotonic())))
+            snap = sample()
+            interval(samples[-1], snap, hz)
+            samples.append(snap)
+        recovered = samples[-1]
+        summary["recovery_cpu"] = interval(last, recovered, hz)
+        memory.append({"uptime_s": recovered["uptime_s"], "pss_kib": pss(recovered)})
         summary["pss_total_peak_kib"] = max(sum(x["pss_kib"].values()) for x in memory)
         summary["pss_initial_kib"] = memory[0]["pss_kib"]
+        summary["pss_load_end_kib"] = memory[-2]["pss_kib"]
         summary["pss_final_kib"] = memory[-1]["pss_kib"]
         private_write("benchmark-finished", b"done")
         proc.wait(timeout=90)
@@ -319,7 +364,7 @@ def run_scenario(args, scripts, background):
             server.close()
             if worker.is_alive():
                 errors.append("Fixture worker did not stop")
-    if emitted != [args.events] or errors:
+    if emitted != [event_count] or errors:
         summary["status"] = "failed"
         summary["error"] = f"Fixture completion not verified: emitted={emitted}, errors={errors}"
         (out / "result.json").write_text(json.dumps(summary,indent=2))
@@ -372,14 +417,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--output", type=Path, default=Path("benchmark-output"))
-    parser.add_argument("--rate", type=int, default=4)
-    parser.add_argument("--events", type=int, default=480)
+    parser.add_argument("--suite", choices=("all", "normal", "peaks"), default="all")
+    parser.add_argument("--rate", type=int)
+    parser.add_argument("--events", type=int)
     args = parser.parse_args()
     if args.self_test:
         self_test()
         return
-    if not 1 <= args.rate <= 25 or not 16 <= args.events <= 10000 or args.events/args.rate > 480:
-        parser.error("Use 1–25 events/s, 16–10000 events, at most 480 seconds per scenario")
+    try:
+        custom = args.rate is not None or args.events is not None
+        if custom and args.suite == "peaks":
+            raise ValueError("Custom load is only available for the normal suite")
+        normal = workload("normal", args.rate, args.events)
+        peaks = workload("peaks")
+    except ValueError as error:
+        parser.error(str(error))
     # Explicit safety boundary: no data clearing or adb root on a real phone.
     devices = [line.split()[0] for line in adb("devices").splitlines()[1:] if line.endswith("\tdevice")]
     if len(devices) != 1 or not devices[0].startswith("emulator-") or adb("shell","getprop","ro.kernel.qemu") != "1":
@@ -387,13 +439,18 @@ def main():
     if adb("shell","id","-u") != "0":
         raise SystemExit("Root adbd required for isolated sandbox CPU statistics")
     failures = []
-    for scripts in (False, True):
-        for background in (False, True):
-            try:
-                run_scenario(args,scripts,background)
-            except Exception as error:
-                failures.append(str(error))
-                print("Scenario failed:",error,flush=True)
+    scenarios = []
+    if args.suite != "peaks":
+        scenarios += [("custom" if custom else "normal", normal, scripts, background)
+                      for scripts in (False, True) for background in (False, True)]
+    if not custom and args.suite != "normal":
+        scenarios += [("peaks", peaks, True, background) for background in (False, True)]
+    for profile, trace, scripts, background in scenarios:
+        try:
+            run_scenario(args, trace, profile, scripts, background)
+        except Exception as error:
+            failures.append(str(error))
+            print("Scenario failed:",error,flush=True)
     if failures:
         raise SystemExit("Benchmark failed: " + "; ".join(failures))
 
