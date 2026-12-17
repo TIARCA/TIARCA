@@ -309,6 +309,7 @@ public class PrivateHistoryRouterTest {
             assertEquals("pending",storage.getMessages("Peer",20,null,null,null,null).get()
                     .getMessages().get(0).getMessage());
             router.reset();
+            assertTrue(router.restoreOfflineView("Peer"));
             assertEquals("pending",storage.getMessages("Peer",20,null,null,null,null).get()
                     .getMessages().get(0).getMessage());
             PrivateHistoryRouter reopened=new PrivateHistoryRouter(context,data,()->"one","server");

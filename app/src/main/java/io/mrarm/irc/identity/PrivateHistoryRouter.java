@@ -74,6 +74,10 @@ public final class PrivateHistoryRouter {
     public synchronized boolean restoreOfflineView(String nick) {
         String key=historyKey(nick,data.getSupportList().getCaseMapping());
         Remembered old=priorVerified.get(key);
+        if(old==null && data.getIdentityCache().privateSessionToken(nick)==null) {
+            String owner=views.getString(key,null);
+            return owner!=null && owner.startsWith("session/");
+        }
         if(!current(old)||lastVerified.containsKey(key)||data.getIdentityCache().privateSessionToken(nick)!=null)return false;
         lastVerified.put(key,old);
         return true;
@@ -281,7 +285,7 @@ public final class PrivateHistoryRouter {
                     IdentityArchive archive=IdentityArchive.get(context);
                     String instance=archive.archiveInstance();
                     if(owner!=null&&(owner.startsWith("session/") ||
-                            (instance!=null&&owner.startsWith(instance+"/")))
+                            (instance!=null&&owner.startsWith(instance+"/"))))
                         return storedScope(archive,owner,System.currentTimeMillis());
                 } catch(RuntimeException e) {Log.w("PrivateHistory","Could not restore private view",e);}
             }
