@@ -1,6 +1,7 @@
 package io.mrarm.irc.identity;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.util.Log;
 import io.mrarm.chatlib.android.storage.PrivateHistoryScope;
 import io.mrarm.chatlib.dto.MessageInfo;
@@ -23,6 +24,7 @@ public final class PrivateHistoryRouter {
     private final ServerConnectionData data;
     private final Supplier<String> network;
     private final String server;
+    private final SharedPreferences views;
     private static final class PendingSession {
         final String owner="session/"+UUID.randomUUID();
         final long generation=IdentityArchive.generation();
@@ -33,6 +35,7 @@ public final class PrivateHistoryRouter {
 
     public PrivateHistoryRouter(Context context, ServerConnectionData data, Supplier<String> network, String server) {
         this.context=context.getApplicationContext();this.data=data;this.network=network;this.server=server;
+        views=this.context.getSharedPreferences("private_history_views_"+server,Context.MODE_PRIVATE);
     }
 
     private static final class Remembered {
@@ -78,8 +81,12 @@ public final class PrivateHistoryRouter {
     private synchronized Remembered remembered(String key) {return lastVerified.get(key);}
     private synchronized long transport() {return transport;}
     private synchronized void remember(String key,PrivateHistoryScope result,long generation,long revision,long epoch,Object token) {
-        if(epoch==transport&&generation==IdentityArchive.generation())
+        if(epoch==transport&&generation==IdentityArchive.generation()) {
             lastVerified.put(key,new Remembered(result,generation,revision,token));
+            // This is a read-only reference, never evidence for a new IRC session.
+            if(!result.owner.startsWith("session/")&&!result.owner.equals(views.getString(key,null)))
+                views.edit().putString(key,result.owner).apply();
+        }
     }
     private static String unresolvedPrefix(String nick,IRCCaseMapping mapping) {
         return IdentityRecognition.pack(mapping.name(),IdentityRecognition.fold(nick,mapping));
@@ -97,6 +104,17 @@ public final class PrivateHistoryRouter {
         String key=historyKey(nick,data.getSupportList().getCaseMapping());
         lastVerified.remove(key);
         priorVerified.remove(key);
+        views.edit().remove(key).apply();
+    }
+    public synchronized void renameConversation(String oldNick,String newNick) {
+        IRCCaseMapping mapping=data.getSupportList().getCaseMapping();
+        String oldKey=historyKey(oldNick,mapping),newKey=historyKey(newNick,mapping);
+        String owner=views.getString(oldKey,null);
+        if(owner!=null&&!oldKey.equals(newKey)) {
+            SharedPreferences.Editor edit=views.edit().remove(oldKey);
+            if(!views.contains(newKey))edit.putString(newKey,owner);
+            edit.apply();
+        }
     }
     private synchronized String fallback(String nick,IRCCaseMapping mapping,String ident,String host,String account) {
         String key=unresolvedPrefix(nick,mapping)+IdentityRecognition.pack(
@@ -251,6 +269,19 @@ public final class PrivateHistoryRouter {
             if(current(previous)&&epoch==transport()&&token==cache.privateSessionToken(nick)
                     &&(token==null?peer==null:token==previous.token))
                 return previous.scope;
+            // With no live peer, the saved tab points to an archive identity for
+            // reading only. A recycled nick can never inherit this scope for writes.
+            if(message==null&&peer==null&&token==null&&epoch==transport()
+                    &&cache.privateSessionToken(nick)==null&&cache.get(nick)==null
+                    &&generation==IdentityArchive.generation()) {
+                try {
+                    String owner=views.getString(key,null);
+                    IdentityArchive archive=IdentityArchive.get(context);
+                    String instance=archive.archiveInstance();
+                    if(owner!=null&&instance!=null&&owner.startsWith(instance+"/"))
+                        return storedScope(archive,owner,System.currentTimeMillis());
+                } catch(RuntimeException e) {Log.w("PrivateHistory","Could not restore private view",e);}
+            }
             if(!replay&&message!=null&&pending!=null&&epoch==transport()
                     &&generation==IdentityArchive.generation())
                 pending.written=true;

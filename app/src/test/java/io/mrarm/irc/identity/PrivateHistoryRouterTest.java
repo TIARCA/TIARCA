@@ -24,6 +24,7 @@ public class PrivateHistoryRouterTest {
 
     @Before public void setup() {
         context=ApplicationProvider.getApplicationContext();
+        context.getSharedPreferences("private_history_views_server",Context.MODE_PRIVATE).edit().clear().commit();
         archive=new IdentityArchive(context);
         archive.clear();
         IdentityArchiveSettings.setEnabled(context,true);
@@ -231,7 +232,7 @@ public class PrivateHistoryRouterTest {
             cache.clear();
             router.reset(); // another failed connection before WHOIS completes
             router.reset();
-            assertNotEquals(owner,router.capture("Peer",null).get().owner);
+            assertEquals(owner,router.capture("Peer",null).get().owner);
             network[0]="two";
             assertFalse(router.restoreOfflineView("Peer"));
             network[0]="one";
@@ -244,6 +245,48 @@ public class PrivateHistoryRouterTest {
             cache.memberJoined("#room","Peer");
             assertNotEquals(owner,router.capture("Peer",null).get().owner);
             assertFalse(router.restoreOfflineView("Peer"));
+        } finally {shared.clear();}
+    }
+
+    @Test public void privateViewSurvivesRouterRecreationButIsNeverUsedForNewWrites() {
+        IdentityArchive shared=IdentityArchive.get(context);
+        shared.clear();
+        try {
+            io.mrarm.chatlib.irc.ServerConnectionData first=new io.mrarm.chatlib.irc.ServerConnectionData();
+            first.getIdentityCache().note("Peer","ident","host","acct");
+            String owner=new PrivateHistoryRouter(context,first,()->"one","server")
+                    .captureVerifiedPeer("Peer").get().owner;
+            io.mrarm.chatlib.irc.ServerConnectionData second=new io.mrarm.chatlib.irc.ServerConnectionData();
+            PrivateHistoryRouter reopened=new PrivateHistoryRouter(context,second,()->"one","server");
+            assertEquals(owner,reopened.capture("Peer",null).get().owner);
+            io.mrarm.chatlib.dto.MessageInfo outgoing=new io.mrarm.chatlib.dto.MessageInfo(null,
+                    new java.util.Date(),"new",io.mrarm.chatlib.dto.MessageInfo.MessageType.NORMAL);
+            assertNotEquals(owner,reopened.capture("Peer",outgoing).get().owner);
+            second.getIdentityCache().memberJoined("#room","Peer");
+            assertNotEquals(owner,reopened.capture("Peer",null).get().owner);
+            reopened.closeConversation("Peer");
+            second.getIdentityCache().clear();
+            assertNotEquals(owner,reopened.capture("Peer",null).get().owner);
+        } finally {shared.clear();}
+    }
+
+    @Test public void savedOfflineViewCannotAuthorizeAReusedNickname() {
+        IdentityArchive shared=IdentityArchive.get(context);
+        shared.clear();
+        try {
+            io.mrarm.chatlib.irc.ServerConnectionData first=new io.mrarm.chatlib.irc.ServerConnectionData();
+            first.getIdentityCache().note("Peer","firstIdent","first.invalid","firstAccount");
+            String owner=new PrivateHistoryRouter(context,first,()->"one","server")
+                    .captureVerifiedPeer("Peer").get().owner;
+            io.mrarm.chatlib.irc.ServerConnectionData second=new io.mrarm.chatlib.irc.ServerConnectionData();
+            PrivateHistoryRouter reopened=new PrivateHistoryRouter(context,second,()->"one","server");
+            assertEquals(owner,reopened.capture("Peer",null).get().owner);
+            second.getIdentityCache().memberJoined("#room","Peer");
+            second.getIdentityCache().note("Peer","secondIdent","second.invalid","secondAccount");
+            io.mrarm.chatlib.android.storage.PrivateHistoryScope replacement=
+                    reopened.captureVerifiedPeer("Peer").get();
+            assertNotEquals(owner,replacement.owner);
+            assertFalse(replacement.visibleOwners.contains(owner));
         } finally {shared.clear();}
     }
 

@@ -870,6 +870,7 @@ public class ServerConnectionInfo {
             if(!PrivateConversationAliases.hasVisibleConversationForCurrentNick(mChannels,mQueryNickAliases,oldNick))return;
             PrivateConversationAliases.recordNickChange(mQueryNickAliases,oldNick,newNick);
         }
+        if(mPrivateHistoryRouter!=null)mPrivateHistoryRouter.renameConversation(oldNick,newNick);
         mChatUIData.renameChannel(oldNick, newNick);
         mNotificationData.discardRenamedChannel(oldNick);
         // Update only the visible target; stored private rows retain their IDs.
