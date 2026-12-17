@@ -506,10 +506,16 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
 
     /** Refresh only the currently attached avatars after an IRC AWAY-NOTIFY change. */
     public void refreshVisibleAwayIndicators(RecyclerView recyclerView) {
+        // Multiple visible messages from one nick share a single lookup per refresh.
+        java.util.Map<String, Boolean> away = new java.util.HashMap<>();
         for (int i = 0; i < recyclerView.getChildCount(); i++) {
             ViewHolder holder = recyclerView.getChildViewHolder(recyclerView.getChildAt(i));
-            if (holder instanceof MessageHolder)
-                ((MessageHolder) holder).refreshAwayIndicator();
+            if (holder instanceof MessageHolder) {
+                CircularImageView avatar = ((MessageHolder) holder).mAvatar;
+                Object nick = avatar.getTag();
+                avatar.setAwayIndicatorVisible(nick instanceof String &&
+                        away.computeIfAbsent((String) nick, this::isAway));
+            }
         }
     }
 
