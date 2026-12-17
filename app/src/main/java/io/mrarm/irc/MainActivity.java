@@ -247,15 +247,24 @@ public class MainActivity extends ThemedActivity implements IRCApplication.ExitC
             mDrawerLayout.setLocked(true);
 
         mChannelInfoAdapter = new ChannelInfoAdapter();
+        mChannelInfoAdapter.setDrawerVisible(mDrawerLayout.isDrawerVisible(GravityCompat.END));
         RecyclerView membersRecyclerView = findViewById(R.id.members_list);
         membersRecyclerView.setLayoutManager(new LinearLayoutManager(this));
         membersRecyclerView.setItemAnimator(null);
         membersRecyclerView.setAdapter(mChannelInfoAdapter);
         mDrawerLayout.addDrawerListener(new DrawerLayout.SimpleDrawerListener() {
-            @Override
-            public void onDrawerClosed(View drawerView) {
-                if (drawerView.getId() == R.id.members_nav_view)
+            @Override public void onDrawerSlide(View drawer, float offset) {
+                if (drawer.getId() == R.id.members_nav_view)
+                    mChannelInfoAdapter.setDrawerVisible(offset > 0);
+            }
+            @Override public void onDrawerOpened(View drawer) {
+                onDrawerSlide(drawer, 1);
+            }
+            @Override public void onDrawerClosed(View drawer) {
+                if (drawer.getId() == R.id.members_nav_view) {
+                    mChannelInfoAdapter.setDrawerVisible(false);
                     mChannelInfoAdapter.onDrawerClosed();
+                }
             }
         });
         setChannelInfoDrawerVisible(false);

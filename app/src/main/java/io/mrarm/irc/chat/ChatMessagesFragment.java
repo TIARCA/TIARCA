@@ -664,14 +664,17 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
         updateReadPosition();
     };
     private void cancelLivePosition(){
-        mMainHandler.removeCallbacks(mLivePositionUpdate);
+        if (mRecyclerView != null) mRecyclerView.removeCallbacks(mLivePositionUpdate);
         mLivePositionQueued=mLiveFollow=false;
     }
     private void scheduleLivePosition(boolean follow){
         if(mLivePositionGeneration!=mMessageWindowGeneration)cancelLivePosition();
         mLivePositionGeneration=mMessageWindowGeneration;
         mLiveFollow|=follow;
-        if(!mLivePositionQueued)mLivePositionQueued=mMainHandler.postDelayed(mLivePositionUpdate,16L);
+        if (!mLivePositionQueued && mRecyclerView != null) {
+            mLivePositionQueued = true;
+            mRecyclerView.postOnAnimation(mLivePositionUpdate);
+        }
     }
 
     private void updateReadPosition() {
@@ -1037,9 +1040,8 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
     @Override
     public void onMemberListChanged(List<NickWithPrefix> list) {
         if (mDestroyed) return;
-        List<NickWithPrefix> sorted = list != null ? new ArrayList<>(list) : new ArrayList<>();
-        sortMembers(sorted);
-        this.mMembers=new MemberSnapshot(sorted);
+        // Sort once after merging observed nicks, only for the current channel.
+        mMembers = new MemberSnapshot(list == null ? Collections.emptyList() : list);
         if(mIsResumed)scheduleChannelRefresh(true,true);
     }
 

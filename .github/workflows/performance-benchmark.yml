@@ -12,6 +12,8 @@ on:
       - 'tools/perf_irc_fixture.py'
       - 'app/src/androidTest/java/io/mrarm/irc/lua/IrcBenchmarkInstrumentedTest.java'
       - 'app/src/main/java/io/mrarm/irc/lua/**'
+      - 'app/src/main/java/io/mrarm/irc/chat/**'
+      - 'app/src/main/java/io/mrarm/irc/MainActivity.java'
       - 'app/src/main/java/io/mrarm/chatlib/android/storage/**'
       - 'chatlib/src/main/java/io/mrarm/chatlib/irc/**'
       - 'docs/lua-examples/automod_v4.lua'
