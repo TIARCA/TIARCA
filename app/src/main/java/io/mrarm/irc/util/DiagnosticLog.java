@@ -85,7 +85,8 @@ public final class DiagnosticLog {
         sEnabled = preferences(sContext).getBoolean(PREF_ENABLED, false);
         sInitialized = true;
         if (sEnabled) {
-            writeLine("I", "APP", "Diagnostic logger resumed after process start", null);
+            writeLine("I", "APP", "Diagnostic logger resumed after process start commit=" +
+                    BuildConfig.SOURCE_COMMIT, null);
             collectProcessExitsLocked();
         }
     }
@@ -199,7 +200,8 @@ public final class DiagnosticLog {
         File cacheDir = new File(sContext.getCacheDir(), DIR_NAME);
         if (!cacheDir.exists() && !cacheDir.mkdirs())
             throw new IOException("Unable to create diagnostics cache directory");
-        File output = new File(cacheDir, "TIARCA-debug-log.txt");
+        File output = new File(cacheDir, "tiarca-log-" + new SimpleDateFormat(
+                "yyyy-MM-dd-HH.mm.ss", Locale.US).format(new Date()) + ".log");
         try (BufferedOutputStream out = new BufferedOutputStream(new FileOutputStream(output))) {
             File old = oldLogFile();
             if (old.isFile()) {
@@ -356,6 +358,7 @@ public final class DiagnosticLog {
                 writer.println("TIARCA diagnostic log");
                 writer.println("Version: " + BuildConfig.VERSION_NAME + " (" +
                         BuildConfig.VERSION_CODE + ")");
+                writer.println("Commit: " + BuildConfig.SOURCE_COMMIT);
                 writer.println("Android: " + Build.VERSION.RELEASE + " (SDK " +
                         Build.VERSION.SDK_INT + ")");
                 writer.println("Device: " + safeHeaderValue(Build.MANUFACTURER) + " " +
