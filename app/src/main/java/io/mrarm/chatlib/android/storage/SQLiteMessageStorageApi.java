@@ -72,13 +72,15 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     private SQLiteMessageStorageFile openFileFor(long dateId, boolean readOnly) {
         synchronized (files) {
-            SQLiteMessageStorageFile file = files.get(dateId);
-            if (file != null && file.addReference())
-                return file;
+            // A missing daily file can already be cached after a read. Index it when
+            // it is subsequently opened for writing, including on the cached path.
             if (!readOnly) {
                 availableFilesAsc.add(dateId);
                 availableFilesDesc.add(dateId);
             }
+            SQLiteMessageStorageFile file = files.get(dateId);
+            if (file != null && file.addReference())
+                return file;
             file = new SQLiteMessageStorageFile(this, dateId, getFilePathFor(dateId), readOnly);
             file.addReference();
             files.put(dateId, file);

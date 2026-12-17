@@ -56,6 +56,21 @@ public class SQLiteMessageStorageNickRenameTest {
     }
 
     @Test
+    public void renameIncludesDayFirstOpenedForReading() throws Exception {
+        assertTrue(storage.getMessages("OldNick", 100, null, null, null, null)
+                .get().getMessages().isEmpty());
+        storage.addMessage("OldNick", new MessageInfo(null, new Date(), "private history",
+                MessageInfo.MessageType.NORMAL), null, null).get();
+
+        storage.renameChannel("OldNick", "NewNick", null, null).get();
+
+        List<MessageInfo> history = storage.getMessages("NewNick", 100, null, null, null, null)
+                .get().getMessages();
+        assertEquals(1, history.size());
+        assertEquals("private history", history.get(0).getMessage());
+    }
+
+    @Test
     public void renameFindsHistoricalNicknameDespiteDifferentCapitalization() {
         add("ReSiLiEnZa", "original history");
         file.renameChannel("resilienza", "RESILIENZA_OUT");
