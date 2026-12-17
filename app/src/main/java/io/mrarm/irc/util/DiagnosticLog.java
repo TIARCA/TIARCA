@@ -88,6 +88,7 @@ public final class DiagnosticLog {
             writeLine("I", "APP", "Diagnostic logger resumed after process start commit=" +
                     BuildConfig.SOURCE_COMMIT, null);
             collectProcessExitsLocked();
+            writePerformanceSnapshotLocked("startup");
         }
     }
 
@@ -197,6 +198,7 @@ public final class DiagnosticLog {
         if (sContext == null)
             throw new IOException("Diagnostic logger is not initialized");
         collectProcessExitsLocked();
+        if (sEnabled) writePerformanceSnapshotLocked("share");
         File cacheDir = new File(sContext.getCacheDir(), DIR_NAME);
         if (!cacheDir.exists() && !cacheDir.mkdirs())
             throw new IOException("Unable to create diagnostics cache directory");
@@ -292,6 +294,26 @@ public final class DiagnosticLog {
         } catch (RuntimeException e) {
             // OEM history access is best-effort; it must not interfere with IRC startup.
             writeLine("W", "PROCESS_EXIT", "Android exit history unavailable", e);
+        }
+    }
+
+    /** One-shot resource snapshot; no polling or background monitoring. */
+    private static void writePerformanceSnapshotLocked(String trigger) {
+        if (!sEnabled || sContext == null) return;
+        try {
+            Runtime runtime = Runtime.getRuntime();
+            android.os.Debug.MemoryInfo memory = new android.os.Debug.MemoryInfo();
+            android.os.Debug.getMemoryInfo(memory);
+            writeLine("I", "PERF", "trigger=" + trigger +
+                    ", elapsedRealtimeMs=" + android.os.SystemClock.elapsedRealtime() +
+                    ", processCpuMs=" + android.os.Process.getElapsedCpuTime() +
+                    ", pssKiB=" + memory.getTotalPss() +
+                    ", javaUsedBytes=" + (runtime.totalMemory() - runtime.freeMemory()) +
+                    ", javaMaxBytes=" + runtime.maxMemory() +
+                    ", nativeAllocatedBytes=" + android.os.Debug.getNativeHeapAllocatedSize() +
+                    ", javaThreads=" + Thread.getAllStackTraces().size(), null);
+        } catch (RuntimeException error) {
+            writeLine("W", "PERF", "Resource snapshot unavailable", error);
         }
     }
 
