@@ -129,7 +129,7 @@ jobs:
         with:
           python-version: '3.x'
 
-      - name: Check production Java byte budget
+      - name: Measure production Java sources
         if: matrix.flavor == 'Standard'
         run: python tools/check_java_budget.py
 
