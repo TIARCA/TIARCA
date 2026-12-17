@@ -39,6 +39,10 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     private static final SimpleDateFormat fileNameFormat = new SimpleDateFormat("'messages-'yyyy-MM-dd'.db'", Locale.getDefault());
 
+    public interface CommittedHistory extends Supplier<PrivateHistoryScope> {
+        void onCommitted();
+    }
+
     private final HistoryExecutor executor = new HistoryExecutor();
     private final List<MessageListener> globalListeners = new ArrayList<>();
     private final Map<String, List<MessageListener>> listeners = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
@@ -227,6 +231,10 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     private void completeWrite(PendingWrite item,long id){
         try{
+            if (item.history instanceof CommittedHistory) {
+                try { ((CommittedHistory) item.history).onCommitted(); }
+                catch (RuntimeException e) { android.util.Log.w("TiarcaStorage", "Cannot retain private view", e); }
+            }
             MessageId messageId=new MyMessageId(item.day,(int)id,item.row.scope);
             if(item.message.getOutgoingId()!=null)item.message.setStorageId(messageId);
             List<MessageListener> notify;

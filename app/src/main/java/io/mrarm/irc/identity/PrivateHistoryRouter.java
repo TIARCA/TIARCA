@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.util.Log;
 import io.mrarm.chatlib.android.storage.PrivateHistoryScope;
+import io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi;
 import io.mrarm.chatlib.dto.MessageInfo;
 import io.mrarm.chatlib.dto.MessageSenderInfo;
 import io.mrarm.chatlib.irc.IRCCaseMapping;
@@ -101,6 +102,7 @@ public final class PrivateHistoryRouter {
     public synchronized void closeConversation(String nick) {
         if(nick==null)return;
         forget(nick);
+        pendingSessions.remove(data.getIdentityCache().privateSessionToken(nick));
         String key=historyKey(nick,data.getSupportList().getCaseMapping());
         lastVerified.remove(key);
         priorVerified.remove(key);
@@ -241,7 +243,7 @@ public final class PrivateHistoryRouter {
         // This is read-only UI continuity; it never assigns new messages.
         Remembered previous=message==null?remembered(key):null;
         boolean color=liveColorMessage(message)&&mapping.equals(nick,sender.getNick());
-        return ()->{
+        Supplier<PrivateHistoryScope> resolve=()->{
             try {
                 if(sample.valid()&&generation==IdentityArchive.generation()) {
                     IdentityArchive archive=IdentityArchive.get(context);
@@ -278,7 +280,8 @@ public final class PrivateHistoryRouter {
                     String owner=views.getString(key,null);
                     IdentityArchive archive=IdentityArchive.get(context);
                     String instance=archive.archiveInstance();
-                    if(owner!=null&&instance!=null&&owner.startsWith(instance+"/"))
+                    if(owner!=null&&(owner.startsWith("session/") ||
+                            (instance!=null&&owner.startsWith(instance+"/")))
                         return storedScope(archive,owner,System.currentTimeMillis());
                 } catch(RuntimeException e) {Log.w("PrivateHistory","Could not restore private view",e);}
             }
@@ -286,6 +289,23 @@ public final class PrivateHistoryRouter {
                     &&generation==IdentityArchive.generation())
                 pending.written=true;
             return new PrivateHistoryScope(fallback);
+        };
+        if(message==null || replay)return resolve;
+        return new SQLiteMessageStorageApi.CommittedHistory() {
+            private PrivateHistoryScope written;
+            @Override public PrivateHistoryScope get() { return written=resolve.get(); }
+            @Override public void onCommitted() {
+                if(written==null || !fallback.equals(written.owner))return;
+                synchronized(PrivateHistoryRouter.this) {
+                    boolean active=pending!=null ? pendingSessions.get(token)==pending :
+                            unresolved.containsValue(fallback);
+                    if(!active || epoch!=transport || generation!=IdentityArchive.generation())return;
+                    String saved=views.getString(key,null);
+                    // Never replace an already confirmed history with an unresolved session.
+                    if(saved==null || saved.startsWith("session/"))
+                        views.edit().putString(key,fallback).apply();
+                }
+            }
         };
     }
 

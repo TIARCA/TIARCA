@@ -290,6 +290,43 @@ public class PrivateHistoryRouterTest {
         } finally {shared.clear();}
     }
 
+    @Test public void committedTemporaryHistorySurvivesReconnectWithoutAuthorizingNickReuse() throws Exception {
+        IdentityArchive shared=IdentityArchive.get(context);
+        shared.clear();
+        File dir=new File(context.getCacheDir(),"pvt-pending-"+java.util.UUID.randomUUID());
+        assertTrue(dir.mkdirs());
+        io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi storage=
+                new io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi(dir);
+        try {
+            io.mrarm.chatlib.irc.ServerConnectionData data=new io.mrarm.chatlib.irc.ServerConnectionData();
+            PrivateHistoryRouter router=new PrivateHistoryRouter(context,data,()->"one","server");
+            storage.setPrivateHistoryRouter(router::capture);
+            data.getIdentityCache().memberJoined("#room","Peer");
+            storage.addMessage("Peer",new io.mrarm.chatlib.dto.MessageInfo(null,
+                    new java.util.Date(),"pending",io.mrarm.chatlib.dto.MessageInfo.MessageType.NORMAL),null,null).get();
+            router.forget("Peer");
+            data.getIdentityCache().clear();
+            assertEquals("pending",storage.getMessages("Peer",20,null,null,null,null).get()
+                    .getMessages().get(0).getMessage());
+            router.reset();
+            assertEquals("pending",storage.getMessages("Peer",20,null,null,null,null).get()
+                    .getMessages().get(0).getMessage());
+            PrivateHistoryRouter reopened=new PrivateHistoryRouter(context,data,()->"one","server");
+            storage.setPrivateHistoryRouter(reopened::capture);
+            assertEquals(1,storage.getMessages("Peer",20,null,null,null,null).get().getMessages().size());
+            data.getIdentityCache().memberJoined("#room","Peer");
+            data.getIdentityCache().note("Peer","other","other.invalid","otherAccount");
+            reopened.captureVerifiedPeer("Peer").get();
+            assertTrue(storage.getMessages("Peer",20,null,null,null,null).get().getMessages().isEmpty());
+        } finally {
+            storage.dispose();
+            File[] files=dir.listFiles();
+            if(files!=null)for(File file:files)file.delete();
+            dir.delete();
+            shared.clear();
+        }
+    }
+
     @Test public void liveMembershipRecoversTemporaryHistoryButNickReuseDoesNot() {
         IdentityArchive shared=IdentityArchive.get(context);
         shared.clear();
