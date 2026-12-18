@@ -273,13 +273,7 @@ public final class IdentityArchive {
                     long to = recordSample(db, atoms,masks, event.after,hint);
                     if(to>0)changed.add(to);
                     if(from<=0||to<=0)continue;
-                    if (from == to) {
-                        // Only actual server events have a transition here.
-                        db.execSQL("INSERT OR IGNORE INTO identity_session_events(identity_id,at,kind,before_nick,after_nick,account)"
-                                + " VALUES(?,?,?,?,?,?)",new Object[]{from,event.before.at,event.transition.name(),
-                                atom(db,atoms,event.before.nick),atom(db,atoms,event.after.nick),
-                                atom(db,atoms,event.after.account)});
-                    } else {
+                    if (from != to) {
                         Object[] args = {Math.min(from,to),Math.max(from,to),event.transition.name(),
                                 event.before.at,event.before.at};
                         String sql="UPDATE identity_links SET first_seen=min(first_seen,?),last_seen=max(last_seen,?)"
@@ -1205,14 +1199,9 @@ public final class IdentityArchive {
         }
     }
 
-    public synchronized String historicalAvatarAccount(Sample s){
-        String[] result=historicalAppearance(s,s.at,s.at,false);
-        return result==null?null:result[0];
-    }
-
     public String[] historicalAppearance(Sample s,long from,long to){return historicalAppearance(s,from,to,true);}
 
-    /** Full interval proof; graph links are used for color, never to authorize an avatar. */
+    /** Recover only the historical identity color; avatars use the account stored with each message. */
     public synchronized String[] historicalAppearance(Sample s,long from,long to,boolean color){
         if(!s.valid()||!file.exists()||from>s.at||to<s.at||from<System.currentTimeMillis()
                 -IdentityArchiveSettings.retentionDays(context)*DAY_MS)return null;
@@ -1231,18 +1220,9 @@ public final class IdentityArchive {
             boolean valid=c.getInt(3)==1&&authenticated(account)&&fold(account,s.mapping).equals(folded);
             if(c.getLong(4)>from||c.getLong(5)<to||c.moveToNext()
                     ||(!s.account.isEmpty()&&!accountKey(s).equals(folded)))return null;
-            if(valid)try(Cursor event=db.rawQuery("SELECT a.value,e.at FROM identity_session_events e JOIN atoms a ON a.id=e.account"
-                    +" JOIN atoms b ON b.id=e.before_nick JOIN atoms n ON n.id=e.after_nick"
-                    +" WHERE e.identity_id=? AND e.kind='ACCOUNT_CHANGE' AND e.at<=?"
-                    +" ORDER BY e.at DESC,b.value DESC,n.value DESC,a.value DESC LIMIT 1",new String[]{str(id),str(to)})){
-                if(event.moveToFirst()){
-                    if(event.getLong(1)>from)return null;
-                    valid=fold(event.getString(0),s.mapping).equals(folded);
-                }
-            }
             if(from!=to&&!valid&&!folded.isEmpty())return null;
             long colorId=color?appearanceColorId(id):0;
-            return new String[]{valid?account:null,colorId==0?null:Long.toString(colorId)};
+            return new String[]{null,colorId==0?null:Long.toString(colorId)};
         }
     }
 
@@ -1476,35 +1456,6 @@ public final class IdentityArchive {
         }
     }
 
-    public static final class SessionEvent {
-        public final long at;
-        public final String kind,beforeNick,afterNick,account;
-        SessionEvent(Cursor c) {
-            at=c.getLong(0);kind=c.getString(1);beforeNick=c.getString(2);
-            afterNick=c.getString(3);account=c.getString(4);
-        }
-    }
-
-    public synchronized List<SessionEvent> readSessionEvents(long id,long now,int limit) {
-        return readSessionEvents(id,now,0,limit);
-    }
-
-    public synchronized List<SessionEvent> readSessionEvents(long id,long now,int offset,int limit) {
-        checkLimit(limit);
-        if(offset<0)throw new IllegalArgumentException("Invalid offset");
-        List<SessionEvent> result=new ArrayList<>();
-        if(!file.exists())return result;
-        long cutoff=now-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
-        try(Cursor c=store.getReadableDatabase().rawQuery(
-                "SELECT e.at,e.kind,b.value,n.value,a.value FROM identity_session_events e"
-                + " JOIN atoms b ON b.id=e.before_nick JOIN atoms n ON n.id=e.after_nick JOIN atoms a ON a.id=e.account"
-                + " WHERE e.identity_id=? AND e.at>=? ORDER BY e.at DESC,e.kind,b.value,n.value,a.value LIMIT ? OFFSET ?",
-                new String[]{str(id),str(cutoff),str(limit),str(offset)})) {
-            while(c.moveToNext())result.add(new SessionEvent(c));
-        }
-        return Collections.unmodifiableList(result);
-    }
-
     public synchronized List<Mask> readMasks(long id, int offset, int limit) {
         if (offset < 0 || limit < 1 || limit > BATCH_LIMIT) throw new IllegalArgumentException("Invalid page");
         Snapshot snapshot=offset==0?readSnapshot(id):null;
@@ -1549,7 +1500,6 @@ public final class IdentityArchive {
                     +pinned("recognition_keys.identity_id"),new String[]{str(cutoff)});
             db.delete("identity_aliases","last_seen < ? AND NOT "+pinned("identity_aliases.identity_id"),new String[]{str(cutoff)});
             // PVT-pinned keys and aliases survive until their last reference is removed.
-            db.delete("identity_session_events","at < ?",new String[]{str(cutoff)});
             db.delete("identity_links","last_seen < ? AND NOT "+retainedLink(),new String[]{str(cutoff)});
             db.execSQL("DELETE FROM identities WHERE last_seen < ?"
                     + " AND id NOT IN (SELECT identity_id FROM observed_nodes)"
@@ -1575,8 +1525,7 @@ public final class IdentityArchive {
                     + " UNION SELECT nick FROM identity_aliases UNION SELECT nick_key FROM identity_aliases"
                     + " UNION SELECT account_key FROM identity_aliases UNION SELECT network FROM technical_masks"
                     + " UNION SELECT ident FROM technical_masks UNION SELECT host FROM technical_masks"
-                    + " UNION SELECT before_nick FROM identity_session_events UNION SELECT after_nick FROM identity_session_events"
-                    + " UNION SELECT account FROM identity_session_events UNION SELECT account FROM account_anchors)");
+                    + " UNION SELECT account FROM account_anchors)");
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
@@ -1626,7 +1575,7 @@ public final class IdentityArchive {
     }
 
     private static final class Store extends SQLiteOpenHelper {
-        Store(Context context, String path) { super(context,path,null,21); }
+        Store(Context context, String path) { super(context,path,null,22); }
         @Override public void onConfigure(SQLiteDatabase db) {
             db.setForeignKeyConstraintsEnabled(true);
         }
@@ -1693,7 +1642,6 @@ public final class IdentityArchive {
                     + "CHECK(left_id<right_id),PRIMARY KEY(left_id,right_id,kind)) WITHOUT ROWID");
             db.execSQL("CREATE INDEX identity_links_right ON identity_links(right_id)");
             db.execSQL("CREATE INDEX identity_links_expiry ON identity_links(last_seen)");
-            createEventTable(db);
         }
         private void createAliasTables(SQLiteDatabase db) {
             db.execSQL("CREATE TABLE technical_masks(id INTEGER PRIMARY KEY,network INTEGER NOT NULL REFERENCES atoms(id),"
@@ -1771,7 +1719,7 @@ public final class IdentityArchive {
         }
 
         @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {
-            if(newVersion!=21||oldVersion<1||oldVersion>20)
+            if(newVersion!=22||oldVersion<1||oldVersion>21)
                 throw new IllegalStateException("Unsupported identity archive schema");
             db.execSQL("DROP VIEW IF EXISTS key_parameters");
             if(oldVersion<18){
@@ -1786,6 +1734,7 @@ public final class IdentityArchive {
                 db.execSQL("UPDATE recognition_keys SET kind=kind-1 WHERE kind IN(6,10)"+suffix);
             }
             createParameterBlocks(db);
+            db.execSQL("DROP TABLE IF EXISTS identity_session_events");
         }
         private void upgradeLegacy(SQLiteDatabase db,int oldVersion) {
             createSessionLinks(db);

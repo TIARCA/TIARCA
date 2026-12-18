@@ -859,14 +859,12 @@ public class ChatMessagesAdapter extends RecyclerView.Adapter<ViewHolder>
             ServerConnectionInfo connection=mFragment.getConnectionInfo();
             boolean custom=formats.getMessageCustomAvatars()&&SimosnapAvatarManager.isSupported(connection);
             String account=custom?SimosnapAvatarManager.getMessageAccount(connection,m.getSender()):null;
-            boolean unknown=custom&&m.getSender().getObservedAccount()==null;
-            if(account==null&&value!=null&&unknown)account=value[0];
             if(account!=null){
                 SimosnapAvatarLoader.load(mAvatar,connection,account,false,fallback,null);return false;
             }
             SimosnapAvatarLoader.clear(mAvatar,null);
             mAvatar.setImageDrawable(fallback);mAvatar.setVisibility(View.VISIBLE);
-            return unknown;
+            return false;
             } finally {Trace.endSection();}
         }
 

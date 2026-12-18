@@ -201,17 +201,33 @@ public class IdentityRecognitionArchiveTest {
         assertEquals(64,result.ids.size());
     }
 
-    @Test public void historicalAvatarRequiresUniqueExactTimedAccountEvidence() {
-        long earlier=now-2000;
-        write(s("one","Nick","abcdef","host","MyAccount",earlier),
-                s("one","Nick","abcdef","host","MyAccount",now));
-        assertEquals("MyAccount",archive.historicalAvatarAccount(
-                s("one","Nick","abcdef","host",null,now-1000)));
-        assertNull(archive.historicalAvatarAccount(s("one","Nick","abcdef","other",null,now-1000)));
-        assertNull(archive.historicalAvatarAccount(s("one","Nick","abcdef","host",null,earlier-1)));
-        write(s("one","Nick","abcdef","host","OtherAccount",earlier),
-                s("one","Nick","abcdef","host","OtherAccount",now));
-        assertNull(archive.historicalAvatarAccount(s("one","Nick","abcdef","host",null,now-1000)));
+    @Test public void upgradeDropsSessionEventsButPreservesIdentityAndNicknames() {
+        IdentityRecognition.Sample a=s("one","Alice","abcdef","host","acct",now-1000);
+        IdentityRecognition.Sample b=s("one","Bob","abcdef","host","acct",now);
+        write(a);
+        long node=archive.findObservationNode(a);
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(
+                a,b,IdentityRecognition.Kind.NICK_CHANGE)),IdentityArchive.generation()));
+        long account=archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"acct").id;
+        archive.close();
+        java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+            db.execSQL("CREATE TABLE identity_session_events(identity_id INTEGER,at INTEGER,kind TEXT,before_nick INTEGER,after_nick INTEGER,account INTEGER)");
+            db.execSQL("INSERT INTO identity_session_events VALUES(?,?,?,?,?,?)",new Object[]{node,now,"NICK_CHANGE",1,1,1});
+            db.setVersion(21);
+        }
+        assertEquals(node,archive.findObservationNode(a));
+        assertEquals(node,archive.findObservationNode(b));
+        assertEquals(account,archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"acct").id);
+        assertEquals(node,archive.searchLocal("one",IdentityArchive.SearchField.NICK,"Alice",now,0,50).observations.get(0).id);
+        archive.close();
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
+            android.database.Cursor c=db.rawQuery("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='identity_session_events'",null)) {
+            assertTrue(c.moveToFirst());
+            assertEquals(0,c.getInt(0));
+        }
     }
 
     @Test public void fullGraphExceedsFormer512NodeCeiling() {
@@ -331,14 +347,10 @@ public class IdentityRecognitionArchiveTest {
             db.execSQL("DROP TABLE unassigned_observations");
             db.execSQL("DROP TABLE technical_masks");
             db.execSQL("CREATE INDEX identity_alias_expiry ON identity_aliases(last_seen)");
-            db.execSQL("ALTER TABLE identity_session_events RENAME TO normalized_events");
-            db.execSQL("DROP INDEX identity_session_events_expiry");
             db.execSQL("CREATE TABLE identity_session_events(identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,"
                     +"at INTEGER NOT NULL,kind TEXT NOT NULL,before_nick TEXT NOT NULL,after_nick TEXT NOT NULL,account TEXT NOT NULL,"
                     +"PRIMARY KEY(identity_id,at,kind,before_nick,after_nick,account)) WITHOUT ROWID");
-            db.execSQL("INSERT INTO identity_session_events SELECT e.identity_id,e.at,e.kind,b.value,n.value,a.value"
-                    +" FROM normalized_events e JOIN atoms b ON b.id=e.before_nick JOIN atoms n ON n.id=e.after_nick JOIN atoms a ON a.id=e.account");
-            db.execSQL("DROP TABLE normalized_events");
+            db.execSQL("INSERT INTO identity_session_events VALUES(?,?,?,?,?,?)",new Object[]{node,now,"NICK_CHANGE","Alice","Bob","acct"});
             db.execSQL("CREATE INDEX identity_session_events_expiry ON identity_session_events(at)");
             db.setVersion(17);
         }
@@ -346,14 +358,12 @@ public class IdentityRecognitionArchiveTest {
         assertEquals(node,archive.findObservationNode(a));
         assertEquals(node,archive.findObservationNode(b));
         assertEquals(account,archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"acct").id);
-        assertEquals("Bob",archive.readSessionEvents(node,now,10).get(0).afterNick);
-        assertEquals("acct",archive.historicalAvatarAccount(b));
         archive.maintain(now+31L*86400000L,true);
         assertNotNull(archive.readIdentity(node));
         archive.close();
         try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
                 file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY)) {
-            assertEquals(21,db.getVersion());
+            assertEquals(22,db.getVersion());
             try(android.database.Cursor c=db.rawQuery("SELECT count(*) FROM technical_masks",null)) {
                 assertTrue(c.moveToFirst());assertEquals(1,c.getInt(0));
             }
@@ -392,7 +402,7 @@ public class IdentityRecognitionArchiveTest {
             android.database.Cursor c=db.rawQuery("SELECT k.kind,a.value,k.blocked,k.first_seen,k.last_seen"
                     +" FROM recognition_keys k JOIN atoms a ON a.id=CASE WHEN k.kind<7 THEN k.p3 ELSE k.p2 END"
                     +" WHERE k.kind IN(5,6,9,10) ORDER BY k.kind",null)) {
-            assertEquals(21,db.getVersion());
+            assertEquals(22,db.getVersion());
             for(int kind:new int[]{5,9}){
                 assertTrue(c.moveToNext());assertEquals(kind,c.getInt(0));
                 assertEquals(IdentityRecognition.pack("6","d","e"),c.getString(1));
@@ -436,7 +446,6 @@ public class IdentityRecognitionArchiveTest {
         assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(before,renamed,
                 IdentityRecognition.Kind.NICK_CHANGE)),IdentityArchive.generation()));
         assertEquals(id,archive.findObservationNode(renamed));
-        assertEquals(2,archive.readSessionEvents(id,now,32).size());
         assertEquals(1,archive.readMasks(id,0,50).size());
         assertEquals("Bob",archive.readMasks(id,0,50).get(0).nick);
         assertEquals(id,archive.searchLocal("one",IdentityArchive.SearchField.NICK,"Alice",now,0,50).observations.get(0).id);
@@ -477,7 +486,6 @@ public class IdentityRecognitionArchiveTest {
         assertEquals(1,archive.readMasks(id,0,50).size());
         assertEquals("Resilienza",archive.readMasks(id,0,50).get(0).nick);
         assertEquals("acct",archive.readMasks(id,0,50).get(0).account);
-        assertEquals(2,archive.readSessionEvents(id,now,32).size());
         assertEquals(id,archive.searchLocal("one",IdentityArchive.SearchField.NICK,"Resilienza_out",now,0,50).observations.get(0).id);
         assertEquals(1,archive.searchLocal("one",IdentityArchive.SearchField.HOST,"host",now,0,50).observations.size());
         // A late sample cannot replace the newer mask or produce another one.
@@ -614,7 +622,6 @@ public class IdentityRecognitionArchiveTest {
         assertEquals(id,archive.findObservationNode(s("one",nick,"abcdef","host","acct",now)));
         assertEquals(1,archive.searchLocal("one",IdentityArchive.SearchField.HOST,"host",now,0,50).observations.size());
         assertEquals(1,archive.readMasks(id,0,50).size());
-        assertEquals(40,archive.readSessionEvents(id,now,128).size());
         archive.close();
         java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
         try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(

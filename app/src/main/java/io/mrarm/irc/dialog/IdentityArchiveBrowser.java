@@ -91,12 +91,10 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
         final IdentityArchive.MembershipPage memberships;
         final List<IdentityArchive.Mask> masks;
         final java.util.Map<Long,IdentityArchive.Mask> linkedMasks;
-        final List<IdentityArchive.SessionEvent> events;
         NodeData(IdentityArchive.Snapshot snapshot,IdentityArchive.MembershipPage memberships,
-                 List<IdentityArchive.Mask> masks,java.util.Map<Long,IdentityArchive.Mask> linkedMasks,
-                 List<IdentityArchive.SessionEvent> events) {
+                 List<IdentityArchive.Mask> masks,java.util.Map<Long,IdentityArchive.Mask> linkedMasks) {
             this.snapshot=snapshot;this.memberships=memberships;this.masks=masks;
-            this.linkedMasks=linkedMasks;this.events=events;
+            this.linkedMasks=linkedMasks;
         }
     }
     private static final class RelatedData {
@@ -664,7 +662,7 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
                 }
                 linked.put(m.other,newest);
             }
-            return new NodeData(s,memberships,masks,linked,a.readSessionEvents(id,now,offset,DETAIL_LIMIT+1));
+            return new NodeData(s,memberships,masks,linked);
         },result->{
             if(result==null) {render(tr(R.string.identity_browser_changed),Collections.emptyList());return;}
             List<Row> data=new ArrayList<>();
@@ -673,15 +671,6 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
             data.add(new Row(tr(R.string.identity_browser_exclude)+" / "+tr(R.string.identity_browser_restore),
                     ()->showParameters(id,g,onBack,0)));
             if(!result.snapshot.complete)data.add(new Row(tr(R.string.identity_browser_masks_limited),null));
-            if(!result.events.isEmpty()) {
-                data.add(new Row(tr(R.string.identity_browser_session_history),null));
-                for(IdentityArchive.SessionEvent event:result.events.subList(0,Math.min(DETAIL_LIMIT,result.events.size()))) {
-                    String detail="NICK_CHANGE".equals(event.kind)?
-                            event.beforeNick+" → "+event.afterNick:
-                            tr(R.string.identity_browser_account_value,accountLabel(event.account));
-                    data.add(new Row(kind(event.kind)+"\n"+detail+"\n"+date(event.at),null));
-                }
-            }
             if(result.memberships.rows.isEmpty())
                 data.add(new Row(tr(R.string.identity_browser_no_evidence),null));
             else data.add(new Row(tr(R.string.identity_browser_evidence_help),null));
@@ -690,7 +679,7 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
                 data.add(new Row(description,m.parameterBlocked?null:()->confirmEdit(m,g,onBack,description)));
             }
             if(offset>0)data.add(new Row(tr(R.string.identity_browser_previous),()->showNode(id,g,onBack,offset-DETAIL_LIMIT)));
-            if(!result.memberships.complete||result.events.size()>DETAIL_LIMIT)
+            if(!result.memberships.complete)
                 data.add(new Row(tr(R.string.identity_browser_next),()->showNode(id,g,onBack,offset+DETAIL_LIMIT)));
             render(offset>0?tr(R.string.identity_browser_page_short,offset/DETAIL_LIMIT+1):"",data);
         });

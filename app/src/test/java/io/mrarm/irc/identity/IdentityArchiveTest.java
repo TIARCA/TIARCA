@@ -60,10 +60,10 @@ public class IdentityArchiveTest {
         IdentityRecognition.Sample middle=sample("Alice",now-15000);
         String[] result=archive.historicalAppearance(middle,first.at,last.at);
         assertNotNull(result);
-        assertEquals("acct",result[0]);
+        assertNull(result[0]);
         assertEquals(archive.findObservationNode(middle),Long.parseLong(result[1]));
         String[] photoOnly=archive.historicalAppearance(middle,first.at,last.at,false);
-        assertEquals("acct",photoOnly[0]);
+        assertNull(photoOnly[0]);
         assertNull(photoOnly[1]);
         assertNull(archive.historicalAppearance(middle,first.at-1,last.at));
         assertNull(archive.historicalAppearance(middle,first.at,last.at+1));
