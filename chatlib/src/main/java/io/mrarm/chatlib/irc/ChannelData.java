@@ -368,6 +368,14 @@ public class ChannelData {
         addMessage(buildMessage(message, tags));
     }
 
+    /** Prepare a filtered channel event for an explicit multi-channel write. */
+    public void collectMessage(MessageInfo.Builder builder, Map<String, String> tags,
+            List<io.mrarm.chatlib.message.WritableMessageStorageApi.Write> writes) {
+        MessageInfo message=buildMessage(builder,tags);
+        if(connection.getMessageFilterList().filterMessage(connection,name,message))
+            writes.add(new io.mrarm.chatlib.message.WritableMessageStorageApi.Write(name,message));
+    }
+
     public void addChatMessage(MessageInfo.Builder builder, Map<String, String> tags,
                                String rawTarget, MessageInfo.DeliveryState localState, String error) {
         MessageInfo message = buildMessage(builder, tags);

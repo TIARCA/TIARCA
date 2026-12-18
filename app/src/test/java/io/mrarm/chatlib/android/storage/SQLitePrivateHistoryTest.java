@@ -118,6 +118,24 @@ public class SQLitePrivateHistoryTest {
         } finally {background.setBoolean(null,previous);}
     }
 
+    @Test public void explicitMultiChannelWriteCommitsOnceAndPreservesEachEvent() throws Exception {
+        MessageInfo event=new MessageInfo(null,new Date(),"quit",MessageInfo.MessageType.QUIT);
+        java.util.List<io.mrarm.chatlib.message.WritableMessageStorageApi.Write> writes=new java.util.ArrayList<>();
+        for(String channel:java.util.Arrays.asList("#one","#two","#three"))
+            writes.add(new io.mrarm.chatlib.message.WritableMessageStorageApi.Write(channel,event));
+        long[] before=SQLiteMessageStorageApi.performanceCounters();
+        storage.addMessages(writes).get(5,java.util.concurrent.TimeUnit.SECONDS);
+        long[] after=SQLiteMessageStorageApi.performanceCounters();
+        assertEquals(1,after[0]-before[0]);
+        assertEquals(3,after[1]-before[1]);
+        assertEquals(1,after[2]-before[2]);
+        for(String channel:java.util.Arrays.asList("#one","#two","#three")) {
+            java.util.List<MessageInfo> rows=storage.getMessages(channel,10,null,null,null,null).get().getMessages();
+            assertEquals(1,rows.size());
+            assertEquals(MessageInfo.MessageType.QUIT,rows.get(0).getType());
+        }
+    }
+
     @Test public void writeBatchRespectsReadAndPrivateTransitionBarriers() throws Exception {
         java.util.concurrent.CountDownLatch release=new java.util.concurrent.CountDownLatch(1);
         storage.queuePrivateTransition(()->{

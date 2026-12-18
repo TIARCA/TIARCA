@@ -184,6 +184,18 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         return executor.write(new PendingWrite(day,channel,messageInfo,captureHistory(channel,messageInfo),callback,errorCallback));
     }
 
+    @Override public Future<Void> addMessages(List<WritableMessageStorageApi.Write> messages) {
+        List<PendingWrite> group=new ArrayList<>(messages.size());
+        long day=getDateIdentifier(new Date());
+        for(WritableMessageStorageApi.Write item:messages)
+            group.add(new PendingWrite(day,item.channel,item.message,captureHistory(item.channel,item.message),null,null));
+        if(group.isEmpty())return CompletableFuture.completedFuture(null);
+        CompletableFuture<?>[] results=new CompletableFuture<?>[group.size()];
+        for(int i=0;i<group.size();i++)results[i]=group.get(i).future;
+        executor.queue(()->processWrites(group));
+        return CompletableFuture.allOf(results);
+    }
+
     private void processWrites(List<PendingWrite> group){
         List<PendingWrite> publicRows=new ArrayList<>(group.size());
         for(PendingWrite item:group){
