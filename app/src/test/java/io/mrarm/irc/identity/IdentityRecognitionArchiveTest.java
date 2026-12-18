@@ -202,7 +202,7 @@ public class IdentityRecognitionArchiveTest {
     }
 
     @Test public void upgradeDropsSessionEventsButPreservesIdentityAndNicknames() {
-        IdentityRecognition.Sample a=s("one","Alice","abcdef","host","acct",now-1000);
+        IdentityRecognition.Sample a=s("one","Alice","abcdef","host","acct",now);
         IdentityRecognition.Sample b=s("one","Bob","abcdef","host","acct",now);
         write(a);
         long node=archive.findObservationNode(a);
