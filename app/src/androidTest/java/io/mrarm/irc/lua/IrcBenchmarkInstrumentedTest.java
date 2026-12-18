@@ -35,7 +35,7 @@ import io.mrarm.chatlib.message.MessageStorageApi;
 import io.mrarm.chatlib.message.MessageListener;
 import static org.junit.Assert.*;
 
-/** Disposable emulator only. No hooks or permissions in the shipped app. */
+/** Disposable emulator only. The completion observer is active in debug builds only. */
 @RunWith(AndroidJUnit4.class)
 public class IrcBenchmarkInstrumentedTest {
     private static final String NETWORK = "2598f719-dfb6-4bad-a69f-ff78cecb9315";
@@ -65,6 +65,12 @@ public class IrcBenchmarkInstrumentedTest {
         JSONObject out = new JSONObject();
         for (int i=0; i<before.length; i++) out.put(names == null ? String.valueOf(i) : names[i], after[i]-before[i]);
         return out;
+    }
+    private static long pendingProxy(long[] c) {
+        return c[LuaEngineMetrics.Count.INBOX_WRITTEN.ordinal()]
+                -c[LuaEngineMetrics.Count.INBOX_COMMITTED.ordinal()]
+                -c[LuaEngineMetrics.Count.INBOX_DISCARDED.ordinal()]
+                -c[LuaEngineMetrics.Count.INBOX_ABANDONED.ordinal()];
     }
     private static LuaEngineMetrics metrics(LuaScriptDispatcher dispatcher) throws Exception {
         // Test-only access to the existing counters, not a production diagnostic API.
@@ -129,6 +135,7 @@ public class IrcBenchmarkInstrumentedTest {
         Context app = inst.getTargetContext();
         boolean scripts = Boolean.parseBoolean(InstrumentationRegistry.getArguments().getString("scripts","false"));
         boolean background = Boolean.parseBoolean(InstrumentationRegistry.getArguments().getString("background","false"));
+        boolean v2 = Boolean.parseBoolean(InstrumentationRegistry.getArguments().getString("v2","false"));
         int events = Integer.parseInt(InstrumentationRegistry.getArguments().getString("events","120"));
         assertTrue(events >= 16 && events <= 10000);
         String encodedManifest = InstrumentationRegistry.getArguments().getString("manifest");
@@ -245,12 +252,23 @@ public class IrcBenchmarkInstrumentedTest {
         MessageStorageApi storage = connection.getApiInstance().getMessageStorageApi();
         Map<Integer,String> observed = new ConcurrentHashMap<>();
         Map<Integer,Long> observedTimes = new ConcurrentHashMap<>();
+        Map<Integer,Long> observedNanos = new ConcurrentHashMap<>();
+        Map<Integer,long[]> decisions = new ConcurrentHashMap<>();
+        java.util.concurrent.atomic.AtomicInteger decisionDuplicates = new java.util.concurrent.atomic.AtomicInteger();
+        if(v2 && scripts) LuaScriptDispatcher.benchmarkCompletion=(script,channel,event,text,elapsed)->{
+            if(!AUTO.equals(script)||!CHANNEL.equals(channel)||!"message".equals(event)||text==null)return;
+            Matcher match=TEXT.matcher(text);
+            if(!match.matches())return;
+            int number=Integer.parseInt(match.group(1));
+            if(decisions.putIfAbsent(number,new long[]{elapsed,SystemClock.elapsedRealtimeNanos()})!=null)
+                decisionDuplicates.incrementAndGet();
+        };
         java.util.concurrent.atomic.AtomicInteger duplicates = new java.util.concurrent.atomic.AtomicInteger();
         MessageListener listener = (channel,message,id) -> {
             Integer number=index(message);
             if(number!=null) {
                 if(observed.putIfAbsent(number,channel)!=null) duplicates.incrementAndGet();
-                else observedTimes.put(number,SystemClock.elapsedRealtime());
+                else { observedTimes.put(number,SystemClock.elapsedRealtime()); observedNanos.put(number,SystemClock.elapsedRealtimeNanos()); }
             }
         };
         for (String channel : CHANNELS)
@@ -262,6 +280,7 @@ public class IrcBenchmarkInstrumentedTest {
         // Let initialization, storage commands and the visibility transition settle.
         SystemClock.sleep(3000);
         long[] luaBefore=metric.snapshotCounts(), historyBefore=SQLiteMessageStorageApi.performanceCounters();
+        long baselinePending=pendingProxy(luaBefore), peakPending=0;
         long[] identityBefore=IdentityCollector.performanceCounters(app), archiveBefore=IdentityArchive.performanceStats(app);
         write(app,"benchmark-ready",Long.toString(Os.sysconf(OsConstants._SC_CLK_TCK)));
         File finished=new File(app.getFilesDir(),"benchmark-finished");
@@ -269,6 +288,7 @@ public class IrcBenchmarkInstrumentedTest {
         while(!finished.isFile() && SystemClock.elapsedRealtime()<deadline) {
             assertTrue("Connection lost during workload",connection.isConnected());
             assertTrue("Unexpected foreground/background transition",visible(inst,activity,background));
+            if(v2 && scripts) peakPending=Math.max(peakPending,pendingProxy(metric.snapshotCounts())-baselinePending);
             // Avoid repeatedly waking the main thread ten times each second.
             SystemClock.sleep(1000);
         }
@@ -277,6 +297,7 @@ public class IrcBenchmarkInstrumentedTest {
         try {
             await("all numbered chat messages observed",30000,() -> observed.keySet().containsAll(expected.keySet()));
             await("final channel membership",30000,() -> rosterMatches(connection, manifest, "final"));
+            if(v2 && scripts) await("AutoMod decisions",60000,() -> decisions.keySet().containsAll(expected.keySet()));
         } catch (AssertionError failure) {
             // Preserve evidence at the original deadline, without relaxing the gate.
             Set<Integer> missing=new TreeSet<>(expected.keySet());
@@ -286,6 +307,7 @@ public class IrcBenchmarkInstrumentedTest {
                     .put("events_expected",events)
                     .put("numbered_messages_expected",expected.size())
                     .put("numbered_messages_observed",observed.size())
+                    .put("automod_v2_decisions_observed",decisions.size())
                     .put("missing_message_numbers",new JSONArray(missing))
                     .put("live_duplicates",duplicates.get())
                     .put("connected",connection.isConnected())
@@ -344,7 +366,24 @@ public class IrcBenchmarkInstrumentedTest {
         report.put("channels",channelsReport);
         report.put("harvester_enabled",false);
         report.put("automod_channel",scripts ? CHANNEL : JSONObject.NULL);
+        if(v2 && scripts) {
+            JSONArray latencies=new JSONArray();
+            for(Integer number:new TreeSet<>(decisions.keySet())) {
+                long[] sample=decisions.get(number);
+                Long observed=observedNanos.get(number);
+                JSONObject entry=new JSONObject().put("number",number)
+                        .put("dispatcher_to_completion_ms",sample[0]/1000000.0)
+                        .put("completed_elapsed_ns",sample[1]);
+                if(observed!=null)entry.put("history_notification_to_completion_ms",(sample[1]-observed)/1000000.0);
+                latencies.put(entry);
+            }
+            report.put("automod_v2_completion_samples",latencies);
+            report.put("automod_v2_duplicate_completions",decisionDuplicates.get());
+            report.put("automod_v2_pending_proxy_peak_sampled_1s",peakPending);
+            report.put("automod_v2_pending_proxy_final",pendingProxy(luaAfter)-baselinePending);
+        }
         write(app,"benchmark-result.json",report.toString(2));
+        if(v2 && scripts) assertEquals("Duplicate AutoMod completion",0,decisionDuplicates.get());
         assertEquals("Lost or unexpected persisted messages",expected,persisted);
         assertEquals("Duplicate persisted messages",0,persistedDuplicates);
         JSONObject lua=report.getJSONObject("lua_delta");
@@ -366,5 +405,6 @@ public class IrcBenchmarkInstrumentedTest {
         }
         for (String channel : CHANNELS)
             storage.unsubscribeChannelMessages(channel,listener,null,null).get(10,TimeUnit.SECONDS);
+        LuaScriptDispatcher.benchmarkCompletion=null;
     }
 }

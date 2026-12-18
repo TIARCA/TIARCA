@@ -1,5 +1,8 @@
 # Ripetere una prova CPU con traffico IRC sintetico
 
+Per il confronto AutoMod ON/OFF sui picchi di messaggi e la latenza delle
+decisioni, vedere [benchmark AutoMod v2](automod-benchmark-v2.md).
+
 Il server `tools/perf_irc_fixture.py` usa solo Python standard e ascolta su
 127.0.0.1. Non è un server IRC completo, non contatta reti esterne, non salva
 credenziali e non applica sanzioni. Nessun nickname, host, IP o messaggio dei

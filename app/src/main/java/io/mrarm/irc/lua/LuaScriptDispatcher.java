@@ -90,6 +90,9 @@ import io.mrarm.irc.ServerConnectionManager;
 
 /** Host gate: bounded IPC, explicit consent, target scope and send pacing. */
 public final class LuaScriptDispatcher {
+    // Installed only by instrumentation in a debuggable build; never stores IRC text.
+    interface BenchmarkCompletion { void record(String script, String channel, String event, String text, long elapsedNanos); }
+    static volatile BenchmarkCompletion benchmarkCompletion;
     private static LuaScriptDispatcher instance;
     private static final long SEND_INTERVAL_MS = 5000L;
     private static final long SERVER_INTERVAL_MS = 1500L;
@@ -2195,7 +2198,11 @@ public final class LuaScriptDispatcher {
 
     private void recordCompletion(Pending request){
         metrics.inc(COMPLETED);
-        metrics.total(System.nanoTime()-request.receivedNanos);
+        long elapsed=System.nanoTime()-request.receivedNanos;
+        metrics.total(elapsed);
+        BenchmarkCompletion observer=io.mrarm.irc.BuildConfig.DEBUG?benchmarkCompletion:null;
+        if(observer!=null)try {observer.record(request.scriptId,request.channel,request.event,request.eventText,elapsed);}
+        catch(RuntimeException ignored) { /* A test observer must never alter event handling. */ }
     }
 
     private void finishCommitted(Pending request,ArrayList<String> actions,String plan){

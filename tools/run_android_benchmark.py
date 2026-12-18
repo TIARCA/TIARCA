@@ -12,7 +12,7 @@ import threading
 import time
 from pathlib import Path
 
-from perf_irc_fixture import workload, serve_connection, CHANNELS
+from perf_irc_fixture import workload, serve_connection, CHANNELS, AutoModV2Workload
 
 PKG = "io.tiarca.irc"
 SANDBOX = PKG + ":lua_sandbox"
@@ -104,8 +104,11 @@ def sample():
         "for t in /proc/$p/task/*/stat; do "
         "s=$(cat \"$t\" 2>/dev/null) || continue; printf 'T %s %s\\n' \"$n\" \"$s\"; done; done"
     )
+    before=time.monotonic()
     snapshot = parse_sample(adb("shell", cmd).splitlines())
-    snapshot["host_monotonic_s"] = time.monotonic()
+    after=time.monotonic()
+    snapshot["host_monotonic_s"] = after
+    snapshot["host_sample_before_s"] = before
     return snapshot
 
 
@@ -178,6 +181,7 @@ def run_scenario(args, trace, profile, scripts, background):
     adb("logcat", "-c")
     gate, joined, complete, stop = (threading.Event() for _ in range(4))
     errors, emitted, accepted, phase_times = [], [], [], []
+    sent_times = {}
     server = socket.socket()
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     server.bind(("127.0.0.1", 0))
@@ -210,7 +214,8 @@ def run_scenario(args, trace, profile, scripts, background):
                     accepted.append(client)
                     report("ACCEPT TCP connection")
                     with client:
-                        count = serve_connection(client, trace, 0, report, gate)
+                        count = serve_connection(client, trace, 0, report, gate,
+                                (lambda number,at:sent_times.__setitem__(number,at)) if profile == "automod-v2" else None)
                         if count != event_count and not stop.is_set():
                             errors.append(f"Fixture disconnected after {count}/{event_count} events")
                     return
@@ -229,6 +234,7 @@ def run_scenario(args, trace, profile, scripts, background):
     (out / "expectations.json").write_text(json.dumps(trace.manifest(), indent=2))
     proc = subprocess.Popen(["adb", "shell", "am", "instrument", "-w", "-r",
                              "-e", "class", TEST, "-e", "scripts", str(scripts).lower(),
+                             "-e", "v2", str(profile == "automod-v2").lower(),
                              "-e", "background", str(background).lower(), "-e", "events", str(event_count),
                              "-e", "manifest", manifest,
                              "-e", "fixturePort", str(port),
@@ -308,7 +314,7 @@ def run_scenario(args, trace, profile, scripts, background):
             phase["actual_send_span_s"] = end - start
         memory.append({"uptime_s": last["uptime_s"], "pss_kib": pss(last)})
         # Sample recovery separately, including work queued by the final burst.
-        recovery_deadline = time.monotonic() + 10
+        recovery_deadline = time.monotonic() + (45 if profile == "automod-v2" else 10)
         while time.monotonic() < recovery_deadline:
             time.sleep(min(2, max(0, recovery_deadline - time.monotonic())))
             snap = sample()
@@ -327,6 +333,8 @@ def run_scenario(args, trace, profile, scripts, background):
         result = private_read("benchmark-result.json", check=False)
         if result:
             summary["app"] = json.loads(result)
+            if profile == "automod-v2" and scripts:
+                summary["automod_v2_latency"] = v2_latency(trace,summary["app"],sent_times,samples)
         if proc.returncode != 0 or "OK (1 test)" not in (out / "instrumentation.txt").read_text():
             raise RuntimeError("Instrumentation correctness check failed")
         if not result:
@@ -372,6 +380,66 @@ def run_scenario(args, trace, profile, scripts, background):
     return summary
 
 
+def v2_latency(trace, app, sent_times=None, clock_samples=None):
+    """Correlate synthetic send and completion; cross-clock results are estimates."""
+    samples=app.get("automod_v2_completion_samples",[])
+    by_id={x["number"]:x for x in samples}
+    sent_times=sent_times or {}
+    clocks=[x for x in (clock_samples or []) if "host_sample_before_s" in x]
+    out={}
+    for phase in trace.summary():
+        ids=[e.message for e in trace.events if e.phase==phase["phase"] and e.message>=0]
+        values=sorted(by_id[i]["dispatcher_to_completion_ms"] for i in ids if i in by_id)
+        def rank(data,frac):
+            if not data:return None
+            import math
+            return data[max(0,math.ceil(frac*len(data))-1)]
+        observed=[by_id[i].get("history_notification_to_completion_ms") for i in ids if i in by_id]
+        usable=sorted(x for x in observed if x is not None and x>=0)
+        end_to_end=[]
+        uncertainty=[]
+        completion_times=[]
+        if clocks:
+            for i in ids:
+                if i not in by_id or i not in sent_times or "completed_elapsed_ns" not in by_id[i]:continue
+                guest=by_id[i]["completed_elapsed_ns"]/1e9
+                clock=min(clocks,key=lambda x:abs(x["uptime_s"]-guest))
+                midpoint=(clock["host_sample_before_s"]+clock["host_monotonic_s"])/2
+                completed_host=guest+midpoint-clock["uptime_s"]
+                completion_times.append(completed_host)
+                end_to_end.append((completed_host-sent_times[i])*1000)
+                uncertainty.append((clock["host_monotonic_s"]-clock["host_sample_before_s"])*500+10)
+        end_to_end.sort()
+        clock_error=max(uncertainty,default=None)
+        if len(end_to_end)!=len(ids) or clock_error is None or min(end_to_end,default=-1)<0:
+            target="incomplete"
+        elif max(end_to_end)+clock_error<=30000:
+            target="within_estimated_30s"
+        elif max(end_to_end)-clock_error>30000:
+            target="exceeded_estimated_30s"
+        else:
+            target="uncertain_near_30s"
+        out[phase["phase"]]={"expected":len(ids),"completed":len(values),
+                "dispatcher_p50_ms":rank(values,.5),"dispatcher_p95_ms":rank(values,.95),
+                "dispatcher_max_ms":max(values,default=None),
+                "dispatcher_over_30_seconds":sum(x>30000 for x in values),
+                "history_notification_pairs":len(usable),
+                "history_notification_negative_or_missing":len(values)-len(usable),
+                "history_notification_p50_ms":rank(usable,.5),
+                "history_notification_p95_ms":rank(usable,.95),
+                "history_notification_max_ms":max(usable,default=None),
+                "wire_to_completion_estimate_count":len(end_to_end),
+                "wire_to_completion_estimate_p50_ms":rank(end_to_end,.5),
+                "wire_to_completion_estimate_p95_ms":rank(end_to_end,.95),
+                "wire_to_completion_estimate_max_ms":max(end_to_end,default=None),
+                "wire_to_completion_estimate_over_30_seconds":sum(x>30000 for x in end_to_end),
+                "after_last_send_until_all_completions_ms":max(0,(max(completion_times)-max(sent_times[i] for i in ids if i in sent_times))*1000)
+                    if len(completion_times)==len(ids) and all(i in sent_times for i in ids) else None,
+                "clock_sample_uncertainty_max_ms":clock_error,
+                "peak_30s_target_estimate":target}
+    return out
+
+
 def self_test():
     assert parse_stat("12 (name with ) spaces) S " + " ".join(map(str,range(1,21)))) == (12,"name with ) spaces",19,23)
     proc = dict(pid=7,name="app",start=1,ticks=100)
@@ -410,6 +478,28 @@ def self_test():
     after["processes"][PKG]["ticks"] += 4
     after["processes"][SANDBOX]["ticks"] += 12
     assert interval(before, after, 100)["total_pct"] == 8.0
+    trace=AutoModV2Workload()
+    assert len(trace.events)==1274 and trace.duration==466
+    assert all(e.channels==(CHANNELS[0],) and e.message>=0 for e in trace.events)
+    assert trace.digest==AutoModV2Workload().digest
+    assert v2_latency(trace,{"automod_v2_completion_samples":[]})["burst1"]["expected"]==16
+    for phase,count,duration in AutoModV2Workload.WINDOWS:
+        window=AutoModV2Workload(phase)
+        assert len(window.events)==count and abs(window.duration-duration)<1e-8
+        assert all(e.phase==phase for e in window.events)
+    probe=AutoModV2Workload("burst1")
+    probe_app={"automod_v2_completion_samples":[{"number":0,"dispatcher_to_completion_ms":50,
+                "completed_elapsed_ns":12_000_000_000,"history_notification_to_completion_ms":75}]}
+    probe_clock=[{"uptime_s":10,"host_sample_before_s":100,"host_monotonic_s":100.02}]
+    probe_result=v2_latency(probe,probe_app,{0:100},probe_clock)["burst1"]
+    assert probe_result["completed"]==1 and probe_result["expected"]==16
+    assert abs(probe_result["wire_to_completion_estimate_p95_ms"]-2010)<1e-6
+    result=v2_latency(probe,{"automod_v2_completion_samples":[
+        {"number":0,"dispatcher_to_completion_ms":5},
+        {"number":1,"dispatcher_to_completion_ms":500},
+        {"number":2,"dispatcher_to_completion_ms":31000}]})["burst1"]
+    assert result["dispatcher_p50_ms"]==500 and result["dispatcher_p95_ms"]==31000
+    assert result["dispatcher_over_30_seconds"]==1 and result["wire_to_completion_estimate_count"]==0
     print("Benchmark parser self-test passed (main and isolated service)")
 
 
@@ -417,7 +507,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--output", type=Path, default=Path("benchmark-output"))
-    parser.add_argument("--suite", choices=("all", "normal", "peaks"), default="all")
+    parser.add_argument("--suite", choices=("all", "normal", "peaks", "v2"), default="all")
+    parser.add_argument("--v2-phase", choices=tuple(x[0] for x in AutoModV2Workload.WINDOWS))
     parser.add_argument("--rate", type=int)
     parser.add_argument("--events", type=int)
     args = parser.parse_args()
@@ -426,7 +517,9 @@ def main():
         return
     try:
         custom = args.rate is not None or args.events is not None
-        if custom and args.suite == "peaks":
+        if args.v2_phase and args.suite != "v2":
+            raise ValueError("--v2-phase requires --suite v2")
+        if custom and args.suite in ("peaks","v2"):
             raise ValueError("Custom load is only available for the normal suite")
         normal = workload("normal", args.rate, args.events)
         peaks = workload("peaks")
@@ -440,11 +533,14 @@ def main():
         raise SystemExit("Root adbd required for isolated sandbox CPU statistics")
     failures = []
     scenarios = []
-    if args.suite != "peaks":
+    if args.suite not in ("peaks","v2"):
         scenarios += [("custom" if custom else "normal", normal, scripts, background)
                       for scripts in (False, True) for background in (False, True)]
-    if not custom and args.suite != "normal":
+    if not custom and args.suite not in ("normal","v2"):
         scenarios += [("peaks", peaks, True, background) for background in (False, True)]
+    if args.suite == "v2":
+        scenarios += [("automod-v2", AutoModV2Workload(args.v2_phase), scripts, background)
+                      for scripts in (False,True) for background in (False,True)]
     for profile, trace, scripts, background in scenarios:
         try:
             run_scenario(args, trace, profile, scripts, background)

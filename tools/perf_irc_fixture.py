@@ -152,6 +152,33 @@ class Workload:
         return result
 
 
+class AutoModV2Workload(Workload):
+    """Synthetic messages for one moderated channel; rates are per phase, not a replay."""
+    WINDOWS = (("normal",120,60), ("burst1",16,1), ("burst5",40,5),
+               ("burst10",62,10), ("burst30",150,30),
+               ("minute",192,60), ("sustained",694,300))
+
+    def __init__(self, selected=None):
+        # Isolated windows let the queue recover between independent scenarios.
+        windows=tuple(w for w in self.WINDOWS if selected is None or w[0]==selected)
+        if not windows:raise ValueError("Unknown AutoMod v2 phase")
+        self.phases=tuple((name,count/duration,count) for name,count,duration in windows)
+        self.initial={ch:set(SHARED)|{f"talk{c}{i:02d}" for i in range(8)}
+                      for c,ch in enumerate(CHANNELS)}
+        self.final={ch:set(users) for ch,users in self.initial.items()}
+        self.events=[]
+        offset=0.0
+        for phase,rate,count in self.phases:
+            for i in range(count):
+                number=len(self.events)
+                nick=f"talk0{i%8:02d}"
+                line=f":{mask(nick)} PRIVMSG {CHANNEL} :fixture message {number:06d} ordinary synthetic conversation"
+                self.events.append(Event(phase,offset+i/rate,line,(CHANNEL,),number))
+            offset+=count/rate
+        self.duration=offset
+        self.digest=hashlib.sha256("\n".join(e.line for e in self.events).encode()).hexdigest()
+
+
 def workload(profile="normal", rate=None, count=None):
     if rate is None and count is None:
         return Workload(PROFILES[profile])
@@ -170,7 +197,7 @@ def parse_command(line):
     return parts[0].upper(), parts[1:] + ([trailing] if separator else [])
 
 
-def serve_connection(sock, trace, delay, report=print, start_gate=None):
+def serve_connection(sock, trace, delay, report=print, start_gate=None, on_send=None):
     nick = CLIENT
     got_nick = got_user = registered = cap = False
     joined = set()
@@ -227,6 +254,7 @@ def serve_connection(sock, trace, delay, report=print, start_gate=None):
                 report(f"START events={len(trace.events)} duration={trace.duration:.3f}s")
             if emitted == 0 or e.phase != trace.events[emitted-1].phase:
                 report(f"PHASE {e.phase} start elapsed={now-start:.3f}s")
+            if on_send is not None and e.message>=0:on_send(e.message,time.monotonic())
             send(e.line)
             apply(e)
             emitted += 1
@@ -320,7 +348,7 @@ def check_wire(gated, trace=None):
     joined = threading.Event()
     if trace is None:
         trace = workload(rate=100, count=96)
-    result, errors = [], []
+    result, errors, sends = [], [], []
 
     def report(line):
         if line.startswith("READY "):
@@ -329,7 +357,8 @@ def check_wire(gated, trace=None):
     def worker():
         try:
             with server:
-                result.append(serve_connection(server, trace, 0, report, gate))
+                result.append(serve_connection(server, trace, 0, report, gate,
+                                               lambda number,at:sends.append((number,at))))
         except Exception as error:
             errors.append(error)
 
@@ -368,6 +397,8 @@ def check_wire(gated, trace=None):
     finally:
         thread.join(6)
     assert not thread.is_alive() and not errors and result == [len(trace.events)], (errors, result)
+    assert [n for n,_ in sends]==[e.message for e in trace.events if e.message>=0]
+    assert all(a[1]<=b[1] for a,b in zip(sends,sends[1:]))
 
 
 def self_test():
@@ -390,6 +421,7 @@ def self_test():
     assert all(not set(SHARED) & users for users in peaks.final.values())
     check_wire(False)
     check_wire(True)
+    check_wire(True,AutoModV2Workload("burst1"))
     # Exercise the entire peak trace (including actual QUIT updates) over a
     # socket, speeding up the schedule only for this host correctness check.
     peaks.events = [replace(e, due=e.due / 1000) for e in peaks.events]
