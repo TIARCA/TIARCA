@@ -7,7 +7,8 @@ window is an independent test and the app is reset before each scenario.
 
 | Window | Messages | Duration | Rationale |
 |---|---:|---:|---|
-| normal | 120 | 60 s | Synthetic normal/high comparison |
+| normal | 30 | 60 s | Approximate one-minute rate from the Simosnap screenshot's busy hour |
+| hour2x | 86 | 60 s | Twice the average rate of the busiest observed 3,600-second window, rounded up |
 | burst1 | 16 | 1 s | Twice observed 8 |
 | burst5 | 40 | 5 s | Twice observed 20 |
 | burst10 | 62 | 10 s | Twice observed 31 |
@@ -26,8 +27,12 @@ aggregate; its discrepancy remains unresolved. The v2 load uses only normal
 messages: it does not reproduce the original message texts, users, presence
 events, moderation reports, or all possible IRC scenarios.
 
+The 86-message phase is a one-minute probe at the doubled hourly-average rate;
+it is not a full-hour endurance run. The screenshot and journals cover
+different periods and may use different definitions of a message.
+
 The workflow runs each window with AutoMod on/off, foreground/background,
-for 28 independently reset scenarios. It measures process and Lua sandbox CPU,
+for 32 independently reset scenarios. It measures process and Lua sandbox CPU,
 sampled PSS, stored/delivered message counts, durable inbox counters, and
 45 seconds of sampled recovery. No fixed CPU or latency threshold is imposed:
 the 30-second peak latency is a design target to assess, not a guarantee or

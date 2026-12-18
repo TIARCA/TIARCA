@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        phase: [normal, burst1, burst5, burst10, burst30, minute, sustained]
+        phase: [normal, hour2x, burst1, burst5, burst10, burst30, minute, sustained]
     steps:
       - name: Initialize shared Android directories
         shell: bash

@@ -479,7 +479,7 @@ def self_test():
     after["processes"][SANDBOX]["ticks"] += 12
     assert interval(before, after, 100)["total_pct"] == 8.0
     trace=AutoModV2Workload()
-    assert len(trace.events)==1274 and trace.duration==466
+    assert len(trace.events)==1270 and trace.duration==526
     assert all(e.channels==(CHANNELS[0],) and e.message>=0 for e in trace.events)
     assert trace.digest==AutoModV2Workload().digest
     assert v2_latency(trace,{"automod_v2_completion_samples":[]})["burst1"]["expected"]==16

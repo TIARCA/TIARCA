@@ -154,7 +154,7 @@ class Workload:
 
 class AutoModV2Workload(Workload):
     """Synthetic messages for one moderated channel; rates are per phase, not a replay."""
-    WINDOWS = (("normal",120,60), ("burst1",16,1), ("burst5",40,5),
+    WINDOWS = (("normal",30,60), ("hour2x",86,60), ("burst1",16,1), ("burst5",40,5),
                ("burst10",62,10), ("burst30",150,30),
                ("minute",192,60), ("sustained",694,300))
 

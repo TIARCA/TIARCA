@@ -370,11 +370,11 @@ public class IrcBenchmarkInstrumentedTest {
             JSONArray latencies=new JSONArray();
             for(Integer number:new TreeSet<>(decisions.keySet())) {
                 long[] sample=decisions.get(number);
-                Long observed=observedNanos.get(number);
+                Long observedAt=observedNanos.get(number);
                 JSONObject entry=new JSONObject().put("number",number)
                         .put("dispatcher_to_completion_ms",sample[0]/1000000.0)
                         .put("completed_elapsed_ns",sample[1]);
-                if(observed!=null)entry.put("history_notification_to_completion_ms",(sample[1]-observed)/1000000.0);
+                if(observedAt!=null)entry.put("history_notification_to_completion_ms",(sample[1]-observedAt)/1000000.0);
                 latencies.put(entry);
             }
             report.put("automod_v2_completion_samples",latencies);
