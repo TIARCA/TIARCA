@@ -1499,7 +1499,8 @@ h[HS]=math.max(creditFloor(h,c),h[HS]-1)
 end
 return hit
 end
-api.on("message",function(e)
+local eventQueue,lastBatch={},0
+local function processMessage(e)
 if e.message_type~="normal" or not e.channel or
 not e.channel:match("^[#&+!]")or not e.nick or not load()then return end
 local c=config(e.server)
@@ -1531,16 +1532,36 @@ if not hit and pending and pending[1]then
 local d=pending[1]
 detected(e,ci,d[1],d[2],d[3],now,c,d[4],d[5],d[4],"-")
 end
-end)
-for _,name in ipairs({"join","nick","account","chghost"})do
-local event=name
-api.on(event,function(e)
+end
+local function processPresence(event,e)
 if not e.nick or not load()then return end
 local c=config(e.server)
 if not c.on or not next(c.channels)or(e.channel and e.channel~="" and
 not c.channels[e.channel:lower()])then return end
 local now=tonumber(e.timestamp)or 0
 if now>0 then slowReady(now);observe(e,now,c.minutes*60,event)end
+end
+local function flushEventQueue()
+if #eventQueue==0 then return end
+local q=eventQueue
+eventQueue={}
+for i=1,#q do
+local item=q[i]
+if item.kind=="message" then processMessage(item.e)
+else processPresence(item.kind,item.e)end
+end
+end
+api.on("message",function(e)
+if e.message_type~="normal" or not e.channel or
+not e.channel:match("^[#&+!]")or not e.nick then return end
+if(tonumber(e.timestamp)or 0)<=0 then return end
+eventQueue[#eventQueue+1]={kind="message",e=e}
+end)
+for _,name in ipairs({"join","nick","account","chghost"})do
+local event=name
+api.on(event,function(e)
+if not e.nick or(tonumber(e.timestamp)or 0)<=0 then return end
+eventQueue[#eventQueue+1]={kind=event,e=e}
 end)
 end
 for _,name in ipairs({"quit","part"})do
@@ -1558,10 +1579,14 @@ local c=cfgs[server]
 return 60*(c and c.minutes or 15)
 end
 api.on("timer",function(e)
+local now=tonumber(e.timestamp)or 0
+if now-lastBatch>=30 then
+lastBatch=now
+flushEventQueue()
+end
 flushStats()
 failed=false
 if not load()then api.log("V4: config non leggibile");return end
-local now=tonumber(e.timestamp)or 0
 slowReady(now)
 for g in pairs(graph)do
 if now>=g[GL]and now-g[GL]>=TTL then forget(g)
