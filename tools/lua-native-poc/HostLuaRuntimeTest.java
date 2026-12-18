@@ -447,7 +447,9 @@ public final class HostLuaRuntimeTest {
     private static String b2Message(String nick, String message, long t, String account) {
         String[] result = v4Event("message", nick, message, t, "", account);
         check("OK".equals(result[0]), "B2 callback: " + java.util.Arrays.toString(result));
-        return java.util.Arrays.toString(result);
+        String[] timerResult = v4Event("timer", "", "", t + 30, "", "");
+        check("OK".equals(timerResult[0]), "B2 timer callback: " + java.util.Arrays.toString(timerResult));
+        return java.util.Arrays.toString(timerResult);
     }
 
     private static void checkV4B2Graduated() throws Exception {
