@@ -77,6 +77,7 @@ import io.mrarm.chatlib.irc.IrcIdentityCache;
 import io.mrarm.chatlib.irc.IRCConnection;
 import io.mrarm.chatlib.irc.ServerConnectionData;
 import io.mrarm.irc.R;
+import io.mrarm.irc.BuildConfig;
 import static io.mrarm.irc.R.string.*;
 import io.mrarm.irc.identity.IdentityArchive;
 import io.mrarm.irc.identity.IdentityCollector;
@@ -2200,7 +2201,7 @@ public final class LuaScriptDispatcher {
         metrics.inc(COMPLETED);
         long elapsed=System.nanoTime()-request.receivedNanos;
         metrics.total(elapsed);
-        BenchmarkCompletion observer=io.mrarm.irc.BuildConfig.DEBUG?benchmarkCompletion:null;
+        BenchmarkCompletion observer=BuildConfig.DEBUG?benchmarkCompletion:null;
         if(observer!=null)try {observer.record(request.scriptId,request.channel,request.event,request.eventText,elapsed);}
         catch(RuntimeException ignored) { /* A test observer must never alter event handling. */ }
     }
