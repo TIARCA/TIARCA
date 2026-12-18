@@ -130,7 +130,7 @@ public final class LuaScriptDispatcher {
     private final Handler writer;
     private final LuaIngressQueue ingress;
     static final long INGRESS_COALESCE_MS=300L;
-    private static final long PUMP_COALESCE_MS=750L, RECEIPT_COALESCE_MS=24L,
+    private static final long PUMP_COALESCE_MS=250L, RECEIPT_COALESCE_MS=24L,
             JOURNAL_COALESCE_MS=1000L;
     private boolean postIngress(BooleanSupplier work){
         boolean background=Looper.myLooper()!=main.getLooper()&&Looper.myLooper()!=io.getLooper()&&
