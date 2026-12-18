@@ -133,7 +133,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     public synchronized void close(){store.close();imported=false;}
 
     /** Only for a temporary offline inventory/storage session, not a reconnect. */
-    public void dispose() { close(); executor.shutdown(); }
+    public void dispose() { close(); executor.dispose(); }
 
     private static final class PendingWrite {
         final long day;final String channel;final MessageInfo message;
@@ -152,9 +152,15 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
      * Reads, updates and ownership transitions seal the batch. */
     private final class HistoryExecutor extends SimpleRequestExecutor {
         private static final long WRITE_COALESCE_MS=150L;
-        private final android.os.Handler coalesceHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+        private final java.util.concurrent.ScheduledExecutorService coalesceScheduler=
+                java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r->{
+                    Thread t=new Thread(r,"TiarcaStorage-Coalesce");
+                    t.setDaemon(true);
+                    return t;
+                });
         private List<PendingWrite> pending;
         HistoryExecutor(){super("TiarcaStorage");}
+        void dispose(){coalesceScheduler.shutdownNow();shutdown();}
         private void seal(){pending=null;}
         @Override public synchronized void queue(Runnable task){
             if(pending!=null){
@@ -179,14 +185,14 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             if(pending==null){
                 List<PendingWrite> group=new ArrayList<>(4);
                 pending=group;
-                coalesceHandler.postDelayed(()->{
+                coalesceScheduler.schedule(()->{
                     synchronized(HistoryExecutor.this){
                         if(pending==group){
                             seal();
                             HistoryExecutor.super.queue(()->drain(group));
                         }
                     }
-                },WRITE_COALESCE_MS);
+                },WRITE_COALESCE_MS,java.util.concurrent.TimeUnit.MILLISECONDS);
             }
             pending.add(item);
             if(pending.size()==64){
