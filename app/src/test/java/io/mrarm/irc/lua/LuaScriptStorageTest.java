@@ -4,6 +4,7 @@ import android.app.Application;
 import androidx.test.core.app.ApplicationProvider;
 
 import net.lingala.zip4j.ZipFile;
+import io.mrarm.irc.util.BackupArchive;
 import net.lingala.zip4j.model.ZipParameters;
 
 import org.json.JSONArray;
@@ -29,12 +30,33 @@ import static org.junit.Assert.*;
 public class LuaScriptStorageTest {
     private static final String ID = "1f1a37a1-b5be-44ef-a47d-2ba9980985cb";
 
+    private static LuaAutoModStorage open(File dir) {
+        return new LuaAutoModStorage(ApplicationProvider.getApplicationContext(),dir,new LuaScriptStorage(dir));
+    }
+
+    private static Map<String,String> readDisk(File dir) throws IOException {
+        LuaAutoModStorage db=open(dir);
+        try { return db.snapshot(ID).copyValues(); }
+        finally { db.close(); }
+    }
+
+    private static void apply(LuaAutoModStorage db,String id,String op,String key,String value) throws IOException {
+        db.applyBatch(id,db.snapshot(id).version,java.util.Arrays.asList(op,key,value),null);
+    }
+
+    private static void exportState(LuaAutoModStorage db,File dir,File file) throws IOException {
+        try(java.io.OutputStream output=new java.io.FileOutputStream(file);
+            BackupArchive.Writer zip=new BackupArchive.Writer(output,null)){
+            new LuaScriptStorage(dir).exportValues(zip,ID,db.snapshot(ID).copyValues());
+        }
+    }
+
     @Test public void keysAndQuotaAreBoundedAndSurviveNewInstance() throws Exception {
         Application app = ApplicationProvider.getApplicationContext();
         File dir = new File(app.getCacheDir(), "lua-persist-test");
         assertTrue(dir.isDirectory() || dir.mkdirs());
-        LuaScriptStorage first = new LuaScriptStorage(dir);
-        first.delete(ID);
+        LuaAutoModStorage first=open(dir);
+        first.remove(ID);
         try {
             assertFalse(LuaScriptStorage.validKey("../bad"));
             assertFalse(LuaScriptStorage.validKey("some/key"));
@@ -42,37 +64,93 @@ public class LuaScriptStorageTest {
             assertFalse(LuaScriptStorage.validValue(""));
             assertFalse(LuaScriptStorage.validValue("x".repeat(8193)));
             assertTrue(LuaScriptStorage.validValue("x".repeat(8192)));
-            first.apply(ID, "store", "count", "1");
-            first.apply(ID, "store", "other", "value");
-            Map<String, String> restored = new LuaScriptStorage(dir).read(ID);
+            apply(first,ID, "store", "count", "1");
+            apply(first,ID, "store", "other", "value");
+            Map<String, String> restored = readDisk(dir);
             assertEquals("1", restored.get("count"));
             assertEquals("value", restored.get("other"));
             String largeAutoModConfig = "v1;" + "x".repeat(7000);
-            first.apply(ID, "store", "automod.server-one", largeAutoModConfig);
+            apply(first,ID, "store", "automod.server-one", largeAutoModConfig);
             assertEquals(largeAutoModConfig,
-                    new LuaScriptStorage(dir).read(ID).get("automod.server-one"));
-            first.apply(ID, "erase", "automod.server-one", "1");
-            first.apply(ID, "erase", "count", "1");
-            assertFalse(new LuaScriptStorage(dir).read(ID).containsKey("count"));
+                    readDisk(dir).get("automod.server-one"));
+            apply(first,ID, "erase", "automod.server-one", "1");
+            apply(first,ID, "erase", "count", "1");
+            assertFalse(readDisk(dir).containsKey("count"));
             try {
-                first.apply(ID, "store", "../escape", "x");
+                apply(first,ID, "store", "../escape", "x");
                 fail("Path-like key accepted");
             } catch (IOException expected) { }
             try {
-                first.apply(ID, "store", "too_long", "Z".repeat(8193));
+                apply(first,ID, "store", "too_long", "Z".repeat(8193));
                 fail("Oversized value accepted");
             } catch (IOException expected) { }
-            assertEquals("value", new LuaScriptStorage(dir).read(ID).get("other"));
+            assertEquals("value", readDisk(dir).get("other"));
             for (int i = 0; i < 31; i++)
-                first.apply(ID, "store", "key" + i, "v");
+                apply(first,ID, "store", "key" + i, "v");
             try {
-                first.apply(ID, "store", "key_overflow", "v");
+                apply(first,ID, "store", "key_overflow", "v");
                 fail("Key count exceeded");
             } catch (IOException expected) { }
         } finally {
-            first.delete(ID);
+            first.remove(ID);first.close();
         }
-        assertTrue(new LuaScriptStorage(dir).read(ID).isEmpty());
+        assertTrue(readDisk(dir).isEmpty());
+    }
+
+    @Test public void legacyOrdinaryStateMigratesOnceWithoutInterpretingAutoModKeys() throws Exception {
+        Application app=ApplicationProvider.getApplicationContext();
+        File dir=new File(app.getCacheDir(),"lua-generic-migrate-"+java.util.UUID.randomUUID());
+        assertTrue(dir.mkdirs());
+        File old=new File(dir,ID+".state.json");
+        java.nio.file.Files.write(old.toPath(),LuaScriptStorage.encode(
+                Collections.singletonMap("v4.stat0","ordinary data")));
+        LuaAutoModStorage db=open(dir);
+        try {
+            assertEquals("ordinary data",db.snapshot(ID).copyValues().get("v4.stat0"));
+            assertFalse(old.exists());
+            apply(db,ID,"store","counter","2");
+            java.nio.file.Files.write(old.toPath(),LuaScriptStorage.encode(
+                    Collections.singletonMap("counter","stale")));
+            db.close();
+            assertEquals("2",db.snapshot(ID).copyValues().get("counter"));
+            assertEquals("ordinary data",db.snapshot(ID).copyValues().get("v4.stat0"));
+            assertFalse(old.exists());
+            try(android.database.Cursor c=db.getReadableDatabase().rawQuery(
+                    "SELECT count(*) FROM stats_invalid WHERE script=?",new String[]{ID})) {
+                assertTrue(c.moveToFirst());
+                assertEquals(0,c.getInt(0));
+            }
+        }finally{db.remove(ID);db.close();}
+    }
+
+    @Test public void escapedStateUsesRawQuotaAndSurvivesBackup() throws Exception {
+        Application app=ApplicationProvider.getApplicationContext();
+        File dir=new File(app.getCacheDir(),"lua-escaped-storage-"+java.util.UUID.randomUUID());
+        assertTrue(dir.mkdirs());
+        LuaAutoModStorage storage=open(dir);
+        File backup=File.createTempFile("lua-escaped-",".zip",app.getCacheDir());
+        try {
+            String escaped=String.valueOf((char)1).repeat(8192);
+            for(int i=0;i<5;i++)apply(storage,ID,"store","key"+i,escaped);
+            assertFalse(new File(dir,ID+".state.json").exists());
+            Map<String,String> before=readDisk(dir);
+            assertTrue(LuaScriptStorage.encode(before).length>160*1024);
+            assertEquals(5,before.size());
+            assertEquals(escaped,before.get("key4"));
+            exportState(storage,dir,backup);
+            storage.remove(ID);
+            try(ZipFile zip=new ZipFile(backup)) {
+                storage.restorePortable(ID,new LuaScriptStorage(dir).inspectBackup(new BackupArchive(zip),ID),false);
+            }
+            assertEquals(before,readDisk(dir));
+            // The raw total quota still applies, irrespective of representation.
+            for(int i=5;i<15;i++)apply(storage,ID,"store","key"+i,escaped);
+            try {
+                apply(storage,ID,"store","key15",escaped);
+                fail("Raw total quota exceeded");
+            } catch(IOException expected) { }
+            assertEquals(15,readDisk(dir).size());
+        } finally {storage.remove(ID);storage.close();backup.delete();}
     }
 
     @Test public void allNetworkSettingsFitAndSurvivePortableStorageBackup()
@@ -80,8 +158,8 @@ public class LuaScriptStorageTest {
         Application app = ApplicationProvider.getApplicationContext();
         File dir = new File(app.getCacheDir(), "lua-automod-maximum-persistence-test");
         assertTrue(dir.isDirectory() || dir.mkdirs());
-        LuaScriptStorage storage = new LuaScriptStorage(dir);
-        storage.delete(ID);
+        LuaAutoModStorage storage=open(dir);
+        storage.remove(ID);
         File backup = File.createTempFile("lua-automod-config-", ".zip", app.getCacheDir());
         try {
             String value = "v1;" + "a".repeat(5800);
@@ -89,23 +167,21 @@ public class LuaScriptStorageTest {
                 String key = "automod." +
                         String.format(java.util.Locale.ROOT, "00000000-0000-0000-0000-%012d",
                                 network);
-                storage.apply(ID, "store", key, value);
-                storage.apply(ID, "store", "amst." + key.substring(8),
+                apply(storage,ID, "store", key, value);
+                apply(storage,ID, "store", "amst." + key.substring(8),
                         "v1;0;0;0;0");
             }
-            assertEquals(32, storage.read(ID).size());
-            assertEquals(value, storage.read(ID).get(
+            assertEquals(32, storage.snapshot(ID).copyValues().size());
+            assertEquals(value, storage.snapshot(ID).copyValues().get(
                     "automod.00000000-0000-0000-0000-000000000000"));
+            exportState(storage,dir,backup);
+            storage.remove(ID);
             try (ZipFile zip = new ZipFile(backup)) {
-                storage.export(zip, new ZipParameters(), ID);
+                Map<String,String> state = new LuaScriptStorage(dir).inspectBackup(new BackupArchive(zip), ID);
+                assertEquals(32,state.size());
+                storage.restorePortable(ID,state,false);
             }
-            storage.delete(ID);
-            try (ZipFile zip = new ZipFile(backup)) {
-                byte[] state = storage.inspectBackup(zip, ID);
-                assertNotNull(state);
-                storage.restoreValidated(ID, state);
-            }
-            Map<String, String> restored = storage.read(ID);
+            Map<String, String> restored = storage.snapshot(ID).copyValues();
             assertEquals(32, restored.size());
             for (int i = 0; i < 16; i++) {
                 String uuid = String.format(java.util.Locale.ROOT,
@@ -114,7 +190,7 @@ public class LuaScriptStorageTest {
                 assertEquals("v1;0;0;0;0", restored.get("amst." + uuid));
             }
         } finally {
-            storage.delete(ID);
+            storage.remove(ID);storage.close();
             backup.delete();
         }
     }
@@ -166,7 +242,7 @@ public class LuaScriptStorageTest {
             assertFalse(script.allowSend);
             assertFalse(script.allowUserInfo);
             assertFalse(script.allowModeration);
-            assertEquals("", script.serverId);
+            assertTrue(script.serverIds.isEmpty());
             assertEquals("17", store.storageSnapshot(ID).get(1));
             // A malformed state in an archive must not erase valid scripts
             // before its integrity has been checked.
@@ -188,8 +264,9 @@ public class LuaScriptStorageTest {
             assertNotNull("Existing source must survive a bad backup", store.find(ID));
             assertEquals("17", store.storageSnapshot(ID).get(1));
 
-            try (ZipFile zip = new ZipFile(roundTrip)) {
-                store.exportToBackup(zip, new ZipParameters());
+            try (java.io.OutputStream output=new java.io.FileOutputStream(roundTrip);
+                 BackupArchive.Writer zip=new BackupArchive.Writer(output,null)) {
+                store.exportToBackup(zip);
             }
             store.clearAll();
             try (ZipFile zip = new ZipFile(roundTrip)) {
@@ -224,8 +301,8 @@ public class LuaScriptStorageTest {
         Application app = ApplicationProvider.getApplicationContext();
         File dir = new File(app.getCacheDir(), "lua-action-budget-test");
         assertTrue(dir.isDirectory() || dir.mkdirs());
-        LuaScriptStorage storage = new LuaScriptStorage(dir);
-        storage.delete(ID);
+        LuaAutoModStorage storage=open(dir);
+        storage.remove(ID);
         try {
             ArrayList<String> actions = new ArrayList<>();
             for (int i = 1; i < LuaDiagnosticService.MAX_ACTIONS; i++) {
@@ -233,21 +310,21 @@ public class LuaScriptStorageTest {
             }
             Collections.addAll(actions, "store", "count", "1");
             LuaScriptStorage.Snapshot committed =
-                    storage.applyBatch(ID, storage.snapshot(ID).version, actions);
+                    storage.applyBatch(ID, storage.snapshot(ID).version, actions,null);
             assertEquals(Collections.singletonMap("count", "1"),
-                    new LuaScriptStorage(dir).read(ID));
+                    readDisk(dir));
 
             Collections.addAll(actions, "store", "count", "2");
             try {
-                storage.applyBatch(ID, committed.version, actions);
+                storage.applyBatch(ID, committed.version, actions,null);
                 fail("Batch above the runtime action budget committed");
             } catch (IOException expected) {
                 assertEquals("Invalid Lua storage transaction", expected.getMessage());
             }
             assertSame(committed, storage.snapshot(ID));
-            assertEquals("1", new LuaScriptStorage(dir).read(ID).get("count"));
+            assertEquals("1", readDisk(dir).get("count"));
         } finally {
-            storage.delete(ID);
+            storage.remove(ID);storage.close();
         }
     }
 
@@ -255,36 +332,36 @@ public class LuaScriptStorageTest {
         Application app = ApplicationProvider.getApplicationContext();
         File dir = new File(app.getCacheDir(), "lua-revision-test");
         assertTrue(dir.isDirectory() || dir.mkdirs());
-        LuaScriptStorage storage = new LuaScriptStorage(dir);
-        storage.delete(ID);
+        LuaAutoModStorage storage=open(dir);
+        storage.remove(ID);
         try {
             LuaScriptStorage.Snapshot empty = storage.snapshot(ID);
             for (int i = 0; i < 1000; i++) assertSame(empty, storage.snapshot(ID));
             LuaScriptStorage.Snapshot first = storage.applyBatch(ID, empty.version,
-                    java.util.Arrays.asList("store", "count", "1", "store", "level", "2"));
+                    java.util.Arrays.asList("store", "count", "1", "store", "level", "2"),null);
             assertTrue(first.version > empty.version);
-            assertEquals("2", new LuaScriptStorage(dir).read(ID).get("level"));
+            assertEquals("2", readDisk(dir).get("level"));
             assertSame(first, storage.applyBatch(ID, first.version,
-                    java.util.Arrays.asList("store", "count", "1", "erase", "missing", "1")));
+                    java.util.Arrays.asList("store", "count", "1", "erase", "missing", "1"),null));
             try {
                 storage.applyBatch(ID, first.version, java.util.Arrays.asList(
-                        "store", "count", "2", "store", "bad/key", "x"));
+                        "store", "count", "2", "store", "bad/key", "x"),null);
                 fail("Invalid batch committed");
             } catch (IOException expected) { }
             assertSame(first, storage.snapshot(ID));
-            assertEquals("1", new LuaScriptStorage(dir).read(ID).get("count"));
+            assertEquals("1", readDisk(dir).get("count"));
             try {
                 storage.applyBatch(ID, empty.version,
-                        java.util.Arrays.asList("store", "count", "9"));
+                        java.util.Arrays.asList("store", "count", "9"),null);
                 fail("Stale revision accepted");
             } catch (IOException expected) { }
-            assertEquals("1", storage.read(ID).get("count"));
-            storage.restoreValidated(ID, "{\"count\":\"17\"}".getBytes(StandardCharsets.UTF_8));
+            assertEquals("1", storage.snapshot(ID).copyValues().get("count"));
+            storage.restorePortable(ID,Collections.singletonMap("count","17"),false);
             assertTrue(storage.snapshot(ID).version > first.version);
-            assertEquals("17", storage.read(ID).get("count"));
-            storage.delete(ID);
-            assertTrue(storage.read(ID).isEmpty());
+            assertEquals("17", storage.snapshot(ID).copyValues().get("count"));
+            storage.remove(ID);
+            assertTrue(storage.snapshot(ID).copyValues().isEmpty());
             assertTrue(storage.snapshot(ID).version > first.version);
-        } finally { storage.delete(ID); }
+        } finally { storage.remove(ID);storage.close(); }
     }
 }

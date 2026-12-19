@@ -7,7 +7,6 @@ import androidx.viewpager2.adapter.FragmentStateAdapter;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 
@@ -24,11 +23,8 @@ public class ChatPagerAdapter extends FragmentStateAdapter {
     private long nextChannelId = 1;
     private PrivateQueryListUpdate.Rename lastPrivateQueryRename;
 
-    public ChatPagerAdapter(Fragment fragment, ServerConnectionInfo connectionInfo) {
-        super(fragment);
-        this.context = fragment.requireContext();
-        this.connectionInfo = connectionInfo;
-        updateChannelList();
+    public ChatPagerAdapter(Fragment fragment,ServerConnectionInfo connectionInfo){
+        this(fragment,connectionInfo,null);
     }
 
     public ChatPagerAdapter(Fragment fragment, ServerConnectionInfo connectionInfo, Bundle bundle) {
@@ -44,13 +40,9 @@ public class ChatPagerAdapter extends FragmentStateAdapter {
     public void onSaveInstanceState(Bundle outBundle) {
         String[] keys = new String[channelIds.size()];
         long[] values = new long[channelIds.size()];
-        Iterator<Map.Entry<String, Long>> it = channelIds.entrySet().iterator();
-        int i = 0;
-        while (it.hasNext()) {
-            Map.Entry<String, Long> e = it.next();
-            keys[i] = e.getKey();
-            values[i] = e.getValue();
-            ++i;
+        int i=0;
+        for(Map.Entry<String,Long> e:channelIds.entrySet()){
+            keys[i]=e.getKey();values[i++]=e.getValue();
         }
         outBundle.putStringArray("channel_ids_keys", keys);
         outBundle.putLongArray("channel_ids_values", values);
@@ -61,8 +53,10 @@ public class ChatPagerAdapter extends FragmentStateAdapter {
         long[] values = bundle.getLongArray("channel_ids_values");
         if (keys != null && values != null && keys.length == values.length) {
             for (int i = keys.length - 1; i >= 0; --i) {
-                channelIds.put(keys[i], values[i]);
-                nextChannelId = Math.max(nextChannelId, values[i] + 1);
+                if(keys[i]!=null&&values[i]>0&&!channelIds.containsValue(values[i])){
+                    channelIds.put(keys[i],values[i]);
+                    nextChannelId=Math.max(nextChannelId,values[i]+1);
+                }
             }
         }
         updateChannelList();
@@ -75,18 +69,13 @@ public class ChatPagerAdapter extends FragmentStateAdapter {
                 new ArrayList<>(connectionChannels);
         lastPrivateQueryRename = PrivateQueryListUpdate.findSingleRename(previous, updated,
                 getSupportedChannelPrefixes());
+        if (channels != null && previous.equals(updated))
+            return;
         channels = updated;
 
-        Iterator<Map.Entry<String, Long>> it = channelIds.entrySet().iterator();
-        while (it.hasNext()) {
-            Map.Entry<String, Long> entry = it.next();
-            if (!channels.contains(entry.getKey()))
-                it.remove();
-        }
-        for (String channel : channels) {
-            if (!channelIds.containsKey(channel))
-                channelIds.put(channel, nextChannelId++);
-        }
+        channelIds.keySet().retainAll(channels);
+        for(String channel:channels)
+            if(!channelIds.containsKey(channel))channelIds.put(channel,nextChannelId++);
         notifyDataSetChanged();
     }
 
@@ -136,6 +125,11 @@ public class ChatPagerAdapter extends FragmentStateAdapter {
         if (position == 0)
             return null;
         return channels.get(position - 1);
+    }
+
+    public int findExactChannel(String channel) {
+        String name = PrivateQueryListUpdate.findIgnoreCase(channels, channel);
+        return name == null ? 0 : channels.indexOf(name) + 1;
     }
 
     public int findChannel(String channel) {

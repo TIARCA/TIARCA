@@ -15,7 +15,6 @@ import io.mrarm.irc.EditNotificationSettingsActivity;
 import io.mrarm.irc.NotificationRulesAdapter;
 import io.mrarm.irc.R;
 import io.mrarm.irc.config.InAppAlertSettings;
-import io.mrarm.irc.config.NotificationRuleManager;
 import io.mrarm.irc.config.SettingsHelper;
 
 public class NotificationSettingsFragment extends Fragment implements NamedSettingsFragment {
@@ -79,14 +78,12 @@ public class NotificationSettingsFragment extends Fragment implements NamedSetti
     @Override
     public void onResume() {
         super.onResume();
-        mAdapter.notifyDataSetChanged();
+        if (mAdapter != null)
+            mAdapter.refreshRules(requireContext());
     }
 
     @Override
     public void onDestroyView() {
-        if (mAdapter != null && mAdapter.hasUnsavedChanges()) {
-            NotificationRuleManager.saveUserRuleSettings(getActivity());
-        }
         mAdapter = null;
         super.onDestroyView();
     }

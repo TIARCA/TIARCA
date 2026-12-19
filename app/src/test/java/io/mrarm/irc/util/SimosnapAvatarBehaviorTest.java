@@ -98,6 +98,37 @@ public class SimosnapAvatarBehaviorTest {
     }
 
     @Test
+    public void avatarReadsOnlyCurrentCentralIdentity() {
+        io.mrarm.chatlib.irc.IrcIdentityCache cache=new io.mrarm.chatlib.irc.IrcIdentityCache();
+        cache.note("Marylean","ident","host","Marylean");
+        assertEquals("Marylean",SimosnapAvatarManager.observedAccount(cache,"MARYLEAN"));
+        cache.rename("Marylean","Marylean_away");
+        assertNull(SimosnapAvatarManager.observedAccount(cache,"Marylean"));
+        assertEquals("Marylean",SimosnapAvatarManager.observedAccount(cache,"Marylean_away"));
+        cache.note("Marylean","other","different.host","*");
+        assertNull(SimosnapAvatarManager.observedAccount(cache,"Marylean"));
+        cache.note("Marylean_away",null,null,"0");
+        assertNull(SimosnapAvatarManager.observedAccount(cache,"Marylean_away"));
+        cache.clear();
+        assertNull(SimosnapAvatarManager.observedAccount(cache,"Marylean_away"));
+        assertNull(SimosnapAvatarManager.chooseAccount("old","*"));
+    }
+
+    @Test
+    public void oldMessageCannotBorrowAvatarFromReusedNick() {
+        io.mrarm.chatlib.irc.IrcIdentityCache cache=new io.mrarm.chatlib.irc.IrcIdentityCache();
+        cache.note("Nick","new","host","newAccount");
+        io.mrarm.chatlib.dto.MessageSenderInfo old=new io.mrarm.chatlib.dto.MessageSenderInfo("Nick","old","host",null,null);
+        assertNull(SimosnapAvatarManager.observedMessageAccount(cache,old));
+        io.mrarm.chatlib.dto.MessageSenderInfo current=new io.mrarm.chatlib.dto.MessageSenderInfo("Nick","new","host",null,null,false,true,false,null);
+        assertEquals("newAccount",SimosnapAvatarManager.observedMessageAccount(cache,current));
+        io.mrarm.chatlib.dto.MessageSenderInfo stored=new io.mrarm.chatlib.dto.MessageSenderInfo("Nick","new","host",null,null);
+        assertNull(SimosnapAvatarManager.observedMessageAccount(cache,stored));
+        io.mrarm.chatlib.dto.MessageSenderInfo verified=new io.mrarm.chatlib.dto.MessageSenderInfo("Nick","new","host",null,null,false,false,false,"oldAccount");
+        assertEquals("oldAccount",SimosnapAvatarManager.observedMessageAccount(cache,verified));
+    }
+
+    @Test
     public void largeAvatarFallsBackToThumbnailForSameAccount() {
         String[] urls = SimosnapAvatarLoader.getCandidateUrls("ExampleAccount", true);
 
@@ -114,6 +145,43 @@ public class SimosnapAvatarBehaviorTest {
 
         assertEquals(1, urls.length);
         assertTrue(urls[0].contains("/uploads/avatars/40/"));
+    }
+
+    @Test
+    public void smallAndLargeUseSeparateBoundedCaches() {
+        String[] urls=SimosnapAvatarLoader.getCandidateUrls("ExampleAccount",true);
+        assertEquals(16*1024*1024,SimosnapAvatarLoader.SMALL_CACHE_BYTES);
+        assertEquals(8*1024*1024,SimosnapAvatarLoader.LARGE_CACHE_BYTES);
+        assertTrue(SimosnapAvatarLoader.cacheForUrl(urls[0])!=SimosnapAvatarLoader.cacheForUrl(urls[1]));
+        assertTrue(SimosnapAvatarLoader.cacheForUrl(urls[1])==
+                SimosnapAvatarLoader.cacheForUrl(SimosnapAvatarLoader.getCandidateUrls("Another",false)[0]));
+    }
+
+    @Test
+    public void bitmapCacheEvictsLeastRecentlyUsedAndExpiresWithoutRefreshingAge() {
+        android.graphics.Bitmap image=android.graphics.Bitmap.createBitmap(40,40,android.graphics.Bitmap.Config.ARGB_8888);
+        SimosnapAvatarLoader.AvatarCache cache=new SimosnapAvatarLoader.AvatarCache(2*image.getByteCount());
+        cache.put("a",image,10);
+        cache.put("b",image,20);
+        assertEquals(image,cache.get("a",30));
+        cache.put("c",image,40);
+        assertNull(cache.get("b",41));
+        assertEquals(image,cache.get("a",SimosnapAvatarLoader.IMAGE_TTL_MS+9));
+        assertNull(cache.get("a",SimosnapAvatarLoader.IMAGE_TTL_MS+10));
+        assertEquals(image,cache.get("c",SimosnapAvatarLoader.IMAGE_TTL_MS+10));
+    }
+
+    @Test public void persistentCacheAgeNeverRenewsOnRead() throws Exception {
+        java.io.File f=SimosnapAvatarLoader.diskFile(RuntimeEnvironment.getApplication(),
+                SimosnapAvatarLoader.getCandidateUrls("cache-test",false)[0]);
+        assertTrue(f.getParentFile().isDirectory()||f.getParentFile().mkdirs());
+        try{
+            java.nio.file.Files.write(f.toPath(),new byte[]{1});
+            assertTrue(f.setLastModified(100000));
+            assertEquals(500,SimosnapAvatarLoader.diskAge(f,100500));
+            assertEquals(-1,SimosnapAvatarLoader.diskAge(f,100000+SimosnapAvatarLoader.IMAGE_TTL_MS));
+            assertEquals(-1,SimosnapAvatarLoader.diskAge(f,99999));
+        }finally{f.delete();}
     }
 
     @Test

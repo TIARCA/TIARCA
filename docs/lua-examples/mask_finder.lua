@@ -2,6 +2,8 @@
 -- From a joined channel: /lua mask nick!ident@host
 -- From any tab of the same IRC network: /lua mask #channel nick!ident@host
 -- Results are local to the network's Server tab; never sent into the chat.
+-- Command-only tool: no automatic channel/roster snapshots needed.
+tiarca.identity_v2()
 tiarca.on("command", function(event)
   local keyword, query = event.text:match("^%s*(%S+)%s*(.-)%s*$")
   if not keyword or keyword:lower() ~= "mask" then return end

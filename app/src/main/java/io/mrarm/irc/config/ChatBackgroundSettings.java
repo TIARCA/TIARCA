@@ -7,10 +7,9 @@ import android.graphics.BitmapFactory;
 
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
+import io.mrarm.irc.util.FilePersistence;
 import java.io.InputStream;
-import java.io.OutputStream;
 
 import io.mrarm.irc.util.DefaultPreferences;
 
@@ -50,7 +49,11 @@ public final class ChatBackgroundSettings {
     }
 
     private static SharedPreferences prefs(Context context) {
-        return DefaultPreferences.get(context.getApplicationContext());
+        return DefaultPreferences.get(context);
+    }
+
+    public static long nextImageRevision(Context context) {
+        return SettingsHelper.getLong(prefs(context), PREF_IMAGE_REVISION, 0L) + 1L;
     }
 
     public static String getType(Context context) {
@@ -165,17 +168,12 @@ public final class ChatBackgroundSettings {
         if (!candidate.isFile())
             throw new IOException("Missing background candidate");
         File destination = getImageFile(context);
-        ensureParent(destination);
-        if (destination.exists() && !destination.delete())
-            throw new IOException("Unable to replace background image");
-        if (!candidate.renameTo(destination)) {
-            try (FileInputStream in = new FileInputStream(candidate)) {
-                replaceFileFromStream(destination, in);
-            }
-            candidate.delete();
-        }
+        FilePersistence.ensureParent(destination);
+        java.nio.file.Files.move(candidate.toPath(), destination.toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         SharedPreferences preferences = prefs(context);
-        long revision = preferences.getLong(PREF_IMAGE_REVISION, 0L) + 1L;
+        long revision = nextImageRevision(context);
         preferences.edit()
                 .putString(PREF_TYPE, TYPE_IMAGE)
                 .putString(PREF_SCALE, SCALE_MATRIX)
@@ -195,23 +193,40 @@ public final class ChatBackgroundSettings {
 
     /** Restores a preset-owned background asset into the active private background file. */
     public static void restoreImage(Context context, File source) throws IOException {
+        SharedPreferences.Editor editor = prefs(context).edit();
+        restoreImage(context, source, editor);
+        editor.apply();
+    }
+
+    public static void restoreImage(Context context, File source, SharedPreferences.Editor editor)
+            throws IOException {
         if (source == null || !source.isFile())
             throw new IOException("Missing background asset");
         try (FileInputStream in = new FileInputStream(source)) {
-            storeImage(context, in);
+            replaceFileFromStream(getImageFile(context), in);
         }
+        editor.putString(PREF_TYPE, TYPE_IMAGE)
+                .putLong(PREF_IMAGE_REVISION, nextImageRevision(context));
     }
 
     public static void resetToThemeDefault(Context context) {
-        prefs(context).edit()
-                .putString(PREF_TYPE, TYPE_COLOR)
+        SharedPreferences.Editor editor = prefs(context).edit();
+        resetPreferences(editor);
+        editor.apply();
+        clearImages(context);
+    }
+
+    public static void resetPreferences(SharedPreferences.Editor editor) {
+        editor.putString(PREF_TYPE, TYPE_COLOR)
                 .remove(PREF_COLOR)
                 .putString(PREF_SCALE, SCALE_FILL)
                 .remove(PREF_ZOOM)
                 .remove(PREF_FOCUS_X)
                 .remove(PREF_FOCUS_Y)
-                .remove(PREF_OPACITY)
-                .apply();
+                .remove(PREF_OPACITY);
+    }
+
+    public static void clearImages(Context context) {
         File image = getImageFile(context);
         if (image.exists())
             image.delete();
@@ -251,7 +266,7 @@ public final class ChatBackgroundSettings {
 
     private static void signalActiveImageChanged(Context context) {
         SharedPreferences preferences = prefs(context);
-        long revision = preferences.getLong(PREF_IMAGE_REVISION, 0L) + 1L;
+        long revision = nextImageRevision(context);
         preferences.edit()
                 .putString(PREF_TYPE, TYPE_IMAGE)
                 .putString(PREF_SCALE, getScale(context))
@@ -259,36 +274,8 @@ public final class ChatBackgroundSettings {
                 .apply();
     }
 
-    private static void replaceFileFromStream(File destination, InputStream input)
-            throws IOException {
-        ensureParent(destination);
-        File parent = destination.getParentFile();
-        File temp = new File(parent, destination.getName() + ".tmp");
-        try (FileOutputStream out = new FileOutputStream(temp)) {
-            copyLimited(input, out, MAX_IMAGE_BYTES);
-        } catch (IOException e) {
-            temp.delete();
-            throw e;
-        }
-
-        if (destination.exists() && !destination.delete()) {
-            temp.delete();
-            throw new IOException("Unable to replace background image");
-        }
-        if (!temp.renameTo(destination)) {
-            try (FileInputStream in = new FileInputStream(temp);
-                 FileOutputStream out = new FileOutputStream(destination)) {
-                copyLimited(in, out, MAX_IMAGE_BYTES);
-            } finally {
-                temp.delete();
-            }
-        }
-    }
-
-    private static void ensureParent(File destination) throws IOException {
-        File parent = destination.getParentFile();
-        if (parent != null && !parent.exists() && !parent.mkdirs())
-            throw new IOException("Unable to create background directory");
+    private static void replaceFileFromStream(File destination, InputStream input) throws IOException {
+        FilePersistence.replaceStream(destination,input,MAX_IMAGE_BYTES,"Background image too large");
     }
 
     private static float clamp01(float value) {
@@ -297,18 +284,5 @@ public final class ChatBackgroundSettings {
 
     private static float clamp(float value, float min, float max) {
         return Math.max(min, Math.min(max, value));
-    }
-
-    private static void copyLimited(InputStream input, OutputStream output, int maxBytes)
-            throws IOException {
-        byte[] buffer = new byte[16 * 1024];
-        int total = 0;
-        int count;
-        while ((count = input.read(buffer)) != -1) {
-            total += count;
-            if (total > maxBytes)
-                throw new IOException("Background image too large");
-            output.write(buffer, 0, count);
-        }
     }
 }

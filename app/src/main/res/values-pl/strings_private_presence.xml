@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_title_pvt_presence_events">Pokazuj rozłączenia rozmówcy w prywatnych rozmowach</string>
+    <string name="pref_summary_pvt_presence_events">Pokazuj zdarzenia QUIT i MONITOR offline w istniejących rozmowach prywatnych niezależnie od widoczności JOIN/PART na kanałach.</string>
+    <string name="message_pvt_offline">%1$s nie jest już online</string>
+    <string name="message_quit_no_message">%1$s zakończył połączenie</string>
+</resources>

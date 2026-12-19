@@ -1,6 +1,8 @@
 package io.mrarm.irc.util;
 
 import android.text.Layout;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.text.Selection;
 import android.text.Spannable;
 import android.text.method.ArrowKeyMovementMethod;
@@ -8,13 +10,11 @@ import android.text.style.ClickableSpan;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.ViewConfiguration;
+import android.view.View;
 import android.widget.TextView;
 
 /** Keeps native text selection and nickname taps/long presses while supporting nickname swipes. */
 public final class SelectableLinkMovementMethod extends ArrowKeyMovementMethod {
-
-    private static final SelectableLinkMovementMethod INSTANCE =
-            new SelectableLinkMovementMethod();
 
     private float downX;
     private float downY;
@@ -43,23 +43,38 @@ public final class SelectableLinkMovementMethod extends ArrowKeyMovementMethod {
     private SelectableLinkMovementMethod() {
     }
 
-    public static SelectableLinkMovementMethod getInstance() {
-        return INSTANCE;
+    /** Gesture state belongs to this particular rendered message, not the
+     * entire application. A recycled or detached row must cancel pending work. */
+    public static void install(TextView widget) {
+        if (widget.getMovementMethod() instanceof SelectableLinkMovementMethod) return;
+        SelectableLinkMovementMethod method = new SelectableLinkMovementMethod();
+        widget.setMovementMethod(method);
+        widget.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View view) { }
+            @Override public void onViewDetachedFromWindow(View view) {
+                method.clearPressedSpan();
+            }
+        });
+        widget.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {
+                method.clearPressedSpan();
+            }
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) { }
+            @Override public void afterTextChanged(Editable text) { }
+        });
     }
 
     @Override
     public boolean onTouchEvent(TextView widget, Spannable buffer, MotionEvent event) {
         int masked = event.getActionMasked();
         if (masked == MotionEvent.ACTION_DOWN) {
-            if (pressedWidget != null)
-                pressedWidget.removeCallbacks(longPressRunnable);
             clearPressedSpan();
             downX = event.getX();
             downY = event.getY();
             pressedSpan = getClickableSpan(widget, buffer, event);
             pressedLongSpan = pressedSpan instanceof LongClickableSpan
                     ? (LongClickableSpan) pressedSpan : null;
-            pressedWidget = pressedLongSpan == null ? null : widget;
+            pressedWidget = pressedSpan == null ? null : widget;
             if (pressedLongSpan != null) {
                 // Only nickname spans use custom gestures. Other text keeps native selection.
                 pressedBuffer = buffer;
@@ -200,6 +215,11 @@ public final class SelectableLinkMovementMethod extends ArrowKeyMovementMethod {
     }
 
     private void clearPressedSpan() {
+        if (pressedWidget != null) {
+            pressedWidget.removeCallbacks(longPressRunnable);
+            if (horizontalSwipeActive && pressedWidget.getParent() != null)
+                pressedWidget.getParent().requestDisallowInterceptTouchEvent(false);
+        }
         removeSwipeFeedback();
         pressedSpan = null;
         pressedLongSpan = null;

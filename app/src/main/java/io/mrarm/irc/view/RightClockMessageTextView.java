@@ -6,7 +6,6 @@ import android.text.Spannable;
 import android.text.SpannableString;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
-import android.text.style.ForegroundColorSpan;
 import android.util.AttributeSet;
 import android.view.View;
 import android.view.ViewGroup;
@@ -22,7 +21,6 @@ import io.mrarm.irc.util.AlignToPointSpan;
 import io.mrarm.irc.util.DefaultPreferences;
 import io.mrarm.irc.util.FixedWidthTimestampSpan;
 import io.mrarm.irc.util.MessageBuilder;
-import io.mrarm.irc.util.IRCColorUtils;
 
 /**
  * Message TextView that moves the timestamp into a dedicated clock column.
@@ -118,7 +116,7 @@ public class RightClockMessageTextView extends AppCompatTextView
                 return;
             }
 
-            TimestampRange range = findTimestampRange(getContext(), source);
+            TimestampRange range = findTimestampRange(source);
             if (range == null) {
                 restoreDefaultSpacing();
                 super.setText(source, type);
@@ -271,7 +269,7 @@ public class RightClockMessageTextView extends AppCompatTextView
     public static CharSequence getDisplayedMessageText(Context context, CharSequence source) {
         if (source == null)
             return "";
-        TimestampRange range = findTimestampRange(context, source);
+        TimestampRange range = findTimestampRange(source);
         if (range == null)
             return source;
         return new SpannableString(removeTimestampFromBody(source, range));
@@ -290,34 +288,23 @@ public class RightClockMessageTextView extends AppCompatTextView
         return body;
     }
 
-    private static TimestampRange findTimestampRange(Context context, CharSequence source) {
-        if (!(source instanceof Spanned))
-            return null;
-        Spanned spanned = (Spanned) source;
-        for (MessageBuilder.ServerTimestampSpan clock :
-                spanned.getSpans(0, source.length(), MessageBuilder.ServerTimestampSpan.class)) {
-            int start = spanned.getSpanStart(clock);
-            int end = spanned.getSpanEnd(clock);
-            if (start >= 0 && end > start)
-                return new TimestampRange(start, end);
-        }
-        ForegroundColorSpan[] spans = spanned.getSpans(0, source.length(), ForegroundColorSpan.class);
-        int timestampColor = IRCColorUtils.getTimestampTextColor(context);
-        TimestampRange best = null;
-        for (ForegroundColorSpan span : spans) {
-            if (span.getForegroundColor() != timestampColor)
-                continue;
-            int start = spanned.getSpanStart(span);
-            int end = spanned.getSpanEnd(span);
-            if (start < 0 || end <= start)
-                continue;
-            if (best == null || end - start > best.end - best.start)
-                best = new TimestampRange(start, end);
-        }
-        return best;
+    public static CharSequence getTimestampText(CharSequence source){
+        TimestampRange range=findTimestampRange(source);
+        return range==null?"":trimTimestamp(source.subSequence(range.start,range.end));
     }
 
-    private CharSequence trimTimestamp(CharSequence timestamp) {
+    private static TimestampRange findTimestampRange(CharSequence source) {
+        if (!(source instanceof Spanned)) return null;
+        Spanned spanned=(Spanned)source;
+        TimestampRange first=null;
+        for(MessageBuilder.TimestampSpan clock:spanned.getSpans(0,source.length(),MessageBuilder.TimestampSpan.class)){
+            int start=spanned.getSpanStart(clock),end=spanned.getSpanEnd(clock);
+            if(start>=0&&end>start&&(first==null||start<first.start))first=new TimestampRange(start,end);
+        }
+        return first;
+    }
+
+    private static CharSequence trimTimestamp(CharSequence timestamp) {
         int start = 0;
         int end = timestamp.length();
         while (start < end && Character.isWhitespace(timestamp.charAt(start)))

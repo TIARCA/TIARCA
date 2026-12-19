@@ -67,27 +67,31 @@ public class ChannelInfoAdapter extends RecyclerView.Adapter {
     }
 
     public static boolean areMemberListEquals(List<NickWithPrefix> list1, List<NickWithPrefix> list2) {
-        if (list1 == list2)
-            return true;
-        if (list1 == null || list2 == null)
-            return false;
-        if (list1.size() != list2.size())
-            return false;
-        for (int i = 0; i < list1.size(); i++) {
-            NickWithPrefix n1 = list1.get(i);
-            NickWithPrefix n2 = list2.get(i);
-            if (n1 == n2)
-                continue;
-            if (n1 == null || n2 == null)
-                return false;
-            if (!java.util.Objects.equals(n1.getNick(), n2.getNick()))
-                return false;
-            String p1 = (n1.getNickPrefixes() != null && n1.getNickPrefixes().toString() != null) ? n1.getNickPrefixes().toString() : "";
-            String p2 = (n2.getNickPrefixes() != null && n2.getNickPrefixes().toString() != null) ? n2.getNickPrefixes().toString() : "";
-            if (!java.util.Objects.equals(p1, p2))
-                return false;
-        }
+        if (list1 == list2) return true;
+        if (list1 == null || list2 == null || list1.size() != list2.size()) return false;
+        for (int i = 0; i < list1.size(); i++)
+            if (!sameMember(list1.get(i), list2.get(i))) return false;
         return true;
+    }
+
+    private static boolean sameMember(NickWithPrefix a, NickWithPrefix b) {
+        return a == b || a != null && b != null && java.util.Objects.equals(a.getNick(), b.getNick())
+                && java.util.Objects.equals(prefix(a), prefix(b));
+    }
+
+    private static String prefix(NickWithPrefix member) {
+        String value = member.getNickPrefixes() == null ? null : member.getNickPrefixes().toString();
+        return value == null ? "" : value;
+    }
+
+    private boolean drawerVisible = true, pendingRefresh;
+
+    public void setDrawerVisible(boolean visible) {
+        drawerVisible = visible;
+        if (visible && pendingRefresh) {
+            pendingRefresh = false;
+            refreshRows(true);
+        }
     }
 
     public void setData(ServerConnectionInfo connection, String channel, String topic, String topicSetBy,
@@ -116,21 +120,21 @@ public class ChannelInfoAdapter extends RecyclerView.Adapter {
         if (!showMemberSearch)
             onDrawerClosed();
 
-        rebuildVisibleMembers();
         SimosnapAvatarManager.requestChannelAccounts(connection, channel,
                 this::notifyVisibleMemberRowsChanged);
-
-        List<AdapterItem> newItems = buildAdapterItems();
-
-        if (requiresFullRefresh(contextChanged, oldMemberCount, newMemberCount)) {
-            mAdapterItems = newItems;
-            notifyDataSetChanged();
-        } else {
-            List<AdapterItem> oldItems = mAdapterItems;
-            mAdapterItems = newItems;
-            DiffUtil.DiffResult diffResult = DiffUtil.calculateDiff(new AdapterItemDiffCallback(oldItems, newItems));
-            diffResult.dispatchUpdatesTo(this);
+        if (!drawerVisible) {
+            pendingRefresh = true;
+            return;
         }
+        refreshRows(requiresFullRefresh(contextChanged, oldMemberCount, newMemberCount));
+    }
+
+    private void refreshRows(boolean full) {
+        rebuildVisibleMembers();
+        List<AdapterItem> old = mAdapterItems;
+        mAdapterItems = buildAdapterItems();
+        if (full) notifyDataSetChanged();
+        else DiffUtil.calculateDiff(new AdapterItemDiffCallback(old, mAdapterItems)).dispatchUpdatesTo(this);
     }
 
     public List<NickWithPrefix> getMembers() {
@@ -227,34 +231,21 @@ public class ChannelInfoAdapter extends RecyclerView.Adapter {
         return mMembers == null ? 0 : mMembers.size();
     }
 
-    private int getMemberHeaderPosition() {
-        return isMemberSearchVisible(getMemberCount()) ? 3 : 2;
-    }
-
-    private int getMemberStart() {
-        for (int i = 0; i < mAdapterItems.size(); i++) {
-            if (mAdapterItems.get(i).type == AdapterItem.TYPE_MEMBER)
-                return i;
-        }
-        return getMemberHeaderPosition() + 1;
-    }
-
     private void setSearchQuery(String query) {
         String normalized = query == null ? "" : query.trim();
         if (TextUtils.equals(mSearchQuery, normalized))
             return;
         mSearchQuery = normalized;
-        rebuildVisibleMembers();
-        List<AdapterItem> oldItems = mAdapterItems;
-        List<AdapterItem> newItems = buildAdapterItems();
-        mAdapterItems = newItems;
-        DiffUtil.DiffResult diffResult = DiffUtil.calculateDiff(new AdapterItemDiffCallback(oldItems, newItems));
-        diffResult.dispatchUpdatesTo(this);
+        if (drawerVisible) refreshRows(false);
+        else pendingRefresh = true;
     }
 
     private void notifyVisibleMemberRowsChanged() {
-        if (!mVisibleMembers.isEmpty())
-            notifyItemRangeChanged(getMemberStart(), mVisibleMembers.size());
+        if (!drawerVisible) pendingRefresh = true;
+        else {
+            int start = isMemberSearchVisible(getMemberCount()) ? 4 : 3;
+            if (mAdapterItems.size() > start) notifyItemRangeChanged(start, mAdapterItems.size() - start);
+        }
     }
 
     private List<AdapterItem> buildAdapterItems() {
@@ -365,15 +356,7 @@ public class ChannelInfoAdapter extends RecyclerView.Adapter {
             if (oldItem.type == AdapterItem.TYPE_MEMBER) {
                 if (!java.util.Objects.equals(oldItem.text, newItem.text))
                     return false;
-                NickWithPrefix n1 = oldItem.nickWithPrefix;
-                NickWithPrefix n2 = newItem.nickWithPrefix;
-                if (n1 == n2)
-                    return true;
-                if (n1 == null || n2 == null)
-                    return false;
-                String p1 = (n1.getNickPrefixes() != null && n1.getNickPrefixes().toString() != null) ? n1.getNickPrefixes().toString() : "";
-                String p2 = (n2.getNickPrefixes() != null && n2.getNickPrefixes().toString() != null) ? n2.getNickPrefixes().toString() : "";
-                return java.util.Objects.equals(p1, p2);
+                return sameMember(oldItem.nickWithPrefix, newItem.nickWithPrefix);
             }
             return true;
         }

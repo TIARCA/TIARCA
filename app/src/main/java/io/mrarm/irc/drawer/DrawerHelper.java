@@ -36,7 +36,7 @@ public class DrawerHelper implements ServerConnectionManager.ConnectionsListener
     private DrawerMenuListAdapter mAdapter;
     private DrawerMenuItem mManageServersItem;
     private DrawerMenuItem mSettingsItem;
-    private boolean mHasRegisteredListeners = false;
+    private boolean mHasRegisteredListeners, unreadDirty;
 
     public DrawerHelper(Activity activity) {
         mActivity = activity;
@@ -86,6 +86,9 @@ public class DrawerHelper implements ServerConnectionManager.ConnectionsListener
 
             @Override
             public void onDrawerSlide(View drawerView, float slideOffset) {
+                if(unreadDirty&&mDrawerLayout.isDrawerVisible(GravityCompat.START)){
+                    unreadDirty=false;mAdapter.notifyDataSetChanged();
+                }
             }
 
             @Override
@@ -203,7 +206,9 @@ public class DrawerHelper implements ServerConnectionManager.ConnectionsListener
     public void onUnreadMessageCountChanged(ServerConnectionInfo info, String channel,
                                             int messageCount, int oldMessageCount) {
         mActivity.runOnUiThread(() -> {
-            mAdapter.notifyChannelUnreadCountChanged(info, channel);
+            if(mDrawerLayout.isDrawerVisible(GravityCompat.START))
+                mAdapter.notifyChannelUnreadCountChanged(info,channel);
+            else unreadDirty=true;
         });
     }
 

@@ -14,7 +14,7 @@ public class MonitoredServersActivity extends ThemedActivity {
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_monitored_servers);
+        setContentView(R.layout.activity_server_list_items);
         setTitle(R.string.title_activity_monitored_users);
         getSupportActionBar().setDisplayHomeAsUpEnabled(true);
 

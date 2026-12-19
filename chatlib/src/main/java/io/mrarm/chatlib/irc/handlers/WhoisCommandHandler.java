@@ -45,6 +45,8 @@ public class WhoisCommandHandler extends RequestResponseCommandHandler<String, W
     }
 
     private final Map<String, WhoisInfo.Builder> currentReply = new ConcurrentHashMap<>();
+    // Only a fresh live 311..318 sequence may enter the passive archive.
+    private final Map<String, Long> archiveReplies = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, TimeoutRequest> pendingTimeouts = new ConcurrentHashMap<>();
     private final long timeoutMillis;
     private volatile OrphanServerReplyListener orphanServerReplyListener;
@@ -91,11 +93,15 @@ public class WhoisCommandHandler extends RequestResponseCommandHandler<String, W
             return;
         }
         WhoisInfo.Builder builder = currentReply.get(nick);
+        if (numeric == RPL_WHOISUSER) {
+            // A new 311 starts a new reply; never carry an account from an
+            // unfinished earlier reply for a reused nickname.
+            builder = new WhoisInfo.Builder();
+            currentReply.put(nick, builder);
+            archiveReplies.remove(nick);
+        }
         if (builder == null) {
-            if (numeric == RPL_WHOISUSER) {
-                builder = new WhoisInfo.Builder();
-                currentReply.put(nick, builder);
-            } else if (numeric == RPL_WHOISSERVER) {
+            if (numeric == RPL_WHOISSERVER) {
                 OrphanServerReplyListener listener = orphanServerReplyListener;
                 if (listener != null)
                     listener.onOrphanServerReply(params);
@@ -107,6 +113,7 @@ public class WhoisCommandHandler extends RequestResponseCommandHandler<String, W
         if (numeric == RPL_WHOISUSER) {
             builder.setUserInfo(replyNick, CommandHandler.getParamWithCheck(params, 2),
                     CommandHandler.getParamWithCheck(params, 3), CommandHandler.getParamOrNull(params, 5));
+            if (liveArchiveReply(sender, tags)) archiveReplies.put(nick, System.currentTimeMillis());
         } else if (numeric == RPL_WHOISSERVER) {
             builder.setServerInfo(CommandHandler.getParamWithCheck(params, 2),
                     CommandHandler.getParamWithCheck(params, 3));
@@ -125,6 +132,7 @@ public class WhoisCommandHandler extends RequestResponseCommandHandler<String, W
             }
         } else if (numeric == RPL_WHOISACCOUNT) {
             builder.setAccount(CommandHandler.getParamWithCheck(params, 2));
+            if (!liveArchiveReply(sender, tags)) archiveReplies.remove(nick);
         } else if (numeric == RPL_WHOISCOUNTRY) {
             // 344 is not universal. Accept only the explicit two-letter value attached
             // to this ongoing WHOIS, not the country name or a guessed DNS suffix.
@@ -137,6 +145,18 @@ public class WhoisCommandHandler extends RequestResponseCommandHandler<String, W
             cancelTimeout(nick);
             currentReply.remove(nick);
             WhoisInfo whoisInfo = builder.build();
+            Long archiveStart = archiveReplies.remove(nick);
+            long now = System.currentTimeMillis();
+            if (archiveStart != null && now >= archiveStart && now - archiveStart <= WHOIS_TIMEOUT_MILLIS
+                    && liveArchiveReply(sender, tags)) {
+                PassiveIdentityObserver observer = connection.getPassiveIdentityObserver();
+                try {
+                    if (observer != null && observer.enabled())
+                        observer.observe(connection.getSupportList().getCaseMapping(),
+                                whoisInfo.getNick(), whoisInfo.getUser(), whoisInfo.getHost(),
+                                whoisInfo.getLoggedInAsAccount(), null, null, null, null, null, now);
+                } catch (RuntimeException ignored) { /* Observers must not disrupt WHOIS. */ }
+            }
             // A completed WHOIS is the freshest server-confirmed away state. Clear stale
             // away flags as well when no RPL_AWAY (301) was included in this reply.
             connection.setUserAway(whoisInfo.getNick(), whoisInfo.getUser(), whoisInfo.getHost(),
@@ -145,6 +165,16 @@ public class WhoisCommandHandler extends RequestResponseCommandHandler<String, W
             connection.getServerStatusData().addMessage(new WhoisStatusMessageInfo(
                     sender != null ? sender.getServerName() : null, new Date(), whoisInfo));
         }
+    }
+
+    private static boolean liveArchiveReply(MessagePrefix sender, Map<String, String> tags) {
+        if (sender == null || sender.getUser() != null || sender.getHost() != null
+                || tags.containsKey("batch")) return false;
+        if (!tags.containsKey("time")) return true;
+        try {
+            return Math.abs(System.currentTimeMillis()
+                    - java.time.Instant.parse(tags.get("time")).toEpochMilli()) <= 300_000L;
+        } catch (RuntimeException ignored) { return false; }
     }
 
     @Override
@@ -166,6 +196,7 @@ public class WhoisCommandHandler extends RequestResponseCommandHandler<String, W
             cancelTimeout(nick);
         super.onDisconnected();
         currentReply.clear();
+        archiveReplies.clear();
     }
 
     @Override
@@ -187,12 +218,14 @@ public class WhoisCommandHandler extends RequestResponseCommandHandler<String, W
         if (!pendingTimeouts.remove(nick, timeout))
             return;
         currentReply.remove(nick);
+        archiveReplies.remove(nick);
         onError(nick, -1, "WHOIS timed out", true);
     }
 
     private void clearRequestState(String nick) {
         cancelTimeout(nick);
         currentReply.remove(nick);
+        archiveReplies.remove(nick);
     }
 
     private void cancelTimeout(String nick) {

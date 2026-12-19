@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="identity_archive_title">Identiteettiarkisto</string>
+    <string name="identity_archive_enable">Ota passiivinen identiteettien keruu kanavilla käyttöön (nyt pois käytöstä)</string>
+    <string name="identity_archive_disable">Poista passiivinen identiteettien keruu kanavilla käytöstä (nyt käytössä)</string>
+    <string name="identity_archive_retention">Teknisen historian säilytysaika: %1$d päivää</string>
+    <string name="identity_archive_retention_title">Teknisen historian säilytysaika</string>
+    <string name="identity_archive_days">%1$d päivää</string>
+    <string name="identity_archive_clear">Poista identiteettiarkisto</string>
+    <string name="identity_archive_done">Identiteettiarkisto päivitetty</string>
+    <string name="identity_archive_failed">Identiteettiarkiston päivitys epäonnistui</string>
+</resources>

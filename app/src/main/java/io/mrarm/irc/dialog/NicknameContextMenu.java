@@ -61,6 +61,13 @@ public final class NicknameContextMenu {
             showWhois(context, connection, targetNick, sourceChannel);
             return true;
         });
+        String archiveNetwork=connection.getIdentityArchiveNetwork();
+        if (!archiveNetwork.isEmpty()) {
+            menu.addItem(R.string.identity_browser_title,R.drawable.ic_info,item -> {
+                IdentityArchiveBrowser.show(context,archiveNetwork,targetNick);
+                return true;
+            });
+        }
         if (!self && !service && connection.getMonitoredUsersManager().isSupported(api.getServerConnectionData())) {
             MonitoredUsersManager monitored = connection.getMonitoredUsersManager();
             boolean alreadyMonitored = monitored.isMonitored(api.getServerConnectionData(), targetNick);

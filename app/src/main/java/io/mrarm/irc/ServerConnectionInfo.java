@@ -44,14 +44,18 @@ import io.mrarm.irc.util.IgnoreListMessageFilter;
 import io.mrarm.irc.util.StubMessageStorageApi;
 import io.mrarm.irc.util.UserAutoRunCommandHelper;
 import io.mrarm.irc.irc.ChannelModeSnapshotHandler;
-import io.mrarm.irc.irc.PrivateConversationReconnectReconciler;
+import io.mrarm.irc.identity.IdentityArchive;
+import io.mrarm.irc.identity.PrivateHistoryRouter;
+import io.mrarm.chatlib.android.storage.PrivateHistoryScope;
+import io.mrarm.irc.irc.PrivateAccountReconnectPolicy;
+import io.mrarm.chatlib.irc.IRCCaseMapping;
+import io.mrarm.chatlib.irc.NumericReplyException;
+import io.mrarm.chatlib.irc.handlers.WhoisCommandHandler;
 import io.mrarm.irc.irc.WhoXAccountHandler;
 import io.mrarm.irc.irc.WhowasCommandHandler;
 import io.mrarm.irc.irc.MonitoredUsersManager;
 import io.mrarm.irc.irc.PrivateQuitCommandHandler;
 import io.mrarm.irc.irc.ServiceMessageCommandHandler;
-import io.mrarm.irc.irc.SelfKickCommandHandler;
-import io.mrarm.chatlib.irc.handlers.KickCommandHandler;
 
 public class ServerConnectionInfo {
 
@@ -65,16 +69,17 @@ public class ServerConnectionInfo {
     private SASLOptions mSASLOptions;
     private SQLiteMiscStorage mSQLiteMiscStorage;
     private boolean mExpandedInDrawer = true;
-    private boolean mConnected = false;
-    private boolean mConnecting = false;
-    private boolean mDisconnecting = false;
-    private boolean mUserDisconnectRequest = false;
-    private long mReconnectQueueTime = -1L;
+    private enum ConnectionState {IDLE,CONNECTING,CONNECTED,DISCONNECTING,CLOSED}
+    private ConnectionState mState=ConnectionState.IDLE;
+    private boolean mUserDisconnectRequest;
+    private long mRetryAt=-1L;
+    private boolean mRetryFallback;
+    private boolean mNetworkAvailable=true;
     private NotificationManager.ConnectionManager mNotificationData;
     private UserAutoRunCommandHelper mAutoRunHelper;
     private final List<InfoChangeListener> mInfoListeners = new ArrayList<>();
     private final List<ChannelListChangeListener> mChannelsListeners = new ArrayList<>();
-    private int mCurrentReconnectAttempt = -1;
+    private int mCurrentReconnectAttempt;
     private final ConnectionDiagnostics mConnectionDiagnostics = new ConnectionDiagnostics();
     private int mActiveAddressIndex = 0;
     /** Number of alternative endpoints tried immediately in the current failover round. */
@@ -84,8 +89,28 @@ public class ServerConnectionInfo {
     private final Set<String> mServiceNicks = new LinkedHashSet<>();
     /** Old query nick -> current nick, for stale channel-list callbacks after NICK. */
     private final Map<String, String> mQueryNickAliases = new LinkedHashMap<>();
+    private final Map<String, PendingPrivateOpen> mPendingPrivateOpens = new LinkedHashMap<>();
+
+    private static final class PendingPrivateOpen {
+        final String nick;
+        final List<String> candidates;
+        final long epoch, generation, revision;
+        final Object token;
+        final List<Runnable> callbacks = new ArrayList<>();
+        PendingPrivateOpen(String nick, List<String> candidates, long epoch, Object token) {
+            this.nick=nick; this.candidates=candidates; this.epoch=epoch; this.token=token;
+            generation=IdentityArchive.generation(); revision=IdentityArchive.moderationRevision();
+        }
+    }
     /** Private nicks already WHOISed on this transport connection. */
-    private final Set<String> mPrivateIdentityLookups = new LinkedHashSet<>();
+    private volatile long mPrivateTransportEpoch;
+    private PrivateHistoryRouter mPrivateHistoryRouter;
+    private static final java.util.concurrent.ExecutorService PRIVATE_ROUTE_WORKER =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread thread=new Thread(r,"PrivateRoute");
+                thread.setDaemon(true);
+                return thread;
+            });
     private final MonitoredUsersManager mMonitoredUsers;
     private final MonitoredUsersNotificationManager mMonitoredUsersNotifications;
     private final android.os.Handler mPrivatePresenceHandler =
@@ -139,23 +164,32 @@ public class ServerConnectionInfo {
     }
 
     public void connect() {
-        synchronized (this) {
-            if (mDisconnecting)
-                throw new RuntimeException("Trying to connect with mDisconnecting set");
-            if (mConnected || mConnecting)
-                return;
-            mConnecting = true;
-            mUserDisconnectRequest = false;
-            mReconnectQueueTime = -1L;
+        connect(false);
+    }
+
+    /** Service recovery, endpoint failover and automatic network reconnection. */
+    public void connectAutomatically() {
+        connect(true);
+    }
+
+    private synchronized void connect(boolean automatic) {
+        if(mState!=ConnectionState.IDLE||(automatic&&mUserDisconnectRequest))return;
+        if(!automatic){
+            io.mrarm.irc.irc.AwayResumeState.clear(mManager.getContext(),getUUID());
+            mCurrentReconnectAttempt=0;
+            mEndpointFailoverAttempts=0;
         }
-        Log.i("ServerConnectionInfo", "Connecting...");
+        cancelRetry();
+        mState=ConnectionState.CONNECTING;
+        mPrivateTransportEpoch++;
+        mPendingPrivateOpens.clear();
+        if(mPrivateHistoryRouter!=null)mPrivateHistoryRouter.reset();
+        mUserDisconnectRequest=false;
 
         List<String> fallbackAddresses = mServerConfig.getConnectionAddresses();
         if (!fallbackAddresses.isEmpty()) {
             mActiveAddressIndex = mActiveAddressIndex % fallbackAddresses.size();
             String activeAddress = fallbackAddresses.get(mActiveAddressIndex);
-            Log.i("ServerConnectionInfo", "Trying endpoint " + (mActiveAddressIndex + 1) +
-                    "/" + fallbackAddresses.size() + ": " + activeAddress);
             mConnectionRequest.setServerAddress(activeAddress, mServerConfig.port);
         }
 
@@ -164,7 +198,21 @@ public class ServerConnectionInfo {
         if (mApi == null || !(mApi instanceof IRCConnection)) {
             connection = new IRCConnection();
             ServerConfigManager configManager = ServerConfigManager.getInstance(mManager.getContext());
-            connection.getServerConnectionData().setMessageStorageApi(new SQLiteMessageStorageApi(configManager.getServerChatLogDir(getUUID())));
+            SQLiteMessageStorageApi storage=new SQLiteMessageStorageApi(configManager.getServerChatLogDir(getUUID()));
+            io.mrarm.irc.identity.PrivateHistoryRouter router=new io.mrarm.irc.identity.PrivateHistoryRouter(
+                    mManager.getContext(),connection.getServerConnectionData(),this::getIdentityArchiveNetwork,getUUID().toString());
+            mPrivateHistoryRouter=router;
+            storage.setPrivateHistoryRouter(router::capture);
+            storage.setPrivateHistoryListeners(scope->{
+                try {
+                    IdentityArchive.get(mManager.getContext()).pinPrivateOwner(getUUID().toString(),scope.owner);
+                    io.mrarm.irc.identity.PrivateHistoryManager.propagateProtection(mManager.getContext(),getUUID(),scope);
+                }
+                catch(RuntimeException e) {Log.w("ServerConnectionInfo","Unable to retain private identity",e);}
+            },owners->io.mrarm.irc.identity.PrivateHistoryManager.reconcile(mManager.getContext(),getUUID(),owners));
+            storage.setChannelInventoryListener(channels->
+                    io.mrarm.irc.identity.PrivateHistoryManager.reconcileChannels(mManager.getContext(),getUUID(),channels));
+            connection.getServerConnectionData().setMessageStorageApi(storage);
             mSQLiteMiscStorage = new SQLiteMiscStorage(configManager.getServerMiscDataFile(getUUID()));
             connection.getServerConnectionData().setChannelDataStorage(new SQLiteChannelDataStorage(mSQLiteMiscStorage));
             connection.getServerConnectionData().getMessageFilterList().addMessageFilter(new IgnoreListMessageFilter(mServerConfig));
@@ -193,23 +241,20 @@ public class ServerConnectionInfo {
                     .unregisterHandler(messageHandler);
             connection.getServerConnectionData().getCommandHandlerList()
                     .registerHandler(new ServiceMessageCommandHandler(messageHandler, this));
-            KickCommandHandler kickHandler = connection.getServerConnectionData()
-                    .getCommandHandlerList().getHandler(KickCommandHandler.class);
-            if (kickHandler != null) {
-                connection.getServerConnectionData().getCommandHandlerList()
-                        .unregisterHandler(kickHandler);
-                connection.getServerConnectionData().getCommandHandlerList()
-                        .registerHandler(new SelfKickCommandHandler(kickHandler));
-            }
             ServerConnectionData monitoredConnectionData = connection.getServerConnectionData();
             // WHOWAS must be installed before the network thread starts so replies are
             // structured regardless of whether the command came from the menu or /WHOWAS.
             WhowasCommandHandler.getOrInstall(monitoredConnectionData).setCallerIdListener(
                     nick -> NotificationManager.getInstance().processCallerIdRequest(this, nick));
+            monitoredConnectionData.setPrivateNickChangeListener((oldNick,newNick) -> {
+                if(!isKnownServiceNick(oldNick)&&hasOpenConversation(oldNick)) {
+                    Runnable transition=router.capturePrivateNickChange(oldNick,newNick);
+                    if(transition!=null)storage.queuePrivateTransition(transition);
+                    followIdentityPrivateNickChange(oldNick,newNick);
+                }
+            });
             connection.getUserInfoApi().subscribeNickChanges((info, oldNick, newNick) -> {
                 renameServiceNick(oldNick, newNick);
-                rememberPrivateConversationNickChange(oldNick, newNick);
-                renamePrivateConversation(oldNick, newNick);
                 mMonitoredUsers.onNickChanged(monitoredConnectionData, oldNick, newNick);
             }, null, null);
             monitoredConnectionData.getCommandHandlerList().registerHandler(mMonitoredUsers);
@@ -238,26 +283,36 @@ public class ServerConnectionInfo {
                 connection.getServerConnectionData().getCommandHandlerList()
                         .registerHandler(new WhoXAccountHandler());
             }
-            connection.addDisconnectListener((IRCConnection conn, Exception reason) -> {
-                Log.w("ServerConnectionInfo", "IRC transport disconnected: " +
-                        reason.getClass().getSimpleName() + ": " + reason.getMessage());
-                notifyDisconnected(conn, reason);
-            });
+            connection.addDisconnectListener(this::notifyDisconnected);
             createdNewConnection = true;
         } else {
             connection = (IRCConnection) mApi;
         }
 
         IRCConnection fConnection = connection;
+        io.mrarm.irc.irc.AwayStateManager.get(this).attachTo(connection);
+        // A new observer captures the actual endpoint for this transport attempt,
+        // including fallback endpoints. It never uses the editable network label.
+        connection.getServerConnectionData().setPassiveIdentityObserver(
+                io.mrarm.irc.identity.IdentityCollector.forEndpoint(mManager.getContext(),
+                        mConnectionRequest.getServerIP(), mConnectionRequest.getServerPort(),
+                        connection.getServerConnectionData().getIdentityCache()));
 
         List<String> rejoinChannels = getChannels();
 
         recordConnectionEvent(connection, "attempt",
                 mManager.getContext().getString(R.string.connection_event_attempt,
                         connectionEndpoint()), null);
+        if(createdNewConnection)setApi(connection);
         connection.connect(mConnectionRequest, (Void v) -> {
+            // Reset old channel/nickname tables once; identity-owned private rows survive.
+            if(fConnection.getMessageStorageApi() instanceof SQLiteMessageStorageApi) {
+                ((SQLiteMessageStorageApi)fConnection.getMessageStorageApi()).resetLegacyHistories(
+                        count->{if(count>0)Log.i("ServerConnectionInfo","Removed legacy message tables: "+count);},
+                        error->Log.w("ServerConnectionInfo","Legacy history cleanup incomplete",error));
+            }
             synchronized (this) {
-                mConnecting = false;
+                if(mState!=ConnectionState.CONNECTING||mApi!=fConnection)return;
                 setConnected(true);
                 mCurrentReconnectAttempt = 0;
                 mEndpointFailoverAttempts = 0;
@@ -279,79 +334,36 @@ public class ServerConnectionInfo {
                 joinChannels.addAll(mServerConfig.autojoinChannels);
             if (rejoinChannels != null && mServerConfig.rejoinChannels)
                 joinChannels.addAll(rejoinChannels);
-            if (joinChannels.size() > 0) {
-                fConnection.joinChannels(joinChannels, ignored -> {
-                    capturePrivateConversationIdentities(rejoinChannels);
-                    reconcilePrivateConversationsAfterReconnect(
-                            fConnection, rejoinChannels, joinChannels);
-                }, null);
-            } else {
-                capturePrivateConversationIdentities(rejoinChannels);
-                reconcilePrivateConversationsAfterReconnect(
-                        fConnection, rejoinChannels, joinChannels);
-            }
+            fConnection.joinChannels(joinChannels, ignored ->
+                    reconcilePrivateConversationsAfterReconnect(fConnection,rejoinChannels,joinChannels),null);
 
         }, (Exception e) -> {
             if (ConnectionDiagnostics.classify(e) == ConnectionDiagnostics.Failure.CERTIFICATE_REJECTED) {
                 Log.d("ServerConnectionInfo", "User rejected the certificate");
                 synchronized (this) {
-                    mUserDisconnectRequest = true;
+                    if(mApi==fConnection&&mState==ConnectionState.CONNECTING){
+                        mUserDisconnectRequest=true;
+                        io.mrarm.irc.irc.AwayResumeState.clear(mManager.getContext(),getUUID());
+                    }
                 }
             }
             notifyDisconnected(fConnection, e);
         });
 
-        if (createdNewConnection) {
-            setApi(connection);
-        }
     }
 
-    private void disconnect(boolean userExecutedQuit) {
-        synchronized (this) {
-            mUserDisconnectRequest = true;
-            mConnectionDiagnostics.clear();
-            mReconnectHandler.removeCallbacks(mReconnectRunnable);
-            if (!isConnected() && isConnecting()) {
-                mConnecting = false;
-                mDisconnecting = true;
-                Thread disconnectThread = new Thread(() -> forceDisconnectSafely());
-                disconnectThread.setName("Disconnect Thread");
-                disconnectThread.start();
-            } else if (isConnected()) {
-                mDisconnecting = true;
-                String message = AppSettings.getDefaultQuitMessage();
-                if (userExecutedQuit) {
-                    try {
-                        ((IRCConnection) mApi).disconnect(null, null);
-                    } catch (RuntimeException e) {
-                        Log.w("ServerConnectionInfo", "Disconnect failed", e);
-                        notifyFullyDisconnected();
-                    }
-                } else {
-                    mApi.quit(message, null, (Exception e) -> {
-                        forceDisconnectSafely();
-                    });
-                }
-            } else {
-                notifyFullyDisconnected();
-            }
-        }
-    }
-
-    private void forceDisconnectSafely() {
-        ChatApi api = getApiInstance();
-        if (!(api instanceof IRCConnection)) {
-            notifyFullyDisconnected();
-            return;
-        }
-        try {
-            ((IRCConnection) api).disconnect(true);
-        } catch (RuntimeException e) {
-            // chatlib 0.3.3 can race with its connect thread and try to close a null socket.
-            // Treat that state as already disconnected instead of crashing the process.
-            Log.w("ServerConnectionInfo", "Forced disconnect failed", e);
-            notifyFullyDisconnected();
-        }
+    private synchronized void disconnect(boolean userExecutedQuit) {
+        mUserDisconnectRequest=true;
+        io.mrarm.irc.irc.AwayResumeState.clear(mManager.getContext(),getUUID());
+        mConnectionDiagnostics.clear();
+        cancelRetry();
+        if(mState==ConnectionState.CLOSED||mState==ConnectionState.DISCONNECTING)return;
+        if(mState==ConnectionState.IDLE){notifyFullyDisconnected();return;}
+        boolean registered=mState==ConnectionState.CONNECTED;
+        mState=ConnectionState.DISCONNECTING;
+        IRCConnection connection=(IRCConnection)mApi;
+        if(!registered||userExecutedQuit)connection.disconnect(true);
+        else connection.quit(AppSettings.getDefaultQuitMessage(),null,error->connection.disconnect(false));
     }
 
     public void disconnect() {
@@ -386,92 +398,77 @@ public class ServerConnectionInfo {
                             message));
     }
 
-    private void notifyDisconnected(IRCConnection connection, Exception reason) {
-        mPrivatePresenceHandler.post(() -> {
-            for (Runnable task : mPendingPrivateOffline.values())
-                mPrivatePresenceHandler.removeCallbacks(task);
+    private synchronized void notifyDisconnected(IRCConnection connection,Exception reason) {
+        if(mApi!=connection||mState==ConnectionState.IDLE||mState==ConnectionState.CLOSED)return;
+        boolean registered=mState==ConnectionState.CONNECTED;
+        boolean disconnecting=mState==ConnectionState.DISCONNECTING;
+        mPrivateTransportEpoch++;
+        mPrivatePresenceHandler.post(()->{
+            for(Runnable task:mPendingPrivateOffline.values())mPrivatePresenceHandler.removeCallbacks(task);
             mPendingPrivateOffline.clear();
         });
         mMonitoredUsers.onDisconnected();
-        synchronized (this) {
-            mPrivateIdentityLookups.clear();
-            // A failed socket can report both the connect error callback and the disconnect
-            // listener. Process that failure once, otherwise two callbacks would skip an
-            // endpoint or unexpectedly queue another reconnect after a user disconnect.
-            if (!mConnected && !mConnecting && !mDisconnecting)
-                return;
-            ConnectionDiagnostics.Failure failure = ConnectionDiagnostics.classify(reason);
-            if (!mDisconnecting && (!mUserDisconnectRequest ||
-                    failure == ConnectionDiagnostics.Failure.CERTIFICATE_REJECTED)) {
-                android.content.Context context = mManager.getContext();
-                String detail = context.getString(failure.messageRes);
-                if (failure == ConnectionDiagnostics.Failure.UNKNOWN && reason != null)
-                    detail += " (" + reason.getClass().getSimpleName() + ")";
-                recordConnectionEvent(connection, "failure." + failure.name(),
-                        context.getString(mConnected ? R.string.connection_event_lost :
-                                R.string.connection_event_failed, connectionEndpoint(), detail), reason);
-            }
-            if (mAutoRunHelper != null)
-                mAutoRunHelper.cancelUserCommandExecution();
+        ConnectionDiagnostics.Failure failure=ConnectionDiagnostics.classify(reason);
+        if(!disconnecting&&(!mUserDisconnectRequest||failure==ConnectionDiagnostics.Failure.CERTIFICATE_REJECTED)){
+            android.content.Context context=mManager.getContext();
+            String detail=context.getString(failure.messageRes);
+            if(failure==ConnectionDiagnostics.Failure.UNKNOWN&&reason!=null)
+                detail+=" ("+reason.getClass().getSimpleName()+")";
+            recordConnectionEvent(connection,"failure."+failure.name(),
+                    context.getString(registered?R.string.connection_event_lost:
+                            R.string.connection_event_failed,connectionEndpoint(),detail),reason);
         }
-        if (isDisconnecting()) {
-            notifyFullyDisconnected();
-            return;
-        }
-        synchronized (this) {
-            setConnected(false);
-            mConnecting = false;
-            if (mDisconnecting) {
-                notifyFullyDisconnected();
-                return;
-            }
-            if (mUserDisconnectRequest)
-                return;
-        }
-        List<String> fallbackAddresses = mServerConfig.getConnectionAddresses();
-        if (fallbackAddresses.size() > 1) {
-            mActiveAddressIndex = (mActiveAddressIndex + 1) % fallbackAddresses.size();
-            if (mEndpointFailoverAttempts < fallbackAddresses.size() - 1) {
+        if(mAutoRunHelper!=null)mAutoRunHelper.cancelUserCommandExecution();
+        if(disconnecting){notifyFullyDisconnected();return;}
+        setConnected(false);
+        if(mUserDisconnectRequest||mState!=ConnectionState.IDLE)return;
+        List<String> addresses=mServerConfig.getConnectionAddresses();
+        if(addresses.size()>1){
+            mActiveAddressIndex=(mActiveAddressIndex+1)%addresses.size();
+            if(mEndpointFailoverAttempts<addresses.size()-1){
                 mEndpointFailoverAttempts++;
-                Log.i("ServerConnectionInfo", "Endpoint failed; trying fallback " +
-                        (mActiveAddressIndex + 1) + "/" + fallbackAddresses.size() +
-                        " immediately");
-                recordConnectionEvent(connection, "fallback",
-                        mManager.getContext().getString(R.string.connection_event_fallback), null);
-                mReconnectQueueTime = System.nanoTime();
-                // Endpoint failover is part of this connection attempt and must not be gated by
-                // the user's later automatic-reconnection preference.
-                mReconnectHandler.post(this::connect);
+                recordConnectionEvent(connection,"fallback",
+                        mManager.getContext().getString(R.string.connection_event_fallback),null);
+                scheduleRetry(0,true);
                 return;
             }
         }
-        // Every configured endpoint has failed once. Only now apply the normal reconnect policy
-        // before starting a new round from the next (normally primary) endpoint.
-        mEndpointFailoverAttempts = 0;
-        int reconnectDelay = mManager.getReconnectDelay(mCurrentReconnectAttempt++);
-        if (reconnectDelay == -1)
-            return;
-        Log.i("ServerConnectionInfo", "Queuing reconnect in " + reconnectDelay + " ms");
-        if (!AppSettings.isReconnectWiFiOnly() ||
-                ServerConnectionManager.isWifiConnected(mManager.getContext()))
-            recordConnectionEvent(connection, "retry.delayMs=" + reconnectDelay,
-                    mManager.getContext().getString(R.string.connection_event_retry,
-                            (int) ((reconnectDelay + 999L) / 1000L)), null);
-        mReconnectQueueTime = System.nanoTime();
-        mReconnectHandler.postDelayed(mReconnectRunnable, reconnectDelay);
+        mEndpointFailoverAttempts=0;
+        int delay=mManager.getReconnectDelay(mCurrentReconnectAttempt);
+        if(delay<0)return;
+        mCurrentReconnectAttempt++;
+        if(!AppSettings.isReconnectWiFiOnly()||ServerConnectionManager.isWifiConnected(mManager.getContext()))
+            recordConnectionEvent(connection,"retry.delayMs="+delay,
+                    mManager.getContext().getString(R.string.connection_event_retry,(delay+999L)/1000L),null);
+        scheduleRetry(delay,false);
     }
 
     private void notifyFullyDisconnected() {
-        synchronized (this) {
-            setConnected(false);
-            mConnecting = false;
-            mDisconnecting = false;
-        }
+        mState=ConnectionState.IDLE;
+        cancelRetry();
+        notifyInfoChanged();
         mManager.notifyConnectionFullyDisconnected(this);
     }
 
+    private void cancelRetry(){
+        mRetryAt=-1;
+        mRetryFallback=false;
+        mReconnectHandler.removeCallbacks(mReconnectRunnable);
+    }
+
+    private void scheduleRetry(long delay,boolean fallback){
+        cancelRetry();
+        mRetryAt=android.os.SystemClock.elapsedRealtime()+delay;
+        mRetryFallback=fallback;
+        mReconnectHandler.postDelayed(mReconnectRunnable,delay);
+    }
+
     public synchronized void close() {
-        Log.i("ServerConnectionInfo", "Closing");
+        if(mState==ConnectionState.CLOSED)return;
+        mState=ConnectionState.CLOSED;
+        cancelRetry();
+        mPrivateTransportEpoch++;
+        if(mApi instanceof IRCConnection)((IRCConnection)mApi).dispose();
         if (getApiInstance() != null) {
             MessageStorageApi m = getApiInstance().getMessageStorageApi();
             if (m != null && m instanceof SQLiteMessageStorageApi)
@@ -481,28 +478,22 @@ public class ServerConnectionInfo {
             connectionData.setMessageStorageApi(new StubMessageStorageApi());
             connectionData.setChannelDataStorage(null);
         }
-        if (mSQLiteMiscStorage != null)
-            mSQLiteMiscStorage.close();
+        if (mSQLiteMiscStorage != null) {
+            SQLiteMiscStorage storage = mSQLiteMiscStorage;
+            mSQLiteMiscStorage = null;
+            storage.close();
+        }
     }
 
-    public void notifyConnectivityChanged(boolean hasAnyConnectivity, boolean hasWifi) {
+    public synchronized void notifyConnectivityChanged(boolean hasAnyConnectivity,boolean hasWifi){
+        mNetworkAvailable=hasAnyConnectivity;
         mReconnectHandler.removeCallbacks(mReconnectRunnable);
-
-        if (!hasAnyConnectivity || !AppSettings.isReconnectEnabled() ||
-                (AppSettings.isReconnectWiFiOnly() && !hasWifi))
-            return;
-        if (AppSettings.isReconnectOnConnectivityChangeEnabled()) {
-            connect(); // this will be ignored if we are already connected
-        } else if (mReconnectQueueTime != -1L) {
-            long reconnectDelay = mManager.getReconnectDelay(mCurrentReconnectAttempt++);
-            if (reconnectDelay == -1)
-                return;
-            reconnectDelay = reconnectDelay - (System.nanoTime() - mReconnectQueueTime) / 1000000L;
-            if (reconnectDelay <= 0L)
-                connect();
-            else
-                mReconnectHandler.postDelayed(mReconnectRunnable, reconnectDelay);
-        }
+        if(mState!=ConnectionState.IDLE||mUserDisconnectRequest||!hasAnyConnectivity)return;
+        if(mRetryFallback){mReconnectHandler.post(mReconnectRunnable);return;}
+        if(!AppSettings.isReconnectEnabled()||(AppSettings.isReconnectWiFiOnly()&&!hasWifi))return;
+        if(AppSettings.isReconnectOnConnectivityChangeEnabled())connectAutomatically();
+        else if(mRetryAt>=0)mReconnectHandler.postDelayed(mReconnectRunnable,
+                Math.max(0,mRetryAt-android.os.SystemClock.elapsedRealtime()));
     }
 
     public UUID getUUID() {
@@ -517,6 +508,12 @@ public class ServerConnectionInfo {
 
     public boolean shouldHideJoinPartMessages() {
         return mServerConfig.shouldHideJoinPartMessages();
+    }
+
+    /** Same endpoint scope used by the passive identity collector. */
+    public String getIdentityArchiveNetwork() {
+        return mConnectionRequest==null?"":io.mrarm.irc.identity.IdentityRecognition.network(
+                mConnectionRequest.getServerIP(),mConnectionRequest.getServerPort());
     }
 
     public String getServerAddress() {
@@ -547,33 +544,19 @@ public class ServerConnectionInfo {
         if (sender == null || sender.getNick() == null || data == null)
             return;
         String nick = sender.getNick();
+        if(mPrivateHistoryRouter!=null)mPrivateHistoryRouter.forget(nick);
         mMonitoredUsers.notePrivateQuit(data, nick);
         cancelPendingPrivateOffline(nick);
         boolean enabled = ChatSettings.shouldShowPrivatePresenceEvents();
         if (!enabled || data.getSupportList().getCaseMapping().equals(nick, data.getUserNick()))
             return;
         String target = findOpenPrivateConversation(nick, data);
-        final String logNick = DiagnosticLog.pseudonym("nick", nick);
-        DiagnosticLog.d("PVT_PRESENCE", () -> "QUIT received nick=" + logNick
-                + " pvtFound=" + (target != null) + " liveQueries="
-                + countPrivateQueries(data.getJoinedChannelList(), data.getSupportList()));
         if (target == null) return;
         io.mrarm.chatlib.dto.MessageSenderInfo info =
                 new io.mrarm.chatlib.dto.MessageSenderInfo(nick, sender.getUser(), sender.getHost(),
                         null, null);
         storePrivatePresence(target, new io.mrarm.chatlib.dto.MessageInfo.Builder(
                 info, reason, io.mrarm.chatlib.dto.MessageInfo.MessageType.QUIT).build());
-    }
-
-    private static int countPrivateQueries(List<String> names,
-            io.mrarm.chatlib.irc.ServerSupportList support) {
-        if (names == null || support == null) return 0;
-        int count = 0;
-        for (String name : names)
-            if (name != null && !name.isEmpty()
-                    && !support.getSupportedChannelTypes().contains(name.charAt(0)))
-                count++;
-        return count;
     }
 
     private void storePrivatePresence(String target, io.mrarm.chatlib.dto.MessageInfo message) {
@@ -637,17 +620,94 @@ public class ServerConnectionInfo {
     }
 
     /** True when a private-query tab with this nickname already exists. */
-    public boolean hasOpenConversation(String nick) {
-        if (nick == null)
-            return false;
-        List<String> channels = getChannels();
-        if (channels == null)
-            return false;
-        for (String channel : channels) {
-            if (nick.equalsIgnoreCase(channel))
-                return true;
+    public boolean hasOpenConversation(String nick) {return hasChannel(nick);}
+
+    /** Keep a prospective query out of the visible list until identity routing finishes. */
+    public boolean beginPrivateOpen(String nick) {
+        ChatApi api=getApiInstance();
+        if (!(api instanceof IRCConnection) || !isConnected() || nick==null || nick.isEmpty()
+                || isKnownServiceNick(nick)) return false;
+        ServerConnectionData data=((IRCConnection)api).getServerConnectionData();
+        Object token=data.getIdentityCache().privateSessionToken(nick);
+        if(token==null)return false;
+        synchronized(this) {
+            String key=nick.toLowerCase(Locale.ROOT);
+            if(mPendingPrivateOpens.containsKey(key)||hasChannel(nick))return false;
+            List<String> candidates=new ArrayList<>();
+            if(mChannels!=null)for(String old:mChannels)
+                if(isPrivateConversationName(old)&&!isKnownServiceNick(old))candidates.add(old);
+            if(candidates.isEmpty())return false;
+            PendingPrivateOpen pending=new PendingPrivateOpen(nick,candidates,mPrivateTransportEpoch,token);
+            mPendingPrivateOpens.put(key,pending);
+            mPrivatePresenceHandler.postDelayed(()->finishPrivateOpen(pending,null),16000);
+            return true;
         }
-        return false;
+    }
+
+    private boolean privateOpenCurrent(PendingPrivateOpen pending, IRCConnection api) {
+        synchronized(this) {
+            return mPendingPrivateOpens.get(pending.nick.toLowerCase(Locale.ROOT))==pending
+                    && mPrivateTransportEpoch==pending.epoch && mApi==api && isConnected()
+                    && IdentityArchive.generation()==pending.generation
+                    && IdentityArchive.moderationRevision()==pending.revision
+                    && api.getServerConnectionData().getIdentityCache().privateSessionToken(pending.nick)==pending.token;
+        }
+    }
+
+    /** Resolve on the storage worker, not the IRC reader or the UI thread. */
+    public void resolvePrivateOpen(String nick) {
+        final PendingPrivateOpen pending;
+        synchronized(this) { pending=mPendingPrivateOpens.get(nick.toLowerCase(Locale.ROOT)); }
+        if(pending==null)return;
+        ChatApi current=getApiInstance();
+        if(!(current instanceof IRCConnection)) {finishPrivateOpen(pending,null);return;}
+        IRCConnection api=(IRCConnection)current;
+        SQLiteMessageStorageApi storage=(SQLiteMessageStorageApi)api.getMessageStorageApi();
+        PRIVATE_ROUTE_WORKER.execute(()->{
+            try {
+                if(!privateOpenCurrent(pending,api)){finishPrivateOpen(pending,null);return;}
+                PrivateHistoryScope target=storage.getPrivateHistoryScope(nick).get();
+                String match=null;
+                if(target!=null&&!target.owner.startsWith("session/"))for(String old:pending.candidates) {
+                    PrivateHistoryScope previous=storage.getPrivateHistoryScope(old).get();
+                    if(!PrivateOpenIdentity.same(target,previous))continue;
+                    if(match!=null){finishPrivateOpen(pending,null);return;}
+                    match=old;
+                }
+                if(match==null||!privateOpenCurrent(pending,api)){finishPrivateOpen(pending,null);return;}
+                final String old=match;
+                api.sendWhois(old,info->finishPrivateOpen(pending,null),error->{
+                    if(error instanceof NumericReplyException
+                            && ((NumericReplyException)error).getErrorCommandId()==WhoisCommandHandler.ERR_NOSUCHNICK
+                            && privateOpenCurrent(pending,api)
+                            && api.getServerConnectionData().getIdentityCache().get(old)==null)
+                        finishPrivateOpen(pending,old);
+                    else finishPrivateOpen(pending,null);
+                });
+            } catch(Exception e) {
+                Log.w("ServerConnectionInfo","Private identity routing failed",e);
+                finishPrivateOpen(pending,null);
+            }
+        });
+    }
+
+    private void finishPrivateOpen(PendingPrivateOpen pending,String oldNick) {
+        List<Runnable> callbacks;
+        ChatApi api;
+        synchronized(this) {
+            String key=pending.nick.toLowerCase(Locale.ROOT);
+            if(mPendingPrivateOpens.get(key)!=pending)return;
+            api=mApi;
+            if(oldNick!=null && api instanceof IRCConnection
+                    && privateOpenCurrent(pending,(IRCConnection)api) && hasChannel(oldNick))
+                followIdentityPrivateNickChange(oldNick,pending.nick);
+            mPendingPrivateOpens.remove(key);
+            callbacks=new ArrayList<>(pending.callbacks);
+        }
+        if(api instanceof IRCConnection && pending.epoch==mPrivateTransportEpoch)
+            setChannels(((IRCConnection)api).getServerConnectionData().getJoinedChannelList());
+        if(api==getApiInstance() && pending.epoch==mPrivateTransportEpoch)
+            for(Runnable callback:callbacks)callback.run();
     }
 
     public synchronized ChatApi getApiInstance() {
@@ -666,26 +726,26 @@ public class ServerConnectionInfo {
 
     public boolean isConnected() {
         synchronized (this) {
-            return mConnected;
+            return mState==ConnectionState.CONNECTED;
         }
     }
 
     public void setConnected(boolean connected) {
         synchronized (this) {
-            mConnected = connected;
+            mState=connected?ConnectionState.CONNECTED:ConnectionState.IDLE;
         }
         notifyInfoChanged();
     }
 
     public boolean isConnecting() {
         synchronized (this) {
-            return mConnecting;
+            return mState==ConnectionState.CONNECTING;
         }
     }
 
     public boolean isDisconnecting() {
         synchronized (this) {
-            return mDisconnecting;
+            return mState==ConnectionState.DISCONNECTING;
         }
     }
 
@@ -752,201 +812,173 @@ public class ServerConnectionInfo {
         return !data.getSupportList().getSupportedChannelTypes().contains(name.charAt(0));
     }
 
-    private void rememberPrivateConversationNickChange(String oldNick, String newNick) {
-        WhoXAccountHandler handler = getWhoXAccountHandler();
-        if (handler != null)
-            handler.renameNick(oldNick, newNick);
-    }
-
-    /**
-     * Captures a stable IRC account for private queries while their current nickname is known.
-     * This is intentionally best-effort and never blocks opening the conversation.
-     */
-    private void capturePrivateConversationIdentities(List<String> channels) {
-        if (!isConnected() || channels == null)
-            return;
-        for (String channel : channels)
-            capturePrivateConversationIdentity(channel);
-    }
-
-    private void capturePrivateConversationIdentity(String nick) {
-        if (!isConnected() || !isPrivateConversationName(nick))
-            return;
-        WhoXAccountHandler handler = getWhoXAccountHandler();
-        if (handler == null || handler.getAccount(nick) != null)
-            return;
-
-        String key = nick.toLowerCase(Locale.ROOT);
-        synchronized (this) {
-            if (!mPrivateIdentityLookups.add(key))
-                return;
+    private void reconcilePrivateConversationsAfterReconnect(IRCConnection connection,
+            List<String> previousChannels,List<String> joinedChannels) {
+        if(previousChannels==null)return;
+        long epoch=mPrivateTransportEpoch;
+        ServerConnectionData data=connection.getServerConnectionData();
+        SQLiteMessageStorageApi storage=(SQLiteMessageStorageApi)connection.getMessageStorageApi();
+        for(String nick:previousChannels) {
+            if(!isPrivateConversationName(nick)||!hasOpenConversation(nick)||isKnownServiceNick(nick))continue;
+            connection.sendWhois(nick,info->{
+                if(epoch!=mPrivateTransportEpoch||!isConnected()||!hasOpenConversation(nick)
+                        ||info==null||!data.getSupportList().getCaseMapping().equals(nick,info.getNick())
+                        ||info.getUser()==null||info.getHost()==null)return;
+                data.getIdentityCache().note(nick,info.getUser(),info.getHost(),
+                        info.getLoggedInAsAccount()==null?"*":info.getLoggedInAsAccount());
+                java.util.function.Supplier<PrivateHistoryScope> captured=mPrivateHistoryRouter.captureVerifiedPeer(nick);
+                if(captured!=null)storage.queuePrivateTransition(()->{
+                    if(epoch==mPrivateTransportEpoch){captured.get();storage.refreshPrivateHistory(nick);}
+                });
+            },error->{
+                if(epoch==mPrivateTransportEpoch&&isConnected()&&hasOpenConversation(nick)
+                        &&error instanceof NumericReplyException
+                        &&((NumericReplyException)error).getErrorCommandId()==WhoisCommandHandler.ERR_NOSUCHNICK
+                        &&mPrivateHistoryRouter.restoreOfflineView(nick))
+                    storage.refreshPrivateHistory(nick);
+            });
         }
-        ChatApi api = getApiInstance();
-        if (api == null)
-            return;
-        api.sendWhois(nick, info -> {
-            if (info != null)
-                handler.remember(info.getNick(), info.getLoggedInAsAccount());
-        }, error -> {
-            // A user without an account, or a nick that disappeared meanwhile, is simply left
-            // unresolved. The lookup may be retried on a later transport connection.
+        WhoXAccountHandler handler=getWhoXAccountHandler();
+        if(handler!=null)
+            reconcileIdentityPrivateTargets(connection,handler,previousChannels,joinedChannels);
+    }
+
+    /** A real incoming PVT from a reused old nickname is a new query, not an
+     * alias of the previous occupant's renamed tab. */
+    public boolean clearPrivateAliasForIncoming(String nick) {
+        if(nick==null)return false;
+        synchronized(this) {
+            String key=nick.toLowerCase(Locale.ROOT);
+            if(mQueryNickAliases.remove(key)==null)return false;
+            return true;
+        }
+    }
+
+    /** Reconcile the live target of an open PVT, not its stored history.
+     * A fresh WHOX/WHOIS confirms which nickname currently owns an existing
+     * account anchor. The same Identity Engine still decides storage ownership. */
+    private boolean privateRouteCurrent(IRCConnection connection,String network,IRCCaseMapping mapping,long epoch,long generation) {
+        return epoch==mPrivateTransportEpoch&&generation==IdentityArchive.generation()&&isConnected()
+                &&connection==getApiInstance()
+                &&network.equals(getIdentityArchiveNetwork())
+                &&mapping==connection.getServerConnectionData().getSupportList().getCaseMapping();
+    }
+
+    private void reconcileIdentityPrivateTargets(IRCConnection connection,WhoXAccountHandler handler,
+            List<String> previous,List<String> joined) {
+        PrivateHistoryRouter router=mPrivateHistoryRouter;
+        if(router==null)return;
+        String network=getIdentityArchiveNetwork();
+        IRCCaseMapping mapping=connection.getServerConnectionData().getSupportList().getCaseMapping();
+        long epoch=mPrivateTransportEpoch,g=IdentityArchive.generation();
+        List<String> queries=new ArrayList<>(),scan=new ArrayList<>();
+        Map<String,String> owners=new LinkedHashMap<>();
+        for(String nick:previous)if(isPrivateConversationName(nick)) {
+            String owner=router.priorAccountOwner(nick,mapping);
+            if(owner!=null) {queries.add(nick);owners.put(nick,owner);}
+        }
+        for(String channel:joined)if(channel!=null&&!channel.isEmpty()&&!isPrivateConversationName(channel)
+                &&!scan.contains(channel))scan.add(channel);
+        if(queries.isEmpty()||scan.isEmpty()||network.isEmpty())return;
+        PRIVATE_ROUTE_WORKER.execute(()->{
+            try {
+                if(!privateRouteCurrent(connection,network,mapping,epoch,g))return;
+                IdentityArchive archive=IdentityArchive.get(mManager.getContext());
+                String prefix=archive.archiveInstance()+"/account/";
+                Map<String,String> accounts=new LinkedHashMap<>();
+                for(String nick:queries) {
+                    String owner=owners.get(nick);
+                    if(!owner.startsWith(prefix))continue;
+                    IdentityArchive.AccountAnchor anchor=archive.readAccountAnchor(Long.parseLong(owner.substring(prefix.length())));
+                    if(anchor!=null&&network.equals(anchor.network)&&anchor.mapping==mapping)
+                        accounts.put(nick,anchor.account);
+                }
+                if(accounts.isEmpty())return;
+                Map<String,String> observed=new LinkedHashMap<>();
+                AtomicInteger pending=new AtomicInteger(scan.size());
+                java.util.concurrent.atomic.AtomicBoolean failed=new java.util.concurrent.atomic.AtomicBoolean();
+                for(String channel:scan) {
+                    if(!privateRouteCurrent(connection,network,mapping,epoch,g))return;
+                    java.util.concurrent.atomic.AtomicBoolean finished=new java.util.concurrent.atomic.AtomicBoolean();
+                    Runnable done=()->{
+                        if(!finished.compareAndSet(false,true))return;
+                        if(pending.decrementAndGet()==0&&!failed.get()
+                                &&privateRouteCurrent(connection,network,mapping,epoch,g)) {
+                            Map<String,String> snapshot;
+                            synchronized(observed) {snapshot=new LinkedHashMap<>(observed);}
+                            Map<String,String> renames=PrivateAccountReconnectPolicy.findRenames(
+                                    queries,accounts,snapshot,mapping);
+                            for(Map.Entry<String,String> rename:renames.entrySet())
+                                verifyIdentityPrivateTarget(connection,network,mapping,epoch,g,
+                                        rename.getKey(),rename.getValue(),owners.get(rename.getKey()),accounts.get(rename.getKey()));
+                        }
+                    };
+                    String token=handler.begin(channel,done,(nick,account)->{
+                        boolean relevant=false;
+                        for(String query:queries)if(mapping.equals(query,nick)) {relevant=true;break;}
+                        if(!relevant&&PrivateAccountReconnectPolicy.authenticated(account))
+                            for(String expected:accounts.values())if(mapping.equals(expected,account)) {relevant=true;break;}
+                        if(!relevant)return;
+                        synchronized(observed) {
+                            String existing=null;
+                            for(String n:observed.keySet())if(mapping.equals(n,nick)) {existing=n;break;}
+                            if(existing!=null) {
+                                if(!mapping.equals(observed.get(existing),account))failed.set(true);
+                            } else observed.put(nick,account);
+                        }
+                    });
+                    connection.sendCommandRaw(WhoXAccountHandler.query(channel,token),null,error->{failed.set(true);done.run();});
+                }
+            } catch(RuntimeException e) {Log.w("ServerConnectionInfo","Private target reconciliation unavailable");}
         });
     }
 
-    /**
-     * Reconciles PVT tabs after reconnect without guessing from nickname spelling. Historical
-     * nick -> account identity is matched against fresh WHOX data from the channels we rejoin.
-     */
-    private void reconcilePrivateConversationsAfterReconnect(IRCConnection connection,
-                                                              List<String> previousChannels,
-                                                              List<String> joinedChannels) {
-        WhoXAccountHandler handler = getWhoXAccountHandler();
-        if (handler == null || previousChannels == null || joinedChannels == null)
-            return;
-
-        Map<String, String> knownAccounts = handler.snapshotKnownAccounts();
-        List<String> privateQueries = new ArrayList<>();
-        for (String item : previousChannels) {
-            if (isPrivateConversationName(item) && getAccountIgnoreCase(knownAccounts, item) != null)
-                privateQueries.add(item);
-        }
-        if (privateQueries.isEmpty())
-            return;
-
-        List<String> scanChannels = new ArrayList<>();
-        for (String item : joinedChannels) {
-            if (item == null || item.isEmpty() || isPrivateConversationName(item))
-                continue;
-            boolean duplicate = false;
-            for (String existing : scanChannels) {
-                if (existing.equalsIgnoreCase(item)) {
-                    duplicate = true;
-                    break;
-                }
-            }
-            if (!duplicate)
-                scanChannels.add(item);
-        }
-        if (scanChannels.isEmpty())
-            return;
-
-        AtomicInteger pending = new AtomicInteger(scanChannels.size());
-        Runnable scanFinished = () -> {
-            if (pending.decrementAndGet() == 0)
-                applyPrivateConversationReconnectMatches(
-                        handler, privateQueries, knownAccounts);
-        };
-        for (String channel : scanChannels) {
-            String token = handler.begin(channel, scanFinished);
-            connection.sendCommandRaw("WHO " + channel + " %tna," + token, null,
-                    error -> scanFinished.run());
-        }
+    private void verifyIdentityPrivateTarget(IRCConnection connection,String network,IRCCaseMapping mapping,
+            long epoch,long generation,String oldNick,String newNick,String owner,String account) {
+        if(owner==null||account==null||!privateRouteCurrent(connection,network,mapping,epoch,generation)
+                ||!hasOpenConversation(oldNick)||hasOpenConversation(newNick))return;
+        connection.sendWhois(oldNick,info->{},error->{
+            if(!(error instanceof NumericReplyException)
+                    ||((NumericReplyException)error).getErrorCommandId()!=WhoisCommandHandler.ERR_NOSUCHNICK
+                    ||!privateRouteCurrent(connection,network,mapping,epoch,generation))return;
+            connection.sendWhois(newNick,info->{
+                if(info==null||!privateRouteCurrent(connection,network,mapping,epoch,generation)
+                        ||!mapping.equals(newNick,info.getNick())||!mapping.equals(account,info.getLoggedInAsAccount())
+                        ||info.getUser()==null||info.getHost()==null)return;
+                ServerConnectionData data=connection.getServerConnectionData();
+                data.getIdentityCache().note(newNick,info.getUser(),info.getHost(),info.getLoggedInAsAccount());
+                java.util.function.Supplier<PrivateHistoryScope> captured=mPrivateHistoryRouter.captureVerifiedPeer(newNick);
+                if(captured==null)return;
+                PRIVATE_ROUTE_WORKER.execute(()->{
+                    PrivateHistoryScope resolved=captured.get();
+                    io.mrarm.chatlib.irc.IrcIdentityCache.Identity live=data.getIdentityCache().get(newNick);
+                    if(resolved!=null&&owner.equals(resolved.owner)&&privateRouteCurrent(connection,network,mapping,epoch,generation)
+                            &&hasOpenConversation(oldNick)&&!hasOpenConversation(newNick)
+                            &&data.getIdentityCache().get(oldNick)==null&&live!=null&&live.accountKnown
+                            &&mapping.equals(account,live.account)&&info.getUser().equals(live.ident)
+                            &&info.getHost().equalsIgnoreCase(live.host))
+                        followIdentityPrivateNickChange(oldNick,newNick);
+                });
+            },failure->{});
+        });
     }
 
-    private void applyPrivateConversationReconnectMatches(WhoXAccountHandler handler,
-                                                           List<String> privateQueries,
-                                                           Map<String, String> knownAccounts) {
-        Map<String, String> renames = PrivateConversationReconnectReconciler.findRenames(
-                privateQueries, knownAccounts, handler.snapshotCurrentAccounts());
-        for (Map.Entry<String, String> rename : renames.entrySet()) {
-            String oldNick = rename.getKey();
-            String newNick = rename.getValue();
-            if (!hasOpenConversation(oldNick))
-                continue;
-
-            // WHOX/account matching identifies the likely current nick. Confirm that the old nick
-            // itself is no longer online before changing the visible query.
-            ChatApi api = getApiInstance();
-            if (api == null)
-                continue;
-            api.sendWhois(oldNick, info -> {
-                if (info != null)
-                    handler.remember(info.getNick(), info.getLoggedInAsAccount());
-            }, error -> {
-                if (isConnected() && hasOpenConversation(oldNick))
-                    renamePrivateConversation(oldNick, newNick);
-            });
+    /** A server NICK only changes the live destination. The identity-scoped
+     * store has no nickname table to rename, and the previous row IDs survive. */
+    private void followIdentityPrivateNickChange(String oldNick,String newNick) {
+        if(oldNick==null||newNick==null||oldNick.equalsIgnoreCase(newNick))return;
+        if(mPrivateHistoryRouter!=null)mPrivateHistoryRouter.forget(oldNick);
+        synchronized(this) {
+            if(!PrivateConversationAliases.hasVisibleConversationForCurrentNick(mChannels,mQueryNickAliases,oldNick))return;
+            PrivateConversationAliases.recordNickChange(mQueryNickAliases,oldNick,newNick);
         }
-    }
-
-    private static String getAccountIgnoreCase(Map<String, String> accounts, String nick) {
-        if (accounts == null || nick == null)
-            return null;
-        for (Map.Entry<String, String> entry : accounts.entrySet()) {
-            if (entry.getKey() != null && entry.getKey().equalsIgnoreCase(nick))
-                return entry.getValue();
-        }
-        return null;
-    }
-
-    /** Follows a user's NICK change instead of opening a second private-query tab. */
-    private void renamePrivateConversation(String oldNick, String newNick) {
-        if (oldNick == null || newNick == null || oldNick.equalsIgnoreCase(newNick))
-            return;
-
-        synchronized (this) {
-            if (!PrivateConversationAliases.hasVisibleConversationForCurrentNick(
-                    mChannels, mQueryNickAliases, oldNick))
-                return;
-            PrivateConversationAliases.recordNickChange(mQueryNickAliases, oldNick, newNick);
-        }
-
-        MessageStorageApi storage = getApiInstance().getMessageStorageApi();
-        if (storage instanceof SQLiteMessageStorageApi) {
-            /*
-             * Keep the visible query on the old nickname until its persistent history has moved.
-             * ChatPagerAdapter creates a new ChatMessagesFragment when the visible nickname
-             * changes. Publishing that change first lets the new fragment load an empty history
-             * and it will not automatically reload when the asynchronous DB migration finishes.
-             *
-             * SQLiteMessageStorageApi is single-threaded, so rapid A -> B -> C nickname changes
-             * are migrated and finalized in the same order.
-             */
-            ((SQLiteMessageStorageApi) storage).renameChannel(oldNick, newNick,
-                    ignored -> finishPrivateConversationRename(oldNick, newNick),
-                    error -> {
-                        Log.w("ServerConnectionInfo", "Unable to rename query history", error);
-                        // Do not switch to an empty query if its persistent history
-                        // did not move. Keep the old tab visible for a later retry.
-                        synchronized (ServerConnectionInfo.this) {
-                            String oldKey = oldNick.toLowerCase(Locale.ROOT);
-                            if (newNick.equalsIgnoreCase(mQueryNickAliases.get(oldKey)))
-                                mQueryNickAliases.remove(oldKey);
-                        }
-                    });
-        } else {
-            finishPrivateConversationRename(oldNick, newNick);
-        }
-    }
-
-    private void finishPrivateConversationRename(String oldNick, String newNick) {
-        List<String> renamed;
-        synchronized (this) {
-            renamed = mChannels == null ? new ArrayList<>() : new ArrayList<>(mChannels);
-        }
-        boolean destinationExists = false;
-        for (String channel : renamed) {
-            if (channel.equalsIgnoreCase(newNick)) {
-                destinationExists = true;
-                break;
-            }
-        }
-        for (int i = renamed.size() - 1; i >= 0; i--) {
-            if (!renamed.get(i).equalsIgnoreCase(oldNick))
-                continue;
-            if (destinationExists)
-                renamed.remove(i);
-            else {
-                renamed.set(i, newNick);
-                destinationExists = true;
-            }
-        }
+        if(mPrivateHistoryRouter!=null)mPrivateHistoryRouter.renameConversation(oldNick,newNick);
         mChatUIData.renameChannel(oldNick, newNick);
         mNotificationData.discardRenamedChannel(oldNick);
-        // The SQLite rename/merge is complete. Queued alerts must now open the new
-        // PVT rather than an obsolete nickname, without using remapped row IDs.
+        // Update only the visible target; stored private rows retain their IDs.
         NotificationManager.getInstance().onPrivateConversationRenamed(this, oldNick, newNick);
-        setChannels(renamed);
+        List<String> channels = getChannels();
+        setChannels(channels == null ? Collections.emptyList() : channels);
     }
 
     /** Deliberately conservative: an IRCop alone is not treated as a service. */
@@ -967,14 +999,10 @@ public class ServerConnectionInfo {
         return serviceName || serviceIdentity;
     }
 
-    public boolean hasChannel(String channel) {
-        synchronized (this) {
-            for (String c : mChannels) {
-                if (c.equalsIgnoreCase(channel))
-                    return true;
-            }
-            return false;
-        }
+    public synchronized boolean hasChannel(String channel) {
+        if(channel==null||mChannels==null)return false;
+        for(String c:mChannels)if(channel.equalsIgnoreCase(c))return true;
+        return false;
     }
 
     /**
@@ -992,11 +1020,46 @@ public class ServerConnectionInfo {
                 .getServerConnectionData().getSupportList().getSupportedChannelTypes()
                 .contains(target.charAt(0)))
             return;
-        mApi.joinChannels(Collections.singletonList(target), ignored -> {
-            capturePrivateConversationIdentity(target);
-            if (onRegistered != null)
-                onRegistered.run();
-        }, null);
+        ChatApi api=mApi;
+        Runnable open=()->{
+            boolean pending=beginPrivateOpen(target);
+            api.joinChannels(Collections.singletonList(target), ignored -> {
+                boolean deferred=false;
+                synchronized(this) {
+                    PendingPrivateOpen opening=mPendingPrivateOpens.get(target.toLowerCase(Locale.ROOT));
+                    if(opening!=null && onRegistered!=null) {
+                        opening.callbacks.add(onRegistered);
+                        deferred=true;
+                    }
+                }
+                if(pending)resolvePrivateOpen(target);
+                if(!deferred && onRegistered!=null)onRegistered.run();
+            }, error->{
+                if(pending) {
+                    PendingPrivateOpen opening;
+                    synchronized(this) {opening=mPendingPrivateOpens.get(target.toLowerCase(Locale.ROOT));}
+                    if(opening!=null)finishPrivateOpen(opening,null);
+                }
+            });
+        };
+        if(isConnected()
+                &&api instanceof ServerConnectionApi&&!isKnownServiceNick(target)) {
+            ServerConnectionData data=((ServerConnectionApi)api).getServerConnectionData();
+            synchronized(this) {mQueryNickAliases.remove(target.toLowerCase(Locale.ROOT));}
+            io.mrarm.chatlib.irc.IrcIdentityCache.Identity peer=data.getIdentityCache().get(target);
+            if(peer==null||peer.ident==null||peer.host==null||!peer.accountKnown) {
+                long epoch=mPrivateTransportEpoch;
+                api.sendWhois(target,info->{
+                    if(api!=getApiInstance()||epoch!=mPrivateTransportEpoch)return;
+                    if(info!=null&&data.getSupportList().getCaseMapping().equals(target,info.getNick()))
+                        data.getIdentityCache().note(target,info.getUser(),info.getHost(),
+                                info.getLoggedInAsAccount()==null?"*":info.getLoggedInAsAccount());
+                    open.run();
+                },error->{if(api==getApiInstance()&&epoch==mPrivateTransportEpoch)open.run();});
+                return;
+            }
+        }
+        open.run();
     }
 
     /** Adds a locally stored query to the visible tabs without requiring the nick to be online. */
@@ -1009,7 +1072,6 @@ public class ServerConnectionInfo {
         }
         channels.add(channel);
         setChannels(channels);
-        capturePrivateConversationIdentity(channel);
     }
 
     /** Removes a locally opened query, such as a service conversation. */
@@ -1048,8 +1110,10 @@ public class ServerConnectionInfo {
         synchronized (this) {
             aliases = new LinkedHashMap<>(mQueryNickAliases);
         }
-        for (String target : PrivateConversationAliases.buildCloseTargets(aliases, channel))
+        for (String target : PrivateConversationAliases.buildCloseTargets(aliases, channel)) {
+            if(mPrivateHistoryRouter!=null)mPrivateHistoryRouter.closeConversation(target);
             getApiInstance().leaveChannel(target, reason, null, null);
+        }
     }
 
     public void setChannels(List<String> channels) {
@@ -1058,6 +1122,8 @@ public class ServerConnectionInfo {
         List<String> normalized = new ArrayList<>();
         synchronized (this) {
             for (String channel : channels) {
+                if(channel!=null && mPendingPrivateOpens.containsKey(channel.toLowerCase(Locale.ROOT)))
+                    continue;
                 String resolved = channel;
                 String alias = channel == null ? null :
                         mQueryNickAliases.get(channel.toLowerCase(Locale.ROOT));
@@ -1078,7 +1144,6 @@ public class ServerConnectionInfo {
         synchronized (this) {
             mChannels = normalized;
         }
-        capturePrivateConversationIdentities(normalized);
         if (getApiInstance() instanceof ServerConnectionApi) {
             ServerConnectionData data =
                     ((ServerConnectionApi) getApiInstance()).getServerConnectionData();
@@ -1158,13 +1223,16 @@ public class ServerConnectionInfo {
         mManager.notifyConnectionInfoChanged(this);
     }
 
-    private Runnable mReconnectRunnable = () -> {
-        mReconnectQueueTime = -1L;
-        if (!AppSettings.isReconnectEnabled() || (AppSettings.isReconnectWiFiOnly() &&
-                !ServerConnectionManager.isWifiConnected(mManager.getContext())))
-            return;
-        this.connect();
-    };
+    private final Runnable mReconnectRunnable=()->runRetry();
+
+    private synchronized void runRetry(){
+        if(mRetryAt<0||mState!=ConnectionState.IDLE||mUserDisconnectRequest||!mNetworkAvailable)return;
+        if(!mRetryFallback&&(!AppSettings.isReconnectEnabled()||
+                (AppSettings.isReconnectWiFiOnly()&&!ServerConnectionManager.isWifiConnected(mManager.getContext()))))return;
+        long remaining=mRetryAt-android.os.SystemClock.elapsedRealtime();
+        if(remaining>0)mReconnectHandler.postDelayed(mReconnectRunnable,remaining);
+        else connectAutomatically();
+    }
 
     public interface InfoChangeListener {
         void onConnectionInfoChanged(ServerConnectionInfo connection);

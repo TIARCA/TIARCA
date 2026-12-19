@@ -15,9 +15,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.PopupMenu;
 import androidx.appcompat.widget.Toolbar;
 import android.view.LayoutInflater;
-import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.widget.TextView;
 
@@ -30,6 +28,7 @@ import io.mrarm.irc.DirectShareManager;
 import io.mrarm.irc.MainActivity;
 import io.mrarm.irc.NotificationManager;
 import io.mrarm.irc.R;
+import android.os.Trace;
 import io.mrarm.irc.ServerConnectionInfo;
 import io.mrarm.irc.ServerConnectionManager;
 import io.mrarm.irc.config.ChatSettings;
@@ -54,12 +53,14 @@ public class ChatFragment extends Fragment implements
     private ViewPager2 mViewPager;
     private TabLayoutMediator mTabLayoutMediator;
     private ViewPager2.OnPageChangeCallback mPageChangeCallback;
-    private RecyclerView.AdapterDataObserver mPagerDataObserver;
+    private long mRepairId=-1;
+    private ViewPager2 mSyncPager;
     private ChatFragmentSendMessageHelper mSendHelper;
     private int mNormalToolbarInset;
     private OneTimeMessageJump mMessageJump;
     private String mAutoOpenChannel;
     private boolean mForceServerMenuContext;
+    private boolean mChangingChannels;
 
     public static ChatFragment newInstance(ServerConnectionInfo server, String channel, String messageId) {
         ChatFragment fragment = new ChatFragment();
@@ -113,6 +114,9 @@ public class ChatFragment extends Fragment implements
             @Override
             public void onPageSelected(int i) {
                 super.onPageSelected(i);
+                scheduleComposerSync();
+                if (i < 0 || i >= mSectionsPagerAdapter.getItemCount())
+                    return;
                 String channel = mSectionsPagerAdapter.getChannel(i);
                 ((MainActivity) getActivity()).getDrawerHelper().setSelectedChannel(mConnectionInfo,
                         channel);
@@ -127,6 +131,16 @@ public class ChatFragment extends Fragment implements
                 if (fragment != null)
                     fragment.updateParentCurrentChannel();
             }
+
+            @Override
+            public void onPageScrolled(int position,float offset,int pixels) {
+                if(pixels==0)scheduleComposerSync();
+            }
+
+            @Override
+            public void onPageScrollStateChanged(int state) {
+                scheduleComposerSync();
+            }
         };
         mViewPager.registerOnPageChangeCallback(mPageChangeCallback);
 
@@ -134,25 +148,19 @@ public class ChatFragment extends Fragment implements
         mConnectionInfo.addOnChannelInfoChangeListener(this);
 
         mTabLayout = rootView.findViewById(R.id.tabs);
-        mTabLayoutMediator = new TabLayoutMediator(mTabLayout, mViewPager,
-                this::configureTab);
+        mTabLayoutMediator = new TabLayoutMediator(mTabLayout,mViewPager,true,false,this::configureTab);
         mTabLayoutMediator.attach();
 
-        mPagerDataObserver = new RecyclerView.AdapterDataObserver() {
-            @Override
-            public void onChanged() {
-                updateTabLayoutTabs();
-            }
-        };
-        mSectionsPagerAdapter.registerAdapterDataObserver(mPagerDataObserver);
         mConnectionInfo.getNotificationManager().addUnreadMessageCountCallback(this);
-        updateTabLayoutTabs();
+        mViewPager.getChildAt(0).addOnLayoutChangeListener((v,a,b,c,d,e,f,g,h)->scheduleComposerSync());
 
         rootView.addOnLayoutChangeListener((View v, int left, int top, int right, int bottom,
                                             int oldLeft, int oldTop, int oldRight, int oldBottom) -> {
             int height = bottom - top;
-            mAppBar.post(() -> {
-                if (!isAdded())
+            if(height==oldBottom-oldTop)return;
+            AppBarLayout appBar=mAppBar;
+            appBar.post(() -> {
+                if(!isAdded()||mSendHelper==null||mAppBar!=appBar||getView()!=rootView)
                     return;
                 if (height < getResources().getDimensionPixelSize(R.dimen.collapse_toolbar_activate_height)) {
                     mAppBar.setVisibility(View.GONE);
@@ -162,13 +170,9 @@ public class ChatFragment extends Fragment implements
                 }
             });
         });
-        mTabLayout.addOnLayoutChangeListener((View v, int left, int top, int right, int bottom, int oldLeft, int oldTop, int oldRight, int oldBottom) -> {
-            if (left == oldLeft && top == oldTop && right == oldRight && bottom == oldBottom)
-                return;
-            mTabLayout.setScrollPosition(mTabLayout.getSelectedTabPosition(), 0.f, false);
-        });
-
         mSendHelper = new ChatFragmentSendMessageHelper(this, rootView);
+        mSendHelper.setCurrentChannel(getCurrentChannel());
+        scheduleComposerSync();
         String sendText = getArguments().getString(ARG_SEND_MESSAGE_TEXT);
         if (sendText != null)
             mSendHelper.setMessageText(sendText);
@@ -181,29 +185,23 @@ public class ChatFragment extends Fragment implements
 
     @Override
     public void onDestroyView() {
-        if (mSectionsPagerAdapter != null && mPagerDataObserver != null)
-            mSectionsPagerAdapter.unregisterAdapterDataObserver(mPagerDataObserver);
+        mSyncPager=null;
         if (mViewPager != null && mPageChangeCallback != null)
             mViewPager.unregisterOnPageChangeCallback(mPageChangeCallback);
         if (mTabLayoutMediator != null)
             mTabLayoutMediator.detach();
-        if (mSendHelper != null)
-            mSendHelper.setCurrentChannel(null);
-        if (mConnectionInfo == null) {
-            super.onDestroyView();
-            return;
+        if (mSendHelper != null) {
+            mSendHelper.saveDraft();
+            mSendHelper = null;
         }
-        mConnectionInfo.removeOnChannelListChangeListener(this);
-        mConnectionInfo.removeOnChannelInfoChangeListener(this);
-        mConnectionInfo.getNotificationManager().removeUnreadMessageCountCallback(this);
-        SettingsHelper.unregisterCallbacks(this);
+        if(mConnectionInfo!=null){
+            mConnectionInfo.removeOnChannelListChangeListener(this);
+            mConnectionInfo.removeOnChannelInfoChangeListener(this);
+            mConnectionInfo.getNotificationManager().removeUnreadMessageCountCallback(this);
+            SettingsHelper.unregisterCallbacks(this);
+        }
+        if(mViewPager!=null)mViewPager.setAdapter(null);
         super.onDestroyView();
-    }
-
-    private void updateTabLayoutTabs() {
-        int count = Math.min(mSectionsPagerAdapter.getItemCount(), mTabLayout.getTabCount());
-        for (int i = 0; i < count; i++)
-            configureTab(mTabLayout.getTabAt(i), i);
     }
 
     private void configureTab(TabLayout.Tab tab, int position) {
@@ -220,36 +218,11 @@ public class ChatFragment extends Fragment implements
         textView.setTextColor(mTabLayout.getTabTextColors());
         ImageViewCompat.setImageTintList(customView.findViewById(R.id.notification_icon),
                 mTabLayout.getTabTextColors());
-        installTabTitleLongPress(customView, tab);
+        if(customView.getParent() instanceof View)
+            ((View)customView.getParent()).setOnLongClickListener(v->{
+                showChannelActions((String)tab.getTag());return true;
+            });
         updateTabLayoutTab(tab);
-    }
-
-    /**
-     * Detects a long press without making the tab view clickable itself, so an ordinary tap
-     * continues to be handled by TabLayout and changes the active conversation as before.
-     */
-    private void installTabTitleLongPress(View tabView, TabLayout.Tab tab) {
-        final boolean[] longPressTriggered = { false };
-        Runnable showMenu = () -> {
-            longPressTriggered[0] = true;
-            showChannelActions((String) tab.getTag());
-        };
-        tabView.setOnTouchListener((view, event) -> {
-            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                longPressTriggered[0] = false;
-                view.postDelayed(showMenu, ViewConfiguration.getLongPressTimeout());
-                return true;
-            } else if (event.getActionMasked() == MotionEvent.ACTION_UP) {
-                view.removeCallbacks(showMenu);
-                if (!longPressTriggered[0])
-                    tab.select();
-                return true;
-            } else if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
-                view.removeCallbacks(showMenu);
-                return true;
-            }
-            return true;
-        });
     }
 
     private void showServerActionsFromToolbar() {
@@ -283,16 +256,22 @@ public class ChatFragment extends Fragment implements
     public void showChannelActions(String channel) {
         if (mViewPager == null || mTabLayout == null)
             return;
-        int position = mSectionsPagerAdapter.findChannel(channel);
-        if (position < 0)
+        int position = mSectionsPagerAdapter.findExactChannel(channel);
+        if (channel != null && position == 0)
             return;
-        mViewPager.setCurrentItem(position);
+        mViewPager.setCurrentItem(position,false);
         FragmentActivity activity = getActivity();
         if (activity instanceof MainActivity) {
             activity.invalidateOptionsMenu();
-            mTabLayout.post(() -> ((MainActivity) activity).getToolbar().showOverflowMenu());
+            TabLayout tabs=mTabLayout;
+            tabs.post(()->{
+                if(tabs==mTabLayout&&mSendHelper!=null&&getView()!=null)
+                    ((MainActivity)activity).getToolbar().showOverflowMenu();
+            });
         }
     }
+
+    static boolean unreadVisibilityChanged(int before,int after){return (before>0)!=(after>0);}
 
     private void updateTabLayoutTab(TabLayout.Tab tab) {
         String channel = (String) tab.getTag();
@@ -312,6 +291,7 @@ public class ChatFragment extends Fragment implements
             ChatSettings.PREF_SEND_BOX_ALWAYS_MULTILINE
     })
     private void onSettingChange() {
+        if(mSendHelper==null)return;
         if (getView() != null)
             updateToolbarCompactLayoutStatus(getView().getBottom() - getView().getTop());
         mSendHelper.setTabButtonVisible(true);
@@ -335,12 +315,9 @@ public class ChatFragment extends Fragment implements
         ((ViewGroup) mTabLayout.getParent()).removeView(mTabLayout);
         if (enable) {
             ViewGroup.LayoutParams params = new Toolbar.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-            params.height = ViewGroup.LayoutParams.MATCH_PARENT;
             mTabLayout.setLayoutParams(params);
             toolbar.addView(mTabLayout);
             toolbar.setContentInsetStartWithNavigation(0);
-            params.height = ViewGroup.LayoutParams.MATCH_PARENT;
-            mTabLayout.setLayoutParams(params);
         } else {
             mAppBar.addView(mTabLayout);
             toolbar.setContentInsetStartWithNavigation(mNormalToolbarInset);
@@ -355,7 +332,15 @@ public class ChatFragment extends Fragment implements
     }
 
     @Override
+    public void onResume() {
+        super.onResume();
+        scheduleComposerSync();
+    }
+
+    @Override
     public void onSaveInstanceState(Bundle outState) {
+        if (mSendHelper != null)
+            mSendHelper.saveDraft();
         super.onSaveInstanceState(outState);
         if (mSectionsPagerAdapter != null)
             mSectionsPagerAdapter.onSaveInstanceState(outState);
@@ -373,8 +358,8 @@ public class ChatFragment extends Fragment implements
         boolean alreadySelected = channel != null && channel.equals(getCurrentChannel());
         if (messageId != null)
             mMessageJump = new OneTimeMessageJump(channel, messageId, revealPresence);
-        int i = mSectionsPagerAdapter.findChannel(channel);
-        mViewPager.setCurrentItem(i);
+        int i = mSectionsPagerAdapter.findExactChannel(channel);
+        mViewPager.setCurrentItem(i,false);
         // ViewPager does not re-create or resume a tab when it is already selected.
         // Jump directly in that case; otherwise the target tab consumes mMessageJump
         // when created or resumed.
@@ -415,7 +400,80 @@ public class ChatFragment extends Fragment implements
     public String getCurrentChannel() {
         if (mForceServerMenuContext || mSectionsPagerAdapter == null || mViewPager == null)
             return null;
-        return mSectionsPagerAdapter.getChannel(mViewPager.getCurrentItem());
+        int position = mViewPager.getCurrentItem();
+        return position >= 0 && position < mSectionsPagerAdapter.getItemCount()
+                ? mSectionsPagerAdapter.getChannel(position) : null;
+    }
+
+    /** Sending is permitted only after the actual displayed page, the selected
+     * tab and the composer agree. A stale child or numeric pager index is not
+     * sufficient, including during automatic PVT list changes. */
+    boolean canSendTo(String composerChannel) {
+        if (mChangingChannels || mForceServerMenuContext || mViewPager == null
+                || mSectionsPagerAdapter == null || mTabLayout == null
+                || !isResumed() || getView() == null)
+            return false;
+        int position = mViewPager.getCurrentItem();
+        if (position < 0 || position >= mSectionsPagerAdapter.getItemCount())
+            return false;
+        String selected = mSectionsPagerAdapter.getChannel(position);
+        TabLayout.Tab tab = mTabLayout.getTabAt(position);
+        boolean tabMatches = tab != null && mTabLayout.getSelectedTabPosition() == position
+                && java.util.Objects.equals(selected, tab.getTag());
+        return ComposerTargetGuard.canSend(mViewPager.getScrollState()==ViewPager2.SCROLL_STATE_IDLE,
+                tabMatches,centeredPage()!=null,selected,composerChannel);
+    }
+
+    private ChatMessagesFragment centeredPage(){
+        RecyclerView rv=(RecyclerView)mViewPager.getChildAt(0);
+        if(rv.hasPendingAdapterUpdates()||rv.isComputingLayout())return null;
+        View center=rv.findChildViewUnder(rv.getWidth()/2f,rv.getHeight()/2f);
+        int pos=mViewPager.getCurrentItem();
+        if(center==null||pos>=mSectionsPagerAdapter.getItemCount())return null;
+        long id=rv.getChildViewHolder(center).getItemId(),expected=mSectionsPagerAdapter.getItemId(pos);
+        for(Fragment child:getChildFragmentManager().getFragments())
+            if(child instanceof ChatMessagesFragment&&child.isResumed()&&child.getView()!=null
+                    &&child.getView().getParent()==center&&child.getView().isShown()
+                    &&ComposerTargetGuard.matchesPage(expected,id,mSectionsPagerAdapter.getChannel(pos),
+                    ((ChatMessagesFragment)child).getChannelName()))return (ChatMessagesFragment)child;
+        return null;
+    }
+
+    void scheduleComposerSync() {
+        if (mViewPager == null || mSendHelper == null)
+            return;
+        ViewPager2 pager = mViewPager;
+        // A pending synchronization already revalidates the target on the UI
+        // thread. Never repeat the expensive centered-page scan on duplicate requests.
+        if(mSyncPager==pager)return;
+        if(!canSendTo(getCurrentChannel()))mSendHelper.setTargetReady(false);
+        mSyncPager=pager;
+        pager.post(() -> {
+            if(mSyncPager!=pager)return;
+            mSyncPager=null;
+            Trace.beginSection("TIARCA.composer");try {
+            if (!isAdded() || getView() == null || mViewPager != pager || mSendHelper == null)
+                return;
+            String selected = getCurrentChannel();
+            if (canSendTo(selected)) {
+                mSendHelper.setCurrentChannel(selected);
+                mSendHelper.setTargetReady(true);mRepairId=-1;
+            }else {
+                mSendHelper.setTargetReady(false);
+                if(mChangingChannels||!isResumed()||pager.getScrollState()!=ViewPager2.SCROLL_STATE_IDLE)return;
+                RecyclerView rv=(RecyclerView)pager.getChildAt(0);
+                View center=rv.findChildViewUnder(rv.getWidth()/2f,rv.getHeight()/2f);
+                int pos=pager.getCurrentItem();
+                if(center!=null&&!rv.hasPendingAdapterUpdates()&&pos<mSectionsPagerAdapter.getItemCount()){
+                    long id=mSectionsPagerAdapter.getItemId(pos);
+                    if(id!=mRepairId&&rv.getChildViewHolder(center).getItemId()!=id){
+                        mRepairId=id;rv.scrollToPosition(pos);
+                        io.mrarm.irc.util.DiagnosticLog.d("CHAT_PAGE",()->"Pager position repaired");
+                    }
+                }
+            }
+            }finally{Trace.endSection();}
+        });
     }
 
     /**
@@ -428,8 +486,9 @@ public class ChatFragment extends Fragment implements
     public void closePrivateConversationAndSelectAdjacent(String channel, String reason) {
         final int targetPosition = targetPositionAfterClose(mViewPager.getCurrentItem());
         mConnectionInfo.closePrivateConversation(channel, reason);
-        mViewPager.post(() -> {
-            if (!isAdded() || mSectionsPagerAdapter == null)
+        ViewPager2 pager=mViewPager;
+        pager.post(() -> {
+            if(!isAdded()||mSendHelper==null||getView()==null||mViewPager!=pager)
                 return;
             int itemCount = mSectionsPagerAdapter.getItemCount();
             if (itemCount > 0)
@@ -441,16 +500,8 @@ public class ChatFragment extends Fragment implements
         return Math.max(0, closingPosition - 1);
     }
 
-    private ChatMessagesFragment getCurrentMessagesFragment() {
-        String channel = getCurrentChannel();
-        if (channel == null)
-            return null;
-        for (Fragment fragment : getChildFragmentManager().getFragments()) {
-            if (fragment instanceof ChatMessagesFragment &&
-                    channel.equals(((ChatMessagesFragment) fragment).getChannelName()))
-                return (ChatMessagesFragment) fragment;
-        }
-        return null;
+    private ChatMessagesFragment getCurrentMessagesFragment(){
+        return getCurrentChannel()==null?null:centeredPage();
     }
 
     public String getCurrentVisibleMessageId() {
@@ -480,9 +531,9 @@ public class ChatFragment extends Fragment implements
     }
 
     private void checkForAutoOpenChannel() {
-        int i = mSectionsPagerAdapter.findChannel(mAutoOpenChannel);
+        int i = mSectionsPagerAdapter.findExactChannel(mAutoOpenChannel);
         if (i != 0) {
-            mViewPager.setCurrentItem(i);
+            mViewPager.setCurrentItem(i,false);
             mAutoOpenChannel = null;
         }
     }
@@ -498,25 +549,43 @@ public class ChatFragment extends Fragment implements
     public void onChannelListChanged(ServerConnectionInfo connection, List<String> newChannels) {
         runOnUiThreadIfViewAttached(() -> {
             String currentChannel = getCurrentChannel();
-            mSectionsPagerAdapter.updateChannelList();
-            int currentPosition = mSectionsPagerAdapter.findChannel(currentChannel);
-            if (currentChannel != null && currentPosition != 0)
+            mChangingChannels = true;
+            if (mSendHelper != null) {
+                mSendHelper.setTargetReady(false);
+                mSendHelper.saveDraft();
+            }
+            try {
+                mSectionsPagerAdapter.updateChannelList();
+                int currentPosition = mSectionsPagerAdapter.findExactChannel(currentChannel);
+                if (currentChannel != null && currentPosition == 0) {
+                    int renamed = mSectionsPagerAdapter.findChannel(currentChannel);
+                    // A list difference alone cannot establish that the old PVT
+                    // and a new PVT are the same conversation. A real IRC rename
+                    // moves the same ChannelUIData instance before publishing.
+                    if (renamed > 0 && mSendHelper != null && mSendHelper.isBoundTo(
+                            mConnectionInfo.getChatUIData().getChannelData(
+                                    mSectionsPagerAdapter.getChannel(renamed))))
+                        currentPosition = renamed;
+                }
                 mViewPager.setCurrentItem(currentPosition, false);
-            checkForAutoOpenChannel();
+                checkForAutoOpenChannel();
+            } finally {
+                mChangingChannels = false;
+                scheduleComposerSync();
+            }
         });
     }
 
     @Override
     public void onUnreadMessageCountChanged(ServerConnectionInfo info, String channel,
                                             int messageCount, int oldMessageCount) {
+        if(channel==null||!unreadVisibilityChanged(oldMessageCount,messageCount))return;
         runOnUiThreadIfViewAttached(() -> {
-            int tabNumber = mSectionsPagerAdapter.findChannel(channel);
-            TabLayout.Tab tab = mTabLayout.getTabAt(tabNumber);
-            if (tab != null)
-                updateTabLayoutTab(tab);
-            FragmentActivity activity = getActivity();
-            if (activity != null)
-                activity.invalidateOptionsMenu();
+            int tabNumber=mSectionsPagerAdapter.findExactChannel(channel);
+            if(tabNumber==0)return;
+            TabLayout.Tab tab=mTabLayout.getTabAt(tabNumber);
+            if(tab!=null)updateTabLayoutTab(tab);
+            if(tabNumber==mViewPager.getCurrentItem())requireActivity().invalidateOptionsMenu();
         });
     }
 
@@ -526,10 +595,10 @@ public class ChatFragment extends Fragment implements
      */
     private void runOnUiThreadIfViewAttached(Runnable action) {
         FragmentActivity activity = getActivity();
-        if (activity == null)
-            return;
+        View view=getView();
+        if(activity==null||view==null)return;
         activity.runOnUiThread(() -> {
-            if (!isAdded() || getActivity() != activity || getView() == null)
+            if(!isAdded()||getActivity()!=activity||getView()!=view||mSendHelper==null)
                 return;
             action.run();
         });

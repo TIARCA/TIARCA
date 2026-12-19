@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="private_history_title">Conversas privadas</string>
+    <string name="private_history_manage">Gerenciar históricos privados</string>
+    <string name="private_history_period">Exclusão automática: %1$s</string>
+    <string name="private_history_period_title">Excluir conversas privadas inativas após</string>
+    <string name="private_history_unlimited">Desativada / ilimitada</string>
+    <string name="private_history_clean_now">Excluir históricos inativos agora</string>
+    <string name="private_history_cleanup_disabled">Selecione primeiro um período de retenção.</string>
+    <string name="private_history_cleanup_confirm">Excluir permanentemente as conversas privadas não protegidas sem mensagens nos últimos %1$d dias?</string>
+    <string name="private_history_policy_note">A inatividade é medida a partir da última mensagem enviada ou recebida. Históricos protegidos são excluídos da exclusão automática. Os limites de armazenamento removem as partes diárias não protegidas mais antigas dos históricos. Mensagens do dia atual, históricos protegidos e o espaço de gerenciamento do SQLite podem exceder um limite.</string>
+    <string name="private_history_unknown">Conversa não identificada</string>
+    <string name="private_history_protected">Protegido</string>
+    <string name="private_history_row">%1$s · %2$d mensagens · aprox. %3$s</string>
+    <string name="private_history_search">Buscar apelido, conta ou servidor</string>
+    <string name="private_history_sort_recent">Mais recentes primeiro</string>
+    <string name="private_history_sort_old">Mais antigos primeiro</string>
+    <string name="private_history_sort_nick">Apelido</string>
+    <string name="private_history_sort_count">Número de mensagens</string>
+    <string name="private_history_sort_size">Tamanho estimado</string>
+    <string name="private_history_select_all">Selecionar / desmarcar visíveis</string>
+    <string name="private_history_selected">Selecionados: %1$d</string>
+    <string name="private_history_protection">Proteção contra exclusão automática</string>
+    <string name="private_history_protect">Proteger histórico selecionado</string>
+    <string name="private_history_unprotect">Remover proteção</string>
+    <string name="private_history_delete">Excluir histórico privado</string>
+    <string name="private_history_delete_confirm">Excluir permanentemente os históricos das %1$d conversas privadas selecionadas, incluindo apelidos anteriores associados? Históricos protegidos também podem ser excluídos manualmente. Esta ação não pode ser desfeita.</string>
+    <string name="private_history_empty">Nenhum histórico privado armazenado</string>
+    <string name="private_history_policy_title">Como funciona a retenção</string>
+    <string name="channel_history_title">Históricos dos canais</string>
+    <string name="channel_history_manage">Gerenciar históricos dos canais</string>
+    <string name="channel_history_clean_now">Excluir históricos dos canais inativos agora</string>
+    <string name="channel_history_period_title">Excluir históricos dos canais inativos após</string>
+    <string name="channel_history_cleanup_confirm">Excluir permanentemente os históricos não protegidos dos canais sem mensagens nos últimos %1$d dias?</string>
+    <string name="channel_history_policy_note">A inatividade é medida a partir da última mensagem enviada ou recebida, não de entradas ou saídas do canal. Históricos protegidos são excluídos da exclusão automática. O console do servidor é listado separadamente. Os limites de armazenamento removem as partes diárias não protegidas mais antigas dos históricos. Mensagens do dia atual, históricos protegidos e o espaço de gerenciamento do SQLite podem exceder um limite.</string>
+    <string name="channel_history_console">Console do servidor</string>
+    <string name="channel_history_search">Buscar canal ou servidor</string>
+    <string name="channel_history_sort_name">Nome do canal</string>
+    <string name="channel_history_delete">Excluir histórico do canal</string>
+    <string name="channel_history_delete_confirm">Excluir permanentemente os %1$d históricos selecionados de canais ou consoles? Históricos protegidos também podem ser excluídos manualmente. Esta ação não pode ser desfeita.</string>
+    <string name="channel_history_empty">Nenhum histórico de canais armazenado</string>
+    <string name="history_updated">Históricos atualizados</string>
+    <string name="history_failed">Não foi possível concluir a operação nos históricos. Algumas alterações podem já ter sido aplicadas.</string>
+    <string name="history_clear_server_confirm">Excluir permanentemente todos os históricos públicos e privados armazenados neste servidor, incluindo os protegidos?</string>
+</resources>

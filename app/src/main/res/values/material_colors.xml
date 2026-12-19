@@ -7,7 +7,6 @@
 -->
 <resources>
 
-    <color name="material_red_50">#FFEBEE</color>
     <color name="material_red_100">#FFCDD2</color>
     <color name="material_red_200">#EF9A9A</color>
     <color name="material_red_300">#E57373</color>
@@ -22,7 +21,6 @@
     <color name="material_red_accent_400">#FF1744</color>
     <color name="material_red_accent_700">#D50000</color>
 
-    <color name="material_pink_50">#FCE4EC</color>
     <color name="material_pink_100">#F8BBD0</color>
     <color name="material_pink_200">#F48FB1</color>
     <color name="material_pink_300">#F06292</color>
@@ -37,7 +35,6 @@
     <color name="material_pink_accent_400">#F50057</color>
     <color name="material_pink_accent_700">#C51162</color>
 
-    <color name="material_purple_50">#F3E5F5</color>
     <color name="material_purple_100">#E1BEE7</color>
     <color name="material_purple_200">#CE93D8</color>
     <color name="material_purple_300">#BA68C8</color>
@@ -52,7 +49,6 @@
     <color name="material_purple_accent_400">#D500F9</color>
     <color name="material_purple_accent_700">#AA00FF</color>
 
-    <color name="material_deep_purple_50">#EDE7F6</color>
     <color name="material_deep_purple_100">#D1C4E9</color>
     <color name="material_deep_purple_200">#B39DDB</color>
     <color name="material_deep_purple_300">#9575CD</color>
@@ -67,7 +63,6 @@
     <color name="material_deep_purple_accent_400">#651FFF</color>
     <color name="material_deep_purple_accent_700">#6200EA</color>
 
-    <color name="material_indigo_50">#E8EAF6</color>
     <color name="material_indigo_100">#C5CAE9</color>
     <color name="material_indigo_200">#9FA8DA</color>
     <color name="material_indigo_300">#7986CB</color>
@@ -82,7 +77,6 @@
     <color name="material_indigo_accent_400">#3D5AFE</color>
     <color name="material_indigo_accent_700">#304FFE</color>
 
-    <color name="material_blue_50">#E3F2FD</color>
     <color name="material_blue_100">#BBDEFB</color>
     <color name="material_blue_200">#90CAF9</color>
     <color name="material_blue_300">#64B5F6</color>
@@ -97,7 +91,6 @@
     <color name="material_blue_accent_400">#2979FF</color>
     <color name="material_blue_accent_700">#2962FF</color>
 
-    <color name="material_light_blue_50">#E1F5FE</color>
     <color name="material_light_blue_100">#B3E5FC</color>
     <color name="material_light_blue_200">#81D4FA</color>
     <color name="material_light_blue_300">#4FC3F7</color>
@@ -112,7 +105,6 @@
     <color name="material_light_blue_accent_400">#00B0FF</color>
     <color name="material_light_blue_accent_700">#0091EA</color>
 
-    <color name="material_cyan_50">#E0F7FA</color>
     <color name="material_cyan_100">#B2EBF2</color>
     <color name="material_cyan_200">#80DEEA</color>
     <color name="material_cyan_300">#4DD0E1</color>
@@ -127,7 +119,6 @@
     <color name="material_cyan_accent_400">#00E5FF</color>
     <color name="material_cyan_accent_700">#00B8D4</color>
 
-    <color name="material_teal_50">#E0F2F1</color>
     <color name="material_teal_100">#B2DFDB</color>
     <color name="material_teal_200">#80CBC4</color>
     <color name="material_teal_300">#4DB6AC</color>
@@ -142,7 +133,6 @@
     <color name="material_teal_accent_400">#1DE9B6</color>
     <color name="material_teal_accent_700">#00BFA5</color>
 
-    <color name="material_green_50">#E8F5E9</color>
     <color name="material_green_100">#C8E6C9</color>
     <color name="material_green_200">#A5D6A7</color>
     <color name="material_green_300">#81C784</color>
@@ -157,7 +147,6 @@
     <color name="material_green_accent_400">#00E676</color>
     <color name="material_green_accent_700">#00C853</color>
 
-    <color name="material_light_green_50">#F1F8E9</color>
     <color name="material_light_green_100">#DCEDC8</color>
     <color name="material_light_green_200">#C5E1A5</color>
     <color name="material_light_green_300">#AED581</color>
@@ -172,7 +161,6 @@
     <color name="material_light_green_accent_400">#76FF03</color>
     <color name="material_light_green_accent_700">#64DD17</color>
 
-    <color name="material_lime_50">#F9FBE7</color>
     <color name="material_lime_100">#F0F4C3</color>
     <color name="material_lime_200">#E6EE9C</color>
     <color name="material_lime_300">#DCE775</color>
@@ -187,7 +175,6 @@
     <color name="material_lime_accent_400">#C6FF00</color>
     <color name="material_lime_accent_700">#AEEA00</color>
 
-    <color name="material_yellow_50">#FFFDE7</color>
     <color name="material_yellow_100">#FFF9C4</color>
     <color name="material_yellow_200">#FFF59D</color>
     <color name="material_yellow_300">#FFF176</color>
@@ -202,7 +189,6 @@
     <color name="material_yellow_accent_400">#FFEA00</color>
     <color name="material_yellow_accent_700">#FFD600</color>
 
-    <color name="material_amber_50">#FFF8E1</color>
     <color name="material_amber_100">#FFECB3</color>
     <color name="material_amber_200">#FFE082</color>
     <color name="material_amber_300">#FFD54F</color>
@@ -217,7 +203,6 @@
     <color name="material_amber_accent_400">#FFC400</color>
     <color name="material_amber_accent_700">#FFAB00</color>
 
-    <color name="material_orange_50">#FFF3E0</color>
     <color name="material_orange_100">#FFE0B2</color>
     <color name="material_orange_200">#FFCC80</color>
     <color name="material_orange_300">#FFB74D</color>
@@ -232,7 +217,6 @@
     <color name="material_orange_accent_400">#FF9100</color>
     <color name="material_orange_accent_700">#FF6D00</color>
 
-    <color name="material_deep_orange_50">#FBE9E7</color>
     <color name="material_deep_orange_100">#FFCCBC</color>
     <color name="material_deep_orange_200">#FFAB91</color>
     <color name="material_deep_orange_300">#FF8A65</color>
@@ -247,7 +231,6 @@
     <color name="material_deep_orange_accent_400">#FF3D00</color>
     <color name="material_deep_orange_accent_700">#DD2C00</color>
 
-    <color name="material_brown_50">#EFEBE9</color>
     <color name="material_brown_100">#D7CCC8</color>
     <color name="material_brown_200">#BCAAA4</color>
     <color name="material_brown_300">#A1887F</color>
@@ -258,7 +241,6 @@
     <color name="material_brown_800">#4E342E</color>
     <color name="material_brown_900">#3E2723</color>
 
-    <color name="material_grey_50">#FAFAFA</color>
     <color name="material_grey_100">#F5F5F5</color>
     <color name="material_grey_200">#EEEEEE</color>
     <color name="material_grey_300">#E0E0E0</color>
@@ -269,7 +251,6 @@
     <color name="material_grey_800">#424242</color>
     <color name="material_grey_900">#212121</color>
 
-    <color name="material_blue_grey_50">#ECEFF1</color>
     <color name="material_blue_grey_100">#CFD8DC</color>
     <color name="material_blue_grey_200">#B0BEC5</color>
     <color name="material_blue_grey_300">#90A4AE</color>

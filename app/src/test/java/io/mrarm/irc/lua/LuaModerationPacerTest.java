@@ -4,6 +4,19 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class LuaModerationPacerTest {
+    @Test public void actualDispatchSpacingSurvivesReloadOfReservations() {
+        LuaModerationPacer p=new LuaModerationPacer();
+        LuaModerationPacer.Slot original=p.reserve("A","manual",0);
+        p.dispatched("A",1000);
+        p.invalidateReservations();
+        assertFalse(p.isCurrent(original));
+        assertEquals(1300,p.remainingDelay("A",1200));
+        assertEquals(1300,p.reserve("A","auto",1200).delayMs);
+        assertEquals(0,p.remainingDelay("B",1200));
+        p.clearServer("A");
+        assertEquals(0,p.remainingDelay("A",1200));
+    }
+
     @Test public void multipleActionsKeepOrderWithoutTwelveSecondDrop() {
         LuaModerationPacer p = new LuaModerationPacer();
         LuaModerationPacer.Slot a = p.reserve("net", "automod", 1000L);

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lua_journal_save_title">Salvează jurnalul</string>
+    <string name="lua_journal_save_wait">Se salvează și se verifică jurnalul…</string>
+    <string name="lua_journal_saved_verified">Jurnal salvat și verificat.</string>
+    <string name="lua_journal_delete_title">Ștergi arhiva internă?</string>
+    <string name="lua_journal_delete_message">Jurnalul exportat (%1$s) a fost scris și verificat. Ștergi doar arhiva internă originală pentru a elibera spațiu? Mesajele noi sunt deja colectate într-un jurnal nou.</string>
+    <string name="lua_journal_delete_confirm">Șterge arhiva internă</string>
+    <string name="lua_journal_keep_archive">Păstrează arhiva</string>
+    <string name="lua_journal_delete_wait">Se șterge arhiva verificată…</string>
+    <string name="lua_journal_delete_success">Arhiva internă a fost ștearsă. Fișierul exportat și jurnalul nou rămân neschimbate.</string>
+    <string name="lua_journal_delete_failed">Ștergerea arhivei nu a putut fi finalizată. Verifică arhiva și încearcă din nou dacă este necesar.</string>
+    <string name="lua_journal_save_cancelled">Salvare anulată. Arhiva internă a fost păstrată. Încearcă din nou cu /lua harvester archive confirm.</string>
+    <string name="lua_journal_save_failed">Fișierul nu a putut fi salvat sau verificat. Nu s-a solicitat ștergerea arhivei. Încearcă din nou cu /lua harvester archive confirm.</string>
+    <string name="lua_journal_save_interrupted">Operațiune întreruptă. Verifică fișierul salvat și arhiva înainte de a încerca din nou.</string>
+</resources>

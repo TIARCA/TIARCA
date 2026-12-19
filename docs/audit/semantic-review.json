@@ -1,0 +1,458 @@
+[
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/NotificationCountStorage.java",
+    "blob_sha": "56587696cdfe6c49c412e1cd1a39c2984f8f30e2",
+    "status": "reviewed-open",
+    "notes": "A45-24: close abbandonato, statement, apertura, retry e pausa backup; CI #1538 verde, test worker inclusi. I/O permanente, morte processo e recovery globale non risolti."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/config/NotificationCountStorageTest.java",
+    "blob_sha": "68bb726a86ded74f73529aa6399dc3c2337a08d6",
+    "status": "reviewed",
+    "notes": "A45-24: test FIFO, rollback, timeout, pausa, riapertura, chiavi/schema; CI #1538 verde. Crash fisico non verificato."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/AutoconnectStore.java",
+    "blob_sha": "725aa496f4cf2f8904cc3bb7b33ff496a7144b60",
+    "status": "reviewed",
+    "notes": "Lettura integrale read/write, UTF-8, atomicità, filtro righe invalide; lifecycle chiamanti resta distinto in ServerConnectionManager."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/ServerConnectionManager.java",
+    "blob_sha": "f75bc55c86389910db01cba452d37af1ed384836",
+    "status": "partial",
+    "notes": "A45-16: percorsi snapshot e riordino, lettura/scrittura e distruzione manager. Non attestata revisione integrale di connessioni, callback e rete."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/ChannelNotificationManager.java",
+    "blob_sha": "a6bcfc51fbacfaace16e2f5d6e0b667cb94b022d",
+    "status": "reviewed-open",
+    "notes": "A45-24/25 lettura integrale, callback/marker/dismiss/receiver; CI #1539 verde. Rendering reale e limiti preview da verificare."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/BackupManager.java",
+    "blob_sha": "f6e2039901d6871f6243136175f7193c19fe0e54",
+    "status": "reviewed-open",
+    "notes": "A45-28/29 preflight, export, sezioni, cleanup; CI #1543 verde. A45-05 globale aperto."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/ServerConfigManager.java",
+    "blob_sha": "24aa497468a3a5e640c1917256faeb635b5fcb48",
+    "status": "reviewed-open",
+    "notes": "A45-29 ordine, persistenza, inventario e rimozione; CI #1543 verde. Transazione tra configurazione e ordine ancora aperta."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/ChannelNotificationSummaryTest.java",
+    "blob_sha": "d432e7b85675e08afb9ebe9c42ec9a3973fb19f9",
+    "status": "reviewed",
+    "notes": "A45-25 test completi: contatori iniziali, dismiss, callback rientrante e intent; CI #1539 verde."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/NotificationSettings.java",
+    "blob_sha": "fb8f8d5f7f89c66093ab5fc938c37faeb5f9aea5",
+    "status": "reviewed",
+    "notes": "Lettura integrale: DTO 11 campi volatile, default conservati, serializzazione nelle impostazioni regole. Nessuna rimozione giustificata."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/NotificationRule.java",
+    "blob_sha": "7e76828f8ff31910a77e42251928a9758030137a",
+    "status": "reviewed",
+    "notes": "A45-27 lettura integrale, formato letterale canonico e validazione condivisa, CI #1541 verde."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/NotificationRuleManager.java",
+    "blob_sha": "7a10962e3af05ff13a608143c7d3e05f33d98c46",
+    "status": "reviewed-open",
+    "notes": "A45-28: restore persist-before-publish, CI #1542 verde; interazione restore globale e canali Android ancora aperta."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/config/NotificationRuleNickCacheTest.java",
+    "blob_sha": "f6fb390aa80a00b619820e4966949143837968d2",
+    "status": "reviewed",
+    "notes": "A45-27 round trip formato letterale e regex; CI #1541 verde."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/config/NotificationRulePersistenceTest.java",
+    "blob_sha": "fbf0182e3b29a3f6d7159f32aee32117346f0b25",
+    "status": "reviewed",
+    "notes": "A45-23 test scrittura fallita per draft/lista/default e snapshot obsoleto; CI #1537 verde."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/InAppAlertSettings.java",
+    "blob_sha": "2d2f93928524102e63fec9e6780fc64b10a72de3",
+    "status": "reviewed",
+    "notes": "Lettura integrale: quattro preferenze e filtro alert per tipo, direct/mention, replay; default e comportamento invariati. Verifica Android non eseguita."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/NotificationManager.java",
+    "blob_sha": "70e9be8d9370341f028c6f5a8ca9f85311e87119",
+    "status": "reviewed-open",
+    "notes": "A45-25/26: lettura integrale, callback, sessione alert, riepilogo, tag/permessi; CI #1540 verde. Misure Android e gestione preview ancora aperte."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/NotificationRuleEvaluationTest.java",
+    "blob_sha": "a7fac86e4741fe019bdcd33841b2e9a1d3f10440",
+    "status": "reviewed",
+    "notes": "Tre test A45-22 per precedenze, nick indipendente da notifiche e conteggio dei match per messaggio. CI #1535 verde; benchmark reale non eseguito."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/EditNotificationSettingsActivity.java",
+    "blob_sha": "33e8b433e4d3c8d3bd4a8919e3ab76dca0dc26c1",
+    "status": "reviewed-open",
+    "notes": "A45-23/27 lettura integrale, commit, scope, regex, holder. CI #1541 verde; lifecycle/rotazione e integrazione Android da verificare."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/NotificationRulesAdapter.java",
+    "blob_sha": "abb0eef5e5f6ae049534e8e255cc17ea770f19d1",
+    "status": "reviewed-open",
+    "notes": "A45-23 lettura adapter, toggle, drag, swipe, undo, refresh; CI #1537 verde. UX e lifecycle RecyclerView su Android non verificati."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/setting/fragment/NotificationSettingsFragment.java",
+    "blob_sha": "c1541c31b6e83f6e88526de4b59e6c59a213f446",
+    "status": "reviewed",
+    "notes": "Lettura integrale A45-23: preferenze alert, lista, onResume/onDestroyView; CI #1537 verde, UI manuale non verificata."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/InAppAlertQueue.java",
+    "blob_sha": "03183750442c2408cb6726b1854046482b9ed77d",
+    "status": "reviewed-open",
+    "notes": "Lettura integrale: FIFO, scarto esplicito a 128, contenuti solo RAM, dismiss, rename, categorie. Limite esistente da valutare con workload e UX, non rimosso arbitrariamente."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/InAppAlertVisibility.java",
+    "blob_sha": "7c0d07f5b915c42cc411d9ad9317619831db92ba",
+    "status": "reviewed",
+    "notes": "Lettura integrale: confronto UUID, target e case mapping IRC con guardie null."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/InAppAlertQueueTest.java",
+    "blob_sha": "4b0fbaf7ecbeaa38c1b74c7a334c567bdbe3c4cb",
+    "status": "reviewed",
+    "notes": "Lettura integrale: FIFO, identità, categorie, PVT, caller ID, rename e cap. CI #1537 verde; comportamento UI non verificato."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/InAppAlertDeliveryTest.java",
+    "blob_sha": "16f7a939940dd0014eae2cc741bc4237dd2f796a",
+    "status": "reviewed",
+    "notes": "A45-25 lettura integrale: sessioni, filtri, visibilità, caller ID, ordine. CI #1539 verde."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/lua/LuaFailureNotifications.java",
+    "blob_sha": "b1e3838a57ca82fbc35ad97b18b4d11f33f38cd4",
+    "status": "reviewed",
+    "notes": "Lettura integrale: opt-in, permessi, notifica tagged per script, errore best-effort; nessun difetto concreto. Dispositivo non verificato."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/DCCNotificationManager.java",
+    "blob_sha": "54198c4c51b89d3e8fa13cab3e67bbcff4f41d23",
+    "status": "reviewed-open",
+    "notes": "A45-26: lifecycle trasferimenti, mappe, permessi, riepilogo, receiver e timer; CI #1540 verde. Traffico e UI reali non verificati."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/MonitoredUsersNotificationManager.java",
+    "blob_sha": "81990477bf68781db860b5edd5de16b4d62f156c",
+    "status": "reviewed",
+    "notes": "A45-26: transizioni iniziali, grace alias, cancellazione e tag; CI #1540 verde, Android manuale non verificato."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/SpecializedNotificationTest.java",
+    "blob_sha": "2d88f93f150fa98733f4fad4d645981d5ace34e1",
+    "status": "reviewed",
+    "notes": "A45-26 test tag, riepilogo DCC, permessi, intent malformati; CI #1540 verde."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/InAppAlertLayoutTest.java",
+    "blob_sha": "9de6ea4bc174ffe96fc92ae1589b7b6793adc093",
+    "status": "reviewed",
+    "notes": "Lettura integrale: test elevazione parent del banner; non prova resa su dispositivo."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/InAppAlertVisibilityTest.java",
+    "blob_sha": "21ed6b6a059d4d1bdc43030f14f4e289f61c68ba",
+    "status": "reviewed",
+    "notes": "Lettura integrale: visibilità per server, target, PVT, mapping e null."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/config/InAppAlertSettingsTest.java",
+    "blob_sha": "e28351b48d96052d8fc68b26f91bf002c1f68a57",
+    "status": "reviewed",
+    "notes": "Lettura integrale: categorie, replay, mittente, tipi messaggio e filtri."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/config/InAppAlertPreferencesTest.java",
+    "blob_sha": "e6a5d2795a95adbf0a974076ff39979254d97944",
+    "status": "reviewed",
+    "notes": "Lettura integrale: default e persistenza indipendente delle categorie; restore integrato da verificare in Q2."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/NotificationEditorScopeTest.java",
+    "blob_sha": "3ba069387b6e9d73c90e6d4db4cd25b3de9b22e1",
+    "status": "reviewed",
+    "notes": "A45-27 test scope UUID mancante ed esplicita scelta Any; CI #1541 verde."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/config/BackupManagerTest.java",
+    "blob_sha": "b8b69f50471a9f516a86580bf9ce5c920f290cf6",
+    "status": "partial",
+    "notes": "Esaminati setup e test preflight, ordine, sezioni fallite e staging contatori A45-28; CI #1542 verde. Non attestati tutti i test legacy."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/config/AutoconnectStoreTest.java",
+    "blob_sha": "0127737b787f37105453893a010ecb273c3d9a90",
+    "status": "reviewed",
+    "notes": "Lettura integrale: round-trip, recovery .bak, .new, righe invalide e deduplicazione."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/ClientCertificateManager.java",
+    "blob_sha": "ccb465d7584be0096f07b401f21aa37799a6df76",
+    "status": "reviewed-open",
+    "notes": "Lettura integrale: AndroidKeyStore, chiavi non esportabili, verifica coppia, fingerprint, cleanup; compatibilità TLS reale e cleanup eccezioni runtime da verificare su dispositivo."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/config/ClientCertificateManagerTest.java",
+    "blob_sha": "02be351bedc6fe64e054921fb807301fb082e10a",
+    "status": "reviewed",
+    "notes": "Lettura integrale: legacy SASL EXTERNAL, serializzazione alias, fixture fingerprint e chiave non corrispondente; hardware Android non coperto."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/SettingsHelper.java",
+    "blob_sha": "1db2e0654c075346ffe8edec9ed90aa9981aee1c",
+    "status": "reviewed-open",
+    "notes": "Lettura integrale: singleton, default, callback, cache reflection, custom font e clear. Reset/restore globale e concorrenza dei callback rimangono da approfondire."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/util/DefaultPreferences.java",
+    "blob_sha": "950e72dc1fae0abad368b132a9f27ee1ebabbbc8",
+    "status": "reviewed",
+    "notes": "Lettura integrale: mantiene nome file storico e contesto applicativo."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/ServerCertificateManager.java",
+    "blob_sha": "d5e0165fb4cc02c0e618ad3d6db7e352b0731037",
+    "status": "reviewed-open",
+    "notes": "A45-29 commit eccezioni, cache e recovery. CI #1543 verde; TLS reale e reset su errore da verificare."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/CommandAliasManager.java",
+    "blob_sha": "a85b74f0c66c8c78e7c58a6d5e870f89bf3dbebc",
+    "status": "reviewed-open",
+    "notes": "A45-28/29 restore, parser e stack; CI #1543 verde. Editor alias e concorrenza UI residui."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/LegacyLogMigration.java",
+    "blob_sha": "22be9241996b1ba3dae0a3221dbf991c316ea66b",
+    "status": "reviewed",
+    "notes": "Lettura integrale A45-29, copie verificate e conflitti, confronto a blocchi; CI #1543 verde."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/setup/BackupProgressActivity.java",
+    "blob_sha": "0914f613d39180dc344cabb090e91dc26392525b",
+    "status": "reviewed-open",
+    "notes": "A45-29 flussi SAF e copia, cleanup; CI #1543 verde. Rotazione/morte processo e provider da verificare."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/config/CommandAliasManagerTest.java",
+    "blob_sha": "848b92e7461afd9dccf9df8a17caa08c2d5e2cea",
+    "status": "reviewed",
+    "notes": "A45-29 parser, ricorsione, errori, legacy; CI #1543 verde."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/config/LegacyLogMigrationTest.java",
+    "blob_sha": "bc038ff31968a690782b93f13047bd598251e4ff",
+    "status": "reviewed",
+    "notes": "A45-29 conflitti, recovery e buffer; CI #1543 verde."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/config/ServerCertificateManagerPersistenceTest.java",
+    "blob_sha": "244c9b470e992aeecdbf0770cee917a0992f5582",
+    "status": "reviewed",
+    "notes": "A45-29 failure injection eccezioni, CI #1543 verde."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/config/ServerConfigManagerOrderTest.java",
+    "blob_sha": "4852e77256368f21eaa492f0bc2d5b806b794ae6",
+    "status": "reviewed",
+    "notes": "A45-29 ordine, callback, restart, fallimenti; CI #1543 verde."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/setup/BackupDocumentCopyTest.java",
+    "blob_sha": "c0856c1a9d84319e73301dddaed28de0f59a341b",
+    "status": "reviewed",
+    "notes": "A45-29 copia, zero-read e errore scrittura; CI #1543 verde."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/chatlib/android/storage/PrivateHistoryEntry.java",
+    "blob_sha": "4d28646d4d5932b0e9ad878db8065eae5efbeae7",
+    "status": "reviewed",
+    "notes": "Lettura integrale: aggregati per owner, alias immutabili, conteggi e last message."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/chatlib/android/storage/PrivateHistoryScope.java",
+    "blob_sha": "5a45b4381cb26ec2012d82f49a5fed52a88fd47b",
+    "status": "reviewed",
+    "notes": "Lettura integrale: scope fisico/visibile immutabile e token; policy identità resta Q3."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/ChatLogStorageManager.java",
+    "blob_sha": "5d288a4d65a2e2958e2b1d73d2013e7dc47600d3",
+    "status": "reviewed-open",
+    "notes": "A45-30/31 manutenzione e quote, gate restore incompleto; CI #1546 verde. Misure Android e race manuali aperte."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/StorageSettingsActivity.java",
+    "blob_sha": "6fc29175e3daa79be74d5be4fe9e1fe9f1cd8b6f",
+    "status": "reviewed",
+    "notes": "Lettura integrale: creazione adapter e navigazione, resa Android non verificata."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/setting/fragment/StorageSettingsFragment.java",
+    "blob_sha": "453db2b4bf6948e663b4c0d552c43a86a6cea310",
+    "status": "reviewed",
+    "notes": "Lettura integrale: adapter e vista; verifica lifecycle Android residua Q5."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/dialog/StorageLimitsDialog.java",
+    "blob_sha": "f6e83a4297d2343837e3dd8b47e1d148d8c0782e",
+    "status": "reviewed-open",
+    "notes": "Lettura integrale: soglie e scrittura su dismiss; UX/cancel e default da approfondire."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/chatlib/android/storage/contract/ChannelDataContract.java",
+    "blob_sha": "b868cd55dd357fa573252f5067ee90d09c0281ad",
+    "status": "reviewed",
+    "notes": "Lettura integrale schema metadata, chiave canale e topic."
+  },
+  {
+    "path": "chatlib/src/main/java/io/mrarm/chatlib/util/SimpleRequestExecutor.java",
+    "blob_sha": "5d585a4544c634bc97e5a0eba25e3506af2eac94",
+    "status": "reviewed-open",
+    "notes": "Lettura integrale coda e future; lifecycle e callback globali da approfondire Q4."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/chatlib/android/storage/SQLiteChannelDataStorage.java",
+    "blob_sha": "93fb2203b68e6832b1907ac1f336ddf0455e2b0f",
+    "status": "reviewed",
+    "notes": "A45-30 metadata e null esplicito, CI #1545 verde."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/chatlib/android/storage/SQLiteMessageStorageApi.java",
+    "blob_sha": "cbd4ea13a54146117c1a73fe26c55b39fb57952d",
+    "status": "partial",
+    "notes": "A45-30 letti lifecycle, inventory/quote, riferimenti, delete, subscription. CI #1545 verde; search e autorizzazione completa da riconciliare in Q3."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/chatlib/android/storage/SQLiteMessageStorageFile.java",
+    "blob_sha": "c037f62340f754fbe78accf311ec8ea4ecd39675",
+    "status": "partial",
+    "notes": "A45-30 apertura/retry, riferimenti, query, delete e compattazione. CI #1545 verde; schema/serializzazione e concorrenza da completare."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/chatlib/android/storage/SQLiteMiscStorage.java",
+    "blob_sha": "1bfa16e225e94f01e6da8a25f41af70d1c89b47b",
+    "status": "reviewed-open",
+    "notes": "A45-30 schema, drain, close e rifiuto versione futura, CI #1545 verde. Attesa in dispositivo non misurata."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/chatlib/android/storage/SQLiteMiscStorageTest.java",
+    "blob_sha": "10cfc9de271727c48b18eb0f5738541ec2b86665",
+    "status": "reviewed",
+    "notes": "A45-30 test recovery, close, NULL e schema futuro, CI #1545 verde."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/chatlib/android/storage/SQLitePrivateHistoryTest.java",
+    "blob_sha": "9ab05ea68dea93d8db16060b82b585943396081a",
+    "status": "partial",
+    "notes": "A45-30 nuovi test retry e subscription, lettura parziale suite preesistente, CI #1545 verde."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/identity/PrivateHistoryInventorySafetyTest.java",
+    "blob_sha": "5b2f1a0b085a7455d1bc64beb1df0ca83f5700d1",
+    "status": "reviewed",
+    "notes": "A45-30 test migrazione incompleta/protezioni; CI #1545 verde."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/dialog/ServerStorageLimitDialog.java",
+    "blob_sha": "841fae543e1a657e2d5357db6ad187535e4af78b",
+    "status": "reviewed-open",
+    "notes": "A45-30 lettura integrale, default server e fallimento salvataggio; CI #1545 verde. UI manuale e salvataggio ordine separato residui."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/RestoreSafety.java",
+    "blob_sha": "86dbd7871da87e280c1f1f37fff67fc145f4e3f3",
+    "status": "reviewed-open",
+    "notes": "A45-31 marker e gate automatico, CI #1546 verde. Non rollback globale, interruzione reale e lock concorrenti da verificare."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/config/RestoreSafetyTest.java",
+    "blob_sha": "29ed6d36f06487d652744b78a9144c43bc146c8a",
+    "status": "reviewed",
+    "notes": "A45-31 test marker tra contesti e retry, CI #1546 verde."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/identity/PrivateHistoryManager.java",
+    "blob_sha": "78a7f1c014231e86de70d84d7aac7ab683ceac0a",
+    "status": "partial",
+    "notes": "A45-30/31 inventario, migrazione, protezioni, manutenzione e gate; CI #1546 verde. Autorizzazione identity completa Q3."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/identity/IdentityArchive.java",
+    "blob_sha": "ab0bc8e8bb1b24f91a632845c4348b700a67f7ff",
+    "status": "partial",
+    "notes": "A45-31 esaminata manutenzione e gate; CI #1546 verde. Restante engine Q3."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/lua/LuaScriptStorage.java",
+    "blob_sha": "0ab9e1df6f7573d9f0922f6e2c7083a25004274e",
+    "status": "reviewed-open",
+    "notes": "Lettura integrale: snapshot, quota, commit, import/export e invalidazione; cleanup state e sidecar in delete non verificato."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/util/theme/ThemeBackup.java",
+    "blob_sha": "642879d686db2916842a858983498380ca203d1a",
+    "status": "reviewed-open",
+    "notes": "Lettura integrale export, preflight, swap, background e recovery. Interruzione tra swap preset e background ancora aperta."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/util/theme/ThemeManager.java",
+    "blob_sha": "42ac549007eab312156f04e182cb4b4a04151b1f",
+    "status": "partial",
+    "notes": "Esaminati reload, recovery directory e save; resto UI/tema Q5."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/lua/LuaScriptStore.java",
+    "blob_sha": "6fa7b31e54a33a97022674d574261e6399e49737",
+    "status": "reviewed-open",
+    "notes": "A45-32 lettura integrale metadata, permessi, sorgenti, storage, backup e staging. CI #1547 verde; crash reale, staging orfano, callback stale e revoca in caso di I/O permanente da verificare."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/lua/LuaScriptBackupTest.java",
+    "blob_sha": "46cfc627378ce842f2541c57b2a8c2c565aeaf0f",
+    "status": "reviewed",
+    "notes": "A45-32 suite backup, revoca consensi, AutoMod, errori e recupero rename; CI #1547 verde."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/util/theme/UserPresetStore.java",
+    "blob_sha": "1d5b76e32abe08bf580ccb85560b7950831f777b",
+    "status": "reviewed-open",
+    "notes": "A45-32 lettura integrale registry, serializzazione e commit esplicito; CI #1547 verde. Chiamanti mark/unmark con apply e UI da verificare."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/util/theme/UserPresetStoreTest.java",
+    "blob_sha": "99f0d71f5fbaea006e3f055836745b53dcea27c4",
+    "status": "reviewed",
+    "notes": "Lettura integrale test registry e nomi estensioni."
+  },
+  {
+    "path": "app/src/main/java/io/mrarm/irc/config/ChatBackgroundSettings.java",
+    "blob_sha": "f6ff6ed7e8b73b2dc37edc7daaef9213198b451e",
+    "status": "reviewed-open",
+    "notes": "Lettura integrale preferenze, candidate, file privato, decode e reset. Commit candidato e preferenze non transazione unica, race UI/resume da approfondire Q5."
+  },
+  {
+    "path": "app/src/test/java/io/mrarm/irc/config/ChatBackgroundSettingsTest.java",
+    "blob_sha": "d65f615f989b89da91b0a5e863eb0e878db3321e",
+    "status": "reviewed",
+    "notes": "Lettura integrale candidate e trasformazione, verifica visuale non coperta."
+  }
+]

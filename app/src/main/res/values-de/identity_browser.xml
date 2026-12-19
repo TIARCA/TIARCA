@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="identity_browser_title">Identitätsarchiv</string>
+    <string name="identity_browser_query">Exakt zu suchender Wert</string>
+    <string name="identity_browser_search">Suchen</string>
+    <string name="identity_browser_back">Zurück</string>
+    <string name="identity_browser_unknown">Unbekannt</string>
+    <string name="identity_browser_disabled">Erfassung deaktiviert. Vorhandene Daten bleiben durchsuchbar.</string>
+    <string name="identity_browser_account_value">Konto: %1$s</string>
+    <string name="identity_browser_dates">Erste: %1$s · Letzte: %2$s</string>
+    <string name="identity_browser_blocked">Ausgeschlossen</string>
+    <string name="identity_browser_active">Aktiv</string>
+    <string name="identity_browser_last">Letzte Beobachtung: %1$s</string>
+    <string name="identity_browser_loading">Lokales Archiv wird gelesen…</string>
+    <string name="identity_browser_changed">Das Archiv oder die Zuordnungsgrundlage hat sich geändert oder ist abgelaufen. Erneut suchen.</string>
+    <string name="identity_browser_error">Lokales Archiv konnte nicht gelesen werden.</string>
+    <string name="identity_browser_invalid_query">Gültigen exakten Wert ohne Leerzeichen eingeben.</string>
+    <string name="identity_browser_previous">Vorherige Seite</string>
+    <string name="identity_browser_next">Nächste Seite</string>
+    <string name="identity_browser_no_results">Keine passenden Beobachtungen oder Konten im ausgewählten Bereich.</string>
+    <string name="identity_browser_find_account_observations">Nach diesem Kontonamen suchen</string>
+    <string name="identity_browser_related">Verknüpfte Beobachtungen anzeigen</string>
+    <string name="identity_browser_masks_limited">Nur die neuesten Masken werden angezeigt.</string>
+    <string name="identity_browser_no_evidence">Keine aktiven oder ausgeschlossenen Zuordnungsmerkmale für diese Beobachtung.</string>
+    <string name="identity_browser_evidence_help">Zuordnungsmerkmale – zum Ausschließen oder Wiederherstellen antippen.</string>
+    <string name="identity_browser_selected">Ausgewählt</string>
+    <string name="identity_browser_path">Zuordnungsmerkmale entlang des Pfads: %1$s</string>
+    <string name="identity_browser_related_count">Angezeigte verknüpfte Beobachtungen: %1$d</string>
+    <string name="identity_browser_restore">Zuordnungsmerkmal wiederherstellen</string>
+    <string name="identity_browser_exclude">Zuordnungsmerkmal ausschließen</string>
+    <string name="identity_browser_restore_confirm">Diese genaue Zuordnung oder diesen Übergang wiederherstellen? Andere Ausschlüsse bleiben unverändert.</string>
+    <string name="identity_browser_exclude_confirm">Die Zuordnung dieser Beobachtung zum ausgewählten Schlüssel oder den ausgewählten Übergang ausschließen? Andere Pfade können Beobachtungen weiterhin verbinden. Das Merkmal kann wiederhergestellt werden, solange es im Archiv verbleibt.</string>
+    <string name="identity_kind_account">Authentifiziertes Konto</string>
+    <string name="identity_kind_nick_change">Beobachteter Nickname-Wechsel</string>
+    <string name="identity_kind_nick_ident">Nick + Ident</string>
+    <string name="identity_kind_nick_provider">Nick + Provider</string>
+    <string name="identity_kind_nick_ip1">Nick + Cloak-Suffix IP1</string>
+    <string name="identity_kind_nick_ip2">Nick + Cloak-Suffix IP2</string>
+    <string name="identity_kind_host_ident">Host + Ident</string>
+    <string name="identity_kind_ident_provider">Ident + Provider</string>
+    <string name="identity_kind_ident_ip1">Ident + Cloak-Suffix IP1</string>
+    <string name="identity_kind_ident_ip2">Ident + Cloak-Suffix IP2</string>
+    <string name="identity_kind_account_change">Beobachtetes ACCOUNT-Ereignis</string>
+    <string name="identity_kind_chghost">Beobachteter Hostwechsel</string>
+    <string name="identity_browser_whois_hint">Lokales Identitätsarchiv öffnen</string>
+    <string name="identity_browser_nicks">Beobachtete Nicknames (%1$d): %2$s</string>
+    <string name="identity_browser_logged_out">Nicht authentifiziert</string>
+    <string name="identity_browser_mask_unavailable">Maske nicht verfügbar (alte Beobachtung)</string>
+    <string name="identity_browser_copied">Kopiert</string>
+    <string name="identity_browser_results">Ergebnisse: %1$d</string>
+    <string name="identity_browser_page_short">Seite %1$d</string>
+    <string name="identity_browser_reset_usage">Mit /archivio reset das lokale Identitätsarchiv löschen.</string>
+    <string name="identity_browser_reset_confirm">Das gesamte lokale Identitätsarchiv einschließlich permanenter Konten, Korrelationen und Identitätszuordnungen privater Chats löschen? Chatnachrichten, Lua-Einstellungen und Journale bleiben erhalten. Der AutoMod-Verlauf zu den gelöschten nativen Beobachtungen ist danach nicht mehr nutzbar. Die Erfassung wird fortgesetzt, falls aktiviert. Dies kann nicht rückgängig gemacht werden.</string>
+    <string name="identity_browser_clear_search">Suche löschen</string>
+    <string name="identity_browser_field_nick">Nickname</string>
+    <string name="identity_browser_field_ident">Ident</string>
+    <string name="identity_browser_field_host">Host</string>
+    <string name="identity_browser_field_account">Zuletzt beobachtetes Konto</string>
+    <string name="identity_browser_field_mask">Vollständige Maske</string>
+    <string name="identity_browser_copy_field">%1$s kopieren</string>
+    <string name="identity_browser_expand_card">Ergebnis ausklappen</string>
+    <string name="identity_browser_collapse_card">Ergebnis einklappen</string>
+    <string name="identity_browser_details_action">Details und verknüpfte Identitäten</string>
+    <string name="identity_browser_linked_mask">Verknüpfte Beobachtung: %1$s</string>
+    <string name="identity_browser_link_unavailable">Verknüpfte Beobachtung nicht verfügbar</string>
+    <string name="identity_browser_session_history">Sitzungsverlauf</string>
+    <string-array name="identity_browser_fields">
+        <item>Nickname</item>
+        <item>Ident</item>
+        <item>Host</item>
+        <item>Konto</item>
+    </string-array>
+</resources>

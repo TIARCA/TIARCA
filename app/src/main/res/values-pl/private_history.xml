@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="private_history_title">Rozmowy prywatne</string>
+    <string name="private_history_manage">Zarządzaj historiami prywatnymi</string>
+    <string name="private_history_period">Automatyczne usuwanie: %1$s</string>
+    <string name="private_history_period_title">Usuwaj nieaktywne rozmowy prywatne po</string>
+    <string name="private_history_unlimited">Wyłączone / bez ograniczeń</string>
+    <string name="private_history_clean_now">Usuń nieaktywne historie teraz</string>
+    <string name="private_history_cleanup_disabled">Najpierw wybierz okres przechowywania.</string>
+    <string name="private_history_cleanup_confirm">Trwale usunąć niechronione rozmowy prywatne bez wiadomości w ciągu ostatnich %1$d dni?</string>
+    <string name="private_history_policy_note">Nieaktywność jest liczona od ostatniej wysłanej lub odebranej wiadomości. Chronione historie są wyłączone z automatycznego usuwania. Limity miejsca powodują usuwanie najstarszych niechronionych dziennych fragmentów historii. Wiadomości z bieżącego dnia, chronione historie i narzut SQLite mogą przekroczyć limit.</string>
+    <string name="private_history_unknown">Niezidentyfikowana rozmowa</string>
+    <string name="private_history_protected">Chronione</string>
+    <string name="private_history_row">%1$s · wiadomości: %2$d · ok. %3$s</string>
+    <string name="private_history_search">Szukaj pseudonimu, konta lub serwera</string>
+    <string name="private_history_sort_recent">Od najnowszych</string>
+    <string name="private_history_sort_old">Od najstarszych</string>
+    <string name="private_history_sort_nick">Pseudonim</string>
+    <string name="private_history_sort_count">Liczba wiadomości</string>
+    <string name="private_history_sort_size">Szacowany rozmiar</string>
+    <string name="private_history_select_all">Zaznacz / odznacz widoczne</string>
+    <string name="private_history_selected">Zaznaczono: %1$d</string>
+    <string name="private_history_protection">Ochrona przed automatycznym usuwaniem</string>
+    <string name="private_history_protect">Chroń wybraną historię</string>
+    <string name="private_history_unprotect">Usuń ochronę</string>
+    <string name="private_history_delete">Usuń historię prywatną</string>
+    <string name="private_history_delete_confirm">Trwale usunąć historie wybranych rozmów prywatnych (%1$d), w tym powiązane wcześniejsze pseudonimy? Chronione historie również można usunąć ręcznie. Tej operacji nie można cofnąć.</string>
+    <string name="private_history_empty">Brak zapisanej historii prywatnej</string>
+    <string name="private_history_policy_title">Jak działa przechowywanie</string>
+    <string name="channel_history_title">Historie kanałów</string>
+    <string name="channel_history_manage">Zarządzaj historiami kanałów</string>
+    <string name="channel_history_clean_now">Usuń historie nieaktywnych kanałów teraz</string>
+    <string name="channel_history_period_title">Usuwaj historie nieaktywnych kanałów po</string>
+    <string name="channel_history_cleanup_confirm">Trwale usunąć niechronione historie kanałów bez wiadomości w ciągu ostatnich %1$d dni?</string>
+    <string name="channel_history_policy_note">Nieaktywność jest liczona od ostatniej wysłanej lub odebranej wiadomości, a nie od dołączenia do kanału lub jego opuszczenia. Chronione historie są wyłączone z automatycznego usuwania. Konsola serwera jest wyświetlana osobno. Limity miejsca powodują usuwanie najstarszych niechronionych dziennych fragmentów historii. Wiadomości z bieżącego dnia, chronione historie i narzut SQLite mogą przekroczyć limit.</string>
+    <string name="channel_history_console">Konsola serwera</string>
+    <string name="channel_history_search">Szukaj kanału lub serwera</string>
+    <string name="channel_history_sort_name">Nazwa kanału</string>
+    <string name="channel_history_delete">Usuń historię kanału</string>
+    <string name="channel_history_delete_confirm">Trwale usunąć wybrane historie kanałów lub konsol (%1$d)? Chronione historie również można usunąć ręcznie. Tej operacji nie można cofnąć.</string>
+    <string name="channel_history_empty">Brak zapisanej historii kanałów</string>
+    <string name="history_updated">Historie zaktualizowane</string>
+    <string name="history_failed">Nie można zakończyć operacji na historiach. Niektóre zmiany mogły już zostać zastosowane.</string>
+    <string name="history_clear_server_confirm">Trwale usunąć wszystkie zapisane historie publiczne i prywatne tego serwera, w tym chronione?</string>
+</resources>

@@ -3,6 +3,10 @@ package io.mrarm.chatlib.irc;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
+import java.util.Locale;
 import java.util.concurrent.ExecutionException;
 import java.util.function.BooleanSupplier;
 
@@ -22,6 +26,24 @@ public class ServerConnectionData {
     private String userHost;
     private final HashMap<String, ChannelData> joinedChannels = new HashMap<>();
     private final IrcIdentityCache identityCache = new IrcIdentityCache();
+    private volatile PassiveIdentityObserver passiveIdentityObserver;
+    private volatile java.util.function.BiConsumer<String, String> privateNickChange;
+
+    public void setPrivateNickChangeListener(java.util.function.BiConsumer<String, String> listener) {
+        privateNickChange = listener;
+    }
+
+    void notifyPrivateNickChange(String oldNick, String newNick) {
+        if (privateNickChange != null) privateNickChange.accept(oldNick, newNick);
+    }
+
+    public void setPassiveIdentityObserver(PassiveIdentityObserver observer) {
+        passiveIdentityObserver = observer;
+    }
+
+    public PassiveIdentityObserver getPassiveIdentityObserver() {
+        return passiveIdentityObserver;
+    }
     private final OutgoingMessageTracker outgoingMessages = new OutgoingMessageTracker(this);
 
     public OutgoingMessageTracker getOutgoingMessages() { return outgoingMessages; }
@@ -39,7 +61,7 @@ public class ServerConnectionData {
     private WritableMessageStorageApi messageStorageApi;
     private ChannelDataStorage channelDataStorage;
     private NickPrefixParser nickPrefixParser = OneCharNickPrefixParser.getInstance();
-    private final ServerSupportList supportList = new ServerSupportList();
+    private volatile ServerSupportList supportList = new ServerSupportList();
     private final MessageFilterList messageFilterList = new MessageFilterList();
     private CommandHandlerList commandHandlerList = new CommandHandlerList();
     private CapabilityManager capabilityManager = new CapabilityManager(this);
@@ -97,6 +119,18 @@ public class ServerConnectionData {
 
     public synchronized void setUserInfoApi(WritableUserInfoApi api) {
         this.userInfoApi = api;
+        api.setChannelLookup(this::channelsForUser);
+    }
+
+    private Set<String> channelsForUser(UUID id) {
+        List<ChannelData> snapshot;
+        synchronized (joinedChannels) {
+            snapshot = new ArrayList<>(joinedChannels.values());
+        }
+        Set<String> channels = new HashSet<>();
+        for (ChannelData channel : snapshot)
+            if (channel.getMember(id) != null) channels.add(channel.getName());
+        return channels;
     }
 
     public synchronized WritableMessageStorageApi getMessageStorageApi() {
@@ -135,6 +169,10 @@ public class ServerConnectionData {
         return separateStatusMessageTargetsSupplier.getAsBoolean();
     }
 
+    public io.mrarm.chatlib.irc.handlers.NamesReplyCommandHandler getNamesHandler() {
+        return commandHandlerList.getHandler(io.mrarm.chatlib.irc.handlers.NamesReplyCommandHandler.class);
+    }
+
     public CommandHandlerList getCommandHandlerList() {
         return commandHandlerList;
     }
@@ -148,7 +186,7 @@ public class ServerConnectionData {
     }
 
     public ChannelData getJoinedChannelData(String channelName) throws NoSuchChannelException {
-        String lChannelName = channelName.toLowerCase();
+        String lChannelName = channelName.toLowerCase(Locale.ROOT);
         synchronized (joinedChannels) {
             if (!joinedChannels.containsKey(lChannelName))
                 throw new NoSuchChannelException();
@@ -166,7 +204,7 @@ public class ServerConnectionData {
     }
 
     public void onChannelJoined(String channelName) {
-        String lChannelName = channelName.toLowerCase();
+        String lChannelName = channelName.toLowerCase(Locale.ROOT);
         synchronized (joinedChannels) {
             if (joinedChannels.containsKey(lChannelName))
                 return;
@@ -186,21 +224,15 @@ public class ServerConnectionData {
     }
 
     public void onChannelLeft(String channelName) {
-        String lChannelName = channelName.toLowerCase();
+        String lChannelName = channelName.toLowerCase(Locale.ROOT);
         ChannelData channelData;
         synchronized (joinedChannels) {
             channelData = joinedChannels.remove(lChannelName);
             if (channelData == null)
                 return;
         }
+        getNamesHandler().channelLeft(channelName);
         identityCache.channelLeft(channelName);
-        try {
-            for (ChannelData.Member member : new ArrayList<>(channelData.getMembers()))
-                getUserInfoApi().setUserChannelPresence(member.getUserUUID(), channelData.getName(), false,
-                        null, null).get();
-        } catch (InterruptedException | ExecutionException e) {
-            throw new RuntimeException(e);
-        }
         synchronized (channelListListeners) {
             if (channelListListeners.size() > 0) {
                 List<String> joinedChannels = getJoinedChannelList();
@@ -219,12 +251,12 @@ public class ServerConnectionData {
         synchronized (this) {
             registrationTimeMillis = 0L;
         }
-        supportList.setSecureListWaitSeconds(-1);
-        supportList.setWhoxSupported(false);
+        supportList=new ServerSupportList();
+        whoSnapshotCollector.cancel();
+        synchronized(this){userUser=null;userHost=null;}
         identityCache.clear();
         getCapabilityManager().reset();
         try {
-            getUserInfoApi().clearAllUsersChannelPresences(null, null).get();
             getUserInfoApi().clearAllUsersAwayStates(null, null).get();
         } catch (InterruptedException | ExecutionException e) {
             throw new RuntimeException(e);

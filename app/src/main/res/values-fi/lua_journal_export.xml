@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lua_journal_save_title">Tallenna loki</string>
+    <string name="lua_journal_save_wait">Tallennetaan ja tarkistetaan lokia…</string>
+    <string name="lua_journal_saved_verified">Loki tallennettu ja tarkistettu.</string>
+    <string name="lua_journal_delete_title">Poistetaanko sisäinen arkisto?</string>
+    <string name="lua_journal_delete_message">Viety loki (%1$s) on tallennettu ja tarkistettu. Poistetaanko vain alkuperäinen sisäinen arkisto tilan vapauttamiseksi? Uusia viestejä kerätään jo uuteen lokiin.</string>
+    <string name="lua_journal_delete_confirm">Poista sisäinen arkisto</string>
+    <string name="lua_journal_keep_archive">Säilytä arkisto</string>
+    <string name="lua_journal_delete_wait">Poistetaan tarkistettua arkistoa…</string>
+    <string name="lua_journal_delete_success">Sisäinen arkisto poistettu. Viety tiedosto ja uusi loki ovat ennallaan.</string>
+    <string name="lua_journal_delete_failed">Arkiston poistamista ei voitu viimeistellä. Tarkista arkisto ja yritä tarvittaessa uudelleen.</string>
+    <string name="lua_journal_save_cancelled">Tallennus peruutettu. Sisäinen arkisto säilytettiin. Yritä uudelleen komennolla /lua harvester archive confirm.</string>
+    <string name="lua_journal_save_failed">Tiedostoa ei voitu tallentaa tai tarkistaa. Arkiston poistoa ei pyydetty. Yritä uudelleen komennolla /lua harvester archive confirm.</string>
+    <string name="lua_journal_save_interrupted">Toiminto keskeytyi. Tarkista tallennettu tiedosto ja arkisto ennen uutta yritystä.</string>
+</resources>

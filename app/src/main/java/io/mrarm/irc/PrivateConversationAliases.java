@@ -5,7 +5,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 
 /** Pure-Java alias resolution for private IRC conversations. */
 final class PrivateConversationAliases {
@@ -31,19 +30,10 @@ final class PrivateConversationAliases {
         // The current nickname can never also be an alias source. This breaks A -> B -> A.
         aliases.remove(newKey);
         aliases.put(oldKey, newNick);
-        aliases.remove(newKey);
     }
 
     static String resolve(Map<String, String> aliases, String nick) {
-        String resolved = nick;
-        Set<String> visited = new LinkedHashSet<>();
-        while (resolved != null && visited.add(resolved.toLowerCase(Locale.ROOT))) {
-            String next = aliases.get(resolved.toLowerCase(Locale.ROOT));
-            if (next == null)
-                break;
-            resolved = next;
-        }
-        return resolved;
+        return nick == null ? null : aliases.getOrDefault(nick.toLowerCase(Locale.ROOT), nick);
     }
 
     static boolean hasVisibleConversationForCurrentNick(List<String> visibleChannels,
@@ -52,12 +42,7 @@ final class PrivateConversationAliases {
         if (visibleChannels == null || aliases == null || currentNick == null)
             return false;
         for (String visible : visibleChannels) {
-            if (visible == null)
-                continue;
-            if (visible.equalsIgnoreCase(currentNick))
-                return true;
-            String resolved = resolve(aliases, visible);
-            if (resolved != null && resolved.equalsIgnoreCase(currentNick))
+            if (currentNick.equalsIgnoreCase(resolve(aliases, visible)))
                 return true;
         }
         return false;
@@ -67,11 +52,9 @@ final class PrivateConversationAliases {
         LinkedHashSet<String> targets = new LinkedHashSet<>();
         if (visibleNick == null || visibleNick.isEmpty())
             return new ArrayList<>();
-        for (Map.Entry<String, String> alias : aliases.entrySet()) {
-            String resolved = resolve(aliases, alias.getValue());
-            if (visibleNick.equalsIgnoreCase(resolved))
+        for (Map.Entry<String, String> alias : aliases.entrySet())
+            if (visibleNick.equalsIgnoreCase(alias.getValue()))
                 targets.add(alias.getKey());
-        }
         // The visible nickname may also have its own chatlib query entry.
         targets.add(visibleNick);
         return new ArrayList<>(targets);

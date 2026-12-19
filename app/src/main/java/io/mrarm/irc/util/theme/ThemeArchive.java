@@ -1,11 +1,12 @@
 package io.mrarm.irc.util.theme;
 
 import com.google.gson.Gson;
+import android.util.AtomicFile;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import io.mrarm.irc.util.FilePersistence;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -36,10 +37,10 @@ public final class ThemeArchive {
     public static final String THEME_JSON_ENTRY = "theme.json";
     public static final String ASSET_PREFIX = "assets/";
 
-    private static final int MAX_JSON_BYTES = 1024 * 1024;
-    private static final int MAX_ASSET_BYTES = 16 * 1024 * 1024;
-    private static final int MAX_TOTAL_ASSET_BYTES = 32 * 1024 * 1024;
-    private static final int MAX_ENTRIES = 64;
+    static final int MAX_JSON_BYTES = 1024 * 1024;
+    static final int MAX_ASSET_BYTES = 16 * 1024 * 1024;
+    static final int MAX_TOTAL_ASSET_BYTES = 32 * 1024 * 1024;
+    static final int MAX_ENTRIES = 64;
 
     private ThemeArchive() {
     }
@@ -65,10 +66,7 @@ public final class ThemeArchive {
 
         try (ZipOutputStream zip = new ZipOutputStream(output)) {
             zip.putNextEntry(new ZipEntry(THEME_JSON_ENTRY));
-            byte[] json = SettingsHelper.getGson().toJson(theme)
-                    .getBytes(StandardCharsets.UTF_8);
-            if (json.length > MAX_JSON_BYTES)
-                throw new IOException("Theme entry too large");
+            byte[] json = encodeMetadata(theme);
             zip.write(json);
             zip.closeEntry();
 
@@ -90,25 +88,6 @@ public final class ThemeArchive {
         }
     }
 
-    /**
-     * Compatibility overload for callers that still expose a single font stream. New code should
-     * use the generic asset-map overload.
-     */
-    public static void write(ThemeInfo theme, InputStream fontStream, String fontEntryName,
-                             OutputStream output) throws IOException {
-        Map<String, InputStream> assets = new LinkedHashMap<>();
-        if (fontStream != null && fontEntryName != null) {
-            String safeName = sanitizeAssetEntry(fontEntryName);
-            if (theme.assets == null)
-                theme.assets = new HashMap<>();
-            theme.assets.put(ThemeInfo.ASSET_FONT, safeName);
-            if (theme.chat != null)
-                theme.chat.fontAsset = safeName;
-            assets.put(safeName, fontStream);
-        }
-        write(theme, assets, output);
-    }
-
     public static ImportedTheme read(InputStream input) throws IOException {
         BufferedInputStream buffered = input instanceof BufferedInputStream
                 ? (BufferedInputStream) input : new BufferedInputStream(input);
@@ -122,9 +101,23 @@ public final class ThemeArchive {
         return readLegacyJson(buffered);
     }
 
+    static byte[] encodeMetadata(ThemeInfo theme) throws IOException {
+        byte[] json = SettingsHelper.getGson().toJson(theme).getBytes(StandardCharsets.UTF_8);
+        if (json.length > MAX_JSON_BYTES)
+            throw new IOException("Theme entry too large");
+        return json;
+    }
+
+    static ThemeInfo readMetadata(InputStream input) throws IOException {
+        return parseTheme(readLimited(input, MAX_JSON_BYTES));
+    }
+
+    static void writeMetadata(AtomicFile file, ThemeInfo theme) throws IOException {
+        FilePersistence.writeAtomic(file, encodeMetadata(theme));
+    }
+
     private static ImportedTheme readLegacyJson(InputStream input) throws IOException {
-        byte[] json = readLimited(input, MAX_JSON_BYTES);
-        ThemeInfo theme = parseTheme(json);
+        ThemeInfo theme = readMetadata(input);
         // Missing formatVersion identifies the historical JSON-only format. Migration is performed
         // by ThemePresetMigrator when the preset is imported/applied, where Android context is
         // available to construct the historical message-format defaults deterministically.
@@ -230,24 +223,13 @@ public final class ThemeArchive {
         return ASSET_PREFIX + leaf;
     }
 
-    private static byte[] readLimited(InputStream input, int maxBytes) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        copyLimited(input, out, maxBytes);
-        return out.toByteArray();
+    static byte[] readLimited(InputStream input, int maxBytes) throws IOException {
+        return FilePersistence.readLimited(input, maxBytes, 16384, "Theme entry too large");
     }
 
-    private static int copyLimited(InputStream input, OutputStream output, int maxBytes)
+    static int copyLimited(InputStream input, OutputStream output, int maxBytes)
             throws IOException {
-        byte[] buffer = new byte[16 * 1024];
-        int total = 0;
-        int count;
-        while ((count = input.read(buffer)) != -1) {
-            total += count;
-            if (total > maxBytes)
-                throw new IOException("Theme entry too large");
-            output.write(buffer, 0, count);
-        }
-        return total;
+        return (int) FilePersistence.copyLimited(input, output, maxBytes, 16384, "Theme entry too large");
     }
 
     public static final class ImportedTheme {
@@ -255,20 +237,9 @@ public final class ThemeArchive {
         /** Immutable map of declared archive path -> asset bytes. */
         public final Map<String, byte[]> assets;
 
-        /** @deprecated use {@link #assets}. Kept for source compatibility during the v2 window. */
-        @Deprecated
-        public final byte[] fontData;
-        /** @deprecated use {@link #assets}. Kept for source compatibility during the v2 window. */
-        @Deprecated
-        public final String fontEntryName;
-
         ImportedTheme(ThemeInfo theme, Map<String, byte[]> assets) {
             this.theme = theme;
             this.assets = Collections.unmodifiableMap(new LinkedHashMap<>(assets));
-            String fontPath = theme.chat == null ? null : theme.chat.fontAsset;
-            this.fontEntryName = fontPath != null && assets.containsKey(fontPath)
-                    ? fontPath : null;
-            this.fontData = this.fontEntryName == null ? null : assets.get(this.fontEntryName);
         }
     }
 }

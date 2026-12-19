@@ -21,6 +21,9 @@ public class IRCApplication extends Application implements Application.ActivityL
     private static final String PREF_INTENTIONAL_EXIT = "intentional_exit";
 
     private List<Activity> mActivities = new ArrayList<>();
+    private int visibleActivities;
+    private static volatile boolean background;
+    public static boolean isInBackground(){return background;}
     private List<PreExitCallback> mPreExitCallbacks = new ArrayList<>();
     private List<ExitCallback> mExitCallbacks = new ArrayList<>();
 
@@ -32,6 +35,19 @@ public class IRCApplication extends Application implements Application.ActivityL
         if (android.os.Process.isIsolated())
             return;
         SettingsHelper.getInstance(this);
+        // Do not initialize a new archive or capture its singleton on a background
+        // thread when there is no history to maintain.
+        if (io.mrarm.irc.identity.IdentityArchive.exists(this)) {
+            io.mrarm.irc.identity.IdentityArchive archive =
+                    io.mrarm.irc.identity.IdentityArchive.get(this);
+            io.mrarm.irc.util.AppExecutors.IO.execute(() -> {
+                try {
+                    archive.maintain(System.currentTimeMillis(), false);
+                } catch (RuntimeException e) {
+                    android.util.Log.w("IdentityArchive", "Archive maintenance failed");
+                }
+            });
+        }
         DiagnosticLog.initialize(this);
         installDiagnosticCrashHandler();
         DiagnosticLog.i(this, "APP", () -> "Application process started");
@@ -62,6 +78,7 @@ public class IRCApplication extends Application implements Application.ActivityL
         DiagnosticLog.d(this, "APP", () ->
                 "Clearing session restore state after intentional exit");
         clearConnectedServersFile();
+        io.mrarm.irc.irc.AwayResumeState.clearAll(this);
         preferences.edit().remove(PREF_INTENTIONAL_EXIT).apply();
     }
 
@@ -112,6 +129,7 @@ public class IRCApplication extends Application implements Application.ActivityL
         }
         DiagnosticLog.i(this, "APP", () -> "Explicit app exit requested");
         SettingsHelper.getPreferences().edit().putBoolean(PREF_INTENTIONAL_EXIT, true).commit();
+        io.mrarm.irc.irc.AwayResumeState.clearAll(this);
         for (ExitCallback exitCallback : mExitCallbacks)
             exitCallback.onAppExiting();
         for (Activity activity : mActivities)
@@ -143,6 +161,7 @@ public class IRCApplication extends Application implements Application.ActivityL
 
     @Override
     public void onActivityStarted(Activity activity) {
+        visibleActivities++;background=false;
         DiagnosticLog.d(this, "LIFECYCLE", () ->
                 activity.getClass().getSimpleName() + " started");
     }
@@ -178,6 +197,7 @@ public class IRCApplication extends Application implements Application.ActivityL
 
     @Override
     public void onActivityStopped(Activity activity) {
+        visibleActivities=Math.max(0,visibleActivities-1);background=visibleActivities==0;
         DiagnosticLog.d(this, "LIFECYCLE", () ->
                 activity.getClass().getSimpleName() + " stopped");
     }

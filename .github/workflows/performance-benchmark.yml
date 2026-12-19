@@ -1,0 +1,187 @@
+name: TIARCA Android benchmark
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/identity-engine-complete
+      - main
+    paths:
+      - '.github/workflows/performance-benchmark.yml'
+      - 'tools/run_android_benchmark.py'
+      - 'tools/perf_irc_fixture.py'
+      - 'app/src/androidTest/java/io/mrarm/irc/lua/IrcBenchmarkInstrumentedTest.java'
+      - 'app/src/main/java/io/mrarm/irc/lua/**'
+      - 'app/src/main/java/io/mrarm/irc/chat/**'
+      - 'app/src/main/java/io/mrarm/irc/identity/**'
+      - 'app/src/main/java/io/mrarm/irc/MainActivity.java'
+      - 'app/src/main/java/io/mrarm/irc/ServerConnectionInfo.java'
+      - 'app/src/main/java/io/mrarm/chatlib/android/storage/**'
+      - 'chatlib/src/main/java/io/mrarm/chatlib/irc/**'
+      - 'docs/lua-examples/automod_v4.lua'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tiarca-benchmark-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Initialize shared Android directories
+        shell: bash
+        run: |
+          set -euo pipefail
+          android_dir="$RUNNER_TEMP/tiarca-android"
+          mkdir -p "$android_dir/avd"
+          {
+            echo "ANDROID_USER_HOME=$android_dir"
+            echo "ANDROID_EMULATOR_HOME=$android_dir"
+            echo "ANDROID_AVD_HOME=$android_dir/avd"
+          } >> "$GITHUB_ENV"
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - name: Validate benchmark helpers
+        run: |
+          python tools/perf_irc_fixture.py --self-test
+          python tools/run_android_benchmark.py --self-test
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+      - name: Install checksum-verified Gradle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/install_pinned_gradle.sh
+      - name: Configure Android SDK command-line tools
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Linux emulator runtime dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpulse0 libgl1 libegl1 libnss3 libx11-6 libxcb1 libxkbcommon0 libxkbcommon-x11-0 libdbus-1-3 libfontconfig1 libxcomposite1 libxcursor1 libxi6 libxrandr2 libxtst6 libasound2t64
+      - name: Prepare SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p benchmark-output
+          command -v sdkmanager
+          command -v avdmanager
+          sdkmanager "platforms;android-36" "ndk;28.2.13676358" "cmake;3.22.1" "emulator" "system-images;android-35;google_apis;x86_64"
+          test -x "$ANDROID_HOME/emulator/emulator"
+          test -x "$ANDROID_HOME/platform-tools/adb"
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          # The SDK launcher configures its private library paths before starting QEMU.
+          # A bare ldd on QEMU is not a valid readiness check.
+          "$ANDROID_HOME/emulator/emulator" -version 2>&1 | tee benchmark-output/emulator-version.log
+          test -c /dev/kvm
+          sudo chown "$(id -u):$(id -g)" /dev/kvm
+          sudo chmod u+rw /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          "$ANDROID_HOME/emulator/emulator" -accel-check 2>&1 | tee benchmark-output/emulator-acceleration.log
+      - name: Create and validate disposable AVD
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$ANDROID_AVD_HOME" benchmark-output
+          printf 'no\n' | avdmanager create avd --force --name tiarca-bench --package "system-images;android-35;google_apis;x86_64" --path "$ANDROID_AVD_HOME/tiarca-bench.avd"
+          find "$ANDROID_USER_HOME" -maxdepth 3 -type f | tee benchmark-output/avd-files.log
+          test -s "$ANDROID_AVD_HOME/tiarca-bench.avd/config.ini"
+          if [[ ! -s "$ANDROID_AVD_HOME/tiarca-bench.ini" ]]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/tiarca-bench.avd" > "$ANDROID_AVD_HOME/tiarca-bench.ini"
+          fi
+          "$ANDROID_HOME/emulator/emulator" -list-avds | tee benchmark-output/avd-list.log
+          grep -Fxq tiarca-bench benchmark-output/avd-list.log
+      - name: Build unsigned-by-release-key debug and instrumentation APKs
+        run: |
+          mkdir -p app/src/androidTest/assets/benchmark
+          cp docs/lua-examples/automod_v4.lua app/src/androidTest/assets/benchmark/
+          python tools/ci_gradle.py :app:assembleFdroidDebug :app:assembleFdroidDebugAndroidTest
+      - name: Boot disposable emulator and run six scenarios
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p benchmark-output
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          "$ANDROID_HOME/emulator/emulator" -avd tiarca-bench -no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -gpu swiftshader -accel on -cores 2 -memory 3072 > benchmark-output/emulator.log 2>&1 &
+          emulator_pid=$!
+          trap 'status=$?; if [[ $status != 0 ]]; then tail -n 100 benchmark-output/emulator.log; fi; adb emu kill || true; kill "$emulator_pid" 2>/dev/null || true' EXIT
+          deadline=$((SECONDS + 240))
+          until [[ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r" || true)" == 1 ]]; do
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              echo "::error::Emulator process exited during boot"
+              exit 1
+            fi
+            if (( SECONDS >= deadline )); then
+              echo "::error::Emulator boot timed out"
+              exit 1
+            fi
+            sleep 2
+          done
+          echo "Android boot completed; waiting for stable root ADB"
+          # adbd may close the transport while restarting. Only the verified UID
+          # and working package manager count as success, not adb root's exit code.
+          root_deadline=$((SECONDS + 120))
+          while true; do
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              echo "::error::Emulator exited before root ADB became ready"
+              exit 1
+            fi
+            uid="$(timeout 5 adb shell id -u 2>/dev/null | tr -d '\r' || true)"
+            if [[ "$uid" == 0 ]]; then
+              if timeout 5 adb shell pm path android 2>/dev/null | grep -q '^package:'; then
+                break
+              fi
+            elif [[ "$uid" == 2000 ]]; then
+              timeout 10 adb root || true
+            fi
+            if (( SECONDS >= root_deadline )); then
+              adb devices -l || true
+              echo "::error::Root ADB or Android package manager did not become ready"
+              exit 1
+            fi
+            sleep 3
+          done
+          adb shell id
+          adb shell getprop ro.debuggable
+          echo "Root ADB and package manager verified"
+          adb shell wm dismiss-keyguard
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell svc power stayon true
+          echo "Installing application and instrumentation APKs"
+          test -s app/build/outputs/apk/fdroid/debug/app-fdroid-debug.apk
+          test -s app/build/outputs/apk/androidTest/fdroid/debug/app-fdroid-debug-androidTest.apk
+          adb install -t app/build/outputs/apk/fdroid/debug/app-fdroid-debug.apk
+          adb install -t app/build/outputs/apk/androidTest/fdroid/debug/app-fdroid-debug-androidTest.apk
+          adb shell pm list instrumentation | tee benchmark-output/instrumentation-list.log
+          grep -Fq 'io.tiarca.irc.test/androidx.test.runner.AndroidJUnitRunner' benchmark-output/instrumentation-list.log
+          adb shell run-as io.tiarca.irc id
+          echo "Starting four normal and two peak benchmark scenarios"
+          python -u tools/run_android_benchmark.py --suite all
+      - name: Upload benchmark results even on failure
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: tiarca-benchmark-${{ github.sha }}
+          path: benchmark-output/
+          if-no-files-found: warn
+          retention-days: 30

@@ -28,10 +28,7 @@ public class PartCommandHandler implements CommandHandler {
         }
 
         String[] channels = CommandHandler.getParamWithCheck(params, 0).split(",");
-        if (sender.getNick().equalsIgnoreCase(connection.getUserNick())) {
-            for (String channel : channels)
-                connection.onChannelLeft(channel);
-        }
+        boolean self = sender.getNick().equalsIgnoreCase(connection.getUserNick());
         try {
             UUID userUUID = connection.getUserInfoApi().resolveUser(sender.getNick(), sender.getUser(),
                     sender.getHost(), null, null).get();
@@ -40,10 +37,9 @@ public class PartCommandHandler implements CommandHandler {
             String message = CommandHandler.getParamOrNull(params, 1);
             for (String channel : channels) {
                 ChannelData channelData = connection.getJoinedChannelData(channel);
-                ChannelData.Member member = channelData.getMember(userUUID);
-                if (member != null)
-                    channelData.removeMember(member);
+                channelData.removeMember(userUUID);
                 channelData.addMessage(new MessageInfo.Builder(senderInfo, message, MessageInfo.MessageType.PART), tags);
+                if (self) connection.onChannelLeft(channel);
             }
         } catch (NoSuchChannelException e) {
             throw new InvalidMessageException("Invalid channel specified in a PART message", e);

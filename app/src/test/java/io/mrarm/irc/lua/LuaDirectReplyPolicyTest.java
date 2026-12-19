@@ -8,9 +8,8 @@ public class LuaDirectReplyPolicyTest {
     private static final String NET = "2598f719-dfb6-4bad-a69c-ff78cecb9315";
 
     private LuaScriptStore.Script script(boolean allow) {
-        return new LuaScriptStore.Script(
-                "0a14a509-49e4-4d79-8884-9504e76a252f",
-                "test.lua", "digest", NET, true, allow, "");
+        return new LuaScriptStore.Script("0a14a509-49e4-4d79-8884-9504e76a252f", "test.lua", "digest", java.util.Collections.singletonList(NET),
+                true, allow, false, false, false, "");
     }
 
     @Test public void onlyOriginalChannelSenderOnApprovedNetwork() {

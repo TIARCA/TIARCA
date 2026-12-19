@@ -1,86 +1,34 @@
 package io.mrarm.irc.lua;
 
-import java.util.ArrayDeque;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
 
-/** Bounded reservations, including deferred events. Work is run outside the monitor. */
+/** Waiting events live on disk; one ticket owns each active callback. */
 final class LuaDispatchSlots {
     static final class Ticket {
-        final String script, server;
-        final boolean serial;
-        Runnable task;
-        Ticket(String script, String server, boolean serial) {
-            this.script = script; this.server = server; this.serial = serial;
+        final String script,inboxSource;
+        final long inboxId;
+        boolean preserveInbox,committed,removed,recoverable;
+        String server;
+        long generation;
+        Ticket(String script,long id,String source){
+            this.script=script;inboxId=id;inboxSource=source;
         }
     }
 
-    private final int capacity;
-    private final Set<Ticket> live = new HashSet<>();
-    private final Map<String, Ticket> active = new HashMap<>();
-    private final Map<String, ArrayDeque<Ticket>> waiting = new HashMap<>();
-
-    LuaDispatchSlots(int capacity) { this.capacity = capacity; }
-
-    synchronized Ticket reserve(String script, String server, boolean serial) {
-        if (live.size() >= capacity) return null;
-        Ticket ticket = new Ticket(script, server, serial);
-        live.add(ticket);
-        return ticket;
+    private int peak;
+    private final Map<String,Ticket> active=new HashMap<>();
+    synchronized Ticket reserve(String script,long id,String source){
+        if(active.containsKey(script))return null;
+        Ticket t=new Ticket(script,id,source);
+        active.put(script,t);peak=Math.max(peak,active.size());return t;
     }
-
-    synchronized boolean valid(Ticket ticket) { return live.contains(ticket); }
-    synchronized int size() { return live.size(); }
-
-    /** Returns work ready to run now, or retains it in the bounded FIFO. */
-    synchronized Runnable submit(Ticket ticket, Runnable task) {
-        if (!live.contains(ticket)) return null;
-        if (!ticket.serial) return task;
-        if (active.containsKey(ticket.script)) {
-            ticket.task = task;
-            waiting.computeIfAbsent(ticket.script, ignored -> new ArrayDeque<>()).add(ticket);
-            return null;
-        }
-        active.put(ticket.script, ticket);
-        return task;
-    }
-
-    /** Idempotent, including stale replies after reset. */
-    synchronized Runnable finish(Ticket ticket) {
-        if (!live.remove(ticket) || !ticket.serial) return null;
-        if (active.get(ticket.script) != ticket) {
-            ArrayDeque<Ticket> queue = waiting.get(ticket.script);
-            if (queue != null) {
-                queue.remove(ticket);
-                if (queue.isEmpty()) waiting.remove(ticket.script);
-            }
-            ticket.task = null;
-            return null;
-        }
-        active.remove(ticket.script);
-        ArrayDeque<Ticket> queue = waiting.get(ticket.script);
-        if (queue == null) return null;
-        while (!queue.isEmpty()) {
-            Ticket next = queue.removeFirst();
-            if (live.contains(next)) {
-                active.put(next.script, next);
-                Runnable task = next.task;
-                next.task = null;
-                if (queue.isEmpty()) waiting.remove(ticket.script);
-                return task;
-            }
-        }
-        waiting.remove(ticket.script);
-        return null;
-    }
-
-    synchronized void clear() { clearAndCount(); }
-
-    synchronized int clearAndCount() {
-        int count = live.size();
-        live.clear(); active.clear(); waiting.clear();
-        return count;
+    synchronized boolean valid(Ticket t){return t!=null&&active.get(t.script)==t;}
+    synchronized boolean busy(String script){return active.containsKey(script);}
+    synchronized int size(){return active.size();}
+    synchronized int peak(){return peak;}
+    synchronized void finish(Ticket t){if(valid(t))active.remove(t.script);}
+    synchronized int clearAndCount(){
+        int n=active.size();active.clear();return n;
     }
 }

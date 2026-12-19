@@ -71,3 +71,24 @@ unsigned Standard and F-Droid release builds, each with its own Gradle user
 home and no build cache, and compares each pair byte-for-byte. It does not
 use signing secrets, push tags or publish an APK. This verification is narrower
 than the full F-Droid rebuild/signature comparison against a released artifact.
+
+## Current audit policy
+
+Normal CI remains mandatory for both distributions, including functional tests,
+APK builds, distribution checks and OSV. The PR audit independently classifies
+APK build inputs (including native C and packaging) and dependency/toolchain
+inputs. Java/Lua business logic, translations, documentation and unrelated tools
+do not trigger it. A successful comparison records an exact build-input
+fingerprint in a PR-scoped cache; cache misses and unknown Git comparisons
+run the audit again. This is a scheduling optimization, not a release proof.
+
+When required, two separate runners build the exact source commit without
+sharing Gradle dependency or build-output caches. APKs are compared byte for
+byte. Dependency catalogs have a separate comparison and use Gradle test dry
+runs to resolve/compile test classpaths without duplicating CI's functional
+test executions. Manual audits may select all, APK only, or catalog only.
+
+Release always requires a successful exact-source APK comparison, either freshly
+executed using the same reusable build workflow or reused from a successful
+manual audit of the identical commit and builder. PR cache markers are never
+accepted as release evidence. Candidate remains a signed test build only.

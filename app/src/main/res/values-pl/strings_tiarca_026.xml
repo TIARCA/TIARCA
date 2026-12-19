@@ -7,11 +7,17 @@
         <item>Wstaw nick do wiadomości</item>
         <item>Otwórz rozmowę prywatną</item>
     </string-array>
-    <string name="pref_title_separate_status_messages">Wiadomości uprzywilejowane w osobnej karcie</string>
-    <string name="pref_summary_separate_status_messages">Wyświetla wiadomości kierowane przez serwer do uprzywilejowanych członków kanału (np. @#kanał) w osobnej karcie zamiast w kanale źródłowym.</string>
     <plurals name="channel_list_secure_wait">
         <item quantity="one">Ze względu na ustawienia bezpieczeństwa serwera lista kanałów będzie dostępna za %1$d sekundę.</item>
-        <item quantity="other">Ze względu na ustawienia bezpieczeństwa serwera lista kanałów będzie dostępna za %1$d sekund.</item>
+        <item quantity="few">Ze względu na ustawienia bezpieczeństwa serwera lista kanałów będzie dostępna za %1$d sekundy.</item>
+        <item quantity="many">Ze względu na ustawienia bezpieczeństwa serwera lista kanałów będzie dostępna za %1$d sekund.</item>
+        <item quantity="other">Ze względu na ustawienia bezpieczeństwa serwera lista kanałów będzie dostępna za %1$d sekundy.</item>
     </plurals>
     <string name="channel_list_secure_auth_required">Ze względu na ustawienia bezpieczeństwa serwera lista kanałów będzie dostępna po uwierzytelnieniu.</string>
+    <string name="pref_title_status_message_mode">Wiadomości kanału tylko dla operatorów</string>
+    <string-array name="pref_entries_status_message_mode">
+        <item>Na kanale, bez oznaczenia</item>
+        <item>Na kanale, z prefiksem (ops)</item>
+        <item>W osobnej karcie</item>
+    </string-array>
 </resources>

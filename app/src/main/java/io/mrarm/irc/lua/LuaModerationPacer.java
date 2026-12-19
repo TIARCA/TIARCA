@@ -41,6 +41,19 @@ final class LuaModerationPacer {
     }
 
     private final Map<String, ServerState> servers = new HashMap<>();
+    // Actual dispatch spacing, shared by automatic and ordinary moderation.
+    private final Map<String, Long> lastDispatch = new HashMap<>();
+
+    long remainingDelay(String server,long nowMs) {
+        return Math.max(0,SPACING_MS-(nowMs-lastDispatch.getOrDefault(server,nowMs-SPACING_MS)));
+    }
+
+    void dispatched(String server,long nowMs) {
+        lastDispatch.put(server,nowMs);
+    }
+
+    /** Reload invalidates reservations without resetting the transport's spacing. */
+    void invalidateReservations() { servers.clear(); }
 
     Slot reserve(String server, String scriptId, long nowMs) {
         ServerState state = servers.get(server);
@@ -51,7 +64,7 @@ final class LuaModerationPacer {
         if (state.pending >= MAX_PENDING_PER_SERVER ||
                 state.byScript.getOrDefault(scriptId, 0) >= MAX_PENDING_PER_SCRIPT)
             return null;
-        long dueMs = Math.max(nowMs, state.nextAllowedMs);
+        long dueMs = Math.max(nowMs+remainingDelay(server,nowMs), state.nextAllowedMs);
         if (dueMs - nowMs > MAX_WAIT_MS) return null;
         state.nextAllowedMs = dueMs + SPACING_MS;
         state.pending++;
@@ -86,9 +99,10 @@ final class LuaModerationPacer {
 
     void clearServer(String server) {
         servers.remove(server); // Invalidates all outstanding slots for this network.
+        lastDispatch.remove(server);
     }
 
     void clear() {
-        servers.clear(); // Also invalidates scheduled runnables after reload/stop.
+        servers.clear();lastDispatch.clear(); // Stop invalidates the transport scope.
     }
 }

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="identity_archive_title">Archivo de identidades</string>
+    <string name="identity_archive_enable">Activar la recopilación pasiva de identidades en canales (actualmente desactivada)</string>
+    <string name="identity_archive_disable">Desactivar la recopilación pasiva de identidades en canales (actualmente activada)</string>
+    <string name="identity_archive_retention">Conservación del historial técnico: %1$d días</string>
+    <string name="identity_archive_retention_title">Conservación del historial técnico</string>
+    <string name="identity_archive_days">%1$d días</string>
+    <string name="identity_archive_clear">Eliminar archivo de identidades</string>
+    <string name="identity_archive_done">Archivo de identidades actualizado</string>
+    <string name="identity_archive_failed">No se pudo actualizar el archivo de identidades</string>
+</resources>

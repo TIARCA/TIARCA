@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lua_journal_save_title">Journal speichern</string>
+    <string name="lua_journal_save_wait">Journal wird gespeichert und überprüft…</string>
+    <string name="lua_journal_saved_verified">Journal gespeichert und überprüft.</string>
+    <string name="lua_journal_delete_title">Internes Archiv löschen?</string>
+    <string name="lua_journal_delete_message">Das exportierte Journal (%1$s) wurde geschrieben und überprüft. Nur das ursprüngliche interne Archiv löschen, um Speicherplatz freizugeben? Neue Nachrichten werden bereits in einem neuen Journal erfasst.</string>
+    <string name="lua_journal_delete_confirm">Internes Archiv löschen</string>
+    <string name="lua_journal_keep_archive">Archiv behalten</string>
+    <string name="lua_journal_delete_wait">Überprüftes Archiv wird gelöscht…</string>
+    <string name="lua_journal_delete_success">Internes Archiv gelöscht. Die exportierte Datei und das neue Journal bleiben unverändert.</string>
+    <string name="lua_journal_delete_failed">Archiv konnte nicht vollständig gelöscht werden. Archiv prüfen und bei Bedarf erneut versuchen.</string>
+    <string name="lua_journal_save_cancelled">Speichern abgebrochen. Internes Archiv behalten. Erneut versuchen mit /lua harvester archive confirm.</string>
+    <string name="lua_journal_save_failed">Datei konnte nicht gespeichert oder überprüft werden. Es wurde keine Archivlöschung angefordert. Erneut versuchen mit /lua harvester archive confirm.</string>
+    <string name="lua_journal_save_interrupted">Vorgang unterbrochen. Gespeicherte Datei und Archiv vor einem erneuten Versuch prüfen.</string>
+</resources>

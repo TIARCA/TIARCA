@@ -1,793 +1,694 @@
 package io.mrarm.irc.dialog;
 
 import android.content.Context;
+import android.graphics.Typeface;
 import android.content.DialogInterface;
 import android.text.Editable;
 import android.text.TextWatcher;
-import android.text.TextUtils;
-import android.util.TypedValue;
 import android.view.Gravity;
-import android.graphics.Rect;
-import android.view.Window;
-import android.view.WindowManager;
-import android.view.inputmethod.EditorInfo;
-import android.view.ViewGroup;
 import android.view.View;
-import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
-import android.widget.Button;
-import android.widget.CheckBox;
-import android.widget.EditText;
-import android.widget.HorizontalScrollView;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.Spinner;
-import android.widget.TextView;
-import android.widget.Toast;
-
+import android.view.Window;
+import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.widget.*;
 import androidx.appcompat.app.AlertDialog;
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowCompat;
-import androidx.core.view.WindowInsetsCompat;
-
-import java.util.ArrayList;
-import java.util.List;
-import java.util.LinkedHashMap;
-import java.util.Map;
-
+import java.util.*;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import org.json.*;
 import io.mrarm.chatlib.dto.ModeList;
 import io.mrarm.chatlib.dto.NickWithPrefix;
 import io.mrarm.chatlib.irc.IRCConnection;
+import io.mrarm.chatlib.irc.IrcIdentityCache;
 import io.mrarm.chatlib.irc.ServerSupportList;
-import io.mrarm.irc.R;
+import static io.mrarm.irc.R.string.*;
 import io.mrarm.irc.ServerConnectionInfo;
 import io.mrarm.irc.config.OperatorReasonSettings;
 import io.mrarm.irc.util.ChannelOperatorUtils;
+import io.mrarm.irc.util.DefaultPreferences;
+import io.mrarm.irc.view.DialogImeInsets;
+import static io.mrarm.irc.dialog.OperatorCommandComposer.*;
 
-/**
- * Scrollable operator action editor. Each line in the preview is what OK sends to the
- * selected channel; generated commands can be edited, and a regenerate button is explicit.
- */
+/** Ordered native moderation actions; execution always requires confirmation. */
 public final class OperatorActionsComposerDialog {
+    private static final String PRESETS = "operator_sequence_presets_v1";
     private final Context context;
     private final ServerConnectionInfo connection;
-    private final OperatorCommandComposer.State state = new OperatorCommandComposer.State();
-    private final OperatorCommandComposer.Dialect dialect;
-    private final boolean targetPresent;
-    private final String realName;
-    private final String countryCode;
-
+    private final IRCConnection api;
+    private final State state = new State();
+    private final Dialect dialect;
+    private final String extban, accountExtban;
+    private final long registration;
+    private final IrcIdentityCache.Identity observed;
+    private final Object membership;
+    private final boolean present;
+    private final List<Action> actions = new ArrayList<>();
+    private LinearLayout sequence, editor, modeRow;
+    private ScrollView scroll;
+    private Spinner reasonChoice;
+    private EditText reasonText;
+    private List<String> reasons;
+    private int editingIndex=-1, linkedIndex=-1;
+    private Supplier<Action> readAction;
     private EditText preview;
-    private EditText mask;
-    private EditText customReason;
     private TextView warning;
-    private Button moreActing;
-    private Button moreMatching;
-    private CheckBox timedCheck;
-    private CheckBox banCheck;
-    private CheckBox unauthedCheck;
-    private boolean updatingPreview;
-    private boolean updatingMask;
-    private boolean manuallyEdited;
-    private final Map<Character, CheckBox> matchingChecks = new LinkedHashMap<>();
+    private Button execute, regenerate;
+    private boolean updating, manual;
 
     public OperatorActionsComposerDialog(Context context, ServerConnectionInfo connection,
-                                         String channel, String nick, String ident, String host,
-                                         String realName, String account, String countryCode,
-                                         boolean targetPresent) {
+            String channel, String nick, String ident, String host, String realName,
+            String account, String countryCode, boolean targetPresent) {
         this.context = context;
         this.connection = connection;
-        this.realName = realName;
-        this.countryCode = countryCode != null && countryCode.matches("(?i)[A-Z]{2}") &&
-                !countryCode.equalsIgnoreCase("XX") ? countryCode.toUpperCase(java.util.Locale.ROOT) : null;
-        this.targetPresent = targetPresent;
-        state.channel = channel;
-        state.nick = nick;
-        state.maskNick = nick;
-        state.ident = ident;
-        state.host = host;
-        state.account = account;
-        if (this.countryCode != null) state.matchingValues.put('G', this.countryCode);
-        if (host == null || host.isEmpty()) {
-            state.useHost = false;
-            state.useNick = true;
+        present = targetPresent;
+        state.channel = channel; state.nick = nick; state.ident = ident;
+        state.host = host; state.realname = realName; state.account = account;
+        if (countryCode != null && countryCode.matches("(?i)[A-Z]{2}") && !"XX".equalsIgnoreCase(countryCode))
+            state.matchingValues.put('G', countryCode.toUpperCase(Locale.ROOT));
+        api = (IRCConnection) connection.getApiInstance();
+        ServerSupportList support = api.getServerConnectionData().getSupportList();
+        extban = support.getExtban(); accountExtban = support.getAccountExtban();
+        dialect = new Dialect(extban, accountExtban);
+        registration = api.getServerConnectionData().getRegistrationTimeMillis();
+        IrcIdentityCache cache = api.getServerConnectionData().getIdentityCache();
+        observed = cache.get(nick); membership = cache.membershipToken(channel, nick);
+        if (present && observed != null && membership != null) {
+            if (state.ident == null) state.ident = observed.ident;
+            if (state.host == null) state.host = observed.host;
+            if (state.realname == null) state.realname = observed.realname;
+            if (state.account == null && observed.accountKnown && observedAccount(observed.account))
+                state.account = observed.account;
         }
-        ServerSupportList support = ((IRCConnection) connection.getApiInstance())
-                .getServerConnectionData().getSupportList();
-        dialect = new OperatorCommandComposer.Dialect(support.getExtban(),
-                support.getAccountExtban());
+        state.currentModes.putAll(currentModes());
     }
 
-    private int dp(int value) {
-        return (int) (context.getResources().getDisplayMetrics().density * value + 0.5f);
+    private Map<Character,Boolean> currentModes() {
+        Map<Character,Boolean> result = new LinkedHashMap<>();
+        ServerSupportList s = api.getServerConnectionData().getSupportList();
+        ModeList pm = s.getSupportedNickPrefixModes(), pp = s.getSupportedNickPrefixes();
+        NickWithPrefix target = ChannelOperatorUtils.findMember(connection,state.channel,state.nick);
+        for (int i=0;i<pm.length() && i<pp.length();i++)
+            result.put(pm.get(i), hasPrefix(target,pp.get(i)));
+        return result;
     }
-
-    private TextView text(String value, int size) {
-        TextView label = new TextView(context);
-        label.setText(value);
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
-        return label;
+    private static boolean hasPrefix(NickWithPrefix m,char p) {
+        return m!=null && m.getNickPrefixes()!=null && m.getNickPrefixes().contains(p);
     }
-
-    private LinearLayout vertical() {
-        LinearLayout group = new LinearLayout(context);
-        group.setOrientation(LinearLayout.VERTICAL);
-        return group;
-    }
-
-    private LinearLayout horizontal() {
-        LinearLayout group = new LinearLayout(context);
-        group.setOrientation(LinearLayout.HORIZONTAL);
-        group.setGravity(Gravity.CENTER_VERTICAL);
-        return group;
-    }
-
-    private void section(LinearLayout root, String title) {
-        TextView header = text(title, 14);
-        header.setTypeface(null, android.graphics.Typeface.BOLD);
-        header.setPadding(0, dp(5), 0, dp(1));
-        root.addView(header);
-    }
-
-
-    /**
-     * Solid 1dp lines instead of drawable dividers (some theme backgrounds expand into
-     * thick white bars). Neutral grey stays legible in light and dark presets.
-     */
-    private View separator() {
-        View divider = new View(context);
-        divider.setBackgroundColor(0xFF808080);
-        return divider;
-    }
-
-    private void sectionWithDivider(LinearLayout root, String title) {
-        LinearLayout headerRow = horizontal();
-        TextView header = text(title, 14);
-        header.setTypeface(null, android.graphics.Typeface.BOLD);
-        header.setPadding(0, dp(5), 0, dp(1));
-        headerRow.addView(header);
-        LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
-                0, dp(1), 1f);
-        dividerParams.setMargins(dp(14), dp(4), 0, 0);
-        headerRow.addView(separator(), dividerParams);
-        line(root, headerRow);
-    }
-
-    private void line(LinearLayout root, View child) {
-        root.addView(child, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-    }
-
-    private HorizontalScrollView scrollRow(LinearLayout root, LinearLayout row) {
-        HorizontalScrollView scroll = new HorizontalScrollView(context);
-        scroll.setHorizontalScrollBarEnabled(false);
-        scroll.addView(row);
-        line(root, scroll);
-        return scroll;
-    }
-
-    private CheckBox checkbox(String title, boolean checked, boolean enabled,
-                              java.util.function.Consumer<Boolean> change) {
-        CheckBox box = new CheckBox(context);
-        box.setText(title);
-        box.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        box.setMinWidth(0);
-        box.setMinimumWidth(0);
-        box.setMinHeight(dp(32));
-        box.setMinimumHeight(dp(32));
-        box.setGravity(Gravity.CENTER_VERTICAL);
-        box.setChecked(checked);
-        box.setEnabled(enabled);
-        box.setPadding(0, 0, dp(2), 0);
-        box.setOnCheckedChangeListener((v, value) -> change.accept(value));
-        return box;
-    }
-
-    private void buildMemberModes(LinearLayout root) {
-        LinearLayout row = horizontal();
-        IRCConnection irc = (IRCConnection) connection.getApiInstance();
-        ServerSupportList support = irc.getServerConnectionData().getSupportList();
-        ModeList modes = support.getSupportedNickPrefixModes();
-        ModeList prefixes = support.getSupportedNickPrefixes();
-        NickWithPrefix target = ChannelOperatorUtils.findMember(connection, state.channel, state.nick);
-        NickWithPrefix own = ChannelOperatorUtils.findMember(connection, state.channel,
-                irc.getServerConnectionData().getUserNick());
-        int ownRank = Integer.MAX_VALUE;
-        if (own != null && own.getNickPrefixes() != null) {
-            for (int i = 0; i < modes.length(); i++) {
-                if (i < prefixes.length() && own.getNickPrefixes().contains(prefixes.get(i)))
-                    ownRank = Math.min(ownRank, i);
-            }
+    private List<String> memberModes() {
+        List<String> modes = new ArrayList<>();
+        if (!present) return modes;
+        ServerSupportList s = api.getServerConnectionData().getSupportList();
+        ModeList pm=s.getSupportedNickPrefixModes(), pp=s.getSupportedNickPrefixes();
+        NickWithPrefix own=ChannelOperatorUtils.findMember(connection,state.channel,connection.getUserNick());
+        boolean allowed=false;
+        for(int i=0;i<pm.length() && i<pp.length();i++) {
+            allowed |= hasPrefix(own,pp.get(i));
+            if(allowed) { modes.add("+"+pm.get(i));modes.add("-"+pm.get(i)); }
         }
-        for (int i = 0; i < modes.length(); i++) {
-            char mode = modes.get(i);
-            boolean active = target != null && target.getNickPrefixes() != null &&
-                    i < prefixes.length() && target.getNickPrefixes().contains(prefixes.get(i));
-            state.currentModes.put(mode, active);
-            state.wantedModes.put(mode, active);
-            String name;
-            switch (mode) {
-                case 'q': name = "owner"; break;
-                case 'a': name = "admin"; break;
-                case 'o': name = "op"; break;
-                case 'h': name = "halfop"; break;
-                case 'v': name = "voice"; break;
-                default: name = "+" + mode;
-            }
-            // A rank may modify its own or lower ranks, subject to server policy.
-            CheckBox box = checkbox(name, active, targetPresent && ownRank <= i, value -> {
-                state.wantedModes.put(mode, value);
-                updatePreview();
-            });
-            box.setMaxLines(2);
-            if (modes.length() <= 5) {
-                row.addView(box, new LinearLayout.LayoutParams(0,
-                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            } else {
-                row.addView(box);
-            }
-        }
-        if (row.getChildCount() != 0) {
-            if (modes.length() <= 5) line(root, row);
-            else scrollRow(root, row);
-        }
+        return modes;
     }
 
-    private void buildActions(LinearLayout root) {
-        LinearLayout kickRow = horizontal();
-        kickRow.addView(checkbox(context.getString(R.string.operator_composer_kick), false, targetPresent, value -> {
-            state.kick = value;
-            updatePreview();
-        }));
-        List<String> reasons = new ArrayList<>(OperatorReasonSettings.getReasons(context));
-        int customIndex = reasons.size();
-        reasons.add(context.getString(R.string.operator_custom_reason));
-        Spinner spinner = new Spinner(context);
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(context,
-                android.R.layout.simple_spinner_item, reasons);
+    private String tr(int id) { return context.getString(id); }
+    private int dp(int n) { return Math.round(context.getResources().getDisplayMetrics().density*n); }
+    private void toast(String message) { Toast.makeText(context,message,Toast.LENGTH_LONG).show(); }
+    private LinearLayout group(boolean horizontal) {
+        LinearLayout l=new LinearLayout(context);
+        l.setOrientation(horizontal?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
+        if(horizontal) l.setGravity(Gravity.CENTER_VERTICAL);
+        return l;
+    }
+    private TextView text(String value,int size) {
+        TextView t=new TextView(context);t.setText(value);t.setTextSize(size);return t;
+    }
+    private void section(LinearLayout l,String title) {
+        TextView t=text(title,14);t.setTypeface(null,Typeface.BOLD);
+        t.setPadding(0,dp(8),0,dp(2));l.addView(t);
+    }
+    private Button button(LinearLayout row,String label,Runnable action) {
+        Button b=new Button(context);b.setText(label);b.setAllCaps(false);b.setTextSize(12);
+        b.setMinHeight(dp(44));b.setOnClickListener(v->action.run());
+        row.addView(b,new LinearLayout.LayoutParams(0,-2,1));
+        return b;
+    }
+    private EditText field(LinearLayout l,String hint,String value) {
+        EditText e=new EditText(context);e.setSingleLine(true);e.setHint(hint);e.setText(value);l.addView(e);return e;
+    }
+    private Spinner select(LinearLayout l,String label,List<String> items,int index) {
+        LinearLayout row=group(true);
+        row.addView(text(label,12),new LinearLayout.LayoutParams(0,-2,1));
+        Spinner s=new Spinner(context);
+        ArrayAdapter<String> adapter=new ArrayAdapter<>(context,android.R.layout.simple_spinner_item,items);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinner.setAdapter(adapter);
-        kickRow.addView(spinner, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        line(root, kickRow);
-        customReason = new EditText(context);
-        customReason.setSingleLine(true);
-        customReason.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        customReason.setHint(R.string.operator_reason_optional);
-        customReason.setVisibility(View.GONE);
-        line(root, customReason);
-        customReason.addTextChangedListener(watcher(() -> {
-            state.reason = customReason.getText().toString();
-            updatePreview();
-        }));
-        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override public void onNothingSelected(AdapterView<?> parent) { }
-            @Override public void onItemSelected(AdapterView<?> parent, View view,
-                                                  int position, long id) {
-                customReason.setVisibility(position == customIndex ? View.VISIBLE : View.GONE);
-                state.reason = position == customIndex ? customReason.getText().toString()
-                        : reasons.get(position);
-                updatePreview();
-            }
+        s.setAdapter(adapter);s.setSelection(Math.max(0,index));
+        row.addView(s,new LinearLayout.LayoutParams(0,-2,2));l.addView(row);return s;
+    }
+    private void selectListener(Spinner s,Runnable r) {
+        s.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onNothingSelected(AdapterView<?> p) {}
+            @Override public void onItemSelected(AdapterView<?> p,View v,int i,long id) { r.run(); }
         });
-
-        LinearLayout banRow = horizontal();
-        banCheck = checkbox(context.getString(R.string.operator_composer_ban), false, true, value -> {
-            state.ban = value;
-            if (!value && timedCheck != null && timedCheck.isChecked())
-                timedCheck.setChecked(false);
-            updatePreview();
-        });
-        banRow.addView(banCheck);
-        timedCheck = checkbox(context.getString(R.string.operator_composer_timed), false, dialect.supportsTimed(), value -> {
-            state.timed = value;
-            if (value && !banCheck.isChecked()) banCheck.setChecked(true);
-            updatePreview();
-        });
-        banRow.addView(timedCheck);
-        EditText duration = new EditText(context);
-        duration.setText("3h");
-        duration.setSingleLine(true);
-        duration.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        duration.setEms(3);
-        duration.setSelectAllOnFocus(true);
-        duration.setHint("3h");
-        duration.setEnabled(false);
-        timedCheck.setOnCheckedChangeListener((v, checked) -> {
-            state.timed = checked;
-            if (checked && !banCheck.isChecked()) banCheck.setChecked(true);
-            duration.setEnabled(checked);
-            updatePreview();
-        });
-        duration.addTextChangedListener(watcher(() -> {
-            state.duration = duration.getText().toString().trim();
-            updatePreview();
-        }));
-        banRow.addView(duration);
-        line(root, banRow);
-        // Unban is the only extra action: keep it directly selectable as shown.
-        CheckBox unban = checkbox(context.getString(R.string.operator_composer_remove_ban),
-                false, true, checked -> {
-                    state.unban = checked;
-                    updatePreview();
-                });
-        unban.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        line(root, unban);
+    }
+    private static TextWatcher watch(Runnable r) {
+        return new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s,int st,int c,int a) {}
+            @Override public void onTextChanged(CharSequence s,int st,int b,int c) { r.run(); }
+            @Override public void afterTextChanged(Editable s) {}
+        };
+    }
+    private void confirm(int message,Runnable r) {
+        new AlertDialog.Builder(context).setMessage(message).setNegativeButton(action_cancel,null)
+                .setPositiveButton(action_ok,(d,w)->r.run()).show();
+    }
+    private void menu(String title,String[] labels,Consumer<Integer> choose) {
+        new AlertDialog.Builder(context).setTitle(title).setItems(labels,(d,i)->choose.accept(i))
+                .setNegativeButton(action_cancel,null).show();
     }
 
-    private void toggleMatching(char code, boolean checked) {
-        if (!checked) {
-            state.matching.remove(code);
-            updatePreview();
-            return;
+    private String kindLabel(Kind kind) {
+        switch (kind) {
+            case KICK: return tr(operator_composer_kick);
+            case UNBAN: return tr(operator_composer_remove_ban);
+            case MODE: return "MODE";
+            default: return tr(operator_composer_ban);
         }
-        if (code == 'R' && TextUtils.isEmpty(state.account)) return;
-        if (code == 'G') {
-            // G: accepts an ISO 3166-1 alpha-2 country code. WHOIS 344 provides
-            // a verified starting value when the server makes it available.
-            String initial = state.matchingValues.get('G');
-            promptValue(context.getString(R.string.operator_composer_country),
-                    initial, value -> {
-                        state.matchingValues.put('G', value.toUpperCase(java.util.Locale.ROOT));
-                        state.matching.add('G');
-                        updatePreview();
-                    });
-            return;
+    }
+
+    private String actionLabel(Action a) {
+        if (a.kind == Kind.MODE) return "MODE " + a.mode;
+        if (a.kind == Kind.KICK) return kindLabel(a.kind);
+        String prefix = (a.acting == '\0' ? "" : a.acting + ":") +
+                (a.unauthenticated ? "U:" : "") + (a.matching == '\0' ? "" : a.matching + ":");
+        return kindLabel(a.kind) + (prefix.isEmpty() ? "" : " · " + prefix) +
+                (a.kind == Kind.UNBAN ? "" : " · " +
+                        (a.duration.isEmpty() ? tr(operator_seq_permanent) : a.duration));
+    }
+
+    private String targetLabel(Target target) {
+        switch (target) {
+            case HOST: return tr(operator_composer_host);
+            case REDUCED_HOST: return tr(operator_seq_reduced);
+            case NICK: return tr(operator_composer_nickname);
+            case IDENT: return tr(operator_composer_ident);
+            case IDENT_HOST: return "Ident + Host";
+            case NICK_HOST: return "Nick + Host";
+            case FULL_MASK: return "Nick + Ident + Host";
+            case ACCOUNT_NICK: return tr(operator_seq_account_nick);
+            default: return tr(operator_seq_custom);
         }
-        if (code != 'R' && code != 'U' &&
-                !state.matchingValues.containsKey(code)) {
-            promptValue("Valore " + code + ":", "", value -> {
-                state.matchingValues.put(code, value);
-                state.matching.add(code);
-                updatePreview();
+    }
+
+    private String codeLabel(char c, boolean acting) {
+        if (c == '\0') return acting ? tr(operator_composer_ban) : tr(operator_seq_standard);
+        switch (c) {
+            case 'm': return tr(operator_composer_mute);
+            case 'N': return tr(operator_composer_nonick);
+            case 'u': return tr(operator_composer_auditorium);
+            case 'R': return tr(operator_composer_account);
+            case 'U': return tr(operator_composer_unauth);
+            case 'G': return tr(operator_composer_country);
+            case 'a': return "a: RealMask";
+            case 'r': return "r: Realname";
+            case 'A': return "A: INVITE";
+            case 'c': return "c: " + tr(operator_seq_block_colors);
+            case 'C': return "C: CTCP";
+            case 'S': return "S: " + tr(operator_seq_strip_colors);
+            case 'T': return "T: NOTICE";
+            case 'Q': return "Q: KICK";
+            case 'j': return "j: " + tr(operator_seq_channel);
+            case 's': return "s: Server";
+            case 'z': return "z: " + tr(operator_seq_certificate);
+            case 'B': return "B: Bot";
+            case 'o': return "o: IRCop";
+            case 'O': return "O: IRCop";
+            case 'n': return "n: " + tr(operator_seq_class);
+            case 'w': return "w: Gateway";
+            case 'b': return "b: " + tr(operator_seq_shared);
+            default: return c + ":";
+        }
+    }
+
+
+    private boolean put(int index,Action a) {
+        if(index<0) {
+            if(actions.size()>=MAX_ACTIONS) {toast(tr(operator_seq_limit));return false;}
+            actions.add(a);
+        } else actions.set(index,a);
+        return true;
+    }
+    private void replace(List<Action> list,int index) {
+        Runnable r=()->{
+            actions.clear();actions.addAll(list);manual=false;linkedIndex=index;
+            if(index<0)resetEditor();else loadEditor(index,list.get(index));
+            refresh();
+        };
+        if(actions.isEmpty()&&!manual&&editingIndex<0) r.run();else confirm(operator_seq_replace,r);
+    }
+    private void refresh() {
+        refreshModes();
+        sequence.removeAllViews();
+        if(actions.isEmpty()) sequence.addView(text(tr(operator_seq_empty),13));
+        for(int i=0;i<actions.size();i++) {
+            final int index=i;
+            Action a=actions.get(i);
+            String detail=a.kind==Kind.KICK?a.reason:a.kind==Kind.MODE?state.nick:actionMask(a,state,dialect);
+            TextView label=text((i+1)+". "+actionLabel(a)+"\n"+(detail==null?tr(operator_seq_invalid):detail),13);
+            label.setPadding(dp(4),dp(6),dp(4),dp(4));
+            if(editingIndex<0) label.setOnClickListener(v->edit(index,a));
+            sequence.addView(label);
+            LinearLayout row=group(true);
+            button(row,tr(operator_seq_edit),()->edit(index,a)).setEnabled(editingIndex<0);
+            Button more=button(row,"⋮",()->menu(actionLabel(a),new String[]{tr(operator_seq_up),
+                    tr(operator_seq_down),tr(operator_seq_duplicate),tr(operator_seq_delete)},choice->{
+                if(linkedIndex>=0)resetEditor();
+                if(choice==0&&index>0) Collections.swap(actions,index,index-1);
+                if(choice==1&&index+1<actions.size()) Collections.swap(actions,index,index+1);
+                if(choice==2&&actions.size()<MAX_ACTIONS) actions.add(index+1,a);
+                if(choice==3) actions.remove(index);
+                refresh();
+            }));
+            more.setContentDescription(tr(operator_seq_more));
+            more.setEnabled(editingIndex<0);
+            sequence.addView(row);
+            View line=new View(context);line.setBackgroundColor(0xFF808080);
+            sequence.addView(line,new LinearLayout.LayoutParams(-1,dp(1)));
+        }
+        updatePreview();
+    }
+
+    private Action defaultBan(Kind kind) {
+        return new Action(kind,state.host==null?Target.NICK:Target.HOST,'\0','\0',false,"","","","","");
+    }
+    private void buildReason(LinearLayout content) {
+        reasons=OperatorReasonSettings.getReasons(context);
+        List<String> labels=new ArrayList<>(reasons);
+        labels.add(tr(operator_custom_reason));
+        reasonChoice=select(content,tr(operator_reason_optional),labels,0);
+        reasonText=field(content,tr(operator_reason_optional),"");
+        Runnable update=()->{
+            reasonText.setVisibility(reasonChoice.getSelectedItemPosition()==reasons.size()?View.VISIBLE:View.GONE);
+            if(linkedIndex>=0)for(int i=0;i<actions.size();i++)
+                if(actions.get(i).kind==Kind.KICK){
+                    actions.set(i,Action.kick(defaultReason()));refresh();break;
+                }
+        };
+        selectListener(reasonChoice,update);reasonText.addTextChangedListener(watch(update));update.run();
+    }
+    private String defaultReason() {
+        int p=reasonChoice.getSelectedItemPosition();
+        return p>=0&&p<reasons.size()?reasons.get(p):reasonText.getText().toString();
+    }
+    private void chooseReason(String value) {
+        int i=reasons.indexOf(value);
+        if(i<0) reasonText.setText(value);
+        reasonChoice.setSelection(i<0?reasons.size():i);
+    }
+    private Action initial(Kind kind) {
+        if(kind==Kind.KICK) return Action.kick(defaultReason());
+        if(kind==Kind.MODE) {
+            List<String> modes=memberModes();
+            return Action.mode(modes.isEmpty()?"":modes.get(0));
+        }
+        return defaultBan(kind);
+    }
+    private void resetEditor() {linkedIndex=-1;loadEditor(-1,defaultBan(Kind.BAN));}
+    private void edit(int index,Action a) {
+        linkedIndex=-1;loadEditor(index,a);
+        refresh();
+        editor.post(()->editor.requestRectangleOnScreen(new android.graphics.Rect(0,0,
+                editor.getWidth(),Math.min(editor.getHeight(),scroll.getHeight())),false));
+    }
+    private void loadEditor(int index,Action a) {
+        boolean linked=linkedIndex>=0;
+        editingIndex=linked?-1:index;
+        editor.removeAllViews();
+        if(index>=0&&!linked) section(editor,tr(operator_seq_edit)+" #"+(index+1));
+        List<Kind> kinds=new ArrayList<>(Arrays.asList(Kind.BAN,Kind.UNBAN));
+        if(present) kinds.add(Kind.KICK);
+        if(!memberModes().isEmpty()) kinds.add(Kind.MODE);
+        if(!kinds.contains(a.kind)) kinds.add(a.kind);
+        List<String> labels=new ArrayList<>();
+        for(Kind k:kinds) labels.add(kindLabel(k));
+        Spinner kind=select(editor,tr(operator_seq_type),labels,kinds.indexOf(a.kind));
+        kind.setEnabled(!linked);
+        LinearLayout fields=group(false);editor.addView(fields);
+        if(a.kind==Kind.KICK&&!linked) chooseReason(a.reason);
+        renderFields(fields,a);
+        final Kind[] shown={a.kind};
+        TextView error=text("",12);
+        selectListener(kind,()->{
+            if(fields.getParent()!=editor) return;
+            int p=kind.getSelectedItemPosition();
+            if(p>=0&&kinds.get(p)!=shown[0]) {
+                shown[0]=kinds.get(p);
+                error.setText("");
+                renderFields(fields,initial(shown[0]));
+            }
+        });
+        LinearLayout row=group(true);
+        button(row,index<0?"+ "+tr(operator_seq_add):tr(action_ok),()->{
+            if(kind.getSelectedItemPosition()<0||kinds.get(kind.getSelectedItemPosition())!=shown[0]) return;
+            Action x=readAction.get();
+            Result r=buildSequence(state,dialect,Collections.singletonList(x));
+            if(r.error!=null||(x.kind==Kind.KICK&&!present)||(x.kind==Kind.MODE&&!memberModes().contains(x.mode))) {
+                error.setText(r.error==null?tr(operator_seq_invalid):r.error);return;
+            }
+            if(linked||put(index,x)) {resetEditor();refresh();}
+        });
+        if(index>=0&&!linked) button(row,tr(action_cancel),()->{resetEditor();refresh();});
+        editor.addView(row);editor.addView(error);
+    }
+    private void renderFields(LinearLayout fields,Action a) {
+        fields.removeAllViews();
+        if(a.kind==Kind.KICK) {
+            readAction=()->Action.kick(defaultReason());
+        } else if(a.kind==Kind.MODE) {
+            List<String> modes=memberModes();
+            if(!modes.contains(a.mode)) modes.add(a.mode);
+            Spinner mode=select(fields,"MODE",modes,modes.indexOf(a.mode));
+            readAction=()->Action.mode(modes.get(mode.getSelectedItemPosition()));
+        } else readAction=restriction(fields,a);
+    }
+    private void refreshModes() {
+        modeRow.removeAllViews();
+        List<String> allowed=memberModes();
+        for(char c:state.currentModes.keySet()) {
+            String m=nextMode(state,actions,c);
+            String label=m==null?String.valueOf(c):m;
+            Button b=button(modeRow,label,()->{if(put(-1,Action.mode(m))) {if(linkedIndex>=0)resetEditor();refresh();}});
+            b.setContentDescription("MODE "+label);
+            b.setEnabled(m!=null&&editingIndex<0&&allowed.contains(m));
+        }
+    }
+    private List<Character> codes(boolean acting,char initial) {
+        List<Character> result=new ArrayList<>();result.add('\0');
+        for(char c:(acting?"mNuAcCSTQ":"aRUGrjszBoOnwb").toCharArray())
+            if(acting?dialect.supportsActing(c):dialect.supportsMatching(c)) result.add(c);
+        if(!result.contains(initial)) result.add(initial);
+        return result;
+    }
+    private Supplier<Action> restriction(LinearLayout form,Action a) {
+        List<Character> acts=codes(true,a.acting),matches=codes(false,a.matching);
+        List<String> al=new ArrayList<>(),ml=new ArrayList<>(),tl=new ArrayList<>();
+        for(char c:acts) al.add(codeLabel(c,true));
+        for(char c:matches) ml.add(codeLabel(c,false));
+        List<Target> targets=Arrays.asList(Target.values());
+        for(Target t:targets) tl.add(targetLabel(t));
+        Spinner acting=select(form,tr(operator_composer_acting),al,acts.indexOf(a.acting));
+        Spinner matching=select(form,tr(operator_composer_matching),ml,matches.indexOf(a.matching));
+        CheckBox unauth=new CheckBox(context);unauth.setText(operator_composer_unauth);
+        unauth.setChecked(a.unauthenticated);form.addView(unauth);
+        LinearLayout masks=group(false);form.addView(masks);
+        Spinner target=select(masks,tr(operator_composer_mask_match),tl,targets.indexOf(a.target));
+        EditText custom=field(masks,tr(operator_mask),a.customMask);
+        EditText value=field(form,tr(operator_seq_match_value),a.value);
+        LinearLayout timing=group(false);form.addView(timing);
+        EditText duration=field(timing,tr(operator_seq_permanent)+" / 15m / 3h / 24h",a.duration);
+        LinearLayout row=group(true);
+        for(String d:new String[]{"","15m","1h","3h","6h","24h"})
+            button(row,d.isEmpty()?"∞":d,()->duration.setText(d));
+        timing.addView(row);timing.setVisibility(a.kind==Kind.BAN?View.VISIBLE:View.GONE);
+        TextView sample=text("",12);form.addView(sample);
+        Supplier<Action> read=()->{
+            char m=matches.get(matching.getSelectedItemPosition());
+            Target t=targets.get(target.getSelectedItemPosition());
+            boolean mask=m=='\0'||m=='a'||m=='U';
+            return new Action(a.kind,mask?t:Target.HOST,acts.get(acting.getSelectedItemPosition()),m,
+                    m=='a'&&unauth.isChecked(),a.kind==Kind.BAN?duration.getText().toString().trim():"",
+                    mask||m=='R'?"":value.getText().toString().trim(),"","",
+                    mask&&t==Target.CUSTOM?custom.getText().toString().trim():"");
+        };
+        Runnable update=()->{
+            if(form.getParent()!=editor)return;
+            Action x=read.get();char m=x.matching;
+            unauth.setVisibility(m=='a'&&dialect.supportsMatching('U')?View.VISIBLE:View.GONE);
+            masks.setVisibility(m=='\0'||m=='a'||m=='U'?View.VISIBLE:View.GONE);
+            custom.setVisibility(x.target==Target.CUSTOM?View.VISIBLE:View.GONE);
+            value.setVisibility(m!='\0'&&m!='a'&&m!='R'&&m!='U'?View.VISIBLE:View.GONE);
+            Result r=buildSequence(state,dialect,Collections.singletonList(x));
+            sample.setText(r.error==null?r.preview():r.error);
+            String selected=x.duration.isEmpty()?"∞":x.duration;
+            for(int i=0;i<row.getChildCount();i++){
+                Button b=(Button)row.getChildAt(i);
+                b.setTypeface(null,selected.contentEquals(b.getText())?Typeface.BOLD:Typeface.NORMAL);
+            }
+            if(linkedIndex>=0){
+                actions.set(linkedIndex,x);refresh();
+            }
+        };
+        for(Spinner s:new Spinner[]{acting,matching,target}) selectListener(s,update);
+        for(EditText e:new EditText[]{custom,value,duration}) e.addTextChangedListener(watch(update));
+        unauth.setOnCheckedChangeListener((b,v)->update.run());update.run();
+        return read;
+    }
+
+    private void kill() {
+        if(!present||!targetCurrent()||!ChannelOperatorUtils.hasOperatorPrivileges(connection,state.channel,false)) {
+            toast(tr(operator_seq_stale));return;
+        }
+        for(Map.Entry<Character,Boolean> e:state.currentModes.entrySet())
+            if(e.getValue()&&e.getKey()!='v') {toast(tr(operator_seq_protected));return;}
+        boolean voice=Boolean.TRUE.equals(state.currentModes.get('v'));
+        String reason=defaultReason();
+        Result r=buildKill(state,dialect,voice,reason);
+        if(r.error!=null) toast(r.error);else replace(killActions(state.nick,state.account,voice,reason),voice?3:2);
+    }
+
+    private void quickPlan(boolean kick,boolean ban){
+        Action draft=readAction.get();
+        List<Action> plan=quickActions(kick,ban,defaultReason(),draft.kind==Kind.BAN?draft:defaultBan(Kind.BAN));
+        replace(plan,plan.size()-1);
+    }
+    private void quick(LinearLayout content) {
+        section(content,tr(operator_seq_presets));
+        LinearLayout row=group(true);
+        button(row,tr(operator_composer_kick),()->quickPlan(true,false)).setEnabled(present);
+        button(row,tr(operator_composer_ban),()->quickPlan(false,true));
+        button(row,"Kick + Ban",()->quickPlan(true,true)).setEnabled(present);
+        button(row,"Kill",this::kill).setEnabled(present && dialect.supportsActing('N') &&
+                dialect.supportsActing('m') && dialect.supportsMatching('a') && dialect.supportsMatching('U'));
+        content.addView(row);
+        LinearLayout restrictions=group(true);
+        for(String d:new String[]{"15m","3h","6h"}) {
+            char act="6h".equals(d)?'N':'m';
+            button(restrictions,(act=='N'?"Nonick ":"Mute ")+d,()->replace(Collections.singletonList(
+                    Action.ban(Target.HOST,act,'\0',false,d)),0)).setEnabled(dialect.supportsActing(act) && dialect.supportsTimed() && state.host!=null);
+        }
+        content.addView(restrictions);
+        LinearLayout saved=group(true);
+        button(saved,tr(operator_seq_saved),this::presets);
+        button(saved,tr(operator_seq_save),this::savePreset);content.addView(saved);
+    }
+
+    // Versioned rules contain only selectors, not the current user's mask or matching value.
+    private JSONArray readPresets() throws JSONException {
+        try {return new JSONArray(DefaultPreferences.get(context).getString(PRESETS,"[]"));}
+        catch(ClassCastException e) {throw new JSONException("Invalid preset storage");}
+    }
+    private void store(JSONArray list) {
+        DefaultPreferences.get(context).edit().putString(PRESETS,list.toString()).apply();
+    }
+    private JSONArray encode() throws JSONException {
+        JSONArray list=new JSONArray();
+        for(Action a:actions) {
+            if(!a.portable()) throw new JSONException("Literal target");
+            list.put(new JSONArray(Arrays.asList(a.kind.name(),a.target.name(),(int)a.acting,
+                    (int)a.matching,a.unauthenticated,a.duration,a.reason,a.mode)));
+        }
+        return list;
+    }
+    private List<Action> decode(JSONArray list) throws JSONException {
+        if(list.length()==0||list.length()>MAX_ACTIONS) throw new JSONException("Invalid size");
+        List<Action> rules=new ArrayList<>();
+        for(int i=0;i<list.length();i++) {
+            JSONArray a=list.getJSONArray(i);int act=a.getInt(2),match=a.getInt(3);
+            if(act<0||act>127||match<0||match>127) throw new JSONException("Invalid extban");
+            Action rule=new Action(Kind.valueOf(a.getString(0)),Target.valueOf(a.getString(1)),
+                    (char)act,(char)match,a.getBoolean(4),a.getString(5),"",a.getString(6),a.getString(7),"");
+            if(!rule.portable()) throw new JSONException("Literal target");
+            rules.add(rule);
+        }
+        return rules;
+    }
+    private void savePreset() {
+        if(editingIndex>=0||manual||actions.isEmpty()||buildSequence(state,dialect,actions).error!=null) {
+            toast(tr(operator_seq_save_structured));return;
+        }
+        try {namePreset(readPresets(),-1,encode());}
+        catch(JSONException e) {toast(tr(operator_seq_save_literal));}
+    }
+    private void namePreset(JSONArray list,int index,JSONArray rules) throws JSONException {
+        EditText name=new EditText(context);name.setSingleLine(true);name.setHint(operator_seq_name);
+        if(index>=0) name.setText(list.getJSONObject(index).getString("name"));
+        AlertDialog dialog=new AlertDialog.Builder(context).setTitle(operator_seq_name).setView(name)
+                .setNegativeButton(action_cancel,null).setPositiveButton(action_ok,null).create();
+        dialog.setOnShowListener(v->dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(b->{
+            String title=name.getText().toString().trim();
+            if(title.isEmpty()||title.length()>60) {name.setError(tr(operator_seq_name));return;}
+            try {
+                int slot=index;
+                for(int i=0;i<list.length();i++) if(title.equalsIgnoreCase(list.getJSONObject(i).getString("name"))) {
+                    if(index>=0&&index!=i) {name.setError(tr(operator_seq_replace));return;}slot=i;
+                }
+                if(slot<0&&list.length()>=30) {toast(tr(operator_seq_limit));return;}
+                JSONObject item=new JSONObject().put("name",title).put("actions",rules);
+                int destination=slot;
+                Runnable save=()->{
+                    try {if(destination<0) list.put(item);else list.put(destination,item);store(list);dialog.dismiss();}
+                    catch(JSONException e) {toast(tr(operator_seq_invalid));}
+                };
+                if(index<0&&slot>=0) confirm(operator_seq_replace,save);else save.run();
+            } catch(JSONException e) {toast(tr(operator_seq_invalid));}
+        }));dialog.show();
+    }
+    private void presets() {
+        try {
+            JSONArray list=readPresets();
+            String[] names=new String[list.length()+1];
+            for(int i=0;i<list.length();i++) names[i]=list.getJSONObject(i).getString("name");
+            names[list.length()]=tr(operator_seq_reset);
+            menu(tr(operator_seq_saved),names,i->{
+                if(i==list.length()) confirm(operator_seq_reset_confirm,
+                        ()->DefaultPreferences.get(context).edit().remove(PRESETS).apply());
+                else presetMenu(list,i,names[i]);
             });
-            return;
-        }
-        state.matching.add(code);
-        updatePreview();
+        } catch(JSONException e) {confirm(operator_seq_reset_confirm,
+                ()->DefaultPreferences.get(context).edit().remove(PRESETS).apply());}
     }
-
-    private void promptValue(String title, String current,
-                             java.util.function.Consumer<String> onAccepted) {
-        EditText editor = new EditText(context);
-        editor.setSingleLine(true);
-        editor.setText(current == null ? "" : current);
-        LinearLayout wrapper = vertical();
-        wrapper.setPadding(dp(18), 0, dp(18), 0);
-        wrapper.addView(editor);
-        AlertDialog dialog = new AlertDialog.Builder(context)
-                .setTitle(title).setView(wrapper)
-                .setNegativeButton(R.string.action_cancel, null)
-                .setPositiveButton(R.string.action_ok, null).create();
-        dialog.setOnShowListener(ignored -> dialog.getButton(DialogInterface.BUTTON_POSITIVE)
-                .setOnClickListener(v -> {
-                    String value = editor.getText().toString().trim();
-                    if (title.startsWith("G:") && !value.matches("(?i)[A-Z]{2}")) {
-                        editor.setError(context.getString(R.string.operator_composer_country_invalid));
-                        return;
-                    }
-                    if (value.isEmpty() || value.matches(".*\\s.*")) {
-                        editor.setError(context.getString(R.string.operator_invalid_mask));
-                        return;
-                    }
-                    onAccepted.accept(value);
-                    dialog.dismiss();
-                }));
-        dialog.show();
-    }
-
-    private void showExtras(boolean acting) {
-        char[] codes = acting ? new char[]{'A', 'c', 'C', 'S', 'T', 'Q'} :
-                new char[]{'r', 'j', 's', 'z', 'B', 'o', 'O', 'n', 'w', 'a', 'b'};
-        String[] descriptions = acting ?
-                new String[]{"A: Blocca INVITE", "c: Blocca colori", "C: Blocca CTCP",
-                        "S: Rimuovi colori", "T: Blocca NOTICE", "Q: Blocca KICK"} :
-                new String[]{"r: Realname", "j: Altro canale", "s: Server", "z: Certificato",
-                        "B: Bot", "o: IRCop", "O: Tipo IRCop", "n: Classe",
-                        "w: Gateway", "a: Realmask", "b: Ban condivisi"};
-        List<Character> supported = new ArrayList<>();
-        List<String> options = new ArrayList<>();
-        for (int i = 0; i < codes.length; i++) {
-            if (acting ? dialect.supportsActing(codes[i]) : dialect.supportsMatching(codes[i])) {
-                supported.add(codes[i]);
-                options.add((acting ? state.acting : state.matching).contains(codes[i])
-                        ? "☑ " + descriptions[i] : "☐ " + descriptions[i]);
-            }
-        }
-        if (options.isEmpty()) {
-            Toast.makeText(context, R.string.operator_composer_no_extras,
-                    Toast.LENGTH_SHORT).show();
-            return;
-        }
-        // Use actual multi-choice controls: several acting extbans may be selected at
-        // once. Each acting is emitted as a separate ban combined with each matching.
-        boolean[] selected = new boolean[supported.size()];
-        for (int i = 0; i < supported.size(); i++)
-            selected[i] = (acting ? state.acting : state.matching).contains(supported.get(i));
-        String[] labels = new String[options.size()];
-        for (int i = 0; i < options.size(); i++)
-            labels[i] = options.get(i).substring(2);
-        new AlertDialog.Builder(context)
-                .setTitle(acting ? R.string.operator_composer_other_acting :
-                        R.string.operator_composer_other_matching)
-                .setMultiChoiceItems(labels, selected, (d, index, checked) -> selected[index] = checked)
-                .setNegativeButton(R.string.action_cancel, null)
-                .setPositiveButton(R.string.action_ok, (d, which) -> {
-                    for (int i = 0; i < supported.size(); i++) {
-                        char code = supported.get(i);
-                        if (acting) {
-                            if (selected[i]) state.acting.add(code);
-                            else state.acting.remove(code);
-                        } else if (selected[i] != state.matching.contains(code)) {
-                            toggleMatching(code, selected[i]);
-                        }
-                    }
-                    updateExtraLabels();
-                    updatePreview();
-                }).show();
-    }
-
-    private void updateExtraLabels() {
-        if (moreActing != null) moreActing.setText(context.getString(R.string.operator_composer_others_count,
-                Math.max(0, state.acting.size() -
-                        (state.acting.contains('m') ? 1 : 0) -
-                        (state.acting.contains('u') ? 1 : 0) -
-                        (state.acting.contains('N') ? 1 : 0))));
-        if (moreMatching != null) moreMatching.setText(context.getString(R.string.operator_composer_others_count,
-                Math.max(0, state.matching.size() -
-                        (state.matching.contains('R') ? 1 : 0) -
-                        (state.matching.contains('U') ? 1 : 0) -
-                        (state.matching.contains('G') ? 1 : 0))));
-    }
-
-    private void buildExtbans(LinearLayout root) {
-        if (!dialect.hasExtbans()) {
-            TextView status = text(context.getString(R.string.operator_composer_missing_extban), 11);
-            line(root, status);
-        }
-
-        // Align ACTING and MATCHING as two equal-width panels. Both panels
-        // share identical header and checkbox-row heights, even for long labels.
-        LinearLayout panels = horizontal();
-        LinearLayout actingPanel = vertical();
-        LinearLayout matchingPanel = vertical();
-
-        moreActing = compactExtrasButton();
-        moreActing.setOnClickListener(v -> showExtras(true));
-        extbanSubheading(actingPanel, R.string.operator_composer_acting, moreActing);
-        LinearLayout actingTop = horizontal();
-        addActing(actingTop, 'm', context.getString(R.string.operator_composer_mute), 1f);
-        addActing(actingTop, 'N', context.getString(R.string.operator_composer_nonick), 1f);
-        line(actingPanel, actingTop);
-        LinearLayout actingBottom = horizontal();
-        addActing(actingBottom, 'u', context.getString(R.string.operator_composer_auditorium), 1f);
-        line(actingPanel, actingBottom);
-
-        moreMatching = compactExtrasButton();
-        moreMatching.setOnClickListener(v -> showExtras(false));
-        extbanSubheading(matchingPanel, R.string.operator_composer_matching, moreMatching);
-        LinearLayout matchingTop = horizontal();
-        addMatching(matchingTop, 'R', context.getString(R.string.operator_composer_account), 1f);
-        addMatching(matchingTop, 'G', context.getString(R.string.operator_composer_country), 1f);
-        line(matchingPanel, matchingTop);
-        LinearLayout matchingBottom = horizontal();
-        unauthedCheck = addMatching(matchingBottom, 'U',
-                context.getString(R.string.operator_composer_unauth), 1f);
-        line(matchingPanel, matchingBottom);
-
-        LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        panels.addView(actingPanel, left);
-        // The extban panels have a 34dp header and two 42dp checkbox rows.
-        // Draw a straight 1dp separator between their checkbox areas.
-        LinearLayout.LayoutParams verticalRule = new LinearLayout.LayoutParams(
-                dp(1), dp(84));
-        verticalRule.setMargins(dp(5), dp(34), dp(5), 0);
-        panels.addView(separator(), verticalRule);
-        LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        panels.addView(matchingPanel, right);
-        line(root, panels);
-        updateExtraLabels();
-    }
-
-    private Button compactExtrasButton() {
-        Button button = new Button(context);
-        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-        button.setAllCaps(false);
-        button.setMinimumHeight(dp(30));
-        button.setMinHeight(dp(30));
-        button.setMinimumWidth(0);
-        button.setMinWidth(0);
-        button.setPadding(dp(6), 0, dp(6), 0);
-        return button;
-    }
-
-    private void extbanSubheading(LinearLayout root, int labelId, Button extras) {
-        LinearLayout row = horizontal();
-        TextView label = text(context.getString(labelId), 11);
-        label.setTypeface(null, android.graphics.Typeface.BOLD);
-        row.addView(label, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        row.addView(extras, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(30)));
-        root.addView(row, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(34)));
-    }
-
-    private void addActing(LinearLayout row, char code, String label, float weight) {
-        CheckBox box = checkbox(label, false, dialect.supportsActing(code), value -> {
-            if (value) state.acting.add(code);
-            else state.acting.remove(code);
-            updatePreview();
+    private void presetMenu(JSONArray list,int i,String name) {
+        menu(name,new String[]{tr(operator_seq_load),tr(operator_seq_name),
+                tr(operator_seq_delete),tr(operator_seq_up),tr(operator_seq_down)},choice->{
+            try {
+                JSONArray rules=list.getJSONObject(i).getJSONArray("actions");
+                if(choice==0) replace(decode(rules),-1);
+                else if(choice==1) namePreset(list,i,rules);
+                else if(choice==2) confirm(operator_seq_delete_confirm,()->{list.remove(i);store(list);});
+                else {
+                    int j=choice==3?i-1:i+1;
+                    if(j>=0&&j<list.length()) {Object tmp=list.get(i);list.put(i,list.get(j));list.put(j,tmp);store(list);}
+                }
+            } catch(JSONException|IllegalArgumentException e) {toast(tr(operator_seq_invalid));}
         });
-        addExtbanCell(row, box, weight);
-    }
-
-    private CheckBox addMatching(LinearLayout row, char code, String label, float weight) {
-        final CheckBox[] holder = new CheckBox[1];
-        CheckBox box = checkbox(label, false, dialect.supportsMatching(code) &&
-                (code != 'R' || !TextUtils.isEmpty(state.account)), value -> {
-            toggleMatching(code, value);
-            // Value prompts can be cancelled: keep the checkbox and state in sync.
-            if (value && !state.matching.contains(code)) {
-                holder[0].post(() -> holder[0].setChecked(state.matching.contains(code)));
-            }
-        });
-        holder[0] = box;
-        matchingChecks.put(code, box);
-        addExtbanCell(row, box, weight);
-        return box;
-    }
-
-    private void addExtbanCell(LinearLayout row, CheckBox box, float weight) {
-        box.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-        box.setMaxLines(2);
-        box.setIncludeFontPadding(false);
-        box.setPadding(0, 0, 0, 0);
-        box.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        row.addView(box, new LinearLayout.LayoutParams(0, dp(42), weight));
-    }
-
-    private void refreshMask() {
-        if (mask == null || updatingMask) return;
-        state.manualMask = null;
-        updatingMask = true;
-        mask.setText(state.hostMask());
-        updatingMask = false;
-        updatePreview();
-    }
-
-    private void buildMask(LinearLayout root) {
-        LinearLayout boxes = horizontal();
-        boxes.addView(checkbox(context.getString(R.string.operator_composer_nickname), state.useNick, true, value -> {
-            state.useNick = value;
-            refreshMask();
-        }), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        boxes.addView(checkbox(context.getString(R.string.operator_composer_ident), state.useIdent, true, value -> {
-            state.useIdent = value;
-            refreshMask();
-        }), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        boxes.addView(checkbox(context.getString(R.string.operator_composer_host), state.useHost, true, value -> {
-            state.useHost = value;
-            refreshMask();
-        }), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        line(root, boxes);
-        mask = new EditText(context);
-        mask.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        mask.setSingleLine(true);
-        mask.setHint(R.string.operator_mask);
-        mask.setText(state.hostMask());
-        line(root, mask);
-        mask.addTextChangedListener(watcher(() -> {
-            if (!updatingMask) {
-                state.manualMask = mask.getText().toString();
-                updatePreview();
-            }
-        }));
     }
 
     private void updatePreview() {
-        // Keep prompted matching values and checkboxes in sync even when the prompt was cancelled.
-        for (Map.Entry<Character, CheckBox> entry : matchingChecks.entrySet()) {
-            boolean selected = state.matching.contains(entry.getKey());
-            if (entry.getValue().isChecked() != selected) entry.getValue().setChecked(selected);
-        }
-        if (preview == null) return;
-        OperatorCommandComposer.Result result = OperatorCommandComposer.build(state, dialect);
-        if (manuallyEdited) {
-            warning.setText(R.string.operator_composer_modified);
-        } else {
-            updatingPreview = true;
-            preview.setText(result.preview());
-            updatingPreview = false;
-            warning.setText(result.error == null ? "" : result.error);
-        }
-        if (unauthedCheck != null && dialect.isUnrealStyle()) {
-            // ~account:0 cannot be intersected with the selected host mask.
-            unauthedCheck.setEnabled("*!*@*".equals(state.hostMask()));
+        if(preview==null) return;
+        Result result=buildSequence(state,dialect,actions);
+        if(manual) warning.setText(operator_composer_modified);
+        else {updating=true;preview.setText(result.preview());updating=false;warning.setText(result.error==null?"":result.error);}
+        regenerate.setVisibility(manual?View.VISIBLE:View.GONE);
+        if(execute!=null) {
+            Result parsed=parsePreview(preview.getText().toString(),state.channel);
+            execute.setText(context.getString(operator_seq_execute,parsed.commands.size()));
+            execute.setEnabled(editingIndex<0&&parsed.error==null&&(manual||result.error==null));
         }
     }
-
-    private static TextWatcher watcher(Runnable action) {
-        return new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int st, int c, int a) { }
-            @Override public void onTextChanged(CharSequence s, int st, int before, int count) {
-                action.run();
+    private boolean sessionCurrent() {
+        ServerSupportList s=api.getServerConnectionData().getSupportList();
+        return connection.isConnected()&&connection.getApiInstance()==api&&
+                api.getServerConnectionData().getRegistrationTimeMillis()==registration&&
+                Objects.equals(extban,s.getExtban())&&Objects.equals(accountExtban,s.getAccountExtban())&&
+                ChannelOperatorUtils.hasOperatorPrivileges(connection,state.channel,true);
+    }
+    private static boolean sameHost(String a,String b) {return a==null?b==null:b!=null&&a.equalsIgnoreCase(b);}
+    private boolean targetCurrent() {
+        if(!sessionCurrent()) return false;
+        NickWithPrefix live=ChannelOperatorUtils.findMember(connection,state.channel,state.nick);
+        if(!present) return live==null;
+        IrcIdentityCache cache=api.getServerConnectionData().getIdentityCache();
+        IrcIdentityCache.Identity now=cache.get(state.nick);
+        return live!=null&&observed!=null&&now!=null&&membership!=null&&membership==cache.membershipToken(state.channel,state.nick)&&
+                Objects.equals(observed.ident,now.ident)&&sameHost(observed.host,now.host)&&
+                observed.accountKnown==now.accountKnown&&Objects.equals(observed.account,now.account)&&Objects.equals(observed.realname,now.realname)&&
+                (state.ident==null||Objects.equals(state.ident,now.ident))&&(state.host==null||sameHost(state.host,now.host))&&
+                (state.realname==null||Objects.equals(state.realname,now.realname))&&
+                (state.account==null||(now.accountKnown&&Objects.equals(state.account,now.account)))&&
+                state.currentModes.equals(currentModes())&&!api.getServerConnectionData().getSupportList().getCaseMapping().equals(state.nick,connection.getUserNick());
+    }
+    private boolean validSelected(List<String> commands) {
+        List<String> modes=memberModes();boolean kicked=false;
+        io.mrarm.chatlib.irc.IRCCaseMapping mapping=api.getServerConnectionData().getSupportList().getCaseMapping();
+        for(String command:commands) {
+            for(int i=0;i<command.length();i++) if(Character.isISOControl(command.charAt(i))) return false;
+            String[] p=command.split(" +",5);
+            if(p.length<3||!mapping.equals(state.channel,p[1])) return false;
+            switch(p[0].toUpperCase(Locale.ROOT)) {
+                case "KICK":
+                    if(kicked||!present||!mapping.equals(state.nick,p[2])||(p.length>3&&!p[3].startsWith(":"))) return false;
+                    kicked=true;break;
+                case "MODE":
+                    if(p.length!=4||p[3].isEmpty()||p[3].startsWith(":")) return false;
+                    if("+b".equals(p[2])||"-b".equals(p[2])) break;
+                    if(kicked||!present||!modes.contains(p[2])||!mapping.equals(state.nick,p[3])) return false;
+                    break;
+                case "TBAN":
+                    if(p.length!=4||!dialect.isInspStyle()||!p[2].matches("(?i)[1-9][0-9]*[smhdw]")||
+                            p[3].isEmpty()||p[3].startsWith(":")) return false;
+                    break;
+                default:return false;
             }
-            @Override public void afterTextChanged(Editable s) { }
-        };
+        }
+        return true;
+    }
+    private void execute(AlertDialog dialog) {
+        if(editingIndex>=0) return;
+        if(!targetCurrent()) {toast(tr(operator_seq_stale));return;}
+        Result generated=buildSequence(state,dialect,actions),parsed=parsePreview(preview.getText().toString(),state.channel);
+        if((!manual&&generated.error!=null)||parsed.error!=null||!validSelected(parsed.commands)) {
+            warning.setText(tr(operator_seq_invalid));return;
+        }
+        execute.setEnabled(false);dialog.dismiss();
+        new Thread(()->{
+            int sent=0;
+            try {
+                if(targetCurrent()&&validSelected(parsed.commands)) for(String command:parsed.commands) {
+                    if(!sessionCurrent()) break;
+                    api.sendCommandRaw(command,null,null).get();sent++;
+                }
+            } catch(Exception failure) {if(failure instanceof InterruptedException) Thread.currentThread().interrupt();}
+            int completed=sent;
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(()->
+                    toast(context.getString(lua_eject_sent,completed,parsed.commands.size())));
+        },"operator-sequence").start();
+    }
+
+    public void showHistoricalBan(String mask) {
+        actions.add(new Action(Kind.BAN, Target.CUSTOM, '\0', '\0', false, "", "", "", "", mask));
+        show();
     }
 
     public void show() {
-        LinearLayout content = vertical();
-        content.setPadding(dp(12), dp(2), dp(12), dp(4));
-        ScrollView scroll = new ScrollView(context);
-        scroll.setFillViewport(false);
-        scroll.setVerticalScrollBarEnabled(true);
-        scroll.setFocusableInTouchMode(true);
-        scroll.setClipToPadding(false);
-        scroll.addView(content);
-
-        section(content, context.getString(R.string.operator_composer_user_modes, state.channel));
-        EditText identity = new EditText(context);
-        identity.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        identity.setSingleLine(true);
-        identity.setText(state.nick + "!" + (state.ident == null ? "*" : state.ident) +
-                "@" + (state.host == null ? "*" : state.host));
-        line(content, identity);
-        identity.addTextChangedListener(watcher(() -> {
-            String value = identity.getText().toString();
-            int bang = value.indexOf('!');
-            int at = value.indexOf('@', bang + 1);
-            if (bang > 0 && at > bang && at < value.length() - 1) {
-                state.maskNick = value.substring(0, bang);
-                state.ident = value.substring(bang + 1, at);
-                state.host = value.substring(at + 1);
-                refreshMask();
-            }
-        }));
-        TextView details = text(context.getString(R.string.operator_composer_details,
-                realName == null ? context.getString(R.string.operator_composer_unavailable) : realName,
-                state.account == null ? context.getString(R.string.operator_composer_unavailable) : state.account), 12);
-        details.setSingleLine(true);
-        details.setEllipsize(TextUtils.TruncateAt.END);
-        line(content, details);
-        buildMemberModes(content);
-
-        sectionWithDivider(content, context.getString(R.string.operator_composer_actions));
-        buildActions(content);
-
-        sectionWithDivider(content, context.getString(R.string.operator_composer_extban));
-        buildExtbans(content);
-
-        sectionWithDivider(content, context.getString(R.string.operator_composer_mask_match));
-        buildMask(content);
-
-        section(content, context.getString(R.string.operator_composer_preview));
-        preview = new EditText(context);
-        preview.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        preview.setTypeface(android.graphics.Typeface.MONOSPACE);
-        preview.setMinLines(6);
-        preview.setMaxLines(10);
-        preview.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-        preview.setGravity(Gravity.TOP | Gravity.START);
-        preview.setHorizontallyScrolling(false);
-        line(content, preview);
-        warning = text("", 11);
-        line(content, warning);
-        preview.addTextChangedListener(watcher(() -> {
-            if (!updatingPreview) {
-                manuallyEdited = true;
-                warning.setText(R.string.operator_composer_manual);
-            }
-        }));
-        Button regenerate = new Button(context);
-        regenerate.setText(R.string.operator_composer_regenerate);
-        regenerate.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        regenerate.setAllCaps(false);
-        regenerate.setMinHeight(dp(34));
-        regenerate.setMinimumHeight(dp(34));
-        regenerate.setPadding(dp(6), 0, dp(6), 0);
-        regenerate.setOnClickListener(v -> {
-            manuallyEdited = false;
-            updatePreview();
-        });
-        line(content, regenerate);
-
-        TextView dialogTitle = text(
-                context.getString(R.string.operator_actions_for, state.channel), 16);
-        dialogTitle.setTypeface(null, android.graphics.Typeface.BOLD);
-        dialogTitle.setPadding(dp(16), dp(10), dp(12), dp(4));
-        AlertDialog dialog = new AlertDialog.Builder(context)
-                .setCustomTitle(dialogTitle)
-                .setView(scroll)
-                .setNegativeButton(R.string.action_cancel, null)
-                .setPositiveButton(R.string.action_ok, null)
-                .create();
-        dialog.setOnShowListener(ignored ->
-                dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v -> {
-                    if (!UserBottomSheetDialog.hasOperatorPrivileges(connection, state.channel)) {
-                        Toast.makeText(context, R.string.operator_not_authorised, Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    if (!manuallyEdited) {
-                        OperatorCommandComposer.Result generated =
-                                OperatorCommandComposer.build(state, dialect);
-                        if (generated.error != null) {
-                            warning.setText(generated.error);
-                            return;
-                        }
-                    }
-                    OperatorCommandComposer.Result parsed =
-                            OperatorCommandComposer.parsePreview(preview.getText().toString(),
-                                    state.channel);
-                    if (parsed.error != null) {
-                        preview.setError(parsed.error);
-                        warning.setText(parsed.error);
-                        return;
-                    }
-                    IRCConnection irc = (IRCConnection) connection.getApiInstance();
-                    for (String command : parsed.commands)
-                        irc.sendCommandRaw(command, null, null);
-                    Toast.makeText(context, R.string.operator_command_sent, Toast.LENGTH_SHORT).show();
-                    dialog.dismiss();
-                }));
-        Window window = dialog.getWindow();
-        if (window != null) {
-            // The IME adjustment flag was deprecated in API 30. Keep the initial
-            // keyboard hidden and handle keyboard/system-bar insets in the dialog
-            // itself instead of relying on the framework to resize the window.
-            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
-            WindowCompat.setDecorFitsSystemWindows(window, false);
-        }
+        LinearLayout content=group(false);content.setPadding(dp(8),dp(2),dp(8),dp(6));
+        scroll=new ScrollView(context);scroll.setFocusableInTouchMode(true);scroll.addView(content);
+        section(content,context.getString(operator_composer_user_modes,state.channel));
+        TextView identity=text(state.nick+"!"+(state.ident==null?"*":state.ident)+"@"+(state.host==null?"*":state.host),14);
+        identity.setTextIsSelectable(true);content.addView(identity);
+        content.addView(text(context.getString(operator_composer_details,
+                state.realname==null?"—":state.realname,state.account==null?"—":state.account),12));
+        modeRow=group(true);content.addView(modeRow);
+        buildReason(content);quick(content);
+        editor=group(false);content.addView(editor);resetEditor();
+        section(content,tr(operator_seq_sequence));
+        sequence=group(false);content.addView(sequence);
+        LinearLayout row=group(true);
+        button(row,tr(operator_seq_clear),()->replace(Collections.emptyList(),-1));content.addView(row);
+        preview=new EditText(context);preview.setTextSize(12);preview.setTypeface(Typeface.MONOSPACE);
+        preview.setMinLines(2);preview.setMaxLines(8);preview.setGravity(Gravity.TOP|Gravity.START);
+        preview.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI);preview.setHorizontallyScrolling(false);
+        LinearLayout header=group(true);button(header,tr(operator_composer_preview)+" ▾",()->
+                preview.setVisibility(preview.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
+        content.addView(header);content.addView(preview);warning=text("",12);content.addView(warning);
+        regenerate=new Button(context);regenerate.setText(operator_composer_regenerate);
+        regenerate.setOnClickListener(v->{manual=false;updatePreview();});content.addView(regenerate);
+        preview.addTextChangedListener(watch(()->{if(!updating){manual=true;updatePreview();}}));
+        AlertDialog dialog=new AlertDialog.Builder(context).setTitle(context.getString(operator_actions_for,state.channel))
+                .setView(scroll).setNegativeButton(action_cancel,null).setPositiveButton(action_ok,null).create();
+        dialog.setOnShowListener(v->{execute=dialog.getButton(DialogInterface.BUTTON_POSITIVE);
+            execute.setOnClickListener(b->execute(dialog));updatePreview();});
+        Window window=dialog.getWindow();
+        DialogImeInsets.prepare(window);
         dialog.show();
-        if (window != null) {
-            // Include the action buttons in the inset-aware content so they
-            // remain above the IME along with the scrollable fields.
-            View root = window.findViewById(android.R.id.content);
-            if (root != null) {
-                final int leftPadding = root.getPaddingLeft();
-                final int topPadding = root.getPaddingTop();
-                final int rightPadding = root.getPaddingRight();
-                final int bottomPadding = root.getPaddingBottom();
-                ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> {
-                    Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-                    Insets cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout());
-                    Insets keyboard = insets.getInsets(WindowInsetsCompat.Type.ime());
-                    view.setPadding(leftPadding + Math.max(bars.left, cutout.left),
-                            topPadding + Math.max(bars.top, cutout.top),
-                            rightPadding + Math.max(bars.right, cutout.right),
-                            bottomPadding + Math.max(Math.max(bars.bottom, cutout.bottom),
-                                    keyboard.bottom));
-                    return insets;
-                });
-                ViewCompat.requestApplyInsets(root);
-            }
-            // WRAP_CONTENT rather than MATCH_PARENT is essential: the latter extends
-            // under the status bar and keyboard on some Android/HyperOS versions.
-            window.setLayout(context.getResources().getDisplayMetrics().widthPixels - dp(16),
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
-        // When the IME limits the available content area, ScrollView remeasures.
-        // Bring the edited field back into view if it was near the bottom.
-        scroll.addOnLayoutChangeListener((v, left, top, right, bottom,
-                                          oldLeft, oldTop, oldRight, oldBottom) -> {
-            if (bottom - top >= oldBottom - oldTop) return;
-            View focused = content.findFocus();
-            if (!(focused instanceof EditText)) return;
-            focused.post(() -> {
-                Rect rect = new Rect();
-                focused.getDrawingRect(rect);
-                scroll.offsetDescendantRectToMyCoords(focused, rect);
-                int desired = Math.max(0, rect.bottom - scroll.getHeight() + dp(16));
-                if (desired > scroll.getScrollY()) scroll.smoothScrollTo(0, desired);
-            });
-        });
-        // Do not focus an EditText on open: opening the keyboard would immediately
-        // shrink the usable area before the operator has chosen an action.
-        scroll.requestFocus();
-        updatePreview();
+        DialogImeInsets.attach(window, scroll, dp(16));
+        if(window!=null) window.setLayout(context.getResources().getDisplayMetrics().widthPixels-dp(8),ViewGroup.LayoutParams.MATCH_PARENT);
+        scroll.requestFocus();refresh();
     }
 }

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lua_journal_save_title">Zapisz dziennik</string>
+    <string name="lua_journal_save_wait">Zapisywanie i weryfikowanie dziennika…</string>
+    <string name="lua_journal_saved_verified">Dziennik zapisany i zweryfikowany.</string>
+    <string name="lua_journal_delete_title">Usunąć archiwum wewnętrzne?</string>
+    <string name="lua_journal_delete_message">Wyeksportowany dziennik (%1$s) został zapisany i zweryfikowany. Usunąć tylko oryginalne archiwum wewnętrzne, aby zwolnić miejsce? Nowe wiadomości są już zbierane w nowym dzienniku.</string>
+    <string name="lua_journal_delete_confirm">Usuń archiwum wewnętrzne</string>
+    <string name="lua_journal_keep_archive">Zachowaj archiwum</string>
+    <string name="lua_journal_delete_wait">Usuwanie zweryfikowanego archiwum…</string>
+    <string name="lua_journal_delete_success">Archiwum wewnętrzne usunięte. Wyeksportowany plik i nowy dziennik pozostają bez zmian.</string>
+    <string name="lua_journal_delete_failed">Nie udało się zakończyć usuwania archiwum. Sprawdź archiwum i w razie potrzeby spróbuj ponownie.</string>
+    <string name="lua_journal_save_cancelled">Anulowano zapis. Archiwum wewnętrzne zachowano. Ponów poleceniem /lua harvester archive confirm.</string>
+    <string name="lua_journal_save_failed">Nie udało się zapisać lub zweryfikować pliku. Nie zażądano usunięcia archiwum. Ponów poleceniem /lua harvester archive confirm.</string>
+    <string name="lua_journal_save_interrupted">Operacja przerwana. Przed ponowną próbą sprawdź zapisany plik i archiwum.</string>
+</resources>

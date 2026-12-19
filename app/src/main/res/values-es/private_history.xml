@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="private_history_title">Conversaciones privadas</string>
+    <string name="private_history_manage">Gestionar historiales privados</string>
+    <string name="private_history_period">Eliminación automática: %1$s</string>
+    <string name="private_history_period_title">Eliminar conversaciones privadas inactivas después de</string>
+    <string name="private_history_unlimited">Desactivada / ilimitada</string>
+    <string name="private_history_clean_now">Eliminar historiales inactivos ahora</string>
+    <string name="private_history_cleanup_disabled">Selecciona primero un período de conservación.</string>
+    <string name="private_history_cleanup_confirm">¿Eliminar definitivamente las conversaciones privadas no protegidas sin mensajes en los últimos %1$d días?</string>
+    <string name="private_history_policy_note">La inactividad se mide desde el último mensaje enviado o recibido. Los historiales protegidos están excluidos de la eliminación automática. Los límites de almacenamiento eliminan las partes diarias no protegidas más antiguas de los historiales. Los mensajes del día actual, los historiales protegidos y el espacio técnico de SQLite pueden superar un límite.</string>
+    <string name="private_history_unknown">Conversación no identificada</string>
+    <string name="private_history_protected">Protegido</string>
+    <string name="private_history_row">%1$s · %2$d mensajes · aprox. %3$s</string>
+    <string name="private_history_search">Buscar apodo, cuenta o servidor</string>
+    <string name="private_history_sort_recent">Más recientes primero</string>
+    <string name="private_history_sort_old">Más antiguos primero</string>
+    <string name="private_history_sort_nick">Apodo</string>
+    <string name="private_history_sort_count">Número de mensajes</string>
+    <string name="private_history_sort_size">Tamaño estimado</string>
+    <string name="private_history_select_all">Seleccionar / deseleccionar visibles</string>
+    <string name="private_history_selected">Seleccionados: %1$d</string>
+    <string name="private_history_protection">Protección contra la eliminación automática</string>
+    <string name="private_history_protect">Proteger historial seleccionado</string>
+    <string name="private_history_unprotect">Quitar protección</string>
+    <string name="private_history_delete">Eliminar historial privado</string>
+    <string name="private_history_delete_confirm">¿Eliminar definitivamente los historiales de las %1$d conversaciones privadas seleccionadas, incluidos los apodos anteriores asociados? Los historiales protegidos también se pueden eliminar manualmente. Esta acción es irreversible.</string>
+    <string name="private_history_empty">No hay historiales privados guardados</string>
+    <string name="private_history_policy_title">Cómo funciona la conservación</string>
+    <string name="channel_history_title">Historiales de canales</string>
+    <string name="channel_history_manage">Gestionar historiales de canales</string>
+    <string name="channel_history_clean_now">Eliminar historiales de canales inactivos ahora</string>
+    <string name="channel_history_period_title">Eliminar historiales de canales inactivos después de</string>
+    <string name="channel_history_cleanup_confirm">¿Eliminar definitivamente los historiales no protegidos de canales sin mensajes en los últimos %1$d días?</string>
+    <string name="channel_history_policy_note">La inactividad se mide desde el último mensaje enviado o recibido, no desde las entradas o salidas del canal. Los historiales protegidos están excluidos de la eliminación automática. La consola del servidor aparece por separado. Los límites de almacenamiento eliminan las partes diarias no protegidas más antiguas de los historiales. Los mensajes del día actual, los historiales protegidos y el espacio técnico de SQLite pueden superar un límite.</string>
+    <string name="channel_history_console">Consola del servidor</string>
+    <string name="channel_history_search">Buscar canal o servidor</string>
+    <string name="channel_history_sort_name">Nombre del canal</string>
+    <string name="channel_history_delete">Eliminar historial del canal</string>
+    <string name="channel_history_delete_confirm">¿Eliminar definitivamente los %1$d historiales seleccionados de canales o consolas? Los historiales protegidos también se pueden eliminar manualmente. Esta acción es irreversible.</string>
+    <string name="channel_history_empty">No hay historiales de canales guardados</string>
+    <string name="history_updated">Historiales actualizados</string>
+    <string name="history_failed">No se pudo completar la operación en los historiales. Es posible que ya se hayan aplicado algunos cambios.</string>
+    <string name="history_clear_server_confirm">¿Eliminar definitivamente todos los historiales públicos y privados guardados de este servidor, incluidos los protegidos?</string>
+</resources>

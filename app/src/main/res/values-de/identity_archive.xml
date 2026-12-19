@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="identity_archive_title">Identitätsarchiv</string>
+    <string name="identity_archive_enable">Passive Identitätserfassung in Kanälen aktivieren (derzeit aus)</string>
+    <string name="identity_archive_disable">Passive Identitätserfassung in Kanälen deaktivieren (derzeit an)</string>
+    <string name="identity_archive_retention">Aufbewahrung technischer Verlaufsdaten: %1$d Tage</string>
+    <string name="identity_archive_retention_title">Aufbewahrung technischer Verlaufsdaten</string>
+    <string name="identity_archive_days">%1$d Tage</string>
+    <string name="identity_archive_clear">Identitätsarchiv löschen</string>
+    <string name="identity_archive_done">Identitätsarchiv aktualisiert</string>
+    <string name="identity_archive_failed">Identitätsarchiv konnte nicht aktualisiert werden</string>
+</resources>

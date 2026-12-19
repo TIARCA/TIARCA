@@ -15,6 +15,7 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 import io.mrarm.irc.R;
 import io.mrarm.irc.config.CommandAliasManager;
@@ -102,8 +103,8 @@ public class CommandListSuggestionsAdapter extends SelectableRecyclerViewAdapter
         @Override
         protected FilterResults performFiltering(CharSequence constraint) {
             FilterResults ret = new FilterResults();
-            String str = constraint.toString().toLowerCase();
-            if (str.charAt(0) == '/')
+            String str = constraint == null ? "" : constraint.toString().toLowerCase(Locale.ROOT);
+            if (str.startsWith("/"))
                 str = str.substring(1);
             List<CommandAliasManager.CommandAlias> list = new ArrayList<>();
             for (CommandAliasManager.CommandAlias alias : CommandAliasManager.getDefaultAliases()) {

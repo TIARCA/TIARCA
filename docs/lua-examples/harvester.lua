@@ -6,7 +6,7 @@
 tiarca.identity_v2()
 local cfg, stats, dicts, pending = {}, {}, {}, {}
 local epoch, segment, entries, bytes, querySeq = nil, 0, 0, 0, 0
-local MAX_ENTRIES, MAX_BYTES, MAX_CHANNELS = 2048, 196608, 32
+local MAX_ENTRIES, MAX_BYTES = 2048, 196608
 
 local function q(v)
  if v==nil then return "null" end
@@ -34,10 +34,8 @@ local function config(server)
   local flag,names=raw:match("^([01]);(.*)$")
   if not flag then error("Harvester: invalid config") end
   c.on=flag=="1"
-  local n=0
   for ch in names:gmatch("[^,]+") do
-   n=n+1
-   if n>MAX_CHANNELS or not valid(ch) then error("Harvester: invalid channel config") end
+   if not valid(ch) then error("Harvester: invalid channel config") end
    c.channels[ch:lower()]=true
   end
  end
@@ -50,9 +48,22 @@ local function channelList(c)
  table.sort(list)
  return list
 end
+local function copyConfig(c)
+ local next={on=c.on,channels={}}
+ for ch in pairs(c.channels) do next.channels[ch]=true end
+ return next
+end
 local function save(server,c)
- tiarca.storage.set("h.cfg."..server,(c.on and "1;" or "0;")..table.concat(channelList(c),","))
+ -- Use the actual storage quotas, not a fixed number of channel names.
+ -- If native admission fails, retain the previous configuration.
+ local ok=pcall(tiarca.storage.set,"h.cfg."..server,
+  (c.on and "1;" or "0;")..table.concat(channelList(c),","))
+ if not ok then
+  tiarca.show("Harvester V1","Configuration not saved: Lua storage quota or permission")
+  return false
+ end
  cfg[server]=c
+ return true
 end
 local function counter(server)
  if not stats[server] then stats[server]={messages=0,events=0,bytes=0,rejected=0} end
@@ -220,18 +231,17 @@ tiarca.on("disconnected",function(e)
  lifecycle(e,"disconnect")
 end)
 
--- Explicit paginated snapshot. Eight users per callback; at most eight
--- journal appends and one next-page request, under the native action budget.
+-- Sixteen users per page: at most 18 journal actions plus the next query.
 local function requestSnapshot(e,ch)
  if pending[e.server] then tiarca.show("Harvester","Snapshot already running");return end
  querySeq=querySeq+1
  ensureEpoch()
  local token="harv-"..epoch.."-"..querySeq
- pending[e.server]={token=token,ch=ch,started=e.timestamp}
+ pending[e.server]={token=token,ch=ch,progress=e.timestamp}
  if not write({server=e.server,channel=ch,timestamp=e.timestamp},"snapshot_start",function()
   return field("token",token)
  end) then pending[e.server]=nil;return end
- tiarca.get_users(ch,{token=token,limit=8,state=true})
+ tiarca.get_users(ch,{token=token,limit=16,state=true})
 end
 tiarca.on("identity",function(e)
  local p=pending[e.server]
@@ -243,6 +253,7 @@ tiarca.on("identity",function(e)
   write(ev,"snapshot_end",function() return field("token",p.token)..',"complete":false'..field("status",e.status) end)
   return
  end
+ p.progress=math.max(tonumber(p.progress)or 0,tonumber(e.timestamp)or 0)
  if not e.complete then p.failed=true end
  if e.channel_modes then
   local modes={}
@@ -259,7 +270,7 @@ tiarca.on("identity",function(e)
   end) then p.failed=true end
  end
  if e.next_offset then
-  tiarca.get_users(p.ch,{token=p.token,limit=8,offset=e.next_offset,state=true})
+  tiarca.get_users(p.ch,{token=p.token,limit=16,offset=e.next_offset,state=true})
  else
   pending[e.server]=nil
   write(ev,"snapshot_end",function()
@@ -269,7 +280,7 @@ tiarca.on("identity",function(e)
 end)
 tiarca.on("timer",function(e)
  local p=pending[e.server]
- if p and tonumber(e.timestamp) and tonumber(p.started) and e.timestamp-p.started>=180 then
+ if p and tonumber(e.timestamp) and tonumber(p.progress) and e.timestamp-p.progress>=180 then
   pending[e.server]=nil
   if config(e.server).on then
    write({server=e.server,channel=p.ch,timestamp=e.timestamp},"snapshot_end",function()
@@ -298,12 +309,13 @@ tiarca.on("journal_status",function(e)
  end
 end)
 local function change(e,c,what,ch)
- save(e.server,c)
+ if not save(e.server,c) then return false end
  if c.on or what=="off" then
   write({server=e.server,channel=ch,timestamp=e.timestamp},"config",function()
    return field("change",what)
   end)
  end
+ return true
 end
 tiarca.on("command",function(e)
  local raw=(e.text or ""):match("^harvester%s+(.+)$")
@@ -313,7 +325,10 @@ tiarca.on("command",function(e)
  if op=="on" then
   if #channelList(c)==0 then show("Add a channel first: /lua harvester add #channel");return end
   local started=not c.on
-  if started then c.on=true;change(e,c,"on") end
+  if started then
+   c=copyConfig(c);c.on=true
+   if not change(e,c,"on") then return end
+  end
   show("ON (selected channels only)")
   -- Automatic first snapshot when the command can query the sole channel.
   local list=channelList(c)
@@ -321,20 +336,21 @@ tiarca.on("command",function(e)
    requestSnapshot(e,list[1])
   end
  elseif op=="off" then
-  if c.on then c.on=false;pending[e.server]=nil;change(e,c,"off") end
+  if c.on then
+   c=copyConfig(c);c.on=false
+   if not change(e,c,"off") then return end
+   pending[e.server]=nil
+  end
   show("OFF")
  elseif op=="add" or op=="drop" then
   local ch=arg~="" and arg or e.channel
   if not valid(ch) then show("Specify a public channel");return end
   ch=ch:lower()
-  if op=="add" then
-   if not c.channels[ch] and #channelList(c)>=MAX_CHANNELS then show("Maximum 32 channels");return end
-   c.channels[ch]=true
-  else
-   c.channels[ch]=nil
-   if pending[e.server] and pending[e.server].ch==ch then pending[e.server]=nil end
-  end
-  change(e,c,op,ch)
+  c=copyConfig(c)
+  if op=="add" then c.channels[ch]=true
+  else c.channels[ch]=nil end
+  if not change(e,c,op,ch) then return end
+  if op=="drop" and pending[e.server] and pending[e.server].ch==ch then pending[e.server]=nil end
   show(op.." "..ch)
   if op=="add" and c.on and (e.channel=="" or (valid(e.channel) and e.channel:lower()==ch)) and not pending[e.server] then
    requestSnapshot(e,ch)
@@ -344,7 +360,7 @@ tiarca.on("command",function(e)
   if #list==0 then show("No selected channels");return end
   -- Each response is limited to 512 bytes by the host.
   local page=tonumber(arg) or 1
-  if page<1 or page%1~=0 or page>MAX_CHANNELS then show("Usage: channels [page]");return end
+  if page<1 or page%1~=0 or page>math.ceil(#list/6) then show("Usage: channels [page]");return end
   local from=(page-1)*6+1
   local lines={}
   for n=from,math.min(from+5,#list) do lines[#lines+1]=list[n] end
@@ -370,16 +386,18 @@ tiarca.on("command",function(e)
    tiarca.journal.export(math.tointeger(hours))
   end
  elseif op=="clear" or op=="exportreset" then
-  if arg~="confirm" then show("Rotate and export, preserving archive: /lua harvester clear confirm");return end
+  if arg~="confirm" then show("Usage: /lua harvester exportreset confirm (save and confirm deletion on supported APKs), or clear confirm (keep archive)");return end
   pending[e.server]=nil
   tiarca.journal.rotate()
   -- New segment always contains its own definitions, even if rotate fails.
   reset()
   stats[e.server]=nil
-  show("Rotation requested; previous archive: /lua harvester archive")
+  if op=="exportreset" then
+   show("Rotation requested; save and verify the exported file, then confirm deletion on supported APKs. Retry: /lua harvester archive confirm")
+  else show("Rotation requested; previous archive: /lua harvester archive") end
  elseif op=="archive" then
   tiarca.journal.export_archive()
  else
-  show("/lua harvester add|drop #channel; on|off; status|stats; channels [page]; snapshot [#channel]; export [hours]; clear confirm; archive; help")
+  show("/lua harvester add|drop #channel; on|off; status|stats; channels [page]; snapshot [#channel]; export [hours]; exportreset confirm; clear confirm; archive [confirm]; help")
  end
 end)

@@ -72,23 +72,9 @@
         <item quantity="one">1 unread message</item>
         <item quantity="other">%1$d unread messages</item>
     </plurals>
-    <plurals name="mention_counter">
-        <item quantity="one">1 mention</item>
-        <item quantity="other">%1$d mentions</item>
-    </plurals>
-    <string name="unread_counter_with_mentions">%1$s · %2$s</string>
-    <string name="unread_99_plus">99+ unread messages</string>
     <string name="action_mentions">Mentions</string>
     <string name="action_mark_read">Mark as read</string>
-    <string name="action_mark_mentions_read">Mark all mentions as read</string>
-    <string name="mention_previous">Previous mention</string>
-    <string name="mention_next">Next mention</string>
-    <string name="mention_position">Mention %1$d of %2$d</string>
-    <string name="mention_none">No mentions found in this conversation</string>
     <string name="mention_unavailable">This mention is no longer available in chat history</string>
-    <string name="unread_backlog_title">Unread messages</string>
-    <string name="unread_go_first">Go to first unread message</string>
-    <string name="unread_go_latest">Go to latest and mark as read</string>
 
     <plurals name="message_delete_confirm">
         <item quantity="one">Are you sure you want to delete the selected message?</item>
@@ -163,7 +149,6 @@
     <string name="action_ask_again">Ask again</string>
     <string name="action_rename">Rename</string>
     <string name="action_export">Export</string>
-    <string name="action_import_theme">Import theme</string>
 
     <!-- Channel operator actions -->
     <string name="operator_actions">Operator actions</string>
@@ -172,11 +157,6 @@
     <string name="operator_kickban">Kickban host</string>
     <string name="operator_kickban_ident">Kickban ident</string>
     <string name="operator_tban">Temporary ban host</string>
-    <string name="operator_mute">Mute host</string>
-    <string name="operator_audi">Audi ident</string>
-    <string name="operator_unban_host">Remove exact host ban</string>
-    <string name="operator_voice">Give voice</string>
-    <string name="operator_devoice">Remove voice</string>
     <string name="operator_mask">Ban mask</string>
     <string name="operator_invalid_mask">Enter a valid mask without spaces.</string>
     <string name="operator_ident_unavailable">The user ident is not available.</string>
@@ -210,7 +190,6 @@
     <string name="search_messages_hint">Message text or nickname</string>
     <string name="search_messages_loading">Loading saved messages…</string>
     <string name="search_messages_failed">Could not load saved messages.</string>
-    <string name="search_messages_ready">Search within the latest %1$d saved messages.</string>
     <string name="search_messages_no_results">No matches.</string>
     <string name="search_messages_count">Match %1$d of %2$d</string>
     <string name="search_previous">Previous</string>
@@ -273,10 +252,6 @@
 
     <string name="server_list_header_active">Active</string>
     <string name="server_list_header_inactive">Inactive</string>
-    <plurals name="server_list_connected">
-        <item quantity="one">Connected, %1$d channel</item>
-        <item quantity="other">Connected, %1$d channels</item>
-    </plurals>
     <string name="server_list_connecting">Connecting…</string>
     <string name="server_list_disconnected">Disconnected</string>
 
@@ -307,7 +282,6 @@
     <string name="server_user">User</string>
     <string name="server_realname">Real name</string>
     <string name="server_sasl_ext_none">No certificate set</string>
-    <string name="server_sasl_ext_fp">Certificate fingerprint: %1$s</string>
     <string name="server_sasl_ext_import">Import PEM</string>
     <string name="server_sasl_ext_create">Create new</string>
     <string name="server_client_certificate_enabled">Present TLS client certificate (CertFP / SASL EXTERNAL)</string>
@@ -429,11 +403,6 @@
     <string name="pref_header_interface">Interface</string>
     <string name="pref_header_language">Language</string>
     <string name="pref_title_language">App language</string>
-    <string-array name="pref_entries_language">
-        <item>System (default)</item>
-        <item>Italiano</item>
-        <item>English</item>
-    </string-array>
 
     <string name="pref_header_chat">Chat</string>
     <string name="pref_title_font">Font</string>
@@ -443,28 +412,12 @@
     <string name="pref_summary_autocorrect">Enable the keyboard-provided auto-correct</string>
     <string name="pref_title_appbar_compact_mode">Hide the network name header</string>
     <string name="pref_title_message_format">Message format</string>
-    <string name="pref_title_nick_autocomplete">Nick/channel autocomplete</string>
     <string name="pref_title_chat_box_always_multiline">Multiline send text box</string>
     <string name="pref_summary_chat_box_always_multiline">Enable word-wrap in the text box and replace the send button with an enter in the IME</string>
-    <string name="pref_title_chat_box_history_swipe_mode">History swipe-based navigation mode</string>
-    <string name="pref_title_chat_multi_scroll_mode">Use a batch message selection mode</string>
-    <string name="pref_summary_chat_multi_scroll_mode">Always enable the old batch message selection mode</string>
 
     <string name="pref_title_chat_show_dcc_send">Enable direct sending via DCC</string>
     <string name="pref_summary_chat_show_dcc_send">Add Send via DCC to the Send menu in private chats</string>
 
-    <string name="pref_title_nick_autocomplete_show_button">Show a button</string>
-    <string name="pref_summary_nick_autocomplete_show_button">Show a nick autocomplete button</string>
-    <string name="pref_title_nick_autocomplete_double_tap">Double tap the text field</string>
-    <string name="pref_summary_nick_autocomplete_double_tap">Double tap the text field to complete the nick or channel</string>
-    <string name="pref_title_nick_autocomplete_suggestions">Suggest nicks</string>
-    <string name="pref_summary_nick_autocomplete_suggestions">Show nick suggestions after typing at least two characters</string>
-    <string name="pref_title_nick_autocomplete_at_suggestions">Suggest nicks after a \'@\'</string>
-    <string name="pref_summary_nick_autocomplete_at_suggestions">Show nick suggestions after a \'@\' character</string>
-    <string name="pref_title_nick_autocomplete_at_suggestions_remove_at">Automatically remove the \'@\'</string>
-    <string name="pref_summary_nick_autocomplete_at_suggestions_remove_at">Remove the \'@\' character after selecting a suggestion</string>
-    <string name="pref_title_channel_autocomplete_suggestions">Suggest channels</string>
-    <string name="pref_summary_channel_autocomplete_suggestions">Show channel suggestions after typing a \'#\' character</string>
 
     <string-array name="pref_entries_font">
         <item>Default (Sans)</item>
@@ -480,13 +433,6 @@
         <item>If there is little space for messages</item>
     </string-array>
 
-    <string-array name="pref_entries_chat_history_swipe_mode">
-        <item>Disabled</item>
-        <item>Horizontal (previous as left to right)</item>
-        <item>Horizontal (previous as right to left)</item>
-        <item>Vertical (previous as up to down)</item>
-        <item>Vertical (previous as down to up)</item>
-    </string-array>
 
     <!-- Message format -->
 
@@ -494,14 +440,6 @@
 
     <string name="message_format">Format</string>
 
-    <string name="message_format_date">Time format</string>
-    <string name="message_format_date_fixed_width">Fixed-width</string>
-    <string name="message_format_normal">Message format</string>
-    <string name="message_format_normal_mention">Message with mention format</string>
-    <string name="message_format_action">Action (me) message format</string>
-    <string name="message_format_action_mention">Action (me) message with mention format</string>
-    <string name="message_format_notice">Notice message format</string>
-    <string name="message_format_event">Event (join/leave/etc.) message format</string>
     <string name="message_format_event_hostname">Display the user hostname</string>
     <string name="message_format_date_invalid">Invalid date/time format</string>
 
@@ -512,7 +450,6 @@
     <string name="message_format_time_add">Time</string>
     <string name="message_format_sender_add">Sender</string>
     <string name="message_format_message_add">Message</string>
-    <string name="message_format_wrap_anchor_add">Wrap anchor</string>
     <string name="message_format_sender_prefix_add">Sender prefix</string>
 
     <string name="message_format_add_chip">Add format chip</string>
@@ -555,7 +492,6 @@
     <!-- Theme settings -->
 
     <string name="pref_header_appearance_preset">Graphic preset</string>
-    <string name="appearance_preset_summary">Applies a complete chat appearance. Changing one of its visual settings switches the state to Custom.</string>
     <string name="appearance_preset_irc_light">IRC light</string>
     <string name="appearance_preset_irc_dark">IRC dark</string>
     <string name="appearance_preset_graphic_light">Graphic light</string>
@@ -566,9 +502,7 @@
     <string name="theme_terminal">Terminal</string>
     <string name="theme_high_contrast">High contrast</string>
 
-    <string name="pref_header_theme">Theme</string>
 
-    <string name="theme_create_new">Create a new theme</string>
     <string name="theme_custom_default_name">@string/value_custom</string>
 
     <string name="title_activity_theme_editor">Theme editor</string>
@@ -631,7 +565,7 @@
     <string name="notification_in_app_mention">%1$s mentioned you in %2$s</string>
     <string name="notification_in_app_close">Dismiss notification</string>
     <plurals name="notification_in_app_more">
-        <item quantity="one">and one more notification to review</item>
+        <item quantity="one">and %1$d more notification to review</item>
         <item quantity="other">and %1$d more notifications to review</item>
     </plurals>
     <string name="pref_header_notifications">Notifications</string>
@@ -806,7 +740,6 @@
 
     <!-- Ignore list -->
 
-    <string name="title_activity_ignore_list">Ignore list</string>
     <string name="title_activity_monitored_users">Monitored users</string>
     <string name="title_activity_monitored_users_network">Monitored users on %1$s</string>
     <plurals name="monitored_users_count">
@@ -821,9 +754,7 @@
     <string name="monitor_user_notify_online">Notify when they come online</string>
     <string name="monitor_user_notify_offline">Notify when they go offline</string>
     <string name="monitor_status_online">Online</string>
-    <string name="monitor_status_offline">Offline</string>
     <string name="monitor_status_away">Away</string>
-    <string name="monitor_status_unavailable">Presence unavailable</string>
     <string name="monitor_status_over_limit">Not monitored: server limit reached</string>
     <string name="monitor_server_unsupported">This server does not support MONITOR.</string>
     <string name="monitor_notification_online">%1$s came online</string>
@@ -849,11 +780,6 @@
     <string name="monitor_status_unknown">Status not yet available</string>
     <string name="monitor_status_some_aliases_over_limit">some aliases exceed the server limit</string>
     <string name="monitor_status_partial_unavailable">Presence partially unavailable: server limit reached</string>
-    <plurals name="monitor_status_aliases_online">
-        <item quantity="one">%1$d alias online</item>
-        <item quantity="other">%1$d aliases online</item>
-    </plurals>
-    <string name="title_activity_ignore_list_network">Ignore list for %1$s</string>
     <string name="title_activity_edit_ignore_entry">Edit an ignore entry</string>
     <string name="title_activity_add_ignore_entry">Add an ignore entry</string>
     <string name="action_ignore_user">Ignore user</string>
@@ -877,7 +803,6 @@
 
     <!-- User info -->
 
-    <string name="user_title_away">%1$s (away)</string>
     <string name="user_nick">Nick</string>
     <string name="user_hostname">Hostname</string>
     <string name="user_server">Server</string>
@@ -980,38 +905,11 @@
     <string name="channel_modes_none">This server did not advertise any editable flag modes.</string>
     <string name="channel_modes_no_changes">No mode changes selected.</string>
     <string name="channel_modes_profile">Definitions: %1$s</string>
-    <string name="channel_modes_profile_inspircd3">InspIRCd 3</string>
-    <string name="channel_modes_profile_inspircd4">InspIRCd 4</string>
-    <string name="channel_modes_profile_generic">IRC standard / server-advertised types</string>
     <string name="channel_mode_key">Channel key (+k)</string>
     <string name="channel_mode_limit">User limit (+l)</string>
     <string name="channel_mode_key_hint">Key</string>
     <string name="channel_mode_limit_hint">Maximum users</string>
     <string name="channel_mode_value_required">Enter a value for mode +%1$s.</string>
-    <string name="channel_mode_desc_i">Invite-only channel</string>
-    <string name="channel_mode_desc_m">Only voiced or privileged users can speak</string>
-    <string name="channel_mode_desc_n">Block messages from outside the channel</string>
-    <string name="channel_mode_desc_t">Only channel operators may change the topic</string>
-    <string name="channel_mode_desc_s">Secret channel, hidden from public lists</string>
-    <string name="channel_mode_desc_p">Private channel</string>
-    <string name="channel_mode_desc_c">Block messages containing IRC colours</string>
-    <string name="channel_mode_desc_C">Block CTCP messages</string>
-    <string name="channel_mode_desc_A">Allow channel members to invite users</string>
-    <string name="channel_mode_desc_D">Hide joins until the user speaks</string>
-    <string name="channel_mode_desc_K">Disable KNOCK requests</string>
-    <string name="channel_mode_desc_M">Only registered users can speak</string>
-    <string name="channel_mode_desc_N">Block nickname changes</string>
-    <string name="channel_mode_desc_O">Channel reserved for IRC operators</string>
-    <string name="channel_mode_desc_Q">Block kicks from the channel</string>
-    <string name="channel_mode_desc_R">Only registered users may join</string>
-    <string name="channel_mode_desc_S">Strip IRC colours and formatting from messages</string>
-    <string name="channel_mode_desc_T">Block NOTICE messages</string>
-    <string name="channel_mode_desc_U">Unprivileged messages are visible only to privileged users</string>
-    <string name="channel_mode_desc_r">Registered channel</string>
-    <string name="channel_mode_desc_u">Auditorium: hide unprivileged users from each other</string>
-    <string name="channel_mode_desc_z">Require a secure TLS connection to join</string>
-    <string name="channel_mode_desc_unknown">Server-defined switch mode (no parameter)</string>
-    <string name="channel_mode_managed">managed by server or services</string>
 
     <string name="ban_list_menu">Ban list</string>
     <string name="ban_list_title">Ban list for %1$s</string>
@@ -1052,7 +950,6 @@
     <string name="pref_operator_reason_empty">Not set</string>
     <string name="pref_quick_commands_enabled">Enable quick commands</string>
     <string name="pref_quick_commands_enabled_desc">Process enabled ! commands locally before sending their result to the current chat</string>
-    <string name="pref_quick_commands_words">Commands and activation words</string>
     <string name="pref_quick_commands_services">External services</string>
     <string name="pref_quick_command_youtube">YouTube search</string>
     <string name="pref_quick_command_wiki">Wikipedia search</string>
@@ -1060,10 +957,6 @@
     <string name="pref_quick_command_movie">Movie search</string>
     <string name="pref_quick_command_time">Time</string>
     <string name="pref_quick_command_dictionary">Dictionary</string>
-    <string name="pref_quick_command_enable_desc">Enable %1$s and its custom activation word</string>
-    <string name="pref_quick_command_word">Activation word: %1$s</string>
-    <string name="pref_quick_command_word_normalized">The activation word was corrected. Use ! followed by letters, numbers or underscores.</string>
-    <string name="pref_quick_command_word_duplicate">That activation word is already used. The default value has been restored.</string>
     <string name="pref_tmdb_key">TMDb API key (v3)</string>
     <string name="pref_tmdb_key_hint">Enter your personal TMDb API key</string>
     <string name="quick_command_empty">Write a search after the command.</string>
@@ -1153,7 +1046,6 @@
     <string name="operator_composer_details">Real name: %1$s  ·  Account: %2$s</string>
     <string name="operator_composer_unavailable">—</string>
     <string name="operator_composer_actions">ACTIONS</string>
-    <string name="operator_composer_more_actions">Other actions</string>
     <string name="operator_composer_remove_ban">Remove ban for this mask</string>
     <string name="operator_composer_extban">EXTBAN</string>
     <string name="operator_composer_acting">ACTING</string>
@@ -1183,19 +1075,15 @@
     <string name="operator_composer_country_invalid">Enter a two-letter ISO country code (e.g. IT).</string>
     <string name="lua_close_pvt_title">Close private conversations</string>
     <string name="lua_close_pvt_empty">No private conversations are open</string>
-    <string name="lua_close_pvt_select_all">Select all</string>
-    <string name="lua_close_pvt_deselect_all">Deselect all</string>
-    <string name="lua_close_pvt_selected">Close selected</string>
+    <string name="lua_close_pvt_select_all">All</string>
+    <string name="lua_close_pvt_deselect_all">None</string>
+    <string name="lua_close_pvt_selected_count">Close (%1$d)</string>
+    <string name="chat_target_changing">Conversation is changing. Wait until it is visible before sending.</string>
     <string name="lua_close_pvt_result">Private chats closed: %1$d; not closed: %2$d</string>
     <string name="reply_original_loading">Loading original message…</string>
     <string name="reply_original_unavailable">Original message unavailable</string>
     <string name="action_reply_message">Reply</string>
     <string name="reply_cancel">Cancel reply</string>
-    <string name="pref_reply_swipe_title">Swipe right on message to reply</string>
-    <string name="pref_reply_swipe_mode_title">Swipe right to reply</string>
-    <string name="pref_reply_swipe_mode_message">Message text</string>
-    <string name="pref_reply_swipe_mode_nickname">Nickname only (Reply takes priority)</string>
-    <string name="pref_reply_swipe_mode_custom">Use configured nickname gestures</string>
     <string name="reply_send_failed">Reply not sent. Check the connection or shorten the message.</string>
     <string name="reply_single_line">Use one line of text, or cancel the reply before sending a command.</string>
     <string name="outgoing_confirmed">Confirmed by server (not a read receipt)</string>
@@ -1224,4 +1112,46 @@
     <string name="connection_event_connect_failed">Unable to establish the connection</string>
     <string name="connection_event_io">Network I/O error</string>
     <string name="connection_event_unknown">Unexpected connection error</string>
+    <string name="notification_save_error">Could not save notification settings. Try again.</string>
+    <string name="backup_restore_incomplete">A previous backup restore did not finish. Some settings may have changed. Automatic history cleanup is paused. Restore a valid backup again to complete the operation.</string>
+    <string name="operator_seq_limit">Too many actions or presets</string>
+    <string name="operator_seq_permanent">Permanent</string>
+    <string name="operator_seq_reduced">Reduced host (Kill rule)</string>
+    <string name="operator_seq_account_nick">Account as nickname</string>
+    <string name="operator_seq_custom">Custom mask</string>
+    <string name="operator_seq_empty">No actions or saved presets</string>
+    <string name="operator_seq_edit">Edit</string>
+    <string name="operator_seq_invalid">Unsupported or incomplete action</string>
+    <string name="operator_seq_up">Move up</string>
+    <string name="operator_seq_down">Move down</string>
+    <string name="operator_seq_duplicate">Duplicate</string>
+    <string name="operator_seq_delete">Delete</string>
+    <string name="operator_seq_type">Action type</string>
+    <string name="operator_seq_standard">Standard mask</string>
+    <string name="operator_seq_block_colors">Block colors</string>
+    <string name="operator_seq_strip_colors">Strip colors</string>
+    <string name="operator_seq_channel">Other channel</string>
+    <string name="operator_seq_certificate">Certificate</string>
+    <string name="operator_seq_class">Class</string>
+    <string name="operator_seq_shared">Shared bans</string>
+    <string name="operator_seq_match_value">Matching value (optional for Realname/Country)</string>
+    <string name="operator_seq_add">Add action</string>
+    <string name="operator_seq_replace">Replace the current sequence or preset?</string>
+    <string name="operator_seq_stale">Target, session or privileges changed. Reopen operator actions.</string>
+    <string name="operator_seq_protected">Kill cannot target a privileged member.</string>
+    <string name="operator_seq_kill_reason">unwelcome user</string>
+    <string name="operator_seq_presets">MODERATION PRESETS</string>
+    <string name="operator_seq_saved">Saved presets</string>
+    <string name="operator_seq_save">Save preset</string>
+    <string name="operator_seq_save_structured">Save a nonempty structured sequence, not a manually edited preview.</string>
+    <string name="operator_seq_save_literal">Remove custom masks and literal matching values before saving.</string>
+    <string name="operator_seq_name">Preset name (max 60 characters)</string>
+    <string name="operator_seq_load">Load</string>
+    <string name="operator_seq_delete_confirm">Delete this saved preset?</string>
+    <string name="operator_seq_reset">Reset presets</string>
+    <string name="operator_seq_reset_confirm">Delete all custom moderation presets?</string>
+    <string name="operator_seq_execute">Execute (%1$d)</string>
+    <string name="operator_seq_sequence">ACTION SEQUENCE</string>
+    <string name="operator_seq_clear">Clear sequence</string>
+    <string name="operator_seq_more">More actions</string>
 </resources>

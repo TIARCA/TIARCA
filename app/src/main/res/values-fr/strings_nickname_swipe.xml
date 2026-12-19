@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_header_nick_swipes">Balayage sur le pseudonyme</string>
+    <string name="pref_title_nick_swipe_right_channel">Canal : balayer vers la droite</string>
+    <string name="pref_title_nick_swipe_left_channel">Canal : balayer vers la gauche</string>
+    <string name="pref_title_nick_swipe_right_private">Conversation privée : balayer vers la droite</string>
+    <string name="pref_title_nick_swipe_left_private">Conversation privée : balayer vers la gauche</string>
+    <string-array name="pref_entries_nick_swipe_channel_action">
+        <item>Aucune action</item>
+        <item>Mentionner le pseudonyme</item>
+        <item>WHOIS</item>
+        <item>Ouvrir une conversation privée</item>
+        <item>Copier le pseudonyme</item>
+        <item>Ignorer l’utilisateur (ouvrir la boîte de dialogue)</item>
+        <item>Surveiller l’utilisateur (ouvrir la boîte de dialogue)</item>
+        <item>@string/action_reply_message</item>
+        <item>Insérer le pseudonyme</item>
+        <item>Afficher les informations utilisateur</item>
+    </string-array>
+    <string-array name="pref_entries_nick_swipe_private_action">
+        <item>Aucune action</item>
+        <item>WHOIS</item>
+        <item>Copier le pseudonyme</item>
+        <item>Ignorer l’utilisateur (ouvrir la boîte de dialogue)</item>
+        <item>Surveiller l’utilisateur (ouvrir la boîte de dialogue)</item>
+        <item>@string/action_reply_message</item>
+        <item>Insérer le pseudonyme</item>
+        <item>Afficher les informations utilisateur</item>
+    </string-array>
+</resources>

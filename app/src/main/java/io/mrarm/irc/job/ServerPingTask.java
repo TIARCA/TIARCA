@@ -52,12 +52,7 @@ public class ServerPingTask {
                 cb.onDone();
             }
         };
-        handler.postDelayed(() -> {
-            if (!completed.get()) {
-                Log.w("ServerPingTask", "Ping task timed out");
-                finish.run();
-            }
-        }, PING_TASK_TIMEOUT_MS);
+        List<Runnable> deadlines=new ArrayList<>();
         for (IRCConnection api : serversToPing) {
             Runnable pingCompleteCb = () -> {
                 Log.d("ServerPingTask", "Ping received from a server");
@@ -65,17 +60,27 @@ public class ServerPingTask {
                     finish.run();
             };
             try {
-                api.sendPing((Void v) -> pingCompleteCb.run(),
-                        (Exception e) -> pingCompleteCb.run());
+                java.util.concurrent.Future<Void> probe=api.sendPing(v->pingCompleteCb.run(),
+                        e->pingCompleteCb.run());
+                deadlines.add(()->expire(handler,api,probe));
             } catch (RuntimeException e) {
                 Log.w("ServerPingTask", "Could not send ping", e);
                 pingCompleteCb.run();
             }
-            // Sending the ping will either succeed or get us disconnected (we can't get an error
-            // from the ping itself, and the disconnect will be handled by other code already).
         }
+        handler.postDelayed(()->{
+            if(!completed.get()){
+                for(Runnable deadline:deadlines)deadline.run();
+                finish.run();
+            }
+        },PING_TASK_TIMEOUT_MS);
     }
 
+
+    private static void expire(Handler handler,IRCConnection api,java.util.concurrent.Future<Void> probe){
+        long remaining=api.expirePing(probe,PING_TASK_TIMEOUT_MS);
+        if(remaining>0)handler.postDelayed(()->expire(handler,api,probe),remaining);
+    }
 
     public interface DoneCallback {
 

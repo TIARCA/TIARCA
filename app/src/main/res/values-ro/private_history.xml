@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="private_history_title">Conversații private</string>
+    <string name="private_history_manage">Gestionează istoricele private</string>
+    <string name="private_history_period">Ștergere automată: %1$s</string>
+    <string name="private_history_period_title">Șterge conversațiile private inactive după</string>
+    <string name="private_history_unlimited">Dezactivată / nelimitat</string>
+    <string name="private_history_clean_now">Șterge acum istoricele inactive</string>
+    <string name="private_history_cleanup_disabled">Selectează mai întâi o perioadă de păstrare.</string>
+    <string name="private_history_cleanup_confirm">Ștergi definitiv conversațiile private neprotejate fără mesaje în ultimele %1$d zile?</string>
+    <string name="private_history_policy_note">Inactivitatea se măsoară de la ultimul mesaj trimis sau primit. Istoricele protejate sunt excluse de la ștergerea automată. Limitele de stocare elimină cele mai vechi porțiuni zilnice neprotejate ale istoricelor. Mesajele din ziua curentă, istoricele protejate și spațiul tehnic SQLite pot depăși o limită.</string>
+    <string name="private_history_unknown">Conversație neidentificată</string>
+    <string name="private_history_protected">Protejat</string>
+    <string name="private_history_row">%1$s · mesaje: %2$d · aprox. %3$s</string>
+    <string name="private_history_search">Caută pseudonim, cont sau server</string>
+    <string name="private_history_sort_recent">Cele mai recente întâi</string>
+    <string name="private_history_sort_old">Cele mai vechi întâi</string>
+    <string name="private_history_sort_nick">Pseudonim</string>
+    <string name="private_history_sort_count">Număr de mesaje</string>
+    <string name="private_history_sort_size">Dimensiune estimată</string>
+    <string name="private_history_select_all">Selectează / deselectează elementele vizibile</string>
+    <string name="private_history_selected">Selectate: %1$d</string>
+    <string name="private_history_protection">Protecție împotriva ștergerii automate</string>
+    <string name="private_history_protect">Protejează istoricul selectat</string>
+    <string name="private_history_unprotect">Elimină protecția</string>
+    <string name="private_history_delete">Șterge istoricul privat</string>
+    <string name="private_history_delete_confirm">Ștergi definitiv istoricele conversațiilor private selectate (%1$d), inclusiv pseudonimele anterioare asociate? Istoricele protejate pot fi șterse și manual. Operațiunea este ireversibilă.</string>
+    <string name="private_history_empty">Niciun istoric privat stocat</string>
+    <string name="private_history_policy_title">Cum funcționează păstrarea</string>
+    <string name="channel_history_title">Istoricele canalelor</string>
+    <string name="channel_history_manage">Gestionează istoricele canalelor</string>
+    <string name="channel_history_clean_now">Șterge acum istoricele canalelor inactive</string>
+    <string name="channel_history_period_title">Șterge istoricele canalelor inactive după</string>
+    <string name="channel_history_cleanup_confirm">Ștergi definitiv istoricele neprotejate ale canalelor fără mesaje în ultimele %1$d zile?</string>
+    <string name="channel_history_policy_note">Inactivitatea se măsoară de la ultimul mesaj trimis sau primit, nu de la intrarea sau ieșirea din canal. Istoricele protejate sunt excluse de la ștergerea automată. Consola serverului este afișată separat. Limitele de stocare elimină cele mai vechi porțiuni zilnice neprotejate ale istoricelor. Mesajele din ziua curentă, istoricele protejate și spațiul tehnic SQLite pot depăși o limită.</string>
+    <string name="channel_history_console">Consola serverului</string>
+    <string name="channel_history_search">Caută canal sau server</string>
+    <string name="channel_history_sort_name">Numele canalului</string>
+    <string name="channel_history_delete">Șterge istoricul canalului</string>
+    <string name="channel_history_delete_confirm">Ștergi definitiv istoricele selectate ale canalelor sau consolelor (%1$d)? Istoricele protejate pot fi șterse și manual. Operațiunea este ireversibilă.</string>
+    <string name="channel_history_empty">Niciun istoric al canalelor stocat</string>
+    <string name="history_updated">Istoricele au fost actualizate</string>
+    <string name="history_failed">Operațiunea asupra istoricelor nu a putut fi finalizată. Unele modificări pot fi deja aplicate.</string>
+    <string name="history_clear_server_confirm">Ștergi definitiv toate istoricele publice și private stocate pentru acest server, inclusiv cele protejate?</string>
+</resources>

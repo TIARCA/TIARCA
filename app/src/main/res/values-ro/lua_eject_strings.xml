@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lua_eject_title_kill">Confirmă Kill</string>
+    <string name="lua_eject_title_espelli">Confirmă Espelli</string>
+    <string name="lua_eject_identity">Server: %1$s\nCanal: %2$s\nPseudonim: %3$s\nIdent: %4$s\nGazdă: %5$s\nCont: %6$s\nNume real: %7$s</string>
+    <string name="lua_eject_unknown">Necunoscut</string>
+    <string name="lua_eject_hint">Verifică și editează fiecare comandă. Debifează comenzile pe care vrei să le omiți. Măștile de gazdă pot afecta alți utilizatori.</string>
+    <string name="lua_eject_select">Selectează comanda %1$d</string>
+    <string name="lua_eject_edit">Editează comanda %1$d</string>
+    <string name="lua_eject_execute">Execută</string>
+    <string name="lua_eject_invalid">Comandă nevalidă. Folosește o singură comandă de moderare pentru acest canal și această țintă.</string>
+    <string name="lua_eject_empty">Selectează cel puțin o comandă.</string>
+    <string name="lua_eject_cancelled">Anulat; nu s-au trimis comenzi de moderare.</string>
+    <string name="lua_eject_sent">Comenzi trimise: %1$d/%2$d</string>
+</resources>

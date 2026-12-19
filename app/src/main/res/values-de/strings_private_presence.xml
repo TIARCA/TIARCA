@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_title_pvt_presence_events">Verbindungsabbrüche anderer Nutzer in privaten Chats anzeigen</string>
+    <string name="pref_summary_pvt_presence_events">QUIT- und MONITOR-Offline-Ereignisse in bestehenden privaten Chats anzeigen, unabhängig von der JOIN/PART-Anzeige in Kanälen.</string>
+    <string name="message_pvt_offline">%1$s ist nicht mehr online</string>
+    <string name="message_quit_no_message">%1$s hat die Verbindung getrennt</string>
+</resources>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lua_journal_save_title">Save journal</string>
+    <string name="lua_journal_save_wait">Saving and verifying journal…</string>
+    <string name="lua_journal_saved_verified">Journal saved and verified.</string>
+    <string name="lua_journal_delete_title">Delete internal archive?</string>
+    <string name="lua_journal_delete_message">The exported journal (%1$s) has been written and verified. Delete only the original internal archive to free space? New messages are already being collected in a new journal.</string>
+    <string name="lua_journal_delete_confirm">Delete internal archive</string>
+    <string name="lua_journal_keep_archive">Keep archive</string>
+    <string name="lua_journal_delete_wait">Deleting verified archive…</string>
+    <string name="lua_journal_delete_success">Internal archive deleted. The exported file and new journal are unchanged.</string>
+    <string name="lua_journal_delete_failed">Could not complete archive deletion. Check the archive and try again if needed.</string>
+    <string name="lua_journal_save_cancelled">Save cancelled. Internal archive kept. Retry with /lua harvester archive confirm.</string>
+    <string name="lua_journal_save_failed">Could not save or verify the file. No archive deletion was requested. Retry with /lua harvester archive confirm.</string>
+    <string name="lua_journal_save_interrupted">Operation interrupted. Check the saved file and archive before retrying.</string>
+</resources>

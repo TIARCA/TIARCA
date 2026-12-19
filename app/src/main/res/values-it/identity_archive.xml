@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="identity_archive_title">Archivio identità</string>
+    <string name="identity_archive_enable">Attiva raccolta passiva delle identità nei canali (ora disattivata)</string>
+    <string name="identity_archive_disable">Disattiva raccolta passiva nei canali (ora attiva)</string>
+    <string name="identity_archive_retention">Conservazione storico tecnico: %1$d giorni</string>
+    <string name="identity_archive_retention_title">Conservazione storico tecnico</string>
+    <string name="identity_archive_days">%1$d giorni</string>
+    <string name="identity_archive_clear">Elimina archivio identità</string>
+    <string name="identity_archive_done">Archivio identità aggiornato</string>
+    <string name="identity_archive_failed">Impossibile aggiornare l\'archivio identità</string>
+</resources>

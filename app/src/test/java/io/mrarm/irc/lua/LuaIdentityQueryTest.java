@@ -26,7 +26,14 @@ public class LuaIdentityQueryTest {
 
     @Test public void filterAllThousandMembersBeforePaging130Voices() throws Exception {
         ServerConnectionData data = new ServerConnectionData();
-        SimpleUserInfoApi api = new SimpleUserInfoApi();
+        java.util.concurrent.atomic.AtomicInteger reads=new java.util.concurrent.atomic.AtomicInteger();
+        SimpleUserInfoApi api = new SimpleUserInfoApi() {
+            @Override public Future<Map<UUID,String>> getUsersNicks(List<UUID> ids,
+                    ResponseCallback<Map<UUID,String>> callback, ResponseErrorCallback error) {
+                reads.addAndGet(ids.size());
+                return super.getUsersNicks(ids,callback,error);
+            }
+        };
         data.setUserInfoApi(api);
         data.onChannelJoined("#room");
         ArrayList<ChannelData.Member> members = new ArrayList<>();
@@ -49,7 +56,9 @@ public class LuaIdentityQueryTest {
         LuaIdentityQuery q2 = LuaIdentityQuery.parse("#room", roster(100, 100, "+", ""));
         assertTrue(q2.permitted("identity", "#room", first.metadata("r"), "token"));
         assertTrue(q2.continues(q1));
+        assertFalse(LuaIdentityQuery.parse("#room",roster(100,100,"+","")).continues(q1));
         LuaIdentityQuery.Result second = q2.execute(data);
+        assertEquals(1000,reads.get());
         assertEquals(130, second.total);
         assertEquals(-1, second.next);
         assertTrue(second.complete);
@@ -62,6 +71,69 @@ public class LuaIdentityQueryTest {
                 nicks.add(result.users.fields.get(i));
             }
         assertEquals(130, nicks.size());
+    }
+
+    @Test public void rosterBeyond256PagesIsScannedOnceAndContinuationCannotFork() throws Exception {
+        ServerConnectionData data=new ServerConnectionData();
+        java.util.concurrent.atomic.AtomicInteger reads=new java.util.concurrent.atomic.AtomicInteger();
+        SimpleUserInfoApi api=new SimpleUserInfoApi() {
+            @Override public Future<Map<UUID,String>> getUsersNicks(List<UUID> ids,
+                    ResponseCallback<Map<UUID,String>> callback,ResponseErrorCallback error) {
+                reads.addAndGet(ids.size());return super.getUsersNicks(ids,callback,error);
+            }
+        };
+        data.setUserInfoApi(api);data.onChannelJoined("#room");
+        ArrayList<ChannelData.Member> members=new ArrayList<>();
+        for(int i=0;i<2057;i++) {
+            String name=String.format(java.util.Locale.ROOT,"u%04d",i);
+            UUID id=api.resolveUser(name,null,null,null,null).get();
+            members.add(new ChannelData.Member(id,new ModeList(""),new NickPrefixList("")));
+            data.getIdentityCache().memberJoined("#room",name);
+        }
+        ChannelData room=data.getJoinedChannelData("#room");
+        room.setMembers(members);
+        LuaIdentityQuery query=LuaIdentityQuery.parse("#room",roster(0,8,"",""));
+        LuaIdentityQuery.Result result=query.execute(data);
+        assertEquals(2057,result.total);
+        // Membership changes after capture cannot duplicate or skip frozen rows.
+        room.setMembers(Collections.emptyList());
+        java.util.Set<String> seen=new java.util.HashSet<>();
+        int pages=0;
+        while(true) {
+            assertEquals(2057,result.total);
+            assertTrue(result.complete);
+            pages++;
+            for(int i=0;i<result.users.fields.size();i+=5)
+                assertTrue(seen.add(result.users.fields.get(i)));
+            if(result.next<0)break;
+            LuaIdentityQuery next=LuaIdentityQuery.parse("#room",roster(result.next,8,"",""));
+            assertTrue(next.permitted("identity","#room",result.metadata("r"),"token"));
+            assertTrue(next.continues(query));
+            assertFalse(LuaIdentityQuery.parse("#room",roster(result.next,8,"","")).continues(query));
+            query=next;result=query.execute(data);
+        }
+        assertEquals(258,pages);assertEquals(2057,seen.size());assertEquals(2057,reads.get());
+        assertFalse(LuaIdentityQuery.parse("#room",roster(2057,8,"","")).continues(query));
+    }
+
+    @Test public void rosterContinuationCannotCrossConnection() throws Exception {
+        ServerConnectionData original=new ServerConnectionData();
+        SimpleUserInfoApi api=new SimpleUserInfoApi();
+        original.setUserInfoApi(api);original.onChannelJoined("#room");
+        ArrayList<ChannelData.Member> members=new ArrayList<>();
+        for(String nick:new String[]{"One","Two"}) {
+            UUID id=api.resolveUser(nick,null,null,null,null).get();
+            members.add(new ChannelData.Member(id,new ModeList(""),new NickPrefixList("")));
+            original.getIdentityCache().memberJoined("#room",nick);
+        }
+        original.getJoinedChannelData("#room").setMembers(members);
+        LuaIdentityQuery first=LuaIdentityQuery.parse("#room",roster(0,1,"",""));
+        assertEquals(1,first.execute(original).next);
+        LuaIdentityQuery continuation=LuaIdentityQuery.parse("#room",roster(1,1,"",""));
+        assertTrue(continuation.continues(first));
+        ServerConnectionData other=new ServerConnectionData();
+        other.setUserInfoApi(new SimpleUserInfoApi());other.onChannelJoined("#room");
+        assertEquals("unavailable",continuation.execute(other).status);
     }
 
     @Test public void pointLookupReadsOnlyOneKnownMemberAndRetainsOriginalSender() throws Exception {
@@ -109,6 +181,30 @@ public class LuaIdentityQueryTest {
         assertEquals(java.util.Arrays.asList("m99","","","","","user999","","","","",
                 "Pvt","","","",""), mentions.fields);
         assertTrue(LuaIdentityQuery.mentions(null, "#room", "Sender", "M99").fields.isEmpty());
+    }
+
+    @Test public void mentionsScanBeyondFormerWordAndMatchCaps() {
+        ServerConnectionData data=new ServerConnectionData();
+        data.onChannelJoined("#room");
+        StringBuilder text=new StringBuilder("x ".repeat(65));
+        for(int i=0;i<40;i++) {
+            String nick="U"+i;
+            data.getIdentityCache().memberJoined("#room",nick);
+            text.append(nick).append(' ');
+        }
+        LuaUserSnapshot result=LuaIdentityQuery.mentions(data,"#room","Sender",text.toString());
+        assertEquals(40*LuaUserSnapshot.FIELDS,result.fields.size());
+        assertFalse(result.truncated);
+        assertEquals("U39",result.fields.get(39*LuaUserSnapshot.FIELDS));
+        text.setLength(0);
+        for(int i=0;i<=LuaUserSnapshot.MAX_USERS;i++) {
+            String nick="N"+i;
+            data.getIdentityCache().memberJoined("#room",nick);
+            text.append(nick).append(' ');
+        }
+        result=LuaIdentityQuery.mentions(data,"#room","Sender",text.toString());
+        assertEquals(LuaUserSnapshot.MAX_USERS*LuaUserSnapshot.FIELDS,result.fields.size());
+        assertTrue(result.truncated);
     }
 
     @Test public void snapshotModesAreExplicitAndNeverExposeKeys() throws Exception {
@@ -170,6 +266,41 @@ public class LuaIdentityQueryTest {
         assertEquals("unavailable", bulk.execute(new ServerConnectionData()).status);
         assertNull(LuaIdentityQuery.parse("#room", roster(0, 129, "+", "")));
         assertNull(LuaIdentityQuery.parse("#room", roster(0, 100, "+", "invalid")));
+    }
+
+    @Test public void joinedChannelsPaginateOnceWithoutExposingPrivateTabsOrForking() {
+        ServerConnectionData data=new ServerConnectionData();
+        for(int i=79;i>=0;i--)
+            data.onChannelJoined(String.format(java.util.Locale.ROOT,"#room%02d",i));
+        LuaIdentityQuery q=LuaIdentityQuery.parse("","c\tlist");
+        assertTrue(q.permitted("command","#room00","",""));
+        LuaIdentityQuery.Result page=q.execute(data);
+        assertEquals(80,page.total);assertEquals(32,page.next);
+        assertEquals("#room00",page.channels.names.get(0));
+        assertEquals("#room31",page.channels.names.get(31));
+        data.onChannelJoined("#new");
+        LuaIdentityQuery q2=LuaIdentityQuery.parse("","c\tlist\t32");
+        assertFalse(q2.permitted("command","","",""));
+        assertTrue(q2.permitted("identity","",page.metadata("c"),"list"));
+        assertFalse(q2.permitted("identity","",page.metadata("c"),"other"));
+        assertFalse(LuaIdentityQuery.parse("","c\tlist\t33").continues(q));
+        assertTrue(q2.continues(q));
+        assertFalse(LuaIdentityQuery.parse("","c\tlist\t32").continues(q));
+        page=q2.execute(data);
+        assertEquals(80,page.total);assertEquals(64,page.next);
+        assertEquals("#room32",page.channels.names.get(0));
+        LuaIdentityQuery q3=LuaIdentityQuery.parse("","c\tlist\t64");
+        assertTrue(q3.continues(q2));
+        page=q3.execute(data);
+        assertEquals(16,page.channels.names.size());
+        assertEquals("#room79",page.channels.names.get(15));assertEquals(-1,page.next);
+        assertTrue(page.complete);assertFalse(page.channels.truncated);
+        assertFalse(LuaIdentityQuery.parse("","c\tlist\t80").continues(q3));
+        LuaIdentityQuery fresh=LuaIdentityQuery.parse("","c\tlist");
+        fresh.execute(data);
+        LuaIdentityQuery foreign=LuaIdentityQuery.parse("","c\tlist\t32");
+        assertTrue(foreign.continues(fresh));
+        assertEquals("unavailable",foreign.execute(new ServerConnectionData()).status);
     }
 
     @Test public void rawIrcMessageKeepsItsAccountAfterSubsequentLogout() throws Exception {

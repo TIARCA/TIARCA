@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="private_history_title">Private conversations</string>
+    <string name="private_history_manage">Manage private histories</string>
+    <string name="private_history_period">Automatic deletion: %1$s</string>
+    <string name="private_history_period_title">Delete inactive private conversations after</string>
+    <string name="private_history_unlimited">Off / unlimited</string>
+    <string name="private_history_clean_now">Delete inactive histories now</string>
+    <string name="private_history_cleanup_disabled">Select a retention period first.</string>
+    <string name="private_history_cleanup_confirm">Permanently delete unprotected private conversations with no messages in the last %1$d days?</string>
+    <string name="private_history_policy_note">Inactivity is measured from the last sent or received message. Protected histories are excluded from automatic deletion. Storage limits trim the oldest unprotected daily portions of histories. Messages from the current day, protected histories and SQLite overhead may exceed a limit.</string>
+    <string name="private_history_unknown">Unidentified conversation</string>
+    <string name="private_history_protected">Protected</string>
+    <string name="private_history_row">%1$s · %2$d messages · approx. %3$s</string>
+    <string name="private_history_search">Search nick, account or server</string>
+    <string name="private_history_sort_recent">Most recent first</string>
+    <string name="private_history_sort_old">Oldest first</string>
+    <string name="private_history_sort_nick">Nickname</string>
+    <string name="private_history_sort_count">Message count</string>
+    <string name="private_history_sort_size">Estimated size</string>
+    <string name="private_history_select_all">Select / deselect visible</string>
+    <string name="private_history_selected">%1$d selected</string>
+    <string name="private_history_protection">Automatic deletion protection</string>
+    <string name="private_history_protect">Protect selected history</string>
+    <string name="private_history_unprotect">Remove protection</string>
+    <string name="private_history_delete">Delete private history</string>
+    <string name="private_history_delete_confirm">Permanently delete the history of %1$d selected private conversations, including any associated previous nicknames? Protected histories can also be deleted manually. This cannot be undone.</string>
+    <string name="private_history_empty">No stored private history</string>
+    <string name="private_history_policy_title">How retention works</string>
+    <string name="channel_history_title">Channel histories</string>
+    <string name="channel_history_manage">Manage channel histories</string>
+    <string name="channel_history_clean_now">Delete inactive channel histories now</string>
+    <string name="channel_history_period_title">Delete inactive channel histories after</string>
+    <string name="channel_history_cleanup_confirm">Permanently delete unprotected channel histories with no messages in the last %1$d days?</string>
+    <string name="channel_history_policy_note">Inactivity is measured from the last sent or received message, not joins or parts. Protected histories are excluded from automatic deletion. The server console is listed separately. Storage limits trim the oldest unprotected daily portions of histories. Messages from the current day, protected histories and SQLite overhead may exceed a limit.</string>
+    <string name="channel_history_console">Server console</string>
+    <string name="channel_history_search">Search channel or server</string>
+    <string name="channel_history_sort_name">Channel name</string>
+    <string name="channel_history_delete">Delete channel history</string>
+    <string name="channel_history_delete_confirm">Permanently delete %1$d selected channel or console histories? Protected histories can also be deleted manually. This cannot be undone.</string>
+    <string name="channel_history_empty">No stored channel history</string>
+    <string name="history_updated">Histories updated</string>
+    <string name="history_failed">Unable to complete history operation. Some changes may already have been applied.</string>
+    <string name="history_clear_server_confirm">Permanently delete all stored public and private histories for this server, including protected ones?</string>
+</resources>

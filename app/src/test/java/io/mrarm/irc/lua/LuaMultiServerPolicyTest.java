@@ -15,11 +15,10 @@ public class LuaMultiServerPolicyTest {
     private static final String UNAPPROVED = "6e9b0831-90e4-4619-a77a-64f6e468ac01";
 
     @Test public void twoApprovedNetworksReceiveActionsButUnselectedDoesNot() {
-        LuaScriptStore.Script script = new LuaScriptStore.Script(
-                SCRIPT, "shared.lua", "hash", A, false, false, "")
+        LuaScriptStore.Script script = new LuaScriptStore.Script(SCRIPT, "shared.lua", "hash", java.util.Collections.singletonList(A),
+                false, false, false, false, false, "")
                 .configured(Arrays.asList(A, B), true, true, true, true, true, "");
         assertEquals(Arrays.asList(A, B), script.serverIds);
-        assertEquals(A, script.serverId); // legacy first-server field
         assertTrue(script.isEnabledOn(A));
         assertTrue(script.isEnabledOn(B));
         assertFalse(script.isEnabledOn(UNAPPROVED));
@@ -42,8 +41,8 @@ public class LuaMultiServerPolicyTest {
     }
 
     @Test public void disablingOrRevokingScopeImmediatelyBlocksEveryNetwork() {
-        LuaScriptStore.Script script = new LuaScriptStore.Script(
-                SCRIPT, "shared.lua", "hash", A, true, true, "")
+        LuaScriptStore.Script script = new LuaScriptStore.Script(SCRIPT, "shared.lua", "hash", java.util.Collections.singletonList(A),
+                true, true, false, false, false, "")
                 .configured(Arrays.asList(A, B), true, true, false, false, false, "");
         LuaScriptStore.Script disabled = script.configured(script.serverIds,
                 false, false, false, false, false, "");
@@ -65,10 +64,9 @@ public class LuaMultiServerPolicyTest {
     }
 
     @Test public void maskFinderHonorsBothApprovedNetworksAndRevocation() {
-        LuaScriptStore.Script script = new LuaScriptStore.Script(
-                SCRIPT, "mask_finder.lua", "hash", A, false, false, "")
+        LuaScriptStore.Script script = new LuaScriptStore.Script(SCRIPT, "mask_finder.lua", "hash", java.util.Collections.singletonList(A),
+                false, false, false, false, false, "")
                 .configured(Arrays.asList(A, B), true, false, true, false, false, "");
-        assertEquals(A, script.serverId); // legacy value must not limit Mask Finder
         assertTrue(MaskFinderManager.approvedForNetwork(script, A));
         assertTrue(MaskFinderManager.approvedForNetwork(script, B));
         assertFalse(MaskFinderManager.approvedForNetwork(script, UNAPPROVED));
