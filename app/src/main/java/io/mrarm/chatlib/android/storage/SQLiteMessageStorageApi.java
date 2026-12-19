@@ -133,7 +133,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     public synchronized void close(){store.close();imported=false;}
 
     /** Only for a temporary offline inventory/storage session, not a reconnect. */
-    public void dispose() { close(); executor.shutdown(); }
+    public void dispose() { close(); executor.dispose(); }
 
     private static final class PendingWrite {
         final long day;final String channel;final MessageInfo message;
@@ -151,29 +151,58 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     /** Batch already queued writes; never delay a synchronous IRC producer.
      * Reads, updates and ownership transitions seal the batch. */
     private final class HistoryExecutor extends SimpleRequestExecutor {
+        private static final long WRITE_COALESCE_MS=150L;
+        private final java.util.concurrent.ScheduledExecutorService coalesceScheduler=
+                java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r->{
+                    Thread t=new Thread(r,"TiarcaStorage-Coalesce");
+                    t.setDaemon(true);
+                    return t;
+                });
         private List<PendingWrite> pending;
         HistoryExecutor(){super("TiarcaStorage");}
+        void dispose(){coalesceScheduler.shutdownNow();shutdown();}
         private void seal(){pending=null;}
         @Override public synchronized void queue(Runnable task){
-            if(pending!=null)historyRunnableBarriers.incrementAndGet();
-            seal();super.queue(task);
+            if(pending!=null){
+                historyRunnableBarriers.incrementAndGet();
+                List<PendingWrite> group=pending;
+                seal();
+                super.queue(()->drain(group));
+            }
+            super.queue(task);
         }
         @Override public synchronized <T> Future<T> queue(Callable<T> task,ResponseCallback<T> callback,
                 ResponseErrorCallback error){
-            if(pending!=null)historyCallableBarriers.incrementAndGet();
-            seal();return super.queue(task,callback,error);
+            if(pending!=null){
+                historyCallableBarriers.incrementAndGet();
+                List<PendingWrite> group=pending;
+                seal();
+                super.queue(()->drain(group));
+            }
+            return super.queue(task,callback,error);
         }
         synchronized Future<Void> write(PendingWrite item){
             if(pending==null){
-                List<PendingWrite> group=new ArrayList<>(2);
-                super.queue(()->drain(group));pending=group;
+                List<PendingWrite> group=new ArrayList<>(4);
+                pending=group;
+                coalesceScheduler.schedule(()->{
+                    synchronized(HistoryExecutor.this){
+                        if(pending==group){
+                            seal();
+                            HistoryExecutor.super.queue(()->drain(group));
+                        }
+                    }
+                },WRITE_COALESCE_MS,java.util.concurrent.TimeUnit.MILLISECONDS);
             }
             pending.add(item);
-            if(pending.size()==64)seal();
+            if(pending.size()==64){
+                List<PendingWrite> group=pending;
+                seal();
+                super.queue(()->drain(group));
+            }
             return item.future;
         }
         private void drain(List<PendingWrite> group){
-            synchronized(this){if(pending==group)seal();}
             processWrites(group);
         }
     }

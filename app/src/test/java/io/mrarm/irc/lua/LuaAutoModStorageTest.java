@@ -308,6 +308,20 @@ public class LuaAutoModStorageTest {
     private static final String AD="1,123,456,0,1,0,0,0,0,0,1,1";
     private static final String TALK="1,789,0,3,0,0,0,1,0,0,1,1";
 
+    @Test public void cachedSamplesMatchReopenedDatabaseAcrossComponentsAndTime() throws Exception {
+        sampleCommit(sample(1,"1",NOW,"#room",AD),"0,0");
+        sampleCommit(sample(2,"2",NOW+1,"#room",AD),"0,0");
+        long[] first=statistics(sample(1,"1,2",NOW+2,"#room",AD));
+        sampleCommit(sample(2,"2",NOW+3,"#room",TALK),"0,0");
+        long[] cached=statistics(sample(1,"1,2",NOW+4,"#room",AD));
+        db.close();db=new LuaAutoModStorage(context,directory,legacy);
+        assertArrayEquals(cached,statistics(sample(1,"1,2",NOW+4,"#room",AD)));
+        long[] earlier=statistics(sample(1,"1,2",NOW+1,"#room",AD));
+        db.close();db=new LuaAutoModStorage(context,directory,legacy);
+        assertArrayEquals(earlier,statistics(sample(1,"1,2",NOW+1,"#room",AD)));
+        assertNotEquals(first[1],cached[1]);
+    }
+
     @Test public void slowSamplesAreDurableBeyondBothFormerCapacityLimits() throws Exception {
         for(int i=1;i<=180;i++) {
             LuaScriptStorage.Snapshot projected=sample(i,Integer.toString(i),NOW,"#room",AD);
