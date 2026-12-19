@@ -280,7 +280,7 @@ public class IrcBenchmarkInstrumentedTest {
         // Let initialization, storage commands and the visibility transition settle.
         SystemClock.sleep(3000);
         long[] luaBefore=metric.snapshotCounts(), historyBefore=SQLiteMessageStorageApi.performanceCounters();
-        long[] autoStorageBefore=LuaAutoModStorage.performanceCounters();
+        long[] autoStorageBefore=store.autoModStorageCounters();
         long baselinePending=pendingProxy(luaBefore), peakPending=0;
         long[] identityBefore=IdentityCollector.performanceCounters(app), archiveBefore=IdentityArchive.performanceStats(app);
         write(app,"benchmark-ready",Long.toString(Os.sysconf(OsConstants._SC_CLK_TCK)));
@@ -387,7 +387,7 @@ public class IrcBenchmarkInstrumentedTest {
         report.put("numbered_messages_persisted",persisted.size());
         report.put("persisted_duplicates",persistedDuplicates);
         report.put("lua_delta",delta(luaBefore,luaAfter,names));
-        report.put("automod_storage_delta",delta(autoStorageBefore,LuaAutoModStorage.performanceCounters(),
+        report.put("automod_storage_delta",delta(autoStorageBefore,store.autoModStorageCounters(),
                 new String[]{"buffered_events","flushed_samples","flush_transactions","immediate_transactions"}));
         report.put("lua_lifetime_diagnostics",new org.json.JSONArray(Arrays.asList(metric.lines())));
         report.put("history_delta",delta(historyBefore,SQLiteMessageStorageApi.performanceCounters(),

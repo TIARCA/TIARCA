@@ -21,11 +21,9 @@ import java.util.Map;
 /** UUID-scoped durable Lua state. SQLite retains infractions; Lua receives the
  * strongest level/time. Verified sender, scope and epoch bind atomic writes. */
 final class LuaAutoModStorage extends SQLiteOpenHelper {
-    private static final java.util.concurrent.atomic.AtomicLong bufferedCount=new java.util.concurrent.atomic.AtomicLong(),
-            flushedCount=new java.util.concurrent.atomic.AtomicLong(),flushTransactions=new java.util.concurrent.atomic.AtomicLong(),
-            immediateTransactions=new java.util.concurrent.atomic.AtomicLong();
-    static long[] performanceCounters() {return new long[]{bufferedCount.get(),flushedCount.get(),
-            flushTransactions.get(),immediateTransactions.get()};}
+    private long bufferedCount,flushedCount,flushTransactions,immediateTransactions;
+    synchronized long[] performanceCounters() {return new long[]{bufferedCount,flushedCount,
+            flushTransactions,immediateTransactions};}
     private static final long TTL = 86400L;
     static final String INFRACTION="v4.infraction", RECORD_INFRACTION="v4.infraction.record";
     private final File file;
@@ -574,7 +572,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                 db.setTransactionSuccessful();
                 commitRequested=true;
             } finally {db.endTransaction();}
-            flushedCount.addAndGet(bufferedSamples.size());flushTransactions.incrementAndGet();
+            flushedCount+=bufferedSamples.size();flushTransactions++;
             bufferedSamples.clear();bufferedReceipts.clear();
         } catch(RuntimeException failure) {
             if(commitRequested)bufferedCommitUncertain=true;
@@ -598,7 +596,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
             if(bufferedSamples.size()>=BUFFERED_SAMPLE_LIMIT)flushBufferedSamples();
             if(sample.useful())bufferedSamples.add(new BufferedSample(script,p,sample));
             bufferedReceipts.put(script,source);
-            bufferedCount.incrementAndGet();
+            bufferedCount++;
             updateSampleCaches(script,p,sample);
             return sample.useful();
         }
@@ -669,7 +667,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                 committedSample=completedSample;
                 result=changed;
             }finally{db.endTransaction();}
-            immediateTransactions.incrementAndGet();
+            immediateTransactions++;
             updateSampleCaches(script,p,committedSample);
             return result;
         }catch(RuntimeException failure){throw new IOException("Cannot commit AutoMod database",failure);}

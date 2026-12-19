@@ -309,6 +309,7 @@ public class LuaAutoModStorageTest {
     private static final String TALK="1,789,0,3,0,0,0,1,0,0,1,1";
 
     @Test public void bufferedSamplesRemainVisibleAcrossCacheEvictionAndFlush() throws Exception {
+        long[] counters=db.performanceCounters();
         LuaScriptStorage.Snapshot first=sample(1,"1",NOW,"#room",AD);
         assertTrue(db.commit(SCRIPT,first.version,Arrays.asList("store",LuaAutoModSamples.DONE,"0,0"),"session:1"));
         assertTrue(db.hasBufferedSamples());
@@ -322,6 +323,9 @@ public class LuaAutoModStorageTest {
         assertEquals(2,before[0]);
         db.flushBufferedSamples();
         assertFalse(db.hasBufferedSamples());
+        long[] after=db.performanceCounters();
+        assertEquals(1,after[0]-counters[0]);assertEquals(1,after[1]-counters[1]);
+        assertEquals(1,after[2]-counters[2]);assertEquals(0,after[3]-counters[3]);
         assertTrue(db.inboxAcked(SCRIPT,"session:1"));
         db.close();db=new LuaAutoModStorage(context,directory,legacy);
         assertArrayEquals(before,statistics(sample(1,"1",NOW+301,"#room",AD)));

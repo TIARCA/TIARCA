@@ -607,6 +607,8 @@ public final class LuaScriptStore {
 
     synchronized boolean hasBufferedAutoModSamples() {return autoModStorage.hasBufferedSamples();}
 
+    synchronized long[] autoModStorageCounters() {return autoModStorage.performanceCounters();}
+
     synchronized void flushBufferedAutoModSamples() throws IOException {
         autoModStorage.flushBufferedSamples();
     }

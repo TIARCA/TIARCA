@@ -138,7 +138,16 @@ public final class LuaScriptDispatcher {
     private final Runnable flushAutoModSamples=this::flushAutoModSamplesNow;
     private void flushAutoModSamplesNow() {
         autoModSampleFlushScheduled=false;
-        try {store.flushBufferedAutoModSamples();}
+        try {
+            synchronized(store) {
+                long[] before=store.autoModStorageCounters();
+                try {store.flushBufferedAutoModSamples();}
+                finally {
+                    long[] after=store.autoModStorageCounters();
+                    metrics.add(STORAGE_TRANSACTION,after[2]+after[3]-before[2]-before[3]);
+                }
+            }
+        }
         catch(IOException failure) {
             inboxError(failure);
             if(running) scheduleAutoModSampleFlush();
@@ -2098,7 +2107,6 @@ public final class LuaScriptDispatcher {
             catch(RuntimeException failure){
                 inboxError(failure);io.postDelayed(()->completeEvent(request,data),1000L);return;
             }
-            metrics.inc(STORAGE_TRANSACTION);
             long begin=System.nanoTime();
             try{
                 boolean wrote;
@@ -2108,8 +2116,17 @@ public final class LuaScriptDispatcher {
                         finishSlot(request.slot);
                         return;
                     }
-                    wrote=store.commitStorage(id,request.server,request.storageVersion,actions,
-                            request.slot.inboxSource);
+                    long[] before=v4Script(script)?store.autoModStorageCounters():null;
+                    try {
+                        wrote=store.commitStorage(id,request.server,request.storageVersion,actions,
+                                request.slot.inboxSource);
+                    } finally {
+                        if(before==null)metrics.inc(STORAGE_TRANSACTION);
+                        else {
+                            long[] after=store.autoModStorageCounters();
+                            metrics.add(STORAGE_TRANSACTION,after[2]+after[3]-before[2]-before[3]);
+                        }
+                    }
                     scheduleAutoModSampleFlush();
                     request.slot.committed=true;
                     request.durableDecisionCommitted=queuedAutoMod(script)&&"message".equals(request.event);
