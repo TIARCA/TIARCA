@@ -537,7 +537,8 @@ def main():
         scenarios += [("custom" if custom else "normal", normal, scripts, background)
                       for scripts in (False, True) for background in (False, True)]
     if not custom and args.suite not in ("normal","v2"):
-        scenarios += [("peaks", peaks, True, background) for background in (False, True)]
+        scenarios += [("peaks", peaks, scripts, background)
+                      for scripts in (False, True) for background in (False, True)]
     if args.suite == "v2":
         scenarios += [("automod-v2", AutoModV2Workload(args.v2_phase), scripts, background)
                       for scripts in (False,True) for background in (False,True)]

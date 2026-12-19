@@ -316,6 +316,36 @@ public class IrcBenchmarkInstrumentedTest {
                                     "barriers_completed","waits"}))
                     .put("lua_delta",delta(luaBefore,metric.snapshotCounts(),
                             Arrays.stream(LuaEngineMetrics.Count.values()).map(Enum::name).toArray(String[]::new)));
+            // Snapshot all threads before attempting storage reads: this preserves lock
+            // owners and the IRC reader's stack even if the storage worker is blocked.
+            JSONArray threads=new JSONArray();
+            for (Map.Entry<Thread,StackTraceElement[]> entry : Thread.getAllStackTraces().entrySet()) {
+                JSONArray stack=new JSONArray();
+                for (StackTraceElement frame : entry.getValue()) stack.put(frame.toString());
+                threads.put(new JSONObject().put("name",entry.getKey().getName())
+                        .put("state",entry.getKey().getState().toString()).put("stack",stack));
+            }
+            progress.put("threads_at_timeout",threads);
+            write(app,"benchmark-result.json",progress.toString(2));
+            // Query each history independently with a bound; a stuck storage executor
+            // must not erase the original failure or prevent collecting the artifact.
+            JSONObject historyProbe=new JSONObject();
+            for (String channel : CHANNELS) {
+                try {
+                    MessageList page=storage.getMessages(channel,200,new MessageFilterOptions(),null,null,null)
+                            .get(5,TimeUnit.SECONDS);
+                    JSONArray numbers=new JSONArray();
+                    for (MessageInfo message : page.getMessages()) {
+                        Integer number=index(message);
+                        if (number!=null) numbers.put(number);
+                    }
+                    historyProbe.put(channel,new JSONObject().put("recent_numbers",numbers)
+                            .put("has_older",page.getOlder()!=null));
+                } catch (Exception error) {
+                    historyProbe.put(channel,new JSONObject().put("error",error.toString()));
+                }
+            }
+            progress.put("history_probe",historyProbe);
             write(app,"benchmark-result.json",progress.toString(2));
             throw failure;
         }
