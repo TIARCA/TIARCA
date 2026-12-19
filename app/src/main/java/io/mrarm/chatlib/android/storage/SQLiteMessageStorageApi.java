@@ -151,7 +151,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     /** Batch already queued writes; never delay a synchronous IRC producer.
      * Reads, updates and ownership transitions seal the batch. */
     private final class HistoryExecutor extends SimpleRequestExecutor {
-        private static final long WRITE_COALESCE_MS=0L;
+        private static final long WRITE_COALESCE_MS=150L;
         private final java.util.concurrent.ScheduledExecutorService coalesceScheduler=
                 java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r->{
                     Thread t=new Thread(r,"TiarcaStorage-Coalesce");
