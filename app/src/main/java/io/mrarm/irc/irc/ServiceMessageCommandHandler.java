@@ -73,18 +73,24 @@ public final class ServiceMessageCommandHandler implements CommandHandler {
         }
         // A reused nickname must not inherit the previous tab alias. Physical
         // private-history ownership is now resolved by the storage router.
-        boolean reusedAlias=false;
+        boolean reusedAlias=false, livePrivate=false;
         if(direct&&!ctcp&&"PRIVMSG".equals(command)&&text!=null&&user!=null&&host!=null&&nick!=null
                 &&!tags.containsKey("batch")&&!connection.isTrustedService(nick,user,host)) {
             try {
                 String time=tags.get("time");
                 if(!tags.containsKey("time")||(time!=null&&Math.abs(System.currentTimeMillis()
                         -java.time.Instant.parse(time).toEpochMilli())<=300_000L)) {
+                    livePrivate=true;
                     reusedAlias=connection.clearPrivateAliasForIncoming(nick);
                 }
             } catch(RuntimeException ignored) { /* Identity collection never interrupts chat. */ }
         }
-        delegate.handle(data, prefix, command, params, tags);
+        boolean pending = livePrivate && connection.beginPrivateOpen(nick);
+        try {
+            delegate.handle(data, prefix, command, params, tags);
+        } finally {
+            if (pending) connection.resolvePrivateOpen(nick);
+        }
         if(reusedAlias)connection.addStoredConversation(nick);
     }
 }

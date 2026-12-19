@@ -89,6 +89,19 @@ public class ServerConnectionInfo {
     private final Set<String> mServiceNicks = new LinkedHashSet<>();
     /** Old query nick -> current nick, for stale channel-list callbacks after NICK. */
     private final Map<String, String> mQueryNickAliases = new LinkedHashMap<>();
+    private final Map<String, PendingPrivateOpen> mPendingPrivateOpens = new LinkedHashMap<>();
+
+    private static final class PendingPrivateOpen {
+        final String nick;
+        final List<String> candidates;
+        final long epoch, generation, revision;
+        final Object token;
+        final List<Runnable> callbacks = new ArrayList<>();
+        PendingPrivateOpen(String nick, List<String> candidates, long epoch, Object token) {
+            this.nick=nick; this.candidates=candidates; this.epoch=epoch; this.token=token;
+            generation=IdentityArchive.generation(); revision=IdentityArchive.moderationRevision();
+        }
+    }
     /** Private nicks already WHOISed on this transport connection. */
     private volatile long mPrivateTransportEpoch;
     private PrivateHistoryRouter mPrivateHistoryRouter;
@@ -169,6 +182,7 @@ public class ServerConnectionInfo {
         cancelRetry();
         mState=ConnectionState.CONNECTING;
         mPrivateTransportEpoch++;
+        mPendingPrivateOpens.clear();
         if(mPrivateHistoryRouter!=null)mPrivateHistoryRouter.reset();
         mUserDisconnectRequest=false;
 
@@ -608,6 +622,94 @@ public class ServerConnectionInfo {
     /** True when a private-query tab with this nickname already exists. */
     public boolean hasOpenConversation(String nick) {return hasChannel(nick);}
 
+    /** Keep a prospective query out of the visible list until identity routing finishes. */
+    public boolean beginPrivateOpen(String nick) {
+        ChatApi api=getApiInstance();
+        if (!(api instanceof IRCConnection) || !isConnected() || nick==null || nick.isEmpty()
+                || isKnownServiceNick(nick)) return false;
+        ServerConnectionData data=((IRCConnection)api).getServerConnectionData();
+        Object token=data.getIdentityCache().privateSessionToken(nick);
+        if(token==null)return false;
+        synchronized(this) {
+            String key=nick.toLowerCase(Locale.ROOT);
+            if(mPendingPrivateOpens.containsKey(key)||hasChannel(nick))return false;
+            List<String> candidates=new ArrayList<>();
+            if(mChannels!=null)for(String old:mChannels)
+                if(isPrivateConversationName(old)&&!isKnownServiceNick(old))candidates.add(old);
+            if(candidates.isEmpty())return false;
+            PendingPrivateOpen pending=new PendingPrivateOpen(nick,candidates,mPrivateTransportEpoch,token);
+            mPendingPrivateOpens.put(key,pending);
+            mPrivatePresenceHandler.postDelayed(()->finishPrivateOpen(pending,null),16000);
+            return true;
+        }
+    }
+
+    private boolean privateOpenCurrent(PendingPrivateOpen pending, IRCConnection api) {
+        synchronized(this) {
+            return mPendingPrivateOpens.get(pending.nick.toLowerCase(Locale.ROOT))==pending
+                    && mPrivateTransportEpoch==pending.epoch && mApi==api && isConnected()
+                    && IdentityArchive.generation()==pending.generation
+                    && IdentityArchive.moderationRevision()==pending.revision
+                    && api.getServerConnectionData().getIdentityCache().privateSessionToken(pending.nick)==pending.token;
+        }
+    }
+
+    /** Resolve on the storage worker, not the IRC reader or the UI thread. */
+    public void resolvePrivateOpen(String nick) {
+        final PendingPrivateOpen pending;
+        synchronized(this) { pending=mPendingPrivateOpens.get(nick.toLowerCase(Locale.ROOT)); }
+        if(pending==null)return;
+        ChatApi current=getApiInstance();
+        if(!(current instanceof IRCConnection)) {finishPrivateOpen(pending,null);return;}
+        IRCConnection api=(IRCConnection)current;
+        SQLiteMessageStorageApi storage=(SQLiteMessageStorageApi)api.getMessageStorageApi();
+        PRIVATE_ROUTE_WORKER.execute(()->{
+            try {
+                if(!privateOpenCurrent(pending,api)){finishPrivateOpen(pending,null);return;}
+                PrivateHistoryScope target=storage.getPrivateHistoryScope(nick).get();
+                String match=null;
+                if(target!=null&&!target.owner.startsWith("session/"))for(String old:pending.candidates) {
+                    PrivateHistoryScope previous=storage.getPrivateHistoryScope(old).get();
+                    if(!PrivateOpenIdentity.same(target,previous))continue;
+                    if(match!=null){finishPrivateOpen(pending,null);return;}
+                    match=old;
+                }
+                if(match==null||!privateOpenCurrent(pending,api)){finishPrivateOpen(pending,null);return;}
+                final String old=match;
+                api.sendWhois(old,info->finishPrivateOpen(pending,null),error->{
+                    if(error instanceof NumericReplyException
+                            && ((NumericReplyException)error).getErrorCommandId()==WhoisCommandHandler.ERR_NOSUCHNICK
+                            && privateOpenCurrent(pending,api)
+                            && api.getServerConnectionData().getIdentityCache().get(old)==null)
+                        finishPrivateOpen(pending,old);
+                    else finishPrivateOpen(pending,null);
+                });
+            } catch(Exception e) {
+                Log.w("ServerConnectionInfo","Private identity routing failed",e);
+                finishPrivateOpen(pending,null);
+            }
+        });
+    }
+
+    private void finishPrivateOpen(PendingPrivateOpen pending,String oldNick) {
+        List<Runnable> callbacks;
+        ChatApi api;
+        synchronized(this) {
+            String key=pending.nick.toLowerCase(Locale.ROOT);
+            if(mPendingPrivateOpens.get(key)!=pending)return;
+            api=mApi;
+            if(oldNick!=null && api instanceof IRCConnection
+                    && privateOpenCurrent(pending,(IRCConnection)api) && hasChannel(oldNick))
+                followIdentityPrivateNickChange(oldNick,pending.nick);
+            mPendingPrivateOpens.remove(key);
+            callbacks=new ArrayList<>(pending.callbacks);
+        }
+        if(api instanceof IRCConnection && pending.epoch==mPrivateTransportEpoch)
+            setChannels(((IRCConnection)api).getServerConnectionData().getJoinedChannelList());
+        if(api==getApiInstance() && pending.epoch==mPrivateTransportEpoch)
+            for(Runnable callback:callbacks)callback.run();
+    }
+
     public synchronized ChatApi getApiInstance() {
         return mApi;
     }
@@ -919,10 +1021,27 @@ public class ServerConnectionInfo {
                 .contains(target.charAt(0)))
             return;
         ChatApi api=mApi;
-        Runnable open=()->api.joinChannels(Collections.singletonList(target), ignored -> {
-            if (onRegistered != null)
-                onRegistered.run();
-        }, null);
+        Runnable open=()->{
+            boolean pending=beginPrivateOpen(target);
+            api.joinChannels(Collections.singletonList(target), ignored -> {
+                boolean deferred=false;
+                synchronized(this) {
+                    PendingPrivateOpen opening=mPendingPrivateOpens.get(target.toLowerCase(Locale.ROOT));
+                    if(opening!=null && onRegistered!=null) {
+                        opening.callbacks.add(onRegistered);
+                        deferred=true;
+                    }
+                }
+                if(pending)resolvePrivateOpen(target);
+                if(!deferred && onRegistered!=null)onRegistered.run();
+            }, error->{
+                if(pending) {
+                    PendingPrivateOpen opening;
+                    synchronized(this) {opening=mPendingPrivateOpens.get(target.toLowerCase(Locale.ROOT));}
+                    if(opening!=null)finishPrivateOpen(opening,null);
+                }
+            });
+        };
         if(isConnected()
                 &&api instanceof ServerConnectionApi&&!isKnownServiceNick(target)) {
             ServerConnectionData data=((ServerConnectionApi)api).getServerConnectionData();
@@ -1003,6 +1122,8 @@ public class ServerConnectionInfo {
         List<String> normalized = new ArrayList<>();
         synchronized (this) {
             for (String channel : channels) {
+                if(channel!=null && mPendingPrivateOpens.containsKey(channel.toLowerCase(Locale.ROOT)))
+                    continue;
                 String resolved = channel;
                 String alias = channel == null ? null :
                         mQueryNickAliases.get(channel.toLowerCase(Locale.ROOT));
