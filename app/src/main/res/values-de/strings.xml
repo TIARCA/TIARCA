@@ -438,6 +438,7 @@
     <string name="appearance_preset_irc_dark">IRC dunkel</string>
     <string name="appearance_preset_graphic_light">Grafisch hell</string>
     <string name="appearance_preset_graphic_dark">Grafisch dunkel</string>
+    <string name="appearance_preset_soft">Sanft</string>
     <string name="appearance_preset_terminal">Terminal</string>
     <string name="appearance_preset_color_blind">Farbenblindheit</string>
     <string name="appearance_preset_custom">Benutzerdefiniert</string>

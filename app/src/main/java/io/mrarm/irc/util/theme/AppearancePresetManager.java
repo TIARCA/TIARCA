@@ -225,6 +225,9 @@ public final class AppearancePresetManager {
             case GRAPHIC_LIGHT:
                 themeId = "default";
                 break;
+            case SOFT:
+                themeId = "soft_dark";
+                break;
             case TERMINAL:
                 themeId = "terminal_dark";
                 break;
@@ -242,11 +245,12 @@ public final class AppearancePresetManager {
 
     private void applySimplePreferences(AppearancePreset preset, SharedPreferences.Editor editor) {
         boolean graphic = preset == AppearancePreset.GRAPHIC_LIGHT
-                || preset == AppearancePreset.GRAPHIC_DARK;
+                || preset == AppearancePreset.GRAPHIC_DARK
+                || preset == AppearancePreset.SOFT;
         boolean terminal = preset == AppearancePreset.TERMINAL;
         boolean colorBlind = preset == AppearancePreset.COLOR_BLIND;
 
-        String font = terminal ? "monospace" : colorBlind
+        String font = terminal ? "monospace" : (colorBlind || preset == AppearancePreset.SOFT)
                 ? FONT_ATKINSON_HYPERLEGIBLE_NEXT : "default";
         int fontSize = colorBlind ? 16 : graphic ? 14 : terminal ? 10 : 12;
         boolean botMonochrome = terminal || colorBlind;
@@ -266,7 +270,8 @@ public final class AppearancePresetManager {
 
     private void applyMessageFormats(AppearancePreset preset, SharedPreferences.Editor editor) {
         boolean graphic = preset == AppearancePreset.GRAPHIC_LIGHT
-                || preset == AppearancePreset.GRAPHIC_DARK;
+                || preset == AppearancePreset.GRAPHIC_DARK
+                || preset == AppearancePreset.SOFT;
         boolean terminal = preset == AppearancePreset.TERMINAL;
         boolean colorBlind = preset == AppearancePreset.COLOR_BLIND;
         boolean prefix = terminal || colorBlind;

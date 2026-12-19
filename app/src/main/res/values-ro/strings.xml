@@ -452,6 +452,7 @@
     <string name="appearance_preset_irc_dark">IRC întunecat</string>
     <string name="appearance_preset_graphic_light">Grafic luminos</string>
     <string name="appearance_preset_graphic_dark">Grafic întunecat</string>
+    <string name="appearance_preset_soft">Delicat</string>
     <string name="appearance_preset_terminal">Terminal</string>
     <string name="appearance_preset_color_blind">Daltonism</string>
     <string name="appearance_preset_custom">Personalizat</string>

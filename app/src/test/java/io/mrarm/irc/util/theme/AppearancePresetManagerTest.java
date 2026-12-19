@@ -132,6 +132,18 @@ public class AppearancePresetManagerTest {
     }
 
     @Test
+    public void softUsesGraphicLayoutAndAtkinsonWithRightClock() {
+        manager.applyPreset(AppearancePreset.SOFT);
+        assertEquals("soft_dark", preferences.getString(AppSettings.PREF_THEME, null));
+        assertEquals(AppearancePreset.SOFT, manager.getCurrentPreset());
+        assertEquals(AppearancePresetManager.FONT_ATKINSON_HYPERLEGIBLE_NEXT,
+                preferences.getString(ChatSettings.PREF_FONT, null));
+        assertTrue(preferences.getBoolean(MessageFormatSettings.PREF_MESSAGE_AVATARS, false));
+        assertTrue(preferences.getBoolean(RightClockSettings.PREF_MESSAGE_TIME_RIGHT, false));
+        assertEquals("HH:mm", MessageBuilder.getInstance(context).getMessageTimeFormat().toPattern());
+    }
+
+    @Test
     public void terminalUsesCompactSystemMonospaceAndVisiblePrefixes() {
         manager.applyPreset(AppearancePreset.TERMINAL);
 

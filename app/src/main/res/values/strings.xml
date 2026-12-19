@@ -496,6 +496,7 @@
     <string name="appearance_preset_irc_dark">IRC dark</string>
     <string name="appearance_preset_graphic_light">Graphic light</string>
     <string name="appearance_preset_graphic_dark">Graphic dark</string>
+    <string name="appearance_preset_soft">Soft</string>
     <string name="appearance_preset_terminal">Terminal</string>
     <string name="appearance_preset_color_blind">Color blindness</string>
     <string name="appearance_preset_custom">Custom</string>

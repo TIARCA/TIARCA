@@ -136,14 +136,25 @@ public class RightClockMessageTextView extends AppCompatTextView
 
             CharSequence cleanTimestamp = trimTimestamp(timestamp);
             copyTextStyle(clock);
-            setClockText(clock, cleanTimestamp, showAtRight);
+            if (showAtRight) {
+                setClockText(clock, cleanTimestamp, true);
+            } else {
+                clock.setText(cleanTimestamp);
+                clock.setContentDescription(null);
+                clock.setOnLongClickListener(null);
+                clock.setLongClickable(false);
+                if (rightClock != null && mOutgoingStatusEnabled && mDeliveryState != DeliveryState.NONE) {
+                    copyTextStyle(rightClock);
+                    setClockText(rightClock, "", true);
+                    rightClock.setVisibility(View.VISIBLE);
+                }
+            }
             updateInterItemSpacing(showAtRight, clock);
             if (showAtRight) {
                 clock.setMinWidth(0);
             } else {
                 int fixedContentWidth = FixedWidthTimestampSpan.measureFixedTimestampWidth(
                         clock.getPaint(), cleanTimestamp);
-                if (mOutgoingStatusEnabled) fixedContentWidth += DeliveryStatusSpan.width(getContext());
                 clock.setMinWidth(fixedContentWidth + clock.getPaddingLeft() +
                         clock.getPaddingRight());
             }
@@ -167,8 +178,8 @@ public class RightClockMessageTextView extends AppCompatTextView
         boolean visible = mDeliveryState != DeliveryState.NONE;
         // Reserve the same tiny column on the left for all rows, preserving nickname alignment.
         if (visible || !right) {
-            // The row is mirrored in RTL, but the clock and its mark are laid out left to right.
-            boolean beforeTimestamp = right != (clock.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL);
+            // Place the delivery mark at the end of the row.
+            boolean beforeTimestamp = clock.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
             clock.setTextDirection(View.TEXT_DIRECTION_LTR);
             SpannableStringBuilder text = new SpannableStringBuilder(timestamp);
             int markStart = beforeTimestamp ? 0 : text.length();

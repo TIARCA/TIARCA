@@ -93,6 +93,9 @@ public class ThemeManager {
         addBaseTheme(new BaseTheme("default_dark", R.string.theme_default_dark,
                 R.style.AppTheme, R.style.AppTheme_NoActionBar, R.style.AppTheme_IRCColors,
                 true));
+        addBaseTheme(new BaseTheme("soft_dark", R.string.appearance_preset_soft,
+                R.style.AppTheme_Soft, R.style.AppTheme_Soft_NoActionBar,
+                R.style.AppTheme_Soft_IRCColors, true));
         addBaseTheme(new BaseTheme("terminal_dark", R.string.theme_terminal,
                 R.style.AppTheme_Terminal, R.style.AppTheme_Terminal_NoActionBar,
                 R.style.AppTheme_Terminal_IRCColors, true));

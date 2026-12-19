@@ -242,7 +242,7 @@ public class RightClockMessageTextViewTest {
     }
 
     @Test
-    public void outgoingMarkFacesMessageOnBothClockSidesWithoutChangingSelectableText() {
+    public void outgoingMarkLeavesNoExtraGapAfterLeftClockAndPreservesSelectableText() {
         LinearLayout row = inflateRow();
         RightClockMessageTextView body = row.findViewById(R.id.chat_message);
         TextView left = row.findViewById(R.id.chat_message_time_left);
@@ -254,14 +254,21 @@ public class RightClockMessageTextViewTest {
         CharSequence source = message("10:16", "Nick: hello");
         body.setText(source);
         assertEquals("Nick: hello", body.getText().toString());
-        assertEquals("10:16\uFFFC", left.getText().toString());
-        assertEquals(1, ((android.text.Spanned) left.getText()).getSpans(0, left.getText().length(),
+        assertEquals("10:16", left.getText().toString());
+        assertEquals(View.VISIBLE, right.getVisibility());
+        assertEquals("\uFFFC", right.getText().toString());
+        assertEquals(1, ((android.text.Spanned) right.getText()).getSpans(0, right.getText().length(),
                 DeliveryStatusSpan.class).length);
-        assertTrue(left.isLongClickable());
+        assertTrue(right.isLongClickable());
+        body.setOutgoingStatus(new io.mrarm.chatlib.dto.MessageInfo(null, new java.util.Date(), "hello",
+                io.mrarm.chatlib.dto.MessageInfo.MessageType.NORMAL));
+        body.setText(source);
+        assertEquals(View.GONE, right.getVisibility());
+        body.setOutgoingStatus(local);
         RightClockSettings.setEnabled(mContext, true);
         body.setText(source);
         assertEquals(View.GONE, left.getVisibility());
-        assertEquals("\uFFFC10:16", right.getText().toString());
+        assertEquals("10:16\uFFFC", right.getText().toString());
         assertEquals("Nick: hello", body.getText().toString());
         assertEquals(1, ((android.text.Spanned) right.getText()).getSpans(0, right.getText().length(),
                 DeliveryStatusSpan.class).length);

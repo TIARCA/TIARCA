@@ -9,6 +9,7 @@ public enum AppearancePreset {
     IRC_DARK("irc_dark", R.string.appearance_preset_irc_dark, true),
     GRAPHIC_LIGHT("graphic_light", R.string.appearance_preset_graphic_light, true),
     GRAPHIC_DARK("graphic_dark", R.string.appearance_preset_graphic_dark, true),
+    SOFT("soft", R.string.appearance_preset_soft, true),
     TERMINAL("terminal", R.string.appearance_preset_terminal, true),
     COLOR_BLIND("color_blind", R.string.appearance_preset_color_blind, true),
     CUSTOM("custom", R.string.appearance_preset_custom, false);

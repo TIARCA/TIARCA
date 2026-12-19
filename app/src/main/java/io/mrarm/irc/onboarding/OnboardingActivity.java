@@ -308,6 +308,7 @@ public class OnboardingActivity extends ThemedActivity {
         bindPreset(R.id.onboarding_preset_graphic_dark, AppearancePreset.GRAPHIC_DARK);
         bindPreset(R.id.onboarding_preset_irc_light, AppearancePreset.IRC_LIGHT);
         bindPreset(R.id.onboarding_preset_irc_dark, AppearancePreset.IRC_DARK);
+        bindPreset(R.id.onboarding_preset_soft, AppearancePreset.SOFT);
         bindPreset(R.id.onboarding_preset_terminal, AppearancePreset.TERMINAL);
         bindPreset(R.id.onboarding_preset_color_blind, AppearancePreset.COLOR_BLIND);
 
@@ -333,6 +334,7 @@ public class OnboardingActivity extends ThemedActivity {
             case GRAPHIC_DARK: return R.id.onboarding_preset_graphic_dark;
             case IRC_LIGHT: return R.id.onboarding_preset_irc_light;
             case IRC_DARK: return R.id.onboarding_preset_irc_dark;
+            case SOFT: return R.id.onboarding_preset_soft;
             case TERMINAL: return R.id.onboarding_preset_terminal;
             case COLOR_BLIND: return R.id.onboarding_preset_color_blind;
             default: return View.NO_ID;

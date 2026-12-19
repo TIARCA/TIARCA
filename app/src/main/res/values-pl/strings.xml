@@ -466,6 +466,7 @@
     <string name="appearance_preset_irc_dark">IRC ciemny</string>
     <string name="appearance_preset_graphic_light">Graficzny jasny</string>
     <string name="appearance_preset_graphic_dark">Graficzny ciemny</string>
+    <string name="appearance_preset_soft">Łagodny</string>
     <string name="appearance_preset_terminal">Terminal</string>
     <string name="appearance_preset_color_blind">Daltonizm</string>
     <string name="appearance_preset_custom">Niestandardowy</string>

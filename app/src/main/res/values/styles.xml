@@ -222,6 +222,59 @@
         <item name="android:windowMinWidthMajor">16dp</item>
     </style>
 
+    <style name="AppTheme.Soft" parent="AppTheme">
+        <item name="colorPrimary">#FF37313F</item>
+        <item name="colorPrimaryDark">#FF292632</item>
+        <item name="colorAccent">#FFA1C991</item>
+        <item name="android:colorBackground">#FF292632</item>
+        <item name="android:windowBackground">#FF292632</item>
+        <item name="colorBackgroundFloating">#FF37313F</item>
+        <item name="android:textColorPrimary">@color/preset_soft_text_primary</item>
+        <item name="android:textColorSecondary">@color/preset_soft_text_secondary</item>
+        <item name="iconColor">#FFE5E1E9</item>
+        <item name="iconColorOpaque">#FFE5E1E9</item>
+        <item name="actionBarTextColorPrimary">#FFF2F0F4</item>
+        <item name="actionBarTextColorSecondary">#FFB8B3BF</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="ircColors">@style/AppTheme.Soft.IRCColors</item>
+    </style>
+    <style name="AppTheme.Soft.NoActionBar" parent="AppTheme.Soft">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">#FF292632</item>
+        <item name="windowActionModeOverlay">true</item>
+    </style>
+    <style name="AppTheme.Soft.IRCColors" parent="AppTheme.IRCColors">
+        <item name="colorBlack">#FF292632</item>
+        <item name="colorWhite">#FFF2F0F4</item>
+        <item name="colorBlue">#FF91B6DA</item>
+        <item name="colorGreen">#FFA1C991</item>
+        <item name="colorLightRed">#FFE8A9A1</item>
+        <item name="colorBrown">#FFD3AC91</item>
+        <item name="colorPurple">#FFC3A8D9</item>
+        <item name="colorOrange">#FFE3B79D</item>
+        <item name="colorYellow">#FFDAC990</item>
+        <item name="colorLightGreen">#FFB4CEA0</item>
+        <item name="colorCyan">#FF91C4BD</item>
+        <item name="colorLightCyan">#FFA4CED0</item>
+        <item name="colorLightBlue">#FFA5C2E0</item>
+        <item name="colorPink">#FFDBACCA</item>
+        <item name="colorGray">#FFB8B3BF</item>
+        <item name="colorLightGray">#FFD1CBD5</item>
+        <item name="colorTimestamp">#FFB8B3BF</item>
+        <item name="colorStatusText">#FFB8B3BF</item>
+        <item name="colorDisconnected">#FFE8A9A1</item>
+        <item name="colorSenderFallbackColor">#FFA1C991</item>
+        <item name="colorTopic">#FFF2F0F4</item>
+        <item name="colorMemberOwner">#FFE3B79D</item>
+        <item name="colorMemberAdmin">#FFDAC990</item>
+        <item name="colorMemberOp">#FFA1C991</item>
+        <item name="colorMemberHalfOp">#FF91C4BD</item>
+        <item name="colorMemberVoice">#FFA5C2E0</item>
+        <item name="colorMemberNormal">#FFF2F0F4</item>
+    </style>
+
     <!-- Near-black, single-hue base used by the Terminal appearance preset. -->
     <style name="AppTheme.Terminal" parent="AppTheme">
         <item name="colorPrimary">#FF003B00</item>

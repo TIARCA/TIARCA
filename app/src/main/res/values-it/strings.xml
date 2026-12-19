@@ -511,6 +511,7 @@
     <string name="appearance_preset_irc_dark">IRC scuro</string>
     <string name="appearance_preset_graphic_light">Grafico chiaro</string>
     <string name="appearance_preset_graphic_dark">Grafico scuro</string>
+    <string name="appearance_preset_soft">Tenue</string>
     <string name="appearance_preset_terminal">Terminale</string>
     <string name="appearance_preset_color_blind">Daltonismo</string>
     <string name="appearance_preset_custom">Personalizzato</string>

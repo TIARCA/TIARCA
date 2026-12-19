@@ -1,5 +1,10 @@
 # TIARCA — Changelog
 
+## Non pubblicato
+
+- Aggiunto il preset grafico **Tenue**, con palette viola-grigio e verde, font Atkinson e orario a destra.
+- Ridotto lo spazio tra orario a sinistra e messaggio; lo stato di consegna compare all’estrema destra della riga.
+
 ## v0.9.10
 
 - Introdotte le distribuzioni **Standard** e **F-Droid**, compilate dallo stesso codice: la versione F-Droid apre la pagina nel relativo client, non offre aggiornamenti GitHub e non richiede il permesso per installare APK.
