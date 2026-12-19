@@ -605,6 +605,12 @@ public final class LuaScriptStore {
         autoModStorage.compactFreedPages();
     }
 
+    synchronized boolean hasBufferedAutoModSamples() {return autoModStorage.hasBufferedSamples();}
+
+    synchronized void flushBufferedAutoModSamples() throws IOException {
+        autoModStorage.flushBufferedSamples();
+    }
+
     long storageDiskBytes() {
         return io.mrarm.chatlib.android.storage.SQLiteCompactionPolicy.diskBytes(
                 new File(autoModStorage.getDatabaseName()));

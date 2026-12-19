@@ -358,7 +358,7 @@ public class ChannelData {
         if (!connection.getMessageFilterList().filterMessage(connection, name, message))
             return;
         try {
-            connection.getMessageStorageApi().addMessage(name, message, null, null).get();
+            connection.getMessageStorageApi().addMessageImmediate(name, message, null, null).get();
         } catch (ExecutionException | InterruptedException e) {
             throw new RuntimeException(e);
         }

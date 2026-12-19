@@ -308,6 +308,63 @@ public class LuaAutoModStorageTest {
     private static final String AD="1,123,456,0,1,0,0,0,0,0,1,1";
     private static final String TALK="1,789,0,3,0,0,0,1,0,0,1,1";
 
+    @Test public void bufferedSamplesRemainVisibleAcrossCacheEvictionAndFlush() throws Exception {
+        LuaScriptStorage.Snapshot first=sample(1,"1",NOW,"#room",AD);
+        assertTrue(db.commit(SCRIPT,first.version,Arrays.asList("store",LuaAutoModSamples.DONE,"0,0"),"session:1"));
+        assertTrue(db.hasBufferedSamples());
+        assertTrue(db.inboxAcked(SCRIPT,"session:1"));
+        try(android.database.Cursor c=db.getReadableDatabase().rawQuery("SELECT count(*) FROM samples",null)) {
+            assertTrue(c.moveToFirst());assertEquals(0,c.getInt(0));
+        }
+        // Evict the initial cache entry: a cold lookup must include the buffered row.
+        for(int i=2;i<=40;i++)sample(i,Integer.toString(i),NOW+1,"#room",AD);
+        long[] before=statistics(sample(1,"1",NOW+301,"#room",AD));
+        assertEquals(2,before[0]);
+        db.flushBufferedSamples();
+        assertFalse(db.hasBufferedSamples());
+        assertTrue(db.inboxAcked(SCRIPT,"session:1"));
+        db.close();db=new LuaAutoModStorage(context,directory,legacy);
+        assertArrayEquals(before,statistics(sample(1,"1",NOW+301,"#room",AD)));
+        try(android.database.Cursor c=db.getReadableDatabase().rawQuery("SELECT count(*) FROM samples",null)) {
+            assertTrue(c.moveToFirst());assertEquals(1,c.getInt(0));
+        }
+    }
+
+    @Test public void sanctionPersistsBufferedSamplesBeforeInfraction() throws Exception {
+        LuaScriptStorage.Snapshot first=sample(1,"1",NOW,"#room",AD);
+        assertTrue(db.commit(SCRIPT,first.version,Arrays.asList("store",LuaAutoModSamples.DONE,"0,0"),"session:1"));
+        LuaScriptStorage.Snapshot next=sample(1,"1",NOW+301,"#room",AD);
+        assertTrue(db.commit(SCRIPT,next.version,Arrays.asList("store",LuaAutoModSamples.DONE,"0,0",
+                "store",RECORD,"1"),"session:2"));
+        assertFalse(db.hasBufferedSamples());
+        db.close();db=new LuaAutoModStorage(context,directory,legacy);
+        assertEquals(inf(1,NOW+301),value(snap(1,"1",NOW+302),INF));
+        assertEquals(3,statistics(sample(1,"1",NOW+602,"#room",AD))[0]);
+    }
+
+    @Test public void failedFlushKeepsSamplesVisibleAndRetriesAfterRollback() throws Exception {
+        LuaScriptStorage.Snapshot first=sample(1,"1",NOW,"#room",AD);
+        assertTrue(db.commit(SCRIPT,first.version,Arrays.asList("store",LuaAutoModSamples.DONE,"0,0"),"session:1"));
+        android.database.sqlite.SQLiteDatabase sql=db.getWritableDatabase();
+        sql.execSQL("CREATE TRIGGER fail_sample BEFORE INSERT ON samples BEGIN SELECT RAISE(ABORT,'test failure'); END");
+        try {db.flushBufferedSamples();fail("Expected rollback");} catch(IOException expected) {}
+        assertTrue(db.hasBufferedSamples());assertTrue(db.inboxAcked(SCRIPT,"session:1"));
+        assertEquals(2,statistics(sample(1,"1",NOW+301,"#room",AD))[0]);
+        sql.execSQL("DROP TRIGGER fail_sample");db.flushBufferedSamples();
+        assertFalse(db.hasBufferedSamples());
+        db.close();db=new LuaAutoModStorage(context,directory,legacy);
+        assertEquals(2,statistics(sample(1,"1",NOW+301,"#room",AD))[0]);
+    }
+
+    @Test public void closeFlushesBufferedSamples() throws Exception {
+        LuaScriptStorage.Snapshot first=sample(1,"1",NOW,"#room",AD);
+        assertTrue(db.commit(SCRIPT,first.version,Arrays.asList("store",LuaAutoModSamples.DONE,"0,0"),"session:1"));
+        assertTrue(db.hasBufferedSamples());
+        db.close();db=new LuaAutoModStorage(context,directory,legacy);
+        assertTrue(db.inboxAcked(SCRIPT,"session:1"));
+        assertEquals(2,statistics(sample(1,"1",NOW+301,"#room",AD))[0]);
+    }
+
     @Test public void cachedSamplesMatchReopenedDatabaseAcrossComponentsAndTime() throws Exception {
         sampleCommit(sample(1,"1",NOW,"#room",AD),"0,0");
         sampleCommit(sample(2,"2",NOW+1,"#room",AD),"0,0");

@@ -19,7 +19,7 @@ public interface WritableMessageStorageApi extends MessageStorageApi {
     /** Compatibility fallback preserves the original sequential write behaviour. */
     default Future<Void> addMessages(List<Write> messages) {
         try {
-            for (Write write : messages) addMessage(write.channel,write.message,null,null).get();
+            for (Write write : messages) addMessageImmediate(write.channel,write.message,null,null).get();
             return new io.mrarm.chatlib.util.InstantFuture<>((Void)null);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -35,6 +35,12 @@ public interface WritableMessageStorageApi extends MessageStorageApi {
 
     Future<Void> addMessage(String channelName, MessageInfo message, ResponseCallback<Void> callback,
                             ResponseErrorCallback errorCallback);
+
+    /** A caller that waits for the result must not wait for a batching window. */
+    default Future<Void> addMessageImmediate(String channelName, MessageInfo message,
+            ResponseCallback<Void> callback, ResponseErrorCallback errorCallback) {
+        return addMessage(channelName,message,callback,errorCallback);
+    }
 
 
 }

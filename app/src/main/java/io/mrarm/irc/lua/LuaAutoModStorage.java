@@ -21,6 +21,11 @@ import java.util.Map;
 /** UUID-scoped durable Lua state. SQLite retains infractions; Lua receives the
  * strongest level/time. Verified sender, scope and epoch bind atomic writes. */
 final class LuaAutoModStorage extends SQLiteOpenHelper {
+    private static final java.util.concurrent.atomic.AtomicLong bufferedCount=new java.util.concurrent.atomic.AtomicLong(),
+            flushedCount=new java.util.concurrent.atomic.AtomicLong(),flushTransactions=new java.util.concurrent.atomic.AtomicLong(),
+            immediateTransactions=new java.util.concurrent.atomic.AtomicLong();
+    static long[] performanceCounters() {return new long[]{bufferedCount.get(),flushedCount.get(),
+            flushTransactions.get(),immediateTransactions.get()};}
     private static final long TTL = 86400L;
     static final String INFRACTION="v4.infraction", RECORD_INFRACTION="v4.infraction.record";
     private final File file;
@@ -28,6 +33,22 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     private final LuaScriptStorage legacy;
     private final Map<String, Projection> pending = new HashMap<>();
     private final Map<String,Snapshot> baseStates = new HashMap<>();
+    /** Samples from completed, non-sanctioning decisions, visible before their disk flush. */
+    private final List<BufferedSample> bufferedSamples = new ArrayList<>();
+    private final Map<String,String> bufferedReceipts = new HashMap<>();
+    private boolean bufferedCommitUncertain;
+    private static final int BUFFERED_SAMPLE_LIMIT=2048;
+    private static final class BufferedSample {
+        final String script;
+        final Projection projection;
+        final LuaAutoModSamples.Row row;
+        BufferedSample(String script,Projection projection,LuaAutoModSamples.Row row) {
+            this.script=script;
+            this.projection=new Projection(null,projection.server,projection.instance,projection.node,
+                    projection.at,projection.epoch,java.util.Collections.emptyList(),null,projection.channel);
+            this.row=row;
+        }
+    }
     private long lastStatsPrune;
     // Bounded cache of exact identity components. SQLite remains authoritative.
     private final java.util.LinkedHashMap<String,SampleCache> sampleCache =
@@ -63,6 +84,8 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     private SQLiteDatabase migrationDatabase;
 
     @Override public synchronized void close() {
+        try { flushBufferedSamples(); }
+        catch(IOException failure) { android.util.Log.e("TIARCA-Lua","Cannot flush AutoMod samples on close",failure); }
         pending.clear();baseStates.clear();stateMigrated.clear();sampleCache.clear();
         migrationDatabase=null;lastStatsPrune=0;
         super.close();
@@ -335,6 +358,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
 
     /** Only staging (or an explicit storage restore) replaces the portable state. */
     synchronized void restorePortable(String script,Map<String,String> values,boolean autoMod) throws IOException {
+        flushBufferedSamples();
         if(!LuaScriptStorage.validId(script))throw new IOException("Invalid Lua script");
         LuaScriptStorage.checkTotal(values);
         pending.remove(script);baseStates.remove(script);stateMigrated.remove(script);sampleCache.clear();
@@ -431,6 +455,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     /** Stream verified component rows into fixed-size callback statistics. */
     synchronized Snapshot prepareSamples(String script,long revision,String channel,
                                                             String description) throws IOException {
+        if(bufferedCommitUncertain)throw new IOException("AutoMod sample commit outcome is unknown");
         Projection p=pending.get(script);
         if(p==null||p.snapshot.version!=revision||p.sample!=null||
                 p.node<=0||
@@ -446,6 +471,14 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                 List<LuaAutoModSamples.Row> rows=new ArrayList<>();
                 for(int offset=0;offset<p.nodes.size();offset+=NODE_BATCH)
                     readSamples(db,script,p,offset,rows,summary);
+                for(BufferedSample sample:bufferedSamples) {
+                    Projection old=sample.projection;
+                    if(script.equals(sample.script)&&p.server.equals(old.server)&&p.instance.equals(old.instance)
+                            &&p.epoch==old.epoch&&p.nodes.contains(old.node)) {
+                        summary.accept(sample.row);
+                        if(rows.size()<=SAMPLE_CACHE_ROWS)rows.add(sample.row);
+                    }
+                }
                 if(rows.size()<=SAMPLE_CACHE_ROWS) {
                     cached=new SampleCache(script,p,rows);
                     sampleCache.put(key,cached);
@@ -522,8 +555,34 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     synchronized boolean inboxAcked(String script,String source) {
-        return inboxAcked(getReadableDatabase(),script,source);
+        return source!=null && (source.equals(bufferedReceipts.get(script)) || inboxAcked(getReadableDatabase(),script,source));
     }
+
+    /** Persist in order; an uncertain commit is never replayed automatically. */
+    synchronized void flushBufferedSamples() throws IOException {
+        if(bufferedSamples.isEmpty()&&bufferedReceipts.isEmpty())return;
+        if(bufferedCommitUncertain)throw new IOException("Previous AutoMod sample commit outcome is unknown");
+        boolean commitRequested=false;
+        try {
+            SQLiteDatabase db=getWritableDatabase();
+            db.beginTransaction();
+            try {
+                for(BufferedSample sample:bufferedSamples)writeSample(db,sample.script,sample.projection,sample.row);
+                for(Map.Entry<String,String> receipt:bufferedReceipts.entrySet())
+                    db.execSQL("INSERT OR REPLACE INTO inbox_acks(script,source) VALUES(?,?)",
+                            new Object[]{receipt.getKey(),receipt.getValue()});
+                db.setTransactionSuccessful();
+                commitRequested=true;
+            } finally {db.endTransaction();}
+            flushedCount.addAndGet(bufferedSamples.size());flushTransactions.incrementAndGet();
+            bufferedSamples.clear();bufferedReceipts.clear();
+        } catch(RuntimeException failure) {
+            if(commitRequested)bufferedCommitUncertain=true;
+            throw new IOException("Cannot flush AutoMod samples",failure);
+        }
+    }
+
+    synchronized boolean hasBufferedSamples() {return !bufferedSamples.isEmpty()||!bufferedReceipts.isEmpty();}
 
     /** One atomic receipt per script; serial dispatcher clears it before the
      * next event. Restart replays from the oldest surviving row. */
@@ -531,6 +590,20 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         Projection p=pending.remove(script);
         if(p==null||p.snapshot.version!=revision)throw new IOException("Stale AutoMod storage revision");
         validateActions(actions);
+        // Only a completed observation without an infraction or other side effect may be deferred.
+        if(source!=null && !source.isEmpty() && p.sample!=null && actions.size()==3
+                && "store".equals(actions.get(0)) && LuaAutoModSamples.DONE.equals(actions.get(1))) {
+            LuaAutoModSamples.Row sample=p.sample.record(actions.get(2));
+            if(inboxAcked(script,source))throw new IOException("Invalid or committed inbox receipt");
+            if(bufferedSamples.size()>=BUFFERED_SAMPLE_LIMIT)flushBufferedSamples();
+            if(sample.useful())bufferedSamples.add(new BufferedSample(script,p,sample));
+            bufferedReceipts.put(script,source);
+            bufferedCount.incrementAndGet();
+            updateSampleCaches(script,p,sample);
+            return sample.useful();
+        }
+        // Sanctions and configuration changes remain durable before effects are sent.
+        flushBufferedSamples();
         try {
             SQLiteDatabase db=migrated(script,true);
             LuaAutoModSamples.Row committedSample=null;
@@ -596,6 +669,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                 committedSample=completedSample;
                 result=changed;
             }finally{db.endTransaction();}
+            immediateTransactions.incrementAndGet();
             updateSampleCaches(script,p,committedSample);
             return result;
         }catch(RuntimeException failure){throw new IOException("Cannot commit AutoMod database",failure);}
@@ -619,6 +693,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
 
     synchronized void restoreStats(String script,InputStream in) throws IOException {restoreTable(script,in,false);}
     private void restoreTable(String script,InputStream in,boolean config) throws IOException {
+        flushBufferedSamples();
         pending.remove(script);
         SQLiteDatabase db=migrated(script,true);
         db.beginTransaction();
@@ -632,6 +707,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     synchronized void remove(String script) {
+        bufferedSamples.removeIf(sample->sample.script.equals(script));bufferedReceipts.remove(script);
         pending.remove(script);baseStates.remove(script);
         stateMigrated.remove(script);sampleCache.clear();
         if(!file.exists())return;
@@ -651,6 +727,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     synchronized void clearAll() {
+        bufferedSamples.clear();bufferedReceipts.clear();
         pending.clear();baseStates.clear();
         stateMigrated.clear();sampleCache.clear();
         lastStatsPrune=0;

@@ -132,6 +132,22 @@ public final class LuaScriptDispatcher {
     static final long INGRESS_COALESCE_MS=300L;
     private static final long PUMP_COALESCE_MS=250L, RECEIPT_COALESCE_MS=24L,
             JOURNAL_COALESCE_MS=1000L;
+    private static final long AUTOMOD_SAMPLE_FLUSH_MS=30000L;
+    // Owned by the Lua IPC worker.
+    private boolean autoModSampleFlushScheduled;
+    private final Runnable flushAutoModSamples=this::flushAutoModSamplesNow;
+    private void flushAutoModSamplesNow() {
+        autoModSampleFlushScheduled=false;
+        try {store.flushBufferedAutoModSamples();}
+        catch(IOException failure) {
+            inboxError(failure);
+            if(running) scheduleAutoModSampleFlush();
+        }
+    }
+    private void scheduleAutoModSampleFlush() {
+        if(!autoModSampleFlushScheduled && store.hasBufferedAutoModSamples())
+            autoModSampleFlushScheduled=io.postDelayed(flushAutoModSamples,AUTOMOD_SAMPLE_FLUSH_MS);
+    }
     private boolean postIngress(BooleanSupplier work){
         boolean background=Looper.myLooper()!=main.getLooper()&&Looper.myLooper()!=io.getLooper()&&
                 Looper.myLooper()!=writer.getLooper();
@@ -389,7 +405,7 @@ public final class LuaScriptDispatcher {
             main.removeCallbacks(timerTick);
             reconcileBinding();
             io.removeCallbacksAndMessages(null);
-            io.post(()->{finishedSlots.clear();clearModerationQueues();sentStorage.clear();pumping.set(false);flushJournals();});
+            io.post(()->{autoModSampleFlushScheduled=false;flushAutoModSamples.run();finishedSlots.clear();clearModerationQueues();sentStorage.clear();pumping.set(false);flushJournals();});
             writer.post(ingress::pauseRetries);
             for(String server:new ArrayList<>(privateTabWatchers.keySet()))unwatchScriptPrivateTabs(server);
         };
@@ -2094,6 +2110,7 @@ public final class LuaScriptDispatcher {
                     }
                     wrote=store.commitStorage(id,request.server,request.storageVersion,actions,
                             request.slot.inboxSource);
+                    scheduleAutoModSampleFlush();
                     request.slot.committed=true;
                     request.durableDecisionCommitted=queuedAutoMod(script)&&"message".equals(request.event);
                 }

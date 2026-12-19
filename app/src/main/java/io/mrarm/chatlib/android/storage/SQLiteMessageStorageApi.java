@@ -43,7 +43,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         void onCommitted();
     }
 
-    private final HistoryExecutor executor = new HistoryExecutor();
+    private final HistoryExecutor executor;
     private final List<MessageListener> globalListeners = new ArrayList<>();
     private final Map<String, List<MessageListener>> listeners = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private final File directory;
@@ -83,6 +83,12 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     }
 
     public SQLiteMessageStorageApi(File directory) {
+        this(directory,150L);
+    }
+
+    SQLiteMessageStorageApi(File directory,long coalesceMs) {
+        if(coalesceMs<0)throw new IllegalArgumentException("Negative coalescing interval");
+        this.executor=new HistoryExecutor(coalesceMs);
         this.directory=directory;
         this.store=new SQLiteMessageStorageFile(new File(directory,SQLiteMessageStorageFile.FILE_NAME));
         open();
@@ -151,7 +157,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     /** Batch already queued writes; never delay a synchronous IRC producer.
      * Reads, updates and ownership transitions seal the batch. */
     private final class HistoryExecutor extends SimpleRequestExecutor {
-        private static final long WRITE_COALESCE_MS=150L;
+        private final long coalesceMs;
         private final java.util.concurrent.ScheduledExecutorService coalesceScheduler=
                 java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r->{
                     Thread t=new Thread(r,"TiarcaStorage-Coalesce");
@@ -159,7 +165,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                     return t;
                 });
         private List<PendingWrite> pending;
-        HistoryExecutor(){super("TiarcaStorage");}
+        HistoryExecutor(long coalesceMs){super("TiarcaStorage");this.coalesceMs=coalesceMs;}
         void dispose(){coalesceScheduler.shutdownNow();shutdown();}
         private void seal(){pending=null;}
         @Override public synchronized void queue(Runnable task){
@@ -192,7 +198,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                             HistoryExecutor.super.queue(()->drain(group));
                         }
                     }
-                },WRITE_COALESCE_MS,java.util.concurrent.TimeUnit.MILLISECONDS);
+                },coalesceMs,java.util.concurrent.TimeUnit.MILLISECONDS);
             }
             pending.add(item);
             if(pending.size()==64){
@@ -200,6 +206,15 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                 seal();
                 super.queue(()->drain(group));
             }
+            return item.future;
+        }
+        synchronized Future<Void> writeImmediate(PendingWrite item) {
+            List<PendingWrite> group=pending;
+            if(group==null)group=new ArrayList<>(1);
+            else seal();
+            group.add(item);
+            List<PendingWrite> ready=group;
+            super.queue(()->drain(ready));
             return item.future;
         }
         private void drain(List<PendingWrite> group){
@@ -211,6 +226,12 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     public Future<Void> addMessage(String channel, MessageInfo messageInfo, ResponseCallback<Void> callback, ResponseErrorCallback errorCallback) {
         long day=getDateIdentifier(new Date());
         return executor.write(new PendingWrite(day,channel,messageInfo,captureHistory(channel,messageInfo),callback,errorCallback));
+    }
+
+    @Override public Future<Void> addMessageImmediate(String channel, MessageInfo messageInfo,
+            ResponseCallback<Void> callback,ResponseErrorCallback errorCallback) {
+        long day=getDateIdentifier(new Date());
+        return executor.writeImmediate(new PendingWrite(day,channel,messageInfo,captureHistory(channel,messageInfo),callback,errorCallback));
     }
 
     @Override public Future<Void> addMessages(List<WritableMessageStorageApi.Write> messages) {

@@ -71,6 +71,26 @@ public class SQLitePrivateHistoryTest {
                 .collect(Collectors.toList());
     }
 
+    @Test public void synchronousWriteSealsPendingBatchWithoutWaitingForWindow() throws Exception {
+        File other=new File(directory,"immediate");assertTrue(other.mkdirs());
+        SQLiteMessageStorageApi batched=new SQLiteMessageStorageApi(other,60000L);
+        try {
+            MessageInfo first=new MessageInfo(null,new Date(),"first",MessageInfo.MessageType.NORMAL);
+            MessageInfo second=new MessageInfo(null,new Date(),"second",MessageInfo.MessageType.NORMAL);
+            java.util.concurrent.Future<Void> pending=batched.addMessage("#room",first,null,null);
+            java.util.concurrent.Future<Void> immediate=batched.addMessageImmediate("#room",second,null,null);
+            immediate.get(5,java.util.concurrent.TimeUnit.SECONDS);
+            pending.get(5,java.util.concurrent.TimeUnit.SECONDS);
+            List<MessageInfo> rows=batched.getMessages("#room",10,null,null,null,null).get().getMessages();
+            assertEquals(2,rows.size());assertEquals("first",rows.get(0).getMessage());
+            assertEquals("second",rows.get(1).getMessage());
+        } finally {
+            batched.dispose();
+            File[] files=other.listFiles();if(files!=null)for(File f:files)assertTrue(f.delete());
+            assertTrue(other.delete());
+        }
+    }
+
     @Test public void queuedMessageKeepsItsAdmissionDayAcrossCalendarChanges() throws Exception {
         java.util.TimeZone original=java.util.TimeZone.getDefault();
         java.util.concurrent.CountDownLatch release=new java.util.concurrent.CountDownLatch(1);
