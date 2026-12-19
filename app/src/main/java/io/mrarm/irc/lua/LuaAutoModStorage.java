@@ -29,12 +29,41 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     private final Map<String, Projection> pending = new HashMap<>();
     private final Map<String,Snapshot> baseStates = new HashMap<>();
     private long lastStatsPrune;
+    // Bounded cache of exact identity components. SQLite remains authoritative.
+    private final java.util.LinkedHashMap<String,SampleCache> sampleCache =
+            new java.util.LinkedHashMap<>(32,0.75f,true);
+    private static final int SAMPLE_CACHE_ENTRIES=32, SAMPLE_CACHE_ROWS=4096;
+    private static final class SampleCache {
+        final String script,server,instance;
+        final long epoch,from;
+        final List<Long> nodes;
+        final List<LuaAutoModSamples.Row> rows;
+        SampleCache(String script,Projection p,List<LuaAutoModSamples.Row> rows) {
+            this.script=script;server=p.server;instance=p.instance;epoch=p.epoch;
+            from=p.at-LuaAutoModSamples.TTL;nodes=new ArrayList<>(p.nodes);this.rows=rows;
+        }
+    }
+    private static String sampleKey(String script,Projection p) {
+        return script+"|"+p.server+"|"+p.instance+"|"+p.epoch+"|"+p.nodes;
+    }
+    private void updateSampleCaches(String script,Projection p,LuaAutoModSamples.Row row) {
+        if(row==null||!row.useful())return;
+        java.util.Iterator<SampleCache> it=sampleCache.values().iterator();
+        while(it.hasNext()) {
+            SampleCache c=it.next();
+            if(c.script.equals(script)&&c.server.equals(p.server)&&c.instance.equals(p.instance)
+                    &&c.epoch==p.epoch&&c.nodes.contains(p.node)) {
+                if(c.rows.size()>=SAMPLE_CACHE_ROWS)it.remove();
+                else c.rows.add(row);
+            }
+        }
+    }
     // Memoized migrations; SQL is authoritative after close/remove/restore.
     private final java.util.Set<String> stateMigrated=new java.util.HashSet<>();
     private SQLiteDatabase migrationDatabase;
 
     @Override public synchronized void close() {
-        pending.clear();baseStates.clear();stateMigrated.clear();
+        pending.clear();baseStates.clear();stateMigrated.clear();sampleCache.clear();
         migrationDatabase=null;lastStatsPrune=0;
         super.close();
     }
@@ -194,7 +223,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         if(!LuaScriptStorage.validId(script))throw new IOException("Invalid AutoMod script");
         SQLiteDatabase db=getWritableDatabase();
         if(migrationDatabase!=db) {
-            stateMigrated.clear();baseStates.clear();migrationDatabase=db;
+            stateMigrated.clear();baseStates.clear();sampleCache.clear();migrationDatabase=db;
         }
         if(!stateMigrated.contains(script)) {
             boolean ready;
@@ -308,7 +337,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     synchronized void restorePortable(String script,Map<String,String> values,boolean autoMod) throws IOException {
         if(!LuaScriptStorage.validId(script))throw new IOException("Invalid Lua script");
         LuaScriptStorage.checkTotal(values);
-        pending.remove(script);baseStates.remove(script);stateMigrated.remove(script);
+        pending.remove(script);baseStates.remove(script);stateMigrated.remove(script);sampleCache.clear();
         installValues(getWritableDatabase(),script,values,autoMod,true);
         if(legacy.deleteIfPresent(script))stateMigrated.add(script);
     }
@@ -354,6 +383,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         try {
             SQLiteDatabase db=migrated(script,true);
             if(timer) {
+                sampleCache.clear();
                 // Timer prunes only its own inbox-ordered script history.
                 db.beginTransaction();
                 try {
@@ -410,8 +440,21 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
             SQLiteDatabase db=migrated(script,true);
             LuaAutoModSamples.Description d=LuaAutoModSamples.Description.parse(description,p.at);
             Summary summary=new Summary(d,p.at,p.channel);
-            for(int offset=0;offset<p.nodes.size();offset+=NODE_BATCH)
-                readSamples(db,script,p,offset,summary);
+            String key=sampleKey(script,p);
+            SampleCache cached=sampleCache.get(key);
+            if(cached==null||p.at-LuaAutoModSamples.TTL<cached.from) {
+                List<LuaAutoModSamples.Row> rows=new ArrayList<>();
+                for(int offset=0;offset<p.nodes.size();offset+=NODE_BATCH)
+                    readSamples(db,script,p,offset,rows,summary);
+                if(rows.size()<=SAMPLE_CACHE_ROWS) {
+                    cached=new SampleCache(script,p,rows);
+                    sampleCache.put(key,cached);
+                    while(sampleCache.size()>SAMPLE_CACHE_ENTRIES)
+                        sampleCache.remove(sampleCache.keySet().iterator().next());
+                }
+            } else {
+                for(LuaAutoModSamples.Row row:cached.rows)summary.accept(row);
+            }
             Map<String,String> values=p.snapshot.copyValues();
             values.put(LuaAutoModSamples.RESULT,summary.finish());
             LuaScriptStorage.checkTotal(values);
@@ -437,13 +480,17 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     private static void readSamples(SQLiteDatabase db,String script,Projection p,
-                                    int offset,Summary summary) throws IOException {
+                                    int offset,List<LuaAutoModSamples.Row> rows,Summary summary) throws IOException {
         try(Cursor c=nodeQuery(db,"SELECT s.at,s.channel,s.slow,s.exact_hash,s.ad_hash,s.flags,s.family,s.form,s.c_talk,s.b_report,s.c_report "
                 +"FROM sample_owners o JOIN samples s ON s.owner=o.id WHERE o.script=? AND o.server=? AND o.instance=? AND o.epoch=? AND s.at>=? AND s.at<=? AND o.node IN ",
-                "",script,p.server,p.instance,p.epoch,p.at-LuaAutoModSamples.TTL,p.at,p.nodes,offset)) {
-            while(c.moveToNext())summary.accept(new LuaAutoModSamples.Row(c.getLong(0),c.getString(1),
+                "",script,p.server,p.instance,p.epoch,p.at-LuaAutoModSamples.TTL,Long.MAX_VALUE,p.nodes,offset)) {
+            while(c.moveToNext()) {
+                LuaAutoModSamples.Row row=new LuaAutoModSamples.Row(c.getLong(0),c.getString(1),
                     c.getInt(2)!=0,c.getLong(3),c.getLong(4),c.getInt(5),c.getInt(6),c.getInt(7),
-                    c.getInt(8)!=0,c.getInt(9)!=0,c.getInt(10)!=0));
+                    c.getInt(8)!=0,c.getInt(9)!=0,c.getInt(10)!=0);
+                summary.accept(row);
+                if(rows.size()<=SAMPLE_CACHE_ROWS)rows.add(row);
+            }
         }
     }
 
@@ -486,6 +533,8 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         validateActions(actions);
         try {
             SQLiteDatabase db=migrated(script,true);
+            LuaAutoModSamples.Row committedSample=null;
+            boolean result;
             db.beginTransaction();
             try {
                 claimReceipt(db,script,source);
@@ -544,8 +593,11 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                     }
                 }
                 db.setTransactionSuccessful();
-                return changed;
+                committedSample=completedSample;
+                result=changed;
             }finally{db.endTransaction();}
+            updateSampleCaches(script,p,committedSample);
+            return result;
         }catch(RuntimeException failure){throw new IOException("Cannot commit AutoMod database",failure);}
     }
 
@@ -581,7 +633,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
 
     synchronized void remove(String script) {
         pending.remove(script);baseStates.remove(script);
-        stateMigrated.remove(script);
+        stateMigrated.remove(script);sampleCache.clear();
         if(!file.exists())return;
         SQLiteDatabase db=getWritableDatabase();
         db.beginTransaction();
@@ -600,7 +652,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
 
     synchronized void clearAll() {
         pending.clear();baseStates.clear();
-        stateMigrated.clear();
+        stateMigrated.clear();sampleCache.clear();
         lastStatsPrune=0;
         if(!file.exists())return;
         SQLiteDatabase db=getWritableDatabase();

@@ -566,8 +566,7 @@ end
 api.storage.set("v4.sample.done",bit(bReport)..","..bit(cReport))
 end
 local prepared
-local eventQueue,lastBatch={},0
-local function processMessage(e)
+api.on("message",function(e)
 if e.message_type~="normal" or not e.channel or
 not e.channel:match("^[#&+!]")or not e.nick then return end
 local c=config(e.server)
@@ -614,30 +613,10 @@ if pending[1]then
 local d=pending[1]
 detected(e,ci,d[1],d[2],d[3],now,c,d[4],d[5],d[4],"-")
 end
-end
-local function flushEventQueue()
-if #eventQueue==0 then return end
-local q=eventQueue
-eventQueue={}
-for i=1,#q do processMessage(q[i])end
-end
-api.on("message",function(e)
-if e.message_type~="normal" or not e.channel or
-not e.channel:match("^[#&+!]")or not e.nick then return end
-if(tonumber(e.timestamp)or 0)<=0 then return end
-if api.storage.get("v4.sample.result")then
-processMessage(e)
-else
-eventQueue[#eventQueue+1]=e
-end
 end)
 api.on("timer",function(e)
-local now=tonumber(e.timestamp)or 0
-if now-lastBatch>=30 then
-lastBatch=now
-flushEventQueue()
-end
 if not config(e.server)then api.log("V4: config non leggibile");return end
+local now=tonumber(e.timestamp)or 0
 local p=pend[e.server]
 if p and now-(tonumber(p.at)or 0)>60 then pend[e.server]=nil end
 end)
