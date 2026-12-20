@@ -797,7 +797,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             for(String owner:group) {
                 if(total<=limit)break;
                 PrivateHistoryEntry entry=entries.get(owner);
-                if(entry!=null) {
+                if(entry!=null&&entry.bytes>0) {
                     selected.computeIfAbsent(day.getKey(),ignored->new HashSet<>()).add(owner);
                     total=Math.max(0,total-entry.bytes);
                 }

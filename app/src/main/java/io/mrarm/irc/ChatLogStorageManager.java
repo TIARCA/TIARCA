@@ -15,7 +15,7 @@ import java.util.concurrent.Executor;
 /** One worker administers history retention on the owning storage executor. */
 public final class ChatLogStorageManager implements ServerConfigManager.ConnectionsListener {
     private static final int MIN_GLOBAL_MESSAGES_UPDATE=1024,MIN_SERVER_MESSAGES_UPDATE=128;
-    private static final long DAY=86400000L,HOUR=3600000L;
+    private static final long DAY=86400000L,HOUR=3600000L,QUOTA_INTERVAL=15*60_000L;
     private static ChatLogStorageManager instance;
     public static synchronized ChatLogStorageManager getInstance(Context context) {
         if(instance==null)instance=new ChatLogStorageManager(context);
@@ -25,6 +25,7 @@ public final class ChatLogStorageManager implements ServerConfigManager.Connecti
     private final ServerConnectionManager connections;
     private final Executor worker=new PoolSerialExecutor();
     private final Map<UUID,Long> lastMaintenance=new HashMap<>();
+    private final Map<UUID,Long> lastQuotaCheck=new HashMap<>();
     private final Handler timer=new Handler(Looper.getMainLooper());
     private final long startupUntil=android.os.SystemClock.elapsedRealtime()+60_000L;
     private int messageCounter;
@@ -67,6 +68,7 @@ public final class ChatLogStorageManager implements ServerConfigManager.Connecti
     public void refreshAfterPrivateHistoryChange() {
         worker.execute(()->{
             lastMaintenance.clear();
+            lastQuotaCheck.clear();
             try {performUpdate(null);}
             catch(Exception e) {Log.w("ChatLogStorage","History refresh deferred",e);}
         });
@@ -92,10 +94,15 @@ public final class ChatLogStorageManager implements ServerConfigManager.Connecti
                 PrivateHistoryManager.maintainAllHistories(context,server);
                 lastMaintenance.put(server,now);
             } catch(Exception e) {Log.w("ChatLogStorage","History retention deferred for "+server,e);}
-            try {PrivateHistoryManager.enforceSizeLimits(context,server);}
-            catch(Exception e) {Log.w("ChatLogStorage","History size limits deferred for "+server,e);}
+            long elapsed=android.os.SystemClock.elapsedRealtime();
+            Long quota=lastQuotaCheck.get(server);
+            if(quota==null||elapsed<quota||elapsed-quota>=QUOTA_INTERVAL)try {
+                PrivateHistoryManager.enforceSizeLimits(context,server);
+                lastQuotaCheck.put(server,elapsed);
+            } catch(Exception e) {Log.w("ChatLogStorage","History size limits deferred for "+server,e);}
         }
         lastMaintenance.keySet().retainAll(servers.keySet());
+        lastQuotaCheck.keySet().retainAll(servers.keySet());
         // Also runs when the app is active but no new identities arrive.
         IdentityArchive.get(context).maintain(now,false,connections.getConnections().isEmpty());
     }
@@ -116,6 +123,7 @@ public final class ChatLogStorageManager implements ServerConfigManager.Connecti
     @Override public void onConnectionRemoved(ServerConfigData data) {
         worker.execute(()->{
             lastMaintenance.remove(data.uuid);
+            lastQuotaCheck.remove(data.uuid);
             try {
                 // A retained directory remains subject to ordinary retention;
                 // a missing directory releases all of its pins/protections.

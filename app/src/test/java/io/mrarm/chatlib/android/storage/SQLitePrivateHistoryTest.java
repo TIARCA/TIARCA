@@ -471,6 +471,27 @@ public class SQLitePrivateHistoryTest {
                 java.util.Collections::emptySet,java.util.Collections::emptySet,groups).get());
     }
 
+    @Test public void perHistoryLimitsApplyToLinkedOwnersAndProtectTheWholeGroup() throws Exception {
+        storage.setPrivateHistoryRouter((nick,message)->()->new PrivateHistoryScope(nick));
+        long old=System.currentTimeMillis()-86400000L;
+        for(String target:new String[]{"first","second"})
+            storage.addMessage(target,new MessageInfo(null,new Date(old),"older text",MessageInfo.MessageType.NORMAL),null,null).get();
+        storage.close();
+        java.util.Calendar previous=java.util.Calendar.getInstance();previous.add(java.util.Calendar.DAY_OF_MONTH,-1);
+        moveToYesterday(new File(directory,SQLiteMessageStorageFile.FILE_NAME),previous);
+        storage.open();
+        java.util.Map<String,PrivateHistoryEntry> entries=storage.listPrivateHistories().get();
+        long max=Math.max(entries.get("first").bytes,entries.get("second").bytes);
+        java.util.function.Function<java.util.Map<String,PrivateHistoryEntry>,java.util.List<java.util.Set<String>>> group=
+                ignored->java.util.Collections.singletonList(new java.util.HashSet<>(java.util.Arrays.asList("first","second")));
+        assertEquals(Integer.valueOf(0),storage.enforceHistorySizeLimits(0,max,
+                java.util.Collections::emptySet,()->java.util.Collections.singleton("first"),group).get());
+        assertEquals(2,storage.listPrivateHistories().get().size());
+        assertEquals(Integer.valueOf(1),storage.enforceHistorySizeLimits(0,max,
+                java.util.Collections::emptySet,java.util.Collections::emptySet,group).get());
+        assertEquals(1,storage.listPrivateHistories().get().size());
+    }
+
     @Test public void wholeHistoryClearPublishesEmptyInventoriesAndExactCount() throws Exception {
         storage.setPrivateHistoryRouter((nick,message)->()->nick.startsWith("#")?null:new PrivateHistoryScope(nick));
         java.util.Set<String> channels=new java.util.HashSet<>(),owners=new java.util.HashSet<>();
