@@ -3,12 +3,12 @@
     <string name="private_history_title">Conversas privadas</string>
     <string name="private_history_manage">Gerenciar históricos privados</string>
     <string name="private_history_period">Exclusão automática: %1$s</string>
-    <string name="private_history_period_title">Excluir conversas privadas inativas após</string>
+    <string name="private_history_period_title">Excluir mensagens privadas após</string>
     <string name="private_history_unlimited">Desativada / ilimitada</string>
-    <string name="private_history_clean_now">Excluir históricos inativos agora</string>
+    <string name="private_history_clean_now">Excluir mensagens privadas antigas agora</string>
     <string name="private_history_cleanup_disabled">Selecione primeiro um período de retenção.</string>
-    <string name="private_history_cleanup_confirm">Excluir permanentemente as conversas privadas não protegidas sem mensagens nos últimos %1$d dias?</string>
-    <string name="private_history_policy_note">A inatividade é medida a partir da última mensagem enviada ou recebida. Históricos protegidos são excluídos da exclusão automática. Os limites de armazenamento removem as partes diárias não protegidas mais antigas dos históricos. Mensagens do dia atual, históricos protegidos e o espaço de gerenciamento do SQLite podem exceder um limite.</string>
+    <string name="private_history_cleanup_confirm">Excluir permanentemente mensagens privadas não protegidas com mais de %1$d dias?</string>
+    <string name="private_history_policy_note">Mensagens expiradas são excluídas individualmente. Conversas protegidas são excluídas da limpeza.</string>
     <string name="private_history_unknown">Conversa não identificada</string>
     <string name="private_history_protected">Protegido</string>
     <string name="private_history_row">%1$s · %2$d mensagens · aprox. %3$s</string>
@@ -29,10 +29,10 @@
     <string name="private_history_policy_title">Como funciona a retenção</string>
     <string name="channel_history_title">Históricos dos canais</string>
     <string name="channel_history_manage">Gerenciar históricos dos canais</string>
-    <string name="channel_history_clean_now">Excluir históricos dos canais inativos agora</string>
-    <string name="channel_history_period_title">Excluir históricos dos canais inativos após</string>
-    <string name="channel_history_cleanup_confirm">Excluir permanentemente os históricos não protegidos dos canais sem mensagens nos últimos %1$d dias?</string>
-    <string name="channel_history_policy_note">A inatividade é medida a partir da última mensagem enviada ou recebida, não de entradas ou saídas do canal. Históricos protegidos são excluídos da exclusão automática. O console do servidor é listado separadamente. Os limites de armazenamento removem as partes diárias não protegidas mais antigas dos históricos. Mensagens do dia atual, históricos protegidos e o espaço de gerenciamento do SQLite podem exceder um limite.</string>
+    <string name="channel_history_clean_now">Excluir mensagens antigas dos canais agora</string>
+    <string name="channel_history_period_title">Excluir mensagens dos canais após</string>
+    <string name="channel_history_cleanup_confirm">Excluir permanentemente mensagens de canais não protegidos com mais de %1$d dias?</string>
+    <string name="channel_history_policy_note">Mensagens expiradas são excluídas individualmente. Canais protegidos são excluídos da limpeza.</string>
     <string name="channel_history_console">Console do servidor</string>
     <string name="channel_history_search">Buscar canal ou servidor</string>
     <string name="channel_history_sort_name">Nome do canal</string>
@@ -42,4 +42,5 @@
     <string name="history_updated">Históricos atualizados</string>
     <string name="history_failed">Não foi possível concluir a operação nos históricos. Algumas alterações podem já ter sido aplicadas.</string>
     <string name="history_clear_server_confirm">Excluir permanentemente todos os históricos públicos e privados armazenados neste servidor, incluindo os protegidos?</string>
+    <string name="history_expiry_days_hint">Dias: 1–36500</string>
 </resources>

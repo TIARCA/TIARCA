@@ -2,6 +2,8 @@
 
 ## Non pubblicato
 
+- La scadenza facoltativa delle cronologie elimina i messaggi più vecchi del periodo scelto, mantenendo le conversazioni protette; per attivarla occorre impostare il numero di giorni.
+
 - Aggiunto il preset grafico **Tenue**, con palette viola-grigio e verde, font Atkinson e orario a destra.
 - Ridotto lo spazio tra orario a sinistra e messaggio; lo stato di consegna compare all’estrema destra della riga.
 

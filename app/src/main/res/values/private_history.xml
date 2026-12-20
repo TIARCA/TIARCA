@@ -3,12 +3,12 @@
     <string name="private_history_title">Private conversations</string>
     <string name="private_history_manage">Manage private histories</string>
     <string name="private_history_period">Automatic deletion: %1$s</string>
-    <string name="private_history_period_title">Delete inactive private conversations after</string>
+    <string name="private_history_period_title">Delete private messages older than</string>
     <string name="private_history_unlimited">Off / unlimited</string>
-    <string name="private_history_clean_now">Delete inactive histories now</string>
+    <string name="private_history_clean_now">Delete old private messages now</string>
     <string name="private_history_cleanup_disabled">Select a retention period first.</string>
-    <string name="private_history_cleanup_confirm">Permanently delete unprotected private conversations with no messages in the last %1$d days?</string>
-    <string name="private_history_policy_note">Inactivity is measured from the last sent or received message. Protected histories are excluded from automatic deletion. Storage limits trim the oldest unprotected daily portions of histories. Messages from the current day, protected histories and SQLite overhead may exceed a limit.</string>
+    <string name="private_history_cleanup_confirm">Permanently delete unprotected private messages older than %1$d days?</string>
+    <string name="private_history_policy_note">Expired messages are removed individually. Protected conversations are excluded. Existing storage quotas may also delete older history.</string>
     <string name="private_history_unknown">Unidentified conversation</string>
     <string name="private_history_protected">Protected</string>
     <string name="private_history_row">%1$s · %2$d messages · approx. %3$s</string>
@@ -29,10 +29,10 @@
     <string name="private_history_policy_title">How retention works</string>
     <string name="channel_history_title">Channel histories</string>
     <string name="channel_history_manage">Manage channel histories</string>
-    <string name="channel_history_clean_now">Delete inactive channel histories now</string>
-    <string name="channel_history_period_title">Delete inactive channel histories after</string>
-    <string name="channel_history_cleanup_confirm">Permanently delete unprotected channel histories with no messages in the last %1$d days?</string>
-    <string name="channel_history_policy_note">Inactivity is measured from the last sent or received message, not joins or parts. Protected histories are excluded from automatic deletion. The server console is listed separately. Storage limits trim the oldest unprotected daily portions of histories. Messages from the current day, protected histories and SQLite overhead may exceed a limit.</string>
+    <string name="channel_history_clean_now">Delete old channel messages now</string>
+    <string name="channel_history_period_title">Delete channel messages older than</string>
+    <string name="channel_history_cleanup_confirm">Permanently delete unprotected channel messages older than %1$d days?</string>
+    <string name="channel_history_policy_note">Expired messages are removed individually. Protected channels are excluded. Existing storage quotas may also delete older history.</string>
     <string name="channel_history_console">Server console</string>
     <string name="channel_history_search">Search channel or server</string>
     <string name="channel_history_sort_name">Channel name</string>
@@ -42,4 +42,5 @@
     <string name="history_updated">Histories updated</string>
     <string name="history_failed">Unable to complete history operation. Some changes may already have been applied.</string>
     <string name="history_clear_server_confirm">Permanently delete all stored public and private histories for this server, including protected ones?</string>
+    <string name="history_expiry_days_hint">Days: 1–36500</string>
 </resources>

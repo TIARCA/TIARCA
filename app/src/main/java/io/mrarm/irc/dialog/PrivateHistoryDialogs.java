@@ -17,7 +17,6 @@ import java.text.DateFormat;
 import java.util.*;
 
 public final class PrivateHistoryDialogs {
-    private static final int[] PERIODS={0,30,60,90,180,365};
     private PrivateHistoryDialogs() {}
     private interface Task<T> {T run() throws Exception;}
     private interface Result<T> {void accept(T result);}
@@ -65,26 +64,33 @@ public final class PrivateHistoryDialogs {
                 }).setNegativeButton(R.string.action_cancel,null).show();
     }
     private static void choosePeriod(Context ctx,boolean channel) {
-        String[] labels=new String[PERIODS.length];int selected=0;
-        for(int i=0;i<PERIODS.length;i++) {
-            labels[i]=period(ctx,PERIODS[i]);
-            if(PERIODS[i]==PrivateHistoryManager.retentionDays(ctx,channel))selected=i;
-        }
-        new AlertDialog.Builder(ctx).setTitle(channel?R.string.channel_history_period_title:R.string.private_history_period_title)
-                .setSingleChoiceItems(labels,selected,(d,which)->{
-                    int days=PERIODS[which],previous=PrivateHistoryManager.retentionDays(ctx,channel);
-                    d.dismiss();
-                    Runnable apply=()->{
-                        PrivateHistoryManager.setRetentionDays(ctx,channel,days);
-                        changed(ctx);showSettings(ctx,channel);
-                    };
-                    if(days>0&&(previous==0||days<previous))
-                        new AlertDialog.Builder(ctx).setMessage(ctx.getString(channel?R.string.channel_history_cleanup_confirm:
-                                R.string.private_history_cleanup_confirm,days))
-                                .setNegativeButton(R.string.action_cancel,(x,y)->showSettings(ctx,channel))
-                                .setPositiveButton(R.string.action_delete,(x,y)->apply.run()).show();
-                    else apply.run();
-                }).setNegativeButton(R.string.action_cancel,null).show();
+        final EditText input=new EditText(ctx);
+        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        int current=PrivateHistoryManager.retentionDays(ctx,channel);
+        if(current>0)input.setText(Integer.toString(current));
+        input.setHint(R.string.history_expiry_days_hint);
+        AlertDialog dialog=new AlertDialog.Builder(ctx)
+                .setTitle(channel?R.string.channel_history_period_title:R.string.private_history_period_title)
+                .setView(input)
+                .setNegativeButton(R.string.action_cancel,(d,w)->showSettings(ctx,channel))
+                .setNeutralButton(R.string.private_history_unlimited,(d,w)->{
+                    PrivateHistoryManager.setRetentionDays(ctx,channel,0);changed(ctx);showSettings(ctx,channel);
+                })
+                .setPositiveButton(android.R.string.ok,null).create();
+        dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            int days;
+            try {days=Integer.parseInt(input.getText().toString());}
+            catch(NumberFormatException e) {input.setError(ctx.getString(R.string.history_expiry_days_hint));return;}
+            if(days<1||days>36500) {input.setError(ctx.getString(R.string.history_expiry_days_hint));return;}
+            dialog.dismiss();
+            new AlertDialog.Builder(ctx).setMessage(ctx.getString(channel?R.string.channel_history_cleanup_confirm:
+                    R.string.private_history_cleanup_confirm,days))
+                    .setNegativeButton(R.string.action_cancel,(x,y)->showSettings(ctx,channel))
+                    .setPositiveButton(android.R.string.ok,(x,y)->{
+                        PrivateHistoryManager.setRetentionDays(ctx,channel,days);changed(ctx);showSettings(ctx,channel);
+                    }).show();
+        }));
+        dialog.show();
     }
     public static void showList(Context ctx) {showList(ctx,false);}
     private static void showList(Context ctx,boolean channel) {

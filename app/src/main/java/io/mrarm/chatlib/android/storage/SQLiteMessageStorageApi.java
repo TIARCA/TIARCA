@@ -658,6 +658,25 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         return remove;
     }
 
+    /** Expire individual messages on the write queue; protections apply to entire PVT groups. */
+    public Future<Integer> expireHistoryMessages(long channelCutoff,long privateCutoff,
+            Supplier<Set<String>> channelProtections,Supplier<Set<String>> privateProtections,
+            Function<Map<String,PrivateHistoryEntry>,List<Set<String>>> groups) {
+        return executor.queue(()->{
+            HistoryInventory current=inventory(true,true);
+            if(channelCutoff<=0&&privateCutoff<=0)return 0;
+            Set<String> protectedOwners=protectedPrivateGroups(current.owners,privateProtections.get(),groups);
+            int count=store().deleteExpiredMessages(channelCutoff,privateCutoff,
+                    channelProtections.get(),protectedOwners);
+            if(count>0) {
+                store().prune(getDateIdentifier(new Date()),false);
+                inventory(true,true);
+                notifyHistoriesDeleted();
+            }
+            return count;
+        },null,null);
+    }
+
     /** One queued operation for daily retention, both inventories and compaction.
      * A zero cutoff disables expiry for that history type, not reconciliation. */
     public Future<Integer> maintainHistories(long channelCutoff,long privateCutoff,

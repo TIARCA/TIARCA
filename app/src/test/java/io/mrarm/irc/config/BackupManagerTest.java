@@ -72,7 +72,7 @@ public class BackupManagerTest {
         String channelProtection=io.mrarm.irc.identity.PrivateHistoryManager.CHANNEL_PROTECTED_PREFIX+java.util.UUID.randomUUID();
         prefs.edit().remove(privateDays).remove(channelDays).commit();
         assertEquals(0,io.mrarm.irc.identity.PrivateHistoryManager.retentionDays(context,false));
-        assertEquals(30,io.mrarm.irc.identity.PrivateHistoryManager.retentionDays(context,true));
+        assertEquals(0,io.mrarm.irc.identity.PrivateHistoryManager.retentionDays(context,true));
         prefs.edit().putInt(privateDays,60).putInt(channelDays,90)
                 .putStringSet(privateProtection,java.util.Collections.singleton("owner"))
                 .putStringSet(channelProtection,java.util.Collections.singleton("#channel")).commit();

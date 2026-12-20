@@ -412,6 +412,49 @@ public final class SQLiteMessageStorageFile {
     }
 
 
+    /** Remove expired rows without deleting the newer part of an active history. */
+    synchronized int deleteExpiredMessages(long channelCutoff,long privateCutoff,
+            Set<String> protectedChannels,Set<String> protectedOwners) {
+        open();secureDelete();db.beginTransaction();
+        int before;
+        try {
+            before=(int)android.database.DatabaseUtils.longForQuery(db,
+                    "SELECT count(*) FROM "+HISTORY+" WHERE type<>-1",null);
+            if(channelCutoff>0)eraseExpired(channelCutoff,protectedChannels,false);
+            if(privateCutoff>0)eraseExpired(privateCutoff,protectedOwners,true);
+            db.execSQL("DELETE FROM tiarca_private_peers WHERE NOT EXISTS(SELECT 1 FROM "
+                    +HISTORY+" h WHERE h.stream='p' AND h.day=tiarca_private_peers.day"
+                    +" AND h.private_owner=tiarca_private_peers.owner AND h.type IN(0,1,2))");
+            int after=(int)android.database.DatabaseUtils.longForQuery(db,
+                    "SELECT count(*) FROM "+HISTORY+" WHERE type<>-1",null);
+            db.setTransactionSuccessful();
+            return before-after;
+        } finally {db.endTransaction();}
+    }
+
+    private void eraseExpired(long cutoff,Set<String> protectedValues,boolean privateRows) {
+        // Work in batches of explicitly eligible histories, so SQLite's bind limit
+        // is not affected by a large number of protected entries.
+        List<String> eligible=new ArrayList<>();
+        String column=privateRows?"private_owner":"stream";
+        String stream=privateRows?"stream='p'":"stream<>'p'";
+        try(Cursor c=db.rawQuery("SELECT DISTINCT "+column+" FROM "+HISTORY
+                +" WHERE "+stream+" AND type<>-1 AND date<?",new String[]{Long.toString(cutoff)})) {
+            while(c.moveToNext()) {
+                String value=c.getString(0);
+                String key=privateRows?value:channelHistoryKey(value.startsWith("c:")?value.substring(2):value);
+                if(!protectedValues.contains(key))eligible.add(value);
+            }
+        }
+        for(int i=0;i<eligible.size();i+=250) {
+            List<String> batch=eligible.subList(i,Math.min(i+250,eligible.size()));
+            String[] args=new String[batch.size()+1];args[0]=Long.toString(cutoff);
+            for(int j=0;j<batch.size();j++)args[j+1]=batch.get(j);
+            erase(stream+" AND type<>-1 AND date<? AND "+column+" IN ("
+                    +String.join(",",Collections.nCopies(batch.size(),"?"))+")",args);
+        }
+    }
+
     synchronized void deleteHistories(long day,Set<String> channels,Set<String> owners){
         if(channels.isEmpty()&&owners.isEmpty())return;
         open();secureDelete();db.beginTransaction();

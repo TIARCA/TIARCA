@@ -3,12 +3,12 @@
     <string name="private_history_title">Conversations privées</string>
     <string name="private_history_manage">Gérer les historiques privés</string>
     <string name="private_history_period">Suppression automatique : %1$s</string>
-    <string name="private_history_period_title">Supprimer les conversations privées inactives après</string>
+    <string name="private_history_period_title">Supprimer les messages privés après</string>
     <string name="private_history_unlimited">Désactivée / illimitée</string>
-    <string name="private_history_clean_now">Supprimer les historiques inactifs maintenant</string>
+    <string name="private_history_clean_now">Supprimer les anciens messages privés</string>
     <string name="private_history_cleanup_disabled">Sélectionnez d’abord une durée de conservation.</string>
-    <string name="private_history_cleanup_confirm">Supprimer définitivement les conversations privées non protégées sans message depuis %1$d jours ?</string>
-    <string name="private_history_policy_note">L’inactivité est mesurée depuis le dernier message envoyé ou reçu. Les historiques protégés sont exclus de la suppression automatique. Les limites de stockage suppriment les portions journalières non protégées les plus anciennes des historiques. Les messages du jour, les historiques protégés et les données de gestion de SQLite peuvent dépasser une limite.</string>
+    <string name="private_history_cleanup_confirm">Supprimer définitivement les messages privés non protégés de plus de %1$d jours ?</string>
+    <string name="private_history_policy_note">Les messages expirés sont supprimés individuellement. Les conversations protégées sont exclues.</string>
     <string name="private_history_unknown">Conversation non identifiée</string>
     <string name="private_history_protected">Protégé</string>
     <string name="private_history_row">%1$s · %2$d messages · env. %3$s</string>
@@ -29,10 +29,10 @@
     <string name="private_history_policy_title">Fonctionnement de la conservation</string>
     <string name="channel_history_title">Historiques des canaux</string>
     <string name="channel_history_manage">Gérer les historiques des canaux</string>
-    <string name="channel_history_clean_now">Supprimer les historiques des canaux inactifs maintenant</string>
-    <string name="channel_history_period_title">Supprimer les historiques des canaux inactifs après</string>
-    <string name="channel_history_cleanup_confirm">Supprimer définitivement les historiques non protégés des canaux sans message depuis %1$d jours ?</string>
-    <string name="channel_history_policy_note">L’inactivité est mesurée depuis le dernier message envoyé ou reçu, et non depuis une arrivée ou un départ. Les historiques protégés sont exclus de la suppression automatique. La console du serveur est affichée séparément. Les limites de stockage suppriment les portions journalières non protégées les plus anciennes des historiques. Les messages du jour, les historiques protégés et les données de gestion de SQLite peuvent dépasser une limite.</string>
+    <string name="channel_history_clean_now">Supprimer les anciens messages des canaux</string>
+    <string name="channel_history_period_title">Supprimer les messages des canaux après</string>
+    <string name="channel_history_cleanup_confirm">Supprimer définitivement les messages de canaux non protégés de plus de %1$d jours ?</string>
+    <string name="channel_history_policy_note">Les messages expirés sont supprimés individuellement. Les canaux protégés sont exclus.</string>
     <string name="channel_history_console">Console du serveur</string>
     <string name="channel_history_search">Rechercher un canal ou un serveur</string>
     <string name="channel_history_sort_name">Nom du canal</string>
@@ -42,4 +42,5 @@
     <string name="history_updated">Historiques mis à jour</string>
     <string name="history_failed">Impossible de terminer l’opération sur les historiques. Certaines modifications ont peut-être déjà été appliquées.</string>
     <string name="history_clear_server_confirm">Supprimer définitivement tous les historiques publics et privés enregistrés pour ce serveur, y compris les historiques protégés ?</string>
+    <string name="history_expiry_days_hint">Jours : 1–36500</string>
 </resources>

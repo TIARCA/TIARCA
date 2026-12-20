@@ -3,12 +3,12 @@
     <string name="private_history_title">Conversații private</string>
     <string name="private_history_manage">Gestionează istoricele private</string>
     <string name="private_history_period">Ștergere automată: %1$s</string>
-    <string name="private_history_period_title">Șterge conversațiile private inactive după</string>
+    <string name="private_history_period_title">Șterge mesajele private după</string>
     <string name="private_history_unlimited">Dezactivată / nelimitat</string>
-    <string name="private_history_clean_now">Șterge acum istoricele inactive</string>
+    <string name="private_history_clean_now">Șterge acum mesajele private vechi</string>
     <string name="private_history_cleanup_disabled">Selectează mai întâi o perioadă de păstrare.</string>
-    <string name="private_history_cleanup_confirm">Ștergi definitiv conversațiile private neprotejate fără mesaje în ultimele %1$d zile?</string>
-    <string name="private_history_policy_note">Inactivitatea se măsoară de la ultimul mesaj trimis sau primit. Istoricele protejate sunt excluse de la ștergerea automată. Limitele de stocare elimină cele mai vechi porțiuni zilnice neprotejate ale istoricelor. Mesajele din ziua curentă, istoricele protejate și spațiul tehnic SQLite pot depăși o limită.</string>
+    <string name="private_history_cleanup_confirm">Ștergi definitiv mesajele private neprotejate mai vechi de %1$d zile?</string>
+    <string name="private_history_policy_note">Mesajele expirate sunt șterse individual. Conversațiile protejate sunt excluse.</string>
     <string name="private_history_unknown">Conversație neidentificată</string>
     <string name="private_history_protected">Protejat</string>
     <string name="private_history_row">%1$s · mesaje: %2$d · aprox. %3$s</string>
@@ -29,10 +29,10 @@
     <string name="private_history_policy_title">Cum funcționează păstrarea</string>
     <string name="channel_history_title">Istoricele canalelor</string>
     <string name="channel_history_manage">Gestionează istoricele canalelor</string>
-    <string name="channel_history_clean_now">Șterge acum istoricele canalelor inactive</string>
-    <string name="channel_history_period_title">Șterge istoricele canalelor inactive după</string>
-    <string name="channel_history_cleanup_confirm">Ștergi definitiv istoricele neprotejate ale canalelor fără mesaje în ultimele %1$d zile?</string>
-    <string name="channel_history_policy_note">Inactivitatea se măsoară de la ultimul mesaj trimis sau primit, nu de la intrarea sau ieșirea din canal. Istoricele protejate sunt excluse de la ștergerea automată. Consola serverului este afișată separat. Limitele de stocare elimină cele mai vechi porțiuni zilnice neprotejate ale istoricelor. Mesajele din ziua curentă, istoricele protejate și spațiul tehnic SQLite pot depăși o limită.</string>
+    <string name="channel_history_clean_now">Șterge acum mesajele vechi ale canalelor</string>
+    <string name="channel_history_period_title">Șterge mesajele canalelor după</string>
+    <string name="channel_history_cleanup_confirm">Ștergi definitiv mesajele canalelor neprotejate mai vechi de %1$d zile?</string>
+    <string name="channel_history_policy_note">Mesajele expirate sunt șterse individual. Canalele protejate sunt excluse.</string>
     <string name="channel_history_console">Consola serverului</string>
     <string name="channel_history_search">Caută canal sau server</string>
     <string name="channel_history_sort_name">Numele canalului</string>
@@ -42,4 +42,5 @@
     <string name="history_updated">Istoricele au fost actualizate</string>
     <string name="history_failed">Operațiunea asupra istoricelor nu a putut fi finalizată. Unele modificări pot fi deja aplicate.</string>
     <string name="history_clear_server_confirm">Ștergi definitiv toate istoricele publice și private stocate pentru acest server, inclusiv cele protejate?</string>
+    <string name="history_expiry_days_hint">Zile: 1–36500</string>
 </resources>

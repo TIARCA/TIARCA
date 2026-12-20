@@ -17,14 +17,14 @@ import java.util.*;
 /** Worker-only history administration. All changes to a live history use its own
  * storage executor. The archive is the only source of identity relationships. */
 public final class PrivateHistoryManager {
-    public static final String RETENTION="private_history_retention_days";
+    public static final String RETENTION="private_history_message_expiry_days";
     public static final String PROTECTED_PREFIX="private_history_protected_";
-    public static final String CHANNEL_RETENTION="channel_history_retention_days";
+    public static final String CHANNEL_RETENTION="channel_history_message_expiry_days";
     public static final String CHANNEL_PROTECTED_PREFIX="channel_history_protected_";
     private PrivateHistoryManager() {}
 
     public static int retentionDays(Context ctx,boolean channel) {
-        int fallback=channel?30:0;
+        int fallback=0;
         try {
             int days=DefaultPreferences.get(ctx).getInt(channel?CHANNEL_RETENTION:RETENTION,fallback);
             return validDays(days)?days:fallback;
@@ -52,7 +52,7 @@ public final class PrivateHistoryManager {
 
     public static int retentionDays(Context ctx) {return retentionDays(ctx,false);}
     private static boolean validDays(int days) {
-        return days==0||days==30||days==60||days==90||days==180||days==365;
+        return days>=0&&days<=36500;
     }
     public static void setRetentionDays(Context ctx,int days) {setRetentionDays(ctx,false,days);}
     public static synchronized Set<String> protectedOwners(Context ctx,UUID server) {
@@ -340,10 +340,9 @@ public final class PrivateHistoryManager {
                     return 0;
                 }
                 long cutoff=System.currentTimeMillis()-days*86400000L;
-                return channel?storage.deleteChannelHistories(Collections.emptySet(),cutoff,
-                        ()->protectedChannels(ctx,server)).get()
-                        :storage.deleteInactivePrivateHistories(cutoff,
-                        ()->protectedOwners(ctx,server),entries->groups(ctx,entries)).get();
+                return storage.expireHistoryMessages(channel?cutoff:0,channel?0:cutoff,
+                        ()->protectedChannels(ctx,server),()->protectedOwners(ctx,server),
+                        entries->groups(ctx,entries)).get();
             });
             if(deleted==null) {
                 if(channel)reconcileChannels(ctx,server,Collections.emptySet());
@@ -391,7 +390,7 @@ public final class PrivateHistoryManager {
             Integer result=withStorage(ctx,server,storage->{
                 long now=System.currentTimeMillis();
                 int privateDays=retentionDays(ctx),channelDays=retentionDays(ctx,true);
-                return storage.maintainHistories(
+                return storage.expireHistoryMessages(
                         channelDays==0?0:now-channelDays*86400000L,
                         privateDays==0?0:now-privateDays*86400000L,
                         ()->protectedChannels(ctx,server),()->protectedOwners(ctx,server),

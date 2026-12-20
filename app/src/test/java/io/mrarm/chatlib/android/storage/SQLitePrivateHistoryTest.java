@@ -689,6 +689,27 @@ public class SQLitePrivateHistoryTest {
         assertTrue(file.addMessage("Other",message,keep)>high);
     }
 
+    @Test public void expiryRemovesOnlyOldMessagesAndPreservesProtectedHistories() throws Exception {
+        storage.setPrivateHistoryRouter((nick,message)->()->nick.startsWith("#")?null:new PrivateHistoryScope(nick));
+        long now=System.currentTimeMillis(),old=now-40L*86400000L,cutoff=now-30L*86400000L;
+        for(String target:new String[]{"#active","#protected","private","protectedPeer","linkedPeer"}) {
+            storage.addMessage(target,new MessageInfo(null,new Date(old),"old",MessageInfo.MessageType.NORMAL),null,null).get();
+            storage.addMessage(target,new MessageInfo(null,new Date(now),"new",MessageInfo.MessageType.NORMAL),null,null).get();
+        }
+        java.util.function.Function<java.util.Map<String,PrivateHistoryEntry>,java.util.List<java.util.Set<String>>> groups=entries->{
+            java.util.List<java.util.Set<String>> result=new java.util.ArrayList<>();
+            result.add(new java.util.HashSet<>(java.util.Arrays.asList("protectedPeer","linkedPeer")));
+            result.add(java.util.Collections.singleton("private"));return result;
+        };
+        assertEquals(Integer.valueOf(2),storage.expireHistoryMessages(cutoff,cutoff,
+                ()->java.util.Collections.singleton("#protected"),
+                ()->java.util.Collections.singleton("protectedPeer"),groups).get());
+        assertEquals(1,storage.getMessages("#active",10,null,null,null,null).get().getMessages().size());
+        assertEquals(2,storage.getMessages("#protected",10,null,null,null,null).get().getMessages().size());
+        assertEquals(1,storage.getMessages("private",10,null,null,null,null).get().getMessages().size());
+        assertEquals(2,storage.getMessages("linkedPeer",10,null,null,null,null).get().getMessages().size());
+    }
+
     @Test public void combinedMaintenanceReusesDatabaseAndPreservesProtectedGroups() throws Exception {
         storage.setPrivateHistoryRouter((nick,message)->()->nick.startsWith("#")?null:new PrivateHistoryScope(nick));
         long now=System.currentTimeMillis(),old=now-40L*86400000L;
