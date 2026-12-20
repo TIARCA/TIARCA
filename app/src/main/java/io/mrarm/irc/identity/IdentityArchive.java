@@ -766,7 +766,7 @@ public final class IdentityArchive {
         }
     }
 
-    public enum SearchField { NICK, IDENT, HOST, ACCOUNT }
+    public enum SearchField { NICK, IDENT, HOST, ACCOUNT, ALL }
 
     public static final class SearchHit {
         public final long id;
@@ -788,62 +788,60 @@ public final class IdentityArchive {
         }
     }
 
-    /** User-only exact-field discovery, not recognition. Use atom dictionary off UI/IRC; separate paginated account anchors and mask results, no merging. */
+    /** Exact matching API retained for callers that require the original semantics. */
     public synchronized SearchPage searchLocal(String network,SearchField field,String query,
                                                long now,int offset,int limit) {
+        return searchLocal(network,field,query,now,offset,limit,true,false);
+    }
+
+    /** Local discovery only: patterns never modify recognition or the stored data. */
+    public synchronized SearchPage searchLocal(String network,SearchField field,String query,
+                                               long now,int offset,int limit,boolean exact,boolean wildcards) {
         if(field==null||now<=0||offset<0||limit<1||limit>100)
             throw new IllegalArgumentException("Invalid local identity search");
-        query=value(query,field==SearchField.HOST?192:64,true);
+        query=value(query,(field==SearchField.HOST||field==SearchField.ALL)?192:64,true);
         if(network!=null)network=value(network,256,true);
         List<SearchHit> hits=new ArrayList<>();
         List<AccountAnchor> anchors=new ArrayList<>();
         if(!file.exists())return new SearchPage(hits,anchors,false);
         SQLiteDatabase db=store.getReadableDatabase();
         long cutoff=now-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
-        String column;
-        switch(field) {
-            case NICK:column="n.value";break;
-            case IDENT:column="i.value";break;
-            case HOST:column="h.value";break;
-            case ACCOUNT:column="a.value";break;
-            default:throw new IllegalArgumentException("Unknown search field");
-        }
         List<String> args=new ArrayList<>();
         args.add(str(cutoff));
         if(network!=null)args.add(network);
-        String condition;
-        if(field==SearchField.NICK||field==SearchField.ACCOUNT) {
-            // CASEMAPPING is taken from each observed tuple.
-            condition=foldedSearch(column,"m.mapping",args,query);
-        } else {
-            condition=column+" = ? COLLATE NOCASE";
-            args.add(query);
-        }
-        if(field==SearchField.NICK || field==SearchField.ACCOUNT) {
-            boolean nick=field==SearchField.NICK;
+        List<String> conditions=new ArrayList<>();
+        if(field==SearchField.NICK||field==SearchField.ALL)
+            conditions.add(searchCondition("n.value","m.mapping",args,query,true,exact,wildcards));
+        if(field==SearchField.IDENT||field==SearchField.ALL)
+            conditions.add(searchCondition("i.value","m.mapping",args,query,false,exact,wildcards));
+        if(field==SearchField.HOST||field==SearchField.ALL)
+            conditions.add(searchCondition("h.value","m.mapping",args,query,false,exact,wildcards));
+        if(field==SearchField.ACCOUNT||field==SearchField.ALL)
+            conditions.add(searchCondition("a.value","m.mapping",args,query,true,exact,wildcards));
+        for (boolean nick:new boolean[]{true,false}) {
+            if (!(field==SearchField.ALL || field==(nick?SearchField.NICK:SearchField.ACCOUNT))) continue;
             String table=nick?"identity_aliases":"recognition_keys";
             String key=nick?"nick":"p2";
             args.add(str(cutoff));
-            String aliasCondition=foldedSearch("v.value","m.mapping",args,query);
-            condition="("+condition+" OR EXISTS(SELECT 1 FROM "+table+" x JOIN atoms v ON v.id=x."+key
+            String match=searchCondition("v.value","m.mapping",args,query,true,exact,wildcards);
+            conditions.add("EXISTS(SELECT 1 FROM "+table+" x JOIN atoms v ON v.id=x."+key
                     +" WHERE x.identity_id=m.identity_id"+(nick?"":" AND x.kind=1")
-                    +" AND (x.last_seen>=? OR "+pinned("x.identity_id")+") AND "+aliasCondition+"))";
+                    +" AND (x.last_seen>=? OR "+pinned("x.identity_id")+") AND "+match+")");
         }
         args.add(str(limit+1));args.add(str(offset));
-        // One result per segment: aliases lead to actual latest mask, never synthetic tuples.
         try(Cursor c=db.rawQuery("SELECT n.value,i.value,h.value,a.value,t.first_seen,m.last_seen,m.identity_id,t.network"
                 + " FROM observed_nodes m JOIN identities t ON t.id=m.identity_id"
                 + " JOIN atoms n ON n.id=m.nick JOIN atoms i ON i.id=m.ident"
                 + " JOIN atoms h ON h.id=m.host JOIN atoms a ON a.id=m.account"
                 + " WHERE (m.last_seen>=? OR "+pinned("m.identity_id")+")" +(network==null?"":" AND t.network=?")
-                + " AND "+condition+" ORDER BY m.last_seen DESC,m.identity_id LIMIT ? OFFSET ?",
+                + " AND ("+String.join(" OR ",conditions)+") ORDER BY m.last_seen DESC,m.identity_id LIMIT ? OFFSET ?",
                 args.toArray(new String[0]))) {
             while(c.moveToNext())hits.add(new SearchHit(c));
         }
-        if(field==SearchField.ACCOUNT && authenticated(query)) {
+        if((field==SearchField.ACCOUNT||field==SearchField.ALL) && (wildcards||authenticated(query))) {
             args.clear();
             if(network!=null)args.add(network);
-            condition=foldedSearch("a.value","x.mapping",args,query);
+            String condition=searchCondition("a.value","x.mapping",args,query,true,exact,wildcards);
             args.add(str(limit+1));args.add(str(offset));
             try(Cursor c=db.rawQuery("SELECT x.id,x.network,x.mapping,a.value,x.first_seen,x.last_seen"
                     + " FROM account_anchors x JOIN atoms a ON a.id=x.account WHERE "
@@ -858,17 +856,34 @@ public final class IdentityArchive {
         return new SearchPage(hits,anchors,more);
     }
 
-    // ASCII IRC/SQLite fold; internally selected expressions, bound user text.
-    private static String foldedSearch(String column,String mapping,List<String> args,String query) {
+    private static String searchPattern(String query,boolean exact,boolean wildcards) {
+        StringBuilder out=new StringBuilder();
+        if(!exact)out.append('%');
+        for(int i=0;i<query.length();i++) {
+            char c=query.charAt(i);
+            if(wildcards&&c=='*')out.append('%');
+            else if(wildcards&&c=='?')out.append('_');
+            else {if(c=='%'||c=='_'||c=='!')out.append('!');out.append(c);}
+        }
+        if(!exact)out.append('%');
+        return out.toString();
+    }
+
+    private static String searchCondition(String column,String mapping,List<String> args,String query,
+                                          boolean irc,boolean exact,boolean wildcards) {
+        String pattern=searchPattern(query,exact,wildcards);
+        if(!irc) {
+            args.add(pattern);
+            return column+" LIKE ? ESCAPE '!' COLLATE NOCASE";
+        }
         String ascii="lower("+column+")";
         String strict="replace(replace(replace("+ascii+",'[','{'),']','}'),char(92),'|')";
         String rfc="replace("+strict+",'^','~')";
-        args.add(fold(query,IRCCaseMapping.RFC1459));
-        args.add(fold(query,IRCCaseMapping.STRICT_RFC1459));
-        args.add(fold(query,IRCCaseMapping.ASCII));
+        args.add(fold(pattern,IRCCaseMapping.RFC1459));
+        args.add(fold(pattern,IRCCaseMapping.STRICT_RFC1459));
+        args.add(fold(pattern,IRCCaseMapping.ASCII));
         return "(CASE "+mapping+" WHEN 2 THEN "+rfc+" WHEN 3 THEN "+strict
-                +" ELSE "+ascii+" END"
-                +" = CASE "+mapping+" WHEN 2 THEN ? WHEN 3 THEN ? ELSE ? END)";
+                +" ELSE "+ascii+" END LIKE CASE "+mapping+" WHEN 2 THEN ? WHEN 3 THEN ? ELSE ? END ESCAPE '!')";
     }
 
     /** Active or suppressed evidence attached to one node. No implicit merges. */

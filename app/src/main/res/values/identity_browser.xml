@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="identity_browser_title">Identity archive</string>
-    <string name="identity_browser_query">Exact value to find</string>
+    <string name="identity_browser_query">Search text or wildcard</string>
     <string name="identity_browser_search">Search</string>
     <string name="identity_browser_back">Back</string>
     <string name="identity_browser_unknown">Unknown</string>
@@ -14,7 +14,7 @@
     <string name="identity_browser_loading">Reading local archive…</string>
     <string name="identity_browser_changed">The archive or evidence has changed or expired. Search again.</string>
     <string name="identity_browser_error">Could not read the local archive.</string>
-    <string name="identity_browser_invalid_query">Enter a valid exact value, without spaces.</string>
+    <string name="identity_browser_invalid_query">Enter a valid search without spaces.</string>
     <string name="identity_browser_previous">Previous page</string>
     <string name="identity_browser_next">Next page</string>
     <string name="identity_browser_no_results">No matching observations or accounts in the selected scope.</string>
@@ -70,4 +70,6 @@
         <item>Host</item>
         <item>Account</item>
     </string-array>
+    <string name="identity_browser_all_fields">All</string>
+    <string name="identity_browser_exact_match">Exact match</string>
 </resources>

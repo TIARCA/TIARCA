@@ -73,6 +73,17 @@ public class IdentityArchiveBrowserTest {
         assertTrue(search(null,IdentityArchive.SearchField.NICK,"%",now,0,50).observations.isEmpty());
     }
 
+    @Test public void wildcardAndAllFieldsSearchRespectsExactAndLiteralSqlWildcards() {
+        write(s("one","Marco123","ident-one","host.example","account",now),
+              s("one","SuperMarco","other","literal_percent%","second",now));
+        assertEquals(2,archive.searchLocal("one",IdentityArchive.SearchField.ALL,"marco",now,0,50,false,true).observations.size());
+        assertEquals(1,archive.searchLocal("one",IdentityArchive.SearchField.NICK,"marco*",now,0,50,true,true).observations.size());
+        assertEquals(1,archive.searchLocal("one",IdentityArchive.SearchField.NICK,"marco12?",now,0,50,true,true).observations.size());
+        assertEquals(1,archive.searchLocal("one",IdentityArchive.SearchField.ALL,"ident-one",now,0,50,true,true).observations.size());
+        assertEquals(1,archive.searchLocal("one",IdentityArchive.SearchField.HOST,"%",now,0,50,false,true).observations.size());
+        assertEquals(0,archive.searchLocal("one",IdentityArchive.SearchField.NICK,"marco",now,0,50,true,true).observations.size());
+    }
+
     @Test public void pagesAreBoundedAndDoNotIncludeExpiredMasksBeforePruning() {
         IdentityRecognition.Sample old=s("one","Alice","abcdef","hostold","acct",now-20*DAY);
         write(old);

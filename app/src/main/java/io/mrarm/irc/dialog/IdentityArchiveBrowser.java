@@ -24,6 +24,7 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -62,6 +63,8 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
     private LinearLayout searchControls;
     private EditText query;
     private ImageButton search;
+    private CheckBox exactMatch;
+    private boolean lastExact;
     private TextView status;
     private ListView list;
     private Runnable detailsBack;
@@ -164,7 +167,9 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
         filterScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout filterRow=new LinearLayout(this);
         filterRow.setOrientation(LinearLayout.HORIZONTAL);
-        String[] labels=getResources().getStringArray(R.array.identity_browser_fields);
+        String[] baseLabels=getResources().getStringArray(R.array.identity_browser_fields);
+        String[] labels=java.util.Arrays.copyOf(baseLabels,baseLabels.length+1);
+        labels[baseLabels.length]=tr(R.string.identity_browser_all_fields);
         for(int i=0;i<labels.length;i++) {
             final int choice=i;
             Button chip=new Button(this);
@@ -212,6 +217,11 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
             render(searchIntro(),Collections.emptyList());query.requestFocus();
         });
         input.addView(clear,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        exactMatch=new CheckBox(this);
+        exactMatch.setText(R.string.identity_browser_exact_match);
+        exactMatch.setTextColor(primary);
+        exactMatch.setOnCheckedChangeListener((button,checked)->{if(query.length()>0)submit();});
+        searchControls.addView(exactMatch);
         root.addView(searchControls);
         status=new TextView(this);
         status.setTextColor(secondary);
@@ -255,6 +265,10 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
             selectField(Math.max(0,Math.min(filters.size()-1,state.getInt("field"))));
             query.setText(state.getString("query",""));
             lastQuery=state.getString("lastQuery","");
+            lastExact=state.getBoolean("lastExact",false);
+            exactMatch.setOnCheckedChangeListener(null);
+            exactMatch.setChecked(state.getBoolean("exact",false));
+            exactMatch.setOnCheckedChangeListener((button,checked)->{if(query.length()>0)submit();});
             lastField=IdentityArchive.SearchField.values()[Math.max(0,Math.min(filters.size()-1,
                     state.getInt("lastField")))];
             if(!lastQuery.isEmpty())searchPage(state.getInt("offset"));
@@ -266,6 +280,7 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
 
     @Override protected void onSaveInstanceState(Bundle out) {
         out.putString("query",query.getText().toString());
+        out.putBoolean("exact",exactMatch.isChecked());out.putBoolean("lastExact",lastExact);
         out.putInt("field",selectedField);out.putString("lastQuery",lastQuery);
         out.putInt("lastField",lastField.ordinal());out.putInt("offset",offset);
         super.onSaveInstanceState(out);
@@ -576,17 +591,14 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
     private void submit() {
         String q=query.getText().toString().trim();
         IdentityArchive.SearchField f=IdentityArchive.SearchField.values()[selectedField];
-        if(q.isEmpty()||q.length()>(f==IdentityArchive.SearchField.HOST?192:64)
+        if(q.isEmpty()||q.length()>((f==IdentityArchive.SearchField.HOST||f==IdentityArchive.SearchField.ALL)?192:64)
                 ||q.matches(".*[\\s\\p{Cntrl}].*")) {
-            query.setError(tr(R.string.identity_browser_invalid_query));return;
-        }
-        if(f==IdentityArchive.SearchField.ACCOUNT&&("*".equals(q)||"0".equals(q))) {
             query.setError(tr(R.string.identity_browser_invalid_query));return;
         }
         InputMethodManager keyboard=(InputMethodManager)context.getSystemService(Context.INPUT_METHOD_SERVICE);
         if(keyboard!=null)keyboard.hideSoftInputFromWindow(query.getWindowToken(),0);
         query.clearFocus();
-        lastQuery=q;lastField=f;
+        lastQuery=q;lastField=f;lastExact=exactMatch.isChecked();
         searchPage(0);
     }
     private void returnToSearch() {
@@ -602,7 +614,8 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
         String q=lastQuery;
         IdentityArchive.SearchField f=lastField;
         int from=offset;
-        load(g,a->a.searchLocal(network,f,q,System.currentTimeMillis(),from,PAGE),result->{
+        boolean exact=lastExact;
+        load(g,a->a.searchLocal(network,f,q,System.currentTimeMillis(),from,PAGE,exact,true),result->{
             List<Row> data=new ArrayList<>();
             for(IdentityArchive.SearchHit hit:result.observations)
                 data.add(maskRow(hit.mask,hit.network,null,
