@@ -127,6 +127,27 @@ public class IdentityArchiveBrowserTest {
         assertTrue(search("one",IdentityArchive.SearchField.HOST,"host",later,0,50).observations.isEmpty());
     }
 
+    @Test public void groupedSearchUsesActiveIdentityComponentsAcrossPages() {
+        IdentityRecognition.Sample a=s("one","Alice","abcdef","host1","",now);
+        IdentityRecognition.Sample b=s("one","Alice","abcdef","host2","",now+1);
+        IdentityRecognition.Sample c=s("two","Alice","abcdef","host3","",now+2);
+        write(a,b,c);
+        IdentityArchive.GroupPage first=archive.searchGrouped(null,IdentityArchive.SearchField.NICK,"Alice",now+3,0,1,true);
+        IdentityArchive.GroupPage second=archive.searchGrouped(null,IdentityArchive.SearchField.NICK,"Alice",now+3,1,1,true);
+        assertEquals(1,first.groups.size());assertTrue(first.more);
+        assertEquals(1,second.groups.size());assertFalse(second.more);
+        assertNotEquals(first.groups.get(0).network,second.groups.get(0).network);
+        IdentityArchive.IdentityGroup sameNetwork="one".equals(first.groups.get(0).network)?first.groups.get(0):second.groups.get(0);
+        java.util.Set<String> hosts=new java.util.HashSet<>();
+        for(IdentityArchive.Mask mask:sameNetwork.observations)hosts.add(mask.host);
+        assertEquals(new java.util.HashSet<>(java.util.Arrays.asList("host1","host2")),hosts);
+        long node=archive.findObservationNode(a);
+        IdentityArchive.Membership key=archive.inspectMemberships(node,now+3,128).rows.stream()
+                .filter(m->"NICK_IDENT".equals(m.kind)).findFirst().get();
+        assertTrue(archive.setMembershipBlocked(key,IdentityArchive.generation(),now+3,true));
+        assertEquals(2,archive.searchGrouped("one",IdentityArchive.SearchField.NICK,"Alice",now+3,0,10,true).groups.size());
+    }
+
     @Test public void parameterExclusionsSurviveReopenAndOverlappingRestoration(){
         IdentityRecognition.Sample a=s("one","Alice","abcdef","host1","",now);
         IdentityRecognition.Sample b=s("one","Alice","abcdef","host2","",now);

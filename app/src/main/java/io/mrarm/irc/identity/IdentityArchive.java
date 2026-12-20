@@ -788,6 +788,84 @@ public final class IdentityArchive {
         }
     }
 
+    /** A search result is a connected component, never merely a matching nick. */
+    public static final class IdentityGroup {
+        public final long node;
+        public final String network;
+        public final List<Mask> observations;
+        public final AccountAnchor account;
+        IdentityGroup(long node,String network,List<Mask> observations,AccountAnchor account) {
+            this.node=node;this.network=network;
+            this.observations=Collections.unmodifiableList(observations);this.account=account;
+        }
+    }
+    public static final class GroupPage {
+        public final List<IdentityGroup> groups;
+        public final boolean more;
+        GroupPage(List<IdentityGroup> groups,boolean more) {
+            this.groups=Collections.unmodifiableList(groups);this.more=more;
+        }
+    }
+    /** Group before paginating; a component cannot recur on another page. */
+    public synchronized GroupPage searchGrouped(String network,SearchField field,String query,
+            long now,int offset,int limit,boolean exact) {
+        if(offset<0||limit<1||limit>100)throw new IllegalArgumentException("Invalid group page");
+        Set<Long> seenNodes=new HashSet<>(),seenAccounts=new HashSet<>();
+        List<IdentityGroup> selected=new ArrayList<>();
+        int groupCount=0,rawOffset=0;
+        boolean more=false;
+        while(true) {
+            SearchPage page=searchLocal(network,field,query,now,rawOffset,100,exact,true);
+            List<Long> nodes=new ArrayList<>();
+            for(SearchHit hit:page.observations)nodes.add(hit.id);
+            List<AccountAnchor> accounts=page.accounts;
+            for(int i=0;i<nodes.size()+accounts.size();i++) {
+                AccountAnchor account=i<nodes.size()?null:accounts.get(i-nodes.size());
+                long node=account==null?nodes.get(i):accountNode(account.id,now);
+                if(account!=null&&!seenAccounts.add(account.id))continue;
+                if(node>0) {
+                    if(seenNodes.contains(node))continue;
+                    List<Long> members=moderationComponentIds(node,now);
+                    if(members.isEmpty())throw new IllegalStateException("Incomplete identity component");
+                    seenNodes.addAll(members);
+                    if(groupCount++<offset)continue;
+                    if(selected.size()>=limit){more=true;break;}
+                    List<Mask> masks=new ArrayList<>();
+                    long cutoff=now-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
+                    String groupNetwork=null;
+                    for(long member:members) {
+                        Snapshot snapshot=readIdentity(member);
+                        if(snapshot==null)continue;
+                        if(groupNetwork==null)groupNetwork=snapshot.network;
+                        boolean keep=retained(member);
+                        for(Mask mask:snapshot.masks)
+                            if(mask.lastSeen>=cutoff||keep)masks.add(mask);
+                        try(Cursor aliases=store.getReadableDatabase().rawQuery(
+                                "SELECT n.value,i.value,h.value,'',a.first_seen,a.last_seen"
+                                +" FROM identity_aliases a JOIN technical_masks t ON t.id=a.mask_id"
+                                +" JOIN atoms n ON n.id=a.nick JOIN atoms i ON i.id=t.ident"
+                                +" JOIN atoms h ON h.id=t.host WHERE a.identity_id=?"
+                                +" AND (a.last_seen>=? OR "+pinned("a.identity_id")+")",
+                                new String[]{str(member),str(cutoff)})) {
+                            while(aliases.moveToNext())masks.add(new Mask(aliases));
+                        }
+                    }
+                    masks.sort((a,b)->Long.compare(b.lastSeen,a.lastSeen));
+                    if(!masks.isEmpty())selected.add(new IdentityGroup(node,groupNetwork,masks,null));
+                    else if(account!=null)selected.add(new IdentityGroup(0,account.network,Collections.emptyList(),account));
+                    else groupCount--;
+                } else if(account!=null) {
+                    if(groupCount++<offset)continue;
+                    if(selected.size()>=limit){more=true;break;}
+                    selected.add(new IdentityGroup(0,account.network,Collections.emptyList(),account));
+                }
+            }
+            if(more||!page.more)break;
+            rawOffset+=100;
+        }
+        return new GroupPage(selected,more);
+    }
+
     /** Exact matching API retained for callers that require the original semantics. */
     public synchronized SearchPage searchLocal(String network,SearchField field,String query,
                                                long now,int offset,int limit) {

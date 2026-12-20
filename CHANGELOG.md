@@ -2,6 +2,8 @@
 
 ## Non pubblicato
 
+- La ricerca dell’archivio raggruppa le osservazioni collegate e permette di espandere i valori osservati.
+
 - La scadenza facoltativa delle cronologie elimina i messaggi più vecchi del periodo scelto, mantenendo le conversazioni protette; per attivarla occorre impostare il numero di giorni.
 
 - Aggiunto il preset grafico **Tenue**, con palette viola-grigio e verde, font Atkinson e orario a destra.
