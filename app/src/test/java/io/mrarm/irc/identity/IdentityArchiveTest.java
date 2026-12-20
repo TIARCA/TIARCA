@@ -43,6 +43,18 @@ public class IdentityArchiveTest {
                 nick,"ident123","cloak.example","acct",at);
     }
 
+    @Test public void staleInventoryCannotEnableMaintenanceAfterArchiveGenerationChanges() {
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(sample("Nick",now))),
+                IdentityArchive.generation()));
+        String instance=archive.archiveInstance();
+        long previous=IdentityArchive.generation();
+        IdentityArchive.invalidatePending();
+        assertFalse(archive.finishPrivateInventory(instance,previous));
+        assertTrue(archive.needsQuotaPinInventory());
+        assertTrue(archive.finishPrivateInventory(instance,IdentityArchive.generation()));
+        assertFalse(archive.needsQuotaPinInventory());
+    }
+
     @Test public void archiveExpiryIsOptionalAndIndependentOfRecognitionFreshness() {
         IdentityArchiveSettings.setExpiryDays(context,0);
         long day=86400000L;
@@ -91,6 +103,34 @@ public class IdentityArchiveTest {
         archive.maintain(now,true,false);
         assertNull(archive.readAccountAnchor(previous));
         assertNotNull(archive.readAccountAnchor(current));
+    }
+
+    @Test public void importingReservesRetiredAccountIdsEvenWithAnOlderSequence() throws Exception {
+        IdentityArchiveSettings.setExpiryDays(context,0);
+        IdentityRecognition.Sample first=new IdentityRecognition.Sample("network-a",
+                io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,"Nick",null,null,"old-account",now-31L*86400000L);
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(first)),
+                IdentityArchive.generation()));
+        long old=archive.findAccountAnchor("network-a",io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,"old-account").id;
+        archive.maintain(now,true,false);
+        java.io.File staged=java.io.File.createTempFile("identity-sequence-", ".db",context.getNoBackupFilesDir());
+        try {
+            archive.snapshotTo(staged);
+            try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                    staged.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+                db.execSQL("UPDATE sqlite_sequence SET seq=0 WHERE name='account_anchors'");
+            }
+            assertTrue(archive.clear());
+            assertTrue(IdentityArchiveImport.begin());
+            try {archive.replaceFrom(staged,Collections.emptySet());}
+            finally {IdentityArchiveImport.end();}
+            IdentityRecognition.Sample fresh=new IdentityRecognition.Sample("network-a",
+                    io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,"Nick",null,null,"new-account",now);
+            assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(fresh)),
+                    IdentityArchive.generation()));
+            assertTrue(archive.findAccountAnchor("network-a",io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,"new-account").id>old);
+            assertNotNull(archive.readAccountAnchor(old));
+        } finally {staged.delete();}
     }
 
     private static void convertToV22(java.io.File file) {

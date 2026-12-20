@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.app.Application;
 import android.content.SharedPreferences;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -11,6 +13,8 @@ import java.util.List;
 
 import io.mrarm.irc.config.InterfaceSettingsRefreshState;
 import io.mrarm.irc.config.SettingsHelper;
+import io.mrarm.irc.config.UiSettingChangeCallback;
+import io.mrarm.irc.identity.IdentityArchiveSettings;
 import io.mrarm.irc.util.AppLocaleManager;
 import io.mrarm.irc.util.DiagnosticLog;
 import io.mrarm.irc.util.theme.AppearancePresetManager;
@@ -26,6 +30,15 @@ public class IRCApplication extends Application implements Application.ActivityL
     public static boolean isInBackground(){return background;}
     private List<PreExitCallback> mPreExitCallbacks = new ArrayList<>();
     private List<ExitCallback> mExitCallbacks = new ArrayList<>();
+    private final Handler identityMaintenanceTimer=new Handler(Looper.getMainLooper());
+    private final Runnable identityMaintenance=new Runnable() {
+        @Override public void run() {
+            if(!identityMaintenanceEnabled())return;
+            if(io.mrarm.irc.identity.IdentityArchive.exists(IRCApplication.this))
+                io.mrarm.irc.util.AppExecutors.IO.execute(IRCApplication.this::maintainIdentityArchive);
+            identityMaintenanceTimer.postDelayed(this,3_600_000L);
+        }
+    };
 
     @Override
     public void onCreate() {
@@ -35,18 +48,12 @@ public class IRCApplication extends Application implements Application.ActivityL
         if (android.os.Process.isIsolated())
             return;
         SettingsHelper.getInstance(this);
+        SettingsHelper.registerCallbacks(this);
+        scheduleIdentityMaintenance();
         // Do not initialize a new archive or capture its singleton on a background
         // thread when there is no history to maintain.
         if (io.mrarm.irc.identity.IdentityArchive.exists(this)) {
-            io.mrarm.irc.identity.IdentityArchive archive =
-                    io.mrarm.irc.identity.IdentityArchive.get(this);
-            io.mrarm.irc.util.AppExecutors.IO.execute(() -> {
-                try {
-                    archive.maintain(System.currentTimeMillis(), false);
-                } catch (RuntimeException e) {
-                    android.util.Log.w("IdentityArchive", "Archive maintenance failed");
-                }
-            });
+            io.mrarm.irc.util.AppExecutors.IO.execute(this::maintainIdentityArchive);
         }
         DiagnosticLog.initialize(this);
         installDiagnosticCrashHandler();
@@ -58,6 +65,27 @@ public class IRCApplication extends Application implements Application.ActivityL
         NotificationManager.createDefaultChannels(this);
         DirectShareManager.initialize(this);
         registerActivityLifecycleCallbacks(this);
+    }
+
+    private boolean identityMaintenanceEnabled() {
+        return IdentityArchiveSettings.sizeLimitMb(this)>0||IdentityArchiveSettings.expiryDays(this)>0;
+    }
+
+    @UiSettingChangeCallback(keys={IdentityArchiveSettings.SIZE_LIMIT_MB,IdentityArchiveSettings.EXPIRY_DAYS})
+    private void scheduleIdentityMaintenance() {
+        identityMaintenanceTimer.removeCallbacks(identityMaintenance);
+        if(identityMaintenanceEnabled())identityMaintenanceTimer.postDelayed(identityMaintenance,3_600_000L);
+    }
+
+    private void maintainIdentityArchive() {
+        try {
+            io.mrarm.irc.identity.IdentityArchive archive=io.mrarm.irc.identity.IdentityArchive.get(this);
+            if(archive.needsAccountPinInventory()||archive.needsQuotaPinInventory())
+                io.mrarm.irc.identity.PrivateHistoryManager.initializeAccountPins(this);
+            archive.maintain(System.currentTimeMillis(),false);
+        } catch(Exception e) {
+            android.util.Log.w("IdentityArchive","Archive maintenance failed",e);
+        }
     }
 
     private void installDiagnosticCrashHandler() {

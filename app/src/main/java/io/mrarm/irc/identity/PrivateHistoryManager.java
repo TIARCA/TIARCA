@@ -268,9 +268,8 @@ public final class PrivateHistoryManager {
                 Map<String,PrivateHistoryEntry> entries=withStorage(ctx,server,s->s.listPrivateHistories().get());
                 if(entries==null)reconcile(ctx,server,Collections.emptySet());
             }
-            archive.finishAccountPinInventory(namespace);
-            archive.finishQuotaPinInventory(namespace,generation);
-            archive.maintain(System.currentTimeMillis(),false);
+            if(archive.finishPrivateInventory(namespace,generation))
+                archive.maintain(System.currentTimeMillis(),false);
         }
     }
 

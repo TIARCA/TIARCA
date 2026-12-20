@@ -1283,6 +1283,13 @@ public final class IdentityArchive {
                 &&expectedInstance.equals(archiveInstance()))quotaPinInventoryReady=true;
     }
 
+    public synchronized boolean finishPrivateInventory(String expectedInstance,long expectedGeneration) {
+        if(expectedGeneration!=generation()||expectedInstance==null||!expectedInstance.equals(archiveInstance()))return false;
+        finishAccountPinInventory(expectedInstance);
+        quotaPinInventoryReady=true;
+        return true;
+    }
+
     private static boolean accountPinInventoryReady(SQLiteDatabase db) {
         try(Cursor c=db.rawQuery("SELECT account_pins_ready FROM identity_metadata WHERE id=1",null)) {
             return c.moveToFirst() && c.getInt(0)==1;
