@@ -9,6 +9,7 @@ import io.mrarm.chatlib.irc.dcc.DCCClientManager;
 import io.mrarm.chatlib.irc.dcc.DCCServerManager;
 import io.mrarm.chatlib.irc.dcc.DCCUtils;
 
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -59,7 +60,24 @@ public class MessageCommandHandler implements CommandHandler {
     public void handleLocal(ServerConnectionData connection, MessagePrefix sender, String command,
                             List<String> params, Map<String, String> tags, MessageInfo.DeliveryState state,
                             String error) throws InvalidMessageException {
-        handleWithState(connection, sender, command, params, tags, state, error);
+        // The sent message must always reach storage, even if identity routing fails.
+        List<Runnable> completions = new ArrayList<>();
+        if ("PRIVMSG".equals(command) && !params.isEmpty()) {
+            for (String nick : params.get(0).split(",")) {
+                try {
+                    Runnable completion = connection.beginPrivateLocalEcho(nick);
+                    if (completion != null) completions.add(completion);
+                } catch (RuntimeException ignored) { /* Do not lose the local echo. */ }
+            }
+        }
+        try {
+            handleWithState(connection, sender, command, params, tags, state, error);
+        } finally {
+            for (Runnable completion : completions) {
+                try { completion.run(); }
+                catch (RuntimeException ignored) { /* Keep the IRC connection usable. */ }
+            }
+        }
     }
 
     private void handleWithState(ServerConnectionData connection, MessagePrefix sender, String command,

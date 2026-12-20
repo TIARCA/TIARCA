@@ -558,14 +558,11 @@ public class ChatFragment extends Fragment implements
                 mSectionsPagerAdapter.updateChannelList();
                 int currentPosition = mSectionsPagerAdapter.findExactChannel(currentChannel);
                 if (currentChannel != null && currentPosition == 0) {
-                    int renamed = mSectionsPagerAdapter.findChannel(currentChannel);
-                    // A list difference alone cannot establish that the old PVT
-                    // and a new PVT are the same conversation. A real IRC rename
-                    // moves the same ChannelUIData instance before publishing.
-                    if (renamed > 0 && mSendHelper != null && mSendHelper.isBoundTo(
-                            mConnectionInfo.getChatUIData().getChannelData(
-                                    mSectionsPagerAdapter.getChannel(renamed))))
-                        currentPosition = renamed;
+                    // An explicit identity-verified alias also covers a merge into an
+                    // already-visible tab (where there is no newly added nickname).
+                    String alias=mConnectionInfo.resolveOpenPrivateAlias(currentChannel);
+                    if(alias!=null)
+                        currentPosition=mSectionsPagerAdapter.findExactChannel(alias);
                 }
                 mViewPager.setCurrentItem(currentPosition, false);
                 checkForAutoOpenChannel();

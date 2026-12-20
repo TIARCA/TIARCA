@@ -39,6 +39,40 @@ public class PrivateConversationLocalEchoTest {
         assertMessageStored(messages, "Resilienza");
     }
 
+    @Test
+    public void outgoingPrivateMessageReservesTabBeforeLocalEchoAndResolvesAfter() throws Exception {
+        ServerConnectionData connection = createConnection();
+        java.util.List<String> order = new java.util.ArrayList<>();
+        connection.setPrivateLocalEchoListener(nick -> {
+            assertEquals("NewNick",nick);
+            org.junit.Assert.assertFalse(connection.getJoinedChannelList().contains(nick));
+            order.add("reserve");
+            return () -> {
+                org.junit.Assert.assertTrue(connection.getJoinedChannelList().contains(nick));
+                order.add("resolve");
+            };
+        });
+        new MessageCommandHandler().handleLocal(connection,new MessagePrefix("self"),"PRIVMSG",
+                Arrays.asList("NewNick","Ciao"),Collections.emptyMap(),
+                MessageInfo.DeliveryState.UNCONFIRMED,null);
+        assertEquals(Arrays.asList("reserve","resolve"),order);
+        assertMessageStored((SimpleMessageStorageApi) connection.getMessageStorageApi(),"NewNick");
+    }
+
+    @Test
+    public void outgoingChannelMessagesDoNotInvokePrivateRoute() throws Exception {
+        ServerConnectionData connection = createConnection();
+        connection.onChannelJoined("#channel");
+        connection.setPrivateLocalEchoListener(nick -> {
+            org.junit.Assert.fail("Channel message routed as PVT");
+            return null;
+        });
+        new MessageCommandHandler().handleLocal(connection,new MessagePrefix("self"),"PRIVMSG",
+                Arrays.asList("#channel","Ciao"),Collections.emptyMap(),
+                MessageInfo.DeliveryState.UNCONFIRMED,null);
+        assertMessageStored((SimpleMessageStorageApi)connection.getMessageStorageApi(),"#channel");
+    }
+
     private ServerConnectionData createConnection() {
         ServerConnectionData connection = new ServerConnectionData();
         connection.setUserInfoApi(new SimpleUserInfoApi());

@@ -48,6 +48,15 @@ final class PrivateConversationAliases {
         return false;
     }
 
+    /** Collapse several backing query names into the same validated visible nickname. */
+    static void addVisible(List<String> visible,Map<String,String> aliases,String channel) {
+        String resolved=resolve(aliases,channel);
+        if(resolved==null)return;
+        for(String existing:visible)
+            if(existing.equalsIgnoreCase(resolved))return;
+        visible.add(resolved);
+    }
+
     static List<String> buildCloseTargets(Map<String, String> aliases, String visibleNick) {
         LinkedHashSet<String> targets = new LinkedHashSet<>();
         if (visibleNick == null || visibleNick.isEmpty())

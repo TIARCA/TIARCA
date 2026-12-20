@@ -2613,12 +2613,12 @@ public final class LuaScriptDispatcher {
                     logModerationSent(conn,current,request,request.channel,
                             notice?"NOTICE":"AVVISO PVT",target,"");
                 }
-                if(!notice&&!opened)main.post(() -> {
+                if(!notice&&!opened)conn.whenNewPrivateTabVisible(target,()->main.post(() -> {
                     if(conn.hasOpenConversation(target)) {
                         privateTabs.track(request.server,snapshot.id,target);
                         watchScriptPrivateTabs(conn,request.server);
                     }
-                });
+                }));
             };
             io.mrarm.chatlib.ResponseErrorCallback failure=ignored -> {
                 if(automatic)autoTransportFailed(conn,current,request,notice?"NOTICE":"AVVISO PVT");
@@ -2641,9 +2641,13 @@ public final class LuaScriptDispatcher {
         if (old != null && old.connection == connection) return;
         if (old != null)
             old.connection.removeOnChannelListChangeListener(old.listener);
+        java.util.concurrent.atomic.AtomicReference<List<String>> previous =
+                new java.util.concurrent.atomic.AtomicReference<>(connection.getChannels());
         ServerConnectionInfo.ChannelListChangeListener listener = (changed, channels) ->
                 main.post(() -> {
-                    privateTabs.prune(server, channels);
+                    // Resolve only the aliases confirmed by the central PVT router.
+                    privateTabs.reconcile(server,previous.getAndSet(channels),channels,
+                            changed::resolveOpenPrivateAlias);
                     if (!privateTabs.hasTracked(server)) unwatchScriptPrivateTabs(server);
                 });
         connection.addOnChannelListChangeListener(listener);

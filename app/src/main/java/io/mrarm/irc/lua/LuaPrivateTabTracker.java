@@ -40,6 +40,33 @@ final class LuaPrivateTabTracker {
         if (tabs.isEmpty()) byServer.remove(server);
     }
 
+    /** Preserve ownership across a confirmed rename, never claim a pre-existing manual tab. */
+    void reconcile(String server,List<String> previouslyOpen,List<String> currentlyOpen,
+                   java.util.function.Function<String,String> resolveAlias) {
+        Map<String,Owned> tabs=byServer.get(server);
+        if(tabs==null)return;
+        Set<String> previous=new HashSet<>(), open=new HashSet<>();
+        if(previouslyOpen!=null)for(String nick:previouslyOpen)
+            if(nick!=null)previous.add(nick.toLowerCase(Locale.ROOT));
+        if(currentlyOpen!=null)for(String nick:currentlyOpen)
+            if(nick!=null)open.add(nick.toLowerCase(Locale.ROOT));
+        Map<String,Owned> moved=new LinkedHashMap<>();
+        Set<String> conflicts=new HashSet<>();
+        for(Owned owned:new ArrayList<>(tabs.values())) {
+            if(open.contains(owned.nick.toLowerCase(Locale.ROOT)))continue;
+            String resolved=resolveAlias.apply(owned.nick);
+            if(resolved==null)continue;
+            String key=resolved.toLowerCase(Locale.ROOT);
+            if(!open.contains(key)||previous.contains(key))continue;
+            Owned other=moved.putIfAbsent(key,new Owned(owned.scriptId,resolved));
+            if(other!=null&&!other.scriptId.equals(owned.scriptId))conflicts.add(key);
+        }
+        prune(server,currentlyOpen);
+        for(Map.Entry<String,Owned> move:moved.entrySet())
+            if(!conflicts.contains(move.getKey()))
+                track(server,move.getValue().scriptId,move.getValue().nick);
+    }
+
     List<String> take(String server, String scriptId, List<String> currentlyOpen) {
         prune(server, currentlyOpen);
         List<String> result = new ArrayList<>();

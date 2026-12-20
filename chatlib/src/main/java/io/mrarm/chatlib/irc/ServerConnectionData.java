@@ -37,6 +37,23 @@ public class ServerConnectionData {
         if (privateNickChange != null) privateNickChange.accept(oldNick, newNick);
     }
 
+    // Local echo bypasses the remote PRIVMSG command wrapper. Let the app reserve
+    // a private query before chatlib publishes it, then resolve after storage is queued.
+    private volatile java.util.function.Function<String, Runnable> privateLocalEcho;
+
+    public void setPrivateLocalEchoListener(java.util.function.Function<String, Runnable> listener) {
+        privateLocalEcho = listener;
+    }
+
+    public Runnable beginPrivateLocalEcho(String nick) {
+        java.util.function.Function<String, Runnable> listener = privateLocalEcho;
+        if (listener == null || nick == null || nick.isEmpty()
+                || supportList.getSupportedChannelTypes().contains(nick.charAt(0))
+                || supportList.getStatusMessageChannel(nick) != null
+                || supportList.getCaseMapping().equals(nick, userNick)) return null;
+        return listener.apply(nick);
+    }
+
     public void setPassiveIdentityObserver(PassiveIdentityObserver observer) {
         passiveIdentityObserver = observer;
     }

@@ -90,15 +90,21 @@ public class ServerConnectionInfo {
     /** Old query nick -> current nick, for stale channel-list callbacks after NICK. */
     private final Map<String, String> mQueryNickAliases = new LinkedHashMap<>();
     private final Map<String, PendingPrivateOpen> mPendingPrivateOpens = new LinkedHashMap<>();
+    // One reconciliation per observed session/identity revision, not per PVT message.
+    private final Map<String, PrivateOpenCheck> mPrivateOpenChecks = new LinkedHashMap<>();
 
     private static final class PendingPrivateOpen {
         final String nick;
         final List<String> candidates;
         final long epoch, generation, revision;
         final Object token;
+        final boolean alreadyVisible;
         final List<Runnable> callbacks = new ArrayList<>();
-        PendingPrivateOpen(String nick, List<String> candidates, long epoch, Object token) {
+        final List<Runnable> newTabCallbacks = new ArrayList<>();
+        PendingPrivateOpen(String nick, List<String> candidates, long epoch, Object token,
+                           boolean alreadyVisible) {
             this.nick=nick; this.candidates=candidates; this.epoch=epoch; this.token=token;
+            this.alreadyVisible=alreadyVisible;
             generation=IdentityArchive.generation(); revision=IdentityArchive.moderationRevision();
         }
     }
@@ -183,6 +189,7 @@ public class ServerConnectionInfo {
         mState=ConnectionState.CONNECTING;
         mPrivateTransportEpoch++;
         mPendingPrivateOpens.clear();
+        mPrivateOpenChecks.clear();
         if(mPrivateHistoryRouter!=null)mPrivateHistoryRouter.reset();
         mUserDisconnectRequest=false;
 
@@ -246,6 +253,12 @@ public class ServerConnectionInfo {
             // structured regardless of whether the command came from the menu or /WHOWAS.
             WhowasCommandHandler.getOrInstall(monitoredConnectionData).setCallerIdListener(
                     nick -> NotificationManager.getInstance().processCallerIdRequest(this, nick));
+            monitoredConnectionData.setPrivateLocalEchoListener(nick -> {
+                if (isKnownServiceNick(nick)) return null;
+                if (monitoredConnectionData.getIdentityCache().get(nick)!=null)
+                    clearPrivateAliasForIncoming(nick);
+                return beginPrivateOpen(nick) ? () -> resolvePrivateOpen(nick) : null;
+            });
             monitoredConnectionData.setPrivateNickChangeListener((oldNick,newNick) -> {
                 if(!isKnownServiceNick(oldNick)&&hasOpenConversation(oldNick)) {
                     Runnable transition=router.capturePrivateNickChange(oldNick,newNick);
@@ -628,17 +641,27 @@ public class ServerConnectionInfo {
         if (!(api instanceof IRCConnection) || !isConnected() || nick==null || nick.isEmpty()
                 || isKnownServiceNick(nick)) return false;
         ServerConnectionData data=((IRCConnection)api).getServerConnectionData();
-        Object token=data.getIdentityCache().privateSessionToken(nick);
-        if(token==null)return false;
+        Object token, observation;
+        synchronized(data.getIdentityCache()) {
+            token=data.getIdentityCache().privateSessionToken(nick);
+            observation=data.getIdentityCache().get(nick);
+        }
+        if(token==null||observation==null)return false;
         synchronized(this) {
             String key=nick.toLowerCase(Locale.ROOT);
-            if(mPendingPrivateOpens.containsKey(key)||hasChannel(nick))return false;
+            if(mPendingPrivateOpens.containsKey(key))return false;
+            boolean alreadyVisible=hasChannel(nick);
+            long generation=IdentityArchive.generation(), revision=IdentityArchive.moderationRevision();
+            PrivateOpenCheck checked=mPrivateOpenChecks.get(key);
+            if(alreadyVisible&&checked!=null&&checked.matches(token,observation,generation,revision))return false;
             List<String> candidates=new ArrayList<>();
             if(mChannels!=null)for(String old:mChannels)
-                if(isPrivateConversationName(old)&&!isKnownServiceNick(old))candidates.add(old);
+                if(!data.getSupportList().getCaseMapping().equals(old,nick)
+                        &&isPrivateConversationName(old)&&!isKnownServiceNick(old))candidates.add(old);
             if(candidates.isEmpty())return false;
-            PendingPrivateOpen pending=new PendingPrivateOpen(nick,candidates,mPrivateTransportEpoch,token);
+            PendingPrivateOpen pending=new PendingPrivateOpen(nick,candidates,mPrivateTransportEpoch,token,alreadyVisible);
             mPendingPrivateOpens.put(key,pending);
+            mPrivateOpenChecks.put(key,new PrivateOpenCheck(token,observation,generation,revision));
             mPrivatePresenceHandler.postDelayed(()->finishPrivateOpen(pending,null),16000);
             return true;
         }
@@ -667,23 +690,30 @@ public class ServerConnectionInfo {
             try {
                 if(!privateOpenCurrent(pending,api)){finishPrivateOpen(pending,null);return;}
                 PrivateHistoryScope target=storage.getPrivateHistoryScope(nick).get();
-                String match=null;
+                List<String> matches=new ArrayList<>();
                 if(target!=null&&!target.owner.startsWith("session/"))for(String old:pending.candidates) {
                     PrivateHistoryScope previous=storage.getPrivateHistoryScope(old).get();
-                    if(!PrivateOpenIdentity.same(target,previous))continue;
-                    if(match!=null){finishPrivateOpen(pending,null);return;}
-                    match=old;
+                    if(PrivateOpenIdentity.same(target,previous))matches.add(old);
                 }
-                if(match==null||!privateOpenCurrent(pending,api)){finishPrivateOpen(pending,null);return;}
-                final String old=match;
-                api.sendWhois(old,info->finishPrivateOpen(pending,null),error->{
-                    if(error instanceof NumericReplyException
-                            && ((NumericReplyException)error).getErrorCommandId()==WhoisCommandHandler.ERR_NOSUCHNICK
-                            && privateOpenCurrent(pending,api)
-                            && api.getServerConnectionData().getIdentityCache().get(old)==null)
-                        finishPrivateOpen(pending,old);
-                    else finishPrivateOpen(pending,null);
-                });
+                if(matches.isEmpty()||!privateOpenCurrent(pending,api)){finishPrivateOpen(pending,null);return;}
+                // Multiple historical nicknames may already have their own duplicate tabs.
+                // Reconcile only those the server confirms are no longer online.
+                List<String> offline=Collections.synchronizedList(new ArrayList<>());
+                AtomicInteger remaining=new AtomicInteger(matches.size());
+                for(String old:matches) {
+                    Runnable done=()->{
+                        if(remaining.decrementAndGet()==0)
+                            finishPrivateOpen(pending,new ArrayList<>(offline));
+                    };
+                    api.sendWhois(old,info->done.run(),error->{
+                        if(error instanceof NumericReplyException
+                                && ((NumericReplyException)error).getErrorCommandId()==WhoisCommandHandler.ERR_NOSUCHNICK
+                                && privateOpenCurrent(pending,api)
+                                && api.getServerConnectionData().getIdentityCache().get(old)==null)
+                            offline.add(old);
+                        done.run();
+                    });
+                }
             } catch(Exception e) {
                 Log.w("ServerConnectionInfo","Private identity routing failed",e);
                 finishPrivateOpen(pending,null);
@@ -691,23 +721,55 @@ public class ServerConnectionInfo {
         });
     }
 
-    private void finishPrivateOpen(PendingPrivateOpen pending,String oldNick) {
+    private void finishPrivateOpen(PendingPrivateOpen pending,List<String> offline) {
         List<Runnable> callbacks;
         ChatApi api;
         synchronized(this) {
             String key=pending.nick.toLowerCase(Locale.ROOT);
             if(mPendingPrivateOpens.get(key)!=pending)return;
             api=mApi;
-            if(oldNick!=null && api instanceof IRCConnection
-                    && privateOpenCurrent(pending,(IRCConnection)api) && hasChannel(oldNick))
-                followIdentityPrivateNickChange(oldNick,pending.nick);
+            boolean merged=false;
+            if(offline!=null && api instanceof IRCConnection
+                    && privateOpenCurrent(pending,(IRCConnection)api)
+                    && (!pending.alreadyVisible || hasChannel(pending.nick))) {
+                for(String old:offline) {
+                    if(hasChannel(old) && ((IRCConnection)api).getServerConnectionData()
+                            .getIdentityCache().get(old)==null) {
+                        followIdentityPrivateNickChange(old,pending.nick,false);
+                        merged=true;
+                    }
+                }
+            }
             mPendingPrivateOpens.remove(key);
             callbacks=new ArrayList<>(pending.callbacks);
+            // A script must not acquire ownership of a user's already-open PVT.
+            if(!merged && !pending.alreadyVisible)callbacks.addAll(pending.newTabCallbacks);
         }
         if(api instanceof IRCConnection && pending.epoch==mPrivateTransportEpoch)
             setChannels(((IRCConnection)api).getServerConnectionData().getJoinedChannelList());
         if(api==getApiInstance() && pending.epoch==mPrivateTransportEpoch)
             for(Runnable callback:callbacks)callback.run();
+    }
+
+    /** Successful script sends may complete before the identity decision. */
+    public void whenNewPrivateTabVisible(String nick,Runnable callback) {
+        synchronized(this) {
+            PendingPrivateOpen pending=mPendingPrivateOpens.get(nick.toLowerCase(Locale.ROOT));
+            if(pending!=null) {
+                if(!pending.alreadyVisible)pending.newTabCallbacks.add(callback);
+                return;
+            }
+            for(String alias:mQueryNickAliases.values())
+                if(nick.equalsIgnoreCase(alias))return;
+            if(!hasChannel(nick))return;
+        }
+        callback.run();
+    }
+
+    /** Explicit, validated alias; never guess from a difference between two tab lists. */
+    public synchronized String resolveOpenPrivateAlias(String nick) {
+        String resolved=PrivateConversationAliases.resolve(mQueryNickAliases,nick);
+        return resolved!=null&&hasChannel(resolved)?resolved:null;
     }
 
     public synchronized ChatApi getApiInstance() {
@@ -828,7 +890,10 @@ public class ServerConnectionInfo {
                         info.getLoggedInAsAccount()==null?"*":info.getLoggedInAsAccount());
                 java.util.function.Supplier<PrivateHistoryScope> captured=mPrivateHistoryRouter.captureVerifiedPeer(nick);
                 if(captured!=null)storage.queuePrivateTransition(()->{
-                    if(epoch==mPrivateTransportEpoch){captured.get();storage.refreshPrivateHistory(nick);}
+                    if(epoch==mPrivateTransportEpoch){
+                        captured.get();storage.refreshPrivateHistory(nick);
+                        if(beginPrivateOpen(nick))resolvePrivateOpen(nick);
+                    }
                 });
             },error->{
                 if(epoch==mPrivateTransportEpoch&&isConnected()&&hasOpenConversation(nick)
@@ -966,6 +1031,10 @@ public class ServerConnectionInfo {
     /** A server NICK only changes the live destination. The identity-scoped
      * store has no nickname table to rename, and the previous row IDs survive. */
     private void followIdentityPrivateNickChange(String oldNick,String newNick) {
+        followIdentityPrivateNickChange(oldNick,newNick,true);
+    }
+
+    private void followIdentityPrivateNickChange(String oldNick,String newNick,boolean publish) {
         if(oldNick==null||newNick==null||oldNick.equalsIgnoreCase(newNick))return;
         if(mPrivateHistoryRouter!=null)mPrivateHistoryRouter.forget(oldNick);
         synchronized(this) {
@@ -977,8 +1046,10 @@ public class ServerConnectionInfo {
         mNotificationData.discardRenamedChannel(oldNick);
         // Update only the visible target; stored private rows retain their IDs.
         NotificationManager.getInstance().onPrivateConversationRenamed(this, oldNick, newNick);
-        List<String> channels = getChannels();
-        setChannels(channels == null ? Collections.emptyList() : channels);
+        if(publish) {
+            List<String> channels = getChannels();
+            setChannels(channels == null ? Collections.emptyList() : channels);
+        }
     }
 
     /** Deliberately conservative: an IRCop alone is not treated as a service. */
@@ -1122,27 +1193,18 @@ public class ServerConnectionInfo {
         List<String> normalized = new ArrayList<>();
         synchronized (this) {
             for (String channel : channels) {
-                if(channel!=null && mPendingPrivateOpens.containsKey(channel.toLowerCase(Locale.ROOT)))
-                    continue;
-                String resolved = channel;
-                String alias = channel == null ? null :
-                        mQueryNickAliases.get(channel.toLowerCase(Locale.ROOT));
-                if (alias != null)
-                    resolved = alias;
-                boolean duplicate = false;
-                for (String existing : normalized) {
-                    if (existing.equalsIgnoreCase(resolved)) {
-                        duplicate = true;
-                        break;
-                    }
-                }
-                if (!duplicate)
-                    normalized.add(resolved);
+                PendingPrivateOpen pending=channel==null?null:
+                        mPendingPrivateOpens.get(channel.toLowerCase(Locale.ROOT));
+                if(pending!=null&&!pending.alreadyVisible)continue;
+                PrivateConversationAliases.addVisible(normalized,mQueryNickAliases,channel);
             }
         }
         Collections.sort(normalized, String::compareToIgnoreCase);
         synchronized (this) {
             mChannels = normalized;
+            Set<String> retained=new LinkedHashSet<>(mPendingPrivateOpens.keySet());
+            for(String name:normalized)if(name!=null)retained.add(name.toLowerCase(Locale.ROOT));
+            mPrivateOpenChecks.keySet().retainAll(retained);
         }
         if (getApiInstance() instanceof ServerConnectionApi) {
             ServerConnectionData data =
