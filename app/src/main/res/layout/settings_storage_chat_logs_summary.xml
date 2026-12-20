@@ -76,6 +76,15 @@
         app:flexWrap="wrap">
 
         <Button
+            android:id="@+id/toggle_servers"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            style="@style/AppTheme.Widget.Button.Colored"
+            android:text="@string/storage_show_servers"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp" />
+
+        <Button
             android:id="@+id/clear_chat_logs"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

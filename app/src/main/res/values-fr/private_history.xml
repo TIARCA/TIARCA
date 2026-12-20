@@ -48,4 +48,6 @@
     <string name="history_size_limit_hint">Mio (1–1048576)</string>
     <string name="history_size_limit_note">La taille est estimée à partir des messages. Les conversations protégées et les messages du jour sont conservés ; la limite peut être dépassée.</string>
     <string name="history_size_limit_confirm">Cette limite peut supprimer automatiquement les anciens messages. Continuer ?</string>
+    <string name="storage_show_servers">Afficher les serveurs</string>
+    <string name="storage_hide_servers">Masquer les serveurs</string>
 </resources>

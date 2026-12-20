@@ -29,15 +29,21 @@ public class PrivateHistoryRouterTest {
         archive.clear();
         IdentityArchiveSettings.setEnabled(context,true);
         IdentityArchiveSettings.setRetentionDays(context,30);
+        IdentityArchiveSettings.setExpiryDays(context,30);
         now=System.currentTimeMillis();
     }
     @After public void cleanup() {
         archive.clear();
         io.mrarm.irc.util.DefaultPreferences.get(context).edit()
-                .remove(IdentityArchiveSettings.ENABLED).remove(IdentityArchiveSettings.RETENTION).commit();
+                .remove(IdentityArchiveSettings.ENABLED).remove(IdentityArchiveSettings.RETENTION)
+                .remove(IdentityArchiveSettings.EXPIRY_DAYS).commit();
     }
     private IdentityRecognition.Sample sample(String network,IRCCaseMapping mapping,String nick,String account,long at) {
         return new IdentityRecognition.Sample(network,mapping,nick,"distinctIdent","host",account,at);
+    }
+
+    private void markInventoryReady() {
+        archive.finishQuotaPinInventory(archive.archiveInstance(),IdentityArchive.generation());
     }
 
     @Test public void writingPinsAnUnkeyedOwnerBeforeMaintenanceCanExpireIt() {
@@ -50,7 +56,7 @@ public class PrivateHistoryRouterTest {
         long id=archive.findObservationNode(peer);
         assertTrue(id>0);
         assertTrue(archive.retained(id));
-        archive.maintain(now,true,false);
+        markInventoryReady(); archive.maintain(now,true,false);
         assertNotNull(archive.readIdentity(id));
         assertTrue(PrivateHistoryRouter.storedScope(archive,scope.owner,now).visibleOwners.contains(scope.owner));
     }
@@ -67,7 +73,7 @@ public class PrivateHistoryRouterTest {
         io.mrarm.chatlib.android.storage.PrivateHistoryScope reused=PrivateHistoryRouter.resolve(archive,
                 sample("one",RFC,"Marylean","someoneElse",now+2000),IdentityArchive.generation());
         assertTrue(reused.visibleOwners.contains(first.owner));
-        archive.maintain(now+60L*86400000L,true);
+        markInventoryReady(); archive.maintain(now+60L*86400000L,true);
         io.mrarm.chatlib.android.storage.PrivateHistoryScope later=PrivateHistoryRouter.resolve(archive,
                 sample("one",RFC,"Marylean_again","Marylean",now+60L*86400000L+1000),IdentityArchive.generation());
         assertEquals(first.owner,later.owner);
@@ -127,11 +133,11 @@ public class PrivateHistoryRouterTest {
         io.mrarm.chatlib.android.storage.PrivateHistoryScope second=PrivateHistoryRouter.resolve(archive,b,g);
         archive.pinPrivateOwner("server",first.owner);
         archive.pinPrivateOwner("server",second.owner);
-        archive.maintain(later,true);
+        markInventoryReady(); archive.maintain(later,true);
         archive.close();
         assertTrue(PrivateHistoryRouter.storedScope(archive,first.owner,later).visibleOwners.contains(second.owner));
         archive.reconcilePrivateOwners("server",Collections.singleton(first.owner));
-        archive.maintain(later,true);
+        markInventoryReady(); archive.maintain(later,true);
         assertFalse(PrivateHistoryRouter.storedScope(archive,first.owner,later).visibleOwners.contains(second.owner));
     }
 
@@ -141,7 +147,7 @@ public class PrivateHistoryRouterTest {
         assertNotNull(first);
         assertTrue(first.owner.contains("/account/"));
         long future=now+31L*86400000L;
-        archive.maintain(future,true);
+        markInventoryReady(); archive.maintain(future,true);
         assertNull(archive.findAccountAnchor("one",RFC,"Marylean"));
         io.mrarm.chatlib.android.storage.PrivateHistoryScope later=PrivateHistoryRouter.resolve(archive,
                 sample("one",RFC,"Marylean_again","Marylean",future),IdentityArchive.generation());
@@ -440,11 +446,11 @@ public class PrivateHistoryRouterTest {
         assertTrue(PrivateHistoryRouter.resolve(archive,first,g).visibleOwners.contains(session));
         assertEquals(scope.owner,PrivateHistoryRouter.storedScope(archive,session,now).owner);
         archive.reconcilePrivateOwners("server",Collections.singleton(session));
-        archive.maintain(now+60L*86400000L,true);
+        markInventoryReady(); archive.maintain(now+60L*86400000L,true);
         assertNotNull(archive.findAccountAnchor("one",RFC,"acct"));
         archive.reconcilePrivateOwners("server",Collections.emptySet());
         assertNull(archive.privateSessionTarget(session));
-        archive.maintain(now+60L*86400000L,true);
+        markInventoryReady(); archive.maintain(now+60L*86400000L,true);
         assertNull(archive.findAccountAnchor("one",RFC,"acct"));
     }
 
@@ -522,17 +528,17 @@ public class PrivateHistoryRouterTest {
         assertTrue(a.owner.contains("/node/"));
         archive.pinPrivateOwner("server1",a.owner);
         archive.pinPrivateOwner("server2",a.owner);
-        archive.maintain(later,true);
+        markInventoryReady(); archive.maintain(later,true);
         IdentityRecognition.Sample second=new IdentityRecognition.Sample(IdentityRecognition.SIMOSNAP,RFC,
                 "Clarice","android","SimosNap-b.example.net",null,later);
         assertTrue(PrivateHistoryRouter.resolve(archive,second,g).visibleOwners.contains(a.owner));
         archive.close();
         assertTrue(PrivateHistoryRouter.resolve(archive,second,g).visibleOwners.contains(a.owner));
         archive.reconcilePrivateOwners("server1",Collections.emptySet());
-        archive.maintain(later,true);
+        markInventoryReady(); archive.maintain(later,true);
         assertTrue(PrivateHistoryRouter.resolve(archive,second,g).visibleOwners.contains(a.owner));
         archive.reconcilePrivateOwners("server2",Collections.emptySet());
-        archive.maintain(later,true);
+        markInventoryReady(); archive.maintain(later,true);
         assertFalse(PrivateHistoryRouter.resolve(archive,second,g).visibleOwners.contains(a.owner));
     }
 
@@ -542,16 +548,16 @@ public class PrivateHistoryRouterTest {
         archive.pinPrivateOwner("server1",a.owner);
         archive.pinPrivateOwner("server2",a.owner);
         long later=now+31L*86400000L;
-        archive.maintain(later,true);
+        markInventoryReady(); archive.maintain(later,true);
         io.mrarm.chatlib.android.storage.PrivateHistoryScope b=PrivateHistoryRouter.resolve(archive,
                 sample("one",RFC,"Second","*",later),IdentityArchive.generation());
         assertTrue(b.visibleOwners.contains(a.owner));
         archive.reconcilePrivateOwners("server1",Collections.emptySet());
-        archive.maintain(later,true);
+        markInventoryReady(); archive.maintain(later,true);
         assertTrue(PrivateHistoryRouter.resolve(archive,sample("one",RFC,"Second","*",later),IdentityArchive.generation())
                 .visibleOwners.contains(a.owner));
         archive.reconcilePrivateOwners("server2",Collections.emptySet());
-        archive.maintain(later,true);
+        markInventoryReady(); archive.maintain(later,true);
         assertFalse(PrivateHistoryRouter.resolve(archive,sample("one",RFC,"Second","*",later),IdentityArchive.generation())
                 .visibleOwners.contains(a.owner));
     }

@@ -36,7 +36,7 @@ import java.util.Map;
 
 /** Local archive, not recognizer: caller assigns nodes, no IRC/text/account guesses. Serialized worker-only disk access; node IDs are archive-local. */
 public final class IdentityArchive {
-    public static final int SCHEMA_VERSION = 22;
+    public static final int SCHEMA_VERSION = 23;
     public static final int CACHE_IDENTITIES = 4096;
     static final int CACHE_BYTES = 2 * 1024 * 1024; // conservative estimated payload budget
     static final int BATCH_LIMIT = 512;
@@ -313,8 +313,8 @@ public final class IdentityArchive {
         if(mask==null)mask=committedMasks.get(key);
         if(mask==null){mask=maskRef(db,atoms,s);masks.put(key,mask);}
         String accountKey=accountKey(s);
-        db.delete("identity_aliases","mask_id=? AND nick_key=? AND last_seen<? AND NOT "+pinned("identity_aliases.identity_id"),
-                new String[]{str(mask.id),str(mask.nick),str(cutoff)});
+        // Expired recognition evidence remains available for archive browsing;
+        // resolveNode applies the separate technical cutoff before assigning ownership.
         long id=resolveNode(db,s,mask,cutoff,hint,false);
         if(id==AMBIGUOUS){
             // Preserve evidence without granting ownership to any candidate.
@@ -416,7 +416,7 @@ public final class IdentityArchive {
                 +" FROM (SELECT field,atom FROM key_parameters WHERE identity_id=? AND (last_seen>=? OR "+pinned("key_parameters.identity_id")+")"
                 +" UNION SELECT field,atom FROM parameter_blocks WHERE identity_id=?) p JOIN atoms a ON a.id=p.atom"
                 +" ORDER BY p.field,a.value LIMIT ? OFFSET ?",new String[]{str(node),str(node),
-                        str(now-IdentityArchiveSettings.retentionDays(context)*DAY_MS),str(node),str(limit),str(offset)})){
+                        str(IdentityArchiveSettings.archiveCutoff(context,now)),str(node),str(limit),str(offset)})){
             while(c.moveToNext())result.add(new Parameter(c));
         }
         return result;
@@ -759,6 +759,21 @@ public final class IdentityArchive {
         }
     }
 
+    /** Browsing only: use a historical account match only when it identifies one node. */
+    private long archivedAccountNodeForBrowser(long account) {
+        String sql="SELECT DISTINCT k.identity_id FROM archived_account_anchors x"
+                +" JOIN recognition_keys k ON k.p2=x.account AND k.kind=1 AND k.blocked=0"
+                +" JOIN identities t ON t.id=k.identity_id AND t.network=x.network"
+                +" JOIN atoms m ON m.id=k.p1 AND m.value=CASE x.mapping WHEN 1 THEN 'ASCII'"
+                +" WHEN 2 THEN 'RFC1459' ELSE 'STRICT_RFC1459' END"
+                +" WHERE x.id=? AND k.first_seen<=x.last_seen AND k.last_seen>=x.first_seen LIMIT 2";
+        try(Cursor c=store.getReadableDatabase().rawQuery(sql,new String[]{str(account)})) {
+            if(!c.moveToFirst())return 0;
+            long node=c.getLong(0);
+            return c.moveToNext()?0:node;
+        }
+    }
+
     synchronized void addAccountOwners(Set<String> owners,String instance,List<Long> nodes,long now) {
         for(int i=0;i<nodes.size();i+=128){
             String ids=nodes.subList(i,Math.min(i+128,nodes.size())).toString().replace('[','(').replace(']',')');
@@ -825,6 +840,7 @@ public final class IdentityArchive {
             for(int i=0;i<nodes.size()+accounts.size();i++) {
                 AccountAnchor account=i<nodes.size()?null:accounts.get(i-nodes.size());
                 long node=account==null?nodes.get(i):accountNode(account.id,now);
+                if(account!=null&&node==0)node=archivedAccountNodeForBrowser(account.id);
                 if(account!=null&&!seenAccounts.add(account.id))continue;
                 if(node>0) {
                     if(seenNodes.contains(node))continue;
@@ -834,7 +850,7 @@ public final class IdentityArchive {
                     if(groupCount++<offset)continue;
                     if(selected.size()>=limit){more=true;break;}
                     List<Mask> masks=new ArrayList<>();
-                    long cutoff=now-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
+                    long cutoff=IdentityArchiveSettings.archiveCutoff(context,now);
                     String groupNetwork=null;
                     for(long member:members) {
                         Snapshot snapshot=readIdentity(member);
@@ -886,7 +902,7 @@ public final class IdentityArchive {
         List<AccountAnchor> anchors=new ArrayList<>();
         if(!file.exists())return new SearchPage(hits,anchors,false);
         SQLiteDatabase db=store.getReadableDatabase();
-        long cutoff=now-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
+        long cutoff=IdentityArchiveSettings.archiveCutoff(context,now);
         List<String> args=new ArrayList<>();
         args.add(str(cutoff));
         if(network!=null)args.add(network);
@@ -925,7 +941,9 @@ public final class IdentityArchive {
             String condition=searchCondition("a.value","x.mapping",args,query,true,exact,wildcards);
             args.add(str(limit+1));args.add(str(offset));
             try(Cursor c=db.rawQuery("SELECT x.id,x.network,x.mapping,a.value,x.first_seen,x.last_seen"
-                    + " FROM account_anchors x JOIN atoms a ON a.id=x.account WHERE "
+                    + " FROM (SELECT id,network,mapping,account,first_seen,last_seen FROM account_anchors"
+                    + " UNION ALL SELECT id,network,mapping,account,first_seen,last_seen FROM archived_account_anchors) x"
+                    + " JOIN atoms a ON a.id=x.account WHERE "
                     +(network==null?"":"x.network=? AND ")+condition
                     +" ORDER BY x.last_seen DESC,x.id LIMIT ? OFFSET ?",args.toArray(new String[0]))) {
                 while(c.moveToNext())anchors.add(new AccountAnchor(c));
@@ -1256,7 +1274,8 @@ public final class IdentityArchive {
     }
 
     public synchronized boolean needsQuotaPinInventory() {
-        return file.exists() && IdentityArchiveSettings.sizeLimitMb(context)>0 && !quotaPinInventoryReady;
+        return file.exists() && (IdentityArchiveSettings.sizeLimitMb(context)>0
+                ||IdentityArchiveSettings.expiryDays(context)>0) && !quotaPinInventoryReady;
     }
 
     public synchronized void finishQuotaPinInventory(String expectedInstance,long expectedGeneration) {
@@ -1281,6 +1300,16 @@ public final class IdentityArchive {
         return "("+pinned("identity_links.left_id")+" AND "+pinned("identity_links.right_id")+")";
     }
 
+    private static String accountUnpinned() {
+        return " AND id NOT IN(SELECT account_id FROM private_account_pins)"
+                +" AND NOT EXISTS(SELECT 1 FROM private_history_pins p"
+                +" JOIN observed_nodes o ON o.identity_id=p.identity_id"
+                +" JOIN identities t ON t.id=o.identity_id"
+                +" JOIN recognition_keys k ON k.identity_id=o.identity_id AND k.kind=1"
+                +" WHERE t.network=account_anchors.network AND o.mapping=account_anchors.mapping"
+                +" AND k.p2=account_anchors.account)";
+    }
+
     private static final String ACCOUNT_ANCHOR_SELECT="SELECT x.id,x.network,x.mapping,a.value,x.first_seen,x.last_seen"
             +" FROM account_anchors x JOIN atoms a ON a.id=x.account";
 
@@ -1288,6 +1317,10 @@ public final class IdentityArchive {
         if(id<=0||!file.exists())return null;
         try(Cursor c=store.getReadableDatabase().rawQuery(ACCOUNT_ANCHOR_SELECT+" WHERE x.id=?",
                 new String[]{str(id)})) {
+            if(c.moveToFirst())return new AccountAnchor(c);
+        }
+        try(Cursor c=store.getReadableDatabase().rawQuery("SELECT x.id,x.network,x.mapping,a.value,x.first_seen,x.last_seen"
+                +" FROM archived_account_anchors x JOIN atoms a ON a.id=x.account WHERE x.id=?",new String[]{str(id)})) {
             return c.moveToFirst()?new AccountAnchor(c):null;
         }
     }
@@ -1595,12 +1628,14 @@ public final class IdentityArchive {
         if (now <= 0) throw new IllegalArgumentException("Invalid timestamp");
         if (!file.exists() || (!force && lastPrune != 0 && now >= lastPrune && now-lastPrune < DAY_MS)) return;
         // A newly enabled quota must not prune even by age before legacy PVT owners are inventoried.
-        if(IdentityArchiveSettings.sizeLimitMb(context)>0&&!quotaPinInventoryReady)return;
-        long cutoff = now - IdentityArchiveSettings.retentionDays(context)*DAY_MS;
+        if((IdentityArchiveSettings.sizeLimitMb(context)>0||IdentityArchiveSettings.expiryDays(context)>0)
+                &&!quotaPinInventoryReady)return;
+        long cutoff = IdentityArchiveSettings.archiveCutoff(context,now);
+        long accountCutoff = now - IdentityArchiveSettings.retentionDays(context)*DAY_MS;
         // Retention can delete and later reuse dictionary IDs.
         committedAtoms.clear();committedMasks.clear();
         SQLiteDatabase db = store.getWritableDatabase();
-        pruneBefore(db,cutoff);
+        pruneBefore(db,cutoff,accountCutoff);
         boolean retrySizeLimit=enforceSizeLimit(db,now);
         // Serialized worker maintenance only; small holes are reused by SQLite.
         try {
@@ -1616,7 +1651,7 @@ public final class IdentityArchive {
     }
 
     /** Reuse the same pin-aware deletion for age and size maintenance. */
-    private void pruneBefore(SQLiteDatabase db,long cutoff) {
+    private void pruneBefore(SQLiteDatabase db,long cutoff,long accountCutoff) {
         db.beginTransaction();
         try {
             db.delete("observed_nodes","last_seen < ? AND NOT "+pinned("observed_nodes.identity_id"),new String[]{str(cutoff)});
@@ -1631,15 +1666,15 @@ public final class IdentityArchive {
                     new Object[]{cutoff});
             if(accountPinInventoryReady(db)) {
                 // Account-owned PVT pins its ID; node-owned PVT may retain verified account evidence.
-                db.execSQL("DELETE FROM account_anchors WHERE last_seen<?"
-                        +" AND id NOT IN(SELECT account_id FROM private_account_pins)"
-                        +" AND NOT EXISTS(SELECT 1 FROM private_history_pins p"
-                        +" JOIN observed_nodes o ON o.identity_id=p.identity_id"
-                        +" JOIN identities t ON t.id=o.identity_id"
-                        +" JOIN recognition_keys k ON k.identity_id=o.identity_id AND k.kind=1"
-                        +" WHERE t.network=account_anchors.network AND o.mapping=account_anchors.mapping"
-                        +" AND k.p2=account_anchors.account)",new Object[]{cutoff});
+                String unpinned=accountUnpinned();
+                // Expired recognition anchors stay searchable until archive expiry.
+                db.execSQL("INSERT INTO archived_account_anchors(id,network,mapping,account,first_seen,last_seen)"
+                        +" SELECT id,network,mapping,account,first_seen,last_seen FROM account_anchors"
+                        +" WHERE last_seen<? AND last_seen>=?"+unpinned,new Object[]{accountCutoff,cutoff});
+                db.execSQL("DELETE FROM account_anchors WHERE last_seen<?"+unpinned,
+                        new Object[]{Math.max(cutoff,accountCutoff)});
             }
+            db.delete("archived_account_anchors","last_seen<?",new String[]{str(cutoff)});
             db.delete("unassigned_observations","last_seen<?",new String[]{str(cutoff)});
             db.execSQL("DELETE FROM technical_masks WHERE id NOT IN (SELECT mask_id FROM identity_aliases UNION SELECT mask_id FROM unassigned_observations)");
             db.execSQL("DELETE FROM atoms WHERE id NOT IN (SELECT nick FROM observed_nodes UNION SELECT ident FROM observed_nodes"
@@ -1649,7 +1684,7 @@ public final class IdentityArchive {
                     + " UNION SELECT nick FROM identity_aliases UNION SELECT nick_key FROM identity_aliases"
                     + " UNION SELECT account_key FROM identity_aliases UNION SELECT network FROM technical_masks"
                     + " UNION SELECT ident FROM technical_masks UNION SELECT host FROM technical_masks"
-                    + " UNION SELECT account FROM account_anchors)");
+                    + " UNION SELECT account FROM account_anchors UNION SELECT account FROM archived_account_anchors)");
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
@@ -1663,12 +1698,16 @@ public final class IdentityArchive {
         // Bounded work: one oldest timestamp per pass. PVT-pinned evidence is never a candidate.
         for(int pass=0;pass<16&&SQLiteCompactionPolicy.occupiedBytes(db)>limit;pass++) {
             long oldest;
-            try(Cursor c=db.rawQuery("SELECT min(last_seen) FROM observed_nodes WHERE last_seen<? AND NOT "
-                    +pinned("observed_nodes.identity_id"),new String[]{str(recent)})) {
+            try(Cursor c=db.rawQuery("SELECT min(stamp) FROM (SELECT last_seen stamp FROM observed_nodes WHERE last_seen<? AND NOT "
+                    +pinned("observed_nodes.identity_id")
+                    +" UNION ALL SELECT last_seen FROM account_anchors WHERE last_seen<?"+accountUnpinned()
+                    +" UNION ALL SELECT last_seen FROM archived_account_anchors WHERE last_seen<?"
+                    +" UNION ALL SELECT last_seen FROM unassigned_observations WHERE last_seen<?)",
+                    new String[]{str(recent),str(recent),str(recent),str(recent)})) {
                 if(!c.moveToFirst()||c.isNull(0))return false;
                 oldest=c.getLong(0);
             }
-            pruneBefore(db,oldest+1);
+            pruneBefore(db,oldest+1,oldest+1);
         }
         return SQLiteCompactionPolicy.occupiedBytes(db)>limit;
     }
@@ -1736,7 +1775,19 @@ public final class IdentityArchive {
                 imported=c.getString(0);
             }
             boolean same=current!=null&&current.equals(imported);
+            // Staging must remain a single file even when only high-water marks change.
+            try(Cursor c=incoming.rawQuery("PRAGMA journal_mode=DELETE",null)) {
+                if(!c.moveToFirst()||!"delete".equalsIgnoreCase(c.getString(0)))
+                    throw new java.io.IOException("Unable to prepare staged archive");
+            }
             long nodeHigh=0,accountHigh=0;
+            // Retired account IDs must remain reserved even on a different installation.
+            try(Cursor c=incoming.rawQuery("SELECT coalesce(max(id),0) FROM archived_account_anchors",null)) {
+                if(c.moveToFirst())accountHigh=c.getLong(0);
+            }
+            incoming.execSQL("UPDATE sqlite_sequence SET seq=max(seq,?) WHERE name='account_anchors'",new Object[]{accountHigh});
+            incoming.execSQL("INSERT INTO sqlite_sequence(name,seq) SELECT 'account_anchors',?"
+                    +" WHERE NOT EXISTS(SELECT 1 FROM sqlite_sequence WHERE name='account_anchors')",new Object[]{accountHigh});
             for(String owner:historyOwners) {
                 if(owner==null)continue;
                 String nodePrefix=imported+"/node/",accountPrefix=imported+"/account/";
@@ -1748,6 +1799,9 @@ public final class IdentityArchive {
                     catch(NumberFormatException error) {throw new IdentityArchiveImport.PrivateHistoryConflict("Invalid private history owner");}
                     if(id<=0||id==Long.MAX_VALUE)throw new IdentityArchiveImport.PrivateHistoryConflict("Invalid private history ID");
                     if(node)nodeHigh=Math.max(nodeHigh,id);else accountHigh=Math.max(accountHigh,id);
+                    if(account)try(Cursor c=incoming.rawQuery("SELECT 1 FROM archived_account_anchors WHERE id=?",new String[]{str(id)})) {
+                        if(c.moveToFirst())throw new IdentityArchiveImport.PrivateHistoryConflict("Private history refers to a retired account");
+                    }
                     String table=node?"identities":"account_anchors";
                     boolean importedHas;
                     try(Cursor c=incoming.rawQuery("SELECT 1 FROM "+table+" WHERE id=?",new String[]{str(id)})) {importedHas=c.moveToFirst();}
@@ -1770,12 +1824,7 @@ public final class IdentityArchive {
                 }
             }
             if(!same)return;
-            // Only the staged copy is changed; use a single-file journal before
-            // attaching the live archive and applying identifier high-water marks.
-            try(Cursor c=incoming.rawQuery("PRAGMA journal_mode=DELETE",null)) {
-                if(!c.moveToFirst()||!"delete".equalsIgnoreCase(c.getString(0)))
-                    throw new java.io.IOException("Unable to prepare staged archive");
-            }
+            // Only the staged copy is changed before attaching the live archive.
             incoming.execSQL("ATTACH DATABASE ? AS previous",new Object[]{file.getPath()});
             try {
                 incoming.beginTransaction();
@@ -1794,7 +1843,10 @@ public final class IdentityArchive {
                     try(Cursor c=incoming.rawQuery(identities,null)) {
                         if(c.moveToFirst())throw new java.io.IOException("Conflicting identity IDs in archive");
                     }
-                    String accounts="SELECT 1 FROM main.account_anchors i JOIN previous.account_anchors p ON p.id=i.id"
+                    String accounts="SELECT 1 FROM (SELECT id,network,mapping,account FROM main.account_anchors"
+                            +" UNION ALL SELECT id,network,mapping,account FROM main.archived_account_anchors) i"
+                            +" JOIN (SELECT id,network,mapping,account FROM previous.account_anchors"
+                            +" UNION ALL SELECT id,network,mapping,account FROM previous.archived_account_anchors) p ON p.id=i.id"
                             +" JOIN main.atoms a ON a.id=i.account JOIN previous.atoms b ON b.id=p.account"
                             +" WHERE i.network<>p.network OR i.mapping<>p.mapping OR a.value<>b.value LIMIT 1";
                     try(Cursor c=incoming.rawQuery(accounts,null)) {
@@ -1853,6 +1905,36 @@ public final class IdentityArchive {
                 && !new File(file.getPath()+"-shm").exists() && !new File(file.getPath()+"-journal").exists();
         if (!removed) Log.w("IdentityArchive","Archive deletion failed");
         return removed;
+    }
+
+    private static void createAliasTable(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE identity_aliases(identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,"
+                +"nick INTEGER NOT NULL REFERENCES atoms(id),mask_id INTEGER NOT NULL REFERENCES technical_masks(id),"
+                +"nick_key INTEGER NOT NULL REFERENCES atoms(id),account_key INTEGER NOT NULL REFERENCES atoms(id),"
+                +"first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,"
+                +"PRIMARY KEY(identity_id,mask_id,nick_key)) WITHOUT ROWID");
+        db.execSQL("CREATE INDEX identity_alias_expiry ON identity_aliases(last_seen)");
+        db.execSQL("CREATE INDEX identity_alias_lookup ON identity_aliases(mask_id,nick_key,account_key,last_seen)");
+    }
+
+    /** Caller owns a transaction; shared by the live database and validated imports. */
+    static void migrateAliasHistory(SQLiteDatabase db) {
+        db.execSQL("ALTER TABLE identity_aliases RENAME TO identity_aliases_v22");
+        db.execSQL("DROP INDEX IF EXISTS identity_alias_expiry");
+        db.execSQL("DROP INDEX IF EXISTS identity_alias_lookup");
+        createAliasTable(db);
+        db.execSQL("INSERT INTO identity_aliases(identity_id,nick,mask_id,nick_key,account_key,first_seen,last_seen)"
+                +" SELECT identity_id,nick,mask_id,nick_key,account_key,first_seen,last_seen FROM identity_aliases_v22");
+        db.execSQL("DROP TABLE identity_aliases_v22");
+        createArchivedAccounts(db);
+    }
+
+    private static void createArchivedAccounts(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS archived_account_anchors(id INTEGER PRIMARY KEY,"
+                +"network TEXT NOT NULL,mapping INTEGER NOT NULL CHECK(mapping BETWEEN 1 AND 3),"
+                +"account INTEGER NOT NULL REFERENCES atoms(id),first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS archived_account_expiry ON archived_account_anchors(last_seen)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS archived_account_lookup ON archived_account_anchors(network,mapping,account)");
     }
 
     private static final class Store extends SQLiteOpenHelper {
@@ -1928,12 +2010,7 @@ public final class IdentityArchive {
             db.execSQL("CREATE TABLE technical_masks(id INTEGER PRIMARY KEY,network INTEGER NOT NULL REFERENCES atoms(id),"
                     + "mapping INTEGER NOT NULL,ident INTEGER NOT NULL REFERENCES atoms(id),host INTEGER NOT NULL REFERENCES atoms(id),"
                     + "UNIQUE(network,mapping,ident,host))");
-            db.execSQL("CREATE TABLE identity_aliases(identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,"
-                    + "nick INTEGER NOT NULL REFERENCES atoms(id),mask_id INTEGER NOT NULL REFERENCES technical_masks(id),"
-                    + "nick_key INTEGER NOT NULL REFERENCES atoms(id),account_key INTEGER NOT NULL REFERENCES atoms(id),"
-                    + "first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,"
-                    + "PRIMARY KEY(identity_id,mask_id,nick_key),UNIQUE(mask_id,nick_key,account_key)) WITHOUT ROWID");
-            db.execSQL("CREATE INDEX identity_alias_expiry ON identity_aliases(last_seen)");
+            createAliasTable(db);
         }
         private void createEventTable(SQLiteDatabase db) {
             db.execSQL("CREATE TABLE identity_session_events(identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,"
@@ -1997,6 +2074,7 @@ public final class IdentityArchive {
                     + "network TEXT NOT NULL,mapping INTEGER NOT NULL CHECK(mapping BETWEEN 1 AND 3),"
                     + "account INTEGER NOT NULL REFERENCES atoms(id),first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,"
                     + "UNIQUE(network,mapping,account))");
+            createArchivedAccounts(db);
         }
 
         @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {
@@ -2007,6 +2085,8 @@ public final class IdentityArchive {
                 db.execSQL("DROP TABLE IF EXISTS unassigned_observations");
                 upgradeLegacy(db,oldVersion);
             }
+            if(oldVersion>=18&&oldVersion<23)migrateAliasHistory(db);
+            createArchivedAccounts(db);
             createUnassigned(db);
             // Old IP2 is exactly the new IP1 for long cloaks.
             String suffix=" AND CASE WHEN kind<7 THEN p3 ELSE p2 END IN(SELECT id FROM atoms WHERE value GLOB '1:[6-9]*' OR value GLOB '2:*')";

@@ -25,12 +25,14 @@ public class IdentityRecognitionArchiveTest {
         archive.clear();
         IdentityArchiveSettings.setEnabled(context,true);
         IdentityArchiveSettings.setRetentionDays(context,30);
+        IdentityArchiveSettings.setExpiryDays(context,30);
         now=System.currentTimeMillis();
     }
     @After public void cleanup() {
         archive.clear();
         io.mrarm.irc.util.DefaultPreferences.get(context).edit()
-                .remove(IdentityArchiveSettings.ENABLED).remove(IdentityArchiveSettings.RETENTION).commit();
+                .remove(IdentityArchiveSettings.ENABLED).remove(IdentityArchiveSettings.RETENTION)
+                .remove(IdentityArchiveSettings.EXPIRY_DAYS).commit();
     }
     private IdentityRecognition.Sample s(String network,String nick,String ident,String host,String account,long at) {
         return new IdentityRecognition.Sample(network,IRCCaseMapping.RFC1459,nick,ident,host,account,at);
@@ -40,6 +42,10 @@ public class IdentityRecognitionArchiveTest {
         for(IdentityRecognition.Sample sample:samples)events.add(new IdentityRecognition.Event(sample));
         assertTrue(archive.recordRecognitionBatch(events,IdentityArchive.generation()));
     }
+    private void markInventoryReady() {
+        archive.finishQuotaPinInventory(archive.archiveInstance(),IdentityArchive.generation());
+    }
+
     @Test public void describeEveryLongCloakKeyWithoutUsingOldArity() {
         IdentityRecognition.Sample sample=s(IdentityRecognition.SIMOSNAP,"Clarice","abcdef",
                 "SimosNap-a.b.c.d.e.IP",null,now);
@@ -99,7 +105,7 @@ public class IdentityRecognitionArchiveTest {
         IdentityRecognition.Sample old=s("one","Alice","abcdef","host1","account1",now-31L*86400000L);
         write(old);
         assertTrue(archive.findObservationNode(old)>0);
-        archive.maintain(now,true,false);
+        markInventoryReady(); archive.maintain(now,true,false);
         assertEquals(0,archive.findObservationNode(old));
         IdentityRecognition.Sample other=s("two","Alice","abcdef","host1","account1",now);
         IdentityRecognition.Sample fresh=s("one","Alice","abcdef","host1","account2",now);
@@ -120,7 +126,7 @@ public class IdentityRecognitionArchiveTest {
         assertNotNull(candidates.accountAnchor);
         assertEquals("account1",candidates.accountAnchor.account);
         assertFalse(candidates.ids.contains(oldNode));
-        archive.maintain(future,true);
+        markInventoryReady(); archive.maintain(future,true);
         assertEquals(1,archive.related(archive.findObservationNode(b),future,32).ids.size());
         assertNull(archive.readIdentity(oldNode));
         assertNull(archive.findCandidates(query,32).accountAnchor);
@@ -145,7 +151,7 @@ public class IdentityRecognitionArchiveTest {
         assertTrue(nextId>0);
         assertTrue(expiredId>0);
         try {
-            archive.maintain(now,true,false);
+            markInventoryReady(); archive.maintain(now,true,false);
             fail("Injected maintenance failure must be observable");
         } catch(android.database.sqlite.SQLiteException expected) {
             assertTrue(expected.getMessage().contains("test maintenance failure"));
@@ -160,7 +166,7 @@ public class IdentityRecognitionArchiveTest {
         // Recording still does not trigger a global prune after recovery.
         write(recent);
         assertNotNull(archive.readIdentity(expiredId));
-        archive.maintain(now,true,false);
+        markInventoryReady(); archive.maintain(now,true,false);
         assertEquals(0,archive.findObservationNode(expired));
         assertNull(archive.readIdentity(expiredId));
         assertEquals(nextId,archive.findObservationNode(next));
@@ -272,7 +278,7 @@ public class IdentityRecognitionArchiveTest {
                     IdentityRecognition.Kind.NICK_CHANGE)),IdentityArchive.generation()));
         }
         long future=now+31L*86400000L;
-        archive.maintain(future,true);
+        markInventoryReady(); archive.maintain(future,true);
         assertEquals(node,archive.findObservationNode(s("one","Nick0","abcdef","host","acct",future)));
         assertEquals(node,archive.findObservationNode(s("one","Nick40","abcdef","host","acct",future)));
     }
@@ -306,7 +312,7 @@ public class IdentityRecognitionArchiveTest {
             }
             try(android.database.Cursor c=db.rawQuery("PRAGMA foreign_key_check",null)){assertFalse(c.moveToFirst());}
         }
-        archive.maintain(now+31L*86400000L,true);
+        markInventoryReady(); archive.maintain(now+31L*86400000L,true);
         archive.close();
         try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
                 file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
@@ -358,12 +364,12 @@ public class IdentityRecognitionArchiveTest {
         assertEquals(node,archive.findObservationNode(a));
         assertEquals(node,archive.findObservationNode(b));
         assertEquals(account,archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"acct").id);
-        archive.maintain(now+31L*86400000L,true);
+        markInventoryReady(); archive.maintain(now+31L*86400000L,true);
         assertNotNull(archive.readIdentity(node));
         archive.close();
         try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
                 file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY)) {
-            assertEquals(22,db.getVersion());
+            assertEquals(IdentityArchive.SCHEMA_VERSION,db.getVersion());
             try(android.database.Cursor c=db.rawQuery("SELECT count(*) FROM technical_masks",null)) {
                 assertTrue(c.moveToFirst());assertEquals(1,c.getInt(0));
             }
@@ -402,7 +408,7 @@ public class IdentityRecognitionArchiveTest {
             android.database.Cursor c=db.rawQuery("SELECT k.kind,a.value,k.blocked,k.first_seen,k.last_seen"
                     +" FROM recognition_keys k JOIN atoms a ON a.id=CASE WHEN k.kind<7 THEN k.p3 ELSE k.p2 END"
                     +" WHERE k.kind IN(5,6,9,10) ORDER BY k.kind",null)) {
-            assertEquals(22,db.getVersion());
+            assertEquals(IdentityArchive.SCHEMA_VERSION,db.getVersion());
             for(int kind:new int[]{5,9}){
                 assertTrue(c.moveToNext());assertEquals(kind,c.getInt(0));
                 assertEquals(IdentityRecognition.pack("6","d","e"),c.getString(1));
@@ -456,7 +462,7 @@ public class IdentityRecognitionArchiveTest {
         IdentityRecognition.Sample refresh=new IdentityRecognition.Sample("one",IRCCaseMapping.RFC1459,
                 "Bob","abcdef","host","acct",now+20*day,"live:1");
         write(refresh);
-        archive.maintain(future,true);
+        markInventoryReady(); archive.maintain(future,true);
         assertTrue(archive.searchLocal("one",IdentityArchive.SearchField.NICK,"Alice",future,0,50).observations.isEmpty());
         assertTrue(archive.inspectMemberships(id,future,32).rows.stream().noneMatch(m->
                 "NICK_IDENT".equals(m.kind)&&IdentityArchive.describeKey(m.kind,m.key).contains("alice")));
@@ -583,7 +589,7 @@ public class IdentityRecognitionArchiveTest {
             assertEquals(now-500,c.getLong(2));assertEquals(now+1000,c.getLong(3));
             assertFalse(c.moveToNext());
         }
-        archive.maintain(now+31L*86400000L,true);
+        markInventoryReady(); archive.maintain(now+31L*86400000L,true);
         archive.close();
         try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
                 file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
@@ -652,7 +658,7 @@ public class IdentityRecognitionArchiveTest {
         IdentityRecognition.Sample refreshed=s("one","Alice","abcdef","host2","account2",future);
         write(refreshed);
         assertEquals(bi,archive.findObservationNode(refreshed));
-        archive.maintain(future,true);
+        markInventoryReady(); archive.maintain(future,true);
         assertNull(archive.readIdentity(ai)); // expired node is no longer retained
         assertEquals(1,archive.related(bi,future,512).ids.size());
         IdentityRecognition.Sample query=s("one","Alice","abcdef","host1","account1",future);
@@ -735,7 +741,7 @@ public class IdentityRecognitionArchiveTest {
             // Different nickname, ident and host every day; identical account.
             long at=first+d*day;
             write(s("one","Nick"+d,"ident"+d,"host"+d,"ACCT",at));
-            archive.maintain(at,true);
+            markInventoryReady(); archive.maintain(at,true);
         }
         long end=first+60*day;
         archive.close();
@@ -765,7 +771,7 @@ public class IdentityRecognitionArchiveTest {
                 assertFalse(c.moveToFirst());
             }
         }
-        archive.maintain(end+31*day,true);
+        markInventoryReady(); archive.maintain(end+31*day,true);
         IdentityRecognition.Sample later=s("one","Later","another","newhost","acct",end+31*day);
         IdentityArchive.Candidates expired=archive.findCandidates(later,512);
         assertTrue(expired.ids.isEmpty());
@@ -817,19 +823,19 @@ public class IdentityRecognitionArchiveTest {
         archive.pinPrivateOwner("server1",owner);
         archive.pinPrivateOwner("server2",owner);
         archive.pinPrivateOwner("server1",ns+"/node/"+archive.findObservationNode(c));
-        archive.maintain(now+30*day,true);
+        markInventoryReady(); archive.maintain(now+30*day,true);
         assertNotNull(archive.readAccountAnchor(unused));
-        archive.maintain(now+31*day,true);
+        markInventoryReady(); archive.maintain(now+31*day,true);
         assertNull(archive.readAccountAnchor(unused));
         assertEquals(account,archive.readAccountAnchor(account).id);
         assertNotNull(archive.readAccountAnchor(nodeAccount));
         archive.close();
         archive.reconcilePrivateOwners("server1",Collections.emptySet());
-        archive.maintain(now+31*day,true);
+        markInventoryReady(); archive.maintain(now+31*day,true);
         assertNotNull(archive.readAccountAnchor(account));
         assertNull(archive.readAccountAnchor(nodeAccount));
         archive.reconcilePrivateOwners("server2",Collections.emptySet());
-        archive.maintain(now+31*day,true);
+        markInventoryReady(); archive.maintain(now+31*day,true);
         assertNull(archive.readAccountAnchor(account));
     }
 
@@ -848,13 +854,13 @@ public class IdentityRecognitionArchiveTest {
             db.setVersion(15);
         }
         assertTrue(archive.needsAccountPinInventory());
-        archive.maintain(now+31L*86400000L,true);
+        markInventoryReady(); archive.maintain(now+31L*86400000L,true);
         assertNotNull(archive.readAccountAnchor(account));
         assertNotNull(archive.readAccountAnchor(unused));
         archive.reconcilePrivateOwners("server",Collections.singleton(ns+"/account/"+account));
         archive.finishAccountPinInventory(ns);
         assertFalse(archive.needsAccountPinInventory());
-        archive.maintain(now+31L*86400000L,true);
+        markInventoryReady(); archive.maintain(now+31L*86400000L,true);
         assertNotNull(archive.readAccountAnchor(account));
         assertNull(archive.readAccountAnchor(unused));
     }
@@ -885,7 +891,7 @@ public class IdentityRecognitionArchiveTest {
         assertEquals(account,archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"acct").id);
         assertEquals(1,archive.searchLocal("one",IdentityArchive.SearchField.ACCOUNT,"acct",now,0,50).accounts.size());
         assertEquals("Alice",archive.readIdentity(node).masks.get(0).nick);
-        archive.maintain(now+31L*86400000L,true);
+        markInventoryReady(); archive.maintain(now+31L*86400000L,true);
         assertNotNull(archive.readIdentity(node));
         archive.close();
         try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(

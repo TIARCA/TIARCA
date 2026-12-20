@@ -29,12 +29,14 @@ public class IdentityArchiveBrowserTest {
         archive.clear();
         IdentityArchiveSettings.setEnabled(context,true);
         IdentityArchiveSettings.setRetentionDays(context,30);
+        IdentityArchiveSettings.setExpiryDays(context,30);
         now=System.currentTimeMillis();
     }
     @After public void cleanup() {
         archive.clear();
         io.mrarm.irc.util.DefaultPreferences.get(context).edit()
-                .remove(IdentityArchiveSettings.ENABLED).remove(IdentityArchiveSettings.RETENTION).commit();
+                .remove(IdentityArchiveSettings.ENABLED).remove(IdentityArchiveSettings.RETENTION)
+                .remove(IdentityArchiveSettings.EXPIRY_DAYS).commit();
     }
     private IdentityRecognition.Sample s(String network,IRCCaseMapping mapping,String nick,String ident,
                                          String host,String account,long at) {
@@ -52,6 +54,10 @@ public class IdentityArchiveBrowserTest {
                                                long at,int offset,int limit) {
         return archive.searchLocal(network,field,q,at,offset,limit);
     }
+    private void markInventoryReady() {
+        archive.finishQuotaPinInventory(archive.archiveInstance(),IdentityArchive.generation());
+    }
+
     @Test public void searchIsLocalExactScopedAndCaseMappingAware() {
         IdentityRecognition.Sample a=s("one","Alice[","abcdef","Cloak.One","Acc[",now);
         IdentityRecognition.Sample b=s("one",IRCCaseMapping.ASCII,"Alice[","otherid","cloak.two","Acc[",now);
@@ -102,7 +108,7 @@ public class IdentityArchiveBrowserTest {
         IdentityArchive.SearchPage after=search("one",IdentityArchive.SearchField.ACCOUNT,"acct",now+31*DAY,0,50);
         assertTrue(after.observations.isEmpty());
         assertEquals(1,after.accounts.size());
-        archive.maintain(now+31*DAY,true);
+        markInventoryReady(); archive.maintain(now+31*DAY,true);
         // Unpinned accounts now expire with the ordinary archive retention.
         assertTrue(search("one",IdentityArchive.SearchField.ACCOUNT,"acct",now+31*DAY,0,50).accounts.isEmpty());
         assertNull(archive.readAccountAnchor(after.accounts.get(0).id));
@@ -115,14 +121,14 @@ public class IdentityArchiveBrowserTest {
         long account=archive.findAccountAnchor("one",IRCCaseMapping.RFC1459,"acct").id;
         archive.pinPrivateOwner("server",archive.archiveInstance()+"/account/"+account);
         long later=now+31*DAY;
-        archive.maintain(later,true);
+        markInventoryReady(); archive.maintain(later,true);
         assertTrue(archive.retained(id));
         assertEquals(id,search("one",IdentityArchive.SearchField.HOST,"host",later,0,50).observations.get(0).id);
         IdentityArchive.Membership key=archive.inspectMemberships(id,later,128).rows.stream()
                 .filter(m->"NICK_IDENT".equals(m.kind)).findFirst().get();
         assertTrue(archive.setMembershipBlocked(key,g,later,true));
         archive.reconcilePrivateOwners("server",Collections.emptySet());
-        archive.maintain(later,true);
+        markInventoryReady(); archive.maintain(later,true);
         assertFalse(archive.retained(id));
         assertTrue(search("one",IdentityArchive.SearchField.HOST,"host",later,0,50).observations.isEmpty());
     }

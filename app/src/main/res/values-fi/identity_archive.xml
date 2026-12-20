@@ -22,4 +22,6 @@
     <string name="identity_archive_size_limit_title">Identiteettiarkiston enimmäiskoko</string>
     <string name="identity_archive_size_limit_note">Raja käyttää tietokannan varattuja sivuja. Tuoreet havainnot ja yksityisviesteihin liittyvät identiteetit säilytetään, joten tiedosto voi ylittää rajan.</string>
     <string name="identity_archive_size_limit_confirm">Vanhoja suojaamattomia identiteettitietoja voidaan poistaa automaattisesti. Jatketaanko?</string>
+    <string name="identity_archive_expiry_title">Poista identiteettihavainnot ajan jälkeen</string>
+    <string name="identity_archive_expiry_confirm">Poistetaanko suojaamattomat yli %1$d päivää vanhat identiteettihavainnot? Yksityisviestien tiedot säilytetään.</string>
 </resources>

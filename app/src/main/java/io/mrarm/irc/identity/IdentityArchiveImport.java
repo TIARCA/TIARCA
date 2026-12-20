@@ -54,17 +54,25 @@ public final class IdentityArchiveImport {
                 if(zip.getNextEntry()!=null)throw new IOException("Unexpected archive entry");
                 out.getFD().sync();
             }
+            validate(file,true);
+            migrateV22(file);
             validate(file);
             ok=true;return file;
         } finally {if(!ok)discard(file);}
     }
 
     public static void validate(File file) throws IOException {
+        validate(file,false);
+    }
+
+    private static void validate(File file,boolean allowV22) throws IOException {
         if(file==null||!file.isFile()||file.length()==0||file.length()>MAX_BYTES)
             throw new IOException("Invalid identity archive file");
         try(SQLiteDatabase db=SQLiteDatabase.openDatabase(file.getPath(),null,
                 SQLiteDatabase.OPEN_READONLY|SQLiteDatabase.NO_LOCALIZED_COLLATORS)) {
-            if(db.getVersion()!=IdentityArchive.SCHEMA_VERSION)throw new IOException("Unsupported identity archive version");
+            int version=db.getVersion();
+            if(version!=IdentityArchive.SCHEMA_VERSION&&!(allowV22&&version==22))
+                throw new IOException("Unsupported identity archive version");
             try(Cursor c=db.rawQuery("PRAGMA quick_check",null)) {
                 if(!c.moveToFirst()||!"ok".equalsIgnoreCase(c.getString(0))||c.moveToNext())
                     throw new IOException("Identity archive integrity check failed");
@@ -106,6 +114,17 @@ public final class IdentityArchiveImport {
                 "SELECT mask_id,nick,account,first_seen,last_seen FROM unassigned_observations LIMIT 0",
                 "SELECT name,seq FROM sqlite_sequence LIMIT 0"};
             for(String query:queries)try(Cursor ignored=db.rawQuery(query,null)){ignored.getColumnCount();}
+            if(version>=23) {
+                try(Cursor ignored=db.rawQuery("SELECT id,network,mapping,account,first_seen,last_seen FROM archived_account_anchors LIMIT 0",null)) {
+                    ignored.getColumnCount();
+                }
+                try(Cursor overlap=db.rawQuery("SELECT 1 FROM archived_account_anchors a JOIN account_anchors b ON a.id=b.id LIMIT 1",null)) {
+                    if(overlap.moveToFirst())throw new IOException("Duplicate account identity in archive");
+                }
+                try(Cursor invalid=db.rawQuery("SELECT 1 FROM archived_account_anchors WHERE id<=0 OR id=9223372036854775807 LIMIT 1",null)) {
+                    if(invalid.moveToFirst())throw new IOException("Invalid archived account identity");
+                }
+            }
             String instance;
             try(Cursor c=db.rawQuery("SELECT instance,account_pins_ready FROM identity_metadata WHERE id=1",null)) {
                 if(!c.moveToFirst())throw new IOException("Missing archive identity");
@@ -130,6 +149,22 @@ public final class IdentityArchiveImport {
             }
         } catch(android.database.SQLException error) {
             throw new IOException("Unable to read identity archive",error);
+        }
+    }
+
+    private static void migrateV22(File file) throws IOException {
+        try(SQLiteDatabase db=SQLiteDatabase.openDatabase(file.getPath(),null,
+                SQLiteDatabase.OPEN_READWRITE|SQLiteDatabase.NO_LOCALIZED_COLLATORS)) {
+            if(db.getVersion()!=22)return;
+            db.beginTransaction();
+            try {
+                IdentityArchive.migrateAliasHistory(db);
+                db.setVersion(IdentityArchive.SCHEMA_VERSION);
+                db.setTransactionSuccessful();
+            } finally {db.endTransaction();}
+            if(db.isWriteAheadLoggingEnabled())db.disableWriteAheadLogging();
+        } catch(android.database.SQLException error) {
+            throw new IOException("Unable to migrate identity archive",error);
         }
     }
 }

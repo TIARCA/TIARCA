@@ -48,4 +48,6 @@
     <string name="history_size_limit_hint">MiB (1–1048576)</string>
     <string name="history_size_limit_note">Size is estimated from message data. Protected conversations and today’s messages are kept; the limit may therefore be exceeded.</string>
     <string name="history_size_limit_confirm">Enabling this limit can delete older messages automatically. Continue?</string>
+    <string name="storage_show_servers">Show servers</string>
+    <string name="storage_hide_servers">Hide servers</string>
 </resources>

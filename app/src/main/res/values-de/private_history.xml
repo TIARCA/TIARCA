@@ -48,4 +48,6 @@
     <string name="history_size_limit_hint">MiB (1–1048576)</string>
     <string name="history_size_limit_note">Die Größe wird anhand der Nachrichtendaten geschätzt. Geschützte Unterhaltungen und heutige Nachrichten bleiben erhalten; das Limit kann überschritten werden.</string>
     <string name="history_size_limit_confirm">Dieses Limit kann ältere Nachrichten automatisch löschen. Fortfahren?</string>
+    <string name="storage_show_servers">Server anzeigen</string>
+    <string name="storage_hide_servers">Server ausblenden</string>
 </resources>

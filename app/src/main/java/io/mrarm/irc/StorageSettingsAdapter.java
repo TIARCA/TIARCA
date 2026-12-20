@@ -50,6 +50,7 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
     private SpaceCalculateTask mAsyncTask = null;
     private long mConfigurationSize = 0L;
     private long mIdentityArchiveBytes = -1L;
+    private boolean mServersExpanded;
 
     public StorageSettingsAdapter(Context context) {
         refreshServerLogs(context);
@@ -75,8 +76,8 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
             }
         }
         mServerLogEntries.add(index, entry);
-        notifyItemInserted(4 + index);
-        notifyItemChanged(0);
+        if(mServersExpanded)notifyItemInserted(4 + index);
+        notifyItemChanged(3);
     }
 
     @Override
@@ -122,19 +123,19 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
 
     @Override
     public int getItemCount() {
-        return 1 + mServerLogEntries.size() + 4;
+        return 5 + (mServersExpanded?mServerLogEntries.size():0);
     }
 
     @Override
     public int getItemViewType(int position) {
-        if (position == 0)
-            return TYPE_SERVER_LOGS_SUMMARY;
-        if (position == 1) return TYPE_IDENTITY_ARCHIVE;
-        if (position == 2) return TYPE_PRIVATE_HISTORY;
-        if (position == 3) return TYPE_CHANNEL_HISTORY;
-        if (position >= 4 && position < 4 + mServerLogEntries.size())
+        if (position == 0) return TYPE_IDENTITY_ARCHIVE;
+        if (position == 1) return TYPE_PRIVATE_HISTORY;
+        if (position == 2) return TYPE_CHANNEL_HISTORY;
+        if (position == 3) return TYPE_SERVER_LOGS_SUMMARY;
+        int servers=mServersExpanded?mServerLogEntries.size():0;
+        if (position >= 4 && position < 4 + servers)
             return TYPE_SERVER_LOGS;
-        if (position == 4 + mServerLogEntries.size())
+        if (position == 4 + servers)
             return TYPE_CONFIGURATION_SUMMARY;
         return -1;
     }
@@ -143,11 +144,14 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
 
         private SimpleBarChart mChart;
         private TextView mTotal;
+        private android.widget.Button mToggleServers;
 
         public ServerLogsSummaryHolder(View view) {
             super(view);
             mChart = view.findViewById(R.id.chart);
             mTotal = view.findViewById(R.id.total_value);
+            mToggleServers=view.findViewById(R.id.toggle_servers);
+            mToggleServers.setOnClickListener(v->{mServersExpanded=!mServersExpanded;notifyDataSetChanged();});
             view.findViewById(R.id.clear_chat_logs).setOnClickListener((View v) -> {
                 new AlertDialog.Builder(v.getContext())
                         .setTitle(R.string.pref_storage_clear_all_chat_logs)
@@ -161,6 +165,7 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
         }
 
         public void bind() {
+            mToggleServers.setText(mServersExpanded?R.string.storage_hide_servers:R.string.storage_show_servers);
             int count = Math.min(4, mServerLogEntries.size());
             long total = 0;
             if (count > 0) {
@@ -283,6 +288,7 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
             boolean enabled = io.mrarm.irc.identity.IdentityArchiveSettings.isEnabled(ctx);
             int days = io.mrarm.irc.identity.IdentityArchiveSettings.retentionDays(ctx);
             int limit = io.mrarm.irc.identity.IdentityArchiveSettings.sizeLimitMb(ctx);
+            int expiry = io.mrarm.irc.identity.IdentityArchiveSettings.expiryDays(ctx);
             String[] options = {
                     ctx.getString(enabled ? R.string.identity_archive_disable : R.string.identity_archive_enable),
                     ctx.getString(R.string.identity_archive_retention, days),
@@ -291,7 +297,9 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
                     ctx.getString(R.string.identity_archive_export),
                     ctx.getString(R.string.identity_archive_import),
                     ctx.getString(R.string.identity_archive_size_limit,limit==0
-                            ?ctx.getString(R.string.private_history_unlimited):limit+" MiB")
+                            ?ctx.getString(R.string.private_history_unlimited):limit+" MiB"),
+                    ctx.getString(R.string.private_history_period,expiry==0
+                            ?ctx.getString(R.string.private_history_unlimited):ctx.getString(R.string.identity_archive_days,expiry))
             };
             new AlertDialog.Builder(ctx)
                     .setTitle(mIdentityArchiveBytes < 0 ? ctx.getString(R.string.identity_archive_title)
@@ -332,12 +340,41 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
                             }
                         } else if (which == 6) {
                             chooseSizeLimit(ctx,limit);
+                        } else if (which == 7) {
+                            chooseExpiry(ctx,expiry);
                         } else {
                             io.mrarm.irc.dialog.IdentityArchiveBrowser.confirmReset(ctx,()->refreshServerLogs(ctx));
                         }
                     })
                     .setNegativeButton(R.string.action_cancel, null)
                     .show();
+        }
+
+        private void chooseExpiry(Context ctx,int current) {
+            android.widget.EditText input=new android.widget.EditText(ctx);
+            input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            input.setHint(R.string.history_expiry_days_hint);
+            if(current>0)input.setText(Integer.toString(current));
+            AlertDialog dialog=new AlertDialog.Builder(ctx).setTitle(R.string.identity_archive_expiry_title)
+                    .setView(input).setNegativeButton(R.string.action_cancel,null)
+                    .setNeutralButton(R.string.private_history_unlimited,(d,w)->{
+                        io.mrarm.irc.identity.IdentityArchiveSettings.setExpiryDays(ctx,0);
+                        showArchiveOptions(ctx);
+                    }).setPositiveButton(android.R.string.ok,null).create();
+            dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+                int value;
+                try {value=Integer.parseInt(input.getText().toString());}
+                catch(NumberFormatException e) {input.setError(ctx.getString(R.string.history_expiry_days_hint));return;}
+                if(value<1||value>36500){input.setError(ctx.getString(R.string.history_expiry_days_hint));return;}
+                dialog.dismiss();
+                new AlertDialog.Builder(ctx).setMessage(ctx.getString(R.string.identity_archive_expiry_confirm,value))
+                        .setNegativeButton(R.string.action_cancel,(d,w)->showArchiveOptions(ctx))
+                        .setPositiveButton(android.R.string.ok,(d,w)->{
+                            io.mrarm.irc.identity.IdentityArchiveSettings.setExpiryDays(ctx,value);
+                            runArchiveTask(ctx,false);
+                        }).show();
+            }));
+            dialog.show();
         }
 
         private void chooseSizeLimit(Context ctx,int current) {
@@ -378,7 +415,8 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
             AppExecutors.IO.execute(() -> {
                 boolean success = true;
                 try {
-                    if(!clear&&io.mrarm.irc.identity.IdentityArchiveSettings.sizeLimitMb(ctx)>0)
+                    if(!clear&&(io.mrarm.irc.identity.IdentityArchiveSettings.sizeLimitMb(ctx)>0
+                            ||io.mrarm.irc.identity.IdentityArchiveSettings.expiryDays(ctx)>0))
                         io.mrarm.irc.identity.PrivateHistoryManager.initializeAccountPins(ctx);
                     io.mrarm.irc.identity.IdentityArchive archive =
                             io.mrarm.irc.identity.IdentityArchive.get(ctx);
@@ -450,7 +488,7 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
                 StorageSettingsAdapter adapter = mAdapter.get();
                 if (adapter == null || adapter.mAsyncTask != this) return;
                 adapter.mIdentityArchiveBytes = identityBytes;
-                adapter.notifyItemChanged(1);
+                adapter.notifyItemChanged(0);
             });
             long dataBlockSize = getBlockSize(mDataDir);
             long dataSize = 0L;

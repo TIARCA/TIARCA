@@ -48,4 +48,6 @@
     <string name="history_size_limit_hint">MiB (1–1048576)</string>
     <string name="history_size_limit_note">Dimensiunea este estimată din datele mesajelor. Conversațiile protejate și mesajele de azi sunt păstrate; limita poate fi depășită.</string>
     <string name="history_size_limit_confirm">Această limită poate șterge automat mesaje vechi. Continuați?</string>
+    <string name="storage_show_servers">Arată serverele</string>
+    <string name="storage_hide_servers">Ascunde serverele</string>
 </resources>

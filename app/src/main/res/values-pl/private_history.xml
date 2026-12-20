@@ -48,4 +48,6 @@
     <string name="history_size_limit_hint">MiB (1–1048576)</string>
     <string name="history_size_limit_note">Rozmiar jest szacowany na podstawie wiadomości. Chronione rozmowy i dzisiejsze wiadomości pozostają; limit może zostać przekroczony.</string>
     <string name="history_size_limit_confirm">Limit może automatycznie usuwać starsze wiadomości. Kontynuować?</string>
+    <string name="storage_show_servers">Pokaż serwery</string>
+    <string name="storage_hide_servers">Ukryj serwery</string>
 </resources>

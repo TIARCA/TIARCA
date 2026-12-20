@@ -48,4 +48,6 @@
     <string name="history_size_limit_hint">MiB (1–1048576)</string>
     <string name="history_size_limit_note">Koko arvioidaan viestitiedoista. Suojatut keskustelut ja tämän päivän viestit säilytetään; raja voi ylittyä.</string>
     <string name="history_size_limit_confirm">Rajan käyttöönotto voi poistaa vanhoja viestejä automaattisesti. Jatketaanko?</string>
+    <string name="storage_show_servers">Näytä palvelimet</string>
+    <string name="storage_hide_servers">Piilota palvelimet</string>
 </resources>

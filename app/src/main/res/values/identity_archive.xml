@@ -22,4 +22,6 @@
     <string name="identity_archive_size_limit_title">Maximum identity archive size</string>
     <string name="identity_archive_size_limit_note">The limit uses occupied database pages. Recent observations and identities linked to private histories are retained, so the file may remain larger than the limit.</string>
     <string name="identity_archive_size_limit_confirm">Older unprotected identity evidence may be deleted automatically. Continue?</string>
+    <string name="identity_archive_expiry_title">Delete identity observations after</string>
+    <string name="identity_archive_expiry_confirm">Delete unprotected identity observations older than %1$d days? Data needed for private histories is retained.</string>
 </resources>

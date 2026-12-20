@@ -22,4 +22,6 @@
     <string name="identity_archive_size_limit_title">Maksymalny rozmiar archiwum tożsamości</string>
     <string name="identity_archive_size_limit_note">Limit uwzględnia zajęte strony bazy. Ostatnie obserwacje i tożsamości połączone z prywatnymi rozmowami pozostają, więc plik może przekroczyć limit.</string>
     <string name="identity_archive_size_limit_confirm">Starsze niechronione dane tożsamości mogą zostać automatycznie usunięte. Kontynuować?</string>
+    <string name="identity_archive_expiry_title">Usuwaj obserwacje tożsamości po</string>
+    <string name="identity_archive_expiry_confirm">Usunąć niechronione obserwacje tożsamości starsze niż %1$d dni? Dane potrzebne do prywatnych rozmów pozostaną.</string>
 </resources>

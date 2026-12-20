@@ -22,4 +22,6 @@
     <string name="identity_archive_size_limit_title">Maximale Größe des Identitätsarchivs</string>
     <string name="identity_archive_size_limit_note">Das Limit berücksichtigt belegte Datenbankseiten. Neuere Beobachtungen und mit privaten Chats verbundene Identitäten bleiben erhalten; die Datei kann größer bleiben.</string>
     <string name="identity_archive_size_limit_confirm">Ältere ungeschützte Identitätsdaten können automatisch gelöscht werden. Fortfahren?</string>
+    <string name="identity_archive_expiry_title">Identitätsbeobachtungen löschen nach</string>
+    <string name="identity_archive_expiry_confirm">Ungeschützte Identitätsbeobachtungen nach %1$d Tagen löschen? Daten für private Chats bleiben erhalten.</string>
 </resources>

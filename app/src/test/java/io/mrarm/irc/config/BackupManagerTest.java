@@ -95,6 +95,7 @@ public class BackupManagerTest {
         io.mrarm.irc.identity.IdentityArchiveSettings.setEnabled(context, true);
         io.mrarm.irc.identity.IdentityArchiveSettings.setRetentionDays(context, 14);
         io.mrarm.irc.identity.IdentityArchiveSettings.setSizeLimitMb(context, 128);
+        io.mrarm.irc.identity.IdentityArchiveSettings.setExpiryDays(context, 90);
         io.mrarm.irc.identity.IdentityArchive archive =
                 io.mrarm.irc.identity.IdentityArchive.get(context);
         assertTrue(archive.clear());
@@ -116,16 +117,19 @@ public class BackupManagerTest {
         io.mrarm.irc.identity.IdentityArchiveSettings.setEnabled(context, false);
         io.mrarm.irc.identity.IdentityArchiveSettings.setRetentionDays(context, 7);
         io.mrarm.irc.identity.IdentityArchiveSettings.setSizeLimitMb(context, 0);
+        io.mrarm.irc.identity.IdentityArchiveSettings.setExpiryDays(context, 0);
         BackupManager.restoreBackup(context, backup, null);
         assertTrue(io.mrarm.irc.identity.IdentityArchiveSettings.isEnabled(context));
         assertEquals(14, io.mrarm.irc.identity.IdentityArchiveSettings.retentionDays(context));
         assertEquals(128, io.mrarm.irc.identity.IdentityArchiveSettings.sizeLimitMb(context));
+        assertEquals(90, io.mrarm.irc.identity.IdentityArchiveSettings.expiryDays(context));
         assertNull(archive.readIdentity(id));
         archive.clear();
         DefaultPreferences.get(context).edit()
                 .remove(io.mrarm.irc.identity.IdentityArchiveSettings.ENABLED)
                 .remove(io.mrarm.irc.identity.IdentityArchiveSettings.RETENTION)
-                .remove(io.mrarm.irc.identity.IdentityArchiveSettings.SIZE_LIMIT_MB).commit();
+                .remove(io.mrarm.irc.identity.IdentityArchiveSettings.SIZE_LIMIT_MB)
+                .remove(io.mrarm.irc.identity.IdentityArchiveSettings.EXPIRY_DAYS).commit();
     }
 
     @Test

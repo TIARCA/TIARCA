@@ -22,4 +22,6 @@
     <string name="identity_archive_size_limit_title">Tamanho máximo do arquivo de identidades</string>
     <string name="identity_archive_size_limit_note">O limite usa as páginas ocupadas. Observações recentes e identidades ligadas a conversas privadas são mantidas; o arquivo pode exceder o limite.</string>
     <string name="identity_archive_size_limit_confirm">Dados antigos de identidade sem proteção podem ser apagados automaticamente. Continuar?</string>
+    <string name="identity_archive_expiry_title">Excluir observações de identidade após</string>
+    <string name="identity_archive_expiry_confirm">Excluir observações de identidade não protegidas com mais de %1$d dias? Os dados necessários para conversas privadas serão mantidos.</string>
 </resources>

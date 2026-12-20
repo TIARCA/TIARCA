@@ -26,6 +26,7 @@ public class IdentityArchiveTest {
         archive.clear();
         IdentityArchiveSettings.setEnabled(context, true);
         IdentityArchiveSettings.setRetentionDays(context, 30);
+        IdentityArchiveSettings.setExpiryDays(context,30);
         IdentityArchiveSettings.setSizeLimitMb(context,0);
         now = System.currentTimeMillis();
     }
@@ -34,12 +35,127 @@ public class IdentityArchiveTest {
         archive.clear();
         io.mrarm.irc.util.DefaultPreferences.get(context).edit()
                 .remove(IdentityArchiveSettings.ENABLED).remove(IdentityArchiveSettings.RETENTION)
-                .remove(IdentityArchiveSettings.SIZE_LIMIT_MB).commit();
+                .remove(IdentityArchiveSettings.SIZE_LIMIT_MB).remove(IdentityArchiveSettings.EXPIRY_DAYS).commit();
     }
 
     private IdentityRecognition.Sample sample(String nick,long at) {
         return new IdentityRecognition.Sample("network-a",io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,
                 nick,"ident123","cloak.example","acct",at);
+    }
+
+    @Test public void archiveExpiryIsOptionalAndIndependentOfRecognitionFreshness() {
+        IdentityArchiveSettings.setExpiryDays(context,0);
+        long day=86400000L;
+        IdentityRecognition.Sample old=sample("Returning",now-31*day);
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(old)),
+                IdentityArchive.generation()));
+        long oldId=archive.findObservationNode(old);
+        assertTrue(oldId>0);
+        IdentityRecognition.Sample fresh=sample("Returning",now);
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(fresh)),
+                IdentityArchive.generation()));
+        long freshId=archive.findObservationNode(fresh);
+        assertTrue(freshId>0);
+        assertNotEquals(oldId,freshId);
+        assertFalse(archive.findCandidates(fresh,64).ids.contains(oldId));
+        archive.maintain(now,true,false);
+        assertNotNull(archive.readIdentity(oldId));
+        assertEquals(2,archive.searchLocal("network-a",IdentityArchive.SearchField.NICK,"Returning",now,0,50).observations.size());
+        IdentityArchiveSettings.setExpiryDays(context,30);
+        archive.finishQuotaPinInventory(archive.archiveInstance(),IdentityArchive.generation());
+        archive.maintain(now,true,false);
+        assertNull(archive.readIdentity(oldId));
+        assertNotNull(archive.readIdentity(freshId));
+    }
+
+    @Test public void accountOnlyObservationIsArchivedWithoutRevivingAnExpiredAnchor() {
+        IdentityArchiveSettings.setExpiryDays(context,0);
+        long old=now-31L*86400000L;
+        IdentityRecognition.Sample first=new IdentityRecognition.Sample("network-a",
+                io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,"Nick",null,null,"acct",old);
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(first)),
+                IdentityArchive.generation()));
+        long previous=archive.findAccountAnchor("network-a",io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,"acct").id;
+        archive.maintain(now,true,false);
+        assertNull(archive.findAccountAnchor("network-a",io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,"acct"));
+        assertNotNull(archive.readAccountAnchor(previous));
+        IdentityRecognition.Sample fresh=new IdentityRecognition.Sample("network-a",
+                io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,"Nick",null,null,"acct",now);
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(fresh)),
+                IdentityArchive.generation()));
+        long current=archive.findAccountAnchor("network-a",io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,"acct").id;
+        assertNotEquals(previous,current);
+        assertEquals(2,archive.searchLocal("network-a",IdentityArchive.SearchField.ACCOUNT,"acct",now,0,50).accounts.size());
+        IdentityArchiveSettings.setExpiryDays(context,30);
+        archive.finishQuotaPinInventory(archive.archiveInstance(),IdentityArchive.generation());
+        archive.maintain(now,true,false);
+        assertNull(archive.readAccountAnchor(previous));
+        assertNotNull(archive.readAccountAnchor(current));
+    }
+
+    private static void convertToV22(java.io.File file) {
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+            db.beginTransaction();
+            try {
+                db.execSQL("ALTER TABLE identity_aliases RENAME TO identity_aliases_v23");
+                db.execSQL("DROP INDEX IF EXISTS identity_alias_expiry");
+                db.execSQL("DROP INDEX IF EXISTS identity_alias_lookup");
+                db.execSQL("CREATE TABLE identity_aliases(identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,"
+                        +"nick INTEGER NOT NULL REFERENCES atoms(id),mask_id INTEGER NOT NULL REFERENCES technical_masks(id),"
+                        +"nick_key INTEGER NOT NULL REFERENCES atoms(id),account_key INTEGER NOT NULL REFERENCES atoms(id),"
+                        +"first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,"
+                        +"PRIMARY KEY(identity_id,mask_id,nick_key),UNIQUE(mask_id,nick_key,account_key)) WITHOUT ROWID");
+                db.execSQL("INSERT INTO identity_aliases SELECT * FROM identity_aliases_v23");
+                db.execSQL("DROP TABLE identity_aliases_v23");
+                db.execSQL("CREATE INDEX identity_alias_expiry ON identity_aliases(last_seen)");
+                db.execSQL("DROP TABLE IF EXISTS archived_account_anchors");
+                db.setVersion(22);
+                db.setTransactionSuccessful();
+            } finally {db.endTransaction();}
+        }
+    }
+
+    @Test public void existingV22ArchiveUpgradesWithoutLosingIdentities() {
+        IdentityRecognition.Sample sample=sample("Alice",now);
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(sample)),
+                IdentityArchive.generation()));
+        long id=archive.findObservationNode(sample);
+        archive.close();
+        convertToV22(new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db"));
+        assertNotNull(archive.readIdentity(id));
+        assertEquals(id,archive.findObservationNode(sample));
+    }
+
+    @Test public void exportedV22ArchiveCanBeImportedAfterMigration() throws Exception {
+        IdentityRecognition.Sample sample=sample("Alice",now);
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(sample)),
+                IdentityArchive.generation()));
+        long id=archive.findObservationNode(sample);
+        java.io.File snapshot=java.io.File.createTempFile("legacy-identity-", ".db",context.getCacheDir());
+        java.io.File prepared=null;
+        try {
+            archive.snapshotTo(snapshot);
+            convertToV22(snapshot);
+            java.io.ByteArrayOutputStream data=new java.io.ByteArrayOutputStream();
+            try(java.util.zip.ZipOutputStream zip=new java.util.zip.ZipOutputStream(data);
+                java.io.FileInputStream input=new java.io.FileInputStream(snapshot)) {
+                zip.putNextEntry(new java.util.zip.ZipEntry("identity.sqlite"));
+                byte[] buffer=new byte[4096];int count;
+                while((count=input.read(buffer))!=-1)zip.write(buffer,0,count);
+                zip.closeEntry();
+            }
+            prepared=IdentityArchiveImport.prepare(context,new java.io.ByteArrayInputStream(data.toByteArray()));
+            IdentityArchiveImport.validate(prepared);
+            assertTrue(IdentityArchiveImport.begin());
+            try {archive.replaceFrom(prepared,Collections.emptySet());}
+            finally {IdentityArchiveImport.end();}
+            assertNotNull(archive.readIdentity(id));
+            assertEquals(id,archive.findObservationNode(sample));
+        } finally {
+            snapshot.delete();
+            if(prepared!=null)IdentityArchiveImport.discard(prepared);
+        }
     }
 
     @Test public void sizeLimitKeepsPinnedAndRecentIdentities() {
@@ -81,6 +197,7 @@ public class IdentityArchiveTest {
         assertTrue(id>0);
         archive.pinPrivateOwner("server",archive.archiveInstance()+"/node/"+id);
         assertTrue(archive.retained(id));
+        archive.finishQuotaPinInventory(archive.archiveInstance(),IdentityArchive.generation());
         archive.maintain(now,true,false);
         assertNotNull(archive.readIdentity(id));
         archive.reconcilePrivateOwners("server",Collections.emptySet());
@@ -299,6 +416,7 @@ public class IdentityArchiveTest {
         long id=archive.findObservationNode(old);
         assertTrue(id>0);
         assertNotNull(archive.readIdentity(id));
+        archive.finishQuotaPinInventory(archive.archiveInstance(),IdentityArchive.generation());
         archive.maintain(now,true);
         assertNull(archive.readIdentity(id));
     }
@@ -318,6 +436,7 @@ public class IdentityArchiveTest {
         archive.pinPrivateOwner("server",archive.archiveInstance()+"/account/"+account.id);
         assertTrue(archive.retained(a));
         assertFalse(archive.retained(b));
+        archive.finishQuotaPinInventory(archive.archiveInstance(),IdentityArchive.generation());
         archive.maintain(now,true);
         assertNotNull(archive.readIdentity(a));
         assertNull(archive.readIdentity(b));

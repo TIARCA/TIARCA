@@ -22,4 +22,6 @@
     <string name="identity_archive_size_limit_title">Dimensione massima archivio identità</string>
     <string name="identity_archive_size_limit_note">Il limite usa le pagine occupate del database. Le osservazioni recenti e le identità collegate ai PVT vengono conservate, quindi il file può superare il limite.</string>
     <string name="identity_archive_size_limit_confirm">Le evidenze di identità meno recenti e non protette possono essere eliminate automaticamente. Continuare?</string>
+    <string name="identity_archive_expiry_title">Elimina osservazioni identità dopo</string>
+    <string name="identity_archive_expiry_confirm">Eliminare le osservazioni di identità non protette più vecchie di %1$d giorni? I dati necessari ai PVT vengono conservati.</string>
 </resources>

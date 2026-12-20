@@ -2,6 +2,9 @@
 
 ## Non pubblicato
 
+- Separata la scadenza facoltativa dell’archivio identità dalla durata delle evidenze di riconoscimento; gli ZIP precedenti sono migrati durante l’importazione.
+- Riordinata la schermata Archiviazione per tipologia, con l’elenco dei server espandibile.
+
 - Aggiunto un limite facoltativo per l’archivio identità, conservando i riferimenti necessari alle cronologie private.
 
 - Aggiunti limiti facoltativi per la dimensione stimata di ogni PVT e canale, con protezione delle conversazioni e conservazione dei messaggi del giorno corrente.

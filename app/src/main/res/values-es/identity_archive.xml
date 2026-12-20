@@ -22,4 +22,6 @@
     <string name="identity_archive_size_limit_title">Tamaño máximo del archivo de identidades</string>
     <string name="identity_archive_size_limit_note">El límite usa las páginas ocupadas. Se conservan las observaciones recientes y las identidades vinculadas a chats privados, por lo que el archivo puede superar el límite.</string>
     <string name="identity_archive_size_limit_confirm">Los datos antiguos de identidad sin protección pueden eliminarse automáticamente. ¿Continuar?</string>
+    <string name="identity_archive_expiry_title">Eliminar observaciones de identidad después de</string>
+    <string name="identity_archive_expiry_confirm">¿Eliminar observaciones de identidad sin protección con más de %1$d días? Se conservan los datos necesarios para los chats privados.</string>
 </resources>
