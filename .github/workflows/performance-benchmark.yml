@@ -175,6 +175,10 @@ jobs:
           adb shell pm list instrumentation | tee benchmark-output/instrumentation-list.log
           grep -Fq 'io.tiarca.irc.test/androidx.test.runner.AndroidJUnitRunner' benchmark-output/instrumentation-list.log
           adb shell run-as io.tiarca.irc id
+          # Validate failure evidence without weakening the benchmark success gate.
+          adb shell pm clear io.tiarca.irc
+          adb shell am instrument -w -e class 'io.mrarm.irc.lua.IrcBenchmarkInstrumentedTest#setupDiagnosticsSelfTest' io.tiarca.irc.test/androidx.test.runner.AndroidJUnitRunner | tee benchmark-output/setup-diagnostics-selftest.log
+          grep -Fq 'OK (1 test)' benchmark-output/setup-diagnostics-selftest.log
           echo "Starting four normal and two peak benchmark scenarios"
           python -u tools/run_android_benchmark.py --suite all
       - name: Upload benchmark results even on failure

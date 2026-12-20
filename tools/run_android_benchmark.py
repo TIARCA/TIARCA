@@ -233,7 +233,7 @@ def run_scenario(args, trace, profile, scripts, background):
     manifest = base64.b64encode(json.dumps(trace.manifest(), separators=(",", ":")).encode()).decode("ascii")
     (out / "expectations.json").write_text(json.dumps(trace.manifest(), indent=2))
     proc = subprocess.Popen(["adb", "shell", "am", "instrument", "-w", "-r",
-                             "-e", "class", TEST, "-e", "scripts", str(scripts).lower(),
+                             "-e", "class", TEST + "#benchmark", "-e", "scripts", str(scripts).lower(),
                              "-e", "v2", str(profile == "automod-v2").lower(),
                              "-e", "background", str(background).lower(), "-e", "events", str(event_count),
                              "-e", "manifest", manifest,

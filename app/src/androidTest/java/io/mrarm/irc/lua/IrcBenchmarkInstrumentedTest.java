@@ -11,6 +11,9 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import org.json.JSONObject;
 import org.json.JSONArray;
 import org.junit.Test;
+import org.junit.Rule;
+import org.junit.rules.TestWatcher;
+import org.junit.runner.Description;
 import org.junit.runner.RunWith;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -43,6 +46,96 @@ public class IrcBenchmarkInstrumentedTest {
     private static final String CHANNEL = "#bench";
     private static final List<String> CHANNELS = Arrays.asList(CHANNEL, "#bench2", "#bench3");
     private static final Pattern TEXT = Pattern.compile("^fixture (?:message|notice|action) (\\d{6})(?: .*)?$");
+    private LuaScriptStore evidenceStore;
+    private LuaScriptDispatcher evidenceDispatcher;
+    private long evidenceStartWall;
+    private String evidenceStage = "before_setup";
+    private final JSONArray setupTimeline = new JSONArray();
+    private String lastSetupState = "";
+
+    // These are synthetic benchmark scripts and network IDs. No chat content is recorded.
+    private void recordSetupState(String stage) throws Exception {
+        evidenceStage = stage;
+        LuaScriptStore.Script script = evidenceStore == null ? null : evidenceStore.find(AUTO);
+        JSONObject state = new JSONObject().put("stage",stage).put("store_available",evidenceStore != null)
+                .put("script_present",evidenceStore == null ? JSONObject.NULL : script != null);
+        if (script != null) {
+            state.put("enabled",script.enabled).put("network_approved",script.serverIds.contains(NETWORK))
+                    .put("storage_allowed",script.allowStorage).put("script_error",script.error);
+        }
+        String fingerprint=state.toString();
+        if (!fingerprint.equals(lastSetupState) && setupTimeline.length()<100) {
+            state.put("wall_time_ms",System.currentTimeMillis())
+                    .put("elapsed_realtime_ms",SystemClock.elapsedRealtime());
+            setupTimeline.put(state);
+            lastSetupState=fingerprint;
+        }
+    }
+
+    private JSONObject setupFailure(Throwable failure) throws Exception {
+        recordSetupState(evidenceStage);
+        JSONObject report=new JSONObject().put("failure_class",failure.getClass().getName())
+                .put("failure_message",String.valueOf(failure.getMessage()))
+                .put("stage",evidenceStage).put("test_start_wall_ms",evidenceStartWall)
+                .put("captured_wall_ms",System.currentTimeMillis())
+                .put("script_network_id",NETWORK).put("script_id",AUTO)
+                .put("sampled_setup_states",setupTimeline);
+        if (evidenceDispatcher != null) {
+            try {
+                Field remote=LuaScriptDispatcher.class.getDeclaredField("remote");
+                remote.setAccessible(true);
+                report.put("sandbox_remote_connected",remote.get(evidenceDispatcher)!=null);
+                Field field=LuaScriptDispatcher.class.getDeclaredField("subscriptions");
+                field.setAccessible(true);
+                LuaEventSubscriptions subs=(LuaEventSubscriptions)field.get(evidenceDispatcher);
+                report.put("subscription_confirmed",subs.confirmed(AUTO,NETWORK))
+                        .put("command_subscription",subs.accepts(AUTO,NETWORK,"command"));
+                long[] counts=metrics(evidenceDispatcher).snapshotCounts();
+                report.put("lua_counts",delta(new long[counts.length],counts,
+                        Arrays.stream(LuaEngineMetrics.Count.values()).map(Enum::name).toArray(String[]::new)));
+            } catch (Exception error) {
+                report.put("dispatcher_diagnostic_error",error.getClass().getName());
+            }
+        }
+        JSONArray exits=new JSONArray();
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            try {
+                android.app.ActivityManager manager=(android.app.ActivityManager)
+                        InstrumentationRegistry.getInstrumentation().getTargetContext()
+                                .getSystemService(Context.ACTIVITY_SERVICE);
+                for (android.app.ApplicationExitInfo exit : manager.getHistoricalProcessExitReasons(null,0,40)) {
+                    String process=exit.getProcessName();
+                    if (process != null && process.contains(":lua_sandbox")
+                            && exit.getTimestamp()>=evidenceStartWall) {
+                        exits.put(new JSONObject().put("process",process).put("pid",exit.getPid())
+                                .put("timestamp_ms",exit.getTimestamp()).put("reason",exit.getReason())
+                                .put("status",exit.getStatus()).put("importance",exit.getImportance()));
+                    }
+                }
+                report.put("sandbox_exit_history_queried",true);
+            } catch (Exception error) {
+                report.put("sandbox_exit_history_queried",false)
+                        .put("sandbox_exit_history_error",error.getClass().getName());
+            }
+        } else report.put("sandbox_exit_history_queried",false)
+                .put("sandbox_exit_history_error","unsupported_android_version");
+        // An empty history means no matching record was available, not that no exit occurred.
+        report.put("sandbox_exits_since_test_start",exits);
+        return report;
+    }
+
+    @Rule public final TestWatcher setupDiagnostics = new TestWatcher() {
+        @Override protected void failed(Throwable failure, Description description) {
+            try {
+                Context app=InstrumentationRegistry.getInstrumentation().getTargetContext();
+                write(app,"benchmark-setup-failure.json",setupFailure(failure).toString(2));
+            } catch (Exception diagnosticError) {
+                // Preserve the original test failure.
+                failure.addSuppressed(diagnosticError);
+            }
+        }
+    };
+
     private interface Condition { boolean ready() throws Exception; }
 
     private static void await(String name, long millis, Condition condition) throws Exception {
@@ -130,9 +223,54 @@ public class IrcBenchmarkInstrumentedTest {
         return true;
     }
 
+    @Test public void setupDiagnosticsSelfTest() throws Throwable {
+        Instrumentation inst=InstrumentationRegistry.getInstrumentation();
+        Context app=inst.getTargetContext();
+        evidenceStartWall=System.currentTimeMillis();
+        evidenceStore=LuaScriptStore.get(app);
+        assertTrue("Diagnostic self-test requires cleared app data",evidenceStore.list().isEmpty());
+        recordSetupState("store_loaded");
+        importBenchmarkScript(inst,evidenceStore,"automod_v4.lua",AUTO);
+        recordSetupState("script_imported");
+        evidenceStore.fail(AUTO,"synthetic setup failure");
+        recordSetupState("scope_commit");
+        final java.io.IOException expected;
+        try {
+            evidenceStore.storageRevision(AUTO,NETWORK,null,System.currentTimeMillis()/1000,
+                    false,CHANNEL,"","");
+            throw new AssertionError("Disabled script must reject storage");
+        } catch (java.io.IOException error) {
+            expected=error;
+        }
+        try {
+            setupDiagnostics.apply(new org.junit.runners.model.Statement() {
+                @Override public void evaluate() throws Throwable { throw expected; }
+            },Description.createTestDescription(getClass(),"syntheticSetupFailure")).evaluate();
+            fail("The original failure must be propagated");
+        } catch (java.io.IOException error) {
+            assertSame(expected,error);
+        }
+        JSONObject report=new JSONObject(new String(Files.readAllBytes(
+                new File(app.getFilesDir(),"benchmark-setup-failure.json").toPath()),
+                StandardCharsets.UTF_8));
+        assertEquals("scope_commit",report.getString("stage"));
+        assertEquals("java.io.IOException",report.getString("failure_class"));
+        JSONArray states=report.getJSONArray("sampled_setup_states");
+        JSONObject last=states.getJSONObject(states.length()-1);
+        assertTrue(last.getBoolean("store_available"));
+        assertTrue(last.getBoolean("script_present"));
+        assertFalse(last.getBoolean("enabled"));
+        assertFalse(last.getBoolean("network_approved"));
+        assertFalse(last.getBoolean("storage_allowed"));
+        assertEquals("synthetic setup failure",last.getString("script_error"));
+        assertTrue(report.has("sandbox_exit_history_queried"));
+        assertTrue(report.has("sandbox_exits_since_test_start"));
+    }
+
     @Test public void benchmark() throws Exception {
         Instrumentation inst = InstrumentationRegistry.getInstrumentation();
         Context app = inst.getTargetContext();
+        evidenceStartWall=System.currentTimeMillis();
         boolean scripts = Boolean.parseBoolean(InstrumentationRegistry.getArguments().getString("scripts","false"));
         boolean background = Boolean.parseBoolean(InstrumentationRegistry.getArguments().getString("background","false"));
         boolean v2 = Boolean.parseBoolean(InstrumentationRegistry.getArguments().getString("v2","false"));
@@ -179,11 +317,15 @@ public class IrcBenchmarkInstrumentedTest {
         assertNotNull("Synthetic network saved",configs.findServer(config.uuid));
         assertEquals(1,configs.getServers().size());
         LuaScriptStore store = LuaScriptStore.get(app);
+        evidenceStore=store;
+        recordSetupState("store_loaded");
         assertTrue("Disposable test must start with no scripts", store.list().isEmpty());
         if (scripts) {
             importBenchmarkScript(inst, store, "automod_v4.lua", AUTO);
             assertEquals(1,store.list().size());
+            recordSetupState("script_imported");
             store.enable(AUTO,Collections.singletonList(NETWORK),true,true,true,true);
+            recordSetupState("script_enabled");
         } else assertTrue(store.list().isEmpty());
 
         MainActivity activity = (MainActivity) inst.startActivitySync(new Intent(app,MainActivity.class)
@@ -198,6 +340,8 @@ public class IrcBenchmarkInstrumentedTest {
         await("channel visible",20000,() -> visible(inst,activity,false));
 
         LuaScriptDispatcher dispatcher = LuaScriptDispatcher.get(app);
+        evidenceDispatcher=dispatcher;
+        recordSetupState("dispatcher_created");
         LuaEngineMetrics metric = metrics(dispatcher);
         if (scripts) {
             // An event reply is not a readiness signal: scripts can load after the
@@ -210,6 +354,7 @@ public class IrcBenchmarkInstrumentedTest {
             LuaEventSubscriptions subscriptions = (LuaEventSubscriptions) subscriptionsField.get(dispatcher);
             try {
                 await("Lua sandbox and AutoMod load acknowledgement",30000,() -> {
+                    recordSetupState("sandbox_readiness");
                     for (LuaScriptStore.Script script : store.list()) {
                         assertTrue("Script disabled during setup: "+script.name+" "+script.error,script.enabled);
                         assertTrue("Script setup error: "+script.name+" "+script.error,script.error.isEmpty());
@@ -228,8 +373,10 @@ public class IrcBenchmarkInstrumentedTest {
                 throw failure;
             }
             // Real commands, unchanged Lua sources; committed storage proves they ran.
+            recordSetupState("before_scope_command");
             inst.runOnMainSync(() -> assertTrue(dispatcher.onCommand(connection,CHANNEL,"mod canali add #bench")));
             await("AutoMod scope committed",20000,() -> {
+                recordSetupState("scope_commit");
                 LuaScriptStorage.Snapshot state=store.storageRevision(AUTO,NETWORK,null,
                         System.currentTimeMillis()/1000,false,CHANNEL,"","");
                 return "1".equals(state.value("v4.channel")) &&
@@ -249,6 +396,7 @@ public class IrcBenchmarkInstrumentedTest {
             }
         }
 
+        recordSetupState("workload_preparation");
         MessageStorageApi storage = connection.getApiInstance().getMessageStorageApi();
         Map<Integer,String> observed = new ConcurrentHashMap<>();
         Map<Integer,Long> observedTimes = new ConcurrentHashMap<>();
@@ -275,6 +423,7 @@ public class IrcBenchmarkInstrumentedTest {
             storage.subscribeChannelMessages(channel,listener,null,null).get(10,TimeUnit.SECONDS);
         if(background) inst.runOnMainSync(() -> assertTrue(activity.moveTaskToBack(true)));
         await("requested visibility",15000,() -> visible(inst,activity,background));
+        recordSetupState("workload");
         // Diagnostics are for setup only; exclude their I/O from measured CPU.
         io.mrarm.irc.util.DiagnosticLog.setEnabled(app, false);
         // Let initialization, storage commands and the visibility transition settle.
