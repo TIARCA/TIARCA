@@ -40,6 +40,23 @@ public class IdentityArchiveTest {
                 nick,"ident123","cloak.example","acct",at);
     }
 
+    @Test public void snapshotContainsCommittedArchiveAndDoesNotStopSubsequentWrites() throws Exception {
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(
+                new IdentityRecognition.Event(sample("Alice",now))),IdentityArchive.generation()));
+        java.io.File copy=java.io.File.createTempFile("identity-test-", ".db",context.getCacheDir());
+        try {
+            archive.snapshotTo(copy);
+            try(android.database.sqlite.SQLiteDatabase database=android.database.sqlite.SQLiteDatabase.openDatabase(
+                    copy.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
+                android.database.Cursor cursor=database.rawQuery("SELECT count(*) FROM observed_nodes",null)) {
+                assertTrue(cursor.moveToFirst());assertEquals(1,cursor.getInt(0));
+            }
+            assertTrue(archive.recordRecognitionBatch(Collections.singletonList(
+                    new IdentityRecognition.Event(sample("Bob",now+1))),IdentityArchive.generation()));
+            assertTrue(archive.findObservationNode(sample("Bob",now+1))>0);
+        } finally {assertTrue(copy.delete());}
+    }
+
     @Test public void liveColorDoesNotNeedTheNextObservationOrRefreshItsDates() {
         long g=IdentityArchive.generation();
         IdentityRecognition.Sample first=sample("Alice",now-10000).withScope("live-one");

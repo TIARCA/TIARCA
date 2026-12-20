@@ -9,4 +9,7 @@
     <string name="identity_archive_clear">Eliminar archivo de identidades</string>
     <string name="identity_archive_done">Archivo de identidades actualizado</string>
     <string name="identity_archive_failed">No se pudo actualizar el archivo de identidades</string>
+    <string name="identity_archive_export">Exportar archivo</string>
+    <string name="identity_archive_export_done">Archivo de identidades exportado</string>
+    <string name="identity_archive_export_failed">No se pudo exportar el archivo de identidades</string>
 </resources>

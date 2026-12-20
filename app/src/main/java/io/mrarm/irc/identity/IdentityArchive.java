@@ -1635,6 +1635,30 @@ public final class IdentityArchive {
         lastPrune = now;
     }
 
+    /** Worker-only consistent snapshot. The archive monitor excludes concurrent writers. */
+    public synchronized void snapshotTo(File destination) throws java.io.IOException {
+        if(destination==null||!file.isFile())throw new java.io.IOException("Identity archive does not exist");
+        if(destination.getCanonicalFile().equals(file.getCanonicalFile()))
+            throw new java.io.IOException("Snapshot destination is the live archive");
+        SQLiteDatabase database=store.getWritableDatabase();
+        if(database.inTransaction())throw new java.io.IOException("Identity archive transaction is active");
+        if(database.isWriteAheadLoggingEnabled()) {
+            try(Cursor checkpoint=database.rawQuery("PRAGMA wal_checkpoint(FULL)",null)) {
+                if(!checkpoint.moveToFirst()||checkpoint.getInt(0)!=0
+                        ||checkpoint.getInt(1)!=checkpoint.getInt(2))
+                    throw new java.io.IOException("Identity archive checkpoint is incomplete");
+            } catch(android.database.sqlite.SQLiteException error) {
+                throw new java.io.IOException("Identity archive checkpoint failed",error);
+            }
+        }
+        try(java.io.InputStream input=new java.io.FileInputStream(file);
+            java.io.FileOutputStream output=new java.io.FileOutputStream(destination)) {
+            byte[] buffer=new byte[32768];int count;
+            while((count=input.read(buffer))!=-1)output.write(buffer,0,count);
+            output.getFD().sync();
+        }
+    }
+
     /** Worker-only, aggregate diagnostics: includes transient SQLite sidecars. */
     long diskBytes() {
         return SQLiteCompactionPolicy.diskBytes(file);

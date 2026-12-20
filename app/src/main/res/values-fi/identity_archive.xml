@@ -9,4 +9,7 @@
     <string name="identity_archive_clear">Poista identiteettiarkisto</string>
     <string name="identity_archive_done">Identiteettiarkisto päivitetty</string>
     <string name="identity_archive_failed">Identiteettiarkiston päivitys epäonnistui</string>
+    <string name="identity_archive_export">Vie arkisto</string>
+    <string name="identity_archive_export_done">Identiteettiarkisto viety</string>
+    <string name="identity_archive_export_failed">Identiteettiarkistoa ei voitu viedä</string>
 </resources>

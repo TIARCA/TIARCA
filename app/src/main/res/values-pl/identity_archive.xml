@@ -9,4 +9,7 @@
     <string name="identity_archive_clear">Usuń archiwum tożsamości</string>
     <string name="identity_archive_done">Archiwum tożsamości zaktualizowane</string>
     <string name="identity_archive_failed">Nie udało się zaktualizować archiwum tożsamości</string>
+    <string name="identity_archive_export">Eksportuj archiwum</string>
+    <string name="identity_archive_export_done">Wyeksportowano archiwum tożsamości</string>
+    <string name="identity_archive_export_failed">Nie można wyeksportować archiwum tożsamości</string>
 </resources>

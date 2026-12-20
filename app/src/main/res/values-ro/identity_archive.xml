@@ -9,4 +9,7 @@
     <string name="identity_archive_clear">Șterge arhiva identităților</string>
     <string name="identity_archive_done">Arhiva identităților a fost actualizată</string>
     <string name="identity_archive_failed">Arhiva identităților nu a putut fi actualizată</string>
+    <string name="identity_archive_export">Exportă arhiva</string>
+    <string name="identity_archive_export_done">Arhiva de identități a fost exportată</string>
+    <string name="identity_archive_export_failed">Arhiva de identități nu a putut fi exportată</string>
 </resources>

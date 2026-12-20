@@ -335,7 +335,8 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
                     ctx.getString(enabled ? R.string.identity_archive_disable : R.string.identity_archive_enable),
                     ctx.getString(R.string.identity_archive_retention, days),
                     ctx.getString(R.string.identity_archive_clear),
-                    ctx.getString(R.string.identity_browser_title)
+                    ctx.getString(R.string.identity_browser_title),
+                    ctx.getString(R.string.identity_archive_export)
             };
             new AlertDialog.Builder(ctx)
                     .setTitle(mIdentityArchiveBytes < 0 ? ctx.getString(R.string.identity_archive_title)
@@ -362,6 +363,16 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
                                     .setNegativeButton(R.string.action_cancel, null).show();
                         } else if (which == 3) {
                             io.mrarm.irc.dialog.IdentityArchiveBrowser.show(ctx,null,null);
+                        } else if (which == 4) {
+                            Context activity=ctx;
+                            while(activity instanceof android.content.ContextWrapper
+                                    && !(activity instanceof StorageSettingsActivity)) {
+                                Context base=((android.content.ContextWrapper)activity).getBaseContext();
+                                if(base==activity)break;
+                                activity=base;
+                            }
+                            if(activity instanceof StorageSettingsActivity)
+                                ((StorageSettingsActivity)activity).exportIdentityArchive();
                         } else {
                             io.mrarm.irc.dialog.IdentityArchiveBrowser.confirmReset(ctx,()->refreshServerLogs(ctx));
                         }

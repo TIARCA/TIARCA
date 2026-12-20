@@ -2,6 +2,8 @@
 
 ## Non pubblicato
 
+- Aggiunta l’esportazione dell’archivio identità in un file ZIP.
+
 - Aggiunta dalla scheda identità la preparazione di valori osservati nelle azioni operatore, senza invio automatico.
 
 - La ricerca dell’archivio raggruppa le osservazioni collegate e permette di espandere i valori osservati.
