@@ -68,22 +68,26 @@ public class BackupManagerTest {
         android.content.SharedPreferences prefs=DefaultPreferences.get(context);
         String privateDays=io.mrarm.irc.identity.PrivateHistoryManager.RETENTION;
         String channelDays=io.mrarm.irc.identity.PrivateHistoryManager.CHANNEL_RETENTION;
+        String privateLimit=io.mrarm.irc.identity.PrivateHistoryManager.PRIVATE_LIMIT_MB;
+        String channelLimit=io.mrarm.irc.identity.PrivateHistoryManager.CHANNEL_LIMIT_MB;
         String privateProtection=io.mrarm.irc.identity.PrivateHistoryManager.PROTECTED_PREFIX+java.util.UUID.randomUUID();
         String channelProtection=io.mrarm.irc.identity.PrivateHistoryManager.CHANNEL_PROTECTED_PREFIX+java.util.UUID.randomUUID();
-        prefs.edit().remove(privateDays).remove(channelDays).commit();
+        prefs.edit().remove(privateDays).remove(channelDays).remove(privateLimit).remove(channelLimit).commit();
         assertEquals(0,io.mrarm.irc.identity.PrivateHistoryManager.retentionDays(context,false));
         assertEquals(0,io.mrarm.irc.identity.PrivateHistoryManager.retentionDays(context,true));
-        prefs.edit().putInt(privateDays,60).putInt(channelDays,90)
+        prefs.edit().putInt(privateDays,60).putInt(channelDays,90).putInt(privateLimit,64).putInt(channelLimit,128)
                 .putStringSet(privateProtection,java.util.Collections.singleton("owner"))
                 .putStringSet(channelProtection,java.util.Collections.singleton("#channel")).commit();
         File backup=new File(temporaryFolder.getRoot(),"history-retention.zip");
         BackupManager.createBackup(context,backup,null);
-        prefs.edit().putInt(privateDays,0).putInt(channelDays,0).commit();
+        prefs.edit().putInt(privateDays,0).putInt(channelDays,0).putInt(privateLimit,0).putInt(channelLimit,0).commit();
         BackupManager.restoreBackup(context,backup,null);
         assertEquals(60,io.mrarm.irc.identity.PrivateHistoryManager.retentionDays(context,false));
         assertEquals(90,io.mrarm.irc.identity.PrivateHistoryManager.retentionDays(context,true));
+        assertEquals(64,io.mrarm.irc.identity.PrivateHistoryManager.sizeLimitMb(context,false));
+        assertEquals(128,io.mrarm.irc.identity.PrivateHistoryManager.sizeLimitMb(context,true));
         assertFalse(prefs.contains(privateProtection));assertFalse(prefs.contains(channelProtection));
-        prefs.edit().remove(privateDays).remove(channelDays).commit();
+        prefs.edit().remove(privateDays).remove(channelDays).remove(privateLimit).remove(channelLimit).commit();
     }
 
     @Test

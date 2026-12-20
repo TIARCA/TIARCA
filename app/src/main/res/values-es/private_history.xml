@@ -43,4 +43,9 @@
     <string name="history_failed">No se pudo completar la operación en los historiales. Es posible que ya se hayan aplicado algunos cambios.</string>
     <string name="history_clear_server_confirm">¿Eliminar definitivamente todos los historiales públicos y privados guardados de este servidor, incluidos los protegidos?</string>
     <string name="history_expiry_days_hint">Días: 1–36500</string>
+    <string name="history_size_limit">Tamaño máximo por conversación: %1$s</string>
+    <string name="history_size_limit_title">Tamaño máximo por conversación</string>
+    <string name="history_size_limit_hint">MiB (1–1048576)</string>
+    <string name="history_size_limit_note">El tamaño se estima a partir de los mensajes. Se conservan las conversaciones protegidas y los mensajes de hoy; el límite puede superarse.</string>
+    <string name="history_size_limit_confirm">Este límite puede borrar automáticamente mensajes antiguos. ¿Continuar?</string>
 </resources>

@@ -43,4 +43,9 @@
     <string name="history_failed">Impossibile completare l’operazione sugli storici. Alcune modifiche potrebbero essere già state applicate.</string>
     <string name="history_clear_server_confirm">Eliminare definitivamente tutti gli storici pubblici e privati di questo server, compresi quelli protetti?</string>
     <string name="history_expiry_days_hint">Giorni: 1–36500</string>
+    <string name="history_size_limit">Dimensione massima per conversazione: %1$s</string>
+    <string name="history_size_limit_title">Dimensione massima per conversazione</string>
+    <string name="history_size_limit_hint">MiB (1–1048576)</string>
+    <string name="history_size_limit_note">La dimensione è stimata sui dati dei messaggi. Le conversazioni protette e i messaggi di oggi vengono conservati; il limite può quindi essere superato.</string>
+    <string name="history_size_limit_confirm">Attivando questo limite i messaggi più vecchi possono essere eliminati automaticamente. Continuare?</string>
 </resources>

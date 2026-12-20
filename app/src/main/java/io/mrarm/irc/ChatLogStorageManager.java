@@ -92,6 +92,8 @@ public final class ChatLogStorageManager implements ServerConfigManager.Connecti
                 PrivateHistoryManager.maintainAllHistories(context,server);
                 lastMaintenance.put(server,now);
             } catch(Exception e) {Log.w("ChatLogStorage","History retention deferred for "+server,e);}
+            try {PrivateHistoryManager.enforceSizeLimits(context,server);}
+            catch(Exception e) {Log.w("ChatLogStorage","History size limits deferred for "+server,e);}
         }
         lastMaintenance.keySet().retainAll(servers.keySet());
         // Also runs when the app is active but no new identities arrive.

@@ -43,4 +43,9 @@
     <string name="history_failed">Unable to complete history operation. Some changes may already have been applied.</string>
     <string name="history_clear_server_confirm">Permanently delete all stored public and private histories for this server, including protected ones?</string>
     <string name="history_expiry_days_hint">Days: 1–36500</string>
+    <string name="history_size_limit">Maximum per conversation: %1$s</string>
+    <string name="history_size_limit_title">Maximum size per conversation</string>
+    <string name="history_size_limit_hint">MiB (1–1048576)</string>
+    <string name="history_size_limit_note">Size is estimated from message data. Protected conversations and today’s messages are kept; the limit may therefore be exceeded.</string>
+    <string name="history_size_limit_confirm">Enabling this limit can delete older messages automatically. Continue?</string>
 </resources>

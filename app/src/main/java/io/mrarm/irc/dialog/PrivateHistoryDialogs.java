@@ -45,12 +45,15 @@ public final class PrivateHistoryDialogs {
     public static void showChannelSettings(Context ctx) {showSettings(ctx,true);}
     private static void showSettings(Context ctx,boolean channel) {
         int days=PrivateHistoryManager.retentionDays(ctx,channel);
+        int limit=PrivateHistoryManager.sizeLimitMb(ctx,channel);
         new AlertDialog.Builder(ctx).setTitle(channel?R.string.channel_history_title:R.string.private_history_title)
                 .setItems(new String[]{ctx.getString(channel?R.string.channel_history_manage:R.string.private_history_manage),
                         ctx.getString(R.string.private_history_period,period(ctx,days)),
-                        ctx.getString(channel?R.string.channel_history_clean_now:R.string.private_history_clean_now),ctx.getString(R.string.private_history_policy_title)},(d,which)->{
+                        ctx.getString(channel?R.string.channel_history_clean_now:R.string.private_history_clean_now),ctx.getString(R.string.private_history_policy_title),
+                        ctx.getString(R.string.history_size_limit,limit==0?ctx.getString(R.string.private_history_unlimited):limit+" MiB")},(d,which)->{
                     if(which==0)showList(ctx,channel);
                     else if(which==1)choosePeriod(ctx,channel);
+                    else if(which==4)chooseSizeLimit(ctx,channel);
                     else if(which==3)new AlertDialog.Builder(ctx).setMessage(channel?R.string.channel_history_policy_note:R.string.private_history_policy_note)
                             .setPositiveButton(android.R.string.ok,null).show();
                     else if(days==0)new AlertDialog.Builder(ctx).setMessage(R.string.private_history_cleanup_disabled)
@@ -62,6 +65,36 @@ public final class PrivateHistoryDialogs {
                                     Toast.makeText(ctx,R.string.history_updated,Toast.LENGTH_SHORT).show();
                                 })).show();
                 }).setNegativeButton(R.string.action_cancel,null).show();
+    }
+    private static void chooseSizeLimit(Context ctx,boolean channel) {
+        EditText input=new EditText(ctx);
+        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        int current=PrivateHistoryManager.sizeLimitMb(ctx,channel);
+        if(current>0)input.setText(Integer.toString(current));
+        input.setHint(R.string.history_size_limit_hint);
+        LinearLayout layout=new LinearLayout(ctx);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(dp(ctx,20),dp(ctx,8),dp(ctx,20),0);
+        TextView note=new TextView(ctx);note.setText(R.string.history_size_limit_note);layout.addView(note);
+        layout.addView(input);
+        AlertDialog dialog=new AlertDialog.Builder(ctx).setTitle(R.string.history_size_limit_title)
+                .setView(layout).setNegativeButton(R.string.action_cancel,null)
+                .setNeutralButton(R.string.private_history_unlimited,(d,w)->{
+                    PrivateHistoryManager.setSizeLimitMb(ctx,channel,0);changed(ctx);showSettings(ctx,channel);
+                }).setPositiveButton(android.R.string.ok,null).create();
+        dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            int value;
+            try {value=Integer.parseInt(input.getText().toString());}
+            catch(NumberFormatException e) {input.setError(ctx.getString(R.string.history_size_limit_hint));return;}
+            if(value<1||value>1048576){input.setError(ctx.getString(R.string.history_size_limit_hint));return;}
+            dialog.dismiss();
+            new AlertDialog.Builder(ctx).setMessage(R.string.history_size_limit_confirm)
+                    .setNegativeButton(R.string.action_cancel,(d,w)->showSettings(ctx,channel))
+                    .setPositiveButton(android.R.string.ok,(d,w)->{
+                        PrivateHistoryManager.setSizeLimitMb(ctx,channel,value);changed(ctx);showSettings(ctx,channel);
+                    }).show();
+        }));
+        dialog.show();
     }
     private static void choosePeriod(Context ctx,boolean channel) {
         final EditText input=new EditText(ctx);

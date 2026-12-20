@@ -745,6 +745,66 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         return keep;
     }
 
+    /** Per-conversation limits use estimated message bytes, not shared SQLite pages.
+     * Today's data and protected conversations are never trimmed. */
+    public Future<Integer> enforceHistorySizeLimits(long channelLimit,long privateLimit,
+            Supplier<Set<String>> channelProtections,Supplier<Set<String>> privateProtections,
+            Function<Map<String,PrivateHistoryEntry>,List<Set<String>>> groups) {
+        return executor.queue(()->{
+            if(channelLimit<=0&&privateLimit<=0)return 0;
+            Map<Long,HistoryInventory> days=dailyInventory();
+            HistoryInventory all=aggregateInventory(days);
+            long today=getDateIdentifier(new Date());
+            Set<String> keepChannels=channelProtections.get();
+            Set<String> keepPrivate=protectedPrivateGroups(all.owners,privateProtections.get(),groups);
+            Map<Long,Set<String>> channels=new java.util.TreeMap<>(),owners=new java.util.TreeMap<>();
+            if(channelLimit>0)for(String channel:all.channels.keySet()) {
+                if(!keepChannels.contains(channel))selectOldSlices(days,all.channels,
+                        Collections.singleton(channel),true,channelLimit,today,channels);
+            }
+            if(privateLimit>0)for(Set<String> group:groups.apply(all.owners)) {
+                if(Collections.disjoint(group,keepPrivate))selectOldSlices(days,all.owners,
+                        group,false,privateLimit,today,owners);
+            }
+            Set<Long> selectedDays=new java.util.TreeSet<>(channels.keySet());
+            selectedDays.addAll(owners.keySet());
+            int count=0;
+            for(long day:selectedDays) {
+                Set<String> c=channels.getOrDefault(day,Collections.emptySet());
+                Set<String> p=owners.getOrDefault(day,Collections.emptySet());
+                if(deleteDay(day,days.get(day),c,p))count+=c.size()+p.size();
+            }
+            if(count>0) {
+                store().prune(today,false);
+                aggregateInventory(days);
+                notifyHistoriesDeleted();
+            }
+            return count;
+        },null,null);
+    }
+
+    private static void selectOldSlices(Map<Long,HistoryInventory> days,
+            Map<String,PrivateHistoryEntry> all,Set<String> group,boolean channel,
+            long limit,long today,Map<Long,Set<String>> selected) {
+        long total=0;
+        for(String owner:group) {
+            PrivateHistoryEntry entry=all.get(owner);
+            if(entry!=null)total=entry.bytes>Long.MAX_VALUE-total?Long.MAX_VALUE:total+entry.bytes;
+        }
+        for(Map.Entry<Long,HistoryInventory> day:days.entrySet()) {
+            if(total<=limit||day.getKey()>=today)break;
+            Map<String,PrivateHistoryEntry> entries=channel?day.getValue().channels:day.getValue().owners;
+            for(String owner:group) {
+                if(total<=limit)break;
+                PrivateHistoryEntry entry=entries.get(owner);
+                if(entry!=null) {
+                    selected.computeIfAbsent(day.getKey(),ignored->new HashSet<>()).add(owner);
+                    total=Math.max(0,total-entry.bytes);
+                }
+            }
+        }
+    }
+
     public Future<List<QuotaSegment>> listQuotaSegments(
             Supplier<Set<String>> channelProtections,
             Supplier<Set<String>> privateProtections,

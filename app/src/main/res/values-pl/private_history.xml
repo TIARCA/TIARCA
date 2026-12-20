@@ -43,4 +43,9 @@
     <string name="history_failed">Nie można zakończyć operacji na historiach. Niektóre zmiany mogły już zostać zastosowane.</string>
     <string name="history_clear_server_confirm">Trwale usunąć wszystkie zapisane historie publiczne i prywatne tego serwera, w tym chronione?</string>
     <string name="history_expiry_days_hint">Dni: 1–36500</string>
+    <string name="history_size_limit">Maksymalny rozmiar rozmowy: %1$s</string>
+    <string name="history_size_limit_title">Maksymalny rozmiar rozmowy</string>
+    <string name="history_size_limit_hint">MiB (1–1048576)</string>
+    <string name="history_size_limit_note">Rozmiar jest szacowany na podstawie wiadomości. Chronione rozmowy i dzisiejsze wiadomości pozostają; limit może zostać przekroczony.</string>
+    <string name="history_size_limit_confirm">Limit może automatycznie usuwać starsze wiadomości. Kontynuować?</string>
 </resources>

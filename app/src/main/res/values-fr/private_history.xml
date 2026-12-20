@@ -43,4 +43,9 @@
     <string name="history_failed">Impossible de terminer l’opération sur les historiques. Certaines modifications ont peut-être déjà été appliquées.</string>
     <string name="history_clear_server_confirm">Supprimer définitivement tous les historiques publics et privés enregistrés pour ce serveur, y compris les historiques protégés ?</string>
     <string name="history_expiry_days_hint">Jours : 1–36500</string>
+    <string name="history_size_limit">Taille maximale par conversation : %1$s</string>
+    <string name="history_size_limit_title">Taille maximale par conversation</string>
+    <string name="history_size_limit_hint">Mio (1–1048576)</string>
+    <string name="history_size_limit_note">La taille est estimée à partir des messages. Les conversations protégées et les messages du jour sont conservés ; la limite peut être dépassée.</string>
+    <string name="history_size_limit_confirm">Cette limite peut supprimer automatiquement les anciens messages. Continuer ?</string>
 </resources>

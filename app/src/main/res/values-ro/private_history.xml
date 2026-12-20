@@ -43,4 +43,9 @@
     <string name="history_failed">Operațiunea asupra istoricelor nu a putut fi finalizată. Unele modificări pot fi deja aplicate.</string>
     <string name="history_clear_server_confirm">Ștergi definitiv toate istoricele publice și private stocate pentru acest server, inclusiv cele protejate?</string>
     <string name="history_expiry_days_hint">Zile: 1–36500</string>
+    <string name="history_size_limit">Dimensiune maximă per conversație: %1$s</string>
+    <string name="history_size_limit_title">Dimensiune maximă per conversație</string>
+    <string name="history_size_limit_hint">MiB (1–1048576)</string>
+    <string name="history_size_limit_note">Dimensiunea este estimată din datele mesajelor. Conversațiile protejate și mesajele de azi sunt păstrate; limita poate fi depășită.</string>
+    <string name="history_size_limit_confirm">Această limită poate șterge automat mesaje vechi. Continuați?</string>
 </resources>

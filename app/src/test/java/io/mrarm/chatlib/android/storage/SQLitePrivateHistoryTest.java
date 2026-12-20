@@ -448,6 +448,29 @@ public class SQLitePrivateHistoryTest {
         assertEquals(1,unifiedFileCount());
     }
 
+    @Test public void perHistoryLimitsTrimOnlyOldUnprotectedSlices() throws Exception {
+        storage.setPrivateHistoryRouter((nick,message)->()->nick.startsWith("#")?null:new PrivateHistoryScope(nick));
+        long yesterday=System.currentTimeMillis()-86400000L;
+        for(String target:new String[]{"#large","#protected","#unlimited","peer","protectedPeer"})
+            storage.addMessage(target,new MessageInfo(null,new Date(yesterday),"older text",MessageInfo.MessageType.NORMAL),null,null).get();
+        storage.close();
+        java.util.Calendar previous=java.util.Calendar.getInstance();previous.add(java.util.Calendar.DAY_OF_MONTH,-1);
+        moveToYesterday(new File(directory,SQLiteMessageStorageFile.FILE_NAME),previous);
+        storage.open();
+        storage.addMessage("#large",new MessageInfo(null,new Date(),"today",MessageInfo.MessageType.NORMAL),null,null).get();
+        java.util.function.Function<java.util.Map<String,PrivateHistoryEntry>,java.util.List<java.util.Set<String>>> groups=
+                entries->entries.keySet().stream().map(java.util.Collections::singleton).collect(Collectors.toList());
+        assertEquals(Integer.valueOf(2),storage.enforceHistorySizeLimits(1,1,
+                ()->new java.util.HashSet<>(java.util.Arrays.asList("#protected","#unlimited")),
+                ()->java.util.Collections.singleton("protectedPeer"),groups).get());
+        assertEquals(java.util.Collections.singletonList("today"),storage.getMessages("#large",10,null,null,null,null).get()
+                .getMessages().stream().map(MessageInfo::getMessage).collect(Collectors.toList()));
+        assertTrue(storage.listChannelHistories().get().containsKey("#protected"));
+        assertTrue(storage.listPrivateHistories().get().containsKey("protectedPeer"));
+        assertEquals(Integer.valueOf(0),storage.enforceHistorySizeLimits(0,0,
+                java.util.Collections::emptySet,java.util.Collections::emptySet,groups).get());
+    }
+
     @Test public void wholeHistoryClearPublishesEmptyInventoriesAndExactCount() throws Exception {
         storage.setPrivateHistoryRouter((nick,message)->()->nick.startsWith("#")?null:new PrivateHistoryScope(nick));
         java.util.Set<String> channels=new java.util.HashSet<>(),owners=new java.util.HashSet<>();

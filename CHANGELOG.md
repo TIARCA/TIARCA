@@ -2,6 +2,8 @@
 
 ## Non pubblicato
 
+- Aggiunti limiti facoltativi per la dimensione stimata di ogni PVT e canale, con protezione delle conversazioni e conservazione dei messaggi del giorno corrente.
+
 - Rimossi i vecchi limiti automatici globali e per server delle cronologie; restano disponibili le cancellazioni manuali.
 
 - Aggiunta l’importazione dell’archivio identità, con controllo dello ZIP e disconnessione dei server prima della sostituzione.

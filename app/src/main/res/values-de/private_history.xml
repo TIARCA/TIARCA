@@ -43,4 +43,9 @@
     <string name="history_failed">Vorgang für Verläufe konnte nicht abgeschlossen werden. Einige Änderungen wurden möglicherweise bereits angewendet.</string>
     <string name="history_clear_server_confirm">Alle gespeicherten öffentlichen und privaten Verläufe dieses Servers einschließlich der geschützten endgültig löschen?</string>
     <string name="history_expiry_days_hint">Tage: 1–36500</string>
+    <string name="history_size_limit">Maximalgröße pro Unterhaltung: %1$s</string>
+    <string name="history_size_limit_title">Maximalgröße pro Unterhaltung</string>
+    <string name="history_size_limit_hint">MiB (1–1048576)</string>
+    <string name="history_size_limit_note">Die Größe wird anhand der Nachrichtendaten geschätzt. Geschützte Unterhaltungen und heutige Nachrichten bleiben erhalten; das Limit kann überschritten werden.</string>
+    <string name="history_size_limit_confirm">Dieses Limit kann ältere Nachrichten automatisch löschen. Fortfahren?</string>
 </resources>

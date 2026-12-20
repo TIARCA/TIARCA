@@ -21,7 +21,20 @@ public final class PrivateHistoryManager {
     public static final String PROTECTED_PREFIX="private_history_protected_";
     public static final String CHANNEL_RETENTION="channel_history_message_expiry_days";
     public static final String CHANNEL_PROTECTED_PREFIX="channel_history_protected_";
+    public static final String PRIVATE_LIMIT_MB="private_history_limit_mb";
+    public static final String CHANNEL_LIMIT_MB="channel_history_limit_mb";
     private PrivateHistoryManager() {}
+
+    public static int sizeLimitMb(Context ctx,boolean channel) {
+        try {
+            int value=DefaultPreferences.get(ctx).getInt(channel?CHANNEL_LIMIT_MB:PRIVATE_LIMIT_MB,0);
+            return value>=0&&value<=1048576?value:0;
+        } catch(ClassCastException e) {return 0;}
+    }
+    public static void setSizeLimitMb(Context ctx,boolean channel,int value) {
+        if(value<0||value>1048576)throw new IllegalArgumentException("Invalid history size limit");
+        DefaultPreferences.get(ctx).edit().putInt(channel?CHANNEL_LIMIT_MB:PRIVATE_LIMIT_MB,value).apply();
+    }
 
     public static int retentionDays(Context ctx,boolean channel) {
         int fallback=0;
@@ -417,6 +430,15 @@ public final class PrivateHistoryManager {
                 reconcileChannels(ctx,server,Collections.emptySet());
             }
         }
+    }
+
+    public static void enforceSizeLimits(Context ctx,UUID server) throws Exception {
+        long channel=(long)sizeLimitMb(ctx,true)*1024*1024;
+        long privateLimit=(long)sizeLimitMb(ctx,false)*1024*1024;
+        if(channel==0&&privateLimit==0)return;
+        withStorage(ctx,server,storage->storage.enforceHistorySizeLimits(channel,privateLimit,
+                ()->protectedChannels(ctx,server),()->protectedOwners(ctx,server),
+                entries->groups(ctx,entries)).get());
     }
     public static void clearServerHistories(Context ctx,UUID server) throws Exception {
         Integer result=withStorage(ctx,server,storage->{
