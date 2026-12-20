@@ -83,6 +83,7 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
         final Runnable action;
         boolean expanded;
         List<IdentityArchive.Mask> observations;
+        String archiveNetwork;
         Row(String text,Runnable action) {this(text,null,null,null,null,null,action);}
         Row(String text,String nick,String ident,String host,String account,String details,Runnable action) {
             this.text=text;this.nick=nick;this.ident=ident;this.host=host;
@@ -420,11 +421,11 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
         LinearLayout fields=new LinearLayout(this);
         fields.setOrientation(LinearLayout.VERTICAL);
         if(row.observations!=null) {
-            groupField(fields,R.string.identity_browser_field_nick,row.observations,0);
-            groupField(fields,R.string.identity_browser_field_ident,row.observations,1);
-            groupField(fields,R.string.identity_browser_field_host,row.observations,2);
-            groupField(fields,R.string.identity_browser_field_account,row.observations,3);
-            groupField(fields,R.string.identity_browser_field_mask,row.observations,4);
+            groupField(row,fields,R.string.identity_browser_field_nick,row.observations,0);
+            groupField(row,fields,R.string.identity_browser_field_ident,row.observations,1);
+            groupField(row,fields,R.string.identity_browser_field_host,row.observations,2);
+            groupField(row,fields,R.string.identity_browser_field_account,row.observations,3);
+            groupField(row,fields,R.string.identity_browser_field_mask,row.observations,4);
         } else {
             if(row.nick!=null) {
                 line(fields);
@@ -470,7 +471,7 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
         AppFontManager.applyToHierarchy(card);
         return card;
     }
-    private void groupField(LinearLayout parent,int labelId,List<IdentityArchive.Mask> masks,int field) {
+    private void groupField(Row owner,LinearLayout parent,int labelId,List<IdentityArchive.Mask> masks,int field) {
         java.util.LinkedHashMap<String,Long> values=new java.util.LinkedHashMap<>();
         for(IdentityArchive.Mask mask:masks) {
             String value=field==0?mask.nick:field==1?mask.ident:field==2?mask.host:
@@ -499,6 +500,12 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
             ImageButton copy=iconButton(R.drawable.ic_content_copy,tr(R.string.identity_browser_copy_field,tr(labelId)));
             copy.setOnClickListener(v->copyValue(entry.getKey()));
             item.addView(copy,new LinearLayout.LayoutParams(dp(48),dp(48)));
+            ImageButton moderate=iconButton(R.drawable.ic_operator_actions,tr(R.string.operator_actions));
+            boolean usable=field==3?OperatorCommandComposer.observedAccount(entry.getKey())
+                    :OperatorCommandComposer.archiveMask(field,entry.getKey())!=null;
+            moderate.setEnabled(usable);moderate.setAlpha(usable?1f:.3f);
+            if(usable)moderate.setOnClickListener(v->openArchiveModeration(owner,field,entry.getKey()));
+            item.addView(moderate,new LinearLayout.LayoutParams(dp(48),dp(48)));
             if(index++==0)group.addView(item);else entries.addView(item);
         }
         if(values.size()>1) {
@@ -512,6 +519,46 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
         group.addView(entries);
         group.addView(heading,0);
         parent.addView(group);
+    }
+
+    private void openArchiveModeration(Row row,int field,String value) {
+        final boolean account=field==3;
+        String mask=account?null:OperatorCommandComposer.archiveMask(field,value);
+        String nick=field==0?value:field==4?value.substring(0,value.indexOf('!')):row.nick;
+        if(!hasValue(row.archiveNetwork)||OperatorCommandComposer.archiveMask(0,nick)==null
+                ||(account?!OperatorCommandComposer.observedAccount(value):mask==null))return;
+        List<io.mrarm.irc.ServerConnectionInfo> servers=new ArrayList<>();
+        List<String> channels=new ArrayList<>(),labels=new ArrayList<>();
+        for(io.mrarm.irc.ServerConnectionInfo server:io.mrarm.irc.ServerConnectionManager.getInstance(context).getConnections()) {
+            if(!server.isConnected()||!row.archiveNetwork.equals(server.getIdentityArchiveNetwork())
+                    ||!(server.getApiInstance() instanceof io.mrarm.chatlib.irc.IRCConnection))continue;
+            io.mrarm.chatlib.irc.IRCConnection api=(io.mrarm.chatlib.irc.IRCConnection)server.getApiInstance();
+            if(account) {
+                io.mrarm.chatlib.irc.ServerSupportList support=api.getServerConnectionData().getSupportList();
+                OperatorCommandComposer.Dialect dialect=new OperatorCommandComposer.Dialect(support.getExtban(),support.getAccountExtban());
+                if(!dialect.supportsMatching('R'))continue;
+            }
+            for(String channel:api.getServerConnectionData().getJoinedChannelList()) {
+                if(!UserBottomSheetDialog.hasOperatorPrivileges(server,channel))continue;
+                servers.add(server);channels.add(channel);labels.add(server.getName()+" · "+channel);
+            }
+        }
+        if(labels.isEmpty()) {Toast.makeText(context,R.string.operator_no_eligible_channels,Toast.LENGTH_LONG).show();return;}
+        java.util.function.IntConsumer open=position->{
+            io.mrarm.irc.ServerConnectionInfo server=servers.get(position);
+            String channel=channels.get(position);
+            if(!server.isConnected()||!row.archiveNetwork.equals(server.getIdentityArchiveNetwork())
+                    ||!(server.getApiInstance() instanceof io.mrarm.chatlib.irc.IRCConnection)
+                    ||!UserBottomSheetDialog.hasOperatorPrivileges(server,channel)) {
+                Toast.makeText(context,R.string.operator_seq_stale,Toast.LENGTH_LONG).show();return;
+            }
+            new OperatorActionsComposerDialog(context,server,channel,nick,null,null,null,
+                    account?value:null,null,false).showArchiveDraft(mask,account);
+        };
+        if(labels.size()==1)open.accept(0);
+        else new AlertDialog.Builder(context).setTitle(R.string.operator_choose_channel)
+                .setItems(labels.toArray(new String[0]),(dialog,index)->open.accept(index))
+                .setNegativeButton(R.string.action_cancel,null).show();
     }
 
     private void copyField(LinearLayout parent,int labelId,String display,String raw,boolean mask) {
@@ -683,7 +730,7 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
                     Row row=new Row(shown(mask.nick),mask.nick,mask.ident,mask.host,
                             mask.account==null?"":mask.account,networkDetails(group.network)+dates(first,last),
                             ()->showNode(group.node,g,this::returnToSearch));
-                    row.observations=group.observations;data.add(row);
+                    row.observations=group.observations;row.archiveNetwork=group.network;data.add(row);
                 }
             }
             if(from>0)data.add(new Row(tr(R.string.identity_browser_previous),()->searchPage(from-PAGE)));

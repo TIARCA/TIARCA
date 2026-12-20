@@ -54,6 +54,8 @@ public final class OperatorActionsComposerDialog {
     private TextView warning;
     private Button execute, regenerate;
     private boolean updating, manual;
+    private boolean archiveMaskOnly;
+    private Action archiveDraft;
 
     public OperatorActionsComposerDialog(Context context, ServerConnectionInfo connection,
             String channel, String nick, String ident, String host, String realName,
@@ -592,6 +594,7 @@ public final class OperatorActionsComposerDialog {
     private static boolean sameHost(String a,String b) {return a==null?b==null:b!=null&&a.equalsIgnoreCase(b);}
     private boolean targetCurrent() {
         if(!sessionCurrent()) return false;
+        if(archiveMaskOnly) return true;
         NickWithPrefix live=ChannelOperatorUtils.findMember(connection,state.channel,state.nick);
         if(!present) return live==null;
         IrcIdentityCache cache=api.getServerConnectionData().getIdentityCache();
@@ -651,6 +654,15 @@ public final class OperatorActionsComposerDialog {
         },"operator-sequence").start();
     }
 
+    /** Prefill the editor only; execution still requires adding and confirming an action. */
+    public void showArchiveDraft(String mask,boolean account) {
+        archiveMaskOnly=true;
+        archiveDraft=account
+                ?new Action(Kind.BAN,Target.HOST,'\0','R',false,"","","","","")
+                :new Action(Kind.BAN,Target.CUSTOM,'\0','\0',false,"","","","",mask);
+        show();
+    }
+
     public void showHistoricalBan(String mask) {
         actions.add(new Action(Kind.BAN, Target.CUSTOM, '\0', '\0', false, "", "", "", "", mask));
         show();
@@ -667,6 +679,7 @@ public final class OperatorActionsComposerDialog {
         modeRow=group(true);content.addView(modeRow);
         buildReason(content);quick(content);
         editor=group(false);content.addView(editor);resetEditor();
+        if(archiveDraft!=null)loadEditor(-1,archiveDraft);
         section(content,tr(operator_seq_sequence));
         sequence=group(false);content.addView(sequence);
         LinearLayout row=group(true);

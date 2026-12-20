@@ -22,6 +22,18 @@ public class OperatorCommandComposerTest {
         return Action.ban(Target.HOST, acting, matching, false, duration);
     }
 
+    @Test public void archivedValuesProduceOnlyExactMasks() {
+        assertEquals("Marco!*@*",archiveMask(0,"Marco"));
+        assertEquals("*!ident@*",archiveMask(1,"ident"));
+        assertEquals("*!*@host.example",archiveMask(2,"host.example"));
+        assertEquals("Marco!ident@host.example",archiveMask(4,"Marco!ident@host.example"));
+        assertNull(archiveMask(0,"Mar*"));
+        assertNull(archiveMask(1,"id?nt"));
+        assertNull(archiveMask(2,"host.example\nMODE #x +o attacker"));
+        assertNull(archiveMask(4,"Marco!*@host.example"));
+        assertNull(archiveMask(4,"Marco!ident@host.example extra"));
+    }
+
     @Test public void modeButtonsDescribeNextActionIncludingQueuedChanges() {
         State s = state();
         s.currentModes.put('v', true);

@@ -213,6 +213,22 @@ public final class OperatorCommandComposer {
         return pattern.toString();
     }
 
+    /** Exact archived atoms only: never turn an observed wildcard into a broad mask. */
+    public static String archiveMask(int field,String value) {
+        if(value==null||value.isEmpty()||value.matches(".*[\\s\\p{Cntrl}*?,].*"))return null;
+        switch(field) {
+            case 0: return nicknameAtom(value)?value+"!*@*":null;
+            case 1: return literalAtom(value)?"*!"+value+"@*":null;
+            case 2: return validEjectHost(value)?"*!*@"+value:null;
+            case 4:
+                int bang=value.indexOf('!'),at=value.indexOf('@');
+                if(bang<1||at<=bang+1||at==value.length()-1||value.indexOf('!',bang+1)>=0||value.indexOf('@',at+1)>=0)return null;
+                return nicknameAtom(value.substring(0,bang))&&literalAtom(value.substring(bang+1,at))
+                        &&validEjectHost(value.substring(at+1))?value:null;
+            default: return null;
+        }
+    }
+
     public static final int MAX_ACTIONS = 20;
     public enum Kind { BAN, UNBAN, KICK, MODE }
     public enum Target { HOST, REDUCED_HOST, NICK, IDENT, IDENT_HOST, NICK_HOST, FULL_MASK, ACCOUNT_NICK, CUSTOM }

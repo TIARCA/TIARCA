@@ -2,6 +2,8 @@
 
 ## Non pubblicato
 
+- Aggiunta dalla scheda identità la preparazione di valori osservati nelle azioni operatore, senza invio automatico.
+
 - La ricerca dell’archivio raggruppa le osservazioni collegate e permette di espandere i valori osservati.
 
 - La scadenza facoltativa delle cronologie elimina i messaggi più vecchi del periodo scelto, mantenendo le conversazioni protette; per attivarla occorre impostare il numero di giorni.
