@@ -53,6 +53,7 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
     private List<ServerLogsEntry> mServerLogEntries = new ArrayList<>();
     private SpaceCalculateTask mAsyncTask = null;
     private long mConfigurationSize = 0L;
+    private long mIdentityArchiveBytes = -1L;
     private int mSecondaryTextColor;
 
     public StorageSettingsAdapter(Context context) {
@@ -322,7 +323,9 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
         }
 
         void bind() {
-            text.setText(R.string.identity_archive_title);
+            String title = text.getContext().getString(R.string.identity_archive_title);
+            text.setText(mIdentityArchiveBytes < 0 ? title : title + " · "
+                    + android.text.format.Formatter.formatShortFileSize(text.getContext(), mIdentityArchiveBytes));
         }
 
         private void showArchiveOptions(Context ctx) {
@@ -335,7 +338,9 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
                     ctx.getString(R.string.identity_browser_title)
             };
             new AlertDialog.Builder(ctx)
-                    .setTitle(R.string.identity_archive_title)
+                    .setTitle(mIdentityArchiveBytes < 0 ? ctx.getString(R.string.identity_archive_title)
+                            : ctx.getString(R.string.identity_archive_title) + " · "
+                            + android.text.format.Formatter.formatShortFileSize(ctx, mIdentityArchiveBytes))
                     .setItems(options, (dialog, which) -> {
                         if (which == 0) {
                             io.mrarm.irc.identity.IdentityArchiveSettings.setEnabled(ctx, !enabled);
@@ -417,10 +422,12 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
         private WeakReference<StorageSettingsAdapter> mAdapter;
         private ServerConfigManager mServerManager;
         private File mDataDir;
+        private Context mAppContext;
         private StatFs mStatFs;
         private Handler mMainHandler = new Handler(Looper.getMainLooper());
 
         public SpaceCalculateTask(Context context, StorageSettingsAdapter adapter) {
+            mAppContext = context.getApplicationContext();
             mServerManager = ServerConfigManager.getInstance(context);
             mDataDir = new File(context.getApplicationInfo().dataDir);
             mAdapter = new WeakReference<>(adapter);
@@ -432,6 +439,13 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
 
         @Override
         public void run() {
+            long identityBytes = io.mrarm.irc.identity.IdentityArchive.diskBytes(mAppContext);
+            mMainHandler.post(() -> {
+                StorageSettingsAdapter adapter = mAdapter.get();
+                if (adapter == null || adapter.mAsyncTask != this) return;
+                adapter.mIdentityArchiveBytes = identityBytes;
+                adapter.notifyItemChanged(1 + adapter.mServerLogEntries.size());
+            });
             long dataBlockSize = getBlockSize(mDataDir);
             long dataSize = 0L;
             File[] dataFiles = mDataDir.listFiles();
