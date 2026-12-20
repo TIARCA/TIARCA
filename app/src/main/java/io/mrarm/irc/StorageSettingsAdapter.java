@@ -62,7 +62,7 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
         mSecondaryTextColor = StyledAttributesHelper.getColor(context, android.R.attr.textColorSecondary, Color.BLACK);
     }
 
-    private void refreshServerLogs(Context context) {
+    void refreshServerLogs(Context context) {
         mServerLogEntries.clear();
         notifyDataSetChanged();
         mAsyncTask = new SpaceCalculateTask(context, this);
@@ -336,7 +336,8 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
                     ctx.getString(R.string.identity_archive_retention, days),
                     ctx.getString(R.string.identity_archive_clear),
                     ctx.getString(R.string.identity_browser_title),
-                    ctx.getString(R.string.identity_archive_export)
+                    ctx.getString(R.string.identity_archive_export),
+                    ctx.getString(R.string.identity_archive_import)
             };
             new AlertDialog.Builder(ctx)
                     .setTitle(mIdentityArchiveBytes < 0 ? ctx.getString(R.string.identity_archive_title)
@@ -363,7 +364,7 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
                                     .setNegativeButton(R.string.action_cancel, null).show();
                         } else if (which == 3) {
                             io.mrarm.irc.dialog.IdentityArchiveBrowser.show(ctx,null,null);
-                        } else if (which == 4) {
+                        } else if (which == 4 || which == 5) {
                             Context activity=ctx;
                             while(activity instanceof android.content.ContextWrapper
                                     && !(activity instanceof StorageSettingsActivity)) {
@@ -371,8 +372,10 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
                                 if(base==activity)break;
                                 activity=base;
                             }
-                            if(activity instanceof StorageSettingsActivity)
-                                ((StorageSettingsActivity)activity).exportIdentityArchive();
+                            if(activity instanceof StorageSettingsActivity) {
+                                if(which==4)((StorageSettingsActivity)activity).exportIdentityArchive();
+                                else ((StorageSettingsActivity)activity).importIdentityArchive();
+                            }
                         } else {
                             io.mrarm.irc.dialog.IdentityArchiveBrowser.confirmReset(ctx,()->refreshServerLogs(ctx));
                         }

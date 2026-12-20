@@ -12,4 +12,9 @@
     <string name="identity_archive_export">Esporta archivio</string>
     <string name="identity_archive_export_done">Archivio identità esportato</string>
     <string name="identity_archive_export_failed">Impossibile esportare l\'archivio identità</string>
+    <string name="identity_archive_import">Importa archivio</string>
+    <string name="identity_archive_import_confirm">Sostituire l’archivio identità? I server attivi saranno disconnessi e chiusi. I messaggi privati non vengono eliminati, ma le loro associazioni alle identità potrebbero cambiare, soprattutto se l’archivio proviene da un’altra installazione.</string>
+    <string name="identity_archive_import_done">Archivio identità importato</string>
+    <string name="identity_archive_import_failed">Impossibile importare l’archivio identità; quello esistente è stato conservato.</string>
+    <string name="identity_archive_import_wait">Importazione archivio identità in corso…</string>
 </resources>

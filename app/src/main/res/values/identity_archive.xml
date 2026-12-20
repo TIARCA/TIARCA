@@ -12,4 +12,9 @@
     <string name="identity_archive_export">Export archive</string>
     <string name="identity_archive_export_done">Identity archive exported</string>
     <string name="identity_archive_export_failed">Unable to export identity archive</string>
+    <string name="identity_archive_import">Import archive</string>
+    <string name="identity_archive_import_confirm">Replace the identity archive? Active servers will disconnect and remain disconnected. Private messages are not deleted, but their identity associations may change, especially if this archive came from another installation.</string>
+    <string name="identity_archive_import_done">Identity archive imported</string>
+    <string name="identity_archive_import_failed">Unable to import identity archive; the existing archive was kept.</string>
+    <string name="identity_archive_import_wait">Importing identity archive…</string>
 </resources>

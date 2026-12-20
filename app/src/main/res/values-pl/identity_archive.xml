@@ -12,4 +12,9 @@
     <string name="identity_archive_export">Eksportuj archiwum</string>
     <string name="identity_archive_export_done">Wyeksportowano archiwum tożsamości</string>
     <string name="identity_archive_export_failed">Nie można wyeksportować archiwum tożsamości</string>
+    <string name="identity_archive_import">Importuj archiwum</string>
+    <string name="identity_archive_import_confirm">Zastąpić archiwum tożsamości? Aktywne serwery zostaną rozłączone. Prywatne wiadomości zostaną zachowane, lecz ich powiązania mogą się zmienić.</string>
+    <string name="identity_archive_import_done">Zaimportowano archiwum tożsamości</string>
+    <string name="identity_archive_import_failed">Import nie powiódł się; istniejące archiwum zachowano.</string>
+    <string name="identity_archive_import_wait">Importowanie archiwum tożsamości…</string>
 </resources>

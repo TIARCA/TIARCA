@@ -57,6 +57,105 @@ public class IdentityArchiveTest {
         } finally {assertTrue(copy.delete());}
     }
 
+    @Test public void validatedReplacementPreservesArchiveOnFailureAndInvalidatesQueuedWrites() throws Exception {
+        IdentityRecognition.Sample alice=sample("Alice",now);
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(alice)),IdentityArchive.generation()));
+        java.io.File valid=java.io.File.createTempFile("identity-import-test-", ".db",context.getNoBackupFilesDir());
+        java.io.File invalid=java.io.File.createTempFile("identity-import-bad-", ".db",context.getNoBackupFilesDir());
+        try {
+            archive.snapshotTo(valid);
+            IdentityArchiveImport.validate(valid);
+            try(java.io.FileOutputStream out=new java.io.FileOutputStream(invalid)){out.write(new byte[]{1,2,3});}
+            assertTrue(IdentityArchiveImport.begin());
+            try {
+                try {archive.replaceFrom(invalid);fail("invalid archive accepted");}
+                catch(java.io.IOException expected) {assertTrue(archive.findObservationNode(alice)>0);}
+                long previous=IdentityArchive.generation();
+                archive.replaceFrom(valid);
+                assertTrue(IdentityArchive.generation()>previous);
+                assertFalse(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(alice)),previous));
+                assertTrue(archive.findObservationNode(alice)>0);
+            } finally {IdentityArchiveImport.end();}
+        } finally {valid.delete();invalid.delete();}
+    }
+
+    @Test public void exportedZipCanBePreparedAndExtraEntriesAreRejected() throws Exception {
+        IdentityRecognition.Sample alice=sample("Alice",now);
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(alice)),IdentityArchive.generation()));
+        long id=archive.findObservationNode(alice);
+        archive.pinPrivateOwner("server",archive.archiveInstance()+"/node/"+id);
+        assertTrue(archive.retained(id));
+        java.io.File snapshot=java.io.File.createTempFile("identity-zip-test-", ".db",context.getCacheDir());
+        java.io.File imported=null;
+        try {
+            archive.snapshotTo(snapshot);
+            java.io.ByteArrayOutputStream data=new java.io.ByteArrayOutputStream();
+            try(java.util.zip.ZipOutputStream zip=new java.util.zip.ZipOutputStream(data);
+                java.io.FileInputStream input=new java.io.FileInputStream(snapshot)) {
+                zip.putNextEntry(new java.util.zip.ZipEntry("identity.sqlite"));
+                byte[] buffer=new byte[4096];int n;while((n=input.read(buffer))!=-1)zip.write(buffer,0,n);
+                zip.closeEntry();
+            }
+            imported=IdentityArchiveImport.prepare(context,new java.io.ByteArrayInputStream(data.toByteArray()));
+            assertTrue(IdentityArchiveImport.begin());
+            try {archive.replaceFrom(imported);} finally {IdentityArchiveImport.end();}
+            assertTrue(archive.retained(id));
+            java.io.ByteArrayOutputStream invalid=new java.io.ByteArrayOutputStream();
+            try(java.util.zip.ZipOutputStream zip=new java.util.zip.ZipOutputStream(invalid)) {
+                zip.putNextEntry(new java.util.zip.ZipEntry("identity.sqlite"));zip.write(1);zip.closeEntry();
+                zip.putNextEntry(new java.util.zip.ZipEntry("../other"));zip.write(2);zip.closeEntry();
+            }
+            try {IdentityArchiveImport.prepare(context,new java.io.ByteArrayInputStream(invalid.toByteArray()));fail("unexpected ZIP entry accepted");}
+            catch(java.io.IOException expected) {assertTrue(archive.retained(id));}
+        } finally {snapshot.delete();IdentityArchiveImport.discard(imported);}
+    }
+
+    @Test public void olderSnapshotDoesNotReuseIdentityOrAccountIds() throws Exception {
+        IdentityRecognition.Sample alice=sample("Alice",now);
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(alice)),IdentityArchive.generation()));
+        java.io.File older=java.io.File.createTempFile("identity-old-", ".db",context.getNoBackupFilesDir());
+        try {
+            archive.snapshotTo(older);
+            IdentityRecognition.Sample later=new IdentityRecognition.Sample("network-b",io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,
+                    "Bob","identBob","hostB.example","accountBob",now+1);
+            assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(later)),IdentityArchive.generation()));
+            long laterNode=archive.findObservationNode(later);
+            long laterAccount=archive.findAccountAnchor("network-b",io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,"accountBob").id;
+            assertTrue(IdentityArchiveImport.begin());
+            try {archive.replaceFrom(older);} finally {IdentityArchiveImport.end();}
+            IdentityRecognition.Sample future=new IdentityRecognition.Sample("network-c",io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,
+                    "Charlie","identCharlie","hostC.example","accountCharlie",now+2);
+            assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(future)),IdentityArchive.generation()));
+            assertTrue(archive.findObservationNode(future)>laterNode);
+            assertTrue(archive.findAccountAnchor("network-c",io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,"accountCharlie").id>laterAccount);
+        } finally {IdentityArchiveImport.discard(older);}
+    }
+
+    @Test public void conflictingIdsCannotReplaceCurrentArchive() throws Exception {
+        IdentityRecognition.Sample alice=sample("Alice",now);
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(alice)),IdentityArchive.generation()));
+        long id=archive.findObservationNode(alice);
+        java.io.File staged=java.io.File.createTempFile("identity-conflict-", ".db",context.getNoBackupFilesDir());
+        try {
+            archive.snapshotTo(staged);
+            try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                    staged.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+                db.execSQL("UPDATE identities SET first_seen=first_seen+1 WHERE id=?",new Object[]{id});
+            }
+            assertTrue(IdentityArchiveImport.begin());
+            try {try {archive.replaceFrom(staged);fail("conflicting identity accepted");}
+                 catch(java.io.IOException expected) {assertEquals(id,archive.findObservationNode(alice));}}
+            finally {IdentityArchiveImport.end();}
+        } finally {IdentityArchiveImport.discard(staged);}
+    }
+
+    @Test public void importConnectionGateRejectsOverlappingImports() {
+        assertTrue(IdentityArchiveImport.begin());
+        try {assertTrue(IdentityArchiveImport.importing());assertFalse(IdentityArchiveImport.begin());}
+        finally {IdentityArchiveImport.end();}
+        assertFalse(IdentityArchiveImport.importing());
+    }
+
     @Test public void liveColorDoesNotNeedTheNextObservationOrRefreshItsDates() {
         long g=IdentityArchive.generation();
         IdentityRecognition.Sample first=sample("Alice",now-10000).withScope("live-one");

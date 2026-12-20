@@ -12,4 +12,9 @@
     <string name="identity_archive_export">Exportar arquivo</string>
     <string name="identity_archive_export_done">Arquivo de identidades exportado</string>
     <string name="identity_archive_export_failed">Não foi possível exportar o arquivo de identidades</string>
+    <string name="identity_archive_import">Importar arquivo</string>
+    <string name="identity_archive_import_confirm">Substituir o arquivo de identidades? Os servidores ativos serão desconectados. As mensagens privadas serão mantidas, mas suas associações poderão mudar.</string>
+    <string name="identity_archive_import_done">Arquivo de identidades importado</string>
+    <string name="identity_archive_import_failed">Falha na importação; o arquivo existente foi mantido.</string>
+    <string name="identity_archive_import_wait">Importando arquivo de identidades…</string>
 </resources>

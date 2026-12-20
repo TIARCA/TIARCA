@@ -36,6 +36,7 @@ import java.util.Map;
 
 /** Local archive, not recognizer: caller assigns nodes, no IRC/text/account guesses. Serialized worker-only disk access; node IDs are archive-local. */
 public final class IdentityArchive {
+    public static final int SCHEMA_VERSION = 22;
     public static final int CACHE_IDENTITIES = 4096;
     static final int CACHE_BYTES = 2 * 1024 * 1024; // conservative estimated payload budget
     static final int BATCH_LIMIT = 512;
@@ -1659,6 +1660,93 @@ public final class IdentityArchive {
         }
     }
 
+    /** Replace a validated snapshot atomically while discarding pre-import queued writes. */
+    public synchronized void replaceFrom(File staged) throws java.io.IOException {
+        if(!IdentityArchiveImport.importing())throw new java.io.IOException("Import guard is not active");
+        IdentityArchiveImport.validate(staged);
+        if(!staged.getParentFile().getCanonicalFile().equals(file.getParentFile().getCanonicalFile())
+                ||staged.getCanonicalFile().equals(file.getCanonicalFile()))
+            throw new java.io.IOException("Invalid archive staging location");
+        try(io.mrarm.irc.config.RestoreSafety.Maintenance lease=
+                    io.mrarm.irc.config.RestoreSafety.tryMaintenance(context)) {
+            if(lease==null)throw new java.io.IOException("Restore or maintenance is active");
+            invalidatePending();
+            try {
+                reconcileImportedIds(staged);
+                close();
+                for(String suffix:new String[]{"-wal","-shm","-journal"}) {
+                    if(new File(file.getPath()+suffix).exists())
+                        throw new java.io.IOException("Identity archive sidecar remains open");
+                    if(new File(staged.getPath()+suffix).exists())
+                        throw new java.io.IOException("Import snapshot has unexpected sidecars");
+                }
+                java.nio.file.Files.move(staged.toPath(),file.toPath(),
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } finally {invalidatePending();}
+        }
+    }
+
+    /** A restored older snapshot must not reuse IDs present in newer local PVT owners. */
+    private void reconcileImportedIds(File staged) throws java.io.IOException {
+        if(!file.isFile())return;
+        String current=archiveInstance();
+        if(current==null)return;
+        try(SQLiteDatabase incoming=SQLiteDatabase.openDatabase(staged.getPath(),null,
+                SQLiteDatabase.OPEN_READWRITE|SQLiteDatabase.NO_LOCALIZED_COLLATORS)) {
+            String imported;
+            try(Cursor c=incoming.rawQuery("SELECT instance FROM identity_metadata WHERE id=1",null)) {
+                if(!c.moveToFirst())throw new java.io.IOException("Missing archive identity");
+                imported=c.getString(0);
+            }
+            if(!current.equals(imported))return;
+            // Only the staged copy is changed; use a single-file journal before
+            // attaching the live archive and applying identifier high-water marks.
+            try(Cursor c=incoming.rawQuery("PRAGMA journal_mode=DELETE",null)) {
+                if(!c.moveToFirst()||!"delete".equalsIgnoreCase(c.getString(0)))
+                    throw new java.io.IOException("Unable to prepare staged archive");
+            }
+            incoming.execSQL("ATTACH DATABASE ? AS previous",new Object[]{file.getPath()});
+            try {
+                incoming.beginTransaction();
+                try {
+                    String identities="SELECT 1 FROM main.identities i JOIN previous.identities p ON p.id=i.id"
+                            +" WHERE i.network<>p.network OR i.first_seen<>p.first_seen OR NOT EXISTS("
+                            +"SELECT 1 FROM main.identity_aliases a JOIN main.technical_masks m ON m.id=a.mask_id"
+                            +" JOIN main.atoms nk ON nk.id=a.nick_key JOIN main.atoms ik ON ik.id=m.ident"
+                            +" JOIN main.atoms hk ON hk.id=m.host JOIN main.atoms ak ON ak.id=a.account_key"
+                            +" JOIN previous.identity_aliases b ON b.identity_id=p.id"
+                            +" JOIN previous.technical_masks n ON n.id=b.mask_id"
+                            +" JOIN previous.atoms nk2 ON nk2.id=b.nick_key JOIN previous.atoms ik2 ON ik2.id=n.ident"
+                            +" JOIN previous.atoms hk2 ON hk2.id=n.host JOIN previous.atoms ak2 ON ak2.id=b.account_key"
+                            +" WHERE a.identity_id=i.id AND m.mapping=n.mapping AND nk.value=nk2.value"
+                            +" AND ik.value=ik2.value AND hk.value=hk2.value AND ak.value=ak2.value) LIMIT 1";
+                    try(Cursor c=incoming.rawQuery(identities,null)) {
+                        if(c.moveToFirst())throw new java.io.IOException("Conflicting identity IDs in archive");
+                    }
+                    String accounts="SELECT 1 FROM main.account_anchors i JOIN previous.account_anchors p ON p.id=i.id"
+                            +" JOIN main.atoms a ON a.id=i.account JOIN previous.atoms b ON b.id=p.account"
+                            +" WHERE i.network<>p.network OR i.mapping<>p.mapping OR a.value<>b.value LIMIT 1";
+                    try(Cursor c=incoming.rawQuery(accounts,null)) {
+                        if(c.moveToFirst())throw new java.io.IOException("Conflicting account IDs in archive");
+                    }
+                    try(Cursor c=incoming.rawQuery("SELECT name,seq FROM previous.sqlite_sequence"
+                            +" WHERE name IN ('identities','account_anchors')",null)) {
+                        while(c.moveToNext()) {
+                            String name=c.getString(0);long seq=c.getLong(1);
+                            incoming.execSQL("UPDATE sqlite_sequence SET seq=max(seq,?) WHERE name=?",new Object[]{seq,name});
+                            incoming.execSQL("INSERT INTO sqlite_sequence(name,seq) SELECT ?,?"
+                                    +" WHERE NOT EXISTS(SELECT 1 FROM sqlite_sequence WHERE name=?)",new Object[]{name,seq,name});
+                        }
+                    }
+                    incoming.setTransactionSuccessful();
+                } finally {incoming.endTransaction();}
+            } finally {incoming.execSQL("DETACH DATABASE previous");}
+        } catch(android.database.SQLException error) {
+            throw new java.io.IOException("Cannot reconcile archive identifiers",error);
+        }
+    }
+
     /** Worker-only, aggregate diagnostics: includes transient SQLite sidecars. */
     long diskBytes() {
         return SQLiteCompactionPolicy.diskBytes(file);
@@ -1692,7 +1780,7 @@ public final class IdentityArchive {
     }
 
     private static final class Store extends SQLiteOpenHelper {
-        Store(Context context, String path) { super(context,path,null,22); }
+        Store(Context context, String path) { super(context,path,null,SCHEMA_VERSION); }
         @Override public void onConfigure(SQLiteDatabase db) {
             db.setForeignKeyConstraintsEnabled(true);
         }
@@ -1836,7 +1924,7 @@ public final class IdentityArchive {
         }
 
         @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {
-            if(newVersion!=22||oldVersion<1||oldVersion>21)
+            if(newVersion!=SCHEMA_VERSION||oldVersion<1||oldVersion>=SCHEMA_VERSION)
                 throw new IllegalStateException("Unsupported identity archive schema");
             db.execSQL("DROP VIEW IF EXISTS key_parameters");
             if(oldVersion<18){

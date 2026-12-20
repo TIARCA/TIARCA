@@ -12,4 +12,9 @@
     <string name="identity_archive_export">Archiv exportieren</string>
     <string name="identity_archive_export_done">Identitätsarchiv exportiert</string>
     <string name="identity_archive_export_failed">Identitätsarchiv konnte nicht exportiert werden</string>
+    <string name="identity_archive_import">Archiv importieren</string>
+    <string name="identity_archive_import_confirm">Identitätsarchiv ersetzen? Aktive Server werden getrennt und bleiben getrennt. Private Nachrichten bleiben erhalten, aber ihre Identitätszuordnung kann sich ändern.</string>
+    <string name="identity_archive_import_done">Identitätsarchiv importiert</string>
+    <string name="identity_archive_import_failed">Import fehlgeschlagen; das vorhandene Archiv wurde beibehalten.</string>
+    <string name="identity_archive_import_wait">Identitätsarchiv wird importiert…</string>
 </resources>

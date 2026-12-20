@@ -176,6 +176,13 @@ public class ServerConnectionManager {
     }
 
     private ServerConnectionInfo createConnection(ServerConfigData data, List<String> joinChannels, boolean saveAutoconnect) {
+        synchronized(io.mrarm.irc.identity.IdentityArchiveImport.connectionGate()) {
+            if(io.mrarm.irc.identity.IdentityArchiveImport.importing())return null;
+            return createConnectionWhileAvailable(data,joinChannels,saveAutoconnect);
+        }
+    }
+
+    private ServerConnectionInfo createConnectionWhileAvailable(ServerConfigData data, List<String> joinChannels, boolean saveAutoconnect) {
         killDisconnectingConnection(data.uuid);
 
         IRCConnectionRequest request = new IRCConnectionRequest();

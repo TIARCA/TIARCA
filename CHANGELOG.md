@@ -2,6 +2,8 @@
 
 ## Non pubblicato
 
+- Aggiunta l’importazione dell’archivio identità, con controllo dello ZIP e disconnessione dei server prima della sostituzione.
+
 - Aggiunta l’esportazione dell’archivio identità in un file ZIP.
 
 - Aggiunta dalla scheda identità la preparazione di valori osservati nelle azioni operatore, senza invio automatico.

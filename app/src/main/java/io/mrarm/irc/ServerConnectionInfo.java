@@ -169,16 +169,19 @@ public class ServerConnectionInfo {
         return mManager;
     }
 
-    public void connect() {
-        connect(false);
-    }
+    public void connect() {connect(false);}
 
     /** Service recovery, endpoint failover and automatic network reconnection. */
-    public void connectAutomatically() {
-        connect(true);
-    }
+    public void connectAutomatically() {connect(true);}
 
     private synchronized void connect(boolean automatic) {
+        synchronized(io.mrarm.irc.identity.IdentityArchiveImport.connectionGate()) {
+            if(io.mrarm.irc.identity.IdentityArchiveImport.importing())return;
+            connectWhileAvailable(automatic);
+        }
+    }
+
+    private void connectWhileAvailable(boolean automatic) {
         if(mState!=ConnectionState.IDLE||(automatic&&mUserDisconnectRequest))return;
         if(!automatic){
             io.mrarm.irc.irc.AwayResumeState.clear(mManager.getContext(),getUUID());

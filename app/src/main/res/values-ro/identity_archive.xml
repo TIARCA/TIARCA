@@ -12,4 +12,9 @@
     <string name="identity_archive_export">Exportă arhiva</string>
     <string name="identity_archive_export_done">Arhiva de identități a fost exportată</string>
     <string name="identity_archive_export_failed">Arhiva de identități nu a putut fi exportată</string>
+    <string name="identity_archive_import">Importă arhiva</string>
+    <string name="identity_archive_import_confirm">Înlocuiești arhiva de identități? Serverele active vor fi deconectate. Mesajele private rămân, dar asocierile lor se pot schimba.</string>
+    <string name="identity_archive_import_done">Arhiva de identități a fost importată</string>
+    <string name="identity_archive_import_failed">Importul a eșuat; arhiva existentă a fost păstrată.</string>
+    <string name="identity_archive_import_wait">Se importă arhiva de identități…</string>
 </resources>
