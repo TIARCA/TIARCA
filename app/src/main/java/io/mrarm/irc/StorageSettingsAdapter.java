@@ -2,7 +2,6 @@ package io.mrarm.irc;
 
 import android.content.Context;
 import android.content.DialogInterface;
-import android.graphics.Color;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -34,11 +33,8 @@ import io.mrarm.irc.config.ServerConfigManager;
 import io.mrarm.irc.util.AppExecutors;
 import io.mrarm.irc.config.SettingsHelper;
 import io.mrarm.irc.dialog.MenuBottomSheetDialog;
-import io.mrarm.irc.dialog.ServerStorageLimitDialog;
-import io.mrarm.irc.dialog.StorageLimitsDialog;
 import io.mrarm.irc.util.ColoredTextBuilder;
 import io.mrarm.irc.util.StubMessageStorageApi;
-import io.mrarm.irc.util.StyledAttributesHelper;
 import io.mrarm.irc.view.SimpleBarChart;
 
 public class StorageSettingsAdapter extends RecyclerView.Adapter {
@@ -54,12 +50,10 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
     private SpaceCalculateTask mAsyncTask = null;
     private long mConfigurationSize = 0L;
     private long mIdentityArchiveBytes = -1L;
-    private int mSecondaryTextColor;
 
     public StorageSettingsAdapter(Context context) {
         refreshServerLogs(context);
 
-        mSecondaryTextColor = StyledAttributesHelper.getColor(context, android.R.attr.textColorSecondary, Color.BLACK);
     }
 
     void refreshServerLogs(Context context) {
@@ -81,7 +75,7 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
             }
         }
         mServerLogEntries.add(index, entry);
-        notifyItemInserted(1 + index);
+        notifyItemInserted(4 + index);
         notifyItemChanged(0);
     }
 
@@ -116,7 +110,7 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
         if (type == TYPE_SERVER_LOGS_SUMMARY) {
             ((ServerLogsSummaryHolder) holder).bind();
         } else if (type == TYPE_SERVER_LOGS) {
-            ((ServerLogsHolder) holder).bind(mServerLogEntries.get(position - 1), position - 1);
+            ((ServerLogsHolder) holder).bind(mServerLogEntries.get(position - 4), position - 4);
         } else if (type == TYPE_IDENTITY_ARCHIVE) {
             ((IdentityArchiveHolder) holder).bind();
         } else if (type == TYPE_PRIVATE_HISTORY || type == TYPE_CHANNEL_HISTORY) {
@@ -135,12 +129,11 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
     public int getItemViewType(int position) {
         if (position == 0)
             return TYPE_SERVER_LOGS_SUMMARY;
-        if (position >= 1 && position < 1 + mServerLogEntries.size())
+        if (position == 1) return TYPE_IDENTITY_ARCHIVE;
+        if (position == 2) return TYPE_PRIVATE_HISTORY;
+        if (position == 3) return TYPE_CHANNEL_HISTORY;
+        if (position >= 4 && position < 4 + mServerLogEntries.size())
             return TYPE_SERVER_LOGS;
-        if (position == 1 + mServerLogEntries.size())
-            return TYPE_IDENTITY_ARCHIVE;
-        if (position == 2 + mServerLogEntries.size())return TYPE_PRIVATE_HISTORY;
-        if (position == 3 + mServerLogEntries.size())return TYPE_CHANNEL_HISTORY;
         if (position == 4 + mServerLogEntries.size())
             return TYPE_CONFIGURATION_SUMMARY;
         return -1;
@@ -155,15 +148,6 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
             super(view);
             mChart = view.findViewById(R.id.chart);
             mTotal = view.findViewById(R.id.total_value);
-            view.findViewById(R.id.set_limits).setOnClickListener((View v) -> {
-                StorageLimitsDialog dialog = new StorageLimitsDialog(v.getContext());
-                dialog.setOnDismissListener((DialogInterface di) -> {
-                    ChatLogStorageManager.getInstance(v.getContext()).requestUpdate(null, () -> {
-                        v.post(() -> refreshServerLogs(v.getContext()));
-                    });
-                });
-                dialog.show();
-            });
             view.findViewById(R.id.clear_chat_logs).setOnClickListener((View v) -> {
                 new AlertDialog.Builder(v.getContext())
                         .setTitle(R.string.pref_storage_clear_all_chat_logs)
@@ -236,39 +220,6 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
 
         private void showActionsMenu() {
             MenuBottomSheetDialog menu = new MenuBottomSheetDialog(itemView.getContext());
-            if (mText.getTag() != null) {
-                ServerConfigData server = ServerConfigManager.getInstance(itemView.getContext()).findServer((UUID) mText.getTag());
-                if (server != null && server.storageLimit == 0L) {
-                    menu.addItem(R.string.pref_storage_set_server_limit, R.drawable.ic_storage, (MenuBottomSheetDialog.Item it) -> {
-                        ServerStorageLimitDialog dialog = new ServerStorageLimitDialog(itemView.getContext(), server);
-                        dialog.show();
-                        return true;
-                    });
-                } else if (server != null) {
-                    ColoredTextBuilder builder = new ColoredTextBuilder();
-                    builder.append(mText.getContext().getString(R.string.pref_storage_change_server_limit));
-                    builder.setSpan(new ForegroundColorSpan(mSecondaryTextColor));
-                    builder.append(" (");
-                    if (server.storageLimit == -1L)
-                        builder.append(itemView.getContext().getString(R.string.pref_storage_no_limit));
-                    else
-                        builder.append((server.storageLimit / 1024L / 1024L) + " MB");
-                    builder.append(")");
-                    menu.addItem(builder.getSpannable(), R.drawable.ic_storage, (MenuBottomSheetDialog.Item it) -> {
-                        ServerStorageLimitDialog dialog = new ServerStorageLimitDialog(itemView.getContext(), server);
-                        dialog.show();
-                        return true;
-                    });
-                    menu.addItem(R.string.pref_storage_remove_server_limit, 0, (MenuBottomSheetDialog.Item it) -> {
-                        server.storageLimit = 0L;
-                        try {
-                            ServerConfigManager.getInstance(itemView.getContext()).saveServer(server);
-                        } catch (IOException ignored) {
-                        }
-                        return true;
-                    });
-                }
-            }
             menu.addItem(R.string.pref_storage_clear_server_chat_logs, R.drawable.ic_delete, (MenuBottomSheetDialog.Item it) -> {
                 UUID server=(UUID)mText.getTag();
                 new AlertDialog.Builder(itemView.getContext()).setTitle(R.string.pref_storage_clear_server_chat_logs)
@@ -458,7 +409,7 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
                 StorageSettingsAdapter adapter = mAdapter.get();
                 if (adapter == null || adapter.mAsyncTask != this) return;
                 adapter.mIdentityArchiveBytes = identityBytes;
-                adapter.notifyItemChanged(1 + adapter.mServerLogEntries.size());
+                adapter.notifyItemChanged(1);
             });
             long dataBlockSize = getBlockSize(mDataDir);
             long dataSize = 0L;

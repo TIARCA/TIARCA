@@ -76,15 +76,6 @@
         app:flexWrap="wrap">
 
         <Button
-            android:id="@+id/set_limits"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            style="@style/AppTheme.Widget.Button.Colored"
-            android:text="@string/pref_storage_change_limits"
-            android:paddingLeft="24dp"
-            android:paddingRight="24dp" />
-
-        <Button
             android:id="@+id/clear_chat_logs"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

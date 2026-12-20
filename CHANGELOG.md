@@ -2,6 +2,8 @@
 
 ## Non pubblicato
 
+- Rimossi i vecchi limiti automatici globali e per server delle cronologie; restano disponibili le cancellazioni manuali.
+
 - Aggiunta l’importazione dell’archivio identità, con controllo dello ZIP e disconnessione dei server prima della sostituzione.
 
 - Aggiunta l’esportazione dell’archivio identità in un file ZIP.
