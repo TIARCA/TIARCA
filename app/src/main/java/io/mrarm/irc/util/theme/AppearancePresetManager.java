@@ -274,7 +274,7 @@ public final class AppearancePresetManager {
                 || preset == AppearancePreset.SOFT;
         boolean terminal = preset == AppearancePreset.TERMINAL;
         boolean colorBlind = preset == AppearancePreset.COLOR_BLIND;
-        boolean prefix = terminal || colorBlind;
+        boolean prefix = terminal || colorBlind || preset == AppearancePreset.SOFT;
 
 
         MessageBuilder builder = MessageBuilder.getInstance(context);
@@ -306,7 +306,7 @@ public final class AppearancePresetManager {
         // Terminal is intentionally verbose: include the user's host by default in channel events.
         builder.setEventMessageShowHostname(terminal);
         // Leave the Basic opt-in disabled in every built-in visual preset.
-        // Terminal and Color Blind still render prefixes through their explicit chips.
+        // Terminal, Color Blind and Soft render prefixes through their explicit chips.
         builder.setShowNickPrefixes(false);
         builder.setMessageTimeFormat(colorBlind ? "HH:mm" : terminal ? "[HH:mm:ss]"
                 : graphic ? "HH:mm" : "[HH:mm.ss]");

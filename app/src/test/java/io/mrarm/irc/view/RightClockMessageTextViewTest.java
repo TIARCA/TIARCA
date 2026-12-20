@@ -268,7 +268,7 @@ public class RightClockMessageTextViewTest {
         RightClockSettings.setEnabled(mContext, true);
         body.setText(source);
         assertEquals(View.GONE, left.getVisibility());
-        assertEquals("10:16\uFFFC", right.getText().toString());
+        assertEquals("\uFFFC10:16", right.getText().toString());
         assertEquals("Nick: hello", body.getText().toString());
         assertEquals(1, ((android.text.Spanned) right.getText()).getSpans(0, right.getText().length(),
                 DeliveryStatusSpan.class).length);

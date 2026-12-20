@@ -178,8 +178,8 @@ public class RightClockMessageTextView extends AppCompatTextView
         boolean visible = mDeliveryState != DeliveryState.NONE;
         // Reserve the same tiny column on the left for all rows, preserving nickname alignment.
         if (visible || !right) {
-            // Place the delivery mark at the end of the row.
-            boolean beforeTimestamp = clock.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            // Keep the mark on the right side of the row, before a right-hand clock.
+            boolean beforeTimestamp = right != (clock.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL);
             clock.setTextDirection(View.TEXT_DIRECTION_LTR);
             SpannableStringBuilder text = new SpannableStringBuilder(timestamp);
             int markStart = beforeTimestamp ? 0 : text.length();

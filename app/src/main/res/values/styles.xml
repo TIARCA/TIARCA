@@ -226,8 +226,8 @@
         <item name="colorPrimary">#FF37313F</item>
         <item name="colorPrimaryDark">#FF292632</item>
         <item name="colorAccent">#FFA1C991</item>
-        <item name="android:colorBackground">#FF292632</item>
-        <item name="android:windowBackground">#FF292632</item>
+        <item name="android:colorBackground">#FF25222E</item>
+        <item name="android:windowBackground">#FF25222E</item>
         <item name="colorBackgroundFloating">#FF37313F</item>
         <item name="android:textColorPrimary">@color/preset_soft_text_primary</item>
         <item name="android:textColorSecondary">@color/preset_soft_text_secondary</item>

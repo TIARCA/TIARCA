@@ -141,6 +141,11 @@ public class AppearancePresetManagerTest {
         assertTrue(preferences.getBoolean(MessageFormatSettings.PREF_MESSAGE_AVATARS, false));
         assertTrue(preferences.getBoolean(RightClockSettings.PREF_MESSAGE_TIME_RIGHT, false));
         assertEquals("HH:mm", MessageBuilder.getInstance(context).getMessageTimeFormat().toPattern());
+        assertHasPrefixChip(MessageBuilder.getInstance(context).getMessageFormat());
+        assertHasPrefixChip(MessageBuilder.getInstance(context).getMentionMessageFormat());
+        assertHasPrefixChip(MessageBuilder.getInstance(context).getActionMessageFormat());
+        assertHasPrefixChip(MessageBuilder.getInstance(context).getActionMentionMessageFormat());
+        assertHasPrefixChip(MessageBuilder.getInstance(context).getNoticeMessageFormat());
     }
 
     @Test
