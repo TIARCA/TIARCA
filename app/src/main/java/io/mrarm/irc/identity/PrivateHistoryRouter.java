@@ -251,7 +251,10 @@ public final class PrivateHistoryRouter {
             try {
                 if(sample.valid()&&generation==IdentityArchive.generation()) {
                     IdentityArchive archive=IdentityArchive.get(context);
-                    PrivateHistoryScope result=resolve(archive,sample,generation,!replay,refresh);
+                    PrivateHistoryScope result;
+                    if(message!=null&&message.isChatMessage()) {
+                        result=resolveForWrite(archive,sample,generation,!replay,refresh,server);
+                    } else result=resolve(archive,sample,generation,!replay,refresh);
                     if(result!=null) {
                         if(color)
                             message.setColorIdentityId(result.colorId);
@@ -315,6 +318,16 @@ public final class PrivateHistoryRouter {
 
     static PrivateHistoryScope resolve(IdentityArchive archive,IdentityRecognition.Sample sample,long generation) {
         return resolve(archive,sample,generation,true,true);
+    }
+
+    static PrivateHistoryScope resolveForWrite(IdentityArchive archive,IdentityRecognition.Sample sample,
+            long generation,boolean recordIfMissing,boolean refreshExisting,String server) {
+        // Maintenance cannot discard an owner between selection and message admission.
+        synchronized(archive) {
+            PrivateHistoryScope scope=resolve(archive,sample,generation,recordIfMissing,refreshExisting);
+            if(scope!=null)archive.pinPrivateOwner(server,scope.owner);
+            return scope;
+        }
     }
     static PrivateHistoryScope resolve(IdentityArchive archive,IdentityRecognition.Sample sample,long generation,
                                        boolean recordIfMissing) {

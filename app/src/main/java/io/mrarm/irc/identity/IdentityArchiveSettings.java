@@ -9,6 +9,7 @@ import io.mrarm.irc.util.DefaultPreferences;
 public final class IdentityArchiveSettings {
     public static final String ENABLED = "identity_archive_enabled";
     public static final String RETENTION = "identity_archive_retention_days";
+    public static final String SIZE_LIMIT_MB = "identity_archive_size_limit_mb";
     public static final int DEFAULT_DAYS = 30;
 
     private IdentityArchiveSettings() {}
@@ -32,6 +33,18 @@ public final class IdentityArchiveSettings {
 
     public static boolean validDays(int days) {
         return days == 7 || days == 14 || days == 30;
+    }
+
+    public static int sizeLimitMb(Context context) {
+        try {
+            int value=DefaultPreferences.get(context).getInt(SIZE_LIMIT_MB,0);
+            return value>=0&&value<=1048576?value:0;
+        } catch(ClassCastException e) {return 0;}
+    }
+
+    public static void setSizeLimitMb(Context context,int value) {
+        if(value<0||value>1048576)throw new IllegalArgumentException("Invalid archive size limit");
+        DefaultPreferences.get(context).edit().putInt(SIZE_LIMIT_MB,value).apply();
     }
 
     public static void setEnabled(Context context, boolean enabled) {

@@ -2,6 +2,8 @@
 
 ## Non pubblicato
 
+- Aggiunto un limite facoltativo per l’archivio identità, conservando i riferimenti necessari alle cronologie private.
+
 - Aggiunti limiti facoltativi per la dimensione stimata di ogni PVT e canale, con protezione delle conversazioni e conservazione dei messaggi del giorno corrente.
 
 - Rimossi i vecchi limiti automatici globali e per server delle cronologie; restano disponibili le cancellazioni manuali.

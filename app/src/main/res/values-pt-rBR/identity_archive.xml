@@ -18,4 +18,8 @@
     <string name="identity_archive_import_failed">Falha na importação; o arquivo existente foi mantido.</string>
     <string name="identity_archive_import_wait">Importando arquivo de identidades…</string>
     <string name="identity_archive_import_pvt_conflict">Importação bloqueada: não é possível associar com segurança as conversas privadas existentes. O arquivo atual foi mantido.</string>
+    <string name="identity_archive_size_limit">Tamanho máximo do arquivo: %1$s</string>
+    <string name="identity_archive_size_limit_title">Tamanho máximo do arquivo de identidades</string>
+    <string name="identity_archive_size_limit_note">O limite usa as páginas ocupadas. Observações recentes e identidades ligadas a conversas privadas são mantidas; o arquivo pode exceder o limite.</string>
+    <string name="identity_archive_size_limit_confirm">Dados antigos de identidade sem proteção podem ser apagados automaticamente. Continuar?</string>
 </resources>

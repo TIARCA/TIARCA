@@ -18,4 +18,8 @@
     <string name="identity_archive_import_failed">Unable to import identity archive; the existing archive was kept.</string>
     <string name="identity_archive_import_wait">Importing identity archive…</string>
     <string name="identity_archive_import_pvt_conflict">Import blocked: existing private histories cannot be safely matched to this archive. The current archive was kept.</string>
+    <string name="identity_archive_size_limit">Maximum archive size: %1$s</string>
+    <string name="identity_archive_size_limit_title">Maximum identity archive size</string>
+    <string name="identity_archive_size_limit_note">The limit uses occupied database pages. Recent observations and identities linked to private histories are retained, so the file may remain larger than the limit.</string>
+    <string name="identity_archive_size_limit_confirm">Older unprotected identity evidence may be deleted automatically. Continue?</string>
 </resources>

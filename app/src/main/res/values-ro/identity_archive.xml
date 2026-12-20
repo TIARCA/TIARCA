@@ -18,4 +18,8 @@
     <string name="identity_archive_import_failed">Importul a eșuat; arhiva existentă a fost păstrată.</string>
     <string name="identity_archive_import_wait">Se importă arhiva de identități…</string>
     <string name="identity_archive_import_pvt_conflict">Import blocat: conversațiile private existente nu pot fi asociate în siguranță. Arhiva actuală a fost păstrată.</string>
+    <string name="identity_archive_size_limit">Dimensiune maximă arhivă: %1$s</string>
+    <string name="identity_archive_size_limit_title">Dimensiunea maximă a arhivei de identități</string>
+    <string name="identity_archive_size_limit_note">Limita folosește paginile ocupate. Observațiile recente și identitățile legate de conversații private sunt păstrate, deci fișierul poate depăși limita.</string>
+    <string name="identity_archive_size_limit_confirm">Datele vechi de identitate neprotejate pot fi șterse automat. Continuați?</string>
 </resources>

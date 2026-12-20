@@ -18,4 +18,8 @@
     <string name="identity_archive_import_failed">Tuonti epäonnistui; nykyinen arkisto säilytettiin.</string>
     <string name="identity_archive_import_wait">Tuodaan identiteettiarkistoa…</string>
     <string name="identity_archive_import_pvt_conflict">Tuonti estettiin: nykyisiä yksityiskeskusteluja ei voi yhdistää arkistoon turvallisesti. Nykyinen arkisto säilytettiin.</string>
+    <string name="identity_archive_size_limit">Arkiston enimmäiskoko: %1$s</string>
+    <string name="identity_archive_size_limit_title">Identiteettiarkiston enimmäiskoko</string>
+    <string name="identity_archive_size_limit_note">Raja käyttää tietokannan varattuja sivuja. Tuoreet havainnot ja yksityisviesteihin liittyvät identiteetit säilytetään, joten tiedosto voi ylittää rajan.</string>
+    <string name="identity_archive_size_limit_confirm">Vanhoja suojaamattomia identiteettitietoja voidaan poistaa automaattisesti. Jatketaanko?</string>
 </resources>

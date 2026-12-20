@@ -145,6 +145,8 @@ public final class IdentityArchive {
         if(liveGeneration!=g) {liveScopes.clear();committedAtoms.clear();committedMasks.clear();liveGeneration=g;}
     }
     private long lastPrune;
+    // The quota may run only after this process has inventoried all PVT owners.
+    private boolean quotaPinInventoryReady;
     private static final AtomicLong generation = new AtomicLong();
     public static long generation() { return generation.get(); }
     public static void invalidatePending() { generation.incrementAndGet(); }
@@ -1202,9 +1204,9 @@ public final class IdentityArchive {
             if(c.moveToFirst())return;
         }
         clearComponents();
-        // Unkeyed masks do not become permanent.
+        // A PVT owner remains an owner even if its recognition keys are blocked or absent.
         db.execSQL("INSERT OR IGNORE INTO private_history_pins(server,identity_id)"
-                +" SELECT ?,identity_id FROM recognition_keys WHERE identity_id=? AND blocked=0 LIMIT 1",
+                +" SELECT ?,id FROM identities WHERE id=?",
                 new Object[]{server,id});
     }
     public synchronized void reconcilePrivateOwners(String server,Set<String> owners) {
@@ -1251,6 +1253,15 @@ public final class IdentityArchive {
     /** Inventory stored owners before old account expiry; new archives already have authoritative pins. */
     public synchronized boolean needsAccountPinInventory() {
         return file.exists() && !accountPinInventoryReady(store.getReadableDatabase());
+    }
+
+    public synchronized boolean needsQuotaPinInventory() {
+        return file.exists() && IdentityArchiveSettings.sizeLimitMb(context)>0 && !quotaPinInventoryReady;
+    }
+
+    public synchronized void finishQuotaPinInventory(String expectedInstance,long expectedGeneration) {
+        if(expectedGeneration==generation()&&expectedInstance!=null
+                &&expectedInstance.equals(archiveInstance()))quotaPinInventoryReady=true;
     }
 
     private static boolean accountPinInventoryReady(SQLiteDatabase db) {
@@ -1583,10 +1594,29 @@ public final class IdentityArchive {
     private void maintainLocked(long now, boolean force,boolean compact) {
         if (now <= 0) throw new IllegalArgumentException("Invalid timestamp");
         if (!file.exists() || (!force && lastPrune != 0 && now >= lastPrune && now-lastPrune < DAY_MS)) return;
+        // A newly enabled quota must not prune even by age before legacy PVT owners are inventoried.
+        if(IdentityArchiveSettings.sizeLimitMb(context)>0&&!quotaPinInventoryReady)return;
         long cutoff = now - IdentityArchiveSettings.retentionDays(context)*DAY_MS;
         // Retention can delete and later reuse dictionary IDs.
         committedAtoms.clear();committedMasks.clear();
         SQLiteDatabase db = store.getWritableDatabase();
+        pruneBefore(db,cutoff);
+        boolean retrySizeLimit=enforceSizeLimit(db,now);
+        // Serialized worker maintenance only; small holes are reused by SQLite.
+        try {
+            if(compact&&SQLiteCompactionPolicy.shouldCompact(db))
+                db.execSQL("VACUUM");
+        } catch(android.database.sqlite.SQLiteException e) {
+            Log.w("IdentityArchive","Compaction deferred; freed pages remain reusable",e);
+        }
+        clearCache();
+        clearComponents();
+        // Continue a bounded quota pass after an hour when eligible old rows remain.
+        lastPrune = retrySizeLimit ? Math.max(1,now-DAY_MS+3_600_000L) : now;
+    }
+
+    /** Reuse the same pin-aware deletion for age and size maintenance. */
+    private void pruneBefore(SQLiteDatabase db,long cutoff) {
         db.beginTransaction();
         try {
             db.delete("observed_nodes","last_seen < ? AND NOT "+pinned("observed_nodes.identity_id"),new String[]{str(cutoff)});
@@ -1624,16 +1654,23 @@ public final class IdentityArchive {
         } finally {
             db.endTransaction();
         }
-        // Serialized worker maintenance only; small holes are reused by SQLite.
-        try {
-            if(compact&&SQLiteCompactionPolicy.shouldCompact(db))
-                db.execSQL("VACUUM");
-        } catch(android.database.sqlite.SQLiteException e) {
-            Log.w("IdentityArchive","Compaction deferred; freed pages remain reusable",e);
+    }
+
+    private boolean enforceSizeLimit(SQLiteDatabase db,long now) {
+        long limit=(long)IdentityArchiveSettings.sizeLimitMb(context)*1024*1024;
+        if(limit==0||!accountPinInventoryReady(db)||!quotaPinInventoryReady)return false;
+        long recent=Math.max(0,now-DAY_MS);
+        // Bounded work: one oldest timestamp per pass. PVT-pinned evidence is never a candidate.
+        for(int pass=0;pass<16&&SQLiteCompactionPolicy.occupiedBytes(db)>limit;pass++) {
+            long oldest;
+            try(Cursor c=db.rawQuery("SELECT min(last_seen) FROM observed_nodes WHERE last_seen<? AND NOT "
+                    +pinned("observed_nodes.identity_id"),new String[]{str(recent)})) {
+                if(!c.moveToFirst()||c.isNull(0))return false;
+                oldest=c.getLong(0);
+            }
+            pruneBefore(db,oldest+1);
         }
-        clearCache();
-        clearComponents();
-        lastPrune = now;
+        return SQLiteCompactionPolicy.occupiedBytes(db)>limit;
     }
 
     /** Worker-only consistent snapshot. The archive monitor excludes concurrent writers. */
@@ -1798,6 +1835,7 @@ public final class IdentityArchive {
 
     public synchronized void close() {
         store.close();
+        quotaPinInventoryReady = false;
         archiveInstance = null;
         committedAtoms.clear();committedMasks.clear();
         liveScopes.clear();

@@ -26,18 +26,66 @@ public class IdentityArchiveTest {
         archive.clear();
         IdentityArchiveSettings.setEnabled(context, true);
         IdentityArchiveSettings.setRetentionDays(context, 30);
+        IdentityArchiveSettings.setSizeLimitMb(context,0);
         now = System.currentTimeMillis();
     }
 
     @After public void cleanup() {
         archive.clear();
         io.mrarm.irc.util.DefaultPreferences.get(context).edit()
-                .remove(IdentityArchiveSettings.ENABLED).remove(IdentityArchiveSettings.RETENTION).commit();
+                .remove(IdentityArchiveSettings.ENABLED).remove(IdentityArchiveSettings.RETENTION)
+                .remove(IdentityArchiveSettings.SIZE_LIMIT_MB).commit();
     }
 
     private IdentityRecognition.Sample sample(String nick,long at) {
         return new IdentityRecognition.Sample("network-a",io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,
                 nick,"ident123","cloak.example","acct",at);
+    }
+
+    @Test public void sizeLimitKeepsPinnedAndRecentIdentities() {
+        long day=86400000L;
+        IdentityRecognition.Sample pinned=sample("Pinned",now-3*day);
+        IdentityRecognition.Sample old=sample("Old",now-2*day);
+        IdentityRecognition.Sample recent=sample("Recent",now);
+        assertTrue(archive.recordRecognitionBatch(Arrays.asList(new IdentityRecognition.Event(pinned),
+                new IdentityRecognition.Event(old),new IdentityRecognition.Event(recent)),IdentityArchive.generation()));
+        long pinnedId=archive.findObservationNode(pinned),oldId=archive.findObservationNode(old),recentId=archive.findObservationNode(recent);
+        assertTrue(pinnedId>0&&oldId>0&&recentId>0);
+        archive.pinPrivateOwner("server",archive.archiveInstance()+"/node/"+pinnedId);
+        java.io.File file=new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db");
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+            String payload=new String(new char[1_200_000]).replace('\0','x');
+            db.execSQL("INSERT INTO unassigned_observations(mask_id,nick,account,first_seen,last_seen)"
+                    +" SELECT id,?,'',?,? FROM technical_masks LIMIT 1",new Object[]{payload,now,now});
+        }
+        assertEquals(0,IdentityArchiveSettings.sizeLimitMb(context));
+        IdentityArchiveSettings.setSizeLimitMb(context,1);
+        // A quota must not run before local PVT ownership was inventoried.
+        archive.maintain(now,true,false);
+        assertNotNull(archive.readIdentity(oldId));
+        archive.finishQuotaPinInventory(archive.archiveInstance(),IdentityArchive.generation());
+        archive.maintain(now,true,false);
+        assertNotNull(archive.readIdentity(pinnedId));
+        assertNull(archive.readIdentity(oldId));
+        assertNotNull(archive.readIdentity(recentId));
+    }
+
+    @Test public void privateOwnerWithoutRecognitionKeysIsStillRetained() {
+        IdentityRecognition.Sample unkeyed=new IdentityRecognition.Sample("other",
+                io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,"Guest1","guest","localhost","*",now-31L*86400000L);
+        assertTrue(IdentityRecognition.keys(unkeyed).isEmpty());
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(unkeyed)),
+                IdentityArchive.generation()));
+        long id=archive.findObservationNode(unkeyed);
+        assertTrue(id>0);
+        archive.pinPrivateOwner("server",archive.archiveInstance()+"/node/"+id);
+        assertTrue(archive.retained(id));
+        archive.maintain(now,true,false);
+        assertNotNull(archive.readIdentity(id));
+        archive.reconcilePrivateOwners("server",Collections.emptySet());
+        archive.maintain(now,true,false);
+        assertNull(archive.readIdentity(id));
     }
 
     @Test public void snapshotContainsCommittedArchiveAndDoesNotStopSubsequentWrites() throws Exception {

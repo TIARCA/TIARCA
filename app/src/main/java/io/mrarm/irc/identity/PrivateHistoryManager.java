@@ -251,8 +251,9 @@ public final class PrivateHistoryManager {
         try (RestoreSafety.Maintenance lease = RestoreSafety.tryMaintenance(ctx)) {
             if (lease == null) return;
             IdentityArchive archive=IdentityArchive.get(ctx);
-            if(!archive.needsAccountPinInventory())return;
+            if(!archive.needsAccountPinInventory()&&!archive.needsQuotaPinInventory())return;
             String namespace=archive.archiveInstance();
+            long generation=IdentityArchive.generation();
             File root=ServerConfigManager.getInstance(ctx).getChatLogDir();
             // An unavailable external volume is not proof that histories are absent.
             if(ctx.getExternalFilesDir(null)==null||root.listFiles()==null)
@@ -268,6 +269,7 @@ public final class PrivateHistoryManager {
                 if(entries==null)reconcile(ctx,server,Collections.emptySet());
             }
             archive.finishAccountPinInventory(namespace);
+            archive.finishQuotaPinInventory(namespace,generation);
             archive.maintain(System.currentTimeMillis(),false);
         }
     }

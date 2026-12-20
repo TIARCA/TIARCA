@@ -141,6 +141,7 @@ public class SettingsHelper implements SharedPreferences.OnSharedPreferenceChang
             case SharingSettings.PREF_INTERNAL_VIEWER:
             case io.mrarm.irc.identity.IdentityArchiveSettings.ENABLED: return Boolean.class;
             case io.mrarm.irc.identity.IdentityArchiveSettings.RETENTION:
+            case io.mrarm.irc.identity.IdentityArchiveSettings.SIZE_LIMIT_MB:
             case io.mrarm.irc.identity.PrivateHistoryManager.RETENTION:
             case io.mrarm.irc.identity.PrivateHistoryManager.CHANNEL_RETENTION:
             case io.mrarm.irc.identity.PrivateHistoryManager.PRIVATE_LIMIT_MB:

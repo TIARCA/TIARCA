@@ -18,4 +18,8 @@
     <string name="identity_archive_import_failed">Impossibile importare l’archivio identità; quello esistente è stato conservato.</string>
     <string name="identity_archive_import_wait">Importazione archivio identità in corso…</string>
     <string name="identity_archive_import_pvt_conflict">Importazione bloccata: non è possibile verificare in sicurezza l’associazione dei PVT esistenti a questo archivio. L’archivio attuale è stato conservato.</string>
+    <string name="identity_archive_size_limit">Dimensione massima archivio: %1$s</string>
+    <string name="identity_archive_size_limit_title">Dimensione massima archivio identità</string>
+    <string name="identity_archive_size_limit_note">Il limite usa le pagine occupate del database. Le osservazioni recenti e le identità collegate ai PVT vengono conservate, quindi il file può superare il limite.</string>
+    <string name="identity_archive_size_limit_confirm">Le evidenze di identità meno recenti e non protette possono essere eliminate automaticamente. Continuare?</string>
 </resources>

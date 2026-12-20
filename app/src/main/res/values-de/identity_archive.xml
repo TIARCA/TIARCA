@@ -18,4 +18,8 @@
     <string name="identity_archive_import_failed">Import fehlgeschlagen; das vorhandene Archiv wurde beibehalten.</string>
     <string name="identity_archive_import_wait">Identitätsarchiv wird importiert…</string>
     <string name="identity_archive_import_pvt_conflict">Import blockiert: Bestehende private Verläufe können diesem Archiv nicht sicher zugeordnet werden. Das aktuelle Archiv bleibt erhalten.</string>
+    <string name="identity_archive_size_limit">Maximale Archivgröße: %1$s</string>
+    <string name="identity_archive_size_limit_title">Maximale Größe des Identitätsarchivs</string>
+    <string name="identity_archive_size_limit_note">Das Limit berücksichtigt belegte Datenbankseiten. Neuere Beobachtungen und mit privaten Chats verbundene Identitäten bleiben erhalten; die Datei kann größer bleiben.</string>
+    <string name="identity_archive_size_limit_confirm">Ältere ungeschützte Identitätsdaten können automatisch gelöscht werden. Fortfahren?</string>
 </resources>

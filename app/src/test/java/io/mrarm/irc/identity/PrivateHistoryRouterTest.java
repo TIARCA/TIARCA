@@ -39,6 +39,21 @@ public class PrivateHistoryRouterTest {
     private IdentityRecognition.Sample sample(String network,IRCCaseMapping mapping,String nick,String account,long at) {
         return new IdentityRecognition.Sample(network,mapping,nick,"distinctIdent","host",account,at);
     }
+
+    @Test public void writingPinsAnUnkeyedOwnerBeforeMaintenanceCanExpireIt() {
+        IdentityRecognition.Sample peer=new IdentityRecognition.Sample("other",RFC,
+                "Guest1","guest","localhost","*",now-31L*86400000L);
+        assertTrue(IdentityRecognition.keys(peer).isEmpty());
+        io.mrarm.chatlib.android.storage.PrivateHistoryScope scope=PrivateHistoryRouter.resolveForWrite(
+                archive,peer,IdentityArchive.generation(),true,true,"server");
+        assertNotNull(scope);
+        long id=archive.findObservationNode(peer);
+        assertTrue(id>0);
+        assertTrue(archive.retained(id));
+        archive.maintain(now,true,false);
+        assertNotNull(archive.readIdentity(id));
+        assertTrue(PrivateHistoryRouter.storedScope(archive,scope.owner,now).visibleOwners.contains(scope.owner));
+    }
     @Test public void privateHistoryUsesAccountAnchorAcrossNicknameChangesAndExpiry() {
         io.mrarm.chatlib.android.storage.PrivateHistoryScope first=PrivateHistoryRouter.resolve(archive,
                 sample("one",RFC,"Marylean","Marylean",now),IdentityArchive.generation());

@@ -18,4 +18,8 @@
     <string name="identity_archive_import_failed">Import nie powiódł się; istniejące archiwum zachowano.</string>
     <string name="identity_archive_import_wait">Importowanie archiwum tożsamości…</string>
     <string name="identity_archive_import_pvt_conflict">Import zablokowany: nie można bezpiecznie powiązać istniejących rozmów prywatnych. Bieżące archiwum zachowano.</string>
+    <string name="identity_archive_size_limit">Maksymalny rozmiar archiwum: %1$s</string>
+    <string name="identity_archive_size_limit_title">Maksymalny rozmiar archiwum tożsamości</string>
+    <string name="identity_archive_size_limit_note">Limit uwzględnia zajęte strony bazy. Ostatnie obserwacje i tożsamości połączone z prywatnymi rozmowami pozostają, więc plik może przekroczyć limit.</string>
+    <string name="identity_archive_size_limit_confirm">Starsze niechronione dane tożsamości mogą zostać automatycznie usunięte. Kontynuować?</string>
 </resources>

@@ -282,13 +282,16 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
         private void showArchiveOptions(Context ctx) {
             boolean enabled = io.mrarm.irc.identity.IdentityArchiveSettings.isEnabled(ctx);
             int days = io.mrarm.irc.identity.IdentityArchiveSettings.retentionDays(ctx);
+            int limit = io.mrarm.irc.identity.IdentityArchiveSettings.sizeLimitMb(ctx);
             String[] options = {
                     ctx.getString(enabled ? R.string.identity_archive_disable : R.string.identity_archive_enable),
                     ctx.getString(R.string.identity_archive_retention, days),
                     ctx.getString(R.string.identity_archive_clear),
                     ctx.getString(R.string.identity_browser_title),
                     ctx.getString(R.string.identity_archive_export),
-                    ctx.getString(R.string.identity_archive_import)
+                    ctx.getString(R.string.identity_archive_import),
+                    ctx.getString(R.string.identity_archive_size_limit,limit==0
+                            ?ctx.getString(R.string.private_history_unlimited):limit+" MiB")
             };
             new AlertDialog.Builder(ctx)
                     .setTitle(mIdentityArchiveBytes < 0 ? ctx.getString(R.string.identity_archive_title)
@@ -327,6 +330,8 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
                                 if(which==4)((StorageSettingsActivity)activity).exportIdentityArchive();
                                 else ((StorageSettingsActivity)activity).importIdentityArchive();
                             }
+                        } else if (which == 6) {
+                            chooseSizeLimit(ctx,limit);
                         } else {
                             io.mrarm.irc.dialog.IdentityArchiveBrowser.confirmReset(ctx,()->refreshServerLogs(ctx));
                         }
@@ -335,15 +340,51 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
                     .show();
         }
 
+        private void chooseSizeLimit(Context ctx,int current) {
+            android.widget.LinearLayout layout=new android.widget.LinearLayout(ctx);
+            layout.setOrientation(android.widget.LinearLayout.VERTICAL);
+            int padding=(int)(20*ctx.getResources().getDisplayMetrics().density+.5f);
+            layout.setPadding(padding,padding,padding,0);
+            android.widget.TextView note=new android.widget.TextView(ctx);
+            note.setText(R.string.identity_archive_size_limit_note);layout.addView(note);
+            android.widget.EditText input=new android.widget.EditText(ctx);
+            input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            input.setHint(R.string.history_size_limit_hint);
+            if(current>0)input.setText(Integer.toString(current));
+            layout.addView(input);
+            AlertDialog dialog=new AlertDialog.Builder(ctx).setTitle(R.string.identity_archive_size_limit_title)
+                    .setView(layout).setNegativeButton(R.string.action_cancel,null)
+                    .setNeutralButton(R.string.private_history_unlimited,(d,w)->{
+                        io.mrarm.irc.identity.IdentityArchiveSettings.setSizeLimitMb(ctx,0);
+                        showArchiveOptions(ctx);
+                    }).setPositiveButton(android.R.string.ok,null).create();
+            dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+                int value;
+                try {value=Integer.parseInt(input.getText().toString());}
+                catch(NumberFormatException e) {input.setError(ctx.getString(R.string.history_size_limit_hint));return;}
+                if(value<1||value>1048576){input.setError(ctx.getString(R.string.history_size_limit_hint));return;}
+                dialog.dismiss();
+                new AlertDialog.Builder(ctx).setMessage(R.string.identity_archive_size_limit_confirm)
+                        .setNegativeButton(R.string.action_cancel,(d,w)->showArchiveOptions(ctx))
+                        .setPositiveButton(android.R.string.ok,(d,w)->{
+                            io.mrarm.irc.identity.IdentityArchiveSettings.setSizeLimitMb(ctx,value);
+                            runArchiveTask(ctx,false);
+                        }).show();
+            }));
+            dialog.show();
+        }
+
         private void runArchiveTask(Context ctx, boolean clear) {
             AppExecutors.IO.execute(() -> {
                 boolean success = true;
                 try {
+                    if(!clear&&io.mrarm.irc.identity.IdentityArchiveSettings.sizeLimitMb(ctx)>0)
+                        io.mrarm.irc.identity.PrivateHistoryManager.initializeAccountPins(ctx);
                     io.mrarm.irc.identity.IdentityArchive archive =
                             io.mrarm.irc.identity.IdentityArchive.get(ctx);
                     if (clear) success = archive.clear();
                     else archive.maintain(System.currentTimeMillis(), true);
-                } catch (RuntimeException e) {
+                } catch (Exception e) {
                     success = false;
                 }
                 final boolean ok = success;
