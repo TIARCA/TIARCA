@@ -187,6 +187,7 @@ public class MainActivity extends ThemedActivity implements IRCApplication.ExitC
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         ServerConnectionManager.getInstance(this);
+        ((IRCApplication) getApplication()).scheduleChatHistoryMaintenance();
         WarningHelper.setAppContext(getApplicationContext());
 
         mAppExiting = false;

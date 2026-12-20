@@ -71,6 +71,19 @@ public class IRCApplication extends Application implements Application.ActivityL
         return IdentityArchiveSettings.sizeLimitMb(this)>0||IdentityArchiveSettings.expiryDays(this)>0;
     }
 
+    @UiSettingChangeCallback(keys={io.mrarm.irc.identity.PrivateHistoryManager.RETENTION,
+            io.mrarm.irc.identity.PrivateHistoryManager.CHANNEL_RETENTION,
+            io.mrarm.irc.identity.PrivateHistoryManager.PRIVATE_LIMIT_MB,
+            io.mrarm.irc.identity.PrivateHistoryManager.CHANNEL_LIMIT_MB})
+    public void scheduleChatHistoryMaintenance() {
+        if(!ServerConnectionManager.hasInstance())return;
+        if(io.mrarm.irc.identity.PrivateHistoryManager.retentionDays(this,false)>0
+                ||io.mrarm.irc.identity.PrivateHistoryManager.retentionDays(this,true)>0
+                ||io.mrarm.irc.identity.PrivateHistoryManager.sizeLimitMb(this,false)>0
+                ||io.mrarm.irc.identity.PrivateHistoryManager.sizeLimitMb(this,true)>0)
+            ChatLogStorageManager.getInstance(this);
+    }
+
     @UiSettingChangeCallback(keys={IdentityArchiveSettings.SIZE_LIMIT_MB,IdentityArchiveSettings.EXPIRY_DAYS})
     private void scheduleIdentityMaintenance() {
         identityMaintenanceTimer.removeCallbacks(identityMaintenance);
