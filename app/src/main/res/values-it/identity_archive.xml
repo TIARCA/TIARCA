@@ -17,4 +17,5 @@
     <string name="identity_archive_import_done">Archivio identità importato</string>
     <string name="identity_archive_import_failed">Impossibile importare l’archivio identità; quello esistente è stato conservato.</string>
     <string name="identity_archive_import_wait">Importazione archivio identità in corso…</string>
+    <string name="identity_archive_import_pvt_conflict">Importazione bloccata: non è possibile verificare in sicurezza l’associazione dei PVT esistenti a questo archivio. L’archivio attuale è stato conservato.</string>
 </resources>

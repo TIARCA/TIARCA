@@ -1661,8 +1661,9 @@ public final class IdentityArchive {
     }
 
     /** Replace a validated snapshot atomically while discarding pre-import queued writes. */
-    public synchronized void replaceFrom(File staged) throws java.io.IOException {
+    public synchronized void replaceFrom(File staged,Set<String> historyOwners) throws java.io.IOException {
         if(!IdentityArchiveImport.importing())throw new java.io.IOException("Import guard is not active");
+        if(historyOwners==null)throw new java.io.IOException("Private history inventory is required");
         IdentityArchiveImport.validate(staged);
         if(!staged.getParentFile().getCanonicalFile().equals(file.getParentFile().getCanonicalFile())
                 ||staged.getCanonicalFile().equals(file.getCanonicalFile()))
@@ -1672,7 +1673,7 @@ public final class IdentityArchive {
             if(lease==null)throw new java.io.IOException("Restore or maintenance is active");
             invalidatePending();
             try {
-                reconcileImportedIds(staged);
+                reconcileImportedIds(staged,historyOwners);
                 close();
                 for(String suffix:new String[]{"-wal","-shm","-journal"}) {
                     if(new File(file.getPath()+suffix).exists())
@@ -1688,10 +1689,8 @@ public final class IdentityArchive {
     }
 
     /** A restored older snapshot must not reuse IDs present in newer local PVT owners. */
-    private void reconcileImportedIds(File staged) throws java.io.IOException {
-        if(!file.isFile())return;
-        String current=archiveInstance();
-        if(current==null)return;
+    private void reconcileImportedIds(File staged,Set<String> historyOwners) throws java.io.IOException {
+        String current=file.isFile()?archiveInstance():null;
         try(SQLiteDatabase incoming=SQLiteDatabase.openDatabase(staged.getPath(),null,
                 SQLiteDatabase.OPEN_READWRITE|SQLiteDatabase.NO_LOCALIZED_COLLATORS)) {
             String imported;
@@ -1699,7 +1698,41 @@ public final class IdentityArchive {
                 if(!c.moveToFirst())throw new java.io.IOException("Missing archive identity");
                 imported=c.getString(0);
             }
-            if(!current.equals(imported))return;
+            boolean same=current!=null&&current.equals(imported);
+            long nodeHigh=0,accountHigh=0;
+            for(String owner:historyOwners) {
+                if(owner==null)continue;
+                String nodePrefix=imported+"/node/",accountPrefix=imported+"/account/";
+                boolean node=owner.startsWith(nodePrefix),account=owner.startsWith(accountPrefix);
+                if(node||account) {
+                    if(!same)throw new IdentityArchiveImport.PrivateHistoryConflict("Local history uses imported namespace");
+                    long id;
+                    try {id=Long.parseLong(owner.substring((node?nodePrefix:accountPrefix).length()));}
+                    catch(NumberFormatException error) {throw new IdentityArchiveImport.PrivateHistoryConflict("Invalid private history owner");}
+                    if(id<=0||id==Long.MAX_VALUE)throw new IdentityArchiveImport.PrivateHistoryConflict("Invalid private history ID");
+                    if(node)nodeHigh=Math.max(nodeHigh,id);else accountHigh=Math.max(accountHigh,id);
+                    String table=node?"identities":"account_anchors";
+                    boolean importedHas;
+                    try(Cursor c=incoming.rawQuery("SELECT 1 FROM "+table+" WHERE id=?",new String[]{str(id)})) {importedHas=c.moveToFirst();}
+                    if(importedHas) {
+                        try(Cursor c=store.getReadableDatabase().rawQuery("SELECT 1 FROM "+table+" WHERE id=?",new String[]{str(id)})) {
+                            if(!c.moveToFirst())throw new IdentityArchiveImport.PrivateHistoryConflict("Local history owner cannot be verified");
+                        }
+                    }
+                } else if(owner.startsWith("session/")) {
+                    String target=null;
+                    try(Cursor c=incoming.rawQuery("SELECT owner FROM private_session_links WHERE session=?",new String[]{owner})) {
+                        if(c.moveToFirst())target=c.getString(0);
+                    }
+                    if(target!=null) {
+                        if(!same)throw new IdentityArchiveImport.PrivateHistoryConflict("Local session exists in imported archive");
+                        String previous=privateSessionTarget(owner);
+                        if(previous==null||!previous.equals(target))
+                            throw new IdentityArchiveImport.PrivateHistoryConflict("Local session identity cannot be verified");
+                    }
+                }
+            }
+            if(!same)return;
             // Only the staged copy is changed; use a single-file journal before
             // attaching the live archive and applying identifier high-water marks.
             try(Cursor c=incoming.rawQuery("PRAGMA journal_mode=DELETE",null)) {
@@ -1738,6 +1771,11 @@ public final class IdentityArchive {
                             incoming.execSQL("INSERT INTO sqlite_sequence(name,seq) SELECT ?,?"
                                     +" WHERE NOT EXISTS(SELECT 1 FROM sqlite_sequence WHERE name=?)",new Object[]{name,seq,name});
                         }
+                    }
+                    for(Object[] high:new Object[][]{{"identities",nodeHigh},{"account_anchors",accountHigh}}) {
+                        incoming.execSQL("UPDATE sqlite_sequence SET seq=max(seq,?) WHERE name=?",new Object[]{high[1],high[0]});
+                        incoming.execSQL("INSERT INTO sqlite_sequence(name,seq) SELECT ?,?"
+                                +" WHERE NOT EXISTS(SELECT 1 FROM sqlite_sequence WHERE name=?)",new Object[]{high[0],high[1],high[0]});
                     }
                     incoming.setTransactionSuccessful();
                 } finally {incoming.endTransaction();}

@@ -259,6 +259,22 @@ public final class PrivateHistoryManager {
         }
     }
 
+    /** Complete on-device PVT owner inventory for offline archive replacement. */
+    public static Set<String> importOwnerInventory(Context ctx) throws Exception {
+        File root=ServerConfigManager.getInstance(ctx).getChatLogDir();
+        if(!root.isDirectory()||root.listFiles()==null)
+            throw new java.io.IOException("Private history directory unavailable");
+        File fallback=new File(ctx.getFilesDir(),"chat-logs");
+        if(!fallback.getCanonicalFile().equals(root.getCanonicalFile())&&fallback.exists()) {
+            File[] legacy=fallback.listFiles();
+            if(legacy==null||legacy.length>0)
+                throw new java.io.IOException("Legacy private history inventory is incomplete");
+        }
+        Set<String> owners=new HashSet<>();
+        for(Row row:list(ctx,false))owners.addAll(row.owners);
+        return owners;
+    }
+
     public static List<Row> list(Context ctx,boolean channel) throws Exception {
         List<Row> result=new ArrayList<>();
         IdentityArchive archive=channel?null:IdentityArchive.get(ctx);

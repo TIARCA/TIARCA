@@ -17,4 +17,5 @@
     <string name="identity_archive_import_done">Zaimportowano archiwum tożsamości</string>
     <string name="identity_archive_import_failed">Import nie powiódł się; istniejące archiwum zachowano.</string>
     <string name="identity_archive_import_wait">Importowanie archiwum tożsamości…</string>
+    <string name="identity_archive_import_pvt_conflict">Import zablokowany: nie można bezpiecznie powiązać istniejących rozmów prywatnych. Bieżące archiwum zachowano.</string>
 </resources>

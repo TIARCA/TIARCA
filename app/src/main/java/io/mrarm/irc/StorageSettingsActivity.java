@@ -5,6 +5,13 @@ import android.net.Uri;
 import android.widget.Toast;
 import androidx.appcompat.app.AlertDialog;
 import io.mrarm.irc.identity.IdentityArchiveImport;
+import io.mrarm.irc.identity.PrivateHistoryManager;
+import io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi;
+import io.mrarm.chatlib.irc.IRCConnection;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import io.mrarm.irc.identity.IdentityArchive;
@@ -80,8 +87,20 @@ public class StorageSettingsActivity extends ThemedActivity {
             IdentityArchiveImport.discard(staged);Toast.makeText(this,R.string.identity_archive_import_failed,Toast.LENGTH_LONG).show();return;
         }
         ServerConnectionManager manager;
+        List<IRCConnection> transports=new ArrayList<>();
+        List<SQLiteMessageStorageApi> historyStores=new ArrayList<>();
         try {
             manager=ServerConnectionManager.getInstance(this);
+            for(ServerConnectionInfo connection:manager.getConnections()) {
+                if(connection.getApiInstance() instanceof IRCConnection) {
+                    IRCConnection api=(IRCConnection)connection.getApiInstance();
+                    transports.add(api);
+                    if(api.getMessageStorageApi() instanceof SQLiteMessageStorageApi) {
+                        SQLiteMessageStorageApi history=(SQLiteMessageStorageApi)api.getMessageStorageApi();
+                        if(!historyStores.contains(history))historyStores.add(history);
+                    }
+                }
+            }
             manager.disconnectAndRemoveAllConnections(true);
         } catch(RuntimeException error) {
             IdentityArchiveImport.end();IdentityArchiveImport.discard(staged);
@@ -89,22 +108,36 @@ public class StorageSettingsActivity extends ThemedActivity {
         }
         Toast.makeText(this,R.string.identity_archive_import_wait,Toast.LENGTH_LONG).show();
         try {AppExecutors.IO.execute(()->{
-            boolean success=false;
+            boolean success=false,privateConflict=false;
             try {
                 if(!manager.getConnections().isEmpty())throw new IOException("Servers did not disconnect");
-                IdentityArchive.get(this).replaceFrom(staged);
+                long until=android.os.SystemClock.elapsedRealtime()+30000L;
+                for(IRCConnection transport:transports)while(!transport.isFullyStopped()) {
+                    if(android.os.SystemClock.elapsedRealtime()>=until)throw new IOException("IRC transport did not stop");
+                    Thread.sleep(100);
+                }
+                for(SQLiteMessageStorageApi history:historyStores) {
+                    long left=until-android.os.SystemClock.elapsedRealtime();
+                    if(left<=0)throw new IOException("History queues did not drain");
+                    history.listPrivateHistories().get(left,TimeUnit.MILLISECONDS);
+                    history.dispose();
+                }
+                Set<String> owners=PrivateHistoryManager.importOwnerInventory(this);
+                IdentityArchive.get(this).replaceFrom(staged,owners);
                 success=true;
-            } catch(IOException|RuntimeException error) {
+            } catch(Exception error) {
+                privateConflict=error instanceof IdentityArchiveImport.PrivateHistoryConflict;
+                if(error instanceof InterruptedException)Thread.currentThread().interrupt();
                 android.util.Log.w("IdentityArchive","Import failed",error);
             } finally {
                 try {IdentityArchiveImport.discard(staged);} finally {IdentityArchiveImport.end();}
             }
-            final boolean complete=success;
+            final boolean complete=success,conflict=privateConflict;
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed())return;
                 if(complete&&storageAdapter!=null)storageAdapter.refreshServerLogs(this);
                 Toast.makeText(this,complete?R.string.identity_archive_import_done:
-                        R.string.identity_archive_import_failed,Toast.LENGTH_LONG).show();
+                        conflict?R.string.identity_archive_import_pvt_conflict:R.string.identity_archive_import_failed,Toast.LENGTH_LONG).show();
             });
         });} catch(RuntimeException error) {
             IdentityArchiveImport.end();IdentityArchiveImport.discard(staged);

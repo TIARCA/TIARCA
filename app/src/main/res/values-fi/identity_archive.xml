@@ -17,4 +17,5 @@
     <string name="identity_archive_import_done">Identiteettiarkisto tuotu</string>
     <string name="identity_archive_import_failed">Tuonti epäonnistui; nykyinen arkisto säilytettiin.</string>
     <string name="identity_archive_import_wait">Tuodaan identiteettiarkistoa…</string>
+    <string name="identity_archive_import_pvt_conflict">Tuonti estettiin: nykyisiä yksityiskeskusteluja ei voi yhdistää arkistoon turvallisesti. Nykyinen arkisto säilytettiin.</string>
 </resources>

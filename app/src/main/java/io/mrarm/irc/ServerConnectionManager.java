@@ -176,6 +176,10 @@ public class ServerConnectionManager {
     }
 
     private ServerConnectionInfo createConnection(ServerConfigData data, List<String> joinChannels, boolean saveAutoconnect) {
+        if(io.mrarm.irc.identity.IdentityArchiveImport.importing())return null;
+        // Closing an older connection takes its monitor; do that before the
+        // import gate to preserve the connection-monitor -> gate lock order.
+        killDisconnectingConnection(data.uuid);
         synchronized(io.mrarm.irc.identity.IdentityArchiveImport.connectionGate()) {
             if(io.mrarm.irc.identity.IdentityArchiveImport.importing())return null;
             return createConnectionWhileAvailable(data,joinChannels,saveAutoconnect);
@@ -183,7 +187,6 @@ public class ServerConnectionManager {
     }
 
     private ServerConnectionInfo createConnectionWhileAvailable(ServerConfigData data, List<String> joinChannels, boolean saveAutoconnect) {
-        killDisconnectingConnection(data.uuid);
 
         IRCConnectionRequest request = new IRCConnectionRequest();
         request

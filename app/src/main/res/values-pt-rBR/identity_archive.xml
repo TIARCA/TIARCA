@@ -17,4 +17,5 @@
     <string name="identity_archive_import_done">Arquivo de identidades importado</string>
     <string name="identity_archive_import_failed">Falha na importação; o arquivo existente foi mantido.</string>
     <string name="identity_archive_import_wait">Importando arquivo de identidades…</string>
+    <string name="identity_archive_import_pvt_conflict">Importação bloqueada: não é possível associar com segurança as conversas privadas existentes. O arquivo atual foi mantido.</string>
 </resources>

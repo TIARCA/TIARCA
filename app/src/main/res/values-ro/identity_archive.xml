@@ -17,4 +17,5 @@
     <string name="identity_archive_import_done">Arhiva de identități a fost importată</string>
     <string name="identity_archive_import_failed">Importul a eșuat; arhiva existentă a fost păstrată.</string>
     <string name="identity_archive_import_wait">Se importă arhiva de identități…</string>
+    <string name="identity_archive_import_pvt_conflict">Import blocat: conversațiile private existente nu pot fi asociate în siguranță. Arhiva actuală a fost păstrată.</string>
 </resources>

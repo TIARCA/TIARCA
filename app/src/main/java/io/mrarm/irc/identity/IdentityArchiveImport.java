@@ -18,6 +18,9 @@ public final class IdentityArchiveImport {
     private static final Object CONNECTION_GATE=new Object();
     private static boolean importing;
     private IdentityArchiveImport() {}
+    public static final class PrivateHistoryConflict extends IOException {
+        public PrivateHistoryConflict(String message) {super(message);}
+    }
     public static Object connectionGate() {return CONNECTION_GATE;}
     public static boolean importing() {synchronized(CONNECTION_GATE){return importing;}}
     public static boolean begin() {synchronized(CONNECTION_GATE){
@@ -103,14 +106,27 @@ public final class IdentityArchiveImport {
                 "SELECT mask_id,nick,account,first_seen,last_seen FROM unassigned_observations LIMIT 0",
                 "SELECT name,seq FROM sqlite_sequence LIMIT 0"};
             for(String query:queries)try(Cursor ignored=db.rawQuery(query,null)){ignored.getColumnCount();}
+            String instance;
             try(Cursor c=db.rawQuery("SELECT instance,account_pins_ready FROM identity_metadata WHERE id=1",null)) {
                 if(!c.moveToFirst())throw new IOException("Missing archive identity");
+                instance=c.getString(0);
                 try {
-                    String id=c.getString(0);
-                    if(!UUID.fromString(id).toString().equalsIgnoreCase(id))
+                    if(!UUID.fromString(instance).toString().equalsIgnoreCase(instance))
                         throw new IllegalArgumentException("Noncanonical identity");
                 } catch(RuntimeException invalid) {throw new IOException("Invalid archive identity",invalid);}
                 if(c.moveToNext())throw new IOException("Duplicate archive identity");
+            }
+            try(Cursor c=db.rawQuery("SELECT session,owner FROM private_session_links",null)) {
+                while(c.moveToNext()) {
+                    String session=c.getString(0),owner=c.getString(1);
+                    if(session==null||!session.startsWith("session/")||session.length()==8||owner==null)
+                        throw new IOException("Invalid private session link");
+                    String node=instance+"/node/",account=instance+"/account/";
+                    String prefix=owner.startsWith(node)?node:owner.startsWith(account)?account:null;
+                    if(prefix==null)throw new IOException("Private session uses another archive");
+                    try {if(Long.parseLong(owner.substring(prefix.length()))<=0)throw new NumberFormatException();}
+                    catch(NumberFormatException error) {throw new IOException("Invalid private session owner",error);}
+                }
             }
         } catch(android.database.SQLException error) {
             throw new IOException("Unable to read identity archive",error);

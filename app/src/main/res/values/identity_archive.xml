@@ -17,4 +17,5 @@
     <string name="identity_archive_import_done">Identity archive imported</string>
     <string name="identity_archive_import_failed">Unable to import identity archive; the existing archive was kept.</string>
     <string name="identity_archive_import_wait">Importing identity archive…</string>
+    <string name="identity_archive_import_pvt_conflict">Import blocked: existing private histories cannot be safely matched to this archive. The current archive was kept.</string>
 </resources>

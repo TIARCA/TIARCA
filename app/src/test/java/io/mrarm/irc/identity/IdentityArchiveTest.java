@@ -68,10 +68,10 @@ public class IdentityArchiveTest {
             try(java.io.FileOutputStream out=new java.io.FileOutputStream(invalid)){out.write(new byte[]{1,2,3});}
             assertTrue(IdentityArchiveImport.begin());
             try {
-                try {archive.replaceFrom(invalid);fail("invalid archive accepted");}
+                try {archive.replaceFrom(invalid,Collections.emptySet());fail("invalid archive accepted");}
                 catch(java.io.IOException expected) {assertTrue(archive.findObservationNode(alice)>0);}
                 long previous=IdentityArchive.generation();
-                archive.replaceFrom(valid);
+                archive.replaceFrom(valid,Collections.emptySet());
                 assertTrue(IdentityArchive.generation()>previous);
                 assertFalse(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(alice)),previous));
                 assertTrue(archive.findObservationNode(alice)>0);
@@ -98,7 +98,7 @@ public class IdentityArchiveTest {
             }
             imported=IdentityArchiveImport.prepare(context,new java.io.ByteArrayInputStream(data.toByteArray()));
             assertTrue(IdentityArchiveImport.begin());
-            try {archive.replaceFrom(imported);} finally {IdentityArchiveImport.end();}
+            try {archive.replaceFrom(imported,Collections.emptySet());} finally {IdentityArchiveImport.end();}
             assertTrue(archive.retained(id));
             java.io.ByteArrayOutputStream invalid=new java.io.ByteArrayOutputStream();
             try(java.util.zip.ZipOutputStream zip=new java.util.zip.ZipOutputStream(invalid)) {
@@ -121,13 +121,17 @@ public class IdentityArchiveTest {
             assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(later)),IdentityArchive.generation()));
             long laterNode=archive.findObservationNode(later);
             long laterAccount=archive.findAccountAnchor("network-b",io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,"accountBob").id;
+            long orphanNode=laterNode+100,orphanAccount=laterAccount+100;
+            java.util.Set<String> owners=new java.util.HashSet<>();
+            owners.add(archive.archiveInstance()+"/node/"+orphanNode);
+            owners.add(archive.archiveInstance()+"/account/"+orphanAccount);
             assertTrue(IdentityArchiveImport.begin());
-            try {archive.replaceFrom(older);} finally {IdentityArchiveImport.end();}
+            try {archive.replaceFrom(older,owners);} finally {IdentityArchiveImport.end();}
             IdentityRecognition.Sample future=new IdentityRecognition.Sample("network-c",io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,
                     "Charlie","identCharlie","hostC.example","accountCharlie",now+2);
             assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(future)),IdentityArchive.generation()));
-            assertTrue(archive.findObservationNode(future)>laterNode);
-            assertTrue(archive.findAccountAnchor("network-c",io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,"accountCharlie").id>laterAccount);
+            assertTrue(archive.findObservationNode(future)>orphanNode);
+            assertTrue(archive.findAccountAnchor("network-c",io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,"accountCharlie").id>orphanAccount);
         } finally {IdentityArchiveImport.discard(older);}
     }
 
@@ -143,10 +147,52 @@ public class IdentityArchiveTest {
                 db.execSQL("UPDATE identities SET first_seen=first_seen+1 WHERE id=?",new Object[]{id});
             }
             assertTrue(IdentityArchiveImport.begin());
-            try {try {archive.replaceFrom(staged);fail("conflicting identity accepted");}
+            try {try {archive.replaceFrom(staged,Collections.emptySet());fail("conflicting identity accepted");}
                  catch(java.io.IOException expected) {assertEquals(id,archive.findObservationNode(alice));}}
             finally {IdentityArchiveImport.end();}
         } finally {IdentityArchiveImport.discard(staged);}
+    }
+
+    @Test public void foreignArchiveCannotTakeOverExistingPrivateHistoryOwner() throws Exception {
+        IdentityRecognition.Sample alice=sample("Alice",now);
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(alice)),IdentityArchive.generation()));
+        String oldNamespace=archive.archiveInstance();long oldNode=archive.findObservationNode(alice);
+        java.io.File foreign=java.io.File.createTempFile("identity-foreign-", ".db",context.getNoBackupFilesDir());
+        try {
+            archive.snapshotTo(foreign);assertTrue(archive.clear());
+            IdentityRecognition.Sample bob=sample("Bob",now+1);
+            assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(bob)),IdentityArchive.generation()));
+            String current=archive.archiveInstance();assertNotEquals(oldNamespace,current);
+            assertTrue(IdentityArchiveImport.begin());
+            try {
+                try {archive.replaceFrom(foreign,Collections.singleton(oldNamespace+"/node/"+oldNode));fail("foreign PVT owner accepted");}
+                catch(IdentityArchiveImport.PrivateHistoryConflict expected) {assertEquals(current,archive.archiveInstance());}
+            } finally {IdentityArchiveImport.end();}
+        } finally {IdentityArchiveImport.discard(foreign);}
+    }
+
+    @Test public void foreignArchiveCannotTakeOverExistingPrivateSession() throws Exception {
+        IdentityRecognition.Sample alice=sample("Alice",now);
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(alice)),IdentityArchive.generation()));
+        String oldNamespace=archive.archiveInstance();long oldNode=archive.findObservationNode(alice);
+        String session="session/"+java.util.UUID.randomUUID();
+        java.io.File foreign=java.io.File.createTempFile("identity-session-", ".db",context.getNoBackupFilesDir());
+        try {
+            archive.snapshotTo(foreign);
+            try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                    foreign.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+                db.execSQL("INSERT INTO private_session_links(server,session,owner) VALUES(?,?,?)",
+                        new Object[]{"server",session,oldNamespace+"/node/"+oldNode});
+            }
+            assertTrue(archive.clear());
+            assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(sample("Bob",now+1))),IdentityArchive.generation()));
+            String current=archive.archiveInstance();
+            assertTrue(IdentityArchiveImport.begin());
+            try {
+                try {archive.replaceFrom(foreign,Collections.singleton(session));fail("foreign PVT session accepted");}
+                catch(IdentityArchiveImport.PrivateHistoryConflict expected) {assertEquals(current,archive.archiveInstance());}
+            } finally {IdentityArchiveImport.end();}
+        } finally {IdentityArchiveImport.discard(foreign);}
     }
 
     @Test public void importConnectionGateRejectsOverlappingImports() {
@@ -154,6 +200,19 @@ public class IdentityArchiveTest {
         try {assertTrue(IdentityArchiveImport.importing());assertFalse(IdentityArchiveImport.begin());}
         finally {IdentityArchiveImport.end();}
         assertFalse(IdentityArchiveImport.importing());
+    }
+
+    @Test public void importGuardBlocksNewAndExistingConnections() {
+        io.mrarm.irc.ServerConnectionManager manager=new io.mrarm.irc.ServerConnectionManager(context);
+        io.mrarm.irc.config.ServerConfigData config=new io.mrarm.irc.config.ServerConfigData();
+        config.uuid=java.util.UUID.randomUUID();config.name="guard-test";
+        io.mrarm.irc.ServerConnectionInfo connection=new io.mrarm.irc.ServerConnectionInfo(manager,config,null,null,null);
+        assertTrue(IdentityArchiveImport.begin());
+        try {
+            assertNull(manager.createConnection(config));
+            connection.connect();connection.connectAutomatically();
+            assertFalse(connection.isConnecting());assertFalse(connection.isConnected());
+        } finally {IdentityArchiveImport.end();connection.close();}
     }
 
     @Test public void liveColorDoesNotNeedTheNextObservationOrRefreshItsDates() {

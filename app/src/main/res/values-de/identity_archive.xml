@@ -17,4 +17,5 @@
     <string name="identity_archive_import_done">Identitätsarchiv importiert</string>
     <string name="identity_archive_import_failed">Import fehlgeschlagen; das vorhandene Archiv wurde beibehalten.</string>
     <string name="identity_archive_import_wait">Identitätsarchiv wird importiert…</string>
+    <string name="identity_archive_import_pvt_conflict">Import blockiert: Bestehende private Verläufe können diesem Archiv nicht sicher zugeordnet werden. Das aktuelle Archiv bleibt erhalten.</string>
 </resources>

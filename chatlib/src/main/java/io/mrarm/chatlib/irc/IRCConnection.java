@@ -186,6 +186,9 @@ public class IRCConnection extends ServerConnectionApi {
         if(attempt!=null)attempt.transport.stop(new IOException("IRC transport closed locally"));
     }
 
+    /** True only after the reader has finished handling the disconnected transport. */
+    public boolean isFullyStopped() { return active==null; }
+
     /** Permanently release the command worker when the owning server is removed. */
     public synchronized void dispose() {
         disposed=true;
