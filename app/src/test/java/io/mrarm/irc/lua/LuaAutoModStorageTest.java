@@ -184,7 +184,7 @@ public class LuaAutoModStorageTest {
             db.commit(SCRIPT,first.version,Arrays.asList("store","custom","stale"),null);
             fail("Transport revision authorized an obsolete decision");
         } catch(IOException expected) { }
-        next=db.snapshot(SCRIPT,SERVER,null,NOW+2,false,null,null,null);
+        // Rejecting an obsolete callback must not discard the current decision.
         assertTrue(db.commit(SCRIPT,next.version,Arrays.asList("store","custom","new"),null));
         LuaScriptStorage.Snapshot changed=db.snapshot(SCRIPT,SERVER,null,NOW+3,false,null,null,null);
         assertEquals("new",value(changed,"custom"));

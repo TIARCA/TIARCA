@@ -585,8 +585,9 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     /** One atomic receipt per script; serial dispatcher clears it before the
      * next event. Restart replays from the oldest surviving row. */
     synchronized boolean commit(String script,long revision,List<String> actions,String source) throws IOException {
-        Projection p=pending.remove(script);
+        Projection p=pending.get(script);
         if(p==null||p.snapshot.version!=revision)throw new IOException("Stale AutoMod storage revision");
+        pending.remove(script);
         validateActions(actions);
         // Only a completed observation without an infraction or other side effect may be deferred.
         if(source!=null && !source.isEmpty() && p.sample!=null && actions.size()==3
