@@ -38,6 +38,28 @@ public class LuaInboxDeletionsTest {
         assertTrue(queue.snapshot(true).isEmpty());
     }
 
+    @Test public void bookkeepingFailureRetainsDeletionForRetry() {
+        LuaInboxDeletions queue=new LuaInboxDeletions();
+        queue.add(7,"mod","session:7",true);
+        LuaInboxDeletions.Entry entry=queue.snapshot(true).get(0);
+        try {
+            queue.finish(entry,()->{throw new IllegalStateException("bookkeeping failed");});
+            fail("Expected failure");
+        } catch(IllegalStateException expected) { }
+        assertTrue(queue.hasScript("mod"));
+        assertSame(entry,queue.snapshot(true).get(0));
+        assertTrue(queue.finish(entry,()->true));
+        assertFalse(queue.hasScript("mod"));
+    }
+
+    @Test public void persistentFailureBacksOffAndSuccessResetsDelay() {
+        LuaInboxDeletions queue=new LuaInboxDeletions();
+        long[] expected={1000,2000,4000,8000,16000,30000,30000};
+        for(long delay:expected)assertEquals(delay,queue.nextRetryDelayMs());
+        queue.resetRetryDelay();
+        assertEquals(1000L,queue.nextRetryDelayMs());
+    }
+
     @Test public void conflictingReuseOfAnIdIsRejected() {
         LuaInboxDeletions queue=new LuaInboxDeletions();
         queue.add(1,"mod","session:1",true);

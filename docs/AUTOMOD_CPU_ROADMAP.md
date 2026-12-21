@@ -46,3 +46,8 @@ La cache delle componenti mantiene fino a otto riepiloghi per combinazione di ca
 ## Punto 3A — ricevute multiple
 
 Lo storage distingue più ricevute per lo stesso script e migra quelle esistenti. Dopo la rimozione della riga FIFO, la pulizia delle ricevute viene accumulata con il flush dei campioni; le ricevute orfane dopo un arresto vengono eliminate soltanto quando entrambe le code risultano vuote e non ci sono callback attivi. Il dispatcher continua ad aspettare la rimozione fisica prima di passare all'evento successivo: avanzamento logico e cancellazione FIFO in gruppo restano ai punti successivi. Correttezza dopo arresto su dispositivo e impatto su CPU e I/O restano da verificare.
+
+
+## Punto 3B.1 — cancellazioni pendenti
+
+Il dispatcher conserva le cancellazioni pendenti indipendentemente dal ticket e blocca una nuova elaborazione dello script finché la cancellazione non è conclusa. La voce rimane in coda finché anche la pulizia della ricevuta e la gestione del ticket non sono completate. In caso di errore il nuovo tentativo usa intervalli crescenti fino a 30 secondi; un esito riuscito ripristina l'intervallo iniziale. La FIFO continua ad avanzare solo dopo la cancellazione fisica. Recupero completo dopo arresto e impatto su CPU restano da verificare su dispositivo.

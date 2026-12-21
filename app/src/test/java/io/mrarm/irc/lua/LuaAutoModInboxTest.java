@@ -77,6 +77,30 @@ public class LuaAutoModInboxTest {
         }finally{inbox.close();deleteDatabase(file);}
     }
 
+    @Test public void failedSqlDeletionKeepsQueueAndCanBeRetried() {
+        File file=file();LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
+        LuaInboxDeletions pending=new LuaInboxDeletions();
+        try {
+            long id=add(inbox,"","mod","hash","net","first","session:1",1,1,1,SENDER,"",0,0);
+            pending.add(id,"mod","session:1",true);
+            SQLiteDatabase sql=inbox.getWritableDatabase();
+            sql.execSQL("CREATE TRIGGER reject_delete BEFORE DELETE ON inbox BEGIN SELECT RAISE(ABORT,'test failure'); END");
+            try {
+                inbox.removeIds(Collections.singletonList(id));
+                fail("Expected SQLite deletion failure");
+            } catch(android.database.sqlite.SQLiteException expected) { }
+            assertEquals(1,inbox.count());
+            assertTrue(pending.hasScript("mod"));
+            sql.execSQL("DROP TRIGGER reject_delete");
+            assertEquals(1,inbox.removeIds(Collections.singletonList(id)));
+            LuaInboxDeletions.Entry entry=pending.snapshot(true).get(0);
+            pending.finish(entry,()->true);
+            assertEquals(0,inbox.count());
+            assertFalse(pending.hasScript("mod"));
+            assertEquals(0,inbox.removeIds(Collections.singletonList(id)));
+        } finally {inbox.close();deleteDatabase(file);}
+    }
+
     @Test public void multipleHeadsPreservePrimaryAndRecoveryOrderAndSkipJournal(){
         File file=file();LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
         try{

@@ -1707,11 +1707,13 @@ public final class LuaScriptDispatcher {
     };
 
     private boolean removeFinished(List<Ticket> slots,boolean committed){
+        if(slots.isEmpty())return false;
         for(Ticket slot:slots)if(dispatchSlots.valid(slot)&&!slot.preserveInbox){
             inboxDeletions.add(slot.inboxId,slot.script,slot.inboxSource,committed);
             deletionContinuations.put(slot.inboxId,slot);
         }
-        return flushInboxDeletions();
+        // Do not bypass the retry delay when other scripts finish meanwhile.
+        return deletionRetryScheduled?false:flushInboxDeletions();
     }
 
     private boolean flushInboxDeletions(){
@@ -1727,16 +1729,20 @@ public final class LuaScriptDispatcher {
                 int removed=inbox.removeIds(ids);
                 metrics.add(committed?INBOX_COMMITTED:INBOX_DISCARDED,removed);
                 for(LuaInboxDeletions.Entry entry:batch){
-                    inboxDeletions.remove(entry.id);
-                    if(entry.committed)store.retireInboxReceipt(entry.script,entry.source);
-                    Ticket slot=deletionContinuations.remove(entry.id);
-                    if(slot!=null&&dispatchSlots.valid(slot)){
-                        slot.removed=true;
-                        freed|=continueOrFinish(slot);
-                    } else {
-                        // A reset may have released the ticket while deletion was pending.
-                        freed=true;
-                    }
+                    freed|=inboxDeletions.finish(entry,()->{
+                        if(entry.committed)store.retireInboxReceipt(entry.script,entry.source);
+                        Ticket slot=deletionContinuations.get(entry.id);
+                        boolean resumed;
+                        if(slot!=null&&dispatchSlots.valid(slot)){
+                            slot.removed=true;
+                            resumed=continueOrFinish(slot);
+                        } else {
+                            // A reset may have released the ticket while deletion was pending.
+                            resumed=true;
+                        }
+                        deletionContinuations.remove(entry.id);
+                        return resumed;
+                    });
                 }
                 scheduleAutoModSampleFlush();
             }catch(RuntimeException failure){
@@ -1745,7 +1751,9 @@ public final class LuaScriptDispatcher {
             }
         }
         if(failed&&running&&!deletionRetryScheduled){
-            deletionRetryScheduled=io.postDelayed(retryInboxDeletions,1000L);
+            deletionRetryScheduled=io.postDelayed(retryInboxDeletions,inboxDeletions.nextRetryDelayMs());
+        } else if(!failed) {
+            inboxDeletions.resetRetryDelay();
         }
         return freed;
     }
