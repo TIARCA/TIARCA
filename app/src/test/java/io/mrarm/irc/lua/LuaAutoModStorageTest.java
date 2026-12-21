@@ -237,7 +237,7 @@ public class LuaAutoModStorageTest {
         state=snap(1,"1",NOW+3);
         assertFalse(db.commit(SCRIPT,state.version,java.util.Collections.emptyList(),source+"0"));
         assertTrue(db.inboxAcked(SCRIPT,source+"0")); // No-op callbacks are acknowledged too.
-        assertFalse(db.inboxAcked(SCRIPT,source)); // The newer serial decision replaces the prior receipt.
+        assertTrue(db.inboxAcked(SCRIPT,source)); // Earlier pending receipts remain independently identifiable.
         assertTrue(db.inboxAcked(SCRIPT,source+"0"));
     }
 
@@ -887,9 +887,73 @@ public class LuaAutoModStorageTest {
         try(android.database.Cursor cursor=db.getReadableDatabase().rawQuery(
                 "SELECT count(*) FROM inbox_acks WHERE script=?",new String[]{SCRIPT})) {
             assertTrue(cursor.moveToFirst());
-            assertEquals(1,cursor.getInt(0));
+            assertEquals(2,cursor.getInt(0));
         }
+        assertTrue(db.inboxAcked(SCRIPT,"new:1"));
         assertTrue(db.inboxAcked(SCRIPT,"new:2"));
+    }
+
+    @Test public void multipleReceiptsSurviveFlushAndRejectEarlierReplay() throws Exception {
+        LuaScriptStorage.Snapshot first=sample(1,"1",NOW,"#room",AD);
+        assertTrue(db.commit(SCRIPT,first.version,Arrays.asList("store",LuaAutoModSamples.DONE,"0,0"),"batch:1"));
+        LuaScriptStorage.Snapshot second=sample(1,"1",NOW+1,"#room",AD);
+        assertTrue(db.commit(SCRIPT,second.version,Arrays.asList("store",LuaAutoModSamples.DONE,"0,0"),"batch:2"));
+        assertTrue(db.inboxAcked(SCRIPT,"batch:1"));
+        assertTrue(db.inboxAcked(SCRIPT,"batch:2"));
+        db.flushBufferedSamples();
+        db.close();db=new LuaAutoModStorage(context,directory,legacy);
+        assertTrue(db.inboxAcked(SCRIPT,"batch:1"));
+        assertTrue(db.inboxAcked(SCRIPT,"batch:2"));
+        LuaScriptStorage.Snapshot third=snap(1,"1",NOW+2);
+        try {
+            db.commit(SCRIPT,third.version,Arrays.asList("store",RECORD,"2"),"batch:1");
+            fail("Earlier receipt must prevent duplicate decision");
+        } catch(IOException expected) { }
+    }
+
+    @Test public void retiredBufferedReceiptDoesNotDiscardItsSample() throws Exception {
+        LuaScriptStorage.Snapshot first=sample(1,"1",NOW,"#room",AD);
+        assertTrue(db.commit(SCRIPT,first.version,Arrays.asList("store",LuaAutoModSamples.DONE,"0,0"),"batch:1"));
+        db.retireInboxReceipt(SCRIPT,"batch:1");
+        db.flushBufferedSamples();
+        db.close();db=new LuaAutoModStorage(context,directory,legacy);
+        assertFalse(db.inboxAcked(SCRIPT,"batch:1"));
+        assertEquals(2,statistics(sample(1,"1",NOW+301,"#room",AD))[0]);
+    }
+
+    @Test public void retirementIsPerSourceAndRetriesAfterRollback() throws Exception {
+        LuaScriptStorage.Snapshot state=db.snapshot(SCRIPT);
+        state=db.applyBatch(SCRIPT,state.version,java.util.Collections.emptyList(),"batch:1");
+        db.applyBatch(SCRIPT,state.version,java.util.Collections.emptyList(),"batch:2");
+        db.retireInboxReceipt(SCRIPT,"batch:1");
+        android.database.sqlite.SQLiteDatabase raw=db.getWritableDatabase();
+        raw.execSQL("CREATE TRIGGER fail_retire BEFORE DELETE ON inbox_acks BEGIN SELECT RAISE(ABORT,'test failure'); END");
+        try {db.flushBufferedSamples();fail("Expected rollback");} catch(IOException expected) {}
+        assertTrue(db.inboxAcked(SCRIPT,"batch:1"));
+        assertTrue(db.inboxAcked(SCRIPT,"batch:2"));
+        raw.execSQL("DROP TRIGGER fail_retire");
+        db.flushBufferedSamples();
+        db.close();db=new LuaAutoModStorage(context,directory,legacy);
+        assertFalse(db.inboxAcked(SCRIPT,"batch:1"));
+        assertTrue(db.inboxAcked(SCRIPT,"batch:2"));
+    }
+
+    @Test public void schemaElevenMigratesExistingReceiptWithoutLosingState() throws Exception {
+        LuaScriptStorage.Snapshot state=snap(1,"1",NOW);
+        db.commit(SCRIPT,state.version,Arrays.asList("store",RECORD,"3"),"previous:1");
+        android.database.sqlite.SQLiteDatabase raw=db.getWritableDatabase();
+        raw.execSQL("ALTER TABLE inbox_acks RENAME TO new_acks");
+        raw.execSQL("CREATE TABLE inbox_acks(script TEXT PRIMARY KEY,source TEXT NOT NULL) WITHOUT ROWID");
+        raw.execSQL("INSERT INTO inbox_acks SELECT script,source FROM new_acks");
+        raw.execSQL("DROP TABLE new_acks");
+        raw.setVersion(11);
+        db.close();db=new LuaAutoModStorage(context,directory,legacy);
+        assertTrue(db.inboxAcked(SCRIPT,"previous:1"));
+        assertEquals(inf(3,NOW),value(snap(1,"1",NOW+1),INF));
+        state=snap(1,"1",NOW+2);
+        db.commit(SCRIPT,state.version,java.util.Collections.emptyList(),"previous:2");
+        assertTrue(db.inboxAcked(SCRIPT,"previous:1"));
+        assertTrue(db.inboxAcked(SCRIPT,"previous:2"));
     }
 
     @Test public void sqlPruningAccumulatesLifetimeBucketsOnlyOnceAcrossRuns() throws Exception {

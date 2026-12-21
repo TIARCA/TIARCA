@@ -41,3 +41,8 @@ Per le richieste che adottano il protocollo selettivo, Java calcola solo le stat
 ## Punto 2C — riuso incrementale dei conteggi
 
 La cache delle componenti mantiene fino a otto riepiloghi per combinazione di canale e descrizione. Per una descrizione già vista, se nessun limite temporale è stato attraversato e l'orologio non è tornato indietro, aggiunge solo i nuovi campioni. Altrimenti ricostruisce il riepilogo completo. I riepiloghi scompaiono con la cache della componente; restano i limiti esistenti, l'identità verificata e la visibilità dei campioni non ancora scritti. Il beneficio dipende dalla frequenza di riuso e deve essere misurato.
+
+
+## Punto 3A — ricevute multiple
+
+Lo storage distingue più ricevute per lo stesso script e migra quelle esistenti. Dopo la rimozione della riga FIFO, la pulizia delle ricevute viene accumulata con il flush dei campioni; le ricevute orfane dopo un arresto vengono eliminate soltanto quando entrambe le code risultano vuote e non ci sono callback attivi. Il dispatcher continua ad aspettare la rimozione fisica prima di passare all'evento successivo: avanzamento logico e cancellazione FIFO in gruppo restano ai punti successivi. Correttezza dopo arresto su dispositivo e impatto su CPU e I/O restano da verificare.

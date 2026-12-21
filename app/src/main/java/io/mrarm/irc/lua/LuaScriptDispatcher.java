@@ -1273,7 +1273,11 @@ public final class LuaScriptDispatcher {
         if(!running||ingress.pending()!=0||dispatchSlots.size()!=0)return;
         try{
             if(inbox.recovering())pruneInbox();
-            if(inbox.count()==0){store.compactStorageFreedPages();inbox.compactFreedPages();}
+            if(inbox.count()==0){
+                // Recovery spool must have been inspected before orphan receipts are discarded.
+                if(observationSession.equals(initializedSession))store.clearReceiptsWhenInboxEmpty();
+                store.compactStorageFreedPages();inbox.compactFreedPages();
+            }
         }catch(RuntimeException failure){inboxError(failure);}
     }
 
@@ -1702,8 +1706,10 @@ public final class LuaScriptDispatcher {
             boolean freed=false;
             for(Ticket slot:slots)if(ids.contains(slot.inboxId)){
                 slot.removed=true;
+                if(slot.committed)store.retireInboxReceipt(slot.script,slot.inboxSource);
                 freed|=continueOrFinish(slot);
             }
+            scheduleAutoModSampleFlush();
             return freed;
         }catch(RuntimeException failure){
             inboxError(failure);
@@ -2298,6 +2304,8 @@ public final class LuaScriptDispatcher {
             io.postDelayed(()->finishCommitted(request,actions,plan),1000L);return;
         }
         request.slot.removed=true;
+        store.retireInboxReceipt(request.slot.script,request.slot.inboxSource);
+        scheduleAutoModSampleFlush();
         enrichNativeAutoModLogs(request,actions);
         if(!main.post(()->deliverCommittedActions(request,actions)))finishSlot(request.slot);
     }

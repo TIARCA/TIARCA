@@ -618,6 +618,14 @@ public final class LuaScriptStore {
                 new File(autoModStorage.getDatabaseName()));
     }
 
+    synchronized void retireInboxReceipt(String script,String source) {
+        autoModStorage.retireInboxReceipt(script,source);
+    }
+
+    synchronized void clearReceiptsWhenInboxEmpty() {
+        autoModStorage.clearReceiptsWhenInboxEmpty();
+    }
+
     synchronized void acknowledgeInbox(String script,String source) throws IOException {
         autoModStorage.acknowledgeInbox(script,source);
     }

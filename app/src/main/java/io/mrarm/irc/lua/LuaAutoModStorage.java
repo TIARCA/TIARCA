@@ -17,6 +17,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.HashSet;
 
 /** UUID-scoped durable Lua state. SQLite retains infractions; Lua receives the
  * strongest level/time. Verified sender, scope and epoch bind atomic writes. */
@@ -33,7 +35,9 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     private final Map<String,Snapshot> baseStates = new HashMap<>();
     /** Samples from completed, non-sanctioning decisions, visible before their disk flush. */
     private final List<BufferedSample> bufferedSamples = new ArrayList<>();
-    private final Map<String,String> bufferedReceipts = new HashMap<>();
+    private final Map<String,Set<String>> bufferedReceipts = new HashMap<>();
+    // Only receipts whose inbox rows have already been deleted may be retired.
+    private final Map<String,Set<String>> retiredReceipts = new HashMap<>();
     private boolean bufferedCommitUncertain;
     private static final int BUFFERED_SAMPLE_LIMIT=2048;
     private static final class BufferedSample {
@@ -91,7 +95,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     LuaAutoModStorage(Context context, File directory, LuaScriptStorage legacy) {
-        super(context, new File(directory,"automod.sqlite").getAbsolutePath(), null, 11);
+        super(context, new File(directory,"automod.sqlite").getAbsolutePath(), null, 12);
         this.file = new File(directory,"automod.sqlite");
         this.context = context.getApplicationContext();
         this.legacy = legacy;
@@ -126,7 +130,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     private static void createInboxReceipt(SQLiteDatabase db) {
-        db.execSQL("CREATE TABLE inbox_acks(script TEXT PRIMARY KEY,source TEXT NOT NULL) WITHOUT ROWID");
+        db.execSQL("CREATE TABLE inbox_acks(script TEXT NOT NULL,source TEXT NOT NULL,PRIMARY KEY(script,source)) WITHOUT ROWID");
     }
 
     private static void createSamples(SQLiteDatabase db) {
@@ -143,7 +147,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {
-        if(oldVersion<1||oldVersion>=newVersion||newVersion>11)
+        if(oldVersion<1||oldVersion>=newVersion||newVersion>12)
             throw new IllegalStateException("Unsupported AutoMod database schema");
         if(oldVersion<2&&newVersion>=2)createSamples(db);
         if(oldVersion<4&&newVersion>=4)LuaAutoModStatsStorage.create(db);
@@ -167,6 +171,12 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         }
         if(oldVersion<10) LuaAutoModStatsStorage.migrateAll(db);
         if(oldVersion<11) LuaAutoModConfigStorage.seedLegacy(db,null);
+        if(oldVersion>=9 && oldVersion<12) {
+            db.execSQL("ALTER TABLE inbox_acks RENAME TO inbox_acks_old");
+            createInboxReceipt(db);
+            db.execSQL("INSERT INTO inbox_acks(script,source) SELECT script,source FROM inbox_acks_old");
+            db.execSQL("DROP TABLE inbox_acks_old");
+        }
     }
 
     private static boolean shardKey(String key) {
@@ -551,7 +561,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     private static void claimReceipt(SQLiteDatabase db,String script,String source) throws IOException {
         if(source==null)return;
         if(source.isEmpty()||inboxAcked(db,script,source))throw new IOException("Invalid or committed inbox receipt");
-        db.execSQL("INSERT OR REPLACE INTO inbox_acks(script,source) VALUES(?,?)",new Object[]{script,source});
+        db.execSQL("INSERT INTO inbox_acks(script,source) VALUES(?,?)",new Object[]{script,source});
     }
 
     synchronized void acknowledgeInbox(String script,String source) throws IOException {
@@ -560,12 +570,31 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     synchronized boolean inboxAcked(String script,String source) {
-        return source!=null && (source.equals(bufferedReceipts.get(script)) || inboxAcked(getReadableDatabase(),script,source));
+        Set<String> buffered=bufferedReceipts.get(script);
+        return source!=null && ((buffered!=null && buffered.contains(source)) || inboxAcked(getReadableDatabase(),script,source));
+    }
+
+    /** Called only after the matching FIFO row has been durably removed. */
+    synchronized void retireInboxReceipt(String script,String source) {
+        if(source!=null && !source.isEmpty())
+            retiredReceipts.computeIfAbsent(script,k->new HashSet<>()).add(source);
+    }
+
+    /** With both spools empty and no active callbacks, orphan receipts cannot be replayed. */
+    synchronized void clearReceiptsWhenInboxEmpty() {
+        if(file.exists()) {
+            SQLiteDatabase db=getWritableDatabase();
+            try(Cursor c=db.rawQuery("SELECT 1 FROM inbox_acks LIMIT 1",null)) {
+                if(c.moveToFirst())db.delete("inbox_acks",null,null);
+            }
+        }
+        bufferedReceipts.clear();
+        retiredReceipts.clear();
     }
 
     /** Persist in order; an uncertain commit is never replayed automatically. */
     synchronized void flushBufferedSamples() throws IOException {
-        if(bufferedSamples.isEmpty()&&bufferedReceipts.isEmpty())return;
+        if(bufferedSamples.isEmpty()&&bufferedReceipts.isEmpty()&&retiredReceipts.isEmpty())return;
         if(bufferedCommitUncertain)throw new IOException("Previous AutoMod sample commit outcome is unknown");
         boolean commitRequested=false;
         try {
@@ -573,24 +602,30 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
             db.beginTransaction();
             try {
                 for(BufferedSample sample:bufferedSamples)writeSample(db,sample.script,sample.projection,sample.row);
-                for(Map.Entry<String,String> receipt:bufferedReceipts.entrySet())
-                    db.execSQL("INSERT OR REPLACE INTO inbox_acks(script,source) VALUES(?,?)",
-                            new Object[]{receipt.getKey(),receipt.getValue()});
+                for(Map.Entry<String,Set<String>> receipt:bufferedReceipts.entrySet())
+                    for(String source:receipt.getValue()) {
+                        Set<String> retired=retiredReceipts.get(receipt.getKey());
+                        if(retired==null || !retired.contains(source))
+                            db.execSQL("INSERT OR IGNORE INTO inbox_acks(script,source) VALUES(?,?)",
+                                    new Object[]{receipt.getKey(),source});
+                    }
+                for(Map.Entry<String,Set<String>> receipt:retiredReceipts.entrySet())
+                    for(String source:receipt.getValue())
+                        db.delete("inbox_acks","script=? AND source=?",new String[]{receipt.getKey(),source});
                 db.setTransactionSuccessful();
                 commitRequested=true;
             } finally {db.endTransaction();}
             flushedCount+=bufferedSamples.size();flushTransactions++;
-            bufferedSamples.clear();bufferedReceipts.clear();
+            bufferedSamples.clear();bufferedReceipts.clear();retiredReceipts.clear();
         } catch(RuntimeException failure) {
             if(commitRequested)bufferedCommitUncertain=true;
             throw new IOException("Cannot flush AutoMod samples",failure);
         }
     }
 
-    synchronized boolean hasBufferedSamples() {return !bufferedSamples.isEmpty()||!bufferedReceipts.isEmpty();}
+    synchronized boolean hasBufferedSamples() {return !bufferedSamples.isEmpty()||!bufferedReceipts.isEmpty()||!retiredReceipts.isEmpty();}
 
-    /** One atomic receipt per script; serial dispatcher clears it before the
-     * next event. Restart replays from the oldest surviving row. */
+    /** Each receipt is committed with its decision; pending sources remain distinct. */
     synchronized boolean commit(String script,long revision,List<String> actions,String source) throws IOException {
         Projection p=pending.get(script);
         if(p==null||p.snapshot.version!=revision)throw new IOException("Stale AutoMod storage revision");
@@ -603,7 +638,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
             if(inboxAcked(script,source))throw new IOException("Invalid or committed inbox receipt");
             if(bufferedSamples.size()>=BUFFERED_SAMPLE_LIMIT)flushBufferedSamples();
             if(sample.useful())bufferedSamples.add(new BufferedSample(script,p,sample));
-            bufferedReceipts.put(script,source);
+            bufferedReceipts.computeIfAbsent(script,k->new HashSet<>()).add(source);
             bufferedCount++;
             updateSampleCaches(script,p,sample);
             return sample.useful();
@@ -713,7 +748,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     synchronized void remove(String script) {
-        bufferedSamples.removeIf(sample->sample.script.equals(script));bufferedReceipts.remove(script);
+        bufferedSamples.removeIf(sample->sample.script.equals(script));bufferedReceipts.remove(script);retiredReceipts.remove(script);
         pending.remove(script);baseStates.remove(script);
         stateMigrated.remove(script);sampleCache.clear();
         if(!file.exists())return;
@@ -733,7 +768,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     synchronized void clearAll() {
-        bufferedSamples.clear();bufferedReceipts.clear();
+        bufferedSamples.clear();bufferedReceipts.clear();retiredReceipts.clear();
         pending.clear();baseStates.clear();
         stateMigrated.clear();sampleCache.clear();
         lastStatsPrune=0;
