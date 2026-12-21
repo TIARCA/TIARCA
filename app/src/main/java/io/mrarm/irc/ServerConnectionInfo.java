@@ -649,22 +649,26 @@ public class ServerConnectionInfo {
             token=data.getIdentityCache().privateSessionToken(nick);
             observation=data.getIdentityCache().get(nick);
         }
-        if(token==null||observation==null)return false;
+        if(token==null||observation==null) {
+            privateRouteLog(nick,"skipped no_live_identity");
+            return false;
+        }
         synchronized(this) {
             String key=nick.toLowerCase(Locale.ROOT);
             if(mPendingPrivateOpens.containsKey(key))return false;
             boolean alreadyVisible=hasChannel(nick);
             long generation=IdentityArchive.generation(), revision=IdentityArchive.moderationRevision();
-            PrivateOpenCheck checked=mPrivateOpenChecks.get(key);
-            if(alreadyVisible&&checked!=null&&checked.matches(token,observation,generation,revision))return false;
             List<String> candidates=new ArrayList<>();
             if(mChannels!=null)for(String old:mChannels)
                 if(!data.getSupportList().getCaseMapping().equals(old,nick)
                         &&isPrivateConversationName(old)&&!isKnownServiceNick(old))candidates.add(old);
             if(candidates.isEmpty())return false;
+            PrivateOpenCheck checked=mPrivateOpenChecks.get(key);
+            if(alreadyVisible&&checked!=null&&checked.matches(token,observation,generation,revision,candidates))return false;
             PendingPrivateOpen pending=new PendingPrivateOpen(nick,candidates,mPrivateTransportEpoch,token,alreadyVisible);
             mPendingPrivateOpens.put(key,pending);
-            mPrivateOpenChecks.put(key,new PrivateOpenCheck(token,observation,generation,revision));
+            mPrivateOpenChecks.put(key,new PrivateOpenCheck(token,observation,generation,revision,candidates));
+            privateRouteLog(nick,"start candidates="+candidates.size()+" alreadyVisible="+alreadyVisible);
             mPrivatePresenceHandler.postDelayed(()->finishPrivateOpen(pending,null),16000);
             return true;
         }
@@ -678,6 +682,11 @@ public class ServerConnectionInfo {
                     && IdentityArchive.moderationRevision()==pending.revision
                     && api.getServerConnectionData().getIdentityCache().privateSessionToken(pending.nick)==pending.token;
         }
+    }
+
+    private void privateRouteLog(String nick,String detail) {
+        DiagnosticLog.d(mManager.getContext(), "PVT_ROUTE", () ->
+                DiagnosticLog.pseudonym("pvt", nick) + " " + detail);
     }
 
     /** Resolve on the storage worker, not the IRC reader or the UI thread. */
@@ -698,6 +707,8 @@ public class ServerConnectionInfo {
                     PrivateHistoryScope previous=storage.getPrivateHistoryScope(old).get();
                     if(PrivateOpenIdentity.same(target,previous))matches.add(old);
                 }
+                privateRouteLog(nick,"identity matches="+matches.size()
+                        +" targetResolved="+(target!=null&&!target.owner.startsWith("session/")));
                 if(matches.isEmpty()||!privateOpenCurrent(pending,api)){finishPrivateOpen(pending,null);return;}
                 // Multiple historical nicknames may already have their own duplicate tabs.
                 // Reconcile only those the server confirms are no longer online.
@@ -708,16 +719,24 @@ public class ServerConnectionInfo {
                         if(remaining.decrementAndGet()==0)
                             finishPrivateOpen(pending,new ArrayList<>(offline));
                     };
-                    api.sendWhois(old,info->done.run(),error->{
+                    api.sendWhois(old,info->{
+                        privateRouteLog(old,"candidate online");
+                        done.run();
+                    },error->{
                         if(error instanceof NumericReplyException
                                 && ((NumericReplyException)error).getErrorCommandId()==WhoisCommandHandler.ERR_NOSUCHNICK
                                 && privateOpenCurrent(pending,api)
                                 && api.getServerConnectionData().getIdentityCache().get(old)==null)
                             offline.add(old);
+                        privateRouteLog(old,"candidate whois="
+                                +(error instanceof NumericReplyException
+                                  ? Integer.toString(((NumericReplyException)error).getErrorCommandId())
+                                  : "other"));
                         done.run();
                     });
                 }
             } catch(Exception e) {
+                privateRouteLog(nick,"routing error="+e.getClass().getSimpleName());
                 Log.w("ServerConnectionInfo","Private identity routing failed",e);
                 finishPrivateOpen(pending,null);
             }
@@ -743,6 +762,9 @@ public class ServerConnectionInfo {
                     }
                 }
             }
+            privateRouteLog(pending.nick,"finish result="+(merged?"merged":
+                    offline==null?"not_resolved":"no_offline_match")
+                    +" offlineCandidates="+(offline==null?0:offline.size()));
             mPendingPrivateOpens.remove(key);
             callbacks=new ArrayList<>(pending.callbacks);
             // A script must not acquire ownership of a user's already-open PVT.
@@ -895,6 +917,7 @@ public class ServerConnectionInfo {
                 if(captured!=null)storage.queuePrivateTransition(()->{
                     if(epoch==mPrivateTransportEpoch){
                         captured.get();storage.refreshPrivateHistory(nick);
+                        synchronized(this) {mPrivateOpenChecks.remove(nick.toLowerCase(Locale.ROOT));}
                         if(beginPrivateOpen(nick))resolvePrivateOpen(nick);
                     }
                 });
@@ -1096,6 +1119,9 @@ public class ServerConnectionInfo {
             return;
         ChatApi api=mApi;
         Runnable open=()->{
+            // A deliberate open is a fresh opportunity to use identity evidence
+            // that may have arrived after the previous reconciliation attempt.
+            synchronized(this) {mPrivateOpenChecks.remove(target.toLowerCase(Locale.ROOT));}
             boolean pending=beginPrivateOpen(target);
             api.joinChannels(Collections.singletonList(target), ignored -> {
                 boolean deferred=false;

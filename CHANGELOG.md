@@ -2,6 +2,8 @@
 
 ## Non pubblicato
 
+- Migliorato il controllo delle schede PVT dopo nuove informazioni WHOIS o modifiche alle conversazioni aperte; la diagnostica riporta l'esito dei tentativi di riconciliazione.
+
 - Separata la scadenza facoltativa dell’archivio identità dalla durata delle evidenze di riconoscimento; gli ZIP precedenti sono migrati durante l’importazione.
 - Riordinata la schermata Archiviazione per tipologia, con l’elenco dei server espandibile.
 
