@@ -29,7 +29,7 @@ import io.mrarm.irc.setup.BackupActivity;
 import io.mrarm.irc.util.DefaultPreferences;
 import io.mrarm.irc.util.SimpleCounter;
 
-public class SettingsActivity extends ThemedActivity {
+public class SettingsActivity extends IdentityArchiveTransferActivity {
 
     private static final String STATE_INTERFACE_SETTINGS_CHANGED =
             "interface_settings_changed";
@@ -85,6 +85,13 @@ public class SettingsActivity extends ThemedActivity {
                     .replace(R.id.content_frame, CategoriesFragment.newInstance())
                     .commit();
         }
+    }
+
+    @Override
+    protected void onIdentityArchiveImported() {
+        Fragment current = getSupportFragmentManager().findFragmentById(R.id.content_frame);
+        if (current instanceof StorageSettingsFragment)
+            ((StorageSettingsFragment) current).refreshStorage();
     }
 
     private void beginInterfaceSettingsTracking() {

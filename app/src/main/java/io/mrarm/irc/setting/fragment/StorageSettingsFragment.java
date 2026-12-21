@@ -14,6 +14,19 @@ import io.mrarm.irc.StorageSettingsAdapter;
 
 public class StorageSettingsFragment extends Fragment implements NamedSettingsFragment {
 
+    private StorageSettingsAdapter storageAdapter;
+
+    public void refreshStorage() {
+        if (storageAdapter != null && getContext() != null)
+            storageAdapter.refreshServerLogs(getContext());
+    }
+
+    @Override
+    public void onDestroyView() {
+        storageAdapter = null;
+        super.onDestroyView();
+    }
+
     @Override
     public String getName() {
         return getString(R.string.pref_header_storage);
@@ -26,9 +39,9 @@ public class StorageSettingsFragment extends Fragment implements NamedSettingsFr
         RecyclerView recyclerView = view.findViewById(R.id.items);
         LinearLayoutManager layoutManager = new LinearLayoutManager(getActivity());
         recyclerView.setLayoutManager(layoutManager);
-        StorageSettingsAdapter adapter = new StorageSettingsAdapter(getActivity());
+        storageAdapter = new StorageSettingsAdapter(getActivity());
         recyclerView.setItemAnimator(null);
-        recyclerView.setAdapter(adapter);
+        recyclerView.setAdapter(storageAdapter);
 
         return view;
     }

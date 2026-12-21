@@ -57,7 +57,7 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
 
     }
 
-    void refreshServerLogs(Context context) {
+    public void refreshServerLogs(Context context) {
         mServerLogEntries.clear();
         notifyDataSetChanged();
         mAsyncTask = new SpaceCalculateTask(context, this);
@@ -329,14 +329,19 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
                         } else if (which == 4 || which == 5) {
                             Context activity=ctx;
                             while(activity instanceof android.content.ContextWrapper
-                                    && !(activity instanceof StorageSettingsActivity)) {
+                                    && !(activity instanceof IdentityArchiveTransferActivity)) {
                                 Context base=((android.content.ContextWrapper)activity).getBaseContext();
                                 if(base==activity)break;
                                 activity=base;
                             }
-                            if(activity instanceof StorageSettingsActivity) {
-                                if(which==4)((StorageSettingsActivity)activity).exportIdentityArchive();
-                                else ((StorageSettingsActivity)activity).importIdentityArchive();
+                            if(activity instanceof IdentityArchiveTransferActivity) {
+                                if(which==4)((IdentityArchiveTransferActivity)activity).exportIdentityArchive();
+                                else ((IdentityArchiveTransferActivity)activity).importIdentityArchive();
+                            } else {
+                                android.widget.Toast.makeText(ctx, which == 4
+                                        ? R.string.identity_archive_export_failed
+                                        : R.string.identity_archive_import_failed,
+                                        android.widget.Toast.LENGTH_LONG).show();
                             }
                         } else if (which == 6) {
                             chooseSizeLimit(ctx,limit);
