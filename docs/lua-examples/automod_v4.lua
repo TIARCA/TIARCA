@@ -596,7 +596,11 @@ if sample and not result then
 if e.source_id and e.source_id~="" then
 prepared={source=e.source_id,identity=e.sender.archive_identity,sample=sample,revision=revision,direct=direct}
 end
-api.storage.set("v4.sample.request",sample.wire)
+-- Only observations unable to trigger either engine can finish without replay.
+local passive=not(c.b2 and sample.bkey)and
+not(c.c and(sample.key or sample.ordinary or sample.form))
+if passive then native.observe(e,revision,direct) end
+api.storage.set("v4.sample.request",(passive and "!" or "")..sample.wire)
 return
 end
 local obs=native.observe(e,revision,direct)

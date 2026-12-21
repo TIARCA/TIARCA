@@ -26,6 +26,11 @@ final class LuaAutoModSamples {
             this.family=family;this.form=form;this.cTalk=cTalk;this.cSince=cSince;this.bSince=bSince;
             this.cEnabled=cEnabled;this.bEnabled=bEnabled;
         }
+        // A no-decision request must not be able to trigger B2 or C.
+        boolean noDecisionPossible() {
+            return (!bEnabled || ad==0) &&
+                    (!cEnabled || (!hasKey && (flags&1)==0 && family==0));
+        }
         static Description parse(String wire,long now) throws IOException {
             try {
                 String[] f=wire.split(",",-1);

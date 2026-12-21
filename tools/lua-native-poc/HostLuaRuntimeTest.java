@@ -780,6 +780,26 @@ public final class HostLuaRuntimeTest {
 
     /** More than the former 128 sampled identities and 16 messages per
      * identity; the Lua VM must neither evict nor suspend B2/C history. */
+    private static void checkV4PassiveSamples() throws Exception {
+        byte[] source=Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
+        automodStorage.clear();HostAutoModSamples.clear();automodActive=true;
+        check("OK".equals(decode(NativeLuaRuntime.load(OTHER,source))),"Passive protocol loads");
+        long t=1794600000L;
+        v4Event("command","me","mod canali add #room",t,null,"");
+        v4Event("command","me","mod motore b2 live",t,null,"");
+        v4Event("command","me","mod motore c live",t,null,"");
+        b2Message("Sample","ok",t+1,"sample");
+        check(HostAutoModSamples.passiveRequests==1 && HostAutoModSamples.replayRequests==0,
+                "Short observation completes without replay");
+        b2Message("Sample","Una frase ripetuta normale",t+2,"sample");
+        check(HostAutoModSamples.replayRequests==1,"Ordinary text can trigger C and must replay");
+        b2Message("Sample","Donna in privato?",t+3,"sample");
+        check(HostAutoModSamples.replayRequests==2,"B2 announcement must replay");
+        check(!LuaAutoModSamples.Description.parse("1,1,1,0,1,0,0,0,0,0,1,1",t).noDecisionPossible(),
+                "Host rejects a passive request that can trigger moderation");
+        NativeLuaRuntime.unload(OTHER);automodStorage.clear();HostAutoModSamples.clear();automodActive=false;
+    }
+
     private static void checkV4SqliteSampleProtocol() throws Exception {
         byte[] source=Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
         automodStorage.clear();HostAutoModSamples.clear();automodActive=true;
@@ -823,6 +843,7 @@ public final class HostLuaRuntimeTest {
         checkV4CurrentSafetyAndEscalation();
         checkV4NativeSlowEngines();
         checkV4SqliteSampleProtocol();
+        checkV4PassiveSamples();
         checkV4EngineC();
         checkV4SlowEngines();
         checkV4SlowEnginesLive();

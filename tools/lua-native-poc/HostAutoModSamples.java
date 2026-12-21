@@ -10,6 +10,7 @@ import java.util.Map;
  * row store instead of SQLite. The real database protocol is tested separately. */
 final class HostAutoModSamples {
     private static final Map<String,List<LuaAutoModSamples.Row>> rows=new HashMap<>();
+    static int passiveRequests, replayRequests;
     private static final Map<String,List<LuaAutoModStats.Bucket>> stats=new HashMap<>();
     private static final Map<String,String> infractions=new HashMap<>();
     private static final Map<String,Settings> settings=new HashMap<>();
@@ -48,7 +49,7 @@ final class HostAutoModSamples {
     static boolean configuredChannel(String script,String server,String channel){return settings(script).channel(server,channel);}
     static boolean allowed(String script,String server,String account){return settings(script).allowed(server,account);}
     static void invalidConfig(String script,boolean invalid){settings(script).invalid=invalid;}
-    static void clear(){rows.clear();stats.clear();infractions.clear();settings.clear();}
+    static void clear(){rows.clear();stats.clear();infractions.clear();settings.clear();passiveRequests=0;replayRequests=0;}
     static void seedInfraction(String script,String server,String instance,String epoch,long node,int level,long at) {
         infractions.put(script+"/"+server+"/"+instance+"/"+epoch+"/"+node,level+","+at);
     }
@@ -142,6 +143,10 @@ final class HostAutoModSamples {
             if(reply.length==4&&"store".equals(s(reply[1]))&&LuaAutoModSamples.REQUEST.equals(s(reply[2]))) {
                 if(node<=0)throw new AssertionError("Missing native sender for sample request");
                 String description=s(reply[3]);
+                boolean passive=description.startsWith("!");
+                if(passive)description=description.substring(1);
+                if(passive&&!LuaAutoModSamples.Description.parse(description,time).noDecisionPossible())
+                    throw new AssertionError("Invalid passive AutoMod sample");
                 Map<String,String> extra=new HashMap<>();
                 summary=new LuaAutoModSamples.Summary(LuaAutoModSamples.Description.parse(description,time),time,ch);
                 for(Long id:nodes) {
@@ -149,9 +154,15 @@ final class HostAutoModSamples {
                     if(history!=null)for(LuaAutoModSamples.Row row:history)summary.accept(row);
                 }
                 extra.put(LuaAutoModSamples.RESULT,summary.finish());
-                reply=NativeLuaRuntime.dispatchWithMetadata(script,event,server,channel,nick,text,type,time,
-                        channels,counts,channelsTruncated,users,usersTruncated,canRead,append(projected,extra),
-                        canStore,sender,0,source,realnames,state);
+                if(passive) {
+                    passiveRequests++;
+                    reply=new byte[][]{reply[0],reply[1],b(LuaAutoModSamples.DONE),b("0,0")};
+                } else {
+                    replayRequests++;
+                    reply=NativeLuaRuntime.dispatchWithMetadata(script,event,server,channel,nick,text,type,time,
+                            channels,counts,channelsTruncated,users,usersTruncated,canRead,append(projected,extra),
+                            canStore,sender,0,source,realnames,state);
+                }
                 if(reply==null||!"OK".equals(s(reply[0])))return reply;
             }
             List<byte[]> out=new ArrayList<>();out.add(reply[0]);

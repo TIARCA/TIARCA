@@ -10,7 +10,7 @@ Decisione del 21 dicembre 2026: privilegiare la riduzione della CPU anche a cost
 4. Valutare finestre di accumulo più ampie, mantenendo reattivi i comandi manuali.
 5. Valutare un differimento dei campioni oltre i 30 secondi attuali.
 
-L'autorizzazione attuale riguarda il punto 1. I punti successivi restano da valutare.
+Il punto 2A è autorizzato: sperimentare la riduzione delle continuazioni per osservazioni che non possono generare segnalazioni. I risultati prestazionali restano da misurare.
 
 ## Vincoli del punto 1
 
@@ -29,3 +29,7 @@ Base `0cd9de18`: il dispatcher riserva un solo ticket per script e il batch IPC 
 La coda riutilizza prefissi FIFO di massimo otto eventi anche quando il backlog è maggiore. Il dispatcher può elaborare fino a otto eventi consecutivi dello stesso script, verificando ogni evento e attendendo la conferma e la rimozione della ricevuta precedente. Le continuazioni mantengono il ticket dell'evento attivo. Il servizio Lua riceve ancora un evento per volta: non è stato implementato un batch IPC dello stesso script.
 
 CI, correttezza nei casi di revoca e recovery su dispositivo e impatto su CPU, memoria, I/O e ritardi devono essere verificati sul commit definitivo prima di considerare concluso il punto.
+
+## Punto 2A — osservazioni senza decisione
+
+AutoMod può indicare che un campione non può attivare B2 né C; il dispatcher verifica la descrizione e completa il campione con esito neutro senza un secondo callback Lua. I messaggi che possono attivare un motore seguono il percorso originale. Lo script aggiornato richiede l'host aggiornato. Correttezza su dispositivo, frequenza dei casi e impatto su CPU restano da verificare con test comparabili.
