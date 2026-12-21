@@ -817,6 +817,15 @@ public final class HostLuaRuntimeTest {
         cache.prepare(choices[0],now,"#one",true,"0",rows).finish();
         cache.prepare(choices[0],now+1,"#one",true,"0",rows).finish();
         check(cache.reused>0,"Incremental cache must reuse a projection");
+        rows.add(new LuaAutoModSamples.Row(now,"#one",true,8,0,1,0,0,true,false,false));
+        cache.prepare(choices[1],now,"#one",true,"1",rows).finish();
+        int before=cache.reused;
+        LuaAutoModSamples.Summary advanced=cache.prepare(choices[1],now+1,"#one",true,"1",rows);
+        LuaAutoModSamples.Summary expected=new LuaAutoModSamples.Summary(choices[1],now+1,"#one",true);
+        for(LuaAutoModSamples.Row row:rows)expected.accept(row);
+        check(expected.finish().equals(advanced.finish())&&cache.reused==before+1,
+                "Reuse across seconds must clear same-second duplicate");
+        rows.clear();cache=new LuaAutoModSamples.Incremental();
         for(int trial=0;trial<2500;trial++) {
             if(trial%350==0){rows.clear();cache=new LuaAutoModSamples.Incremental();}
             if(trial%311==0)now-=1000; // replay and clock rollback

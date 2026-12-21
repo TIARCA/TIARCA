@@ -10,7 +10,7 @@ final class LuaAutoModSamples {
     static final String REQUEST="v4.sample.request", RESULT="v4.sample.result", DONE="v4.sample.done";
     static final int TTL=86400;
     static final int[] WINDOWS={300,3600,21600,TTL};
-    private static final int[] CHANGE_AGES={0,2,300,3600,21600,TTL};
+    private static final int[] CHANGE_AGES={300,3600,21600,TTL};
     private LuaAutoModSamples() {}
 
     static boolean reserved(String key) {
@@ -107,7 +107,7 @@ final class LuaAutoModSamples {
             c.bCooldown=bCooldown;c.lastBTalk=lastBTalk;
             c.cHits=cHits;c.cTotal=cTotal;c.cFirst=cHits==0?newNow:cFirst;
             c.cCooldown=cCooldown;c.cTalk=cTalk;c.older=older;c.other=other;
-            c.duplicateSlow=duplicateSlow;c.duplicateFamily=duplicateFamily;
+            c.duplicateSlow=newNow==now&&duplicateSlow;c.duplicateFamily=duplicateFamily;
             c.ordinary.addAll(ordinary);
             System.arraycopy(familyHits,0,c.familyHits,0,4);
             System.arraycopy(familyTotal,0,c.familyTotal,0,4);
@@ -130,6 +130,7 @@ final class LuaAutoModSamples {
             if(r.at<now-TTL)return;
             // Conservative invalidation at every boundary used by the reducer.
             for(int age:CHANGE_AGES)boundary(r.at,age);
+            if(d.family!=0&&r.family==d.family&&r.form==d.form&&r.at>=d.cSince)boundary(r.at,2);
             boolean same=channel.equals(r.channel);
             if(r.at>=d.cSince) {
                 if((cExact||cFamily)&&r.cTalk)cTalk=Math.max(cTalk,r.at);
