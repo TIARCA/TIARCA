@@ -53,6 +53,35 @@ public class IrcBenchmarkInstrumentedTest {
     private final JSONArray setupTimeline = new JSONArray();
     private String lastSetupState = "";
 
+    private static final class ScopeState {
+        String wire;
+        final List<String> channels=new ArrayList<>();
+    }
+
+    /** Inspect committed rows without creating or replacing a pending decision. */
+    private static ScopeState readAutoModScope(LuaScriptStore store) throws Exception {
+        Field field=LuaScriptStore.class.getDeclaredField("autoModStorage");
+        field.setAccessible(true);
+        synchronized(store){
+            LuaAutoModStorage storage=(LuaAutoModStorage)field.get(store);
+            synchronized(storage){
+                android.database.sqlite.SQLiteDatabase db=storage.getReadableDatabase();
+                ScopeState result=new ScopeState();
+                try(android.database.Cursor c=db.rawQuery(
+                        "SELECT wire FROM mod_config WHERE script=? AND server=?",
+                        new String[]{AUTO,NETWORK})){
+                    if(c.moveToFirst())result.wire=c.getString(0);
+                }
+                try(android.database.Cursor c=db.rawQuery(
+                        "SELECT channel FROM mod_channels WHERE script=? AND server=? ORDER BY channel",
+                        new String[]{AUTO,NETWORK})){
+                    while(c.moveToNext())result.channels.add(c.getString(0));
+                }
+                return result;
+            }
+        }
+    }
+
     // These are synthetic benchmark scripts and network IDs. No chat content is recorded.
     private void recordSetupState(String stage) throws Exception {
         evidenceStage = stage;
@@ -377,23 +406,16 @@ public class IrcBenchmarkInstrumentedTest {
             inst.runOnMainSync(() -> assertTrue(dispatcher.onCommand(connection,CHANNEL,"mod canali add #bench")));
             await("AutoMod scope committed",20000,() -> {
                 recordSetupState("scope_commit");
-                LuaScriptStorage.Snapshot state=store.storageRevision(AUTO,NETWORK,null,
-                        System.currentTimeMillis()/1000,false,CHANNEL,"","");
-                return "1".equals(state.value("v4.channel")) &&
-                        state.value("v4.config") != null && state.value("v4.config").startsWith(NETWORK+"\t1\t");
+                ScopeState scope=readAutoModScope(store);
+                return scope.wire!=null && scope.wire.startsWith(NETWORK+"\t1\t") &&
+                        scope.channels.equals(Collections.singletonList(CHANNEL));
             });
             assertEquals("Unexpected script registered", 1, store.list().size());
-            // Only #bench may enter AutoMod's scope.
-            LuaScriptStorage.Snapshot state=store.storageRevision(AUTO,NETWORK,null,
-                    System.currentTimeMillis()/1000,false,CHANNEL,"mod whitelist list","");
-            assertEquals("AutoMod scope count", "1", state.value("v4.channel.count"));
-            assertEquals("AutoMod target", CHANNEL, state.value("v4.channel.only"));
-            for (String channel : CHANNELS) {
-                LuaScriptStorage.Snapshot scope=store.storageRevision(AUTO,NETWORK,null,
-                        System.currentTimeMillis()/1000,false,channel,"","");
-                assertEquals("AutoMod scope " + channel, CHANNEL.equals(channel) ? "1" : "0",
-                        scope.value("v4.channel"));
-            }
+            ScopeState scope=readAutoModScope(store);
+            assertEquals("AutoMod scope count",1,scope.channels.size());
+            assertEquals("AutoMod target",CHANNEL,scope.channels.get(0));
+            for(String channel:CHANNELS)
+                assertEquals("AutoMod scope "+channel,CHANNEL.equals(channel),scope.channels.contains(channel));
         }
 
         recordSetupState("workload_preparation");
