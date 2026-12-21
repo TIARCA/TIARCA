@@ -166,6 +166,57 @@ public final class HostLuaRuntimeTest {
         NativeLuaRuntime.clear();
     }
 
+    /**
+     * Contract for batching: the host must commit each callback before the next
+     * callback for the same script, even when events come from different servers.
+     * This exercises the native bridge; it does not exercise Android IPC or SQLite.
+     */
+    private static void checkSequentialEventsAcrossServers() {
+        String source = "tiarca.on('message', function(e) "
+                + "local n = tonumber(tiarca.storage.get('count') or '0') "
+                + "if e.text == 'fail' then tiarca.storage.set('count','999'); error('stop') end "
+                + "tiarca.log(e.text .. ':' .. n) "
+                + "tiarca.storage.set('count', tostring(n + 1)) end)";
+        check("OK".equals(decode(NativeLuaRuntime.load(ID, bytes(source)))), "FIFO VM loads");
+        String[] servers = {"server-a", "server-b", "server-a"};
+        for (int i = 0; i < servers.length; i++) {
+            byte[][] state = {bytes("count"), bytes(Integer.toString(i))};
+            byte[][] response = NativeLuaRuntime.dispatchVersioned(ID, "message",
+                    bytes(servers[i]), bytes("#room"), bytes("nick"), bytes("event" + i),
+                    bytes("normal"), 100L + i, new byte[0][], new int[0], false,
+                    new byte[0][], false, false, state, true, new byte[0][], i + 1L);
+            check(response != null && response.length == 7 && "OK".equals(decode(response[0])),
+                    "FIFO callback succeeds at " + i);
+            boolean logged = false, stored = false;
+            for (int j = 1; j < response.length; j += 3) {
+                String kind = decode(response[j]), key = decode(response[j + 1]);
+                String value = decode(response[j + 2]);
+                if ("log".equals(kind) && ("event" + i + ":" + i).equals(value)) logged = true;
+                if ("store".equals(kind) && "count".equals(key)
+                        && Integer.toString(i + 1).equals(value)) stored = true;
+            }
+            check(logged && stored, "Each callback observes its committed predecessor at " + i);
+        }
+        byte[][] state = {bytes("count"), bytes("3")};
+        byte[][] failed = NativeLuaRuntime.dispatchVersioned(ID, "message", bytes("server-b"),
+                bytes("#room"), bytes("nick"), bytes("fail"), bytes("normal"), 104L,
+                new byte[0][], new int[0], false, new byte[0][], false, false,
+                state, true, new byte[0][], 4L);
+        check(failed != null && failed.length == 1 && decode(failed[0]).startsWith("ERROR"),
+                "Failed callback does not produce a commit");
+        byte[][] next = NativeLuaRuntime.dispatchVersioned(ID, "message", bytes("server-a"),
+                bytes("#room"), bytes("nick"), bytes("after"), bytes("normal"), 105L,
+                new byte[0][], new int[0], false, new byte[0][], false, false,
+                state, true, new byte[0][], 4L);
+        check(next != null && next.length == 7 && "OK".equals(decode(next[0])),
+                "Callback after failure succeeds");
+        boolean observed = false;
+        for (int j = 1; j < next.length; j += 3)
+            if ("log".equals(decode(next[j])) && "after:3".equals(decode(next[j + 2]))) observed = true;
+        check(observed, "Failed callback leaves the last committed state intact");
+        NativeLuaRuntime.clear();
+    }
+
     private static final String V4_INSTANCE="01234567-89ab-cdef-0123-456789abcdef";
     // Detector fixtures receive explicit synthetic central-engine node IDs.
     // They do not implement a second production identity resolver.
@@ -767,6 +818,7 @@ public final class HostLuaRuntimeTest {
         checkActionBudget();
         checkHarvester();
         checkStorageRevisions();
+        checkSequentialEventsAcrossServers();
         checkV4RetiredFastEngines();
         checkV4CurrentSafetyAndEscalation();
         checkV4NativeSlowEngines();
