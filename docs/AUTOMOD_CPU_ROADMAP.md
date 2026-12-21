@@ -4,7 +4,7 @@ Decisione del 21 dicembre 2026: privilegiare la riduzione della CPU anche a cost
 
 ## Ordine di lavoro
 
-1. Batch di più eventi dello stesso script, mantenendo sequenziali decisioni e continuazioni: **da implementare**.
+1. Gruppi di eventi dello stesso script, mantenendo sequenziali decisioni e continuazioni: **implementazione in verifica**.
 2. Ridurre le continuazioni fra Java e Lua.
 3. Accorpare le conferme FIFO.
 4. Valutare finestre di accumulo più ampie, mantenendo reattivi i comandi manuali.
@@ -24,4 +24,8 @@ L'autorizzazione attuale riguarda il punto 1. I punti successivi restano da valu
 
 Base `0cd9de18`: il dispatcher riserva un solo ticket per script e il batch IPC esistente raggruppa richieste di script diversi. Lo storage AutoMod conserva una sola proiezione pendente per script. L'invio contemporaneo di richieste dello stesso script richiede dunque un coordinamento delle continuazioni e delle revisioni. I campioni ordinari sono già salvati con finestra di 30 secondi.
 
-Questa roadmap non descrive modifiche già implementate né risultati prestazionali misurati.
+## Avanzamento punto 1
+
+La coda riutilizza prefissi FIFO di massimo otto eventi anche quando il backlog è maggiore. Il dispatcher può elaborare fino a otto eventi consecutivi dello stesso script, verificando ogni evento e attendendo la conferma e la rimozione della ricevuta precedente. Le continuazioni mantengono il ticket dell'evento attivo. Il servizio Lua riceve ancora un evento per volta: non è stato implementato un batch IPC dello stesso script.
+
+CI, correttezza nei casi di revoca e recovery su dispositivo e impatto su CPU, memoria, I/O e ritardi devono essere verificati sul commit definitivo prima di considerare concluso il punto.

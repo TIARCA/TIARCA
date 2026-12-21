@@ -25,13 +25,19 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
     private static final long RECOVERY_ID=1L<<62;
     private final LuaAutoModInbox recovery;
     private boolean spill;
-    // Complete, bounded FIFO projections. A cache entry exists only if every
-    // pending row is known; SQLite remains authoritative on cold/overflow/recovery paths.
+    // A cached FIFO is either complete or a bounded prefix. When a prefix
+    // is exhausted, discard it and query SQLite again before declaring empty.
+    private final java.util.Set<String> partial=new java.util.HashSet<>();
     private final java.util.LinkedHashMap<String,java.util.ArrayDeque<Row>> known=new java.util.LinkedHashMap<String,java.util.ArrayDeque<Row>>(16,.75f,true){
-        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String,java.util.ArrayDeque<Row>> e){return size()>32;}
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String,java.util.ArrayDeque<Row>> e){
+            if(size()<=32)return false;
+            partial.remove(e.getKey());return true;
+        }
+        @Override public java.util.ArrayDeque<Row> remove(Object key){partial.remove(key);return super.remove(key);}
+        @Override public void clear(){super.clear();partial.clear();}
     };
     private long headQueries,emptyHits,rowHits;
-    private void rememberEmpty(String script){if(!spill)known.put(script,new java.util.ArrayDeque<>());}
+    private void rememberEmpty(String script){if(!spill){partial.remove(script);known.put(script,new java.util.ArrayDeque<>());}}
     private Row cachedHead(java.util.ArrayDeque<Row> queue){
         Row row=queue.peekFirst();
         if(row==null)emptyHits++;else rowHits++;
@@ -44,8 +50,11 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
             String script=v.getAsString("script");
             java.util.ArrayDeque<Row> queue=known.get(script);
             if(queue==null)continue;
+            if(ids[i]<=0){known.remove(script);continue;}
+            // New inserts follow every row already in an incomplete prefix.
+            if(partial.contains(script))continue;
             String sender=v.getAsString("sender"),text=v.getAsString("text");
-            if(ids[i]<=0||queue.size()>=8||sender.length()+text.length()>8192){
+            if(queue.size()>=8||sender.length()+text.length()>8192){
                 known.remove(script);continue;
             }
             queue.addLast(new Row(ids[i],v.getAsLong("at"),v.getAsLong("generation"),v.getAsInteger("policy"),
@@ -55,12 +64,23 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
         }
     }
     private void forgetRemoved(List<Long> ids){
-        for(java.util.ArrayDeque<Row> queue:known.values())queue.removeIf(row->ids.contains(row.id));
+        java.util.Iterator<java.util.Map.Entry<String,java.util.ArrayDeque<Row>>> it=known.entrySet().iterator();
+        while(it.hasNext()){
+            java.util.Map.Entry<String,java.util.ArrayDeque<Row>> entry=it.next();
+            java.util.ArrayDeque<Row> queue=entry.getValue();
+            queue.removeIf(row->ids.contains(row.id));
+            if(queue.isEmpty()&&partial.remove(entry.getKey()))it.remove();
+        }
     }
-    private void rememberComplete(String script,List<Row> rows){
-        if(spill||rows.size()>8)return;
-        for(Row row:rows)if(row.senderJson.length()+row.text.length()>8192)return;
-        known.put(script,new java.util.ArrayDeque<>(rows));
+    private void rememberFetched(String script,List<Row> rows){
+        if(spill)return;
+        int count=Math.min(8,rows.size());
+        for(int i=0;i<count;i++){
+            Row row=rows.get(i);
+            if(row.senderJson.length()+row.text.length()>8192)return;
+        }
+        if(rows.size()>count)partial.add(script);else partial.remove(script);
+        known.put(script,new java.util.ArrayDeque<>(rows.subList(0,count)));
     }
     // Private commands and other session-only events must not be readable
     // from residual SQLite pages after process death.
@@ -295,7 +315,7 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
         headQueries++;
         List<Row> fetched=new ArrayList<>(9);
         try(Cursor c=rows(script,false,spill?1:9)){while(c.moveToNext())fetched.add(row(c));}
-        rememberComplete(script,fetched);
+        rememberFetched(script,fetched);
         return !fetched.isEmpty()?fetched.get(0):spill?recovery.first(script):null;
     }
     /** One indexed head lookup per eligible script in one SQLite cursor.
@@ -326,7 +346,7 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
                 fetched.computeIfAbsent(r.script,key->new ArrayList<>(9)).add(r);
             }
         }
-        for(String script:scripts)rememberComplete(script,fetched.getOrDefault(script,java.util.Collections.emptyList()));
+        for(String script:scripts)rememberFetched(script,fetched.getOrDefault(script,java.util.Collections.emptyList()));
         if(spill){
             List<String> missing=new ArrayList<>(scripts);
             missing.removeAll(result.keySet());

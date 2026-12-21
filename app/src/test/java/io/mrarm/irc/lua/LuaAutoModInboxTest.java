@@ -140,6 +140,43 @@ public class LuaAutoModInboxTest {
         }finally{inbox.close();deleteDatabase(file);}
     }
 
+    @Test public void largeFifoUsesBoundedPrefixesWithoutLosingLaterAdmissions() throws Exception {
+        File file=file();LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
+        try{
+            long[] ids=new long[20];
+            for(int i=0;i<ids.length;i++)
+                ids[i]=add(inbox,"","reader","hash",i%2==0?"net1":"net2","m"+i,"s:"+i,
+                        i,1,1,SENDER,"",0,0);
+            long other=add(inbox,"","other","hash","net1","other","other:1",21,1,1,SENDER,"",0,0);
+            inbox.close();inbox=new LuaAutoModInbox(context,file);
+            java.util.Map<String,LuaAutoModInbox.Row> heads=inbox.firsts(Arrays.asList("reader","other"));
+            assertEquals(ids[0],heads.get("reader").id);assertEquals(other,heads.get("other").id);
+            inbox.plan(ids[0],"J:test");
+            assertEquals(ids[1],inbox.first("reader").id);
+            inbox.plan(ids[0],"");
+            assertEquals(ids[0],inbox.first("reader").id);
+            long reads=inbox.headCounters()[0];
+            long later=add(inbox,"","reader","hash","net1","later","s:later",30,1,1,SENDER,"",0,0);
+            for(int i=0;i<8;i++){
+                assertEquals(ids[i],inbox.first("reader").id);
+                assertTrue(inbox.remove(ids[i]));
+                assertEquals(reads,inbox.headCounters()[0]);
+            }
+            assertEquals(ids[8],inbox.first("reader").id);
+            assertEquals(reads+1,inbox.headCounters()[0]);
+            inbox.plan(ids[8],"J:test");
+            for(int i=9;i<ids.length;i++){
+                assertEquals(ids[i],inbox.first("reader").id);
+                assertTrue(inbox.remove(ids[i]));
+            }
+            assertEquals(later,inbox.first("reader").id);
+            assertTrue(inbox.remove(later));assertNull(inbox.first("reader"));
+            assertEquals(other,inbox.first("other").id);assertTrue(inbox.remove(other));
+            inbox.close();inbox=new LuaAutoModInbox(context,file);
+            assertNull(inbox.first("reader"));assertEquals(1,inbox.journalRows("reader").size());
+        }finally{inbox.close();deleteDatabase(file);}
+    }
+
     @Test public void coldSmallQueuesAreReadOnceAndJournalPlanOnlyRemovesOwnRow(){
         File file=file();LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
         try{
