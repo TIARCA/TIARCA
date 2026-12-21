@@ -400,6 +400,7 @@ public final class LuaScriptDispatcher {
         main.post(() -> {
             running = true;
             writer.post(()->{ingress.resumeRetries();initializeInbox();});
+            io.post(()->{if(flushInboxDeletions())requestPump();});
             reconcileBinding();
             perfRun++;
             main.removeCallbacks(timerTick);
@@ -414,7 +415,7 @@ public final class LuaScriptDispatcher {
             main.removeCallbacks(timerTick);
             reconcileBinding();
             io.removeCallbacksAndMessages(null);
-            io.post(()->{autoModSampleFlushScheduled=false;flushAutoModSamples.run();finishedSlots.clear();clearModerationQueues();sentStorage.clear();pumping.set(false);flushJournals();});
+            io.post(()->{deletionRetryScheduled=false;flushInboxDeletions();autoModSampleFlushScheduled=false;flushAutoModSamples.run();finishedSlots.clear();clearModerationQueues();sentStorage.clear();pumping.set(false);flushJournals();});
             writer.post(ingress::pauseRetries);
             for(String server:new ArrayList<>(privateTabWatchers.keySet()))unwatchScriptPrivateTabs(server);
         };
@@ -1696,27 +1697,54 @@ public final class LuaScriptDispatcher {
         if(freed)requestPump();
     }
 
+    // Deletions outlive the ticket which admitted them. Only the optional continuation
+    // remains tied to a ticket; a reset cannot discard a pending database retry.
+    private final LuaInboxDeletions inboxDeletions=new LuaInboxDeletions();
+    private final Map<Long,Ticket> deletionContinuations=new HashMap<>();
+    private boolean deletionRetryScheduled;
+    private final Runnable retryInboxDeletions=()->{
+        if(flushInboxDeletions())requestPump();
+    };
+
     private boolean removeFinished(List<Ticket> slots,boolean committed){
-        if(slots.isEmpty())return false;
-        List<Long> ids=new ArrayList<>(slots.size());
-        for(Ticket slot:slots)if(dispatchSlots.valid(slot)&&!slot.preserveInbox)ids.add(slot.inboxId);
-        if(ids.isEmpty())return false;
-        try{
-            metrics.add(committed?INBOX_COMMITTED:INBOX_DISCARDED,inbox.removeIds(ids));
-            boolean freed=false;
-            for(Ticket slot:slots)if(ids.contains(slot.inboxId)){
-                slot.removed=true;
-                if(slot.committed)store.retireInboxReceipt(slot.script,slot.inboxSource);
-                freed|=continueOrFinish(slot);
-            }
-            scheduleAutoModSampleFlush();
-            return freed;
-        }catch(RuntimeException failure){
-            inboxError(failure);
-            // Deletion retries are idempotent even if the primary spool committed first.
-            for(Ticket slot:slots)io.postDelayed(()->finishSlot(slot),1000L);
-            return false;
+        for(Ticket slot:slots)if(dispatchSlots.valid(slot)&&!slot.preserveInbox){
+            inboxDeletions.add(slot.inboxId,slot.script,slot.inboxSource,committed);
+            deletionContinuations.put(slot.inboxId,slot);
         }
+        return flushInboxDeletions();
+    }
+
+    private boolean flushInboxDeletions(){
+        io.removeCallbacks(retryInboxDeletions);
+        deletionRetryScheduled=false;
+        boolean freed=false,failed=false;
+        for(boolean committed:new boolean[]{true,false}){
+            List<LuaInboxDeletions.Entry> batch=inboxDeletions.snapshot(committed);
+            if(batch.isEmpty())continue;
+            List<Long> ids=new ArrayList<>(batch.size());
+            for(LuaInboxDeletions.Entry entry:batch)ids.add(entry.id);
+            try{
+                int removed=inbox.removeIds(ids);
+                metrics.add(committed?INBOX_COMMITTED:INBOX_DISCARDED,removed);
+                for(LuaInboxDeletions.Entry entry:batch){
+                    inboxDeletions.remove(entry.id);
+                    if(entry.committed)store.retireInboxReceipt(entry.script,entry.source);
+                    Ticket slot=deletionContinuations.remove(entry.id);
+                    if(slot!=null&&dispatchSlots.valid(slot)){
+                        slot.removed=true;
+                        freed|=continueOrFinish(slot);
+                    }
+                }
+                scheduleAutoModSampleFlush();
+            }catch(RuntimeException failure){
+                inboxError(failure);
+                failed=true;
+            }
+        }
+        if(failed&&running&&!deletionRetryScheduled){
+            deletionRetryScheduled=io.postDelayed(retryInboxDeletions,1000L);
+        }
+        return freed;
     }
 
     /**
