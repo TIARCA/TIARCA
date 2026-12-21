@@ -144,11 +144,12 @@ final class HostAutoModSamples {
                 if(node<=0)throw new AssertionError("Missing native sender for sample request");
                 String description=s(reply[3]);
                 boolean passive=description.startsWith("!");
-                if(passive)description=description.substring(1);
+                boolean selective=passive||description.startsWith("?");
+                if(selective)description=description.substring(1);
                 if(passive&&!LuaAutoModSamples.Description.parse(description,time).noDecisionPossible())
                     throw new AssertionError("Invalid passive AutoMod sample");
                 Map<String,String> extra=new HashMap<>();
-                summary=new LuaAutoModSamples.Summary(LuaAutoModSamples.Description.parse(description,time),time,ch);
+                summary=new LuaAutoModSamples.Summary(LuaAutoModSamples.Description.parse(description,time),time,ch,selective);
                 for(Long id:nodes) {
                     List<LuaAutoModSamples.Row> history=rows.get(prefix+id);
                     if(history!=null)for(LuaAutoModSamples.Row row:history)summary.accept(row);

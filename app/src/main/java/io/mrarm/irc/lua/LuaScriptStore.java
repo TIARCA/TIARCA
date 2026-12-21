@@ -558,11 +558,11 @@ public final class LuaScriptStore {
     }
 
     synchronized LuaScriptStorage.Snapshot prepareAutoModSamples(String id,String server,long revision,
-                                                                 String channel,String description) throws IOException {
+                                                                 String channel,String description,boolean selective) throws IOException {
         Script script=requireStorage(id,server);
         if(!v4Script(script)||!script.allowUserInfo)
             throw new IOException("AutoMod sample permission revoked");
-        return autoModStorage.prepareSamples(id,revision,channel,description);
+        return autoModStorage.prepareSamples(id,revision,channel,description,selective);
     }
 
     synchronized boolean commitStorage(String id,String server,long revision,List<String> actions,String source)

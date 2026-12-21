@@ -453,6 +453,11 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     /** Stream verified component rows into fixed-size callback statistics. */
     synchronized Snapshot prepareSamples(String script,long revision,String channel,
                                                             String description) throws IOException {
+        return prepareSamples(script,revision,channel,description,false);
+    }
+
+    synchronized Snapshot prepareSamples(String script,long revision,String channel,
+                                           String description,boolean selective) throws IOException {
         if(bufferedCommitUncertain)throw new IOException("AutoMod sample commit outcome is unknown");
         Projection p=pending.get(script);
         if(p==null||p.snapshot.version!=revision||p.sample!=null||
@@ -462,7 +467,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         try {
             SQLiteDatabase db=migrated(script,true);
             LuaAutoModSamples.Description d=LuaAutoModSamples.Description.parse(description,p.at);
-            Summary summary=new Summary(d,p.at,p.channel);
+            Summary summary=new Summary(d,p.at,p.channel,selective);
             String key=sampleKey(script,p);
             SampleCache cached=sampleCache.get(key);
             if(cached==null||p.at-LuaAutoModSamples.TTL<cached.from) {

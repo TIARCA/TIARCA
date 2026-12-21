@@ -600,7 +600,7 @@ end
 local passive=not(c.b2 and sample.bkey)and
 not(c.c and(sample.key or sample.ordinary or sample.form))
 if passive then native.observe(e,revision,direct) end
-api.storage.set("v4.sample.request",(passive and "!" or "")..sample.wire)
+api.storage.set("v4.sample.request",(passive and "!" or "?")..sample.wire)
 return
 end
 local obs=native.observe(e,revision,direct)

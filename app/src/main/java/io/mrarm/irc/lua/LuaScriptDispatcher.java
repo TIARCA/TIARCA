@@ -2338,12 +2338,13 @@ public final class LuaScriptDispatcher {
         }
         try {
             boolean passive=description.startsWith("!");
-            String wire=passive?description.substring(1):description;
+            boolean selective=passive||description.startsWith("?");
+            String wire=selective?description.substring(1):description;
             // Validate independently before completing without the Lua decision callback.
             if(passive&&!LuaAutoModSamples.Description.parse(wire,request.eventTimestamp).noDecisionPossible())
                 throw new IOException("Invalid passive AutoMod sample");
             Snapshot revision=store.prepareAutoModSamples(id,request.server,
-                    request.storageVersion,request.channel,wire);
+                    request.storageVersion,request.channel,wire,selective);
             if(!currentEvent(request)||!LuaArchiveIdentity.currentNative(context,request.archiveWire)) {
                 metrics.inc(EFFECTS_SKIPPED);
                 finishSlot(request.slot);return;

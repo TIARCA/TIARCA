@@ -33,3 +33,7 @@ CI, correttezza nei casi di revoca e recovery su dispositivo e impatto su CPU, m
 ## Punto 2A — osservazioni senza decisione
 
 AutoMod può indicare che un campione non può attivare B2 né C; il dispatcher verifica la descrizione e completa il campione con esito neutro senza un secondo callback Lua. I messaggi che possono attivare un motore seguono il percorso originale. Lo script aggiornato richiede l'host aggiornato. Correttezza su dispositivo, frequenza dei casi e impatto su CPU restano da verificare con test comparabili.
+
+## Punto 2B — statistiche selettive
+
+Per le richieste che adottano il protocollo selettivo, Java calcola solo le statistiche necessarie ai motori che possono decidere sul campione. Restano invariati controllo duplicati e campione registrato; gli script precedenti conservano la proiezione completa. Un test differenziale confronta i campi usati e i campioni registrati con il calcolo completo. Risparmio CPU e frequenza dei casi restano da misurare su carichi comparabili.

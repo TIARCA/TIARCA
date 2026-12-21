@@ -74,6 +74,7 @@ final class LuaAutoModSamples {
         final Description d;
         final long now,bFrom,cFrom;
         final String channel;
+        final boolean bDecision,cExact,cFamily;
         long bHits,bTotal,bFirst,bCooldown,lastBTalk,cHits,cTotal,cFirst,cCooldown,cTalk;
         boolean older,other,duplicateSlow,duplicateFamily,finished;
         // The graduated B2 threshold is identical for 5 and any larger number
@@ -82,8 +83,14 @@ final class LuaAutoModSamples {
         final long[] familyHits=new long[4],familyTotal=new long[4],familyFirst=new long[4];
         final int[] variants=new int[4];
 
-        Summary(Description d,long now,String channel) {
+        Summary(Description d,long now,String channel) {this(d,now,channel,false);}
+
+        // Selective mode is opt-in: legacy callers receive the full projection.
+        Summary(Description d,long now,String channel,boolean selective) {
             this.d=d;this.now=now;this.channel=channel;
+            bDecision=!selective || (d.bEnabled && d.slow && d.ad!=0);
+            cExact=!selective || (d.cEnabled && d.slow && (d.hasKey || (d.flags&1)!=0));
+            cFamily=!selective || (d.cEnabled && d.family!=0);
             bFrom=Math.max(now-3600,d.bSince);cFrom=Math.max(now-21600,d.cSince);
             bFirst=now;cFirst=now;java.util.Arrays.fill(familyFirst,now);
         }
@@ -93,16 +100,16 @@ final class LuaAutoModSamples {
             if(r.at>now||r.at<now-TTL)return;
             boolean same=channel.equals(r.channel);
             if(r.at>=d.cSince) {
-                if(r.cTalk)cTalk=Math.max(cTalk,r.at);
-                if(r.cReport)cCooldown=Math.max(cCooldown,r.at);
+                if((cExact||cFamily)&&r.cTalk)cTalk=Math.max(cTalk,r.at);
+                if((cExact||cFamily)&&r.cReport)cCooldown=Math.max(cCooldown,r.at);
                 if(d.family!=0&&r.family!=0) {
                     if(r.family==d.family&&r.form==d.form&&now-r.at<=2)duplicateFamily=true;
-                    family(r.at,r.family,r.form);
+                    if(cFamily)family(r.at,r.family,r.form);
                 }
             }
-            if(r.bReport&&same)bCooldown=Math.max(bCooldown,r.at);
+            if(bDecision&&r.bReport&&same)bCooldown=Math.max(bCooldown,r.at);
             if(!r.slow)return;
-            if((r.flags&2)!=0&&r.at>=now-21600) {
+            if(bDecision&&(r.flags&2)!=0&&r.at>=now-21600) {
                 lastBTalk=Math.max(lastBTalk,r.at);
                 if(same&&r.at<now-3600)older=true;
             }
@@ -122,12 +129,12 @@ final class LuaAutoModSamples {
         }
 
         private void slow(long at,long exact,long ad,int flags) {
-            if(at>=bFrom) {
+            if(bDecision&&at>=bFrom) {
                 bTotal++;
                 if(ad==d.ad&&d.ad!=0){bHits++;bFirst=Math.min(bFirst,at);}
                 if((flags&2)!=0&&ordinary.size()<5)ordinary.add(exact);
             }
-            if(at>=cFrom) {
+            if(cExact&&at>=cFrom) {
                 cTotal++;
                 if(exact==d.exact){cHits++;cFirst=Math.min(cFirst,at);}
                 else if((flags&1)!=0)other=true;
@@ -139,9 +146,9 @@ final class LuaAutoModSamples {
             finished=true;
             older|=lastBTalk>=now-21600&&lastBTalk<now-3600;
             if(d.slow&&!duplicateSlow)slow(now,d.exact,d.ad,d.flags);
-            if(d.cTalk)cTalk=Math.max(cTalk,now);
-            if(d.family!=0&&!duplicateFamily)family(now,d.family,d.form);
-            if(d.hasKey&&cTalk>=cFrom)other=true;
+            if((cExact||cFamily)&&d.cTalk)cTalk=Math.max(cTalk,now);
+            if(cFamily&&d.family!=0&&!duplicateFamily)family(now,d.family,d.form);
+            if(cExact&&d.hasKey&&cTalk>=cFrom)other=true;
             StringBuilder out=new StringBuilder();
             append(out,bHits,bTotal,bFirst,ordinary.size(),older?1:0,bCooldown,
                     cHits,cTotal,cFirst,other?1:0,cCooldown,cTalk,

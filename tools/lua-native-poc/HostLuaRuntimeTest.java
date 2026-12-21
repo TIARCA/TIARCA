@@ -800,6 +800,53 @@ public final class HostLuaRuntimeTest {
         NativeLuaRuntime.unload(OTHER);automodStorage.clear();HostAutoModSamples.clear();automodActive=false;
     }
 
+    // Compare the old full projection with the opt-in projection for every
+    // field consumed by an enabled detector and the exact persisted sample.
+    private static void checkSelectiveSampleStatistics() throws Exception {
+        java.util.Random random=new java.util.Random(478391L);
+        long now=1794600000L;
+        for(int trial=0;trial<2000;trial++) {
+            boolean c=random.nextBoolean(),b=random.nextBoolean();
+            if(!c&&!b)b=true;
+            boolean slow=random.nextBoolean();
+            int family=c&&random.nextBoolean()?1:0;
+            if(!slow&&family==0)family=c?1:0;
+            if(!slow&&family==0)slow=true;
+            int flags=slow?random.nextInt(4):0;
+            boolean key=slow&&random.nextBoolean();
+            long ad=slow&&random.nextBoolean()?42:0;
+            LuaAutoModSamples.Description d=new LuaAutoModSamples.Description(
+                    slow,7,ad,flags,key,family,family==0?0:1,random.nextBoolean(),
+                    now-random.nextInt(2000),now-random.nextInt(2000),c,b);
+            LuaAutoModSamples.Summary full=new LuaAutoModSamples.Summary(d,now,"#one");
+            LuaAutoModSamples.Summary opt=new LuaAutoModSamples.Summary(d,now,"#one",true);
+            for(int i=0;i<80;i++) {
+                long at=i==0?now:now-random.nextInt(86410);
+                String channel=random.nextBoolean()?"#one":"#two";
+                LuaAutoModSamples.Row row=new LuaAutoModSamples.Row(at,channel,random.nextBoolean(),
+                        i==0?7:random.nextInt(10),i==0?ad:random.nextInt(2)*42,
+                        random.nextInt(4),random.nextInt(3),1,random.nextBoolean(),
+                        random.nextBoolean(),random.nextBoolean());
+                full.accept(row);opt.accept(row);
+            }
+            String[] a=full.finish().split(","),z=opt.finish().split(",");
+            check(a.length==30&&z.length==30,"Projection contains 30 values");
+            for(int i=0;i<30;i++) {
+                boolean needed=i==12||i==13 ||
+                        (b&&slow&&ad!=0&&i<6) ||
+                        (c&&slow&&(key||(flags&1)!=0)&&i>=6&&i<=10) ||
+                        (c&&family!=0&&(i==10||i==11||i>=14));
+                if(needed)check(a[i].equals(z[i]),"Selective statistic mismatch trial "+trial+" field "+i);
+            }
+            LuaAutoModSamples.Row x=full.record("0,0"),y=opt.record("0,0");
+            check(x.at==y.at&&x.channel.equals(y.channel)&&x.slow==y.slow&&
+                    x.exact==y.exact&&x.ad==y.ad&&x.flags==y.flags&&
+                    x.family==y.family&&x.form==y.form&&x.cTalk==y.cTalk&&
+                    x.bReport==y.bReport&&x.cReport==y.cReport,
+                    "Selective sample changed persisted evidence");
+        }
+    }
+
     private static void checkV4SqliteSampleProtocol() throws Exception {
         byte[] source=Files.readAllBytes(Path.of("docs/lua-examples/automod_v4.lua"));
         automodStorage.clear();HostAutoModSamples.clear();automodActive=true;
@@ -842,6 +889,7 @@ public final class HostLuaRuntimeTest {
         checkV4RetiredFastEngines();
         checkV4CurrentSafetyAndEscalation();
         checkV4NativeSlowEngines();
+        checkSelectiveSampleStatistics();
         checkV4SqliteSampleProtocol();
         checkV4PassiveSamples();
         checkV4EngineC();
