@@ -40,6 +40,28 @@ public class LuaDispatchSlotsTest {
         slots.finish(replacement);assertEquals(0,slots.size());
     }
 
+    @Test public void boundedRunAdvancesOnlyCommittedCurrentTickets(){
+        LuaDispatchSlots slots=new LuaDispatchSlots();
+        LuaDispatchSlots.Ticket first=slots.reserve("mod",1,"net-a:1");
+        assertNotNull(first);
+        assertNull(slots.advance(first,2,"net-b:2"));
+        first.committed=true;first.preserveInbox=true;
+        assertNull(slots.advance(first,2,"net-b:2"));
+        first.preserveInbox=false;
+        LuaDispatchSlots.Ticket current=slots.advance(first,2,"net-b:2");
+        assertNotNull(current);assertFalse(slots.valid(first));assertTrue(slots.valid(current));
+        slots.finish(first);assertTrue(slots.valid(current));
+        for(int i=3;i<=8;i++){
+            current.committed=true;
+            current=slots.advance(current,i,"source:"+i);
+            assertNotNull(current);
+        }
+        current.committed=true;
+        assertNull(slots.advance(current,9,"source:9"));
+        slots.finish(current);
+        assertFalse(slots.busy("mod"));
+    }
+
     @Test public void membershipIdsBelongToAuthoritativeLiveSession(){
         IrcIdentityCache cache=new IrcIdentityCache();
         cache.memberJoined("#room","Alice");

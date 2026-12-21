@@ -1683,7 +1683,8 @@ public final class LuaScriptDispatcher {
             liveQueries.remove(slot.inboxSource);
             boolean retry=slot.recoverable&&!slot.committed&&!console.isPaused(slot.server)&&
                     slot.generation!=console.generation(slot.server);
-            if(retry||slot.removed){dispatchSlots.finish(slot);freed=true;}
+            if(retry){dispatchSlots.finish(slot);freed=true;}
+            else if(slot.removed)freed|=continueOrFinish(slot);
             else (slot.committed?committed:discarded).add(slot);
         }
         freed|=removeFinished(committed,true);
@@ -1698,14 +1699,45 @@ public final class LuaScriptDispatcher {
         if(ids.isEmpty())return false;
         try{
             metrics.add(committed?INBOX_COMMITTED:INBOX_DISCARDED,inbox.removeIds(ids));
-            for(Ticket slot:slots)if(ids.contains(slot.inboxId))dispatchSlots.finish(slot);
-            return true;
+            boolean freed=false;
+            for(Ticket slot:slots)if(ids.contains(slot.inboxId))freed|=continueOrFinish(slot);
+            return freed;
         }catch(RuntimeException failure){
             inboxError(failure);
             // Deletion retries are idempotent even if the primary spool committed first.
             for(Ticket slot:slots)io.postDelayed(()->finishSlot(slot),1000L);
             return false;
         }
+    }
+
+    /**
+     * Continue a bounded run only after this event's receipt is retired.
+     * Each successor is freshly checked and projected by dispatchInboxMessage.
+     */
+    private boolean continueOrFinish(Ticket slot){
+        Ticket next=null;
+        try{
+            if(slot.committed && slot.remaining>1 && running && remote!=null &&
+                    dispatchSlots.valid(slot) && !slot.preserveInbox){
+                Script script=store.find(slot.script);
+                if(script!=null && script.enabled && subscriptions.confirmed(script.id,"") &&
+                        ingress.controlAvailable()>=(dispatchSlots.size()+1)*MAX_ACTIONS &&
+                        (!queuedAutoMod(script)||autoEffects.size()<256)){
+                    Row row=inbox.first(script.id);
+                    if(row!=null){
+                        next=dispatchSlots.advance(slot,row.id,row.source);
+                        if(next!=null){
+                            dispatchInboxMessage(row,next,identityEpoch.get(),null);
+                            return false;
+                        }
+                    }
+                }
+            }
+        }catch(RuntimeException failure){
+            inboxError(failure);
+        }
+        dispatchSlots.finish(next==null?slot:next);
+        return true;
     }
 
     /** Per-script serialization across networks. */
