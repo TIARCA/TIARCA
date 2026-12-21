@@ -13,6 +13,12 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
 import io.mrarm.chatlib.dto.NickWithPrefix;
+import io.mrarm.chatlib.irc.IRCCaseMapping;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import io.mrarm.irc.R;
 
 import static org.junit.Assert.assertEquals;
@@ -61,4 +67,30 @@ public class ChatSuggestionsAdapterPinnedNicknameTest {
         assertEquals(false, adapter.hasPinnedNickname());
         assertEquals(false, adapter.isPinnedNickname(nick));
     }
+    @Test
+    public void userSuggestionsDoNotRepeatMembersOrEachOther() {
+        NickWithPrefix member = new NickWithPrefix("Resilienza", null);
+        List<Object> results = new ArrayList<>();
+        results.add(member);
+        Set<String> seen = new HashSet<>();
+        seen.add(IRCCaseMapping.RFC1459.fold(member.getNick()));
+
+        ChatSuggestionsAdapter.addUniqueUsers(results, seen,
+                Arrays.asList("resilienza", "Resilienza", "Nick[", "nick{", "Other"),
+                IRCCaseMapping.RFC1459);
+
+        assertEquals(3, results.size());
+        assertSame(member, results.get(0));
+        assertEquals("Nick[", results.get(1));
+        assertEquals("Other", results.get(2));
+    }
+
+    @Test
+    public void userSuggestionsRespectServerCaseMapping() {
+        List<Object> results = new ArrayList<>();
+        ChatSuggestionsAdapter.addUniqueUsers(results, new HashSet<>(),
+                Arrays.asList("Nick[", "nick{"), IRCCaseMapping.ASCII);
+        assertEquals(2, results.size());
+    }
+
 }
