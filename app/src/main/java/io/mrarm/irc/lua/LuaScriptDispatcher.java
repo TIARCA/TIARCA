@@ -1404,7 +1404,7 @@ public final class LuaScriptDispatcher {
             List<Script> ready=new ArrayList<>();
             List<String> ids=new ArrayList<>();
             for(Script script:store.list()){
-                if(!script.enabled||!subscriptions.confirmed(script.id,"")||dispatchSlots.busy(script.id))continue;
+                if(!script.enabled||!subscriptions.confirmed(script.id,"")||dispatchSlots.busy(script.id)||inboxDeletions.hasScript(script.id))continue;
                 if(ingress.controlAvailable()<(dispatchSlots.size()+1)*MAX_ACTIONS
                         ||queuedAutoMod(script)&&autoEffects.size()>=256){retry=true;continue;}
                 ready.add(script);ids.add(script.id);
@@ -1733,6 +1733,9 @@ public final class LuaScriptDispatcher {
                     if(slot!=null&&dispatchSlots.valid(slot)){
                         slot.removed=true;
                         freed|=continueOrFinish(slot);
+                    } else {
+                        // A reset may have released the ticket while deletion was pending.
+                        freed=true;
                     }
                 }
                 scheduleAutoModSampleFlush();

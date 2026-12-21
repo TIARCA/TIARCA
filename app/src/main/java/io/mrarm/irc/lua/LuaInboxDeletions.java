@@ -31,5 +31,9 @@ final class LuaInboxDeletions {
         for(Entry entry:pending.values())if(entry.committed==committed)result.add(entry);
         return result;
     }
+    boolean hasScript(String script) {
+        for(Entry entry:pending.values())if(entry.script.equals(script))return true;
+        return false;
+    }
     void remove(long id) {pending.remove(id);}
 }

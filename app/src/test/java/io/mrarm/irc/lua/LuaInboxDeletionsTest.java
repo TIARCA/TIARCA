@@ -29,9 +29,12 @@ public class LuaInboxDeletionsTest {
         queue.add(ticket.inboxId,ticket.script,ticket.inboxSource,true);
         slots.clearAndCount();
         assertFalse(slots.valid(ticket));
+        assertTrue(queue.hasScript("mod"));
+        assertFalse(queue.hasScript("other"));
         assertEquals(7,queue.snapshot(true).get(0).id);
         assertEquals("session:7",queue.snapshot(true).get(0).source);
         queue.remove(7);
+        assertFalse(queue.hasScript("mod"));
         assertTrue(queue.snapshot(true).isEmpty());
     }
 
