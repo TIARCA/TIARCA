@@ -802,6 +802,58 @@ public final class HostLuaRuntimeTest {
 
     // Compare the old full projection with the opt-in projection for every
     // field consumed by an enabled detector and the exact persisted sample.
+    private static void checkIncrementalSampleStatistics() throws Exception {
+        java.util.Random random=new java.util.Random(65923L);
+        java.util.List<LuaAutoModSamples.Row> rows=new java.util.ArrayList<>();
+        LuaAutoModSamples.Incremental cache=new LuaAutoModSamples.Incremental();
+        LuaAutoModSamples.Description[] choices={
+            new LuaAutoModSamples.Description(true,7,42,3,true,1,1,true,0,0,true,true),
+            new LuaAutoModSamples.Description(true,8,0,1,false,0,0,true,0,0,true,true),
+            new LuaAutoModSamples.Description(true,9,42,2,true,0,0,false,0,0,false,true),
+            new LuaAutoModSamples.Description(false,0,0,0,false,1,1,true,0,0,true,false)
+        };
+        long now=1794600000L;
+        // Force reuse before varying time, content, channels and windows.
+        cache.prepare(choices[0],now,"#one",true,"0",rows).finish();
+        cache.prepare(choices[0],now+1,"#one",true,"0",rows).finish();
+        check(cache.reused>0,"Incremental cache must reuse a projection");
+        for(int trial=0;trial<2500;trial++) {
+            if(trial%350==0){rows.clear();cache=new LuaAutoModSamples.Incremental();}
+            if(trial%311==0)now-=1000; // replay and clock rollback
+            else if(trial%199==0)now+=86405; // expire all windows
+            else now+=random.nextInt(31);
+            int n=random.nextInt(choices.length);
+            boolean selective=random.nextBoolean();
+            String channel=random.nextBoolean()?"#one":"#two";
+            LuaAutoModSamples.Description d=choices[n];
+            LuaAutoModSamples.Summary full=new LuaAutoModSamples.Summary(d,now,channel,selective);
+            for(LuaAutoModSamples.Row row:rows)full.accept(row);
+            LuaAutoModSamples.Summary inc=cache.prepare(d,now,channel,selective,Integer.toString(n),rows);
+            check(full.finish().equals(inc.finish()),"Incremental statistics mismatch at "+trial);
+            LuaAutoModSamples.Row x=full.record("0,0"),y=inc.record("0,0");
+            check(x.slow==y.slow&&x.family==y.family&&x.form==y.form&&
+                    x.at==y.at&&x.channel.equals(y.channel)&&x.exact==y.exact&&x.ad==y.ad&&
+                    x.flags==y.flags&&x.cTalk==y.cTalk&&x.bReport==y.bReport&&x.cReport==y.cReport,
+                    "Incremental persisted sample mismatch at "+trial);
+            long at=now+(trial%11==0?random.nextInt(20): -random.nextInt(1000));
+            rows.add(new LuaAutoModSamples.Row(at,random.nextBoolean()?"#one":"#two",
+                    random.nextBoolean(),7+random.nextInt(3),random.nextBoolean()?42:0,
+                    random.nextInt(4),random.nextInt(3),1,random.nextBoolean(),
+                    random.nextBoolean(),random.nextBoolean()));
+        }
+        // Identical history and same description across all boundary edges.
+        rows.clear();cache=new LuaAutoModSamples.Incremental();
+        rows.add(new LuaAutoModSamples.Row(100000,"#one",true,7,42,3,1,1,true,true,true));
+        long[] times={99999,100000,100001,100002,100003,100300,100301,
+                103600,103601,121600,121601,186400,186401,100001};
+        for(long time:times) {
+            LuaAutoModSamples.Summary full=new LuaAutoModSamples.Summary(choices[0],time,"#one",true);
+            for(LuaAutoModSamples.Row row:rows)full.accept(row);
+            LuaAutoModSamples.Summary inc=cache.prepare(choices[0],time,"#one",true,"0",rows);
+            check(full.finish().equals(inc.finish()),"Boundary or rollback mismatch at "+time);
+        }
+    }
+
     private static void checkSelectiveSampleStatistics() throws Exception {
         java.util.Random random=new java.util.Random(478391L);
         long now=1794600000L;
@@ -889,6 +941,7 @@ public final class HostLuaRuntimeTest {
         checkV4RetiredFastEngines();
         checkV4CurrentSafetyAndEscalation();
         checkV4NativeSlowEngines();
+        checkIncrementalSampleStatistics();
         checkSelectiveSampleStatistics();
         checkV4SqliteSampleProtocol();
         checkV4PassiveSamples();

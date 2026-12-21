@@ -57,6 +57,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         final long epoch,from;
         final List<Long> nodes;
         final List<LuaAutoModSamples.Row> rows;
+        final LuaAutoModSamples.Incremental incremental=new LuaAutoModSamples.Incremental();
         SampleCache(String script,Projection p,List<LuaAutoModSamples.Row> rows) {
             this.script=script;server=p.server;instance=p.instance;epoch=p.epoch;
             from=p.at-LuaAutoModSamples.TTL;nodes=new ArrayList<>(p.nodes);this.rows=rows;
@@ -484,12 +485,13 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                 }
                 if(rows.size()<=SAMPLE_CACHE_ROWS) {
                     cached=new SampleCache(script,p,rows);
+                    cached.incremental.remember(description,summary,rows.size());
                     sampleCache.put(key,cached);
                     while(sampleCache.size()>SAMPLE_CACHE_ENTRIES)
                         sampleCache.remove(sampleCache.keySet().iterator().next());
                 }
             } else {
-                for(LuaAutoModSamples.Row row:cached.rows)summary.accept(row);
+                summary=cached.incremental.prepare(d,p.at,p.channel,selective,description,cached.rows);
             }
             Map<String,String> values=p.snapshot.copyValues();
             values.put(LuaAutoModSamples.RESULT,summary.finish());

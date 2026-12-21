@@ -37,3 +37,7 @@ AutoMod può indicare che un campione non può attivare B2 né C; il dispatcher 
 ## Punto 2B — statistiche selettive
 
 Per le richieste che adottano il protocollo selettivo, Java calcola solo le statistiche necessarie ai motori che possono decidere sul campione. Restano invariati controllo duplicati e campione registrato; gli script precedenti conservano la proiezione completa. Un test differenziale confronta i campi usati e i campioni registrati con il calcolo completo. Risparmio CPU e frequenza dei casi restano da misurare su carichi comparabili.
+
+## Punto 2C — riuso incrementale dei conteggi
+
+La cache delle componenti mantiene fino a otto riepiloghi per combinazione di canale e descrizione. Per una descrizione già vista, se nessun limite temporale è stato attraversato e l'orologio non è tornato indietro, aggiunge solo i nuovi campioni. Altrimenti ricostruisce il riepilogo completo. I riepiloghi scompaiono con la cache della componente; restano i limiti esistenti, l'identità verificata e la visibilità dei campioni non ancora scritti. Il beneficio dipende dalla frequenza di riuso e deve essere misurato.

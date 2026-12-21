@@ -10,6 +10,7 @@ final class LuaAutoModSamples {
     static final String REQUEST="v4.sample.request", RESULT="v4.sample.result", DONE="v4.sample.done";
     static final int TTL=86400;
     static final int[] WINDOWS={300,3600,21600,TTL};
+    private static final int[] CHANGE_AGES={0,2,300,3600,21600,TTL};
     private LuaAutoModSamples() {}
 
     static boolean reserved(String key) {
@@ -74,9 +75,10 @@ final class LuaAutoModSamples {
         final Description d;
         final long now,bFrom,cFrom;
         final String channel;
-        final boolean bDecision,cExact,cFamily;
+        final boolean bDecision,cExact,cFamily,selective;
         long bHits,bTotal,bFirst,bCooldown,lastBTalk,cHits,cTotal,cFirst,cCooldown,cTalk;
         boolean older,other,duplicateSlow,duplicateFamily,finished;
+        long nextChange=Long.MAX_VALUE;
         // The graduated B2 threshold is identical for 5 and any larger number
         // of distinct ordinary messages; no observation is discarded.
         final Set<Long> ordinary=new HashSet<>();
@@ -87,17 +89,47 @@ final class LuaAutoModSamples {
 
         // Selective mode is opt-in: legacy callers receive the full projection.
         Summary(Description d,long now,String channel,boolean selective) {
-            this.d=d;this.now=now;this.channel=channel;
+            this.d=d;this.now=now;this.channel=channel;this.selective=selective;
             bDecision=!selective || (d.bEnabled && d.slow && d.ad!=0);
             cExact=!selective || (d.cEnabled && d.slow && (d.hasKey || (d.flags&1)!=0));
             cFamily=!selective || (d.cEnabled && d.family!=0);
             bFrom=Math.max(now-3600,d.bSince);cFrom=Math.max(now-21600,d.cSince);
             bFirst=now;cFirst=now;java.util.Arrays.fill(familyFirst,now);
+            boundary(0,3600);boundary(0,21600);
+        }
+
+        // A snapshot excludes finish()'s synthetic current sample.
+        Summary copyAt(long newNow) {
+            if(finished||newNow<now||newNow>=nextChange)
+                throw new IllegalStateException("Expired sample summary");
+            Summary c=new Summary(d,newNow,channel,selective);
+            c.bHits=bHits;c.bTotal=bTotal;c.bFirst=bHits==0?newNow:bFirst;
+            c.bCooldown=bCooldown;c.lastBTalk=lastBTalk;
+            c.cHits=cHits;c.cTotal=cTotal;c.cFirst=cHits==0?newNow:cFirst;
+            c.cCooldown=cCooldown;c.cTalk=cTalk;c.older=older;c.other=other;
+            c.duplicateSlow=duplicateSlow;c.duplicateFamily=duplicateFamily;
+            c.ordinary.addAll(ordinary);
+            System.arraycopy(familyHits,0,c.familyHits,0,4);
+            System.arraycopy(familyTotal,0,c.familyTotal,0,4);
+            System.arraycopy(variants,0,c.variants,0,4);
+            for(int i=0;i<4;i++)c.familyFirst[i]=familyHits[i]==0?newNow:familyFirst[i];
+            c.nextChange=nextChange;
+            return c;
+        }
+
+        private void boundary(long at,int age) {
+            if(at<=Long.MAX_VALUE-age-1) {
+                long next=at+age+1;
+                if(next>now)nextChange=Math.min(nextChange,next);
+            }
         }
 
         void accept(Row r) {
             if(finished)throw new IllegalStateException("Summary already finished");
-            if(r.at>now||r.at<now-TTL)return;
+            if(r.at>now){nextChange=Math.min(nextChange,r.at);return;}
+            if(r.at<now-TTL)return;
+            // Conservative invalidation at every boundary used by the reducer.
+            for(int age:CHANGE_AGES)boundary(r.at,age);
             boolean same=channel.equals(r.channel);
             if(r.at>=d.cSince) {
                 if((cExact||cFamily)&&r.cTalk)cTalk=Math.max(cTalk,r.at);
@@ -170,6 +202,39 @@ final class LuaAutoModSamples {
                 return new Row(now,channel,d.slow&&!duplicateSlow,d.exact,d.ad,d.flags,
                         duplicateFamily?0:d.family,duplicateFamily?0:d.form,d.cTalk,b,c);
             } catch(IllegalArgumentException ex){throw new IOException("Invalid AutoMod sample completion",ex);}
+        }
+    }
+
+    /** Bounded incremental projections of a verified component's sample rows. */
+    static final class Incremental {
+        private static final int LIMIT=8;
+        private static final class Entry {
+            final Summary summary;
+            final int count;
+            Entry(Summary summary,int count){this.summary=summary;this.count=count;}
+        }
+        private final java.util.LinkedHashMap<String,Entry> entries=
+                new java.util.LinkedHashMap<>(8,0.75f,true);
+        int reused;
+        private static String key(String wire,String channel,boolean selective) {
+            return (selective?"1":"0")+channel.length()+":"+channel+wire;
+        }
+        void remember(String wire,Summary summary,int count) {
+            entries.put(key(wire,summary.channel,summary.selective),new Entry(summary.copyAt(summary.now),count));
+            while(entries.size()>LIMIT)entries.remove(entries.keySet().iterator().next());
+        }
+        Summary prepare(Description d,long now,String channel,boolean selective,
+                        String wire,java.util.List<Row> rows) {
+            Entry previous=entries.get(key(wire,channel,selective));
+            Summary summary;
+            int start;
+            if(previous!=null&&previous.count<=rows.size()&&now>=previous.summary.now&&
+                    now<previous.summary.nextChange) {
+                summary=previous.summary.copyAt(now);start=previous.count;reused++;
+            } else {summary=new Summary(d,now,channel,selective);start=0;}
+            for(int i=start;i<rows.size();i++)summary.accept(rows.get(i));
+            remember(wire,summary,rows.size());
+            return summary;
         }
     }
 
