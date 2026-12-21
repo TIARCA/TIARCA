@@ -260,6 +260,7 @@ public class LuaAutoModStorageTest {
             LuaAutoModInbox.Row first=inbox.first(SCRIPT);
             assertEquals(committed,first.id);assertTrue(db.inboxAcked(SCRIPT,first.source));
             assertTrue(inbox.remove(first.id));
+            db.retireInboxReceipt(SCRIPT,first.source);
             LuaAutoModInbox.Row second=inbox.first(SCRIPT);
             assertEquals(pending,second.id);assertFalse(db.inboxAcked(SCRIPT,second.source));
             assertEquals("second",second.payload().text);
@@ -267,7 +268,9 @@ public class LuaAutoModStorageTest {
             state=snap(1,"1",NOW+2);
             db.commit(SCRIPT,state.version,java.util.Collections.emptyList(),second.source);
             assertTrue(db.inboxAcked(SCRIPT,second.source));
+            db.flushBufferedSamples();
             assertFalse(db.inboxAcked(SCRIPT,first.source));
+            assertTrue(db.inboxAcked(SCRIPT,second.source));
         } finally {inbox.close();}
     }
 
