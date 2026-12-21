@@ -27,7 +27,7 @@ final class LuaDispatchSlots {
     }
     /** Caller must retire the previous inbox receipt before advancing. */
     synchronized Ticket advance(Ticket previous,long id,String source){
-        if(!valid(previous)||!previous.committed||previous.preserveInbox||previous.remaining<=1)return null;
+        if(!valid(previous)||!previous.committed||!previous.removed||previous.preserveInbox||previous.remaining<=1)return null;
         Ticket next=new Ticket(previous.script,id,source,previous.remaining-1);
         active.put(previous.script,next);
         return next;

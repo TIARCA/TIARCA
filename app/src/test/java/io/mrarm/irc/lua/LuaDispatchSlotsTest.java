@@ -45,18 +45,21 @@ public class LuaDispatchSlotsTest {
         LuaDispatchSlots.Ticket first=slots.reserve("mod",1,"net-a:1");
         assertNotNull(first);
         assertNull(slots.advance(first,2,"net-b:2"));
-        first.committed=true;first.preserveInbox=true;
+        first.committed=true;
+        assertNull(slots.advance(first,2,"net-b:2")); // Receipt is not retired yet.
+        first.removed=true;first.preserveInbox=true;
         assertNull(slots.advance(first,2,"net-b:2"));
         first.preserveInbox=false;
         LuaDispatchSlots.Ticket current=slots.advance(first,2,"net-b:2");
         assertNotNull(current);assertFalse(slots.valid(first));assertTrue(slots.valid(current));
+        assertNull(slots.advance(first,3,"obsolete"));
         slots.finish(first);assertTrue(slots.valid(current));
         for(int i=3;i<=8;i++){
-            current.committed=true;
+            current.committed=true;current.removed=true;
             current=slots.advance(current,i,"source:"+i);
             assertNotNull(current);
         }
-        current.committed=true;
+        current.committed=true;current.removed=true;
         assertNull(slots.advance(current,9,"source:9"));
         slots.finish(current);
         assertFalse(slots.busy("mod"));

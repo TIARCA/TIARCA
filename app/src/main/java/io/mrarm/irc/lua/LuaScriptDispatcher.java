@@ -1700,7 +1700,10 @@ public final class LuaScriptDispatcher {
         try{
             metrics.add(committed?INBOX_COMMITTED:INBOX_DISCARDED,inbox.removeIds(ids));
             boolean freed=false;
-            for(Ticket slot:slots)if(ids.contains(slot.inboxId))freed|=continueOrFinish(slot);
+            for(Ticket slot:slots)if(ids.contains(slot.inboxId)){
+                slot.removed=true;
+                freed|=continueOrFinish(slot);
+            }
             return freed;
         }catch(RuntimeException failure){
             inboxError(failure);
