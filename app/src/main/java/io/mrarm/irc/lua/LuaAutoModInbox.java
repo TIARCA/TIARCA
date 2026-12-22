@@ -318,6 +318,30 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
         rememberFetched(script,fetched);
         return !fetched.isEmpty()?fetched.get(0):spill?recovery.first(script):null;
     }
+    /** Read the next physical row without retiring the current one. */
+    synchronized Row firstAfter(String script,long currentId) {
+        if(recovery!=null && currentId>=RECOVERY_ID)
+            return recovery.firstAfter(script,currentId);
+        java.util.ArrayDeque<Row> queue=known.get(script);
+        if(queue!=null){
+            boolean found=false;
+            for(Row item:queue){
+                if(found)return item;
+                if(item.id==currentId)found=true;
+            }
+            if(found&&!partial.contains(script))
+                return spill?recovery.first(script):null;
+        }
+        headQueries++;
+        try(Cursor c=getReadableDatabase().rawQuery(
+                "SELECT id,at,generation,policy,script,hash,server,channel,nick,text,source,session,sender,anchor,membership,received,plan"
+                +" FROM inbox WHERE script=? AND id>? AND plan NOT LIKE 'J:%' ORDER BY id LIMIT 1",
+                new String[]{script,Long.toString(currentId)})){
+            if(c.moveToFirst())return row(c);
+        }
+        return spill?recovery.first(script):null;
+    }
+
     /** One indexed head lookup per eligible script in one SQLite cursor.
      * Primary FIFO always precedes the recovery spool; journal-only receipts are excluded. */
     synchronized java.util.Map<String,Row> firsts(List<String> scripts){

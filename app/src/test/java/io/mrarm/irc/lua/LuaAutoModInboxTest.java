@@ -101,6 +101,40 @@ public class LuaAutoModInboxTest {
         } finally {inbox.close();deleteDatabase(file);}
     }
 
+    @Test public void logicalNextCrossesCachedPrefixWithoutSkippingRows() {
+        File file=file();LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
+        try {
+            long[] ids=new long[10];
+            for(int i=0;i<ids.length;i++)
+                ids[i]=add(inbox,"","mod","hash","net","message","s:"+i,i,1,1,SENDER,"",0,0);
+            assertEquals(ids[0],inbox.first("mod").id);
+            for(int i=0;i<ids.length-1;i++)
+                assertEquals(ids[i+1],inbox.firstAfter("mod",ids[i]).id);
+            assertNull(inbox.firstAfter("mod",ids[ids.length-1]));
+            assertEquals(ids[0],inbox.first("mod").id);
+        } finally {inbox.close();deleteDatabase(file);}
+    }
+
+    @Test public void logicalNextKeepsPhysicalHeadAndPreservesRecoveryOrder() {
+        File file=file();LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
+        try {
+            long first=add(inbox,"","mod","hash","net","first","s:1",1,1,1,SENDER,"",0,0);
+            long journal=add(inbox,"","mod","hash","net","journal","s:j",2,1,1,SENDER,"",0,0);
+            long second=add(inbox,"","mod","hash","net","second","s:2",3,1,1,SENDER,"",0,0);
+            inbox.plan(journal,"J:[0,\"{}\"]");
+            assertEquals(first,inbox.first("mod").id);
+            assertEquals(second,inbox.firstAfter("mod",first).id);
+            assertEquals(first,inbox.first("mod").id);
+            inbox.getWritableDatabase().execSQL("CREATE TRIGGER reject_insert BEFORE INSERT ON inbox BEGIN SELECT RAISE(ABORT,'test failure'); END");
+            long third=add(inbox,"","mod","hash","net","third","s:3",4,1,1,SENDER,"",0,0);
+            assertTrue(inbox.recovering());
+            assertEquals(second,inbox.firstAfter("mod",first).id);
+            assertEquals(third,inbox.firstAfter("mod",second).id);
+            assertNull(inbox.firstAfter("mod",third));
+            assertEquals(first,inbox.first("mod").id);
+        } finally {inbox.close();deleteDatabase(file);}
+    }
+
     @Test public void multipleHeadsPreservePrimaryAndRecoveryOrderAndSkipJournal(){
         File file=file();LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
         try{

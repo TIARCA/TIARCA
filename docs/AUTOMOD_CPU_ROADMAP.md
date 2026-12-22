@@ -51,3 +51,8 @@ Lo storage distingue più ricevute per lo stesso script e migra quelle esistenti
 ## Punto 3B.1 — cancellazioni pendenti
 
 Il dispatcher conserva le cancellazioni pendenti indipendentemente dal ticket e blocca una nuova elaborazione dello script finché la cancellazione non è conclusa. La voce rimane in coda finché anche la pulizia della ricevuta e la gestione del ticket non sono completate. In caso di errore il nuovo tentativo usa intervalli crescenti fino a 30 secondi; un esito riuscito ripristina l'intervallo iniziale. La FIFO continua ad avanzare solo dopo la cancellazione fisica. Recupero completo dopo arresto e impatto su CPU restano da verificare su dispositivo.
+
+
+## Punto 3B.2 — avanzamento logico
+
+Un evento con ricevuta riconosciuta può cedere il ticket al successivo prima della cancellazione fisica. La selezione conserva l'ordine tra le code primaria e di recupero; i callback senza ricevuta mantengono il percorso precedente. Se la cancellazione precedente fallisce, la risposta del successivo attende il suo completamento. Le decisioni rimangono seriali e gli effetti esterni mantengono il proprio percorso. La cancellazione viene ancora richiesta subito: l'accorpamento per lo stesso script resta al 3C. I campioni passivi possono avere ricevuta solo in memoria; il recupero su dispositivo, i rischi di arresto e i benefici su CPU e I/O restano da verificare.

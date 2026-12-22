@@ -415,7 +415,7 @@ public final class LuaScriptDispatcher {
             main.removeCallbacks(timerTick);
             reconcileBinding();
             io.removeCallbacksAndMessages(null);
-            io.post(()->{deletionRetryScheduled=false;flushInboxDeletions();autoModSampleFlushScheduled=false;flushAutoModSamples.run();finishedSlots.clear();clearModerationQueues();sentStorage.clear();pumping.set(false);flushJournals();});
+            io.post(()->{deletionRetryScheduled=false;flushInboxDeletions();autoModSampleFlushScheduled=false;flushAutoModSamples.run();finishedSlots.clear();deletionWaiters.clear();clearModerationQueues();sentStorage.clear();pumping.set(false);flushJournals();});
             writer.post(ingress::pauseRetries);
             for(String server:new ArrayList<>(privateTabWatchers.keySet()))unwatchScriptPrivateTabs(server);
         };
@@ -1701,6 +1701,8 @@ public final class LuaScriptDispatcher {
     // remains tied to a ticket; a reset cannot discard a pending database retry.
     private final LuaInboxDeletions inboxDeletions=new LuaInboxDeletions();
     private final Map<Long,Ticket> deletionContinuations=new HashMap<>();
+    // One callback per script can wait while an earlier row is being removed.
+    private final Map<String,Runnable> deletionWaiters=new HashMap<>();
     private boolean deletionRetryScheduled;
     private final Runnable retryInboxDeletions=()->{
         if(flushInboxDeletions())requestPump();
@@ -1709,11 +1711,34 @@ public final class LuaScriptDispatcher {
     private boolean removeFinished(List<Ticket> slots,boolean committed){
         if(slots.isEmpty())return false;
         for(Ticket slot:slots)if(dispatchSlots.valid(slot)&&!slot.preserveInbox){
+            boolean mayAdvance=committed&&!deletionRetryScheduled&&!inboxDeletions.hasScript(slot.script);
             inboxDeletions.add(slot.inboxId,slot.script,slot.inboxSource,committed);
             deletionContinuations.put(slot.inboxId,slot);
+            if(mayAdvance)advanceBeforeDeletion(slot);
         }
         // Do not bypass the retry delay when other scripts finish meanwhile.
         return deletionRetryScheduled?false:flushInboxDeletions();
+    }
+
+    /** Acknowledged decisions can hand the slot to the next FIFO row. */
+    private void advanceBeforeDeletion(Ticket slot){
+        Ticket next=null;
+        try{
+            if(!slot.committed||slot.remaining<=1||!running||remote==null||
+                    !dispatchSlots.valid(slot)||slot.preserveInbox||
+                    !store.autoModInboxAcked(slot.script,slot.inboxSource))return;
+            Script script=store.find(slot.script);
+            if(script==null||!script.enabled||!subscriptions.confirmed(script.id,"")||
+                    ingress.controlAvailable()<(dispatchSlots.size()+1)*MAX_ACTIONS||
+                    queuedAutoMod(script)&&autoEffects.size()>=256)return;
+            Row row=inbox.firstAfter(slot.script,slot.inboxId);
+            if(row==null)return;
+            next=dispatchSlots.advanceLogical(slot,row.id,row.source,true);
+            if(next!=null)dispatchInboxMessage(row,next,identityEpoch.get(),null);
+        }catch(RuntimeException failure){
+            inboxError(failure);
+            if(next!=null)dispatchSlots.finish(next);
+        }
     }
 
     private boolean flushInboxDeletions(){
@@ -1743,6 +1768,10 @@ public final class LuaScriptDispatcher {
                         deletionContinuations.remove(entry.id);
                         return resumed;
                     });
+                    if(!inboxDeletions.hasScript(entry.script)){
+                        Runnable waiter=deletionWaiters.remove(entry.script);
+                        if(waiter!=null)io.post(waiter);
+                    }
                 }
                 scheduleAutoModSampleFlush();
             }catch(RuntimeException failure){
@@ -2092,6 +2121,10 @@ public final class LuaScriptDispatcher {
     }
 
     private void completeEvent(Pending request,Bundle data){
+        if(inboxDeletions.hasScript(request.scriptId)){
+            deletionWaiters.put(request.scriptId,()->handleEventReply(request,data));
+            return;
+        }
         long phase=metrics.beginPhase();
         try{
         if(!currentEvent(request)){

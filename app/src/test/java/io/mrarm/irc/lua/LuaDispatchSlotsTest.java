@@ -65,6 +65,21 @@ public class LuaDispatchSlotsTest {
         assertFalse(slots.busy("mod"));
     }
 
+    @Test public void logicalAdvanceRequiresAcknowledgedCurrentDecision(){
+        LuaDispatchSlots slots=new LuaDispatchSlots();
+        LuaDispatchSlots.Ticket first=slots.reserve("mod",1,"session:1");
+        first.committed=true;
+        assertNull(slots.advanceLogical(first,2,"session:2",false));
+        assertNull(slots.advanceLogical(first,1,"session:1",true));
+        LuaDispatchSlots.Ticket next=slots.advanceLogical(first,2,"session:2",true);
+        assertNotNull(next);
+        assertFalse(slots.valid(first));assertTrue(slots.valid(next));
+        assertFalse(first.removed);
+        assertNull(slots.advanceLogical(first,3,"session:3",true));
+        next.committed=true;next.preserveInbox=true;
+        assertNull(slots.advanceLogical(next,3,"session:3",true));
+    }
+
     @Test public void membershipIdsBelongToAuthoritativeLiveSession(){
         IrcIdentityCache cache=new IrcIdentityCache();
         cache.memberJoined("#room","Alice");

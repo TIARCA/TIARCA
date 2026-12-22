@@ -32,6 +32,14 @@ final class LuaDispatchSlots {
         active.put(previous.script,next);
         return next;
     }
+    /** Only callers with an acknowledged decision may leave its row for deletion. */
+    synchronized Ticket advanceLogical(Ticket previous,long id,String source,boolean acknowledged){
+        if(!acknowledged||!valid(previous)||!previous.committed||previous.removed||
+                previous.preserveInbox||previous.remaining<=1||id==previous.inboxId)return null;
+        Ticket next=new Ticket(previous.script,id,source,previous.remaining-1);
+        active.put(previous.script,next);
+        return next;
+    }
     synchronized boolean valid(Ticket t){return t!=null&&active.get(t.script)==t;}
     synchronized boolean busy(String script){return active.containsKey(script);}
     synchronized int size(){return active.size();}
