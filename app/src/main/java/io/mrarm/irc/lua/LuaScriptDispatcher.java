@@ -130,7 +130,7 @@ public final class LuaScriptDispatcher {
     private final Handler writer;
     private final LuaIngressQueue ingress;
     static final long INGRESS_COALESCE_MS=300L;
-    private static final long PUMP_COALESCE_MS=250L, RECEIPT_COALESCE_MS=24L,
+    private static final long PUMP_COALESCE_MS=250L, DELETION_COALESCE_MS=250L, RECEIPT_COALESCE_MS=24L,
             JOURNAL_COALESCE_MS=1000L;
     private static final long AUTOMOD_SAMPLE_FLUSH_MS=30000L;
     // Owned by the Lua IPC worker.
@@ -1728,7 +1728,7 @@ public final class LuaScriptDispatcher {
         if(flush)return flushInboxDeletions();
         // Bound waiting if a successor stalls, resets or never replies.
         if(!deletionFlushScheduled){
-            deletionFlushScheduled=io.postDelayed(flushDeferredInboxDeletions,PUMP_COALESCE_MS);
+            deletionFlushScheduled=io.postDelayed(flushDeferredInboxDeletions,DELETION_COALESCE_MS);
             if(!deletionFlushScheduled)return flushInboxDeletions();
         }
         return false;
@@ -1774,6 +1774,7 @@ public final class LuaScriptDispatcher {
                 metrics.inc(INBOX_DELETE_CALLS);
                 metrics.add(INBOX_DELETE_ROWS,ids.size());
                 int removed=inbox.removeIds(ids);
+                metrics.inboxDeletionSucceeded(ids.size(),removed);
                 metrics.add(committed?INBOX_COMMITTED:INBOX_DISCARDED,removed);
                 for(LuaInboxDeletions.Entry entry:batch){
                     freed|=inboxDeletions.finish(entry,()->{

@@ -22,10 +22,17 @@ final class LuaEngineMetrics {
         AUTO_EFFECT_QUEUED, AUTO_EFFECT_HANDLED, AUTO_EFFECT_INVALIDATED, AUTO_EFFECT_REJECTED, AUTO_EFFECT_WAIT,
         AUTO_TRANSPORT_REQUESTED, AUTO_TRANSPORT_WRITTEN, AUTO_TRANSPORT_FAILED, SCOPE_FILTERED, NO_ACTION, INBOX_BATCH, JOURNAL_PLANNED, JOURNAL_SYNC, INBOX_HEAD_BATCH, IPC_REQUEST_TRANSACTIONS, IPC_REQUEST_BATCHES,
         CPU_INGRESS_NS, CPU_PREPARE_NS, CPU_SEND_NS, CPU_REPLY_NS, STORAGE_DELTA,
-        INBOX_DELETE_CALLS, INBOX_DELETE_ROWS
+        INBOX_DELETE_CALLS, INBOX_DELETE_ROWS, INBOX_DELETE_SUCCEEDED, INBOX_DELETE_SUCCESS_REQUESTED, INBOX_DELETE_REMOVED
     }
 
     private final long[] counts = new long[Count.values().length];
+    private long largestInboxDelete;
+    synchronized void inboxDeletionSucceeded(int requested,int removed) {
+        counts[INBOX_DELETE_SUCCEEDED.ordinal()]++;
+        counts[INBOX_DELETE_SUCCESS_REQUESTED.ordinal()]+=requested;
+        counts[INBOX_DELETE_REMOVED.ordinal()]+=removed;
+        largestInboxDelete=Math.max(largestInboxDelete,requested);
+    }
     private final java.util.concurrent.atomic.AtomicLong phaseDeadline=new java.util.concurrent.atomic.AtomicLong();
     private final ThreadLocal<Boolean> measuringPhase=new ThreadLocal<>();
     void startPhaseWindow(){phaseDeadline.set(SystemClock.elapsedRealtime()+70_000L);}
@@ -196,6 +203,9 @@ final class LuaEngineMetrics {
                 +"; letture teste FIFO "+delta(before,after,INBOX_HEAD_BATCH)
                 +"; chiamate cancellazione FIFO "+delta(before,after,INBOX_DELETE_CALLS)
                 +"; righe richieste "+delta(before,after,INBOX_DELETE_ROWS)
+                +"; chiamate riuscite "+delta(before,after,INBOX_DELETE_SUCCEEDED)
+                +"; righe richieste riuscite "+delta(before,after,INBOX_DELETE_SUCCESS_REQUESTED)
+                +"; righe rimosse "+delta(before,after,INBOX_DELETE_REMOVED)
                 +"; IPC "+delta(before,after,IPC_SENT)+"/"+delta(before,after,REPLIED)
                 +"; Binder richieste "+delta(before,after,IPC_REQUEST_TRANSACTIONS)
                 +" (batch "+delta(before,after,IPC_REQUEST_BATCHES)+")"
@@ -224,7 +234,9 @@ final class LuaEngineMetrics {
             counters("Storage: snapshot IPC %d; delta %d; transazioni %d; scritture riuscite %d; no-op %d; errori %d",STORAGE_SNAPSHOT,STORAGE_DELTA,STORAGE_TRANSACTION,STORAGE_WRITE,STORAGE_NOOP,STORAGE_FAILURE),
             "Filtro prima di Lua: "+c(SCOPE_FILTERED)+"; callback vuote senza ricevuta: "+c(NO_ACTION),
             "Storage media/max: " + storage.display(),
-            counters("FIFO cancellazioni accorpate: chiamate %d; righe richieste %d",INBOX_DELETE_CALLS,INBOX_DELETE_ROWS),
+            counters("FIFO cancellazioni: tentativi %d; righe richieste %d; chiamate riuscite %d; righe rimosse %d",INBOX_DELETE_CALLS,INBOX_DELETE_ROWS,INBOX_DELETE_SUCCEEDED,INBOX_DELETE_REMOVED),
+            String.format(Locale.ROOT,"FIFO gruppi riusciti: media richieste %.2f; massimo richiesto %d",
+                    c(INBOX_DELETE_SUCCEEDED)==0?0.0:(double)c(INBOX_DELETE_SUCCESS_REQUESTED)/c(INBOX_DELETE_SUCCEEDED),largestInboxDelete),
             counters("Journal: scritture %d; errori %d",JOURNAL_WRITE,JOURNAL_FAILURE),
             counters("Batch: commit ingressi %d; callback journal accodate %d; sync batch %d",INBOX_BATCH,JOURNAL_PLANNED,JOURNAL_SYNC),
             "Allocazioni Lua (byte): ultimo campione " + (memory < 0 ? "n/d" : memory)

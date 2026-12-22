@@ -128,6 +128,49 @@ public class LuaAutoModInboxTest {
         }
     }
 
+
+    @Test public void eightLogicalEventsRetainOrderAcrossDeleteFailureAndRetry() {
+        File file=file();LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
+        LuaDispatchSlots slots=new LuaDispatchSlots();
+        LuaInboxDeletions pending=new LuaInboxDeletions();
+        try {
+            java.util.List<Long> ids=new java.util.ArrayList<>();
+            for(int i=1;i<=9;i++)
+                ids.add(add(inbox,"","mod","hash","net","msg","s:"+i,i,1,1,SENDER,"",0,0));
+            long other=add(inbox,"","other","hash","net","other","o:1",10,1,1,SENDER,"",0,0);
+            LuaDispatchSlots.Ticket ticket=slots.reserve("mod",ids.get(0),"s:1");
+            for(int i=0;i<8;i++) {
+                assertNotNull(ticket);
+                assertEquals(ids.get(i).longValue(),ticket.inboxId);
+                ticket.committed=true;
+                pending.add(ticket.inboxId,ticket.script,ticket.inboxSource,true);
+                if(i<7) {
+                    LuaAutoModInbox.Row next=inbox.firstAfter("mod",ticket.inboxId);
+                    assertEquals(ids.get(i+1).longValue(),next.id);
+                    ticket=slots.advanceLogical(ticket,next.id,next.source,true);
+                }
+            }
+            assertEquals(8,pending.snapshot(true).size());
+            SQLiteDatabase sql=inbox.getWritableDatabase();
+            sql.execSQL("CREATE TRIGGER reject_delete BEFORE DELETE ON inbox BEGIN SELECT RAISE(ABORT,'test failure'); END");
+            try {
+                inbox.removeIds(ids.subList(0,8));
+                fail("Expected failure");
+            } catch(android.database.sqlite.SQLiteException expected) { }
+            assertEquals(ids.get(0).longValue(),inbox.first("mod").id);
+            assertEquals(8,pending.snapshot(true).size());
+            assertEquals(other,inbox.first("other").id);
+            sql.execSQL("DROP TRIGGER reject_delete");
+            assertEquals(8,inbox.removeIds(ids.subList(0,8)));
+            for(LuaInboxDeletions.Entry entry:pending.snapshot(true))
+                pending.finish(entry,()->true);
+            assertFalse(pending.hasScript("mod"));
+            assertEquals(ids.get(8).longValue(),inbox.first("mod").id);
+            assertEquals(other,inbox.first("other").id);
+            slots.finish(ticket);
+        } finally {inbox.close();deleteDatabase(file);}
+    }
+
     @Test public void logicalNextCrossesCachedPrefixWithoutSkippingRows() {
         File file=file();LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
         try {
