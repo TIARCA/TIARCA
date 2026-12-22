@@ -1702,7 +1702,7 @@ public final class LuaScriptDispatcher {
     private final LuaInboxDeletions inboxDeletions=new LuaInboxDeletions();
     private final Map<Long,Ticket> deletionContinuations=new HashMap<>();
     // One callback per script can wait while an earlier row is being removed.
-    private final Map<String,Runnable> deletionWaiters=new HashMap<>();
+    private final LuaInboxDeletions.Waiters deletionWaiters=new LuaInboxDeletions.Waiters();
     private boolean deletionRetryScheduled;
     private final Runnable retryInboxDeletions=()->{
         if(flushInboxDeletions())requestPump();
@@ -1720,7 +1720,10 @@ public final class LuaScriptDispatcher {
         return deletionRetryScheduled?false:flushInboxDeletions();
     }
 
-    /** Acknowledged decisions can hand the slot to the next FIFO row. */
+    /** Acknowledged decisions can hand the slot to the next FIFO row.
+     * Passive sample receipts may still be buffered in memory; sanctions are committed
+     * durably before effects. A process death can lose buffered passive samples.
+     */
     private void advanceBeforeDeletion(Ticket slot){
         Ticket next=null;
         try{
@@ -2122,7 +2125,11 @@ public final class LuaScriptDispatcher {
 
     private void completeEvent(Pending request,Bundle data){
         if(inboxDeletions.hasScript(request.scriptId)){
-            deletionWaiters.put(request.scriptId,()->handleEventReply(request,data));
+            if(!deletionWaiters.offer(request.scriptId,()->currentEvent(request),
+                    ()->handleEventReply(request,data))){
+                metrics.inc(EFFECTS_SKIPPED);
+                finishSlot(request.slot);
+            }
             return;
         }
         long phase=metrics.beginPhase();

@@ -69,4 +69,46 @@ public class LuaInboxDeletionsTest {
         } catch(IllegalStateException expected) { }
         assertEquals("session:1",queue.snapshot(true).get(0).source);
     }
+    @Test public void delayedStaleReplyCannotReplaceCurrentReplyAfterReset() {
+        LuaDispatchSlots slots=new LuaDispatchSlots();
+        LuaInboxDeletions queue=new LuaInboxDeletions();
+        LuaInboxDeletions.Waiters waiters=new LuaInboxDeletions.Waiters();
+        LuaDispatchSlots.Ticket old=slots.reserve("mod",7,"session:7");
+        queue.add(7,"mod","session:7",true);
+        int[] delivered={0};
+        assertTrue(waiters.offer("mod",()->slots.valid(old),()->delivered[0]=1));
+        slots.clearAndCount();
+        LuaDispatchSlots.Ticket current=slots.reserve("mod",8,"session:8");
+        assertTrue(waiters.offer("mod",()->slots.valid(current),()->delivered[0]=2));
+        // A late reply from the old sandbox cannot displace the new one.
+        assertFalse(waiters.offer("mod",()->slots.valid(old),()->delivered[0]=3));
+        assertTrue(queue.hasScript("mod"));
+        LuaInboxDeletions.Entry deletion=queue.snapshot(true).get(0);
+        queue.finish(deletion,()->true);
+        assertFalse(queue.hasScript("mod"));
+        waiters.remove("mod").run();
+        assertEquals(2,delivered[0]);
+        assertNull(waiters.remove("mod"));
+    }
+
+    @Test public void duplicateValidReplyDoesNotOverwriteFirst() {
+        LuaInboxDeletions.Waiters waiters=new LuaInboxDeletions.Waiters();
+        int[] delivered={0};
+        assertTrue(waiters.offer("mod",()->true,()->delivered[0]=1));
+        assertTrue(waiters.offer("mod",()->true,()->delivered[0]=2));
+        waiters.remove("mod").run();
+        assertEquals(1,delivered[0]);
+    }
+
+    @Test public void waitersRemainIndependentAndClearOnStop() {
+        LuaInboxDeletions.Waiters waiters=new LuaInboxDeletions.Waiters();
+        int[] delivered={0};
+        waiters.offer("a",()->true,()->delivered[0]=1);
+        waiters.offer("b",()->true,()->delivered[0]=2);
+        waiters.remove("a").run();
+        assertEquals(1,delivered[0]);
+        waiters.clear();
+        assertNull(waiters.remove("b"));
+    }
+
 }

@@ -2,6 +2,7 @@ package io.mrarm.irc.lua;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
@@ -15,6 +16,31 @@ final class LuaInboxDeletions {
         Entry(long id,String script,String source,boolean committed) {
             this.id=id;this.script=script;this.source=source;this.committed=committed;
         }
+    }
+
+    /** Worker-owned replies waiting for an earlier deletion to complete. */
+    static final class Waiters {
+        private static final class Waiting {
+            final BooleanSupplier valid;
+            final Runnable reply;
+            Waiting(BooleanSupplier valid,Runnable reply) {
+                this.valid=valid;this.reply=reply;
+            }
+        }
+        private final Map<String,Waiting> waiting=new HashMap<>();
+        boolean offer(String script,BooleanSupplier valid,Runnable reply) {
+            if(!valid.getAsBoolean())return false;
+            Waiting previous=waiting.get(script);
+            // Preserve a current reply; replace only one invalidated by a reset.
+            if(previous==null||!previous.valid.getAsBoolean())
+                waiting.put(script,new Waiting(valid,reply));
+            return true;
+        }
+        Runnable remove(String script) {
+            Waiting entry=waiting.remove(script);
+            return entry==null?null:entry.reply;
+        }
+        void clear() {waiting.clear();}
     }
 
     private final Map<Long,Entry> pending=new LinkedHashMap<>();
