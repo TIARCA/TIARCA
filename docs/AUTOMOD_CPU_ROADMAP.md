@@ -56,3 +56,10 @@ Il dispatcher conserva le cancellazioni pendenti indipendentemente dal ticket e 
 ## Punto 3B.2 — avanzamento logico
 
 Un evento con ricevuta riconosciuta può cedere il ticket al successivo prima della cancellazione fisica. La selezione conserva l'ordine tra le code primaria e di recupero; i callback senza ricevuta mantengono il percorso precedente. Se la cancellazione precedente fallisce, la risposta del successivo attende il suo completamento. Le decisioni rimangono seriali e gli effetti esterni mantengono il proprio percorso. La cancellazione viene ancora richiesta subito: l'accorpamento per lo stesso script resta al 3C. I campioni passivi possono avere ricevuta solo in memoria; il recupero su dispositivo, i rischi di arresto e i benefici su CPU e I/O restano da verificare.
+
+
+## Punto 3C — cancellazioni FIFO accorpate
+
+Il dispatcher può trattenere le righe già confermate durante una sequenza limitata a otto eventi, usando la cancellazione multipla esistente. Solo il protocollo di campionamento passivo AutoMod può oltrepassare la cancellazione pendente; le altre risposte attendono la cancellazione prima di procedere. Quando la sequenza termina o non può proseguire si cancella subito; una scadenza di 250 ms dall'inizio evita attese indefinite. In caso di errore rimangono la barriera e i tentativi con backoff. Le ricevute possono essere solo in memoria per i campioni passivi; le sanzioni conservano il percorso persistente precedente.
+
+Aggiunti contatori delle chiamate di cancellazione raggruppata e delle righe richieste: sono tentativi, non istruzioni SQL o righe cancellate; eventuali retry sono inclusi. Test automatici e misura dell'effettivo numero di DELETE, CPU e latenza sono da verificare sul commit; rimangono aperte le prove di arresto e ripresa del dispatcher completo su Android. Non si presume alcun risparmio CPU.

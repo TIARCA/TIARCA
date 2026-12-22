@@ -101,6 +101,33 @@ public class LuaAutoModInboxTest {
         } finally {inbox.close();deleteDatabase(file);}
     }
 
+
+    @Test public void partialDeleteAcrossSpoolsCanRetryWithoutSkippingRemainingRows() {
+        File file=file();LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
+        SQLiteDatabase recovery=null;
+        try {
+            long first=add(inbox,"","mod","hash","net","first","s:1",1,1,1,SENDER,"",0,0);
+            inbox.getWritableDatabase().execSQL("CREATE TRIGGER reject_insert BEFORE INSERT ON inbox BEGIN SELECT RAISE(ABORT,'spill'); END");
+            long second=add(inbox,"","mod","hash","net","second","s:2",2,1,1,SENDER,"",0,0);
+            assertTrue(inbox.recovering());
+            File secondary=new File(file.getPath()+".recovery");
+            recovery=SQLiteDatabase.openDatabase(secondary.getPath(),null,SQLiteDatabase.OPEN_READWRITE);
+            recovery.execSQL("CREATE TRIGGER reject_delete BEFORE DELETE ON inbox BEGIN SELECT RAISE(ABORT,'delete'); END");
+            try {
+                inbox.removeIds(Arrays.asList(first,second));
+                fail("Expected recovery deletion failure");
+            } catch(android.database.sqlite.SQLiteException expected) { }
+            assertEquals(second,inbox.first("mod").id);
+            recovery.execSQL("DROP TRIGGER reject_delete");
+            assertEquals(1,inbox.removeIds(Arrays.asList(first,second)));
+            assertNull(inbox.first("mod"));
+            assertEquals(0,inbox.removeIds(Arrays.asList(first,second)));
+        } finally {
+            if(recovery!=null)recovery.close();
+            inbox.close();deleteDatabase(file);
+        }
+    }
+
     @Test public void logicalNextCrossesCachedPrefixWithoutSkippingRows() {
         File file=file();LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
         try {

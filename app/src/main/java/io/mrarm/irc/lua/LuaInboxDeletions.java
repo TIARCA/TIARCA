@@ -63,6 +63,21 @@ final class LuaInboxDeletions {
         for(Entry entry:pending.values())if(entry.script.equals(script))return true;
         return false;
     }
+    boolean onlyCommitted(String script) {
+        for(Entry entry:pending.values())
+            if(entry.script.equals(script)&&!entry.committed)return false;
+        return true;
+    }
+    /** Only the verified passive sample protocol may cross a deferred deletion. */
+    static boolean passiveSampleReply(boolean v4,boolean prepared,String script,String replyScript,
+                                      String status,List<String> actions) {
+        if(!v4||!script.equals(replyScript)||!"OK".equals(status)||actions==null||
+                actions.size()!=3||!"store".equals(actions.get(0))||actions.get(2)==null)
+            return false;
+        if(LuaAutoModSamples.REQUEST.equals(actions.get(1)))
+            return !prepared&&actions.get(2).startsWith("!");
+        return prepared&&LuaAutoModSamples.DONE.equals(actions.get(1));
+    }
     /** Keep the entry until all post-delete bookkeeping has succeeded. */
     boolean finish(Entry entry,BooleanSupplier bookkeeping) {
         if(pending.get(entry.id)!=entry)throw new IllegalStateException("Unknown inbox deletion");

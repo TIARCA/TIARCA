@@ -111,4 +111,31 @@ public class LuaInboxDeletionsTest {
         assertNull(waiters.remove("b"));
     }
 
+    @Test public void onlyPassiveSampleProtocolMayCrossDeletionBarrier() {
+        java.util.List<String> passive=java.util.Arrays.asList("store",LuaAutoModSamples.REQUEST,"!sample");
+        java.util.List<String> decision=java.util.Arrays.asList("store",LuaAutoModSamples.REQUEST,"?sample");
+        java.util.List<String> done=java.util.Arrays.asList("store",LuaAutoModSamples.DONE,"0,0");
+        assertTrue(LuaInboxDeletions.passiveSampleReply(true,false,"mod","mod","OK",passive));
+        assertTrue(LuaInboxDeletions.passiveSampleReply(true,true,"mod","mod","OK",done));
+        assertFalse(LuaInboxDeletions.passiveSampleReply(true,false,"mod","mod","OK",decision));
+        assertFalse(LuaInboxDeletions.passiveSampleReply(true,false,"mod","mod","OK",done));
+        assertFalse(LuaInboxDeletions.passiveSampleReply(true,true,"mod","mod","OK",passive));
+        assertFalse(LuaInboxDeletions.passiveSampleReply(false,false,"mod","mod","OK",passive));
+        assertFalse(LuaInboxDeletions.passiveSampleReply(true,false,"mod","other","OK",passive));
+        assertFalse(LuaInboxDeletions.passiveSampleReply(true,false,"mod","mod","ERROR",passive));
+        assertFalse(LuaInboxDeletions.passiveSampleReply(true,true,"mod","mod","OK",
+                java.util.Arrays.asList("kick","#room","nick")));
+    }
+
+    @Test public void batchingStopsForUncommittedRowsButNotOtherScripts() {
+        LuaInboxDeletions queue=new LuaInboxDeletions();
+        for(int i=1;i<=8;i++)queue.add(i,"mod","s:"+i,true);
+        queue.add(9,"other","x:1",false);
+        assertEquals(8,queue.snapshot(true).size());
+        assertTrue(queue.onlyCommitted("mod"));
+        assertFalse(queue.onlyCommitted("other"));
+        queue.add(10,"mod","s:10",false);
+        assertFalse(queue.onlyCommitted("mod"));
+    }
+
 }

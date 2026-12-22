@@ -1708,43 +1708,60 @@ public final class LuaScriptDispatcher {
         if(flushInboxDeletions())requestPump();
     };
 
+    private boolean deletionFlushScheduled;
+    private final Runnable flushDeferredInboxDeletions=()->{
+        deletionFlushScheduled=false;
+        if(flushInboxDeletions())requestPump();
+    };
+
     private boolean removeFinished(List<Ticket> slots,boolean committed){
         if(slots.isEmpty())return false;
+        boolean flush=false;
         for(Ticket slot:slots)if(dispatchSlots.valid(slot)&&!slot.preserveInbox){
-            boolean mayAdvance=committed&&!deletionRetryScheduled&&!inboxDeletions.hasScript(slot.script);
+            boolean mayAdvance=committed&&!deletionRetryScheduled&&inboxDeletions.onlyCommitted(slot.script);
             inboxDeletions.add(slot.inboxId,slot.script,slot.inboxSource,committed);
             deletionContinuations.put(slot.inboxId,slot);
-            if(mayAdvance)advanceBeforeDeletion(slot);
+            if(!mayAdvance||!advanceBeforeDeletion(slot))flush=true;
         }
-        // Do not bypass the retry delay when other scripts finish meanwhile.
-        return deletionRetryScheduled?false:flushInboxDeletions();
+        // A failed delete retains its backoff, even if another script completes.
+        if(deletionRetryScheduled)return false;
+        if(flush)return flushInboxDeletions();
+        // Bound waiting if a successor stalls, resets or never replies.
+        if(!deletionFlushScheduled){
+            deletionFlushScheduled=io.postDelayed(flushDeferredInboxDeletions,PUMP_COALESCE_MS);
+            if(!deletionFlushScheduled)return flushInboxDeletions();
+        }
+        return false;
     }
 
     /** Acknowledged decisions can hand the slot to the next FIFO row.
      * Passive sample receipts may still be buffered in memory; sanctions are committed
      * durably before effects. A process death can lose buffered passive samples.
      */
-    private void advanceBeforeDeletion(Ticket slot){
+    private boolean advanceBeforeDeletion(Ticket slot){
         Ticket next=null;
         try{
             if(!slot.committed||slot.remaining<=1||!running||remote==null||
                     !dispatchSlots.valid(slot)||slot.preserveInbox||
-                    !store.autoModInboxAcked(slot.script,slot.inboxSource))return;
+                    !store.autoModInboxAcked(slot.script,slot.inboxSource))return false;
             Script script=store.find(slot.script);
             if(script==null||!script.enabled||!subscriptions.confirmed(script.id,"")||
                     ingress.controlAvailable()<(dispatchSlots.size()+1)*MAX_ACTIONS||
-                    queuedAutoMod(script)&&autoEffects.size()>=256)return;
+                    queuedAutoMod(script)&&autoEffects.size()>=256)return false;
             Row row=inbox.firstAfter(slot.script,slot.inboxId);
-            if(row==null)return;
+            if(row==null)return false;
             next=dispatchSlots.advanceLogical(slot,row.id,row.source,true);
-            if(next!=null)dispatchInboxMessage(row,next,identityEpoch.get(),null);
+            if(next!=null){dispatchInboxMessage(row,next,identityEpoch.get(),null);return true;}
         }catch(RuntimeException failure){
             inboxError(failure);
             if(next!=null)dispatchSlots.finish(next);
         }
+        return false;
     }
 
     private boolean flushInboxDeletions(){
+        io.removeCallbacks(flushDeferredInboxDeletions);
+        deletionFlushScheduled=false;
         io.removeCallbacks(retryInboxDeletions);
         deletionRetryScheduled=false;
         boolean freed=false,failed=false;
@@ -1754,6 +1771,8 @@ public final class LuaScriptDispatcher {
             List<Long> ids=new ArrayList<>(batch.size());
             for(LuaInboxDeletions.Entry entry:batch)ids.add(entry.id);
             try{
+                metrics.inc(INBOX_DELETE_CALLS);
+                metrics.add(INBOX_DELETE_ROWS,ids.size());
                 int removed=inbox.removeIds(ids);
                 metrics.add(committed?INBOX_COMMITTED:INBOX_DISCARDED,removed);
                 for(LuaInboxDeletions.Entry entry:batch){
@@ -2125,12 +2144,20 @@ public final class LuaScriptDispatcher {
 
     private void completeEvent(Pending request,Bundle data){
         if(inboxDeletions.hasScript(request.scriptId)){
-            if(!deletionWaiters.offer(request.scriptId,()->currentEvent(request),
-                    ()->handleEventReply(request,data))){
-                metrics.inc(EFFECTS_SKIPPED);
-                finishSlot(request.slot);
+            boolean batchable=LuaInboxDeletions.passiveSampleReply(
+                    v4Script(request.scriptSnapshot),request.samplePrepared,
+                    request.scriptId,data.getString(EXTRA_SCRIPT_ID),
+                    data.getString(EXTRA_STATUS,""),data.getStringArrayList(EXTRA_ACTIONS));
+            if(deletionRetryScheduled||!batchable){
+                if(!deletionWaiters.offer(request.scriptId,()->currentEvent(request),
+                        ()->handleEventReply(request,data))){
+                    metrics.inc(EFFECTS_SKIPPED);
+                    finishSlot(request.slot);
+                } else if(!deletionRetryScheduled&&flushInboxDeletions()) {
+                    requestPump();
+                }
+                return;
             }
-            return;
         }
         long phase=metrics.beginPhase();
         try{
