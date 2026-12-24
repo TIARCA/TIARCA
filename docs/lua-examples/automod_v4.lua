@@ -550,7 +550,8 @@ for i,w in ipairs(windows)do
 local j=15+(i-1)*4
 local hits,total,first,diversity=v[j],v[j+1],v[j+2],v[j+3]
 local threshold=diversity>=2 and 3 or 5
-if hits>=threshold and hits*100>=80*total and
+-- Ordinary conversation veto is independent of post-sanction cooldowns.
+if v[12]<first and hits>=threshold and hits*100>=80*total and
 (diversity>=2 or now-first>900)then
 cReport=true
 slowReport(e,id,now,"C","C_"..cNames[d.form[1]].."_"..w[2],
