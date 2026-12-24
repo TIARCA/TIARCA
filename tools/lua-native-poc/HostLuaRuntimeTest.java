@@ -335,6 +335,8 @@ public final class HostLuaRuntimeTest {
             check(!b2Message("Fast","Donna in privato?",t+i,"fast").contains("infrazione"),"No B1 rapid trigger");
         String report=b2Message("Fast","Donna in privato?",t+302,"fast");
         check(report.contains("infrazione 1 (avviso) motore B2"),"B2 unchanged five-minute gate: "+report);
+        check(b2Message("Fast","Donna in privato?",t+303,"fast").contains("infrazione 2 (tmute) motore B2"),
+                "B2 can escalate on a new qualifying message without cooldown");
         check(!report.contains("motore A ")&&!report.contains("motore B "),"Only current engine reports");
         for(int i=0;i<4;i++) {
             check(!java.util.Arrays.toString(v4Event("message","Operator","Donna in privato?",t+400+i*300,"@+","op"))
@@ -379,6 +381,8 @@ public final class HostLuaRuntimeTest {
                     "C does not write legacy escalation or persistent identity links");
         }
         check(HostAutoModSamples.infractionSnapshot().size()==1,"C writes only the verified native infraction");
+        check(b2Message("Adriana","Ragazzi?",t+163,"alias-c").contains("infrazione 2 (tmute) motore C"),
+                "C can escalate on a new qualifying message without cooldown");
         v4Event("message", "Conversational", "Ragazzi?", t+200, "", "chat-c");
         v4Event("message", "Conversational", "Oggi ho cucinato un risotto", t+240, "", "chat-c");
         v4Event("message", "Conversational", "Ragazzi liceali?", t+270, "", "chat-c");
