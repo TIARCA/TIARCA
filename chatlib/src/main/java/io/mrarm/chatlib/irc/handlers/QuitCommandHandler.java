@@ -5,7 +5,9 @@ import io.mrarm.chatlib.dto.MessageInfo;
 import io.mrarm.chatlib.dto.MessageSenderInfo;
 import io.mrarm.chatlib.irc.*;
 import io.mrarm.chatlib.user.UserInfo;
+import io.mrarm.chatlib.message.WritableMessageStorageApi;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
@@ -30,17 +32,23 @@ public class QuitCommandHandler implements CommandHandler {
         try {
             UserInfo userInfo = connection.getUserInfoApi().getUser(sender.getNick(), sender.getUser(),
                     sender.getHost(), null, null).get();
+            connection.getNamesHandler().userLeft(userInfo.getUUID());
             MessageSenderInfo senderInfo = new MessageSenderInfo(sender.getNick(), sender.getUser(), sender.getHost(),
                     null, userInfo.getUUID());
             String message = CommandHandler.getParamOrNull(params, 0);
-            for (String channel : userInfo.getChannels()) {
-                ChannelData channelData = connection.getJoinedChannelData(channel);
-                ChannelData.Member member = channelData.getMember(userInfo.getUUID());
-                if (member != null)
-                    channelData.removeMember(member);
-                channelData.addMessage(new MessageInfo.Builder(senderInfo, message, MessageInfo.MessageType.QUIT),
-                        tags);
+            List<WritableMessageStorageApi.Write> writes = new ArrayList<>();
+            try {
+                for (String channel : userInfo.getChannels()) {
+                    ChannelData channelData = connection.getJoinedChannelData(channel);
+                    channelData.removeMember(userInfo.getUUID());
+                    channelData.collectMessage(new MessageInfo.Builder(senderInfo, message, MessageInfo.MessageType.QUIT),
+                            tags, writes);
+                }
+            } catch (NoSuchChannelException | RuntimeException error) {
+                connection.getMessageStorageApi().addMessages(writes).get();
+                throw error;
             }
+            connection.getMessageStorageApi().addMessages(writes).get();
             connection.getUserInfoApi().setUserAway(userInfo.getUUID(), false, null, null, null).get();
         } catch (NoSuchChannelException e) {
             throw new InvalidMessageException("Invalid channel specified in a QUIT message", e);

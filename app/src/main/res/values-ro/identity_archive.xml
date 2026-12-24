@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="identity_archive_title">Arhiva identităților</string>
+    <string name="identity_archive_enable">Activează colectarea pasivă a identităților pe canale (momentan dezactivată)</string>
+    <string name="identity_archive_disable">Dezactivează colectarea pasivă a identităților pe canale (momentan activată)</string>
+    <string name="identity_archive_retention">Păstrarea istoricului tehnic: %1$d zile</string>
+    <string name="identity_archive_retention_title">Păstrarea istoricului tehnic</string>
+    <string name="identity_archive_days">%1$d zile</string>
+    <string name="identity_archive_clear">Șterge arhiva identităților</string>
+    <string name="identity_archive_done">Arhiva identităților a fost actualizată</string>
+    <string name="identity_archive_failed">Arhiva identităților nu a putut fi actualizată</string>
+    <string name="identity_archive_export">Exportă arhiva</string>
+    <string name="identity_archive_export_done">Arhiva de identități a fost exportată</string>
+    <string name="identity_archive_export_failed">Arhiva de identități nu a putut fi exportată</string>
+    <string name="identity_archive_import">Importă arhiva</string>
+    <string name="identity_archive_import_confirm">Înlocuiești arhiva de identități? Serverele active vor fi deconectate. Mesajele private rămân, dar asocierile lor se pot schimba.</string>
+    <string name="identity_archive_import_done">Arhiva de identități a fost importată</string>
+    <string name="identity_archive_import_failed">Importul a eșuat; arhiva existentă a fost păstrată.</string>
+    <string name="identity_archive_import_wait">Se importă arhiva de identități…</string>
+    <string name="identity_archive_import_pvt_conflict">Import blocat: conversațiile private existente nu pot fi asociate în siguranță. Arhiva actuală a fost păstrată.</string>
+    <string name="identity_archive_size_limit">Dimensiune maximă arhivă: %1$s</string>
+    <string name="identity_archive_size_limit_title">Dimensiunea maximă a arhivei de identități</string>
+    <string name="identity_archive_size_limit_note">Limita folosește paginile ocupate. Observațiile recente și identitățile legate de conversații private sunt păstrate, deci fișierul poate depăși limita.</string>
+    <string name="identity_archive_size_limit_confirm">Datele vechi de identitate neprotejate pot fi șterse automat. Continuați?</string>
+    <string name="identity_archive_expiry_title">Șterge observațiile de identitate după</string>
+    <string name="identity_archive_expiry_confirm">Șterge observațiile de identitate neprotejate mai vechi de %1$d zile? Datele necesare conversațiilor private sunt păstrate.</string>
+</resources>

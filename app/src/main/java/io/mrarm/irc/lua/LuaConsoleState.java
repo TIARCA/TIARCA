@@ -56,6 +56,10 @@ final class LuaConsoleState {
         return state == null ? 0 : state.generation;
     }
 
+    synchronized void disconnected(String server){
+        NetworkState state=get(server);state.restarting=false;state.generation++;
+    }
+
     synchronized long stop(String server) {
         NetworkState state = get(server);
         state.paused = true;

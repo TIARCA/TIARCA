@@ -63,8 +63,18 @@ public class ListCommandHandler implements CommandDisconnectHandler {
 
     @Override
     public void onDisconnected() {
-        currentRequest = null;
-        requests.clear();
+        List<Request> abandoned=new ArrayList<>();
+        synchronized(requests){
+            if(currentRequest!=null&&!currentRequest.retVal.isDone())abandoned.add(currentRequest);
+            abandoned.addAll(requests);
+            currentRequest=null;
+            requests.clear();
+        }
+        IOException error=new IOException("IRC connection closed during LIST");
+        for(Request request:abandoned){
+            request.retVal.setExecutionException(error);
+            if(request.errorCallback!=null)request.errorCallback.onError(error);
+        }
     }
 
     public Future<ChannelList> addRequest(ServerConnectionData connection, ResponseCallback<ChannelList> callback,

@@ -24,29 +24,7 @@ public final class InterfaceSettingsRefreshState {
     }
 
     public static boolean isRefreshRelevantPreference(String key) {
-        return AppSettings.PREF_THEME.equals(key)
-                || ChatSettings.PREF_FONT.equals(key)
-                || ChatSettings.PREF_FONT_SIZE.equals(key)
-                || ChatSettings.PREF_GLOBAL_FONT_ENABLED.equals(key)
-                || ChatSettings.PREF_TEXT_AUTOCORRECT_ENABLED.equals(key)
-                || ChatSettings.PREF_APPBAR_COMPACT_MODE.equals(key)
-                || ChatSettings.PREF_SEND_BOX_ALWAYS_MULTILINE.equals(key)
-                || ChatSettings.PREF_STATUS_MESSAGE_MODE.equals(key)
-                || EventDisplaySettings.PREF_MONOCHROME_MODE.equals(key)
-                || EventDisplaySettings.PREF_MONOCHROME_KICK.equals(key)
-                || EventDisplaySettings.PREF_MONOCHROME_QUIT.equals(key)
-                || EventDisplaySettings.PREF_MONOCHROME_JOIN_PART.equals(key)
-                || AutomatedSenderSettings.PREF_MONOCHROME_BOTS.equals(key)
-                || MessageFormatSettings.PREF_MESSAGE_FORMAT.equals(key)
-                || MessageFormatSettings.PREF_MESSAGE_FORMAT_MENTION.equals(key)
-                || MessageFormatSettings.PREF_MESSAGE_FORMAT_ACTION.equals(key)
-                || MessageFormatSettings.PREF_MESSAGE_FORMAT_ACTION_MENTION.equals(key)
-                || MessageFormatSettings.PREF_MESSAGE_FORMAT_NOTICE.equals(key)
-                || MessageFormatSettings.PREF_MESSAGE_FORMAT_EVENT.equals(key)
-                || MessageFormatSettings.PREF_MESSAGE_FORMAT_EVENT_HOSTNAME.equals(key)
-                || MessageFormatSettings.PREF_MESSAGE_TIME_FORMAT.equals(key)
-                || MessageFormatSettings.PREF_MESSAGE_AVATARS.equals(key)
-                || MessageFormatSettings.PREF_MESSAGE_CUSTOM_AVATARS.equals(key)
-                || RightClockSettings.PREF_MESSAGE_TIME_RIGHT.equals(key);
+        return io.mrarm.irc.util.theme.AppearancePresetManager.isAppearancePreference(key)
+                || ChatSettings.PREF_STATUS_MESSAGE_MODE.equals(key);
     }
 }

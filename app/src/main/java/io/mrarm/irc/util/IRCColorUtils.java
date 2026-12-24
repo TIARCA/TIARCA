@@ -130,6 +130,16 @@ public class IRCColorUtils {
         return getIrcColor(context, NICK_COLORS[sum % NICK_COLORS.length]);
     }
 
+    public static int getMessageNickColor(Context context,io.mrarm.chatlib.dto.MessageInfo message) {
+        if(message.getSender()==null)return 0;
+        if(message.getOutgoingId()==null&&message.getColorIdentityId()>0)
+            return getIrcColor(context,NICK_COLORS[(int)(message.getColorIdentityId()%NICK_COLORS.length)]);
+        String account=message.getSender().getObservedAccount();
+        String key=message.getOutgoingId()!=null?"self":account!=null&&!account.isEmpty()
+                &&!"*".equals(account)&&!"0".equals(account)?account.toLowerCase(java.util.Locale.ROOT):message.getSender().getNick();
+        return key==null?0:getNickColor(context,key);
+    }
+
     public static int findNearestIRCColor(Context context, int color) {
         int ret = -1;
         int retDiff = -1;
@@ -144,7 +154,17 @@ public class IRCColorUtils {
         return ret;
     }
 
+    private static boolean control(char c){
+        return c==2||c==3||c==15||c==22||c==29||c==31||c=='\n';
+    }
+
+    private static boolean digit(char c){return c>='0'&&c<='9';}
+
     public static CharSequence getFormattedString(Context context, String string) {
+        if(string==null)return "";
+        int start=0;
+        while(start<string.length()&&!control(string.charAt(start)))start++;
+        if(start==string.length())return string;
         try {
             ColoredTextBuilder builder = new ColoredTextBuilder();
             appendFormattedString(context, builder, string);
@@ -190,24 +210,20 @@ public class IRCColorUtils {
                         builder.endSpans(UnderlineSpan.class);
                     break;
                 }
-                case 0x0F: { // reset
-                    i++;
-                    builder.endSpans(Object.class);
-                    fg = bg = 99;
-                    bold = italic = underline = false;
-                    break;
-                }
-                case '\n': { // newline
-                    i++;
+                case '\n':
                     spannable.append('\n');
+                    // A new line, like reset, ends the complete format state.
+                case 0x0F:
+                    i++;
                     builder.endSpans(Object.class);
+                    fg=bg=99;
+                    bold=italic=underline=false;
                     break;
-                }
                 case 0x03: { // color
                     fg = -1;
                     i++;
                     for (int j = 0; j < 2 && i < string.length(); i++, j++) {
-                        if (string.charAt(i) < '0' || string.charAt(i) > '9')
+                        if (!digit(string.charAt(i)))
                             break;
                         fg = Math.max(fg, 0) * 10 + string.charAt(i) - '0';
                     }
@@ -224,17 +240,16 @@ public class IRCColorUtils {
                     if (fg != 99)
                         builder.setSpan(new ForegroundColorSpan(getIrcColor(context, fg)));
 
-                    if (string.charAt(i) != ',')
+                    if(i+1>=string.length()||string.charAt(i)!=','||!digit(string.charAt(i+1)))
                         break;
                     i++;
                     bg = 0;
                     for (int j = 0; j < 2 && i < string.length(); i++, j++) {
-                        if (string.charAt(i) < '0' || string.charAt(i) > '9')
+                        if (!digit(string.charAt(i)))
                             break;
                         bg = bg * 10 + string.charAt(i) - '0';
                     }
-                    if (((bg < 0 || bg >= COLOR_IDS.length) && bg != 99) ||
-                            ((fg < 0 || fg >= COLOR_IDS.length) && fg != 99))
+                    if (bg >= COLOR_IDS.length && bg != 99)
                         throw new RuntimeException("Invalid formatting");
 
                     builder.endSpans(BackgroundColorSpan.class);
@@ -257,8 +272,9 @@ public class IRCColorUtils {
                     break;
                 }
                 default: {
-                    spannable.append(string.charAt(i));
-                    i++;
+                    int start=i++;
+                    while(i<string.length()&&!control(string.charAt(i)))i++;
+                    spannable.append(string,start,i);
                 }
             }
         }

@@ -19,4 +19,4 @@ Non sono disponibili `io`, `os`, `package`, `debug`, `require`, `load`, `loadfil
 
 Il backup conserva gli script e i dati ammessi ma **revoca le autorizzazioni** al ripristino; l'utente deve approvarle di nuovo. Per quote dettagliate e casi limite consulta [documentazione tecnica](../../LUA_SCRIPTING_MVP.md).
 
-Opt-in v2 non concede permessi. Identità obbligatorio per sender e lookup. Allocazioni Lua aggregate 32 MiB; code 32 ingressi e 32 slot. Storage 32 chiavi, 8192 byte/valore, 128 KiB totali, JSON max 160 KiB. Effetti rilasciati dopo commit riuscito. [Migrazione](MIGRATION.md).
+Opt-in v2 non concede permessi. Identità obbligatorio per sender e lookup. Allocazioni Lua aggregate 32 MiB; FIFO privato su disco, una callback attiva per script e finestra di ammissione con contropressione. Il buffer transitorio dell'host non concede allo script storage aggiuntivo; consenso storage necessario per recuperare osservazioni pubbliche ordinarie dopo la morte del processo. Payload transitori cifrati con chiave effimera. Storage 32 chiavi, 8192 byte/valore, 128 KiB totali, JSON max 160 KiB. Effetti rilasciati dopo commit riuscito. [Migrazione](MIGRATION.md).

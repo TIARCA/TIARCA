@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lua_journal_save_title">Salvar diário</string>
+    <string name="lua_journal_save_wait">Salvando e verificando o diário…</string>
+    <string name="lua_journal_saved_verified">Diário salvo e verificado.</string>
+    <string name="lua_journal_delete_title">Excluir arquivo interno?</string>
+    <string name="lua_journal_delete_message">O diário exportado (%1$s) foi gravado e verificado. Excluir apenas o arquivo interno original para liberar espaço? Novas mensagens já estão sendo coletadas em um novo diário.</string>
+    <string name="lua_journal_delete_confirm">Excluir arquivo interno</string>
+    <string name="lua_journal_keep_archive">Manter arquivo</string>
+    <string name="lua_journal_delete_wait">Excluindo arquivo verificado…</string>
+    <string name="lua_journal_delete_success">Arquivo interno excluído. O arquivo exportado e o novo diário permanecem inalterados.</string>
+    <string name="lua_journal_delete_failed">Não foi possível concluir a exclusão do arquivo. Verifique o arquivo e tente novamente, se necessário.</string>
+    <string name="lua_journal_save_cancelled">Salvamento cancelado. Arquivo interno mantido. Tente novamente com /lua harvester archive confirm.</string>
+    <string name="lua_journal_save_failed">Não foi possível salvar ou verificar o arquivo. Não foi solicitada a exclusão do arquivo interno. Tente novamente com /lua harvester archive confirm.</string>
+    <string name="lua_journal_save_interrupted">Operação interrompida. Verifique o arquivo salvo e o arquivo interno antes de tentar novamente.</string>
+</resources>

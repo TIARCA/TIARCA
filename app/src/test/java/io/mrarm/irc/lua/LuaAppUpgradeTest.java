@@ -74,6 +74,7 @@ public class LuaAppUpgradeTest {
             ReflectionHelpers.setStaticField(LuaScriptStore.class, "instance", null);
             LuaScriptStore store = LuaScriptStore.get(app);
             LuaScriptStore.Script before = store.find(ON);
+            assertSame(before,store.ingressPolicy(ON));
             try {
                 store.updateSource(before, new LuaScriptStore.SourceDocument("bad.lua", new byte[]{0}));
                 fail("Invalid source accepted");
@@ -83,17 +84,27 @@ public class LuaAppUpgradeTest {
             LuaScriptStore.Script after = store.updateSource(before,
                     new LuaScriptStore.SourceDocument("new.lua", newCode));
             assertEquals(before.id, after.id);
+            assertSame(after,store.ingressPolicy(ON));
+            assertFalse(LuaScriptPolicyEpochs.same(before,store.ingressPolicy(ON)));
             assertEquals(before.name, after.name);
             assertEquals(before.serverIds, after.serverIds);
             assertTrue(after.enabled && after.allowSend && after.allowUserInfo &&
                     after.allowModeration && after.allowStorage);
             assertArrayEquals(newCode, store.sourceBytes(after));
+            JSONArray saved=new JSONArray(new String(Files.readAllBytes(
+                    new File(directory,"index.json").toPath()),StandardCharsets.UTF_8));
+            JSONObject persisted=saved.getJSONObject(0);
+            assertFalse("No duplicate single-network field in modern metadata",persisted.has("server"));
+            assertEquals(NETWORK,persisted.getJSONArray("servers").getString(0));
+            assertEquals(SECOND_NETWORK,persisted.getJSONArray("servers").getString(1));
+            assertEquals(2,persisted.getJSONArray("servers").length());
             assertEquals("42", store.storageSnapshot(ON).get(1));
             ReflectionHelpers.setStaticField(LuaScriptStore.class, "instance", null);
             LuaScriptStore restarted = LuaScriptStore.get(app);
             assertArrayEquals(newCode, restarted.sourceBytes(restarted.find(ON)));
             assertEquals("42", restarted.storageSnapshot(ON).get(1));
             restarted.remove(ON);
+            assertNull(restarted.ingressPolicy(ON));
             assertFalse(new File(directory, ON + ".state.json").exists());
         } finally {
             LuaScriptStore.get(app).clearAll();
@@ -142,7 +153,7 @@ public class LuaAppUpgradeTest {
             assertNotNull(inactive);
             assertNotNull(multiActive);
             assertTrue(active.enabled);
-            assertEquals(NETWORK, active.serverId);
+            assertEquals(java.util.Collections.singletonList(NETWORK), active.serverIds);
             assertFalse(inactive.enabled);
             assertFalse(inactive.allowStorage);
             assertArrayEquals(onSource, afterUpdate.sourceBytes(active));
@@ -159,6 +170,60 @@ public class LuaAppUpgradeTest {
             assertTrue(marker.isFile());
         } finally {
             LuaScriptStore.get(app).clearAll();
+            ReflectionHelpers.setStaticField(LuaScriptStore.class, "instance", null);
+        }
+    }
+
+    @Test public void maximumLegalIndexSurvivesWriteRestartAndBackup() throws Exception {
+        Application app = ApplicationProvider.getApplicationContext();
+        ReflectionHelpers.setStaticField(LuaScriptStore.class, "instance", null);
+        LuaScriptStore store = LuaScriptStore.get(app);
+        store.clearAll();
+        File directory = new File(app.getFilesDir(), "lua_scripts");
+        File backup = File.createTempFile("lua-max-index-", ".zip", app.getCacheDir());
+        JSONArray index = new JSONArray();
+        try {
+            String longError = new String(new char[240]).replace('\0', '\u0001');
+            String longName = new String(new char[76]).replace('\0', '"') + ".lua";
+            for (int i = 0; i < LuaScriptStore.MAX_SCRIPTS; i++) {
+                String id = java.util.UUID.randomUUID().toString();
+                byte[] source = ("return " + i).getBytes(StandardCharsets.UTF_8);
+                JSONObject entry = script(id, source, true);
+                JSONArray networks = new JSONArray();
+                for (int j = 0; j < LuaScriptStore.MAX_NETWORKS_PER_SCRIPT; j++)
+                    networks.put(java.util.UUID.randomUUID().toString());
+                entry.put("servers", networks);
+                entry.put("name", longName);
+                entry.put("error", longError);
+                index.put(entry);
+                Files.write(new File(directory, id + ".lua").toPath(), source);
+            }
+            byte[] encoded = index.toString().getBytes(StandardCharsets.UTF_8);
+            assertTrue("Former 16 KiB reader rejected this legal index", encoded.length > 16384);
+            Files.write(new File(directory, "index.json").toPath(), encoded);
+            ReflectionHelpers.setStaticField(LuaScriptStore.class, "instance", null);
+            store = LuaScriptStore.get(app);
+            assertEquals(LuaScriptStore.MAX_SCRIPTS, store.list().size());
+            store.disable(store.list().get(0).id);
+            ReflectionHelpers.setStaticField(LuaScriptStore.class, "instance", null);
+            store = LuaScriptStore.get(app);
+            assertEquals(LuaScriptStore.MAX_SCRIPTS, store.list().size());
+            try (java.io.OutputStream output = new java.io.FileOutputStream(backup);
+                 io.mrarm.irc.util.BackupArchive.Writer archive =
+                         new io.mrarm.irc.util.BackupArchive.Writer(output, null)) {
+                store.exportToBackup(archive);
+            }
+            try (net.lingala.zip4j.ZipFile zip = new net.lingala.zip4j.ZipFile(backup)) {
+                store.restoreFromBackup(zip);
+            }
+            assertEquals(LuaScriptStore.MAX_SCRIPTS, store.list().size());
+            for (LuaScriptStore.Script item : store.list()) {
+                assertFalse(item.enabled);
+                assertTrue(item.serverIds.isEmpty());
+            }
+        } finally {
+            store.clearAll();
+            backup.delete();
             ReflectionHelpers.setStaticField(LuaScriptStore.class, "instance", null);
         }
     }

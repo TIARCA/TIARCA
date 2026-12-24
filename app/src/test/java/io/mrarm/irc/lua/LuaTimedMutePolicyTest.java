@@ -42,4 +42,16 @@ public class LuaTimedMutePolicyTest {
                 new OperatorCommandComposer.Dialect(null, null),
                 "#canale", "2m", "host.example"));
     }
+
+    @Test public void commonRestrictionPlanPreservesHostAccountAndDialect() {
+        OperatorCommandComposer.Dialect insp=new OperatorCommandComposer.Dialect(",mNuURGrjz","R");
+        org.junit.Assert.assertArrayEquals(new String[]{"MODE","#room","+b","*!*@host"},
+                LuaModerationPolicy.restrictionArguments(insp,"#room","*!*@host",false,false,""));
+        org.junit.Assert.assertArrayEquals(new String[]{"TBAN","#room","3h","m:R:account"},
+                LuaModerationPolicy.restrictionArguments(insp,"#room","R:account",true,true,"3h"));
+        OperatorCommandComposer.Dialect unreal=new OperatorCommandComposer.Dialect("~,quiet,time,account","");
+        org.junit.Assert.assertArrayEquals(new String[]{"MODE","#room","+b","~time:180:*!*@host"},
+                LuaModerationPolicy.restrictionArguments(unreal,"#room","*!*@host",false,true,"3h"));
+        assertNull(LuaModerationPolicy.restrictionArguments(unreal,"#room","*!*@host",true,true,"100m"));
+    }
 }

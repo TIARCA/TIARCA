@@ -16,10 +16,12 @@ import androidx.core.content.ContextCompat;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.regex.Pattern;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 import io.mrarm.chatlib.ChatApi;
 import io.mrarm.chatlib.dto.MessageId;
@@ -49,11 +51,16 @@ public class NotificationManager {
 
     @SuppressLint("MissingPermission")
     static boolean postNotification(Context context, int id, Notification notification) {
+        return postNotification(context, null, id, notification);
+    }
+
+    @SuppressLint("MissingPermission")
+    static boolean postNotification(Context context, String tag, int id, Notification notification) {
         if (!canPostNotifications(context)) {
             return false;
         }
         try {
-            NotificationManagerCompat.from(context).notify(id, notification);
+            NotificationManagerCompat.from(context).notify(tag, id, notification);
             return true;
         } catch (SecurityException ignored) {
             return false;
@@ -69,11 +76,13 @@ public class NotificationManager {
     private final List<UnreadMessageCountCallback> mGlobalUnreadCallbacks = new ArrayList<>();
     private final Handler mUiHandler = new Handler(Looper.getMainLooper());
     private volatile InAppAlertListener mInAppAlertListener;
+    private volatile Object mAlertListenerSession = new Object();
     // Access to the queue is confined to the main/UI thread.
     private final InAppAlertQueue mInAppAlerts = new InAppAlertQueue();
 
     /** Only a resumed MainActivity receives UI callbacks; the queue survives recreation. */
     public void setInAppAlertListener(InAppAlertListener listener) {
+        mAlertListenerSession = new Object();
         mInAppAlertListener = listener;
         if (listener != null) {
             if (!InAppAlertSettings.isEnabled())
@@ -154,6 +163,7 @@ public class NotificationManager {
      * from being mistaken for a message that was already visible to the user.
      */
     void enqueueInAppAlert(ServerConnectionInfo connection, InAppAlertQueue.Alert alert) {
+        Object sessionAtArrival = mAlertListenerSession;
         InAppAlertListener listenerAtArrival = mInAppAlertListener;
         mUiHandler.post(() -> {
             if (!InAppAlertSettings.isEnabled() ||
@@ -162,16 +172,20 @@ public class NotificationManager {
                 return;
 
             InAppAlertListener listener = mInAppAlertListener;
-            if (!alert.callerId && listener != null && listener == listenerAtArrival &&
+            boolean sameSession = listener != null && listener == listenerAtArrival
+                    && sessionAtArrival == mAlertListenerSession;
+            if (!alert.callerId && sameSession &&
                     listener.isConversationVisible(connection, alert.target))
                 return;
 
             if (mInAppAlerts.add(alert) && listener != null)
-                listener.onInAppAlertsChanged(listener == listenerAtArrival);
+                listener.onInAppAlertsChanged(sameSession);
         });
     }
 
-    private String mLastSummaryChannel = null;
+    private final Object mSummaryLock = new Object();
+    private boolean mSummaryQueued;
+    private String mLastSummaryChannel;
 
     public void processMessage(Context context, ServerConnectionInfo connection, String channel,
                                MessageInfo info, MessageId messageId) {
@@ -180,10 +194,12 @@ public class NotificationManager {
                 info.getType() == MessageInfo.MessageType.ME ||
                 info.getType() == MessageInfo.MessageType.NOTICE;
 
-        boolean messageFromOtherUser = info.getMessage() != null && info.getSender() != null &&
-                !info.getSender().getNick().equals(connection.getUserNick());
-        NotificationRule rule = messageFromOtherUser ? findNotificationRule(connection, channel, info) : null;
-        boolean mention = messageFromOtherUser && isMention(connection, channel, info);
+        boolean messageFromOtherUser = info.getMessage()!=null && info.getSender()!=null &&
+                info.getOutgoingId()==null && !info.getSender().getNick().equalsIgnoreCase(connection.getUserNick());
+        String normalizedChannel = messageFromOtherUser ? normalizeRuleChannel(connection, channel) : channel;
+        RuleEvaluation evaluation = messageFromOtherUser
+                ? evaluateRules(connection, normalizedChannel, info) : null;
+        NotificationRule rule = evaluation == null ? null : evaluation.notificationRule();
         if (unreadType)
             channelManager.addUnreadMessage(messageId);
 
@@ -193,10 +209,9 @@ public class NotificationManager {
         // In-app alerts do not depend on Android notification permission or a visible
         // activity. Ignore history replay to avoid a burst of old alerts after reconnecting.
         if (InAppAlertSettings.isEnabled()) {
-            String normalizedChannel = normalizeRuleChannel(connection, channel);
-            boolean playback = NotificationRuleManager.sZNCPlaybackRule.appliesTo(
-                    connection.getNotificationManager(), normalizedChannel, info);
+            boolean playback = evaluation.matches(NotificationRuleManager.sZNCPlaybackRule);
             boolean direct = normalizedChannel == null;
+            boolean mention = evaluation.isMention();
             if (InAppAlertSettings.shouldAlert(true, direct, mention, playback, info.getType(),
                     InAppAlertSettings.isPrivateMessagesEnabled(),
                     InAppAlertSettings.isMentionsEnabled())) {
@@ -210,79 +225,109 @@ public class NotificationManager {
 
         if (rule == null || rule.settings.noNotification)
             return;
+        String summaryChannel = null;
         synchronized (channelManager) {
-            if (channelManager.addNotificationMessage(info, messageId)) {
-                if (rule.settings.notificationChannelId == null)
-                    ChannelNotificationManager.createChannel(context, rule);
-                updateSummaryNotification(context, rule.settings.notificationChannelId);
-                channelManager.showNotification(context, rule);
-            }
+            if (channelManager.addNotificationMessage(info, messageId))
+                summaryChannel = channelManager.showNotification(context, rule);
         }
+        // Never acquire another channel or connection map under this channel lock.
+        if (summaryChannel != null)
+            updateSummaryNotification(context, summaryChannel);
     }
 
     public boolean shouldMessageUseMentionFormatting(ServerConnectionInfo connection,
                                                      String channel, MessageInfo info) {
-        if (info.getMessage() == null || info.getSender() == null ||
-                info.getSender().getNick().equals(connection.getUserNick()))
+        if (info.getMessage()==null || info.getSender()==null || info.getOutgoingId()!=null ||
+                (info.getSender().hasLiveIdentityObservation() &&
+                info.getSender().getNick().equalsIgnoreCase(connection.getUserNick())))
             return false;
-        return isMention(connection, channel, info);
+        return evaluateRules(connection, normalizeRuleChannel(connection, channel), info).isMention();
     }
 
-    /**
-     * Mention recognition is independent from whether Android notifications are enabled.
-     * Active high-priority and custom rules keep their precedence, while the built-in nick
-     * rule remains available for in-app formatting and alerts even when its
-     * Android notification switch is off.
-     */
-    private boolean isMention(ServerConnectionInfo connection, String channel,
-                              MessageInfo message) {
-        channel = normalizeRuleChannel(connection, channel);
-        ConnectionManager connData = connection.getNotificationManager();
-        for (NotificationRule rule : NotificationRuleManager.getDefaultTopRules()) {
-            if (rule.settings.enabled && rule.appliesTo(connData, channel, message))
-                return rule.settings.mentionFormatting;
+    private RuleEvaluation evaluateRules(ServerConnectionInfo connection, String normalizedChannel,
+                                         MessageInfo message) {
+        ConnectionManager data = connection.getNotificationManager();
+        // Keep rule order and the existing lazy loading of user settings.
+        return new RuleEvaluation(NotificationRuleManager.getDefaultTopRules(),
+                () -> NotificationRuleManager.getUserRules(connection.getConnectionManager().getContext()),
+                NotificationRuleManager.getDefaultBottomRules(), NotificationRuleManager.sNickMentionRule,
+                rule -> rule.appliesTo(data, normalizedChannel, message));
+    }
+
+    /** Single-message scope only: never reuse a match across messages or connections. */
+    static final class RuleEvaluation {
+        private final List<NotificationRule> top;
+        private final Supplier<List<NotificationRule>> user;
+        private final List<NotificationRule> bottom;
+        private final NotificationRule nick;
+        private final Predicate<NotificationRule> matcher;
+        private final Map<NotificationRule, Boolean> matches = new IdentityHashMap<>();
+        private List<NotificationRule> userRules;
+
+        RuleEvaluation(List<NotificationRule> top, Supplier<List<NotificationRule>> user,
+                       List<NotificationRule> bottom, NotificationRule nick,
+                       Predicate<NotificationRule> matcher) {
+            this.top = top;
+            this.user = user;
+            this.bottom = bottom;
+            this.nick = nick;
+            this.matcher = matcher;
         }
-        // A direct TAB of our nick must still be recognized when an unrelated
-        // custom notification rule matches the message with mentionFormatting off.
-        // The in-app mention preference remains the user's opt-out control.
-        if (NotificationRuleManager.sNickMentionRule.appliesTo(connData, channel, message))
-            return true;
-        for (NotificationRule rule : NotificationRuleManager.getUserRules(
-                connection.getConnectionManager().getContext())) {
-            if (rule.settings.enabled && rule.appliesTo(connData, channel, message))
-                return rule.settings.mentionFormatting;
+
+        boolean matches(NotificationRule rule) {
+            return matches.computeIfAbsent(rule, matcher::test);
         }
-        return false;
+
+        private List<NotificationRule> userRules() {
+            if (userRules == null)
+                userRules = user.get();
+            return userRules;
+        }
+
+        private NotificationRule firstEnabled(List<NotificationRule> rules) {
+            for (NotificationRule rule : rules)
+                if (rule.settings.enabled && matches(rule))
+                    return rule;
+            return null;
+        }
+
+        NotificationRule notificationRule() {
+            NotificationRule rule = firstEnabled(top);
+            if (rule == null)
+                rule = firstEnabled(userRules());
+            return rule == null ? firstEnabled(bottom) : rule;
+        }
+
+        boolean isMention() {
+            NotificationRule rule = firstEnabled(top);
+            if (rule != null)
+                return rule.settings.mentionFormatting;
+            // Direct nick mentions remain recognized even if the built-in
+            // Android notification rule is disabled or a custom rule wins.
+            if (matches(nick))
+                return true;
+            rule = firstEnabled(userRules());
+            return rule != null && rule.settings.mentionFormatting;
+        }
+    }
+
+    /** Dismissing Android notifications is not a disconnect or a read acknowledgement. */
+    void dismissAllNotifications(Context context, ServerConnectionInfo connection) {
+        for (ChannelNotificationManager channel : connection.getNotificationManager().snapshotChannels())
+            channel.cancelNotification(context);
+        updateSummaryNotification(context, null);
     }
 
     public void clearAllNotifications(Context context, ServerConnectionInfo connection) {
         ConnectionManager connectionData = connection.getNotificationManager();
+        List<ChannelNotificationManager> removed;
         synchronized (connectionData.mChannels) {
-            for (ChannelNotificationManager mgr : connectionData.mChannels.values())
-                mgr.cancelNotification(context);
+            removed = new ArrayList<>(connectionData.mChannels.values());
             connectionData.mChannels.clear();
         }
+        for (ChannelNotificationManager mgr : removed)
+            mgr.retire(context);
         updateSummaryNotification(context, null);
-    }
-
-    private NotificationRule findNotificationRule(ServerConnectionInfo connection, String channel,
-                                                  MessageInfo message) {
-        channel = normalizeRuleChannel(connection, channel);
-
-        ConnectionManager connData = connection.getNotificationManager();
-        for (NotificationRule rule : NotificationRuleManager.getDefaultTopRules()) {
-            if (rule.appliesTo(connData, channel, message) && rule.settings.enabled)
-                return rule;
-        }
-        for (NotificationRule rule : NotificationRuleManager.getUserRules(connection.getConnectionManager().getContext())) {
-            if (rule.appliesTo(connData, channel, message) && rule.settings.enabled)
-                return rule;
-        }
-        for (NotificationRule rule : NotificationRuleManager.getDefaultBottomRules()) {
-            if (rule.appliesTo(connData, channel, message) && rule.settings.enabled)
-                return rule;
-        }
-        return null;
     }
 
     private String normalizeRuleChannel(ServerConnectionInfo connection, String channel) {
@@ -302,42 +347,60 @@ public class NotificationManager {
                                         String channel) {
         ChannelNotificationManager channelManager = connection.getNotificationManager()
                 .getChannelManager(channel, false);
-        if (channelManager != null)
+        if (channelManager != null) {
             channelManager.onNotificationDismissed();
+            updateSummaryNotification(context, null);
+        }
     }
 
 
     public void updateSummaryNotification(Context context, String channel) {
+        Context app = context.getApplicationContext();
+        synchronized (mSummaryLock) {
+            if (channel != null) mLastSummaryChannel = channel;
+            if (mSummaryQueued) return;
+            mSummaryQueued = true;
+        }
+        // Coalesce bursts and serialize summary posts/cancels on the main queue.
+        // The lock protects only the request, never a scan or an Android call.
+        mUiHandler.post(() -> {
+            String preferred;
+            synchronized (mSummaryLock) {
+                mSummaryQueued = false;
+                preferred = mLastSummaryChannel;
+            }
+            renderSummaryNotification(app, preferred);
+        });
+    }
+
+    private void renderSummaryNotification(Context context, String preferred) {
         ChannelNotificationManager first = null;
-        boolean isLong = false;
+        ChannelNotificationManager.SummarySnapshot firstSnapshot = null;
         int notificationCount = 0;
+        boolean preferredPresent = false;
         StringBuilder longBuilder = new StringBuilder();
-        for (ServerConnectionInfo info : ServerConnectionManager.getInstance(context).getConnections()) {
-            ConnectionManager cm = info.getNotificationManager();
-            synchronized (cm.mChannels) {
-                for (ChannelNotificationManager channelManager : cm.mChannels.values()) {
-                    if (channelManager.getNotificationMessageCount() == 0)
-                        continue;
-                    if (first == null) {
-                        first = channelManager;
-                    } else {
-                        longBuilder.append(context.getString(R.string.text_comma));
-                        isLong = true;
-                    }
-                    longBuilder.append(channelManager.getChannel());
-                    notificationCount++;
-                }
+        ServerConnectionManager manager = ServerConnectionManager.getInstance(null);
+        List<ServerConnectionInfo> connections = manager == null
+                ? java.util.Collections.emptyList() : manager.getConnections();
+        for (ServerConnectionInfo info : connections) {
+            for (ChannelNotificationManager channelManager : info.getNotificationManager().snapshotChannels()) {
+                ChannelNotificationManager.SummarySnapshot snapshot = channelManager.summarySnapshot();
+                if (snapshot == null) continue;
+                if (first == null) {
+                    first = channelManager;
+                    firstSnapshot = snapshot;
+                } else longBuilder.append(context.getString(R.string.text_comma));
+                if (snapshot.channelId.equals(preferred)) preferredPresent = true;
+                longBuilder.append(channelManager.getChannel());
+                notificationCount++;
             }
         }
-        // Remove the notification if no notification entries were found
         if (first == null) {
             NotificationManagerCompat.from(context).cancel(CHAT_SUMMARY_NOTIFICATION_ID);
             return;
         }
-        if (channel != null)
-            mLastSummaryChannel = channel;
         NotificationCompat.Builder notification = new NotificationCompat.Builder(context,
-                mLastSummaryChannel);
+                preferredPresent ? preferred : firstSnapshot.channelId);
         PendingIntent dismissIntent = PendingIntent.getBroadcast(context,
                 ChannelNotificationManager.CHAT_DISMISS_INTENT_ID_START + CHAT_SUMMARY_NOTIFICATION_ID,
                 ChannelNotificationManager.NotificationActionReceiver.getDismissIntentForSummary(context),
@@ -350,7 +413,7 @@ public class NotificationManager {
                 .setColor(ContextCompat.getColor(context, R.color.colorNotificationMention))
                 .setDeleteIntent(dismissIntent)
                 .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN);
-        if (isLong) {
+        if (notificationCount > 1) {
             PendingIntent intent = PendingIntent.getActivity(context, CHAT_SUMMARY_NOTIFICATION_ID,
                     MainActivity.getLaunchIntent(context, null, null),
                     PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -364,7 +427,7 @@ public class NotificationManager {
                     PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             notification
                     .setContentTitle(first.getChannel())
-                    .setContentText(first.getNotificationMessage(first.getNotificationMessageCount() - 1).getNotificationText(context))
+                    .setContentText(firstSnapshot.message.getNotificationText(context))
                     .setContentIntent(intent);
         }
         postNotification(context, CHAT_SUMMARY_NOTIFICATION_ID, notification.build());
@@ -385,11 +448,12 @@ public class NotificationManager {
 
     public void callUnreadMessageCountCallbacks(ServerConnectionInfo connection, String channel,
                                                 int messageCount, int oldMessageCount) {
+        List<UnreadMessageCountCallback> callbacks;
         synchronized (mGlobalUnreadCallbacks) {
-            for (UnreadMessageCountCallback cb : mGlobalUnreadCallbacks) {
-                cb.onUnreadMessageCountChanged(connection, channel, messageCount, oldMessageCount);
-            }
+            callbacks = new ArrayList<>(mGlobalUnreadCallbacks);
         }
+        for (UnreadMessageCountCallback cb : callbacks)
+            cb.onUnreadMessageCountChanged(connection, channel, messageCount, oldMessageCount);
         connection.getNotificationManager().callUnreadMessageCountCallbacks(channel, messageCount,
                 oldMessageCount);
     }
@@ -404,17 +468,16 @@ public class NotificationManager {
 
     private static boolean sChannelsCreated = false;
 
-    private static void createChannelGroups(Context ctx) {
+    private static synchronized void createChannelGroups(Context ctx) {
         if (sChannelsCreated)
             return;
-        sChannelsCreated = true;
-
         createChannelGroup(ctx, NOTIFICATION_CHANNEL_GROUP_SYSTEM,
                 ctx.getString(R.string.notification_channel_group_system));
         createChannelGroup(ctx, NOTIFICATION_CHANNEL_GROUP_DEFAULT_RULES,
                 ctx.getString(R.string.notification_channel_group_default));
         createChannelGroup(ctx, NOTIFICATION_CHANNEL_GROUP_USER_RULES,
                 ctx.getString(R.string.notification_channel_group_user));
+        sChannelsCreated = true;
     }
 
     public static String getSystemNotificationChannelGroup(Context ctx) {
@@ -444,7 +507,7 @@ public class NotificationManager {
     public static class ConnectionManager {
 
         private final ServerConnectionInfo mConnection;
-        private final Map<NotificationRule, Pattern> mCompiledPatterns = new HashMap<>();
+        private final Map<NotificationRule, NotificationRule.ResolvedPattern> mCompiledPatterns = new java.util.WeakHashMap<>();
         private final Map<String, ChannelNotificationManager> mChannels = new HashMap<>();
         private final List<UnreadMessageCountCallback> mUnreadCallbacks = new ArrayList<>();
 
@@ -456,7 +519,7 @@ public class NotificationManager {
             return mConnection;
         }
 
-        public Map<NotificationRule, Pattern> getCompiledPatterns() {
+        public Map<NotificationRule, NotificationRule.ResolvedPattern> getCompiledPatterns() {
             return mCompiledPatterns;
         }
 
@@ -469,6 +532,10 @@ public class NotificationManager {
                 }
                 return ret;
             }
+        }
+
+        List<ChannelNotificationManager> snapshotChannels() {
+            synchronized (mChannels) { return new ArrayList<>(mChannels.values()); }
         }
 
         /** Removes unread state left under a nickname replaced by IRC NICK. */
@@ -487,8 +554,10 @@ public class NotificationManager {
                 }
             }
             if (old != null) {
-                old.clearUnreadMessages();
-                old.cancelNotification(mConnection.getConnectionManager().getContext());
+                synchronized (old) {
+                    old.clearUnreadMessages();
+                    old.retire(mConnection.getConnectionManager().getContext());
+                }
             } else {
                 NotificationCountStorage.getInstance(mConnection.getConnectionManager().getContext())
                         .requestResetChannelCounter(mConnection.getUUID(), oldChannel);
@@ -513,12 +582,12 @@ public class NotificationManager {
 
         private void callUnreadMessageCountCallbacks(String channel, int messageCount,
                                                      int oldMessageCount) {
+            List<UnreadMessageCountCallback> callbacks;
             synchronized (mUnreadCallbacks) {
-                for (UnreadMessageCountCallback cb : mUnreadCallbacks) {
-                    cb.onUnreadMessageCountChanged(mConnection, channel, messageCount,
-                            oldMessageCount);
-                }
+                callbacks = new ArrayList<>(mUnreadCallbacks);
             }
+            for (UnreadMessageCountCallback cb : callbacks)
+                cb.onUnreadMessageCountChanged(mConnection, channel, messageCount, oldMessageCount);
         }
 
     }

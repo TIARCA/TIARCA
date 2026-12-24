@@ -264,4 +264,144 @@ public class ServerConfigManagerOrderTest {
         data.nicks = Arrays.asList("TestNick");
         return data;
     }
+
+    @Test
+    public void recoverCommittedServerAndOrderAfterInterruptedWrite() throws Exception {
+        ServerConfigManager manager = ServerConfigManager.getInstance(context);
+        ServerConfigData a = createServer("First");
+        ServerConfigData b = createServer("Second");
+        manager.saveServer(a);
+        manager.saveServer(b);
+        manager.saveServerOrder(Arrays.asList(b.uuid, a.uuid));
+
+        File directory = new File(context.getFilesDir(), "servers");
+        File server = new File(directory, "server-" + a.uuid + ".json");
+        File order = new File(directory, "server_order.json");
+        // Legacy Android AtomicFile recovery: the committed bytes exist
+        // only in .bak, with no base file yet.
+        assertTrue(server.renameTo(new File(server.getPath() + ".bak")));
+        assertTrue(order.renameTo(new File(order.getPath() + ".bak")));
+        java.nio.file.Files.write(new File(server.getPath() + ".new").toPath(),
+                "partial".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        ServerConnectionManager.destroyInstance();
+        ServerConfigManager.destroyInstance();
+        manager = ServerConfigManager.getInstance(context);
+        assertEquals(2, manager.getServers().size());
+        assertEquals(b.uuid, manager.getServers().get(0).uuid);
+        assertEquals("First", manager.findServer(a.uuid).name);
+        assertTrue(server.isFile());
+        assertTrue(order.isFile());
+
+        // A later explicit deletion must remove sidecars too.
+        java.nio.file.Files.copy(server.toPath(), new File(server.getPath() + ".bak").toPath());
+        manager.deleteServer(manager.findServer(a.uuid), false);
+        assertFalse(BackupManager.hasCommittedFile(server));
+        assertFalse(new File(server.getPath() + ".new").exists());
+        ServerConfigManager.destroyInstance();
+        assertEquals(1, ServerConfigManager.getInstance(context).getServers().size());
+    }
+
+    @Test
+    public void recoverAndResetCertificateStoreSidecars() throws Exception {
+        File directory = new File(context.getFilesDir(), "servers");
+        assertTrue(directory.isDirectory() || directory.mkdirs());
+        File file = new File(directory, "test-recovery.jks");
+        java.security.KeyStore store = java.security.KeyStore.getInstance(java.security.KeyStore.getDefaultType());
+        store.load(null, null);
+        try (java.io.FileOutputStream output = new java.io.FileOutputStream(new File(file.getPath() + ".bak"))) {
+            store.store(output, null);
+        }
+        ServerCertificateManager helper = ServerCertificateManager.get(file);
+        assertNotNull(helper.getCertificateAliases());
+        assertTrue(helper.getCertificateAliases().isEmpty());
+        assertTrue(file.isFile());
+        java.nio.file.Files.copy(file.toPath(), new File(file.getPath() + ".bak").toPath());
+        java.nio.file.Files.write(new File(file.getPath() + ".new").toPath(), new byte[]{1,2});
+        helper.resetForRestore();
+        assertFalse(BackupManager.hasCommittedFile(file));
+        assertFalse(new File(file.getPath() + ".new").exists());
+        assertEquals(null, helper.getCertificateAliases());
+    }
+
+    @Test public void failedOrderWriteLeavesLiveOrderUnchanged() throws Exception {
+        ServerConfigManager manager = ServerConfigManager.getInstance(context);
+        ServerConfigData first = createServer("First"), second = createServer("Second");
+        manager.saveServer(first);
+        manager.saveServer(second);
+        File order = new File(manager.getServerSSLCertsFile(first.uuid).getParentFile(), "server_order.json");
+        // Block the AtomicFile staging path rather than relying on Unix permissions.
+        File blocked = new File(order.getPath() + ".new");
+        assertTrue(blocked.mkdir());
+        File child = new File(blocked, "keep");
+        assertTrue(child.createNewFile());
+        try {
+            manager.applyAndPersistServerOrder(Arrays.asList(second.uuid, first.uuid));
+            org.junit.Assert.fail("Expected order persistence failure");
+        } catch (java.io.IOException expected) {
+            assertEquals(first.uuid, manager.getServers().get(0).uuid);
+            assertEquals(second.uuid, manager.getServers().get(1).uuid);
+        } finally {
+            child.delete();
+            blocked.delete();
+        }
+    }
+
+    @Test public void restoreWritesOrderOnlyAfterReplacingInventory() throws Exception {
+        ServerConfigManager manager=ServerConfigManager.getInstance(context);
+        ServerConfigData first=createServer("First"),second=createServer("Second"),third=createServer("Third");
+        manager.saveServer(first);
+        manager.saveServer(second);
+        manager.saveServerOrder(Arrays.asList(second.uuid,first.uuid));
+        File order=new File(manager.getServerSSLCertsFile(first.uuid).getParentFile(),"server_order.json");
+        byte[] previous=java.nio.file.Files.readAllBytes(order.toPath());
+        File blocked=new File(order.getPath()+".new");
+        assertTrue(blocked.mkdir());
+        File child=new File(blocked,"keep");
+        assertTrue(child.createNewFile());
+        try {
+            manager.saveServerForRestore(third);
+            ServerConfigData replacement=createServer("Updated second");
+            replacement.uuid=second.uuid;
+            manager.saveServerForRestore(replacement);
+            manager.deleteServerForRestore(first);
+            assertEquals(2,manager.getServers().size());
+            assertEquals(second.uuid,manager.getServers().get(0).uuid);
+            assertEquals("Updated second",manager.findServer(second.uuid).name);
+            assertEquals(null,manager.findServer(first.uuid));
+            org.junit.Assert.assertArrayEquals(previous,java.nio.file.Files.readAllBytes(order.toPath()));
+        }finally {
+            assertTrue(child.delete());
+            assertTrue(blocked.delete());
+        }
+        manager.applyAndPersistServerOrder(Arrays.asList(third.uuid,second.uuid));
+        ServerConnectionManager.destroyInstance();
+        ServerConfigManager.destroyInstance();
+        manager=ServerConfigManager.getInstance(context);
+        assertEquals(2,manager.getServers().size());
+        assertEquals(third.uuid,manager.getServers().get(0).uuid);
+        assertEquals(second.uuid,manager.getServers().get(1).uuid);
+        assertEquals("Updated second",manager.findServer(second.uuid).name);
+    }
+
+    @Test public void existingServerSaveDoesNotRewriteOrderFile() throws Exception {
+        ServerConfigManager manager = ServerConfigManager.getInstance(context);
+        ServerConfigData first = createServer("First"), second = createServer("Second");
+        manager.saveServer(first);
+        manager.saveServer(second);
+        manager.saveServerOrder(Arrays.asList(second.uuid, first.uuid));
+        File order = new File(manager.getServerSSLCertsFile(first.uuid).getParentFile(), "server_order.json");
+        File blocked = new File(order.getPath() + ".new");
+        assertTrue(blocked.mkdir());
+        File child = new File(blocked, "keep");
+        assertTrue(child.createNewFile());
+        try {
+            first.name = "Renamed";
+            manager.saveServerConfiguration(first);
+            assertEquals(second.uuid, manager.getServers().get(0).uuid);
+            assertEquals("Renamed", manager.findServer(first.uuid).name);
+        } finally {
+            child.delete();
+            blocked.delete();
+        }
+    }
 }

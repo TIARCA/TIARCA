@@ -1,10 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string-array name="pref_entry_values_language">
-        <item>system</item>
-        <item>it</item>
-        <item>en</item>
-    </string-array>
 
     <integer-array name="notification_vibration_option_values">
         <item>-1</item>

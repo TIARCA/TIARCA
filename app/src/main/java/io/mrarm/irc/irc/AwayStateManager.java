@@ -30,11 +30,14 @@ public final class AwayStateManager implements ServerConnectionInfo.InfoChangeLi
     private static final WeakHashMap<ServerConnectionInfo, AwayStateManager> INSTANCES =
             new WeakHashMap<>();
 
-    public static synchronized AwayStateManager get(ServerConnectionInfo connection) {
-        AwayStateManager manager = INSTANCES.get(connection);
-        if (manager == null) {
-            manager = new AwayStateManager(connection);
-            INSTANCES.put(connection, manager);
+    public static AwayStateManager get(ServerConnectionInfo connection) {
+        AwayStateManager manager;
+        synchronized (AwayStateManager.class) {
+            manager = INSTANCES.get(connection);
+            if (manager == null) {
+                manager = new AwayStateManager(connection);
+                INSTANCES.put(connection, manager);
+            }
         }
         manager.attachIfNeeded();
         return manager;
@@ -45,6 +48,8 @@ public final class AwayStateManager implements ServerConnectionInfo.InfoChangeLi
     private final List<Listener> listeners = new ArrayList<>();
 
     private IRCConnection attachedConnection;
+    private boolean connectedSeen;
+    private long connectionGeneration;
     private boolean away;
     private String awayMessage;
     private String pendingAwayMessage;
@@ -62,18 +67,26 @@ public final class AwayStateManager implements ServerConnectionInfo.InfoChangeLi
         connection.addOnChannelInfoChangeListener(this);
     }
 
-    private synchronized void attachIfNeeded() {
+    private void attachIfNeeded() {
         ServerConnectionInfo connection = connectionRef.get();
         if (connection == null)
             return;
         ChatApi api = connection.getApiInstance();
         if (!(api instanceof IRCConnection))
             return;
-        IRCConnection irc = (IRCConnection) api;
+        attachTo((IRCConnection) api);
+    }
+
+    /** Install confirmation handling even when no chat UI is opened. */
+    public synchronized void attachTo(IRCConnection irc) {
         if (attachedConnection == irc)
             return;
-
-        SelfAwayCommandHandler handler = new SelfAwayCommandHandler(this::onServerAwayState);
+        SelfAwayCommandHandler handler = new SelfAwayCommandHandler(value -> {
+            synchronized (AwayStateManager.this) {
+                if (attachedConnection != irc) return;
+            }
+            onServerAwayState(value);
+        });
         irc.getServerConnectionData().getCommandHandlerList().registerHandler(handler);
         irc.getUserInfoApi().subscribeNickChanges((info, oldNick, newNick) ->
                 onNickChanged(oldNick, newNick), null, null);
@@ -140,6 +153,8 @@ public final class AwayStateManager implements ServerConnectionInfo.InfoChangeLi
                 normalized = "Away";
             String normalizedNickname = useAwayNickname
                     ? sanitizeNickname(requestedAwayNickname) : null;
+            if (useAwayNickname && normalizedNickname.isEmpty())
+                normalizedNickname = getSuggestedAwayNickname();
             synchronized (this) {
                 pendingAwayMessage = normalized;
                 pendingNicknameAway = useAwayNickname;
@@ -147,6 +162,7 @@ public final class AwayStateManager implements ServerConnectionInfo.InfoChangeLi
             }
             irc.sendCommandRaw("AWAY :" + normalized, null, null);
         } else {
+            AwayResumeState.clear(connection.getConnectionManager().getContext(), connection.getUUID());
             synchronized (this) {
                 pendingAwayMessage = null;
                 pendingNicknameAway = false;
@@ -157,7 +173,30 @@ public final class AwayStateManager implements ServerConnectionInfo.InfoChangeLi
         return true;
     }
 
+    /** Record explicit raw AWAY commands as well as the dialog requests. */
+    public void noteRawAwayCommand(String command) {
+        if (command == null || !(command.equalsIgnoreCase("AWAY")
+                || command.regionMatches(true, 0, "AWAY ", 0, 5)))
+            return;
+        String value = command.length() > 4 ? command.substring(5).trim() : "";
+        if (value.startsWith(":")) value = value.substring(1);
+        value = sanitizeMessage(value);
+        ServerConnectionInfo connection = connectionRef.get();
+        if (connection == null) return;
+        synchronized (this) {
+            pendingAwayMessage = value.isEmpty() ? null : value;
+            pendingNicknameAway = value.isEmpty() ? false : awayNickApplied;
+            pendingAwayNickname = awayNickApplied ? awayNickCurrent : null;
+        }
+        if (value.isEmpty())
+            AwayResumeState.clear(connection.getConnectionManager().getContext(), connection.getUUID());
+    }
+
     private void onServerAwayState(boolean newAway) {
+        ServerConnectionInfo connection = connectionRef.get();
+        if (connection == null || connection.hasUserDisconnectRequest() || !connection.isConnected())
+            return;
+        AwayResumeState resume = null;
         boolean shouldUseAwayNick = false;
         boolean shouldRestoreNick = false;
         String requestedAwayNickname = null;
@@ -170,6 +209,9 @@ public final class AwayStateManager implements ServerConnectionInfo.InfoChangeLi
                         ? pendingNicknameAway : awayNickApplied;
                 requestedAwayNickname = pendingAwayNickname;
                 shouldRestoreNick = !shouldUseAwayNick && awayNickApplied;
+                if (pendingAwayMessage != null)
+                    resume = new AwayResumeState(awayMessage,
+                            shouldUseAwayNick ? requestedAwayNickname : null);
             } else {
                 awayMessage = null;
                 shouldRestoreNick = awayNickApplied;
@@ -179,6 +221,15 @@ public final class AwayStateManager implements ServerConnectionInfo.InfoChangeLi
             pendingAwayNickname = null;
         }
 
+        // A voluntary disconnect may have raced the server's confirmation.
+        synchronized (connection) {
+            if (connection.hasUserDisconnectRequest() || !connection.isConnected())
+                return;
+            if (!newAway)
+                AwayResumeState.clear(connection.getConnectionManager().getContext(), connection.getUUID());
+            else if (resume != null)
+                AwayResumeState.write(connection.getConnectionManager().getContext(), connection.getUUID(), resume);
+        }
         syncOwnUserAwayState(newAway);
         if (newAway && shouldUseAwayNick)
             applyAwayNickname(requestedAwayNickname);
@@ -280,6 +331,7 @@ public final class AwayStateManager implements ServerConnectionInfo.InfoChangeLi
 
     private void onNickChanged(String oldNick, String newNick) {
         boolean changed = false;
+        boolean cancelPersistedNickname = false;
         synchronized (this) {
             if (pendingNickTarget != null && newNick != null &&
                     newNick.equalsIgnoreCase(pendingNickTarget)) {
@@ -296,6 +348,7 @@ public final class AwayStateManager implements ServerConnectionInfo.InfoChangeLi
                     oldNick.equalsIgnoreCase(awayNickCurrent)) {
                 // A manual or network-driven nick change while away must cancel auto-restore.
                 clearAwayNickTrackingLocked();
+                cancelPersistedNickname = true;
                 changed = true;
             } else if (pendingNickTarget != null && oldNick != null) {
                 // A different successful NICK means our pending target was not the applied change.
@@ -303,6 +356,16 @@ public final class AwayStateManager implements ServerConnectionInfo.InfoChangeLi
                 pendingNickRestore = false;
                 if (!awayNickApplied)
                     nickBeforeAway = null;
+            }
+        }
+        if (cancelPersistedNickname) {
+            ServerConnectionInfo connection = connectionRef.get();
+            if (connection != null) synchronized (connection) {
+                AwayResumeState state = AwayResumeState.read(
+                        connection.getConnectionManager().getContext(), connection.getUUID());
+                if (state != null && !connection.hasUserDisconnectRequest())
+                    AwayResumeState.write(connection.getConnectionManager().getContext(),
+                            connection.getUUID(), new AwayResumeState(state.message, null));
             }
         }
         if (changed)
@@ -320,10 +383,32 @@ public final class AwayStateManager implements ServerConnectionInfo.InfoChangeLi
     @Override
     public void onConnectionInfoChanged(ServerConnectionInfo connection) {
         attachIfNeeded();
-        if (connection.isConnected())
+        if (connection.isConnected() && !connection.hasUserDisconnectRequest()) {
+            final long generation;
+            synchronized (this) {
+                if (connectedSeen) return;
+                connectedSeen = true;
+                generation = ++connectionGeneration;
+            }
+            // Do not send from a connection-listener callback while it holds
+            // transport locks. Revalidate this exact connection generation.
+            mainHandler.post(() -> {
+                synchronized (AwayStateManager.this) {
+                    if (connectionGeneration != generation || !connectedSeen || away
+                            || pendingAwayMessage != null) return;
+                }
+                if (!connection.isConnected() || connection.hasUserDisconnectRequest()) return;
+                AwayResumeState saved = AwayResumeState.read(
+                        connection.getConnectionManager().getContext(), connection.getUUID());
+                if (saved != null)
+                    requestAway(true, saved.message, !saved.nickname.isEmpty(), saved.nickname);
+            });
             return;
+        }
         boolean changed;
         synchronized (this) {
+            connectedSeen = false;
+            connectionGeneration++;
             changed = away || awayMessage != null || awayNickApplied;
             away = false;
             awayMessage = null;
@@ -332,6 +417,8 @@ public final class AwayStateManager implements ServerConnectionInfo.InfoChangeLi
             pendingAwayNickname = null;
             clearAwayNickTrackingLocked();
         }
+        if (connection.hasUserDisconnectRequest())
+            AwayResumeState.clear(connection.getConnectionManager().getContext(), connection.getUUID());
         if (changed)
             notifyListeners();
     }

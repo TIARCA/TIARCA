@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lua_eject_title_kill">Confirm Kill</string>
+    <string name="lua_eject_title_espelli">Confirm Espelli</string>
+    <string name="lua_eject_identity">Server: %1$s\nChannel: %2$s\nNickname: %3$s\nIdent: %4$s\nHost: %5$s\nAccount: %6$s\nReal name: %7$s</string>
+    <string name="lua_eject_unknown">Unknown</string>
+    <string name="lua_eject_hint">Review and edit each command. Deselect commands to skip them. Host masks can affect other users.</string>
+    <string name="lua_eject_select">Select command %1$d</string>
+    <string name="lua_eject_edit">Edit command %1$d</string>
+    <string name="lua_eject_execute">Execute</string>
+    <string name="lua_eject_invalid">Invalid command. Use a single moderation command for this channel and target.</string>
+    <string name="lua_eject_empty">Select at least one command.</string>
+    <string name="lua_eject_cancelled">Cancelled; no moderation commands sent.</string>
+    <string name="lua_eject_sent">Commands sent: %1$d/%2$d</string>
+</resources>

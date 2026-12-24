@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lua_diag_title">Diagnosticare Lua (experimentală)</string>
+    <string name="lua_diag_description">Test al versiunii oficiale Lua 5.5.1. Fiecare buton execută un test într-un proces Android izolat, fără acces la conexiunile IRC. Această diagnosticare execută numai teste predefinite.</string>
+    <string name="lua_diag_arithmetic">Testează interpretorul (6 × 7)</string>
+    <string name="lua_diag_denied">Verifică bibliotecile interzise</string>
+    <string name="lua_diag_loop">Verifică limita buclelor infinite</string>
+    <string name="lua_diag_memory">Verifică limita de memorie</string>
+    <string name="lua_diag_crash">Oprește procesul izolat al motorului (test)</string>
+    <string name="lua_diag_ready">Niciun test de diagnosticare executat încă.</string>
+    <string name="lua_diag_running">Se execută în procesul izolat…</string>
+    <string name="lua_diag_unavailable">Serviciul Lua izolat nu este disponibil. Testul a eșuat.</string>
+    <string name="lua_diag_crashed">Procesul Lua izolat s-a oprit. TIARCA ar trebui să funcționeze în continuare.</string>
+    <string name="lua_diag_result">Izolat: %1$b · PID: %2$d
+%3$s</string>
+</resources>

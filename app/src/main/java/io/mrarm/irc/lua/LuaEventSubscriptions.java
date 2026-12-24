@@ -14,8 +14,7 @@ final class LuaEventSubscriptions {
             "quit", "nick", "timer", "kick", "ban", "history", "moderation_log", "identity",
             "mode", "topic", "own_message", "account", "chghost", "journal_status"
     };
-    private static final int IDENTITY_V2 = 1 << 20;
-    private static final int VALID_MASK = ((1 << EVENTS.length) - 1) | IDENTITY_V2;
+    private static final int VALID_MASK = (1 << EVENTS.length) - 1;
     private static final int UNKNOWN = -1;
 
     private static final class Entry {
@@ -43,24 +42,28 @@ final class LuaEventSubscriptions {
             entry.mask = mask >= 0 && (mask & ~VALID_MASK) == 0 ? mask : UNKNOWN;
     }
 
-    synchronized boolean mayUseIdentityV2(String script, String network) {
+    private Entry entryFor(String script, String network) {
         Entry entry = entries.get(key(script, network));
-        if (entry == null) entry = entries.get(key(script, ""));
-        return entry == null || entry.mask == UNKNOWN || (entry.mask & IDENTITY_V2) != 0;
+        return entry == null ? entries.get(key(script, "")) : entry;
     }
 
-    synchronized boolean usesIdentityV2(String script, String network) {
-        Entry entry = entries.get(key(script, network));
-        if (entry == null) entry = entries.get(key(script, ""));
-        return entry != null && entry.mask != UNKNOWN && (entry.mask & IDENTITY_V2) != 0;
+    static int eventIndex(String event) {
+        for (int i = 0; i < EVENTS.length; i++)
+            if (EVENTS[i].equals(event)) return i;
+        return -1;
+    }
+
+    synchronized boolean confirmed(String script, String network) {
+        Entry entry = entryFor(script, network);
+        return entry != null && entry.mask != UNKNOWN;
     }
 
     synchronized boolean accepts(String script, String network, String event) {
-        Entry entry = entries.get(key(script, network));
-        if (entry == null) entry = entries.get(key(script, ""));
-        if (entry == null || entry.mask == UNKNOWN) return true;
-        for (int i = 0; i < EVENTS.length; i++)
-            if (EVENTS[i].equals(event)) return (entry.mask & (1 << i)) != 0;
-        return true; // Future event kinds must not be silently suppressed.
+        return accepts(script,network,eventIndex(event));
+    }
+    synchronized boolean accepts(String script,String network,int index) {
+        Entry entry=entryFor(script,network);
+        return entry==null||entry.mask==UNKNOWN||index<0||index>=EVENTS.length
+                ||(entry.mask&(1<<index))!=0; // Future kinds are not silently suppressed.
     }
 }

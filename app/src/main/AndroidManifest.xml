@@ -176,6 +176,11 @@
             android:theme="@style/AppTheme.NoActionBar"
             android:windowSoftInputMode="adjustResize|stateHidden" />
         <activity
+            android:name=".dialog.IdentityArchiveBrowser"
+            android:exported="false"
+            android:label="@string/identity_browser_title"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
+        <activity
             android:name=".StorageSettingsActivity"
             android:exported="true"
             android:label="@string/pref_header_storage" />
@@ -207,6 +212,11 @@
             android:exported="false"
             android:isolatedProcess="true"
             android:process=":lua_sandbox" />
+        <activity
+            android:name=".lua.LuaJournalExportActivity"
+            android:exported="false"
+            android:configChanges="keyboardHidden|orientation|screenSize|screenLayout"
+            android:label="@string/lua_journal_save_title" />
         <activity
             android:name=".lua.LuaScriptsActivity"
             android:exported="false"

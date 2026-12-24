@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_header_wiki">Wiki do TIARCA</string>
+    <string name="action_import_preset">Importar predefinição</string>
+    <string name="action_save_preset">Salvar predefinição</string>
+    <string name="preset_import_confirm">Importar a predefinição “%1$s”?</string>
+    <string name="preset_import_success">Predefinição importada</string>
+    <string name="preset_import_error">Não foi possível importar este arquivo como predefinição do TIARCA.</string>
+</resources>

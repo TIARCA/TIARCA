@@ -64,6 +64,75 @@ public class BackupManagerTest {
     }
 
     @Test
+    public void historyRetentionPreferencesRoundTripWithoutLocalProtectionReferences() throws Exception {
+        android.content.SharedPreferences prefs=DefaultPreferences.get(context);
+        String privateDays=io.mrarm.irc.identity.PrivateHistoryManager.RETENTION;
+        String channelDays=io.mrarm.irc.identity.PrivateHistoryManager.CHANNEL_RETENTION;
+        String privateLimit=io.mrarm.irc.identity.PrivateHistoryManager.PRIVATE_LIMIT_MB;
+        String channelLimit=io.mrarm.irc.identity.PrivateHistoryManager.CHANNEL_LIMIT_MB;
+        String privateProtection=io.mrarm.irc.identity.PrivateHistoryManager.PROTECTED_PREFIX+java.util.UUID.randomUUID();
+        String channelProtection=io.mrarm.irc.identity.PrivateHistoryManager.CHANNEL_PROTECTED_PREFIX+java.util.UUID.randomUUID();
+        prefs.edit().remove(privateDays).remove(channelDays).remove(privateLimit).remove(channelLimit).commit();
+        assertEquals(0,io.mrarm.irc.identity.PrivateHistoryManager.retentionDays(context,false));
+        assertEquals(0,io.mrarm.irc.identity.PrivateHistoryManager.retentionDays(context,true));
+        prefs.edit().putInt(privateDays,60).putInt(channelDays,90).putInt(privateLimit,64).putInt(channelLimit,128)
+                .putStringSet(privateProtection,java.util.Collections.singleton("owner"))
+                .putStringSet(channelProtection,java.util.Collections.singleton("#channel")).commit();
+        File backup=new File(temporaryFolder.getRoot(),"history-retention.zip");
+        BackupManager.createBackup(context,backup,null);
+        prefs.edit().putInt(privateDays,0).putInt(channelDays,0).putInt(privateLimit,0).putInt(channelLimit,0).commit();
+        BackupManager.restoreBackup(context,backup,null);
+        assertEquals(60,io.mrarm.irc.identity.PrivateHistoryManager.retentionDays(context,false));
+        assertEquals(90,io.mrarm.irc.identity.PrivateHistoryManager.retentionDays(context,true));
+        assertEquals(64,io.mrarm.irc.identity.PrivateHistoryManager.sizeLimitMb(context,false));
+        assertEquals(128,io.mrarm.irc.identity.PrivateHistoryManager.sizeLimitMb(context,true));
+        assertFalse(prefs.contains(privateProtection));assertFalse(prefs.contains(channelProtection));
+        prefs.edit().remove(privateDays).remove(channelDays).remove(privateLimit).remove(channelLimit).commit();
+    }
+
+    @Test
+    public void identityArchivePreferencesRoundTripButDerivedDataIsCleared() throws Exception {
+        io.mrarm.irc.identity.IdentityArchiveSettings.setEnabled(context, true);
+        io.mrarm.irc.identity.IdentityArchiveSettings.setRetentionDays(context, 14);
+        io.mrarm.irc.identity.IdentityArchiveSettings.setSizeLimitMb(context, 128);
+        io.mrarm.irc.identity.IdentityArchiveSettings.setExpiryDays(context, 90);
+        io.mrarm.irc.identity.IdentityArchive archive =
+                io.mrarm.irc.identity.IdentityArchive.get(context);
+        assertTrue(archive.clear());
+        assertTrue(io.mrarm.irc.identity.IdentityArchiveSettings.isEnabled(context));
+        long now = System.currentTimeMillis();
+        io.mrarm.irc.identity.IdentityRecognition.Sample sample =
+                new io.mrarm.irc.identity.IdentityRecognition.Sample("network-a",
+                        io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,"Nick","ident",
+                        "host.example","account",now);
+        assertTrue(archive.recordRecognitionBatch(java.util.Collections.singletonList(
+                new io.mrarm.irc.identity.IdentityRecognition.Event(sample)),
+                io.mrarm.irc.identity.IdentityArchive.generation()));
+        long id=archive.findObservationNode(sample);
+        assertTrue("Enabled archive must create a positive identity ID",id>0);
+        assertNotNull(archive.readIdentity(id));
+        File backup = temporaryFolder.newFile("identity-settings.zip");
+        backup.delete();
+        BackupManager.createBackup(context, backup, null);
+        io.mrarm.irc.identity.IdentityArchiveSettings.setEnabled(context, false);
+        io.mrarm.irc.identity.IdentityArchiveSettings.setRetentionDays(context, 7);
+        io.mrarm.irc.identity.IdentityArchiveSettings.setSizeLimitMb(context, 0);
+        io.mrarm.irc.identity.IdentityArchiveSettings.setExpiryDays(context, 0);
+        BackupManager.restoreBackup(context, backup, null);
+        assertTrue(io.mrarm.irc.identity.IdentityArchiveSettings.isEnabled(context));
+        assertEquals(14, io.mrarm.irc.identity.IdentityArchiveSettings.retentionDays(context));
+        assertEquals(128, io.mrarm.irc.identity.IdentityArchiveSettings.sizeLimitMb(context));
+        assertEquals(90, io.mrarm.irc.identity.IdentityArchiveSettings.expiryDays(context));
+        assertNull(archive.readIdentity(id));
+        archive.clear();
+        DefaultPreferences.get(context).edit()
+                .remove(io.mrarm.irc.identity.IdentityArchiveSettings.ENABLED)
+                .remove(io.mrarm.irc.identity.IdentityArchiveSettings.RETENTION)
+                .remove(io.mrarm.irc.identity.IdentityArchiveSettings.SIZE_LIMIT_MB)
+                .remove(io.mrarm.irc.identity.IdentityArchiveSettings.EXPIRY_DAYS).commit();
+    }
+
+    @Test
     public void roundTripBackupAndRestorePreservesMonitorListAndNetworkAssociations() throws Exception {
         ServerConfigManager configManager = ServerConfigManager.getInstance(context);
 
@@ -226,6 +295,25 @@ public class BackupManagerTest {
                 assertEquals(custom[i], prefs.getString(keys[i], null));
         } finally {
             for (String key : keys) prefs.edit().remove(key).commit();
+        }
+    }
+
+    @Test
+    public void moderationPresetsSurviveBackupAndRestore() throws Exception {
+        android.content.SharedPreferences prefs = DefaultPreferences.get(context);
+        String key = "operator_sequence_presets_v1";
+        String value = "[{\"name\":\"Test\",\"actions\":[[\"BAN\",\"HOST\",78,97,false,\"6h\",\"\",\"\"]]}]";
+        try {
+            prefs.edit().remove(key).commit();
+            assertEquals("[]", prefs.getString(key, "[]"));
+            prefs.edit().putString(key, value).commit();
+            File archive = new File(temporaryFolder.getRoot(), "moderation-presets.zip");
+            BackupManager.createBackup(context, archive, null);
+            prefs.edit().remove(key).commit();
+            BackupManager.restoreBackup(context, archive, null);
+            assertEquals(value, prefs.getString(key, null));
+        } finally {
+            prefs.edit().remove(key).commit();
         }
     }
 
@@ -432,5 +520,409 @@ public class BackupManagerTest {
         MonitoredUsersManager manager = new MonitoredUsersManager(legacyServer);
         assertTrue(manager.getMonitoredUsers().isEmpty());
         assertTrue(!UserPresetStore.contains(context, stalePreset));
+    }
+
+    @Test
+    public void backupPreservesInactivePresetAssetsAndActiveBackground() throws Exception {
+        // Robolectric may reuse a singleton that points at another test's filesDir.
+        // The metadata, preset assets and active background must belong to this sandbox.
+        org.robolectric.util.ReflectionHelpers.setStaticField(SettingsHelper.class, "mInstance", null);
+        SettingsHelper.getInstance(context);
+        org.robolectric.util.ReflectionHelpers.setStaticField(
+                io.mrarm.irc.util.theme.ThemeManager.class, "instance", null);
+        io.mrarm.irc.util.theme.ThemeManager manager =
+                io.mrarm.irc.util.theme.ThemeManager.getInstance(context);
+        assertEquals(new File(context.getFilesDir(), "themes"), manager.getThemesDir());
+        ThemeInfo theme = new ThemeInfo();
+        theme.name = "Inactive preset";
+        theme.base = "default";
+        theme.formatVersion = io.mrarm.irc.util.theme.ThemeArchive.FORMAT_VERSION;
+        theme.chat = new ThemeInfo.ChatSection();
+        theme.chat.backgroundType = ChatBackgroundSettings.TYPE_IMAGE;
+        theme.assets.put(ThemeInfo.ASSET_CHAT_BACKGROUND, "assets/background");
+        manager.saveTheme(theme);
+        File asset = new File(context.getFilesDir(),
+                "themes/assets/" + theme.uuid + "/background");
+        byte[] presetImage = new byte[]{1, 2, 3};
+        byte[] activeImage = new byte[]{4, 5, 6};
+        asset.getParentFile().mkdirs();
+        Files.write(asset.toPath(), presetImage);
+        ChatBackgroundSettings.storeImage(context, new java.io.ByteArrayInputStream(activeImage));
+        File backup = new File(temporaryFolder.getRoot(), "preset-assets.zip");
+        try {
+            BackupManager.createBackup(context, backup, null);
+            try (ZipFile zip = new ZipFile(backup)) {
+                assertNotNull(zip.getFileHeader("themes/theme-" + theme.uuid + ".json"));
+                assertNotNull(zip.getFileHeader("themes/assets/" + theme.uuid + "/background"));
+                assertNotNull(zip.getFileHeader("interface/chat-background"));
+            }
+            manager.deleteTheme(theme);
+            assertFalse(asset.exists());
+            ChatBackgroundSettings.resetToThemeDefault(context);
+            BackupManager.restoreBackup(context, backup, null);
+            assertNotNull(manager.getCustomTheme(theme.uuid));
+            assertArrayEquals(presetImage, Files.readAllBytes(asset.toPath()));
+            assertArrayEquals(activeImage, Files.readAllBytes(
+                    ChatBackgroundSettings.getImageFile(context).toPath()));
+            assertEquals(ChatBackgroundSettings.TYPE_IMAGE, ChatBackgroundSettings.getType(context));
+        } finally {
+            manager.deleteTheme(theme);
+            ChatBackgroundSettings.resetToThemeDefault(context);
+        }
+    }
+
+    @Test
+    public void corruptLuaManifestIsRejectedBeforeChangingPreferences() throws Exception {
+        File backup = new File(temporaryFolder.getRoot(), "bad-lua.zip");
+        String key = "backup_preflight_test";
+        DefaultPreferences.get(context).edit().putString(key, "old").commit();
+        BackupManager.createBackup(context, backup, null);
+        try (ZipFile zip = new ZipFile(backup)) {
+            net.lingala.zip4j.model.ZipParameters params =
+                    new net.lingala.zip4j.model.ZipParameters();
+            params.setFileNameInZip("lua_scripts/index.json");
+            zip.addStream(new java.io.ByteArrayInputStream(
+                    "{".getBytes(StandardCharsets.UTF_8)), params);
+        }
+        DefaultPreferences.get(context).edit().putString(key, "current").commit();
+        try {
+            BackupManager.restoreBackup(context, backup, null);
+            fail("Invalid Lua manifest accepted");
+        } catch (IOException expected) {
+            assertEquals("current", DefaultPreferences.get(context).getString(key, null));
+        }
+    }
+
+
+    private ServerConfigData createOrderedServer(String name) throws IOException {
+        ServerConfigData data = new ServerConfigData();
+        data.uuid = UUID.randomUUID();
+        data.name = name;
+        data.address = "irc.example.org";
+        data.port = 6667;
+        ServerConfigManager.getInstance(context).saveServer(data);
+        return data;
+    }
+
+    private List<UUID> currentServerOrder() {
+        List<UUID> order = new ArrayList<>();
+        for (ServerConfigData data : ServerConfigManager.getInstance(context).getServers())
+            order.add(data.uuid);
+        return order;
+    }
+
+    @Test public void restorePreservesSavedOrderOverExistingServerOrder() throws Exception {
+        ServerConfigManager manager = ServerConfigManager.getInstance(context);
+        ServerConfigData first = createOrderedServer("first");
+        ServerConfigData second = createOrderedServer("second");
+        List<UUID> expected = java.util.Arrays.asList(second.uuid, first.uuid);
+        List<UUID> reversed = java.util.Arrays.asList(first.uuid, second.uuid);
+        manager.saveServerOrder(expected);
+        File backup = new File(temporaryFolder.getRoot(), "ordered.zip");
+        BackupManager.createBackup(context, backup, null);
+        try (ZipFile zip = new ZipFile(backup)) {
+            assertNotNull(zip.getFileHeader("server_order.json"));
+        }
+        manager.saveServerOrder(reversed);
+        BackupManager.restoreBackup(context, backup, null);
+        assertEquals(expected, currentServerOrder());
+        // Use the directory owned by the active manager, not a separately resolved
+        // application files directory (Robolectric may retain the manager across tests).
+        File orderFile = new File(manager.getServerSSLCertsFile(first.uuid).getParentFile(),
+                "server_order.json");
+        ServerConfigManager.ServerOrderData persisted = SettingsHelper.getGson().fromJson(
+                new String(new android.util.AtomicFile(orderFile).readFully(), StandardCharsets.UTF_8),
+                ServerConfigManager.ServerOrderData.class);
+        assertEquals(java.util.Arrays.asList(second.uuid.toString(), first.uuid.toString()),
+                persisted.order);
+
+        // Older backups have no explicit order; use their server-entry order.
+        try (ZipFile zip = new ZipFile(backup)) {
+            zip.removeFile("server_order.json");
+        }
+        manager.saveServerOrder(reversed);
+        BackupManager.restoreBackup(context, backup, null);
+        assertEquals(expected, currentServerOrder());
+    }
+
+    @Test public void malformedServerOrderFailsBeforeLiveChanges() throws Exception {
+        ServerConfigManager manager = ServerConfigManager.getInstance(context);
+        ServerConfigData first = createOrderedServer("first");
+        ServerConfigData second = createOrderedServer("second");
+        List<UUID> expected = java.util.Arrays.asList(first.uuid, second.uuid);
+        String key = "backup_order_preflight";
+        android.content.SharedPreferences prefs = DefaultPreferences.get(context);
+        List<List<UUID>> invalidOrders = java.util.Arrays.asList(
+                java.util.Arrays.asList(first.uuid, first.uuid),
+                java.util.Arrays.asList(first.uuid, UUID.randomUUID()),
+                java.util.Collections.singletonList(first.uuid));
+        try {
+            for (int i = 0; i < invalidOrders.size(); i++) {
+                prefs.edit().putString(key, "backup").commit();
+                File backup = malformedBackup("bad-order-" + i, "server_order.json",
+                        SettingsHelper.getGson().toJson(invalidOrders.get(i)).getBytes(StandardCharsets.UTF_8));
+                prefs.edit().putString(key, "current").commit();
+                try {
+                    BackupManager.restoreBackup(context, backup, null);
+                    fail("Invalid order accepted");
+                } catch (IOException expectedFailure) {
+                    assertEquals("current", prefs.getString(key, null));
+                    assertEquals(expected, currentServerOrder());
+                }
+            }
+        } finally {
+            prefs.edit().remove(key).commit();
+        }
+    }
+
+    private File malformedBackup(String name, String entry, byte[] replacement) throws Exception {
+        File backup = new File(temporaryFolder.getRoot(), name + ".zip");
+        BackupManager.createBackup(context, backup, null);
+        try (ZipFile zip = new ZipFile(backup)) {
+            net.lingala.zip4j.model.ZipParameters params = new net.lingala.zip4j.model.ZipParameters();
+            params.setFileNameInZip(entry);
+            zip.addStream(new java.io.ByteArrayInputStream(replacement), params);
+        }
+        return backup;
+    }
+
+    @Test public void invalidPortableSectionsFailBeforePreferencesAndServersChange() throws Exception {
+        android.content.SharedPreferences prefs = DefaultPreferences.get(context);
+        String key = "backup_preflight_portable";
+        ServerConfigData retained = new ServerConfigData();
+        retained.uuid = UUID.randomUUID(); retained.name = "retained";
+        retained.address = "irc.example.org"; retained.port = 6667;
+        ServerConfigManager manager = ServerConfigManager.getInstance(context);
+        manager.saveServer(retained);
+        String[] entries = {"preferences.json", "notification_rules.json", "command_aliases.json",
+                "servers/server-" + UUID.randomUUID() + ".json", "notification-count.db"};
+        String[] invalid = {"{\"good\":true,\"bad\":{}}", "{\"version\":1}", "{\"userAliases\":[null]}",
+                "{\"name\":\"wrong\",\"uuid\":\"" + retained.uuid + "\"}", "not a database"};
+        try {
+            for (int i = 0; i < entries.length; i++) {
+                prefs.edit().putString(key, "backup").commit();
+                File backup = malformedBackup("bad-section-" + i, entries[i], invalid[i].getBytes(StandardCharsets.UTF_8));
+                prefs.edit().putString(key, "current").commit();
+                try {
+                    BackupManager.restoreBackup(context, backup, null);
+                    fail("Accepted invalid section: " + entries[i]);
+                } catch (IOException expected) {
+                    assertEquals("current", prefs.getString(key, null));
+                    assertSameServer(retained, manager);
+                }
+            }
+        } finally {
+            prefs.edit().remove(key).commit();
+            manager.deleteServer(retained, false);
+        }
+    }
+
+    private static void assertSameServer(ServerConfigData expected, ServerConfigManager manager) {
+        assertNotNull(manager.findServer(expected.uuid));
+        assertEquals(expected.name, manager.findServer(expected.uuid).name);
+    }
+
+    @Test public void knownPreferenceTypesAreValidatedBeforeCommit() throws Exception {
+        com.google.gson.JsonObject types = new com.google.gson.JsonObject();
+        try {
+            BackupManager.preparePreferences(context, new java.io.StringReader(
+                    "{\"" + ChatSettings.PREF_SEPARATE_STATUS_MESSAGES + "\":\"invalid\"}"), types);
+            fail("Accepted a string in a boolean preference");
+        } catch (IOException expected) { }
+    }
+
+    @Test public void handwrittenPreferenceTypesAreValidatedOnFreshDevice() throws Exception {
+        com.google.gson.JsonObject types = new com.google.gson.JsonObject();
+        types.addProperty(ChatBackgroundSettings.PREF_IMAGE_REVISION, "int");
+        java.util.Map<String,Object> values = BackupManager.preparePreferences(context,
+                new java.io.StringReader("{\"" + ChatBackgroundSettings.PREF_ZOOM + "\":2,\""
+                        + ChatBackgroundSettings.PREF_IMAGE_REVISION + "\":7,\""
+                        + QuickCommandSettings.PREF_ENABLED + "\":false}"), types);
+        assertEquals(Float.valueOf(2f), values.get(ChatBackgroundSettings.PREF_ZOOM));
+        assertEquals(Long.valueOf(7), values.get(ChatBackgroundSettings.PREF_IMAGE_REVISION));
+        assertEquals(Boolean.FALSE, values.get(QuickCommandSettings.PREF_ENABLED));
+        String[] invalid = {
+                "{\"" + ChatBackgroundSettings.PREF_ZOOM + "\":\"invalid\"}",
+                "{\"" + MessageFormatSettings.PREF_MESSAGE_AVATARS + "\":1}",
+                "{\"" + RightClockSettings.PREF_MESSAGE_TIME_RIGHT + "\":\"true\"}",
+                "{\"" + SharingSettings.PREF_UPLOADS + "\":\"false\"}",
+                "{\"" + QuickCommandSettings.PREF_YOUTUBE_TRIGGER + "\":true}"
+        };
+        for (String json : invalid) {
+            try {
+                BackupManager.preparePreferences(context, new java.io.StringReader(json),
+                        new com.google.gson.JsonObject());
+                fail("Invalid preference type accepted: " + json);
+            } catch (IOException expected) { }
+        }
+    }
+
+    @Test public void restoredPresetKeepsItsLabelAndReloadsLiveFormats() throws Exception {
+        io.mrarm.irc.util.theme.AppearancePresetManager manager =
+                io.mrarm.irc.util.theme.AppearancePresetManager.getInstance(context);
+        manager.applyPreset(io.mrarm.irc.util.theme.AppearancePreset.TERMINAL);
+        File backup = new File(temporaryFolder.getRoot(), "appearance-roundtrip.zip");
+        assertEquals(io.mrarm.irc.util.theme.AppearancePreset.TERMINAL, manager.getCurrentPreset());
+        assertEquals("Preset must be stored in this application's preferences", "terminal",
+                DefaultPreferences.get(context).getString("appearance_preset", null));
+        BackupManager.createBackup(context, backup, null);
+        try (ZipFile zip = new ZipFile(backup);
+             java.io.InputStream in = zip.getInputStream(zip.getFileHeader("preferences.json"));
+             java.io.Reader reader = new java.io.InputStreamReader(in, StandardCharsets.UTF_8)) {
+            assertEquals("terminal", SettingsHelper.getGson().fromJson(reader, com.google.gson.JsonObject.class)
+                    .get("appearance_preset").getAsString());
+        }
+        manager.applyPreset(io.mrarm.irc.util.theme.AppearancePreset.GRAPHIC_LIGHT);
+        BackupManager.restoreBackup(context, backup, null);
+        assertEquals(io.mrarm.irc.util.theme.AppearancePreset.TERMINAL, manager.getCurrentPreset());
+        assertEquals("[HH:mm:ss]", io.mrarm.irc.util.MessageBuilder.getInstance(context)
+                .getMessageTimeFormat().toPattern());
+        assertEquals(10, DefaultPreferences.get(context).getInt(ChatSettings.PREF_FONT_SIZE, -1));
+        DefaultPreferences.get(context).edit().putInt(ChatSettings.PREF_FONT_SIZE, 21).commit();
+        assertEquals(io.mrarm.irc.util.theme.AppearancePreset.CUSTOM, manager.getCurrentPreset());
+    }
+
+    @Test public void exactPreferenceNumberTypesSurviveRoundTrip() throws Exception {
+        android.content.SharedPreferences prefs = DefaultPreferences.get(context);
+        prefs.edit().putLong("backup_small_long", 7L).putLong("backup_large_long", 9007199254740993L)
+                .putFloat("backup_whole_float", 2f).putFloat("backup_decimal", 1.25f)
+                .putInt("backup_int", -17).commit();
+        File backup = new File(temporaryFolder.getRoot(), "numeric-types.zip");
+        try {
+            BackupManager.createBackup(context, backup, null);
+            prefs.edit().remove("backup_small_long").remove("backup_large_long")
+                    .remove("backup_whole_float").remove("backup_decimal").remove("backup_int").commit();
+            BackupManager.restoreBackup(context, backup, null);
+            assertEquals(7L, prefs.getLong("backup_small_long", 0));
+            assertEquals(9007199254740993L, prefs.getLong("backup_large_long", 0));
+            assertEquals(2f, prefs.getFloat("backup_whole_float", 0), 0);
+            assertEquals(1.25f, prefs.getFloat("backup_decimal", 0), 0);
+            assertEquals(-17, prefs.getInt("backup_int", 0));
+        } finally {
+            prefs.edit().remove("backup_small_long").remove("backup_large_long")
+                    .remove("backup_whole_float").remove("backup_decimal").remove("backup_int").commit();
+        }
+    }
+
+    @Test public void failedRestoreSectionDoesNotPublishRulesOrAliases() throws Exception {
+        File blocked = temporaryFolder.newFile("blocked-files-directory");
+        Context failing = new android.content.ContextWrapper(context) {
+            @Override public File getFilesDir() { return blocked; }
+            @Override public Context getApplicationContext() { return this; }
+        };
+        StringWriter original = new StringWriter();
+        NotificationRuleManager.saveUserRuleSettings(context, original);
+        NotificationRuleManager.UserRuleSettings replacement = NotificationRuleManager.prepareUserRuleSettings(
+                new java.io.StringReader(original.toString()));
+        List<NotificationRule> live = NotificationRuleManager.getUserRules(context);
+        replacement.userRules.add(new NotificationRule("backup-only", NotificationRule.AppliesToEntry.any(), "hello"));
+        assertFalse(NotificationRuleManager.restoreUserRuleSettings(failing, replacement));
+        org.junit.Assert.assertSame(live, NotificationRuleManager.getUserRules(context));
+        for (NotificationRule rule : live) assertFalse("backup-only".equals(rule.getName()));
+
+        CommandAliasManager aliases = new CommandAliasManager(failing);
+        CommandAliasManager.CommandAlias current = CommandAliasManager.CommandAlias.raw("current", "<text>", "NOTICE ${text}");
+        aliases.getUserAliases().add(current);
+        List<CommandAliasManager.CommandAlias> imported = java.util.Collections.singletonList(
+                CommandAliasManager.CommandAlias.raw("incoming", "<text>", "NOTICE ${text}"));
+        assertFalse(aliases.restoreUserSettings(imported));
+        assertEquals(1, aliases.getUserAliases().size());
+        org.junit.Assert.assertSame(current, aliases.getUserAliases().get(0));
+    }
+
+    @Test public void stagedCountersUseUniqueConversationRowsBeforeInstallation() throws Exception {
+        UUID server = UUID.randomUUID();
+        File source = new File(temporaryFolder.getRoot(), "old-counts.db");
+        File target = new File(temporaryFolder.getRoot(), "staged-counts.db");
+        try (android.database.sqlite.SQLiteDatabase db =
+                     android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(source, null)) {
+            db.execSQL("CREATE TABLE notification_count (server TEXT, channel TEXT, count INTEGER, firstMessageId TEXT)");
+            db.setVersion(2);
+            db.execSQL("INSERT INTO notification_count VALUES (?, '#room', 7, 'first')", new Object[]{server.toString()});
+            db.execSQL("INSERT INTO notification_count VALUES (?, '#room', 9, 'duplicate')", new Object[]{server.toString()});
+            db.execSQL("INSERT INTO notification_count VALUES (?, '#other', 2, NULL)", new Object[]{server.toString()});
+        }
+        BackupManager.prepareCounts(source, target);
+        try (android.database.sqlite.SQLiteDatabase db =
+                     android.database.sqlite.SQLiteDatabase.openDatabase(target.getPath(), null,
+                             android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
+             android.database.Cursor rows = db.rawQuery(
+                     "SELECT channel, count, firstMessageId FROM notification_count ORDER BY channel", null)) {
+            assertEquals(2, rows.getCount());
+            assertTrue(rows.moveToFirst());
+            assertEquals("#other", rows.getString(0));
+            assertEquals(2, rows.getInt(1));
+            assertTrue(rows.isNull(2));
+            assertTrue(rows.moveToNext());
+            assertEquals("#room", rows.getString(0));
+            assertEquals(7, rows.getInt(1));
+            assertEquals("first", rows.getString(2));
+        }
+    }
+
+    @Test public void malformedCounterRowsAreRejectedDuringPreflight() throws Exception {
+        UUID server = UUID.randomUUID();
+        File source = new File(temporaryFolder.getRoot(), "bad-counts.db");
+        File target = new File(temporaryFolder.getRoot(), "rejected-counts.db");
+        try (android.database.sqlite.SQLiteDatabase db =
+                     android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(source, null)) {
+            db.execSQL("CREATE TABLE notification_count (server TEXT, channel TEXT, count INTEGER, firstMessageId TEXT)");
+            db.setVersion(2);
+            db.execSQL("INSERT INTO notification_count VALUES (?, NULL, 7, 'first')", new Object[]{server.toString()});
+        }
+        try {
+            BackupManager.prepareCounts(source, target);
+            fail("Invalid counter row accepted");
+        } catch (IOException expected) {
+            assertEquals("Invalid notification counter row", expected.getMessage());
+        }
+    }
+
+    @Test public void failedLiveRestoreKeepsProtectionAndDisablesMaintenanceUntilExplicitRetry() throws Exception {
+        ServerConfigData server = createOrderedServer("Restore failure");
+        String protection = io.mrarm.irc.identity.PrivateHistoryManager.PROTECTED_PREFIX + server.uuid;
+        android.content.SharedPreferences prefs = DefaultPreferences.get(context);
+        prefs.edit().putStringSet(protection, java.util.Collections.singleton("keep")).commit();
+        File backup = new File(temporaryFolder.getRoot(), "interrupted-restore.zip");
+        BackupManager.createBackup(context, backup, null);
+        File config = new File(ServerConfigManager.getInstance(context)
+                .getServerSSLCertsFile(server.uuid).getParentFile(), "server-" + server.uuid + ".json");
+        File blocked = new File(config.getPath() + ".new");
+        assertTrue(blocked.mkdir());
+        File child = new File(blocked, "keep");
+        assertTrue(child.createNewFile());
+        try {
+            try {
+                BackupManager.restoreBackup(context, backup, null);
+                fail("Expected live restore failure");
+            } catch (IOException expected) {
+                assertTrue(RestoreSafety.isIncomplete(context));
+                assertTrue(RestoreSafety.shouldWarn(context));
+                assertEquals(java.util.Collections.singleton("keep"), prefs.getStringSet(protection, null));
+                assertNull(RestoreSafety.tryMaintenance(context));
+                io.mrarm.irc.identity.PrivateHistoryManager.reconcileProtections(context,
+                        server.uuid, java.util.Collections.emptySet());
+                assertTrue(prefs.contains(protection));
+            }
+        } finally {
+            child.delete();
+            blocked.delete();
+        }
+        BackupManager.restoreBackup(context, backup, null);
+        assertFalse(RestoreSafety.isIncomplete(context));
+        assertFalse(prefs.contains(protection));
+        try (RestoreSafety.Maintenance lease = RestoreSafety.tryMaintenance(context)) {
+            assertNotNull(lease);
+        }
+    }
+
+    @Test public void invalidArchiveDoesNotStartRecoverySession() throws Exception {
+        File invalid = temporaryFolder.newFile("invalid-archive.zip");
+        try {
+            BackupManager.restoreBackup(context, invalid, null);
+            fail("Invalid backup accepted");
+        } catch (IOException expected) {
+            assertFalse(RestoreSafety.isIncomplete(context));
+        }
     }
 }

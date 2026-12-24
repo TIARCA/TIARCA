@@ -198,6 +198,7 @@ public class DrawerMenuListAdapter extends RecyclerView.Adapter<RecyclerView.Vie
     }
 
     public void notifyChannelUnreadCountChanged(ServerConnectionInfo connection, String channel) {
+        if(!connection.isExpandedInDrawer())return;
         int channelIndex = connection.getChannels().indexOf(channel);
         if (channelIndex == -1)
             return;

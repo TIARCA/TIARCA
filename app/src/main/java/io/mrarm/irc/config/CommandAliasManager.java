@@ -2,11 +2,7 @@ package io.mrarm.irc.config;
 
 import android.content.Context;
 
-import java.io.BufferedReader;
-import java.io.BufferedWriter;
 import java.io.File;
-import java.io.FileReader;
-import java.io.FileWriter;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
@@ -46,7 +42,7 @@ public class CommandAliasManager {
     private static CommandAliasManager sInstance;
 
     private Context mContext;
-    private List<CommandAlias> mUserAliases;
+    private volatile List<CommandAlias> mUserAliases;
 
     static {
         sDefaultVariables = new SimpleTextVariableList();
@@ -95,7 +91,7 @@ public class CommandAliasManager {
         sDefaultAliases.add(CommandAlias.raw(name, syntax, command + " ${args}"));
     }
 
-    public static CommandAliasManager getInstance(Context context) {
+    public static synchronized CommandAliasManager getInstance(Context context) {
         if (sInstance == null)
             sInstance = new CommandAliasManager(context.getApplicationContext());
         return sInstance;
@@ -107,39 +103,54 @@ public class CommandAliasManager {
 
     public CommandAliasManager(Context context) {
         mContext = context != null ? context.getApplicationContext() : null;
-        mUserAliases = new ArrayList<>();
+        mUserAliases = new java.util.concurrent.CopyOnWriteArrayList<>();
         if (mContext != null)
             loadUserSettings();
     }
 
+    // Legacy backups used either a bare array or an object (including {}).
+    static List<CommandAlias> prepareUserSettings(Reader reader) {
+        JsonElement element = SettingsHelper.getGson().fromJson(reader, JsonElement.class);
+        if (element == null || element.isJsonNull())
+            throw new IllegalArgumentException("Invalid command alias settings");
+        if (element.isJsonObject()) {
+            JsonObject obj = element.getAsJsonObject();
+            if (!obj.has("userAliases")) {
+                if (obj.size() == 0) return java.util.Collections.emptyList();
+                throw new IllegalArgumentException("Missing command aliases");
+            }
+            element = obj.get("userAliases");
+        }
+        if (!element.isJsonArray())
+            throw new IllegalArgumentException("Invalid command alias list");
+        List<CommandAlias> loaded = SettingsHelper.getGson().fromJson(element, USER_ALIASES_LIST_TYPE);
+        for (CommandAlias alias : loaded) {
+            if (alias == null || alias.name == null || alias.syntax == null || alias.text == null
+                    || alias.mode < CommandAlias.MODE_MESSAGE || alias.mode > CommandAlias.MODE_RAW
+                    || (alias.mode == CommandAlias.MODE_MESSAGE && alias.channel == null)
+                    || alias.getSyntaxParser() == null)
+                throw new IllegalArgumentException("Invalid command alias");
+        }
+        return loaded;
+    }
+
+    synchronized void installUserSettings(List<CommandAlias> loaded) {
+        mUserAliases = new java.util.concurrent.CopyOnWriteArrayList<>(loaded);
+    }
+
     public void loadUserSettings(Reader reader) {
         try {
-            JsonElement element = SettingsHelper.getGson().fromJson(reader, JsonElement.class);
-            List<?> loaded = null;
-            if (element != null) {
-                if (element.isJsonObject()) {
-                    JsonObject obj = element.getAsJsonObject();
-                    if (obj.has("userAliases")) {
-                        loaded = SettingsHelper.getGson().fromJson(obj.get("userAliases"), USER_ALIASES_LIST_TYPE);
-                    }
-                } else if (element.isJsonArray()) {
-                    loaded = SettingsHelper.getGson().fromJson(element, USER_ALIASES_LIST_TYPE);
-                }
-            }
-            mUserAliases = sanitizeUserAliases(loaded);
-        } catch (Exception e) {
-            if (mUserAliases == null)
-                mUserAliases = new ArrayList<>();
+            installUserSettings(prepareUserSettings(reader));
+        } catch (RuntimeException error) {
+            android.util.Log.w("CommandAliases", "Invalid alias settings; preserving current rules", error);
         }
     }
 
     public void loadUserSettings() {
-        try {
-            loadUserSettings(new BufferedReader(new FileReader(
-                    new File(mContext.getFilesDir(), ALIASES_PATH))));
-        } catch (Exception ignored) {
-            if (mUserAliases == null)
-                mUserAliases = new ArrayList<>();
+        try (Reader reader=BackupManager.openAtomicReader(new File(mContext.getFilesDir(),ALIASES_PATH))) {
+            loadUserSettings(reader);
+        } catch (IOException ignored) {
+            // Missing on first launch, or temporarily unavailable.
         }
     }
 
@@ -165,22 +176,30 @@ public class CommandAliasManager {
         return result;
     }
 
-    public void saveUserSettings(Writer writer) {
-        UserAliasesSettings settings = new UserAliasesSettings();
-        settings.userAliases = mUserAliases;
-        SettingsHelper.getGson().toJson(settings, writer);
+    public synchronized void saveUserSettings(Writer writer) {
+        SettingsHelper.getGson().toJson(snapshot(mUserAliases), writer);
     }
 
-    public boolean saveUserSettings() {
-        try {
-            BufferedWriter writer = new BufferedWriter(new FileWriter(
-                    new File(mContext.getFilesDir(), ALIASES_PATH)));
-            saveUserSettings(writer);
-            writer.close();
-            return true;
-        } catch (IOException ignored) {
-        }
-        return false;
+    synchronized java.io.InputStream exportSettings() {return BackupManager.jsonStream(snapshot(mUserAliases));}
+
+    private static UserAliasesSettings snapshot(List<CommandAlias> aliases) {
+        UserAliasesSettings settings = new UserAliasesSettings();
+        settings.userAliases = new ArrayList<>(aliases);
+        return settings;
+    }
+
+    public synchronized boolean saveUserSettings() {
+        return persist(mUserAliases);
+    }
+
+    synchronized boolean restoreUserSettings(List<CommandAlias> prepared) {
+        if (!persist(prepared)) return false;
+        installUserSettings(prepared);
+        return true;
+    }
+
+    private boolean persist(List<CommandAlias> aliases) {
+        return BackupManager.persistJson(mContext,ALIASES_PATH,snapshot(aliases),"CommandAliases");
     }
 
     public static class UserAliasesSettings {
@@ -233,17 +252,22 @@ public class CommandAliasManager {
         return buf.toString();
     }
 
-    private List<CommandAlias> mAliasesStack = new ArrayList<>();
-
     public ProcessCommandResult processCommand(ServerConnectionData connectionData,
                                                String command, SimpleTextVariableList vars) {
+        return processCommand(connectionData, command, vars, new ArrayList<>());
+    }
+
+    private ProcessCommandResult processCommand(ServerConnectionData connectionData,
+                                               String command, SimpleTextVariableList vars,
+                                               List<CommandAlias> aliasesStack) {
+        if (command == null || command.trim().isEmpty()) return null;
         String[] args = command.split(" ");
         CommandAlias alias = findCommandAlias(connectionData, args);
         if (alias == null)
             return null;
         SimpleTextVariableList varsCopy = null;
         if (alias.mode == CommandAlias.MODE_CLIENT) {
-            if (mAliasesStack.contains(alias))
+            if (aliasesStack.contains(alias))
                 throw new RuntimeException("Commands cannot be recursive");
             varsCopy = new SimpleTextVariableList(vars);
         }
@@ -258,9 +282,13 @@ public class CommandAliasManager {
         } else if (alias.mode == CommandAlias.MODE_CLIENT) {
             if (processedText.startsWith("/"))
                 processedText = processedText.substring(1);
-            mAliasesStack.add(alias);
-            ProcessCommandResult ret = processCommand(connectionData, processedText, varsCopy);
-            mAliasesStack.remove(mAliasesStack.size() - 1);
+            aliasesStack.add(alias);
+            ProcessCommandResult ret;
+            try {
+                ret = processCommand(connectionData, processedText, varsCopy, aliasesStack);
+            } finally {
+                aliasesStack.remove(aliasesStack.size() - 1);
+            }
             if (ret == null)
                 throw new RuntimeException("Failed to process subcommand");
             return ret;
@@ -287,12 +315,15 @@ public class CommandAliasManager {
         public CommandAlias() {
         }
 
-        public CommandAliasSyntaxParser getSyntaxParser() {
+        public synchronized CommandAliasSyntaxParser getSyntaxParser() {
             if (syntaxParser != null && syntaxParser.getSyntax().equals(syntax))
                 return syntaxParser;
+            syntaxParser = null;
+            if (syntax == null) return null;
             try {
                 syntaxParser = new CommandAliasSyntaxParser(syntax);
             } catch (ParseException ignored) {
+                // Invalid edits cannot fall back to a parser for the old syntax.
             }
             return syntaxParser;
         }

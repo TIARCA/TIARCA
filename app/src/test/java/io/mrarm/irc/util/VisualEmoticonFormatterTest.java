@@ -18,6 +18,15 @@ import org.robolectric.annotation.Config;
 public class VisualEmoticonFormatterTest {
 
     @Test
+    public void undecoratedTextReusesOriginalWithoutAllocatingSpans() {
+        String raw="ordinary text";
+        org.junit.Assert.assertSame(raw,VisualEmoticonFormatter.decorate(raw));
+        SpannableString linked=new SpannableString("https://example.org/a:)");
+        linked.setSpan(new URLSpan("https://example.org/a:)"),0,linked.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        org.junit.Assert.assertSame(linked,VisualEmoticonFormatter.decorate(linked));
+    }
+
+    @Test
     public void originalTextIsPreservedForCopyAndIrc() {
         String raw = "Ciao :) :o :O :| :] :-] :|] :poop:";
         CharSequence decorated = VisualEmoticonFormatter.decorate(raw);

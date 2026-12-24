@@ -24,6 +24,8 @@ public class BatchCapability extends Capability {
         return new String[] { "BATCH" };
     }
 
+    @Override public void onDisabled(ServerConnectionData connection){batches.clear();}
+
     private BatchInfo getBatchForTags(Map<String, String> tags) {
         if (tags.containsKey("batch")) {
             String batchName = tags.get("batch");

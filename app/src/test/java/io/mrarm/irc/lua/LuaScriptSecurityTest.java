@@ -14,8 +14,8 @@ public class LuaScriptSecurityTest {
     private static final String OTHER_SERVER = "22d1fa48-7d17-4cab-a34c-88d63cd9885a";
 
     private LuaScriptStore.Script approved(boolean send) {
-        return new LuaScriptStore.Script(SCRIPT_ID, "example.lua", "a", SERVER_ID,
-                true, send, "");
+        return new LuaScriptStore.Script(SCRIPT_ID, "example.lua", "a", java.util.Collections.singletonList(SERVER_ID),
+                true, send, false, false, false, "");
     }
 
     @Test public void repliesRequireSeparateSendConsent() {
@@ -84,8 +84,8 @@ public class LuaScriptSecurityTest {
     }
 
     @Test public void retiredOrFaultyScriptCannotSend() {
-        LuaScriptStore.Script disabled = new LuaScriptStore.Script(
-                SCRIPT_ID, "example.lua", "a", SERVER_ID, false, true, "");
+        LuaScriptStore.Script disabled = new LuaScriptStore.Script(SCRIPT_ID, "example.lua", "a", java.util.Collections.singletonList(SERVER_ID),
+                false, true, false, false, false, "");
         assertFalse(LuaActionPolicy.permitsSend(disabled, SERVER_ID, "#chat",
                 "message", "#chat", "Hello"));
     }

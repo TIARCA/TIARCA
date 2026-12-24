@@ -19,6 +19,15 @@ public class LuaNetworkIsolationTest {
     private static final String B = "22d1fa48-7d17-4cab-a34c-88d63cd9885a";
     private static final String SCRIPT = "0a14a509-49e4-4d79-8884-9504e76a252f";
 
+    private static LuaIdentityQuery.Result roster(ServerConnectionData data, String channel) {
+        return LuaIdentityQuery.parse(channel, String.join("\t", "r", "token", "0", "100",
+                "", "", "", "", "", "")).execute(data);
+    }
+
+    private static LuaIdentityQuery.Result channels(ServerConnectionData data) {
+        return LuaIdentityQuery.parse("", "c\ttoken").execute(data);
+    }
+
     @Test public void identicalChannelAndNickOnTwoNetworksKeepSeparateRosters()
             throws Exception {
         ServerConnectionData first = new ServerConnectionData();
@@ -40,33 +49,37 @@ public class LuaNetworkIsolationTest {
         second.getJoinedChannelData("#shared").setMembers(
                 Collections.singletonList(new ChannelData.Member(bId,
                         new ModeList(""), new NickPrefixList(""))));
+        first.getIdentityCache().memberJoined("#shared", "Sam");
+        second.getIdentityCache().memberJoined("#shared", "Sam");
         first.getIdentityCache().note("Sam", "a", "alpha.example", "aAccount");
         second.getIdentityCache().note("Sam", "b", "beta.example", "bAccount");
 
         assertEquals(Arrays.asList("#only-a", "#shared"),
-                LuaChannelSnapshot.capture(first).names);
+                channels(first).channels.names);
         assertEquals(Arrays.asList("#only-b", "#shared"),
-                LuaChannelSnapshot.capture(second).names);
+                channels(second).channels.names);
 
-        LuaUserSnapshot fromA = LuaUserSnapshot.capture(first, "#shared");
-        LuaUserSnapshot fromB = LuaUserSnapshot.capture(second, "#shared");
+        LuaUserSnapshot fromA = roster(first, "#shared").users;
+        LuaUserSnapshot fromB = roster(second, "#shared").users;
         assertEquals(Arrays.asList("Sam", "@", "a", "alpha.example", "aAccount"),
                 fromA.fields);
         assertEquals(Arrays.asList("Sam", "", "b", "beta.example", "bAccount"),
                 fromB.fields);
-        assertEquals(0, LuaUserSnapshot.capture(first, "#only-b").fields.size());
-        assertEquals(0, LuaUserSnapshot.capture(second, "#only-a").fields.size());
+        assertEquals("unavailable", roster(first, "#only-b").status);
+        assertEquals("unavailable", roster(second, "#only-a").status);
+        assertEquals(0, roster(first, "#only-b").users.fields.size());
+        assertEquals(0, roster(second, "#only-a").users.fields.size());
 
         // Clearing a disconnected network does not flush the other cache.
         first.getIdentityCache().clear();
-        assertEquals("", LuaUserSnapshot.capture(first, "#shared").fields.get(3));
+        assertEquals("", roster(first, "#shared").users.fields.get(3));
         assertEquals("beta.example",
-                LuaUserSnapshot.capture(second, "#shared").fields.get(3));
+                roster(second, "#shared").users.fields.get(3));
     }
 
     @Test public void sendWhoAndModerationCannotCrossApprovedNetwork() {
-        LuaScriptStore.Script script = new LuaScriptStore.Script(SCRIPT,
-                "one-network.lua", "digest", A, true, true, true, true, "");
+        LuaScriptStore.Script script = new LuaScriptStore.Script(SCRIPT, "one-network.lua", "digest", java.util.Collections.singletonList(A),
+                true, true, true, true, false, "");
         assertTrue(LuaActionPolicy.permitsSend(script, A, "#shared",
                 "message", "#shared", "Hello"));
         assertFalse(LuaActionPolicy.permitsSend(script, B, "#shared",

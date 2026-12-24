@@ -31,6 +31,19 @@ public class OutgoingMessageTrackerTest {
         return c.getMessageStorageApi().getMessages(target, 10, new MessageFilterOptions(),
                 null, null, null).get().getMessages();
     }
+    @Test public void localIdentitySurvivesFailedSendAndCacheReset() throws Exception {
+        ServerConnectionData c=connection();
+        c.getIdentityCache().note("self","ident","host","account");
+        MessagePrefix sender=new MessagePrefix(c);
+        c.getIdentityCache().clear();
+        new MessageCommandHandler().handleLocal(c,sender,"PRIVMSG",Arrays.asList("Mario","test"),
+                Collections.emptyMap(),DeliveryState.FAILED,"IO");
+        MessageInfo m=messages(c,"Mario").get(0);
+        assertEquals(DeliveryState.FAILED,m.getDeliveryState());
+        assertEquals("account",m.getSender().getObservedAccount());
+        assertEquals("ident",m.getSender().getUser());
+        assertEquals("host",m.getSender().getHost());
+    }
     @Test public void echoReplacesPendingAndKeepsReplyId() throws Exception {
         ServerConnectionData c = connection();
         Map<String,String> tags = new HashMap<>();

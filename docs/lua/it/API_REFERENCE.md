@@ -13,10 +13,10 @@
 | `tiarca.pm(nick, testo)` | Richiede PVT al mittente ammesso di un messaggio in canale | Invio; evento compatibile |
 | `tiarca.close_pms()` | Chiude PVT dello script, non manuali | Comando locale `mod close`; selezione multipla non inclusa #303 |
 | `tiarca.notice(nick, testo)` | Come `pm`, tramite NOTICE | Invio; evento compatibile |
-| `tiarca.identity_v2()` | Opt-in per VM; solo inizializzazione | Nessuno |
-| `tiarca.get_channels()` / `tiarca.get_channels(token)` | Legacy snapshot max 32; v2 risposta identity | Legacy callback; v2 comando locale |
+| `tiarca.identity_v2()` | Marcatore facoltativo di inizializzazione; API identità asincrona sempre attiva | Nessuno |
+| `tiarca.get_channels(token, offset?)` | Pagine asincrone fino a 32 canali | Comando locale o continuazione corrispondente |
 | `tiarca.get_user(canale, nick, token)` | V2 lookup puntuale asincrono | Identità; comando locale o evento IRC stesso canale |
-| `tiarca.get_users(canale)` / `tiarca.get_users(canale, opzioni)` | Legacy max 128; v2 filtrato e paginato | Identità; legacy canale corrente, v2 comando locale o continuazione |
+| `tiarca.get_users(canale, opzioni)` | Roster asincrono filtrato e paginato | Identità; comando locale o continuazione corrispondente |
 | `tiarca.refresh_users(canale)` | Richiede WHO/WHOX asincrono; massimo una richiesta/minuto per script | Identità; comando locale |
 | `tiarca.maskfind(canale, pattern)` | Ricerca WHO/WHOX strutturata, mostra risultati locali; non restituisce subito le corrispondenze | Identità; comando esplicito |
 | `tiarca.show(titolo, testo)` | Risultato locale: titolo 1–96 byte, testo 1–512 byte | Dentro callback |
@@ -29,7 +29,7 @@
 | `tiarca.journal.export(hours?)` | Richiede selettore Android per il JSONL della rete corrente, completo o ultime 1–8760 ore | Dati persistenti; comando locale |
 | `tiarca.journal.rotate()` | Archivia senza distruggere il JSONL attivo e richiede la condivisione Android; le nuove righe partono da un registro vuoto | Dati persistenti; comando locale |
 | `tiarca.journal.export_archive()` | Riesporta l'ultimo archivio privato conservato dopo la rotazione | Dati persistenti; comando locale |
-| `tiarca.last_message(canale, nick, token)` | Cerca fino a 200 messaggi pubblici SQLite e invia evento `history` solo allo script richiedente | Dati persistenti + Identità; dopo evento `kick`, `ban`, `moderation_log`; stesso canale |
+| `tiarca.last_message(canale, nick, token)` | Cerca nella cronologia pubblica SQLite conservata a blocchi, fermandosi al primo messaggio corrispondente non successivo all'evento; invia `history` solo allo script richiedente | Dati persistenti + Identità; dopo evento `kick`, `ban`, `moderation_log`; stesso canale |
 | `tiarca.kick(canale, nick, motivo)` | Richiede KICK | Moderazione; OP |
 | `tiarca.eject(canale, nick, motivo)` | Espulsione manuale: due `TBAN` da `6h` limitati all'host ridotto (`N:*!*@host` per bloccare i cambi nick, `m:U:*!*@host` per il mute), eventuale `-v`, KICK e ban senza scadenza `R:account` se osservato, `nick!*@*` e `account!*@*` se diverso. Non imposta né rimuove il `+N` globale del canale. Richiede extban InspIRCd `N`, `m`, `U` (e `R` per account) e un host osservato; cloak non riducibili, IPv6 e host corti usano l'host intero. Se manca l'host, viene richiesto WHOIS e verificata la continuità dell'identità prima di moderare | Identità e Moderazione; OP; solo comando locale |
 | `tiarca.eject_real(canale, nick, motivo)` | Come eject, ma i due TBAN da 6h usano `N:a:` e `m:U:a:` con host ridotto + realname osservato. Richiede `a:` annunciato e realname ASCII utilizzabile; spazi e caratteri jolly diventano wildcard di un carattere. Se il realname manca, il client richiede WHOIS e ripete le verifiche di identità e autorizzazione prima di moderare. Nessun ripiego automatico sul solo host. | Identità e Moderazione; OP; solo comando locale |
@@ -69,3 +69,7 @@ Digita `/lua ping`. Non viene inviato alcun messaggio IRC.
 V4 privilegia account osservato anche per ban temporanei se supportato. Gate voice V4 limitato a `automod_v4.lua`, mittente e consensi; halfop e superiori protetti nella moderazione ordinaria V4. [Migrazione](MIGRATION.md) per scope, token, filtri e limiti.
 
 Nelle richieste roster v2, l'opzione `state=true` aggiunge `event.channel_modes` nella prima pagina (osservazioni locali limitate; `channel_modes_partial=true`). Mantenere l'opzione identica nelle pagine successive. I valori potenzialmente contenenti chiavi sono oscurati. `event.user` ed `event.users` includono `realname` quando osservato.
+
+**Metadati nativi V4.** Su un messaggio live di canale idoneo, `automod_v4.lua` può ricevere `event.sender.archive_identity` come `native|generation|revision|archive-instance|node|flags|node,node,...`. Istanza vuota e nodo zero indicano indisponibilità. Flag 0 indica una proiezione limitata completa; flag 4 indica la consegna del solo nodo osservato quando la componente non entra nella proiezione IPC o non è verificabile entro tale proiezione. Il coordinatore può espandere la componente verificata per campioni e infrazioni senza trasferirla integralmente a Lua. L'archivio è locale; generazione/revisione non sono chiavi identitarie persistenti. Non costituisce autorizzazione a moderare. Nessuna WHO automatica o riconoscimento Lua di fallback. Vedi la [guida V4 corrente](../../lua-examples/AUTOMOD_V4.md).
+
+**Confini delle risorse.** Ingresso e slot degli script ordinari sono limitati separatamente (32 ciascuno); la saturazione è riportata nella diagnostica e può rifiutare lavoro. AutoMod e Harvester hanno percorsi differiti indipendenti. Il roster analizza fino a 65.536 membri osservati per cattura, consegna fino a 128 per pagina e continua fino a esaurimento. L'elenco canali non ha un tetto fisso di pagine. Entrambe le continuazioni sono a uso singolo, vincolate alla stessa connessione e scadono dopo 180 secondi senza avanzamento. Restano le quote heap, istruzioni, sorgente, storage e azioni della sandbox.

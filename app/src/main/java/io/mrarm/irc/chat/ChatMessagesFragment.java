@@ -1,8 +1,6 @@
 package io.mrarm.irc.chat;
 
-import android.app.Activity;
 import android.app.AlertDialog;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -49,6 +47,9 @@ import io.mrarm.irc.ChannelNotificationManager;
 import io.mrarm.irc.MainActivity;
 import io.mrarm.irc.NotificationManager;
 import io.mrarm.irc.R;
+import android.view.ActionMode;
+import java.util.Objects;
+import io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi;
 import io.mrarm.irc.ServerConnectionInfo;
 import io.mrarm.irc.ServerConnectionManager;
 import io.mrarm.irc.lua.MaskFinderStatusMessageInfo;
@@ -76,14 +77,27 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
 
     private static final MessageFilterOptions sFilterJoinParts;
 
-    private List<NickWithPrefix> mMembers = null;
+    private volatile MemberSnapshot mMembers = new MemberSnapshot(Collections.emptyList());
+
+    /** One published roster snapshot for both completion and incoming-message membership checks. */
+    static final class MemberSnapshot {
+        final List<NickWithPrefix> members;
+        private final java.util.Set<String> nicks=new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        MemberSnapshot(List<NickWithPrefix> members){
+            this.members=Collections.unmodifiableList(new ArrayList<>(members));
+            for(NickWithPrefix member:this.members)
+                if(member!=null&&member.getNick()!=null)nicks.add(member.getNick());
+        }
+        boolean contains(String nick){return nick!=null&&nicks.contains(nick);}
+    }
 
     private ServerConnectionInfo mConnection;
     private String mChannelName;
+    private String mPrivateHistoryViewToken;
     private String mChannelTopic;
     private MessageSenderInfo mChannelTopicSetBy;
     private Date mChannelTopicSetOn;
-    private RecyclerView mRecyclerView;
+    private volatile RecyclerView mRecyclerView;
     private ChatSelectTouchListener mSelectTouchListener;
     private volatile boolean mDestroyed;
     private ScrollPosLinearLayoutManager mLayoutManager;
@@ -106,7 +120,6 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
     private MessageId mUnreadCheckFor;
     private volatile boolean mIsResumed;
     private volatile boolean mMessagesChangedWhilePaused;
-    private volatile boolean mStatusChangedWhilePaused;
     private boolean mMessagesReleased;
     private final Runnable mReleaseOffscreenMessages = () -> {
         if (mIsResumed)
@@ -173,10 +186,8 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
             mAdapter = new ChatMessagesAdapter(this, new ArrayList<>(), new ArrayList<>());
             mAdapter.setMessageFont(ChatSettings.getFont(), ChatSettings.getFontSize());
 
-            Log.i(TAG, "Request message list for: " + mChannelName);
             connectionInfo.getApiInstance().getChannelInfo(mChannelName,
                     (ChannelInfo channelInfo) -> {
-                        Log.i(TAG, "Got channel info " + mChannelName);
                         mChannelTopic = channelInfo.getTopic();
                         mChannelTopicSetBy = channelInfo.getTopicSetBy();
                         mChannelTopicSetOn = channelInfo.getTopicSetOn();
@@ -200,22 +211,9 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
             mStatusAdapter = new ServerStatusMessagesAdapter(mConnection, new StatusMessageList(new ArrayList<>()));
             mStatusAdapter.setMessageFont(ChatSettings.getFont(), ChatSettings.getFontSize());
 
-            Log.i(TAG, "Request status message list");
-            connectionInfo.getApiInstance().getStatusMessages(100, null,
-                    (StatusMessageList messages) -> {
-                        Log.i(TAG, "Got server status message list: " +
-                                messages.getMessages().size() + " messages");
-                        updateMessageList(() -> {
-                            mStatusMessages = messages.getMessages();
-                            mStatusAdapter.setMessages(messages);
-                            if (mRecyclerView != null)
-                                mRecyclerView.scrollToPosition(mStatusAdapter.getItemCount() - 1);
-                            if (!mNeedsUnsubscribeStatusMessages) {
-                                connectionInfo.getApiInstance().subscribeStatusMessages(ChatMessagesFragment.this, null, null);
-                                mNeedsUnsubscribeStatusMessages = true;
-                            }
-                        });
-                    }, null);
+            connectionInfo.getApiInstance().subscribeStatusMessages(this,null,null);
+            mNeedsUnsubscribeStatusMessages=true;
+            reloadStatusMessages();
         }
 
         SettingsHelper.registerCallbacks(this);
@@ -258,6 +256,7 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
         mLayoutManager = new ScrollPosLinearLayoutManager(getContext());
         mLayoutManager.setStackFromEnd(true);
         mRecyclerView.setLayoutManager(mLayoutManager);
+        mRecyclerView.setItemAnimator(null);
 
         mRecyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
@@ -267,10 +266,8 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
                 checkForUnreadMessages();
                 updateReadPosition();
                 int firstVisible = mLayoutManager.findFirstVisibleItemPosition();
-                if (firstVisible >= 0 && firstVisible < LOAD_MORE_BEFORE_INDEX) {
-                    if (mIsLoadingMore || mLoadOlderIdentifier == null || !mAdapter.hasMessages())
-                        return;
-                    Log.i(TAG, "Load more (older): " + mChannelName);
+                if (firstVisible >= 0 && firstVisible < LOAD_MORE_BEFORE_INDEX &&
+                        !mIsLoadingMore && mLoadOlderIdentifier!=null && mAdapter.hasMessages()) {
                     mIsLoadingMore = true;
                     final int generation = mMessageWindowGeneration;
                     mConnection.getApiInstance().getMessageStorageApi().getMessages(mChannelName,
@@ -279,19 +276,23 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
                                 updateMessageList(() -> {
                                     if (generation != mMessageWindowGeneration)
                                         return;
+                                    if(!acceptPage(messages))return;
+                                    boolean trimStart=mLayoutManager!=null&&
+                                            mLayoutManager.findFirstVisibleItemPosition()>mAdapter.getItemCount()/2;
                                     mAdapter.addMessagesToTop(messages.getMessages(),
                                             messages.getMessageIds());
                                     mLoadOlderIdentifier = messages.getOlder();
+                                    trimMessageWindow(trimStart);
                                     mIsLoadingMore = false;
+                                    updateReadPosition();
                                 });
-                            }, null);
+                            }, error->paginationFailed(generation));
                 }
                 int lastVisible = mLayoutManager.findLastVisibleItemPosition();
                 if (lastVisible <= mAdapter.getItemCount() &&
                         lastVisible > mAdapter.getItemCount() - LOAD_MORE_BEFORE_INDEX) {
                     if (mIsLoadingMore || mLoadNewerIdentifier == null || !mAdapter.hasMessages())
                         return;
-                    Log.i(TAG, "Load more (newer): " + mChannelName);
                     mIsLoadingMore = true;
                     final int generation = mMessageWindowGeneration;
                     mConnection.getApiInstance().getMessageStorageApi().getMessages(mChannelName,
@@ -300,12 +301,17 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
                                 updateMessageList(() -> {
                                     if (generation != mMessageWindowGeneration)
                                         return;
+                                    if(!acceptPage(messages))return;
+                                    boolean trimStart=mLayoutManager==null||
+                                            mLayoutManager.findFirstVisibleItemPosition()>=mAdapter.getItemCount()/2;
                                     mAdapter.addMessagesToBottom(messages.getMessages(),
                                             messages.getMessageIds());
                                     mLoadNewerIdentifier = messages.getNewer();
+                                    trimMessageWindow(trimStart);
                                     mIsLoadingMore = false;
+                                    updateReadPosition();
                                 });
-                            }, null);
+                            }, error->paginationFailed(generation));
                 }
             }
         });
@@ -317,9 +323,9 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
 
             ChatSelectTouchListener selectTouchListener = new ChatSelectTouchListener(mRecyclerView);
             mSelectTouchListener = selectTouchListener;
-            selectTouchListener.setActionModeStateCallback((android.view.ActionMode actionMode,
+            selectTouchListener.setActionModeStateCallback((ActionMode actionMode,
                                                             boolean visible) -> {
-                if (actionMode.getType() == android.view.ActionMode.TYPE_FLOATING)
+                if (actionMode.getType() == ActionMode.TYPE_FLOATING)
                     return;
                 ((ChatFragment) getParentFragment()).setTabsHidden(visible);
             });
@@ -331,16 +337,16 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
             mRecyclerView.setAdapter(mStatusAdapter);
         }
 
-        if (mIsResumed)
-            ((ChatFragment) getParentFragment()).getSendMessageHelper()
-                    .setCurrentChannel(mChannelName);
+        if (mIsResumed && getParentFragment() instanceof ChatFragment)
+            ((ChatFragment) getParentFragment()).scheduleComposerSync();
 
         updateUnreadCounter();
 
         // A near-message load can finish before this RecyclerView is created.
         // Finish any pending highlight once the view can actually scroll and flash.
-        mRecyclerView.post(() -> {
-            if (mPendingHighlightMessage != null && mAdapter != null && mRecyclerView != null)
+        RecyclerView recycler=mRecyclerView;
+        recycler.post(() -> {
+            if(mRecyclerView==recycler&&mPendingHighlightMessage!=null&&mAdapter!=null)
                 jumpToMessage(mPendingHighlightMessage, true);
         });
 
@@ -439,8 +445,9 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
                 mRecyclerView.getPaddingBottom());
         mLayoutManager.scrollToPositionWithOffset(index,
                 mRecyclerView.getPaddingTop() + available / 2);
-        mRecyclerView.post(() -> {
-            if (mRecyclerView == null || mAdapter == null || mLayoutManager == null)
+        RecyclerView recycler=mRecyclerView;
+        recycler.post(() -> {
+            if (mRecyclerView != recycler || mAdapter == null || mLayoutManager == null)
                 return;
             int current = mAdapter.findMessageWithId(id);
             if (current == -1)
@@ -461,6 +468,7 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
 
     @Override
     public void onDestroyView() {
+        cancelLivePosition();
         if (mSelectTouchListener != null) {
             mSelectTouchListener.dispose();
             mSelectTouchListener = null;
@@ -486,10 +494,10 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
     private boolean isPrivateConversation() {
         if (mChannelName == null || mChannelName.isEmpty() || mConnection == null)
             return false;
-        if (!(mConnection.getApiInstance() instanceof io.mrarm.chatlib.irc.ServerConnectionApi))
+        if (!(mConnection.getApiInstance() instanceof ServerConnectionApi))
             return false;
         io.mrarm.chatlib.irc.ServerConnectionData data =
-                ((io.mrarm.chatlib.irc.ServerConnectionApi) mConnection.getApiInstance())
+                ((ServerConnectionApi) mConnection.getApiInstance())
                         .getServerConnectionData();
         return !data.getSupportList().getSupportedChannelTypes().contains(mChannelName.charAt(0));
     }
@@ -497,6 +505,38 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
     private boolean hidesPresence() {
         return isPrivateConversation() ? !ChatSettings.shouldShowPrivatePresenceEvents()
                 : mConnection.shouldHideJoinPartMessages();
+    }
+
+    private void paginationFailed(int generation) {
+        updateMessageList(()->{
+            if(generation!=mMessageWindowGeneration)return;
+            mIsLoadingMore=false;
+            if(isPrivateConversation()&&mAdapter!=null)reloadMessages(null);
+        });
+    }
+
+    private boolean acceptPage(MessageList messages) {
+        if(mAdapter==null||mRecyclerView==null) {mIsLoadingMore=false;return false;}
+        if(isPrivateConversation())for(MessageId id:messages.getMessageIds())
+            if(!Objects.equals(mPrivateHistoryViewToken,
+                    SQLiteMessageStorageApi.privateHistoryViewToken(id))) {
+                reloadMessages(null);return false;
+            }
+        return true;
+    }
+
+    private void trimMessageWindow(boolean fromStart) {
+        if(mAdapter.getItemCount()<=ChatMessagesAdapter.WINDOW_ITEMS)return;
+        // Do not discard a physical boundary that cannot be paged back.
+        if(!(mConnection.getApiInstance().getMessageStorageApi() instanceof
+                SQLiteMessageStorageApi))return;
+        if(mSelectTouchListener!=null&&mSelectTouchListener.hasActiveSelection())mSelectTouchListener.clearSelection();
+        if(!mAdapter.trimWindow(fromStart))return;
+        MessageListAfterIdentifier cursor=SQLiteMessageStorageApi
+                .historyCursor(mAdapter.boundaryMessage(fromStart),!fromStart);
+        if(fromStart)mLoadOlderIdentifier=cursor;
+        else mLoadNewerIdentifier=cursor;
+        mUnreadCheckedFirst=-1;mUnreadCheckedLast=-1;
     }
 
     private void reloadMessages(MessageId nearMessage) {
@@ -520,12 +560,14 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
         ResponseCallback<MessageList> cb = (MessageList messages) -> {
             if (generation != mMessageWindowGeneration)
                 return;
-            Log.i(TAG, "Got message list for " + mChannelName + ": " +
-                    messages.getMessages().size() + " messages");
             updateMessageList(() -> {
                 if (generation != mMessageWindowGeneration)
                     return;
-                mAdapter.setMessages(messages.getMessages(), messages.getMessageIds());
+                java.util.List<MessageId> ids=messages.getMessageIds();
+                mPrivateHistoryViewToken=ids.isEmpty()?null:
+                        SQLiteMessageStorageApi.privateHistoryViewToken(ids.get(ids.size()-1));
+                if(mSelectTouchListener!=null&&mSelectTouchListener.hasActiveSelection())mSelectTouchListener.clearSelection();
+                mAdapter.setMessages(messages.getMessages(), ids);
                 if (mRecyclerView != null) {
                     int nearIndex = nearMessage == null ? -1 : mAdapter.findMessageWithId(nearMessage);
                     if (nearIndex >= 0) {
@@ -547,20 +589,19 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
                 mLoadOlderIdentifier = messages.getOlder();
                 mLoadNewerIdentifier = nearMessage == null ? null : messages.getNewer();
                 mIsLoadingMore = false;
-                if (!mNeedsUnsubscribeMessages) {
-                    mConnection.getApiInstance().getMessageStorageApi().subscribeChannelMessages(mChannelName, ChatMessagesFragment.this, null, null);
-                    mNeedsUnsubscribeMessages = true;
-                }
-            });
+             });
         };
         MessageStorageApi storage = mConnection.getApiInstance().getMessageStorageApi();
-        if (nearMessage != null) {
-            storage.getMessagesNear(mChannelName, nearMessage,
-                    getFilterOptions(), cb, null);
-        } else {
-            mConnection.getApiInstance().getMessageStorageApi().getMessages(mChannelName, 100,
-                    getFilterOptions(), null, cb, null);
+        if(!mNeedsUnsubscribeMessages) {
+            storage.subscribeChannelMessages(mChannelName,this,null,null);
+            mNeedsUnsubscribeMessages=true;
         }
+        io.mrarm.chatlib.ResponseErrorCallback failed=e->{
+            io.mrarm.irc.util.DiagnosticLog.w("HISTORY",()->"Message window read failed",e);
+            if(generation==mMessageWindowGeneration)mMessagesChangedWhilePaused=true;
+        };
+        if(nearMessage!=null)storage.getMessagesNear(mChannelName,nearMessage,getFilterOptions(),cb,failed);
+        else storage.getMessages(mChannelName,100,getFilterOptions(),null,cb,failed);
     }
 
     // Maintain the unread boundary and automatic read state without an in-chat banner.
@@ -607,6 +648,33 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
         ChatMessagesAdapter.Item item = position < 0 ? null : mAdapter.getMessage(position);
         return item instanceof ChatMessagesAdapter.MessageItem ?
                 ((ChatMessagesAdapter.MessageItem) item).mMessageId.toString() : null;
+    }
+
+    // Live appends share one viewport/read update per frame. Never apply an old
+    // scroll request to a newly loaded private-history window.
+    private boolean mLivePositionQueued,mLiveFollow;
+    private int mLivePositionGeneration;
+    private final Runnable mLivePositionUpdate=()->{
+        boolean follow=mLiveFollow;
+        mLivePositionQueued=mLiveFollow=false;
+        if(!mIsResumed||mRecyclerView==null||mAdapter==null
+                ||mLivePositionGeneration!=mMessageWindowGeneration)return;
+        if(follow&&mLoadNewerIdentifier==null&&mAdapter.getItemCount()>0)
+            mRecyclerView.scrollToPosition(mAdapter.getItemCount()-1);
+        updateReadPosition();
+    };
+    private void cancelLivePosition(){
+        if (mRecyclerView != null) mRecyclerView.removeCallbacks(mLivePositionUpdate);
+        mLivePositionQueued=mLiveFollow=false;
+    }
+    private void scheduleLivePosition(boolean follow){
+        if(mLivePositionGeneration!=mMessageWindowGeneration)cancelLivePosition();
+        mLivePositionGeneration=mMessageWindowGeneration;
+        mLiveFollow|=follow;
+        if (!mLivePositionQueued && mRecyclerView != null) {
+            mLivePositionQueued = true;
+            mRecyclerView.postOnAnimation(mLivePositionUpdate);
+        }
     }
 
     private void updateReadPosition() {
@@ -684,6 +752,15 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
         }
     }
 
+    private void reloadStatusMessages() {
+        mConnection.getApiInstance().getStatusMessages(100,null,messages->{
+            if(messages.getMessages().equals(mStatusMessages))return;
+            mStatusMessages=messages.getMessages();
+            mStatusAdapter.setMessages(messages);
+            if(mRecyclerView!=null)mRecyclerView.scrollToPosition(mStatusAdapter.getItemCount()-1);
+        },null);
+    }
+
     @Override
     public void onResume() {
         super.onResume();
@@ -696,20 +773,12 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
             mMessagesChangedWhilePaused = false;
             reloadMessages(null);
         }
-        if (mMessagesChangedWhilePaused && mChannelName != null) {
+        else if (mChannelName != null && (mMessagesChangedWhilePaused ||
+                (isPrivateConversation()))) {
             mMessagesChangedWhilePaused = false;
             reloadMessages(null);
         }
-        if (mStatusChangedWhilePaused && mStatusAdapter != null) {
-            mStatusChangedWhilePaused = false;
-            mConnection.getApiInstance().getStatusMessages(100, null,
-                    (StatusMessageList messages) -> updateMessageList(() -> {
-                        mStatusMessages = messages.getMessages();
-                        mStatusAdapter.setMessages(messages);
-                        if (mRecyclerView != null)
-                            mRecyclerView.scrollToPosition(mStatusAdapter.getItemCount() - 1);
-                    }), null);
-        }
+        if(mStatusAdapter!=null)reloadStatusMessages();
         if (mChannelName != null && getParentFragment() instanceof ChatFragment) {
             // Existing offscreen tabs do not call onCreate again. Consume the pending
             // jump when the pager makes this tab visible and reuse its 3-second flash.
@@ -720,8 +789,7 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
         }
         if (getParentFragment() != null) {
             updateParentCurrentChannel();
-            ((ChatFragment) getParentFragment()).getSendMessageHelper()
-                    .setCurrentChannel(mChannelName);
+            ((ChatFragment) getParentFragment()).scheduleComposerSync();
         }
         if (mConnection != null) {
             mConnection.getNotificationManager().getChannelManager(mChannelName, true).setOpened(getContext(), true);
@@ -737,6 +805,7 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
     @Override
     public void onPause() {
         mIsResumed = false;
+        cancelLivePosition();
         mMainHandler.removeCallbacks(mReleaseOffscreenMessages);
         if (mAdapter != null)
             mMainHandler.postDelayed(mReleaseOffscreenMessages, OFFSCREEN_RELEASE_DELAY_MS);
@@ -777,21 +846,35 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
         }
     }
 
-    void updateParentCurrentChannel() {
-        if (mConnection == null)
-            return;
-        mMainHandler.post(() -> {
-            Fragment parent = getParentFragment();
-            if (!isAdded() || !(parent instanceof ChatFragment))
-                return;
-            ChatFragment chatFragment = (ChatFragment) parent;
-            if (!java.util.Objects.equals(mChannelName, chatFragment.getCurrentChannel()))
-                return;
-            chatFragment.setCurrentChannelInfo(mChannelTopic,
-                    mChannelTopicSetBy != null ? mChannelTopicSetBy.getNick() : null,
-                    mChannelTopicSetOn, getMergedMembers());
-        });
+    private boolean mChannelRefreshScheduled,mParentRefreshPending,mAwayRefreshPending;
+    private final Runnable mRefreshChannel=()->{
+        final boolean parentPending,awayPending;
+        synchronized(this){
+            parentPending=mParentRefreshPending;awayPending=mAwayRefreshPending;
+            mChannelRefreshScheduled=mParentRefreshPending=mAwayRefreshPending=false;
+        }
+        if(mDestroyed||!isAdded())return;
+        Fragment parent=getParentFragment();
+        if(parentPending&&parent instanceof ChatFragment){
+            ChatFragment chat=(ChatFragment)parent;
+            if(Objects.equals(mChannelName,chat.getCurrentChannel()))
+                chat.setCurrentChannelInfo(mChannelTopic,mChannelTopicSetBy==null?null:mChannelTopicSetBy.getNick(),
+                        mChannelTopicSetOn,getMergedMembers());
+        }
+        RecyclerView recyclerView=mRecyclerView;
+        if(awayPending&&mIsResumed&&recyclerView!=null&&mAdapter!=null)
+            mAdapter.refreshVisibleAwayIndicators(recyclerView);
+    };
+    // Coalesce roster-derived UI work within one frame-sized window. Never queue each update.
+    private synchronized void scheduleChannelRefresh(boolean parent,boolean away){
+        if(mConnection==null||mDestroyed)return;
+        mParentRefreshPending|=parent;mAwayRefreshPending|=away;
+        if(!mChannelRefreshScheduled){
+            mChannelRefreshScheduled=true;
+            if(!mMainHandler.postDelayed(mRefreshChannel,16L))mChannelRefreshScheduled=false;
+        }
     }
+    void updateParentCurrentChannel(){scheduleChannelRefresh(true,false);}
 
     private void updateMessageList(Runnable r) {
         // Chatlib callbacks may arrive from its network thread. Keep every adapter and view
@@ -819,8 +902,18 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
     private void scrollToBottom() {
         int i = Math.max(mLayoutManager.findLastVisibleItemPosition(), mLayoutManager.getPendingScrollPosition());
         int count = mAdapter == null ? mStatusAdapter.getItemCount() : mAdapter.getItemCount();
-        if (i >= count - 2)
-            mRecyclerView.scrollToPosition(count - 1);
+        if(count>0&&i>=count-2)mRecyclerView.scrollToPosition(count-1);
+    }
+
+    @Override
+    public void onPrivateHistoriesDeleted() {
+        mMainHandler.post(()->{
+            if(!isAdded()||getView()==null)return;
+            if(mChannelName!=null&&mAdapter!=null) {
+                if(mIsResumed)reloadMessages(null);
+                else mMessagesChangedWhilePaused=true;
+            }
+        });
     }
 
     @Override
@@ -837,6 +930,19 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
                 mMessagesChangedWhilePaused = true;
                 return;
             }
+            if(mMessagesChangedWhilePaused) {
+                mMessagesChangedWhilePaused=false;
+                reloadMessages(null);
+                return;
+            }
+            if (isPrivateConversation()
+                    && !Objects.equals(mPrivateHistoryViewToken,
+                    SQLiteMessageStorageApi.privateHistoryViewToken(messageId))) {
+                // A new live occupant or newly resolved identity may change the
+                // authorized row set. Replace the window, never append to an old owner's view.
+                reloadMessages(null);
+                return;
+            }
             if (mLoadNewerIdentifier != null)
                 return;
             MessageFilterOptions opt = getFilterOptions();
@@ -849,9 +955,24 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
                     return;
             }
 
+            if(mAdapter.getItemCount()>=ChatMessagesAdapter.WINDOW_ITEMS&&
+                    mConnection.getApiInstance().getMessageStorageApi() instanceof
+                            SQLiteMessageStorageApi&&
+                    (mIsLoadingMore||mLayoutManager.findFirstVisibleItemPosition()<120)) {
+                // Keep the viewport untouched while reading old messages.
+                // The new row is already on disk; continue from the last
+                // retained ID when scrolling forward or jumping to latest.
+                mLoadNewerIdentifier=SQLiteMessageStorageApi
+                        .historyCursor(mAdapter.boundaryMessage(false),true);
+                scheduleLivePosition(false);
+                return;
+            }
+            boolean atBottom=(mLiveFollow&&mLivePositionGeneration==mMessageWindowGeneration)
+                    ||Math.max(mLayoutManager.findLastVisibleItemPosition(),
+                    mLayoutManager.getPendingScrollPosition())>=mAdapter.getItemCount()-2;
             mAdapter.appendMessage(messageInfo, messageId);
-            if (mRecyclerView != null)
-                scrollToBottom();
+            trimMessageWindow(true);
+            scheduleLivePosition(atBottom);
         });
     }
 
@@ -873,12 +994,10 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
     @Override
     public void onStatusMessageChanged(StatusMessageInfo statusMessageInfo) {
         if (!mIsResumed || mRecyclerView == null) {
-            mStatusChangedWhilePaused = true;
             return;
         }
         updateMessageList(() -> {
             if (!mIsResumed || mRecyclerView == null || mStatusAdapter == null || mStatusMessages == null) {
-                mStatusChangedWhilePaused = true;
                 return;
             }
             int position = mStatusMessages.indexOf(statusMessageInfo);
@@ -889,21 +1008,14 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
     @Override
     public void onStatusMessage(StatusMessageInfo statusMessageInfo) {
         if (!mIsResumed || mRecyclerView == null) {
-            mStatusChangedWhilePaused = true;
             return;
         }
         updateMessageList(() -> {
-            if (!mIsResumed || mRecyclerView == null) {
-                mStatusChangedWhilePaused = true;
+            if (!mIsResumed || mRecyclerView == null || mStatusAdapter == null || mStatusMessages == null) {
                 return;
             }
-            mStatusMessages.add(statusMessageInfo);
-            if (mStatusMessages.size() > MAX_LIVE_STATUS_MESSAGES) {
-                mStatusMessages.remove(0);
-                mStatusAdapter.notifyDataSetChanged();
-            } else {
-                mStatusAdapter.notifyItemInserted(mStatusMessages.size() - 1);
-            }
+            if(mStatusMessages.contains(statusMessageInfo))return;
+            mStatusAdapter.appendLiveMessage(statusMessageInfo, MAX_LIVE_STATUS_MESSAGES);
             if (statusMessageInfo instanceof MaskFinderStatusMessageInfo) {
                 MaskFinderStatusMessageInfo maskRow =
                         (MaskFinderStatusMessageInfo) statusMessageInfo;
@@ -920,27 +1032,17 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
         });
     }
 
-    private void refreshVisibleAwayIndicators() {
-        RecyclerView recyclerView = mRecyclerView;
-        if (recyclerView == null || mAdapter == null)
-            return;
-        // Channel callbacks can arrive off the UI thread; do not mutate attached rows there.
-        recyclerView.post(() -> {
-            if (mIsResumed && mRecyclerView == recyclerView && mAdapter != null)
-                mAdapter.refreshVisibleAwayIndicators(recyclerView);
-        });
+    void refreshVisibleAvatars(ChatMessagesAdapter adapter){
+        if(mAdapter==adapter&&mRecyclerView!=null)adapter.refreshVisibleAvatars(mRecyclerView);
     }
+    private void refreshVisibleAwayIndicators(){scheduleChannelRefresh(false,true);}
 
     @Override
     public void onMemberListChanged(List<NickWithPrefix> list) {
         if (mDestroyed) return;
-        List<NickWithPrefix> sorted = list != null ? new ArrayList<>(list) : new ArrayList<>();
-        sortMembers(sorted);
-        this.mMembers = sorted;
-        if (mIsResumed) {
-            updateParentCurrentChannel();
-            refreshVisibleAwayIndicators();
-        }
+        // Sort once after merging observed nicks, only for the current channel.
+        mMembers = new MemberSnapshot(list == null ? Collections.emptyList() : list);
+        if(mIsResumed)scheduleChannelRefresh(true,true);
     }
 
     private void sortMembers(List<NickWithPrefix> list) {
@@ -963,11 +1065,9 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
 
     private List<NickWithPrefix> getMergedMembers() {
         Map<String, NickWithPrefix> merged = new LinkedHashMap<>();
-        if (mMembers != null) {
-            for (NickWithPrefix member : mMembers) {
-                if (member != null && member.getNick() != null)
-                    merged.put(member.getNick().toLowerCase(Locale.ROOT), member);
-            }
+        for(NickWithPrefix member:mMembers.members){
+            if(member!=null&&member.getNick()!=null)
+                merged.put(member.getNick().toLowerCase(Locale.ROOT),member);
         }
         if (mConnection != null && mChannelName != null) {
             for (String nick : mConnection.getChatUIData().getOrCreateChannelData(mChannelName)
@@ -1016,13 +1116,7 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
     }
 
     private boolean isNickInMemberList(String nick) {
-        if (mMembers == null || nick == null)
-            return false;
-        for (NickWithPrefix member : mMembers) {
-            if (member != null && member.getNick() != null && member.getNick().equalsIgnoreCase(nick))
-                return true;
-        }
-        return false;
+        return mMembers.contains(nick);
     }
 
     private void requestMemberRefreshIfNeeded() {
@@ -1060,8 +1154,9 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
                 .setMessage(getResources().getQuantityString(R.plurals.message_delete_confirm, count,
                         count) + "\n\n" + getResources().getString(R.string.message_delete_confirm_note))
                 .setPositiveButton(R.string.action_delete, (dialog, which) -> {
-                    mAdapter.hideMessagesInRange(start, end);
-                    mAdapter.notifyDataSetChanged();
+                    // The window may have moved while the confirmation was open.
+                    // Hide only the same IDs that will actually be deleted.
+                    mAdapter.hideMessages(messageIds);
                     mConnection.getApiInstance().getMessageStorageApi().deleteMessages(mChannelName,
                             messageIds, null, null);
                     selection.clearSelection();

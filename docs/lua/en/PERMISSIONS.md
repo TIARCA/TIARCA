@@ -19,4 +19,4 @@ Key limits: **8 scripts** maximum, **131,072 UTF-8 bytes** per source, up to **1
 
 Backups retain eligible scripts and state but **revoke all approvals** on restore; users must reauthorize them. For quotas and edge cases see the [technical notes](../../LUA_SCRIPTING_MVP.md).
 
-V2 opt-in does not grant permission. Identities required for sender and lookup. Aggregate Lua allocations 32 MiB; queues 32 ingress and 32 slots. Storage 32 keys, 8192 bytes/value, 128 KiB total, JSON max 160 KiB. Effects released after successful commit. [Migration](MIGRATION.md).
+V2 opt-in does not grant permission. Identities required for sender and lookup. Aggregate Lua allocations 32 MiB; private disk FIFO, one active callback per script and backpressured admission. Host transient buffering does not grant script storage. Recovery of ordinary public observations after process death requires storage consent; transient payloads use an ephemeral key. Storage 32 keys, 8192 bytes/value, 128 KiB total, JSON max 160 KiB. Effects released after successful commit. [Migration](MIGRATION.md).

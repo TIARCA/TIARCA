@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lua_eject_title_kill">Vahvista Kill</string>
+    <string name="lua_eject_title_espelli">Vahvista Espelli</string>
+    <string name="lua_eject_identity">Palvelin: %1$s\nKanava: %2$s\nNimimerkki: %3$s\nIdent: %4$s\nHost: %5$s\nTili: %6$s\nOikea nimi: %7$s</string>
+    <string name="lua_eject_unknown">Tuntematon</string>
+    <string name="lua_eject_hint">Tarkista ja muokkaa jokaista komentoa. Poista komennon valinta ohittaaksesi sen. Host-maskit voivat vaikuttaa muihin käyttäjiin.</string>
+    <string name="lua_eject_select">Valitse komento %1$d</string>
+    <string name="lua_eject_edit">Muokkaa komentoa %1$d</string>
+    <string name="lua_eject_execute">Suorita</string>
+    <string name="lua_eject_invalid">Virheellinen komento. Käytä yhtä moderointikomentoa tälle kanavalle ja kohteelle.</string>
+    <string name="lua_eject_empty">Valitse vähintään yksi komento.</string>
+    <string name="lua_eject_cancelled">Peruutettu; moderointikomentoja ei lähetetty.</string>
+    <string name="lua_eject_sent">Lähetetyt komennot: %1$d/%2$d</string>
+</resources>

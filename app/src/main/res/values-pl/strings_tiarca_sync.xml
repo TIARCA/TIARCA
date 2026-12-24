@@ -7,7 +7,6 @@
     <string name="action_mention_user">Wspomnij</string>
     <string name="action_edit_monitor_user">Edytuj monitorowanie</string>
     <string name="operator_kickban_ident">Kickban po ident</string>
-    <string name="operator_devoice">Odbierz voice</string>
     <string name="operator_ident_unavailable">Ident użytkownika jest niedostępny.</string>
     <string name="pref_title_custom_username">Użyj własnej nazwy użytkownika</string>
 
@@ -27,9 +26,7 @@
     <string name="monitor_user_notify_online">Powiadom, gdy użytkownik pojawi się online</string>
     <string name="monitor_user_notify_offline">Powiadom, gdy użytkownik przejdzie offline</string>
     <string name="monitor_status_online">Online</string>
-    <string name="monitor_status_offline">Offline</string>
     <string name="monitor_status_away">Nieobecny</string>
-    <string name="monitor_status_unavailable">Obecność niedostępna</string>
     <string name="monitor_status_over_limit">Nie jest monitorowany: osiągnięto limit serwera</string>
     <string name="monitor_server_unsupported">Ten serwer nie obsługuje MONITOR.</string>
     <string name="monitor_notification_online">%1$s pojawił się online</string>
@@ -55,12 +52,6 @@
     <string name="monitor_status_unknown">Stan jeszcze niedostępny</string>
     <string name="monitor_status_some_aliases_over_limit">niektóre aliasy przekraczają limit serwera</string>
     <string name="monitor_status_partial_unavailable">Obecność częściowo niedostępna: osiągnięto limit serwera</string>
-    <plurals name="monitor_status_aliases_online">
-        <item quantity="one">%1$d alias online</item>
-        <item quantity="few">%1$d aliasy online</item>
-        <item quantity="many">%1$d aliasów online</item>
-        <item quantity="other">%1$d aliasu online</item>
-    </plurals>
 
     <string name="action_ignore_user">Ignoruj użytkownika</string>
     <string name="ignore_user_title">Ignoruj %1$s</string>

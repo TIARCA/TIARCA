@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_title_chat_background">Fondo</string>
+    <string name="chat_background_color">Color</string>
+    <string name="chat_background_choose_image">Elegir imagen</string>
+    <string name="chat_background_adjust_image">Ajustar imagen</string>
+    <string name="chat_background_editor_hint">Arrastra para colocar · pellizca para ampliar o reducir</string>
+    <string name="chat_background_opacity">Opacidad</string>
+    <string name="chat_background_theme_color">Color del tema</string>
+    <string name="chat_background_custom_color">Elegir color</string>
+    <string name="chat_background_desc_color">Color · %1$s</string>
+    <string name="chat_background_desc_image">Imagen · %1$d%%</string>
+</resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_topic_edit_title">Editar tópico — %1$s</string>
+    <string name="channel_topic_edit_confirm_title">Confirmar alteração do tópico</string>
+    <string name="channel_topic_edit_confirm_message">Você está prestes a alterar o tópico de %1$s. Tem certeza?</string>
+    <string name="channel_topic_edit_send_failed">Não foi possível enviar o comando TOPIC.</string>
+    <string name="channel_topic_edit_content_description">Editar tópico do canal</string>
+</resources>

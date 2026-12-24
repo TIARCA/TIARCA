@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="server_has_password">J’ai un mot de passe</string>
+    <string name="server_ident">Ident</string>
+    <string name="server_join_channels">Rejoindre des canaux</string>
+    <string name="server_channel_list">Liste des canaux</string>
+    <string name="server_channel_list_connecting">Veuillez patienter. Connexion en cours…</string>
+    <string name="server_channel_list_connection_error">Impossible de se connecter et de récupérer la liste des canaux.</string>
+    <string name="server_channel_list_empty">Aucun canal trouvé.</string>
+    <string name="server_auth_username_required">Saisissez le nom d’utilisateur.</string>
+    <string name="server_auth_password_required">Saisissez le mot de passe.</string>
+</resources>

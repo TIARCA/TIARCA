@@ -1,11 +1,15 @@
 package io.mrarm.chatlib.irc;
 
 import org.junit.Test;
+import org.junit.After;
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.InetAddress;
+import java.util.concurrent.TimeUnit;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Collections;
@@ -15,20 +19,40 @@ import io.mrarm.chatlib.dto.MessageInfo;
 import static org.junit.Assert.*;
 
 public class IRCReplySendingTest {
-    private static void setField(IRCConnection connection, String name, Object value) throws Exception {
-        Field field = IRCConnection.class.getDeclaredField(name);
-        field.setAccessible(true);
-        field.set(connection, value);
+    private IRCConnection live;
+    private Socket peer;
+    private BufferedReader wire;
+
+    private IRCConnection connection() throws Exception {
+        live=new IRCConnection();
+        try(ServerSocket server=new ServerSocket(0,1,InetAddress.getLoopbackAddress())){
+            server.setSoTimeout(5000);
+            IRCConnectionRequest request=new IRCConnectionRequest()
+                    .setServerAddress(server.getInetAddress().getHostAddress(),server.getLocalPort())
+                    .addNick("self").setUser("self").setRealName("test");
+            java.util.concurrent.Future<Void> registered=live.connect(request,null,null);
+            peer=server.accept();
+            peer.setSoTimeout(5000);
+            wire=new BufferedReader(new InputStreamReader(peer.getInputStream(),StandardCharsets.UTF_8));
+            assertEquals("CAP LS 302",wire.readLine());
+            assertEquals("NICK self",wire.readLine());
+            assertEquals("USER self 0 * :test",wire.readLine());
+            peer.getOutputStream().write((":irc.test CAP * LS :unknown-capability\r\n"+
+                    ":irc.test 001 self :Welcome\r\n:irc.test 422 self :No MOTD\r\n")
+                    .getBytes(StandardCharsets.UTF_8));
+            assertEquals("CAP END",wire.readLine().trim());
+            registered.get(5,TimeUnit.SECONDS);
+        }
+        live.getServerConnectionData().onChannelJoined("Mario");
+        return live;
     }
 
-    private IRCConnection connection(ByteArrayOutputStream output) throws Exception {
-        IRCConnection connection = new IRCConnection();
-        setField(connection, "charset", StandardCharsets.UTF_8);
-        setField(connection, "socketOutputStream", output);
-        connection.getServerConnectionData().setUserNick("self");
-        connection.getServerConnectionData().onChannelJoined("Mario");
-        return connection;
+    @After public void close() throws Exception {
+        if(live!=null)live.dispose();
+        if(peer!=null)peer.close();
     }
+
+    private String readWire() throws IOException {return wire.readLine()+"\r\n";}
 
     private List<MessageInfo> messages(IRCConnection connection) throws Exception {
         return connection.getMessageStorageApi().getMessages("Mario", 20,
@@ -36,13 +60,11 @@ public class IRCReplySendingTest {
     }
 
     @Test public void taggedReplyUsesServerEchoExactlyOnce() throws Exception {
-        ByteArrayOutputStream output = new ByteArrayOutputStream();
-        IRCConnection connection = connection(output);
+        IRCConnection connection = connection();
         connection.getServerConnectionData().getCapabilityManager().onCapabilitiesAck(
                 Arrays.asList("message-tags", "echo-message"));
-        output.reset();
         connection.sendReply("Mario", "Mario", "original~123", "ciao", null, null).get();
-        assertEquals("@+reply=original~123 PRIVMSG Mario :Mario: ciao\r\n", output.toString("UTF-8"));
+        assertEquals("@+reply=original~123 PRIVMSG Mario :Mario: ciao\r\n", readWire());
         assertEquals(1, messages(connection).size());
         assertEquals(MessageInfo.DeliveryState.PENDING, messages(connection).get(0).getDeliveryState());
         assertNull(messages(connection).get(0).getIrcMessageId());
@@ -59,7 +81,7 @@ public class IRCReplySendingTest {
     }
 
     @Test public void callerIdRejectionKeepsOutgoingReplyInHistory() throws Exception {
-        IRCConnection connection = connection(new ByteArrayOutputStream());
+        IRCConnection connection = connection();
         connection.getServerConnectionData().getCapabilityManager().onCapabilitiesAck(
                 Arrays.asList("message-tags", "echo-message"));
         connection.sendReply("Mario", "Mario", "original", "ciao", null, null).get();
@@ -81,20 +103,17 @@ public class IRCReplySendingTest {
     }
 
     @Test public void noEchoUsesLocalReplyAndNoTagsUsesPlainFallback() throws Exception {
-        ByteArrayOutputStream output = new ByteArrayOutputStream();
-        IRCConnection connection = connection(output);
+        IRCConnection connection = connection();
         connection.getServerConnectionData().getCapabilityManager().onCapabilitiesAck(
                 Collections.singletonList("message-tags"));
-        output.reset();
         connection.sendReply("Mario", "Mario", "original", "first", null, null).get();
-        assertEquals("@+reply=original PRIVMSG Mario :Mario: first\r\n", output.toString("UTF-8"));
+        assertEquals("@+reply=original PRIVMSG Mario :Mario: first\r\n", readWire());
         assertEquals("original", messages(connection).get(0).getReplyToIrcMessageId());
 
         connection.getServerConnectionData().getCapabilityManager().onServerCapabilitiesRemoved(
                 Collections.singletonList("message-tags"));
-        output.reset();
         connection.sendReply("Mario", "Mario", "original", "second", null, null).get();
-        assertEquals("PRIVMSG Mario :Mario: second\r\n", output.toString("UTF-8"));
+        assertEquals("PRIVMSG Mario :Mario: second\r\n", readWire());
         assertEquals(2, messages(connection).size());
         for (MessageInfo message : messages(connection))
             if ("Mario: second".equals(message.getMessage()))
@@ -102,7 +121,7 @@ public class IRCReplySendingTest {
     }
 
     @Test public void incrementalAckAndRemovalPreserveOtherCapabilities() throws Exception {
-        IRCConnection connection = connection(new ByteArrayOutputStream());
+        IRCConnection connection = connection();
         io.mrarm.chatlib.irc.cap.CapabilityManager manager =
                 connection.getServerConnectionData().getCapabilityManager();
         manager.onCapabilitiesAck(Collections.singletonList("message-tags"));
@@ -141,18 +160,15 @@ public class IRCReplySendingTest {
     }
 
     @Test public void readerAcceptsLongTagsAndDrainsOversizedLine() throws Exception {
-        IRCConnection connection = connection(new ByteArrayOutputStream());
         char[] large = new char[9000];
         Arrays.fill(large, 'x');
         char[] tag = new char[2000];
         Arrays.fill(tag, 'a');
         String valid = "@test=" + new String(tag) + " :self!u@host PRIVMSG Mario :ciao";
         String input = new String(large) + "\r\n" + valid + "\r\nPING :next\r\n";
-        setField(connection, "socketInputStream",
-                new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)));
-        Method read = IRCConnection.class.getDeclaredMethod("readCommand");
-        read.setAccessible(true);
-        assertEquals(valid, read.invoke(connection));
-        assertEquals("PING :next", read.invoke(connection));
+        ByteArrayInputStream stream=new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8));
+        byte[] buffer=new byte[8191+512];
+        assertEquals(valid,IrcTransport.readLine(stream,buffer,StandardCharsets.UTF_8));
+        assertEquals("PING :next",IrcTransport.readLine(stream,buffer,StandardCharsets.UTF_8));
     }
 }

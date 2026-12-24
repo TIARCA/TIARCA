@@ -16,11 +16,8 @@ import android.content.res.Resources;
 import android.util.DisplayMetrics;
 import android.util.Log;
 
-import java.io.BufferedReader;
-import java.io.BufferedWriter;
+import android.util.AtomicFile;
 import java.io.File;
-import java.io.FileReader;
-import java.io.FileWriter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -48,9 +45,14 @@ public class ThemeManager {
 
     private static ThemeManager instance;
 
-    public static ThemeManager getInstance(Context context) {
-        if (instance == null)
-            instance = new ThemeManager(context.getApplicationContext());
+    public static synchronized ThemeManager getInstance(Context context) {
+        if(context!=null){
+            Context app=context.getApplicationContext();
+            if(instance==null||instance.context!=app){
+                if(instance!=null)instance.close();
+                instance=new ThemeManager(app);
+            }
+        }
         return instance;
     }
 
@@ -71,8 +73,14 @@ public class ThemeManager {
     private List<BaseTheme> baseThemeList = new ArrayList<>();
     private Map<UUID, ThemeInfo> customThemes = new HashMap<>();
     private boolean mNeedsApplyIrcColors = true;
-    private boolean suppressAppearanceSync;
+    private volatile boolean restoringAppearance;
+    private long restoreGeneration;
     private SharedPreferences.OnSharedPreferenceChangeListener appearancePreferenceListener;
+    private SettingsHelper.ListenerHandle themeListener;
+    private void close(){
+        DefaultPreferences.get(context).unregisterOnSharedPreferenceChangeListener(appearancePreferenceListener);
+        themeListener.cancel();
+    }
 
     public ThemeManager(Context context) {
         this.context = context.getApplicationContext();
@@ -85,6 +93,9 @@ public class ThemeManager {
         addBaseTheme(new BaseTheme("default_dark", R.string.theme_default_dark,
                 R.style.AppTheme, R.style.AppTheme_NoActionBar, R.style.AppTheme_IRCColors,
                 true));
+        addBaseTheme(new BaseTheme("soft_dark", R.string.appearance_preset_soft,
+                R.style.AppTheme_Soft, R.style.AppTheme_Soft_NoActionBar,
+                R.style.AppTheme_Soft_IRCColors, true));
         addBaseTheme(new BaseTheme("terminal_dark", R.string.theme_terminal,
                 R.style.AppTheme_Terminal, R.style.AppTheme_Terminal_NoActionBar,
                 R.style.AppTheme_Terminal_IRCColors, true));
@@ -94,8 +105,11 @@ public class ThemeManager {
         reloadThemes();
 
         appearancePreferenceListener = (prefs, key) -> {
-            if (suppressAppearanceSync || currentCustomTheme == null
-                    || !ThemeAppearance.isVisualPreferenceKey(key))
+            if (restoringAppearance || currentCustomTheme == null
+                    || UserPresetStore.contains(context, currentCustomTheme)
+                    || !(PREF_THEME_CUSTOM_PREFIX + currentCustomTheme.uuid).equals(AppSettings.getTheme())
+                    || !ThemeAppearance.isVisualPreferenceKey(key)
+                    || AppearancePresetManager.publishedChange(prefs,key))
                 return;
             ThemeAppearance.capture(this.context, currentCustomTheme);
             try {
@@ -107,7 +121,27 @@ public class ThemeManager {
         DefaultPreferences.get(this.context)
                 .registerOnSharedPreferenceChangeListener(appearancePreferenceListener);
 
-        SettingsHelper.changeEvent().listen(AppSettings.PREF_THEME, this::onThemeSettingChanged);
+        themeListener=SettingsHelper.changeEvent().listen(AppSettings.PREF_THEME, () -> {
+            if (!restoringAppearance) onThemeSettingChanged();
+        });
+    }
+
+    /** Ignore preference notifications queued by backup replacement. */
+    public synchronized void beginBackupRestore() {
+        restoreGeneration++;
+        restoringAppearance = true;
+        AppearancePresetManager.beginPublication();
+    }
+
+    public synchronized void endBackupRestore() {
+        long generation = restoreGeneration;
+        AppearancePresetManager.endPublication(DefaultPreferences.get(context));
+        restoringAppearance = false;
+        Runnable finish = () -> {
+            if (generation == restoreGeneration) onThemeSettingChanged();
+        };
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) finish.run();
+        else new android.os.Handler(android.os.Looper.getMainLooper()).post(finish);
     }
 
     public File getThemesDir() {
@@ -120,21 +154,34 @@ public class ThemeManager {
     }
 
     public void reloadThemes() {
+        try {
+            ThemeBackup.recoverPending(context, themesDir);
+        } catch (IOException failure) {
+            Log.w("ThemeManager", "Unable to recover previous preset directory", failure);
+            // Do not migrate or publish a partially installed theme set.
+            customThemes.clear();
+            applyTheme(fallbackTheme);
+            return;
+        }
         File[] themes = themesDir.listFiles();
         if (currentCustomTheme != null)
             applyTheme(fallbackTheme);
         customThemes.clear();
         if (themes != null) {
+            java.util.Set<String> loaded = new java.util.HashSet<>();
             for (File themeFile : themes) {
                 String fileName = themeFile.getName();
+                if (fileName.endsWith(FILENAME_SUFFIX + ".bak"))
+                    fileName = fileName.substring(0, fileName.length() - 4);
+                if (!loaded.add(fileName)) continue;
                 if (fileName.startsWith(FILENAME_PREFIX) && fileName.endsWith(FILENAME_SUFFIX)) {
                     try {
                         UUID uuid = UUID.fromString(fileName.substring(FILENAME_PREFIX.length(),
                                 fileName.length() - FILENAME_SUFFIX.length()));
-                        loadTheme(themeFile, uuid);
-                    } catch (IOException | IllegalArgumentException e) {
-                        Log.w("ThemeManager", "Failed to load theme: " + fileName);
-                        themeFile.delete();
+                        loadTheme(getThemePath(uuid), uuid);
+                    } catch (IOException | RuntimeException e) {
+                        // Do not destroy user data on malformed JSON or a temporary I/O error.
+                        Log.w("ThemeManager", "Failed to load theme: " + fileName, e);
                     }
                 }
             }
@@ -146,17 +193,19 @@ public class ThemeManager {
 
     private ThemeInfo loadTheme(File themeFile, UUID uuid) throws IOException {
         ThemeInfo theme;
-        try (BufferedReader reader = new BufferedReader(new FileReader(themeFile))) {
-            theme = SettingsHelper.getGson().fromJson(reader, ThemeInfo.class);
+        try (InputStream input = new AtomicFile(themeFile).openRead()) {
+            theme = ThemeArchive.readMetadata(input);
         }
-        if (theme == null)
-            throw new IOException("Empty file");
         theme.uuid = uuid;
         theme.baseThemeInfo = getBaseThemeOrFallback(theme.base);
         customThemes.put(uuid, theme);
         if (ThemePresetMigrator.migrate(context, theme)) {
             theme.baseThemeInfo = getBaseThemeOrFallback(theme.base);
-            saveTheme(theme);
+            try {
+                saveTheme(theme);
+            } catch (IOException failure) {
+                Log.w("ThemeManager", "Unable to persist migrated preset", failure);
+            }
         }
         return theme;
     }
@@ -166,52 +215,69 @@ public class ThemeManager {
     }
 
     public void saveTheme(ThemeInfo theme) throws IOException {
-        if (theme.uuid == null) {
-            theme.uuid = UUID.randomUUID();
-            customThemes.put(theme.uuid, theme);
-        }
-        themesDir.mkdirs();
-        try (BufferedWriter writer = new BufferedWriter(new FileWriter(getThemePath(theme.uuid)))) {
-            SettingsHelper.getGson().toJson(theme, writer);
+        boolean created = theme.uuid == null;
+        UUID uuid = created ? UUID.randomUUID() : theme.uuid;
+        if (!themesDir.isDirectory() && !themesDir.mkdirs())
+            throw new IOException("Unable to create preset directory");
+        ThemeArchive.writeMetadata(new AtomicFile(getThemePath(uuid)), theme);
+        // Only publish a new preset after its metadata is durable.
+        if (created) {
+            theme.uuid = uuid;
+            customThemes.put(uuid, theme);
         }
     }
 
     public void exportTheme(ThemeInfo theme, OutputStream output) throws IOException {
-        ThemeAppearance.capture(context, theme);
-        saveTheme(theme);
-        Map<String, InputStream> assets = ThemeAppearance.openAssetsForExport(context, theme);
+        // Exporting live modifications must not overwrite an imported preset's snapshot.
+        ThemeInfo snapshot = new ThemeInfo();
+        snapshot.copyFrom(theme);
+        snapshot.name = theme.name;
+        ThemeAppearance.capture(context, snapshot);
+        Map<String, InputStream> assets = ThemeAppearance.openAssetsForExport(context, snapshot);
         try {
-            ThemeArchive.write(theme, assets, output);
+            ThemeArchive.write(snapshot, assets, output);
         } finally {
             closeAssetStreams(assets);
         }
     }
 
-    public void importTheme(InputStream input) throws IOException {
-        ThemeArchive.ImportedTheme imported = ThemeArchive.read(input);
-        ThemeInfo theme = imported.theme;
-        ThemePresetMigrator.migrate(context, theme);
-        theme.baseThemeInfo = getBaseThemeOrFallback(theme.base);
-        saveTheme(theme);
-        ThemeAppearance.storeImportedAssets(context, theme, imported.assets);
-        saveTheme(theme);
-        // Importing a preset is an apply operation: restore its interface snapshot immediately.
-        setTheme(theme);
+    public ThemeInfo importTheme(InputStream input) throws IOException {
+        return importTheme(input, null);
     }
 
-    /** Legacy helper kept for callers/tests that still provide the historical JSON reader. */
-    public void importTheme(BufferedReader reader) throws IOException {
-        ThemeInfo theme = SettingsHelper.getGson().fromJson(reader, ThemeInfo.class);
-        if (theme == null)
-            throw new IOException("Empty file");
+    public ThemeInfo importTheme(InputStream input, String displayName) throws IOException {
+        ThemeArchive.ImportedTheme imported = ThemeArchive.read(input);
+        ThemeBackup.recoverPending(context, themesDir);
+        ThemeInfo theme = imported.theme;
+        String fileName = UserPresetStore.nameFromFile(displayName);
+        if (fileName != null && (UserPresetStore.isLegacyThemeFile(displayName)
+                || theme.name == null || theme.name.trim().isEmpty()))
+            theme.name = fileName;
         ThemePresetMigrator.migrate(context, theme);
         theme.baseThemeInfo = getBaseThemeOrFallback(theme.base);
-        saveTheme(theme);
+        // Reserve the new preset's identity before copying assets, without
+        // publishing incomplete metadata or writing the same JSON twice.
+        theme.uuid=UUID.randomUUID();
+        try {
+            ThemeAppearance.storeImportedAssets(context,theme,imported.assets);
+            saveTheme(theme);
+            if (!UserPresetStore.mark(context, theme))
+                throw new IOException("Unable to register imported preset");
+        } catch(IOException | RuntimeException failure) {
+            UserPresetStore.unmark(context, theme);
+            new AtomicFile(getThemePath(theme.uuid)).delete();
+            ThemeAppearance.deleteAssets(context,theme);
+            throw failure;
+        }
+        customThemes.put(theme.uuid,theme);
+        setTheme(theme);
+        return theme;
     }
 
     public void deleteTheme(ThemeInfo theme) {
         customThemes.remove(theme.uuid);
-        new File(themesDir, FILENAME_PREFIX + theme.uuid + FILENAME_SUFFIX).delete();
+        UserPresetStore.unmark(context, theme);
+        new AtomicFile(getThemePath(theme.uuid)).delete();
         ThemeAppearance.deleteAssets(context, theme);
         if (currentCustomTheme == theme)
             setTheme(fallbackTheme);
@@ -309,13 +375,9 @@ public class ThemeManager {
                 Log.w("ThemeManager", "Failed to migrate legacy preset", e);
             }
         }
-        suppressAppearanceSync = true;
-        try {
-            ThemeAppearance.apply(context, theme);
-        } finally {
-            suppressAppearanceSync = false;
-        }
-        AppSettings.setTheme(PREF_THEME_CUSTOM_PREFIX + theme.uuid);
+        ThemeAppearance.apply(context, theme, PREF_THEME_CUSTOM_PREFIX + theme.uuid);
+        // Selection is synchronous even when preference notifications are queued.
+        if (currentCustomTheme != theme) onThemeSettingChanged();
     }
 
     public void invalidateCurrentCustomTheme() {

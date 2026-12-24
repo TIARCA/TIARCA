@@ -21,7 +21,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Future;
 
 import javax.net.ssl.HostnameVerifier;
 import javax.net.ssl.HttpsURLConnection;
@@ -61,10 +60,20 @@ public class UserOverrideTrustManager implements X509TrustManager, HostnameVerif
         return null;
     }
 
-    private Future<Boolean> askUser(X509Certificate certificate, int stringId, Object... stringArgs) {
-        SSLCertWarning warning = new SSLCertWarning(certificate, stringId, stringArgs);
+    private boolean askUser(X509Certificate certificate,int stringId,Object... stringArgs)
+            throws InterruptedException,ExecutionException {
+        SSLCertWarning warning=new SSLCertWarning(certificate,stringId,stringArgs);
         WarningHelper.showWarning(warning);
-        return warning.mReturnValue;
+        try{return warning.mReturnValue.get();}
+        catch(InterruptedException cancelled){
+            warning.mReturnValue.set(false);
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(()->{
+                warning.dismissDialog(null);
+                if(mContext!=null)warning.dismissNotification(mContext);
+                warning.dismiss();
+            });
+            throw cancelled;
+        }
     }
 
     public void addCertificateException(X509Certificate certificate, boolean temporary) {
@@ -111,7 +120,7 @@ public class UserOverrideTrustManager implements X509TrustManager, HostnameVerif
                 Log.i(TAG, "Unrecognized certificate: " + e2.getMessage());
                 try {
                     X509Certificate cert = chain[0];
-                    if (!askUser(cert, R.string.certificate_bad_cert).get())
+                    if (!askUser(cert, R.string.certificate_bad_cert))
                         throw new UserRejectedCertificateException();
                 } catch (InterruptedException | ExecutionException e3) {
                     throw new CertificateException("Asking user about the certificate failed", e3);
@@ -152,7 +161,7 @@ public class UserOverrideTrustManager implements X509TrustManager, HostnameVerif
         }
         Log.i(TAG, "Failed to verify hostname, asking user");
         try {
-            return askUser(cert, R.string.certificate_bad_hostname, ServerCertificateManager.buildCertAppliesToString(cert), hostname).get();
+            return askUser(cert, R.string.certificate_bad_hostname, ServerCertificateManager.buildCertAppliesToString(cert), hostname);
         } catch (InterruptedException | ExecutionException e) {
             Log.e(TAG, "Error while trying to show a dialog");
             return false;
@@ -186,6 +195,7 @@ public class UserOverrideTrustManager implements X509TrustManager, HostnameVerif
 
         @Override
         public void showDialog(Activity activity) {
+            if(mReturnValue.isDone())return;
             dismissDialog(null);
             AlertDialog.Builder builder = new AlertDialog.Builder(activity);
             builder.setTitle(activity.getString(R.string.certificate_error, getServerName()));

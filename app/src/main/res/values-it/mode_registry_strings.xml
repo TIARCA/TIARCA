@@ -43,7 +43,6 @@
     <string name="irc_mode_channel_insp_A">Modalità canale A specifica di InspIRCd</string>
     <string name="irc_mode_channel_insp_C">Vieta CTCP nel canale</string>
     <string name="irc_mode_channel_insp_D">Ritarda la visualizzazione dei JOIN</string>
-    <string name="irc_mode_channel_insp_K">Vieta KICK</string>
     <string name="irc_mode_channel_insp_M">Possono parlare utenti registrati o privilegiati</string>
     <string name="irc_mode_channel_insp_N">Vieta cambi di nickname</string>
     <string name="irc_mode_channel_insp_O">Solo operatori IRC</string>
@@ -68,5 +67,4 @@
     <string name="irc_mode_user_oper">Stato di operatore IRC (gestito dal server)</string>
     <string name="irc_mode_user_registered">Account autenticato/registrato (gestito da server/servizi)</string>
     <string name="irc_mode_user_server_notices">Riceve determinate notifiche del server</string>
-    <string name="irc_mode_user_no_forward">Disabilita il forwarding dei canali</string>
 </resources>

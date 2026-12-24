@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guide_title">TIARCA-Handbuch</string>
+    <string name="guide_search_hint">Funktionen und IRC-Befehle suchen</string>
+    <string name="guide_category_label">Handbuchkategorie</string>
+    <string name="guide_offline_notice">Offline verfügbar. Serverspezifische Befehle und Modi hängen von der Unterstützung durch das Netzwerk und den Berechtigungen ab.</string>
+    <string name="guide_no_results">Keine passenden Themen</string>
+    <string name="guide_load_error">Das Offline-Handbuch konnte nicht geladen werden.</string>
+    <string name="guide_copy">Syntax kopieren</string>
+    <string name="guide_insert">In Chat einfügen</string>
+    <string name="guide_copied">Syntax kopiert</string>
+    <string name="guide_no_active_chat">Öffne eine Unterhaltung, bevor du einen Befehl einfügst.</string>
+    <string name="guide_replace_draft_title">Aktuellen Entwurf ersetzen?</string>
+    <string name="guide_replace_draft_message">Das Nachrichtenfeld enthält bereits Text. Durch den Befehl aus dem Handbuch ersetzen? Es wird kein Befehl gesendet.</string>
+    <string name="guide_replace_draft_confirm">Ersetzen</string>
+    <string name="guide_syntax_label">Syntax: %1$s</string>
+    <string name="guide_example_label">Beispiel: %1$s</string>
+    <string name="guide_source_label">Referenz: %1$s</string>
+    <string-array name="guide_categories">
+        <item>Alle Themen</item>
+        <item>TIARCA-Funktionen</item>
+        <item>IRC-Grundlagen</item>
+        <item>Fortgeschrittenes IRC</item>
+        <item>Netzwerkdienste und Erweiterungen</item>
+    </string-array>
+</resources>

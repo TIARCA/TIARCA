@@ -4,7 +4,6 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.res.Resources;
-import android.graphics.PorterDuff;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
 import androidx.core.content.ContextCompat;
@@ -12,7 +11,6 @@ import androidx.core.graphics.drawable.DrawableCompat;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.view.ViewCompat;
 import androidx.annotation.RequiresApi;
-import androidx.appcompat.widget.AppCompatEditText;
 import android.util.AttributeSet;
 import android.view.View;
 import android.widget.EditText;
@@ -24,7 +22,7 @@ import io.mrarm.irc.R;
 import io.mrarm.irc.util.ColorFilterWorkaroundDrawable;
 import io.mrarm.irc.util.StyledAttributesHelper;
 
-public class ThemedEditText extends AppCompatEditText {
+final class ThemedEditText {
 
     private static final int[] THEME_ATTRS = { R.attr.colorControlActivated,
             R.attr.colorControlNormal };
@@ -32,43 +30,6 @@ public class ThemedEditText extends AppCompatEditText {
     private static Field sFieldTextViewCursorDrawableRes;
     private static Field sFieldTextViewEditor;
     private static Field sFieldEditorCursorDrawable;
-
-    private static final String[] EDITOR_SELECT_HANDLES_DRAWABLE_FIELDS = new String[] {
-            "mSelectHandleCenter", "mSelectHandleLeft", "mSelectHandleRight"
-    };
-    private static final String[] TEXTVIEW_SELECT_HANDLES_RES_FIELDS = new String[] {
-            "mTextSelectHandleRes", "mTextSelectHandleLeftRes", "mTextSelectHandleRightRes"
-    };
-
-    private static Field[] sFieldEditorSelectHandleDrawables = new Field[EDITOR_SELECT_HANDLES_DRAWABLE_FIELDS.length];
-    private static Field[] sFieldTextViewSelectHandleDrawablesRes = new Field[TEXTVIEW_SELECT_HANDLES_RES_FIELDS.length];
-
-    protected LiveThemeComponent mThemeComponent;
-
-    public ThemedEditText(Context context) {
-        this(context, null);
-    }
-
-    public ThemedEditText(Context context, AttributeSet attrs) {
-        this(context, attrs, R.attr.editTextStyle);
-    }
-
-    public ThemedEditText(Context context, AttributeSet attrs, int defStyleAttr) {
-        super(context, attrs, defStyleAttr);
-        mThemeComponent = new LiveThemeComponent(context);
-        ThemedView.setupTheming(this, mThemeComponent, attrs, defStyleAttr);
-        ThemedTextView.setupTheming(this, mThemeComponent, attrs, defStyleAttr);
-        setupTheming(this, mThemeComponent, attrs, defStyleAttr);
-    }
-
-    public ThemedEditText(Context context, AttributeSet attrs, LiveThemeManager liveThemeManager) {
-        this(context, attrs);
-        setLiveThemeManager(liveThemeManager);
-    }
-
-    public void setLiveThemeManager(LiveThemeManager manager) {
-        mThemeComponent.setLiveThemeManager(manager);
-    }
 
     public static void setupTheming(EditText editText, LiveThemeComponent component, AttributeSet attrs, int defStyleAttr) {
         Resources.Theme t = component.getTheme();
@@ -98,7 +59,11 @@ public class ThemedEditText extends AppCompatEditText {
                 accentColor
         };
         ColorStateList list = new ColorStateList(states, colors);
-        editText.setBackground(new ColorFilterWorkaroundDrawable(editText.getBackground()));
+        // A single workaround wrapper is enough; nesting on every color
+        // change grows the drawable chain for the lifetime of the editor.
+        if(!(editText.getBackground() instanceof ColorFilterWorkaroundDrawable)
+                && editText.getBackground().getConstantState()!=null)
+            editText.setBackground(new ColorFilterWorkaroundDrawable(editText.getBackground()));
         ViewCompat.setBackgroundTintList(editText, list);
     }
 
@@ -157,25 +122,9 @@ public class ThemedEditText extends AppCompatEditText {
             sFieldEditorCursorDrawable.set(editor, drawables);
         } catch (Throwable ignored) {
         }
-        for (int i = 0; i < EDITOR_SELECT_HANDLES_DRAWABLE_FIELDS.length; i++) {
-            try {
-                if (sFieldTextViewSelectHandleDrawablesRes[i] == null) {
-                    sFieldTextViewSelectHandleDrawablesRes[i] = TextView.class.getDeclaredField(
-                            TEXTVIEW_SELECT_HANDLES_RES_FIELDS[i]);
-                    sFieldTextViewSelectHandleDrawablesRes[i].setAccessible(true);
-                }
-                int res = sFieldTextViewSelectHandleDrawablesRes[i].getInt(editText);
-                if (sFieldEditorSelectHandleDrawables[i] == null) {
-                    sFieldEditorSelectHandleDrawables[i] = editor.getClass().getDeclaredField(
-                            EDITOR_SELECT_HANDLES_DRAWABLE_FIELDS[i]);
-                    sFieldEditorSelectHandleDrawables[i].setAccessible(true);
-                }
-                Drawable drawable = tintDrawable(
-                        ContextCompat.getDrawable(editText.getContext(), res), color);
-            } catch (Throwable ignored) {
-                ignored.printStackTrace();
-            }
-        }
+        // API 28 has no public selection-handle setters. Keep its native handles;
+        // the former reflection loop only loaded drawables and never installed them.
+
     }
 
 }

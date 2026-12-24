@@ -33,6 +33,23 @@ public class LuaPrivateTabTrackerTest {
         assertNull(tracker.ownerScriptId("different-network", "Alice"));
     }
 
+    @Test public void verifiedRenamePreservesScriptOwnership() {
+        LuaPrivateTabTracker tracker=new LuaPrivateTabTracker();
+        tracker.track("server","auto","Old");
+        tracker.reconcile("server",Collections.singletonList("Old"),
+                Collections.singletonList("New"),nick->"New");
+        assertEquals("auto",tracker.ownerScriptId("server","New"));
+        assertNull(tracker.ownerScriptId("server","Old"));
+    }
+
+    @Test public void mergingIntoExistingManualTabDoesNotClaimIt() {
+        LuaPrivateTabTracker tracker=new LuaPrivateTabTracker();
+        tracker.track("server","auto","Old");
+        tracker.reconcile("server",Arrays.asList("Old","New"),
+                Collections.singletonList("New"),nick->"New");
+        assertFalse(tracker.hasTracked("server"));
+    }
+
     @Test public void manualCloseRemovesOwnershipBeforeReopeningSameNick() {
         LuaPrivateTabTracker tracker = new LuaPrivateTabTracker();
         tracker.track("server", "auto", "Nick");

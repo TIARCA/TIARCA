@@ -1,18 +1,11 @@
 package io.mrarm.irc.dialog;
 
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Context;
 import android.app.Activity;
-import android.content.DialogInterface;
-import android.text.InputType;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowCompat;
-import androidx.core.view.WindowInsetsCompat;
-import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -20,27 +13,21 @@ import android.util.Pair;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.ViewTreeObserver;
-import android.view.inputmethod.InputMethodManager;
-import android.widget.EditText;
-import android.widget.ArrayAdapter;
-import android.widget.LinearLayout;
 import android.widget.ImageView;
 import android.widget.RelativeLayout;
 import android.widget.TextView;
-import android.widget.Spinner;
 import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import io.mrarm.chatlib.ChatApi;
 import io.mrarm.chatlib.dto.WhoisInfo;
 import io.mrarm.chatlib.dto.NickWithPrefix;
-import io.mrarm.chatlib.dto.ModeList;
 import io.mrarm.chatlib.NoSuchChannelException;
 import io.mrarm.chatlib.irc.ChannelData;
 import io.mrarm.chatlib.irc.IRCConnection;
@@ -54,7 +41,6 @@ import io.mrarm.irc.ServerConnectionInfo;
 import io.mrarm.irc.util.AdvancedDividerItemDecoration;
 import io.mrarm.irc.irc.WhowasCommandHandler;
 import io.mrarm.irc.config.SharingSettings;
-import io.mrarm.irc.config.OperatorReasonSettings;
 import io.mrarm.irc.util.ChannelOperatorUtils;
 import io.mrarm.irc.util.SimosnapAvatarLoader;
 import io.mrarm.irc.util.SimosnapAvatarManager;
@@ -291,13 +277,13 @@ public class UserBottomSheetDialog {
             return;
         Set<String> targetChannels = new HashSet<>();
         for (WhoisInfo.ChannelWithNickPrefixes item : info.getChannels())
-            targetChannels.add(item.getChannel().toLowerCase());
+            targetChannels.add(item.getChannel().toLowerCase(Locale.ROOT));
         List<String> eligible = new ArrayList<>();
         if (mConnection.getApiInstance() instanceof IRCConnection) {
             ServerConnectionData data = ((IRCConnection) mConnection.getApiInstance())
                     .getServerConnectionData();
             for (String channel : data.getJoinedChannelList()) {
-                if (targetChannels.contains(channel.toLowerCase()) && hasOperatorPrivileges(channel) &&
+                if (targetChannels.contains(channel.toLowerCase(Locale.ROOT)) && hasOperatorPrivileges(channel) &&
                         isNickPresent(channel, mNick))
                     eligible.add(channel);
             }
@@ -445,44 +431,10 @@ public class UserBottomSheetDialog {
                 mTargetPresent).show();
     }
 
-    private void showKickDialog(boolean kickban) {
-        if (kickban && !isSafeIrcParameter(mHost))
-            return;
-        showKickDialog(kickban ? "*!*@" + mHost : null,
-                kickban ? R.string.operator_kickban : R.string.operator_kick);
-    }
 
     /** Shared eligibility check for nickname context actions. */
     public static boolean hasOperatorPrivileges(ServerConnectionInfo connection, String channel) {
-        if (connection == null || !(connection.getApiInstance() instanceof IRCConnection) || channel == null)
-            return false;
-        IRCConnection irc = (IRCConnection) connection.getApiInstance();
-        String ownNick = irc.getServerConnectionData().getUserNick();
-        try {
-            ChannelData channelData = irc.getServerConnectionData().getJoinedChannelData(channel);
-            for (NickWithPrefix member : channelData.getMembersAsNickPrefixList()) {
-                if (!ownNick.equalsIgnoreCase(member.getNick()) || member.getNickPrefixes() == null)
-                    continue;
-                String prefixes = member.getNickPrefixes().toString();
-                ModeList supportedPrefixes = irc.getServerConnectionData().getSupportList()
-                        .getSupportedNickPrefixes();
-                ModeList supportedModes = irc.getServerConnectionData().getSupportList()
-                        .getSupportedNickPrefixModes();
-                for (int i = 0; i < prefixes.length(); i++) {
-                    int index = supportedPrefixes.find(prefixes.charAt(i));
-                    if (index >= 0 && index < supportedModes.length()) {
-                        char mode = supportedModes.get(index);
-                        if (mode == 'h' || mode == 'o' || mode == 'a' || mode == 'q')
-                            return true;
-                    }
-                    char prefix = prefixes.charAt(i);
-                    if (prefix == '%' || prefix == '@' || prefix == '&' || prefix == '~')
-                        return true;
-                }
-                return false;
-            }
-        } catch (NoSuchChannelException | RuntimeException ignored) { }
-        return false;
+        return ChannelOperatorUtils.hasOperatorPrivileges(connection, channel, true);
     }
 
     /** Opens the established moderation menu after WHOIS/WHOWAS has supplied host and ident data. */
@@ -518,293 +470,27 @@ public class UserBottomSheetDialog {
         }
     }
 
-    /** Opens the normal kickban confirmation for historical WHOWAS masks. */
+    /** WHOWAS supplies a historical mask, never authorization to kick a new session. */
     public static void showHistoricalKickban(Context context, ServerConnectionInfo connection,
-                                   String nick, String banMask, int actionId) {
-        if (context == null || connection == null || nick == null || banMask == null ||
-      !(connection.getApiInstance() instanceof IRCConnection))
-  return;
+                                            String nick, String banMask, int actionId) {
+        if (context == null || connection == null || !isSafeIrcParameter(nick) ||
+                !isSafeIrcParameter(banMask) || !(connection.getApiInstance() instanceof IRCConnection))
+            return;
         List<String> eligible = new ArrayList<>();
         ServerConnectionData data = ((IRCConnection) connection.getApiInstance()).getServerConnectionData();
-        for (String channel : data.getJoinedChannelList()) {
-  if (hasOperatorPrivileges(connection, channel))
-      eligible.add(channel);
-        }
+        for (String channel : data.getJoinedChannelList())
+            if (hasOperatorPrivileges(connection, channel)) eligible.add(channel);
         if (eligible.isEmpty()) {
-  Toast.makeText(context, R.string.operator_no_eligible_channels, Toast.LENGTH_LONG).show();
-  return;
-        }
-        java.util.function.Consumer<String> open = channel -> {
-  UserBottomSheetDialog dialog = new UserBottomSheetDialog(context);
-  dialog.setConnection(connection);
-  dialog.mNick = nick;
-  dialog.mSourceChannel = channel;
-  dialog.mTargetPresent = false;
-  dialog.showKickDialog(banMask, actionId);
-        };
-        if (eligible.size() == 1) {
-  open.accept(eligible.get(0));
-        } else {
-  String[] channels = eligible.toArray(new String[0]);
-  new AlertDialog.Builder(context)
-          .setTitle(R.string.operator_choose_channel)
-          .setItems(channels, (d, which) -> open.accept(channels[which]))
-          .setNegativeButton(R.string.action_cancel, null)
-          .show();
-        }
-    }
-
-    private void showKickbanIdentDialog() {
-        if (!isSafeIrcParameter(mUser)) {
-            Toast.makeText(mContext, R.string.operator_ident_unavailable, Toast.LENGTH_LONG).show();
+            Toast.makeText(context, R.string.operator_no_eligible_channels, Toast.LENGTH_LONG).show();
             return;
         }
-        showKickDialog("*!" + mUser + "@*", R.string.operator_kickban_ident);
-    }
-
-    private void showKickDialog(String banMask, int actionId) {
-        boolean kickban = banMask != null;
-        if (!isSafeIrcParameter(mNick) || (!mTargetPresent && !kickban) ||
-                (kickban && !isSafeIrcParameter(banMask)))
-            return;
-
-        EditText reason = new EditText(mContext);
-        reason.setHint(R.string.operator_reason_optional);
-        reason.setSingleLine(true);
-        new AlertDialog.Builder(mContext)
-                .setTitle(actionId)
-                .setMessage(mContext.getString(R.string.operator_confirm_action,
-                        mContext.getString(actionId), mNick, mSourceChannel))
-                .setView(createReasonInput(reason))
-                .setNegativeButton(R.string.action_cancel, null)
-                .setPositiveButton(R.string.action_ok, (dialog, which) -> {
-                    String kickCommand = "KICK " + mSourceChannel + " " + mNick;
-                    String value = sanitiseReason(reason.getText().toString());
-                    if (!value.isEmpty())
-                        kickCommand += " :" + value;
-                    if (kickban && mTargetPresent) {
-                        // Some networks enforce a newly set ban immediately. Kick first so the
-                        // operator-provided reason is not lost with a subsequent 441 reply.
-                        sendRawCommand(kickCommand);
-                        sendRawCommand("MODE " + mSourceChannel + " +b " + banMask);
-                    } else if (kickban) {
-                        sendRawCommand("MODE " + mSourceChannel + " +b " + banMask);
-                    } else if (mTargetPresent) {
-                        sendRawCommand(kickCommand);
-                    }
-                })
-                .show();
-    }
-
-    private void showTbanDialog() {
-        if (!isSafeIrcParameter(mHost))
-            return;
-
-        LinearLayout fields = new LinearLayout(mContext);
-        fields.setOrientation(LinearLayout.VERTICAL);
-        int padding = (int) (20 * mContext.getResources().getDisplayMetrics().density);
-        fields.setPadding(padding, 0, padding, 0);
-        EditText duration = new EditText(mContext);
-        duration.setHint(R.string.operator_duration);
-        duration.setText("3h");
-        duration.setSelectAllOnFocus(true);
-        duration.setSingleLine(true);
-        duration.setInputType(InputType.TYPE_CLASS_TEXT);
-        EditText mask = new EditText(mContext);
-        mask.setHint(R.string.operator_mask);
-        mask.setText("*!*@" + mHost);
-        mask.setSingleLine(true);
-        EditText reason = new EditText(mContext);
-        reason.setHint(R.string.operator_reason_optional);
-        reason.setSingleLine(true);
-        fields.addView(duration);
-        fields.addView(mask);
-        fields.addView(createReasonInput(reason, false));
-        AlertDialog dialog = new AlertDialog.Builder(mContext)
-                .setTitle(R.string.operator_tban)
-                .setMessage(mContext.getString(R.string.operator_confirm_action,
-                        mContext.getString(R.string.operator_tban), mNick, mSourceChannel))
-                .setView(fields)
-                .setNegativeButton(R.string.action_cancel, null)
-                .setPositiveButton(R.string.action_ok, null)
-                .create();
-        dialog.setOnShowListener(ignored -> dialog.getButton(DialogInterface.BUTTON_POSITIVE)
-                .setOnClickListener(v -> {
-                    String value = duration.getText().toString().trim();
-                    if (!value.matches("(?i)[1-9][0-9]*[smhdw]")) {
-                        duration.setError(mContext.getString(R.string.operator_invalid_duration));
-                        return;
-                    }
-                    String maskValue = mask.getText().toString().trim();
-                    if (!isSafeIrcParameter(maskValue)) {
-                        mask.setError(mContext.getString(R.string.operator_invalid_mask));
-                        return;
-                    }
-                    if (mTargetPresent && isSafeIrcParameter(mNick)) {
-                        String kickCommand = "KICK " + mSourceChannel + " " + mNick;
-                        String reasonValue = sanitiseReason(reason.getText().toString());
-                        if (!reasonValue.isEmpty())
-                            kickCommand += " :" + reasonValue;
-                        sendRawCommand(kickCommand);
-                    }
-                    sendRawCommand("TBAN " + mSourceChannel + " " + value + " " + maskValue);
-                    dialog.dismiss();
-                }));
-        dialog.show();
-    }
-
-    private View createReasonInput(EditText reason) {
-        return createReasonInput(reason, true);
-    }
-
-    private View createReasonInput(EditText reason, boolean addPadding) {
-        LinearLayout container = new LinearLayout(mContext);
-        container.setOrientation(LinearLayout.VERTICAL);
-        if (addPadding) {
-            int padding = (int) (20 * mContext.getResources().getDisplayMetrics().density);
-            container.setPadding(padding, 0, padding, 0);
-        }
-        List<String> options = new ArrayList<>(OperatorReasonSettings.getReasons(mContext));
-        int customReasonPosition = options.size();
-        options.add(mContext.getString(R.string.operator_custom_reason));
-        Spinner spinner = new Spinner(mContext);
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(mContext,
-                R.layout.simple_spinner_item, android.R.id.text1, options);
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinner.setAdapter(adapter);
-        spinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(android.widget.AdapterView<?> parent, View view,
-                                       int position, long id) {
-                if (position == customReasonPosition) {
-                    if (reason.getVisibility() != View.VISIBLE) {
-                        reason.setText("");
-                    }
-                    reason.setVisibility(View.VISIBLE);
-                    focusAndShowReasonKeyboard(reason);
-                } else {
-                    reason.setText(options.get(position));
-                    if (reason.getVisibility() == View.VISIBLE) {
-                        InputMethodManager inputMethodManager = (InputMethodManager) mContext
-                                .getSystemService(Context.INPUT_METHOD_SERVICE);
-                        if (inputMethodManager != null)
-                            inputMethodManager.hideSoftInputFromWindow(reason.getWindowToken(), 0);
-                        reason.clearFocus();
-                        reason.setVisibility(View.GONE);
-                    }
-                }
-            }
-
-            @Override
-            public void onNothingSelected(android.widget.AdapterView<?> parent) {
-            }
-        });
-        reason.setEnabled(true);
-        reason.setFocusable(true);
-        reason.setFocusableInTouchMode(true);
-        reason.setVisibility(View.GONE);
-        container.addView(spinner);
-        // Keep the editor in the hierarchy before AlertDialog.show(). AlertDialog otherwise
-        // treats the custom view as having no text input and may mark its window as unable to
-        // interact with the IME; adding an EditText later does not undo that window flag.
-        container.addView(reason);
-        return container;
-    }
-
-    /** Requests the IME after the Spinner popup has returned window focus to the dialog. */
-    private void focusAndShowReasonKeyboard(EditText reason) {
-        reason.requestFocus();
-        if (reason.hasWindowFocus()) {
-            requestReasonKeyboard(reason);
-            return;
-        }
-
-        ViewTreeObserver observer = reason.getViewTreeObserver();
-        ViewTreeObserver.OnWindowFocusChangeListener listener =
-                new ViewTreeObserver.OnWindowFocusChangeListener() {
-            @Override public void onWindowFocusChanged(boolean hasFocus) {
-                if (!hasFocus)
-                    return;
-                ViewTreeObserver currentObserver = reason.getViewTreeObserver();
-                if (currentObserver.isAlive())
-                    currentObserver.removeOnWindowFocusChangeListener(this);
-                requestReasonKeyboard(reason);
-            }
-        };
-        observer.addOnWindowFocusChangeListener(listener);
-        // Cover the race where the popup returned focus between the check and registration.
-        reason.post(() -> {
-            if (!reason.hasWindowFocus())
-                return;
-            ViewTreeObserver currentObserver = reason.getViewTreeObserver();
-            if (currentObserver.isAlive())
-                currentObserver.removeOnWindowFocusChangeListener(listener);
-            requestReasonKeyboard(reason);
-        });
-    }
-
-    private void requestReasonKeyboard(EditText reason) {
-        reason.post(() -> {
-            if (reason.getVisibility() != View.VISIBLE || !reason.isFocused() ||
-                    !reason.hasWindowFocus() || reason.getWindowToken() == null)
-                return;
-            WindowInsetsControllerCompat controller = mContext instanceof Activity
-                    ? WindowCompat.getInsetsController(((Activity) mContext).getWindow(), reason)
-                    : null;
-            if (controller != null)
-                controller.show(WindowInsetsCompat.Type.ime());
-            InputMethodManager inputMethodManager = (InputMethodManager) mContext
-                    .getSystemService(Context.INPUT_METHOD_SERVICE);
-            if (inputMethodManager != null)
-                inputMethodManager.showSoftInput(reason, InputMethodManager.SHOW_IMPLICIT);
-        });
-    }
-
-    private void showMaskCommandDialog(int actionId, String commandPrefix, String defaultMask) {
-        EditText mask = new EditText(mContext);
-        mask.setHint(R.string.operator_mask);
-        mask.setText(defaultMask);
-        mask.setSelectAllOnFocus(true);
-        mask.setSingleLine(true);
-        AlertDialog dialog = new AlertDialog.Builder(mContext)
-                .setTitle(actionId)
-                .setMessage(mContext.getString(R.string.operator_confirm_action,
-                        mContext.getString(actionId), mNick, mSourceChannel))
-                .setView(mask)
-                .setNegativeButton(R.string.action_cancel, null)
-                .setPositiveButton(R.string.action_ok, null)
-                .create();
-        dialog.setOnShowListener(ignored -> dialog.getButton(DialogInterface.BUTTON_POSITIVE)
-                .setOnClickListener(v -> {
-                    String value = mask.getText().toString().trim();
-                    if (!isSafeIrcParameter(value)) {
-                        mask.setError(mContext.getString(R.string.operator_invalid_mask));
-                        return;
-                    }
-                    sendRawCommand(commandPrefix + value);
-                    dialog.dismiss();
-                }));
-        dialog.show();
-    }
-
-    private void showSimpleConfirmation(int actionId, String command) {
-        if (!isSafeIrcParameter(mNick))
-            return;
-        new AlertDialog.Builder(mContext)
-                .setTitle(R.string.operator_confirm_title)
-                .setMessage(mContext.getString(R.string.operator_confirm_action,
-                        mContext.getString(actionId), mNick, mSourceChannel))
-                .setNegativeButton(R.string.action_cancel, null)
-                .setPositiveButton(R.string.action_ok,
-                        (dialog, which) -> sendRawCommand(command))
-                .show();
-    }
-
-    private void sendRawCommand(String command) {
-        if (mConnection == null || !(mConnection.getApiInstance() instanceof IRCConnection))
-            return;
-        ((IRCConnection) mConnection.getApiInstance()).sendCommandRaw(command, null, null);
-        Toast.makeText(mContext, R.string.operator_command_sent, Toast.LENGTH_SHORT).show();
+        java.util.function.Consumer<String> open = channel ->
+                new OperatorActionsComposerDialog(context, connection, channel, nick,
+                        null, null, null, null, null, false).showHistoricalBan(banMask);
+        if (eligible.size() == 1) open.accept(eligible.get(0));
+        else new AlertDialog.Builder(context).setTitle(R.string.operator_choose_channel)
+                .setItems(eligible.toArray(new String[0]), (d, which) -> open.accept(eligible.get(which)))
+                .setNegativeButton(R.string.action_cancel, null).show();
     }
 
     private static boolean isChannelName(String value) {
@@ -818,9 +504,6 @@ public class UserBottomSheetDialog {
         return value != null && !value.isEmpty() && !value.matches(".*[\\s\\r\\n].*");
     }
 
-    private static String sanitiseReason(String value) {
-        return value.trim().replace('\r', ' ').replace('\n', ' ');
-    }
 
     private void updateDialogStatusBarColor() {
         if (mDialog == null)
@@ -851,14 +534,26 @@ public class UserBottomSheetDialog {
             return new EntryHolder(view);
         }
 
+        private boolean hasArchiveAction() {
+            return mConnection!=null && !mConnection.getIdentityArchiveNetwork().isEmpty();
+        }
+
+        private boolean isArchiveAction(int position) {
+            return hasArchiveAction() && position==mEntries.size();
+        }
+
         @Override
         public void onBindViewHolder(RecyclerView.ViewHolder holder, int position) {
-            ((EntryHolder) holder).bind(mEntries.get(position));
+            Pair<String,String> entry=isArchiveAction(position)
+                    ?new Pair<>(mContext.getString(R.string.identity_browser_title),
+                            mContext.getString(R.string.identity_browser_whois_hint))
+                    :mEntries.get(position);
+            ((EntryHolder) holder).bind(entry);
         }
 
         @Override
         public int getItemCount() {
-            return mEntries.size();
+            return mEntries.size()+(hasArchiveAction()?1:0);
         }
 
         private class EntryHolder extends RecyclerView.ViewHolder {
@@ -870,11 +565,22 @@ public class UserBottomSheetDialog {
                 mTitle = itemView.findViewById(R.id.title);
                 mValue = itemView.findViewById(R.id.value);
                 itemView.setOnLongClickListener((View v) -> {
+                    if(isArchiveAction(getBindingAdapterPosition()))return false;
                     copyValueToClipboard(v.getContext(), mTitle.getText(), mValue.getText());
                     return true;
                 });
                 itemView.setOnClickListener(v -> {
-                    if (mWhoisRetryAvailable && getBindingAdapterPosition() == 0 &&
+                    int position=getBindingAdapterPosition();
+                    if(position==RecyclerView.NO_POSITION)return;
+                    if(isArchiveAction(position)) {
+                        if(mNick!=null&&!mNick.isEmpty()) {
+                            String network=mConnection.getIdentityArchiveNetwork();
+                            mDialog.dismiss();
+                            IdentityArchiveBrowser.show(mContext,network,mNick);
+                        }
+                        return;
+                    }
+                    if (mWhoisRetryAvailable && position == 0 &&
                             mNick != null && mConnection != null && mConnection.getApiInstance() != null)
                         requestData(mNick, mConnection.getApiInstance());
                 });

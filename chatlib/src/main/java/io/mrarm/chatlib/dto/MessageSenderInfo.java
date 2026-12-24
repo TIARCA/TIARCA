@@ -8,7 +8,7 @@ public class MessageSenderInfo extends NickWithPrefix {
     private String host;
     private UUID userUUID;
     private boolean automated;
-    // Transient observation carried by the live message only, not persisted.
+    // Live authority flags are transient; the observed account may be persisted for display.
     private final boolean liveIdentityObserved;
     private final boolean liveChannelMember;
     private final String observedAccount;

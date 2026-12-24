@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="irc_mode_user_channel_deaf">Ohita kaikki kanavaviestit</string>
+    <string name="irc_mode_user_private_deaf">Ohita yksityisviestit</string>
+    <string name="irc_mode_user_common_channels">Hyväksy yksityisviestit vain käyttäjiltä, joilla on yhteinen kanava</string>
+    <string name="irc_mode_user_callerid">Caller-ID: hyväksy yksityisviestit vain hyväksytyiltä käyttäjiltä</string>
+    <string name="irc_mode_user_helpop">Merkitsee käyttäjän olevan saatavilla IRC-apua varten</string>
+    <string name="irc_mode_user_hide_channels">Piilota käyttäjän kanavaluettelo WHOIS-kyselyltä</string>
+    <string name="irc_mode_user_antiredirect">Estä kanavatilojen uudelleenohjaukset</string>
+    <string name="irc_mode_user_nohistory">Älä vastaanota kanavahistoriaa</string>
+    <string name="irc_mode_user_override">IRC-operaattorin ohitustila</string>
+    <string name="irc_mode_user_registered_only_pm">Hyväksy yksityisviestit vain kirjautuneilta käyttäjiltä</string>
+    <string name="irc_mode_user_strip_formatting">Poista IRC-värit ja muotoilu yksityisviesteistä</string>
+    <string name="irc_mode_user_noctcp">Estä CTCP-pyynnöt</string>
+    <string name="irc_mode_user_noinvites">Estä kanavakutsut</string>
+    <string name="irc_mode_user_services_protected">Palveluiden näennäisasiakkaan suojaus</string>
+    <string name="irc_mode_user_insp_unknown">InspIRCd-palvelinkohtainen käyttäjätila</string>
+    <string name="irc_mode_user_undernet_d">Deaf: ohita kanavakeskustelu</string>
+    <string name="irc_mode_user_undernet_x">Piilota todellinen isäntänimi</string>
+    <string name="irc_mode_user_libera_D">Deaf: ohita kaikki kanavaviestit</string>
+    <string name="irc_mode_user_libera_g">Caller-ID: ohita tuntemattomien käyttäjien yksityisviestit, kunnes heidät hyväksytään</string>
+    <string name="irc_mode_user_libera_Q">Älä siirrä automaattisesti toiselle kanavalle</string>
+    <string name="irc_mode_user_libera_R">Estä yksityisviestit käyttäjiltä, jotka eivät ole kirjautuneet tilille</string>
+    <string name="irc_mode_user_libera_u">Vastaanota myös Libera.Chatin normaalisti suodattamat viestit</string>
+    <string name="irc_mode_user_network_specific">Verkkokohtainen käyttäjätila</string>
+    <string name="irc_mode_channel_libera_c">Poista IRC-värit ja muotoilu kanavaviesteistä</string>
+    <string name="irc_mode_channel_libera_C">Estä CTCP-komennot paitsi /me</string>
+    <string name="irc_mode_channel_libera_F">Salli muiden kanavien ohjata käyttäjiä tänne</string>
+    <string name="irc_mode_channel_libera_g">Salli kaikkien kanavan jäsenten kutsua käyttäjiä</string>
+    <string name="irc_mode_channel_libera_Q">Hylkää muilta kanavilta ohjatut käyttäjät</string>
+    <string name="irc_mode_channel_libera_r">Vain kirjautuneet käyttäjät voivat liittyä</string>
+    <string name="irc_mode_channel_libera_R">Vain kirjautuneet käyttäjät voivat kirjoittaa</string>
+    <string name="irc_mode_channel_libera_S">Vain TLS-yhteyttä käyttävät voivat liittyä</string>
+    <string name="irc_mode_channel_libera_T">Estä kanavan NOTICE-viestit</string>
+    <string name="irc_mode_channel_libera_u">Vastaanota myös Libera.Chatin normaalisti suodattamat viestit</string>
+    <string name="irc_mode_channel_libera_z">Kevennetty moderointi: estetyt viestit näytetään kanavaoperaattoreille</string>
+    <string name="irc_mode_channel_simosnap_B">Estä viestit, joissa on liikaa isoja kirjaimia</string>
+    <string name="irc_mode_channel_simosnap_H">Näytä viimeaikainen kanavahistoria liittyville käyttäjille</string>
+    <string name="irc_mode_channel_simosnap_J">Estä uudelleenliittyminen määräajaksi kick-komennon jälkeen</string>
+    <string name="irc_mode_channel_simosnap_X">Vapauta kanavaoperaattorit valituista tilarajoituksista</string>
+</resources>

@@ -1,11 +1,17 @@
 package io.mrarm.irc;
 
 import android.os.Bundle;
+import android.view.MenuItem;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
-import android.view.MenuItem;
 
-public class StorageSettingsActivity extends ThemedActivity {
+public class StorageSettingsActivity extends IdentityArchiveTransferActivity {
+    private StorageSettingsAdapter storageAdapter;
+
+    @Override
+    protected void onIdentityArchiveImported() {
+        if (storageAdapter != null) storageAdapter.refreshServerLogs(this);
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -16,9 +22,9 @@ public class StorageSettingsActivity extends ThemedActivity {
         RecyclerView recyclerView = findViewById(R.id.items);
         LinearLayoutManager layoutManager = new LinearLayoutManager(this);
         recyclerView.setLayoutManager(layoutManager);
-        StorageSettingsAdapter adapter = new StorageSettingsAdapter(this);
+        storageAdapter = new StorageSettingsAdapter(this);
         recyclerView.setItemAnimator(null);
-        recyclerView.setAdapter(adapter);
+        recyclerView.setAdapter(storageAdapter);
     }
 
     @Override

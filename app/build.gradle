@@ -13,6 +13,16 @@ configurations.configureEach {
     resolutionStrategy.failOnNonReproducibleResolution()
 }
 
+// Source identity is deterministic for a given checkout; archives without Git use unknown.
+def sourceCommit = providers.exec {
+    workingDir rootProject.projectDir
+    commandLine 'git', 'rev-parse', 'HEAD'
+    ignoreExitValue = true
+}.standardOutput.asText.map { value ->
+    def sha = value.trim()
+    sha ==~ /[0-9a-f]{40}/ ? sha : 'unknown'
+}.getOrElse('unknown')
+
 android {
     // Official Lua 5.5.1 sources are vendored; NDK is pinned for reproducibility.
     ndkVersion '28.2.13676358'
@@ -31,6 +41,7 @@ android {
         targetSdk 36
         versionCode 91000
         versionName "0.9.10"
+        buildConfigField 'String', 'SOURCE_COMMIT', '"' + sourceCommit + '"'
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary true
@@ -75,6 +86,8 @@ android {
     }
     buildTypes {
         release {
+            // Only the manual Candidate workflow opts in; ordinary releases remain non-debuggable.
+            debuggable = providers.gradleProperty('tiarcaCandidateDebuggable').map { it == 'true' }.getOrElse(false)
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
@@ -91,6 +104,7 @@ android {
             // CI prefetches and verifies only the test framework jars. Local builds
             // without this environment variable retain normal Robolectric behavior.
             all { test ->
+                test.testLogging { events "failed"; exceptionFormat "full" }
                 def localFrameworks = System.getenv('ROBOLECTRIC_DEPENDENCY_DIR')
                 if (localFrameworks) {
                     test.systemProperty 'robolectric.dependency.dir', localFrameworks

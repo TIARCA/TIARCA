@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guide_title">TIARCA-opas</string>
+    <string name="guide_search_hint">Hae toimintoja ja IRC-komentoja</string>
+    <string name="guide_category_label">Oppaan luokka</string>
+    <string name="guide_offline_notice">Käytettävissä offline-tilassa. Palvelinkohtaiset komennot ja tilat riippuvat verkon tuesta ja käyttöoikeuksista.</string>
+    <string name="guide_no_results">Ei vastaavia aiheita</string>
+    <string name="guide_load_error">Offline-opasta ei voitu ladata.</string>
+    <string name="guide_copy">Kopioi syntaksi</string>
+    <string name="guide_insert">Lisää keskusteluun</string>
+    <string name="guide_copied">Syntaksi kopioitu</string>
+    <string name="guide_no_active_chat">Avaa keskustelu ennen komennon lisäämistä.</string>
+    <string name="guide_replace_draft_title">Korvataanko nykyinen luonnos?</string>
+    <string name="guide_replace_draft_message">Viestikentässä on jo tekstiä. Korvataanko se oppaan komennolla? Komentoa ei lähetetä.</string>
+    <string name="guide_replace_draft_confirm">Korvaa</string>
+    <string name="guide_syntax_label">Syntaksi: %1$s</string>
+    <string name="guide_example_label">Esimerkki: %1$s</string>
+    <string name="guide_source_label">Viite: %1$s</string>
+    <string-array name="guide_categories">
+        <item>Kaikki aiheet</item>
+        <item>TIARCAn toiminnot</item>
+        <item>IRC:n perusteet</item>
+        <item>Edistynyt IRC</item>
+        <item>Verkkopalvelut ja laajennukset</item>
+    </string-array>
+</resources>

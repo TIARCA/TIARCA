@@ -22,6 +22,14 @@ Follow the live repository as the source of truth; these instructions are not a 
 - Do not add dependencies, permissions, network access or build tools without a concrete justification.
 - Before merging a requested change, inspect the PR diff and ensure the required CI is green. If checks are pending or failing, report that rather than claiming success.
 
+## Active lightweight review (PR #346)
+
+- The active plan is [TIARCA leggera](docs/lua/NATIVE_CLEANUP_ROADMAP.md). The previous R1–R6 sequence, 4.5/4.6 audit and Q1–Q8 queue are suspended; historical findings remain evidence, not automatically closed. Read the live roadmap and [coordination](docs/audit/COORDINATION.md) before work.
+- Production source size has no fixed acceptance ceiling. Measure size and resource use when relevant, while preserving functionality, security, Android/F-Droid compatibility, reproducibility and maintainability.
+- Lightweight APK, installed/data/cache footprint, RAM, CPU, battery, I/O and responsiveness are core requirements. Measure comparable workloads. No architecture is sacrosanct; coherent redesign is allowed, but do not sacrifice security, agreed behavior, data or necessary compatibility. Ask for an explicit decision before functional trade-offs or accepting a regression.
+- Work by substantial coherent selective reconstruction blocks S1–S5, not routine micro-commits. The 12 December commit 42a377a7 is an architectural reference, not a blanket rollback; current behavior and tests are the specification. Prefer deletion and simplification; report whole-source byte deltas and evidence per block. Do not require per-file 100% semantic attestations or pursue every theoretical warning. Preserve useful tests and existing gates.
+- Use existing branch `feature/identity-engine-complete` and PR #346, not additional task branches. Single authorized writer; reviewers read-only. Verify expected parent SHA before fast-forward; never overwrite another writer. No merge, Candidate, version/tag/release or main changes without explicit approval. Do not cancel jobs. No unattended execution claimed without verification.
+
 ## Versions, Candidate builds, tags and releases
 - **Never change `versionName` or `versionCode` automatically** for fixes, features, tests or Candidate builds.
 - Do not create/push release tags, publish releases, or modify existing tags/releases without explicit user authorization.

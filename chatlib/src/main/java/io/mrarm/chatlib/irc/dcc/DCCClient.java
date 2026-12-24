@@ -19,9 +19,10 @@ public class DCCClient implements Closeable {
     private final FileChannel file;
     private SelectionKey selectionKey;
     private final long offset;
-    private long downloadedSize;
+    private volatile long downloadedSize;
     private final long expectedSize;
-    private CloseListener closeListener;
+    private volatile CloseListener closeListener;
+    private boolean closed;
 
     public DCCClient(FileChannel file, long offset, long size) {
         this.file = file;
@@ -34,7 +35,11 @@ public class DCCClient implements Closeable {
         closeListener = listener;
     }
 
-    public void start(SocketChannel socket) throws IOException {
+    public synchronized void start(SocketChannel socket) throws IOException {
+        if (closed) {
+            socket.close();
+            throw new ClosedChannelException();
+        }
         this.socket = socket;
         this.socketRemoteAddress = socket.socket().getRemoteSocketAddress();
         this.socket.configureBlocking(false);
@@ -42,20 +47,24 @@ public class DCCClient implements Closeable {
         this.downloadedSize = offset;
         if (this.expectedSize > 0)
             this.file.truncate(this.expectedSize);
-        try {
-            selectionKey = DCCIOHandler.getInstance().register(socket, SelectionKey.OP_READ, (SelectionKey k) -> {
+        selectionKey = DCCIOHandler.getInstance().register(socket, SelectionKey.OP_READ, (SelectionKey k) -> {
+            try {
                 if ((k.readyOps() & SelectionKey.OP_READ) != 0)
                     onRead();
-            });
-        } catch (ClosedChannelException ignored) {
-        }
+            } catch (IOException failure) {
+                close();
+                throw failure;
+            }
+        });
     }
 
     @Override
     public void close() {
         synchronized (this) {
+            if (closed) return;
+            closed = true;
             if (selectionKey != null)
-                selectionKey.cancel();
+                DCCIOHandler.getInstance().unregister(selectionKey);
             selectionKey = null;
         }
         try {
@@ -87,35 +96,21 @@ public class DCCClient implements Closeable {
         return downloadedSize;
     }
 
-    private int readSocket(ByteBuffer buffer) {
-        if (!socket.isOpen())
-            return -1;
-        int r = -1;
-        try {
-            r = socket.read(buffer);
-        } catch (IOException e) {
-            e.printStackTrace();
-        }
-        if (r < 0) {
-            close();
-        } else {
-            downloadedSize += r;
-        }
-        return r;
-    }
-
     private void onRead() throws IOException {
-        FileChannel file = this.file;
-        while (readSocket(buffer) > 0 || buffer.position() > 0) {
-            buffer.flip();
-            try {
-                file.write(buffer);
-            } finally {
-                buffer.compact();
+        // Drain bytes to disk before closing on EOF. Count committed bytes, not
+        // bytes merely received into the temporary buffer.
+        int read;
+        do {
+            buffer.clear();
+            read = socket.read(buffer);
+            if (read > 0) {
+                buffer.flip();
+                while (buffer.hasRemaining())
+                    downloadedSize += file.write(buffer);
             }
-        }
+        } while (read > 0 && (expectedSize <= 0 || downloadedSize < expectedSize));
         writeDownloadState();
-        if (expectedSize > 0 && downloadedSize >= expectedSize)
+        if (read < 0 || (expectedSize > 0 && downloadedSize >= expectedSize))
             close();
     }
 

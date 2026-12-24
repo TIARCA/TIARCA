@@ -38,6 +38,7 @@
     <plurals name="message_mode_channel">
         <item quantity="one">\'%1$s\'</item>
         <item quantity="other">modos de canal \'%1$s\'</item>
+        <item quantity="many">modos de canal \'%1$s\'</item>
     </plurals>
     <string name="message_mode_channel_value">modo de canal \'%1$s\' para %2$s</string>
     <string name="message_mode_channel_ban">um ban em %1$s</string>
@@ -68,28 +69,16 @@
     <plurals name="unread_message_counter" tools:ignore="ImpliedQuantity">
         <item quantity="one">1 mensagem não lida</item>
         <item quantity="other">%1$d mensagens não lidas</item>
+        <item quantity="many">%1$d mensagens não lidas</item>
     </plurals>
-    <plurals name="mention_counter" tools:ignore="ImpliedQuantity">
-        <item quantity="one">1 menção</item>
-        <item quantity="other">%1$d menções</item>
-    </plurals>
-    <string name="unread_counter_with_mentions">%1$s · %2$s</string>
-    <string name="unread_99_plus">Mais de 99 mensagens não lidas</string>
     <string name="action_mentions">Menções</string>
     <string name="action_mark_read">Marcar como lido</string>
-    <string name="action_mark_mentions_read">Marcar todas as menções como lidas</string>
-    <string name="mention_previous">Menção anterior</string>
-    <string name="mention_next">Próxima menção</string>
-    <string name="mention_position">Menção %1$d de %2$d</string>
-    <string name="mention_none">Nenhuma menção encontrada nesta conversa</string>
     <string name="mention_unavailable">Esta menção não está mais disponível no histórico de bate-papo</string>
-    <string name="unread_backlog_title">Mensagens não lidas</string>
-    <string name="unread_go_first">Ir para a primeira mensagem não lida</string>
-    <string name="unread_go_latest">Ir para a mensagem mais recente e marcar como lida</string>
 
     <plurals name="message_delete_confirm" tools:ignore="ImpliedQuantity">
         <item quantity="one">Tem certeza de que deseja excluir a mensagem selecionada?</item>
         <item quantity="other">Tem certeza de que deseja excluir as mensagens %1$d selecionadas?</item>
+        <item quantity="many">Tem certeza de que deseja excluir as mensagens %1$d selecionadas?</item>
     </plurals>
     <string name="message_delete_confirm_note">As mensagens serão excluídas apenas neste dispositivo.</string>
 
@@ -157,7 +146,6 @@
     <string name="action_ask_again">Pergunte novamente</string>
     <string name="action_rename">Renomear</string>
     <string name="action_export">Exportar</string>
-    <string name="action_import_theme">Importar tema</string>
 
     <!-- Channel operator actions -->
     <string name="operator_actions">Ações do operador</string>
@@ -165,10 +153,6 @@
     <string name="operator_kick">Kick</string>
     <string name="operator_kickban">Kickban no host</string>
     <string name="operator_tban">TBAN no host</string>
-    <string name="operator_mute">Mute no host</string>
-    <string name="operator_audi">Audi no ident</string>
-    <string name="operator_unban_host">Remover ban exato do host</string>
-    <string name="operator_voice">Dar voice</string>
     <string name="operator_mask">Máscara de ban</string>
     <string name="operator_invalid_mask">Insira uma máscara válida sem espaços.</string>
     <string name="operator_historical_data">Dados históricos WHOWAS</string>
@@ -194,7 +178,6 @@
     <string name="search_messages_hint">Texto ou apelido da mensagem</string>
     <string name="search_messages_loading">Carregando mensagens salvas…</string>
     <string name="search_messages_failed">Não foi possível carregar mensagens salvas.</string>
-    <string name="search_messages_ready">Pesquisar nas %1$d mensagens salvas mais recentes.</string>
     <string name="search_messages_no_results">Sem correspondências.</string>
     <string name="search_messages_count">Correspondência %1$d de %2$d</string>
     <string name="search_previous">Anterior</string>
@@ -220,18 +203,22 @@
     <plurals name="service_status_connected">
         <item quantity="one">conectado à rede %1$d</item>
         <item quantity="other">Conectado a redes %1$d</item>
+        <item quantity="many">Conectado a redes %1$d</item>
     </plurals>
     <plurals name="service_status_connecting">
         <item quantity="one">conectando-se à rede %1$d</item>
         <item quantity="other">conectando-se a redes %1$d</item>
+        <item quantity="many">conectando-se a redes %1$d</item>
     </plurals>
     <plurals name="service_status_disconnected">
         <item quantity="one">desconectado da rede %1$d</item>
         <item quantity="other">desconectado das redes %1$d</item>
+        <item quantity="many">desconectado das redes %1$d</item>
     </plurals>
     <plurals name="notify_multiple_messages">
         <item quantity="one">%1$d mensagem não lida</item>
         <item quantity="other">%1$d mensagens não lidas</item>
+        <item quantity="many">%1$d mensagens não lidas</item>
     </plurals>
 
     <string name="notification_action_required">Ação do usuário necessária</string>
@@ -251,16 +238,13 @@
     <plurals name="connection_error_command_dialog_content">
         <item quantity="one">Ocorreu um erro ao processar o seguinte comando para a rede \"%1$s\":\n\n%2$s</item>
         <item quantity="other">Ocorreu um erro ao processar os seguintes comandos para a rede \"%1$s\":\n\n%2$s</item>
+        <item quantity="many">Ocorreu um erro ao processar os seguintes comandos para a rede \"%1$s\":\n\n%2$s</item>
     </plurals>
 
     <!-- Server list -->
 
     <string name="server_list_header_active">Ativo</string>
     <string name="server_list_header_inactive">Inativo</string>
-    <plurals name="server_list_connected">
-        <item quantity="one">conectado, canal %1$d</item>
-        <item quantity="other">conectado, canais %1$d</item>
-    </plurals>
     <string name="server_list_connecting">Conectando…</string>
     <string name="server_list_disconnected">desconectado</string>
 
@@ -277,8 +261,9 @@
     <string name="server_port">Modo de autenticação</string>
     <string name="server_ssl">Usar SSL/TLS</string>
     <plurals name="server_manage_custom_certs_text">
-        <item quantity="one">Certificado personalizado %1$d salvo</item>
-        <item quantity="other">%1$d salvos</item>
+        <item quantity="one">%1$d certificado personalizado salvo</item>
+        <item quantity="other">%1$d certificados personalizados salvos</item>
+        <item quantity="many">%1$d certificados personalizados salvos</item>
     </plurals>
     <string name="server_manage_custom_certs">Gerenciar certificados personalizados</string>
     <string name="server_password_unchanged">Inalterado</string>
@@ -291,7 +276,6 @@
     <string name="server_user">Lista de certificados</string>
     <string name="server_realname">Nome verdadeiro</string>
     <string name="server_sasl_ext_none">Nenhum certificado definido</string>
-    <string name="server_sasl_ext_fp">: %1$s</string>
     <string name="server_sasl_ext_import">Importação PEM</string>
     <string name="server_sasl_ext_create">Criar novo</string>
     <string name="error_cert_already_present">O arquivo especificado possui mais de uma única entrada de certificado.</string>
@@ -328,6 +312,7 @@
     <plurals name="channel_list_title_with_member_count">
         <item quantity="one">%1$s (membro %2$d)</item>
         <item quantity="other">%1$s (membros %2$d)</item>
+        <item quantity="many">%1$s (membros %2$d)</item>
     </plurals>
 
     <!-- Settings -->
@@ -362,18 +347,22 @@
     <plurals name="time_seconds">
         <item quantity="one">%1$d segundo</item>
         <item quantity="other">%1$d segundos</item>
+        <item quantity="many">%1$d segundos</item>
     </plurals>
     <plurals name="time_minutes">
         <item quantity="one">%1$d minuto</item>
         <item quantity="other">%1$d minutos</item>
+        <item quantity="many">%1$d minutos</item>
     </plurals>
     <plurals name="time_hours">
         <item quantity="one">%1$d hora</item>
         <item quantity="other">%1$d horas</item>
+        <item quantity="many">%1$d horas</item>
     </plurals>
     <plurals name="time_days">
         <item quantity="one">%1$d dia</item>
         <item quantity="other">%1$d dias</item>
+        <item quantity="many">%1$d dias</item>
     </plurals>
 
     <!-- User settings -->
@@ -394,11 +383,6 @@
     <string name="pref_header_interface">Idioma</string>
     <string name="pref_header_language">Formato da mensagem</string>
     <string name="pref_title_language">Sistema</string>
-    <string-array name="pref_entries_language">
-        <item>(padrão)</item>
-        <item>Italiano</item>
-        <item>Inglês</item>
-    </string-array>
 
     <string name="pref_header_chat">Chat</string>
     <string name="pref_title_font">Tamanho da fonte</string>
@@ -408,28 +392,12 @@
     <string name="pref_summary_autocorrect">Ativar a correção automática fornecida pelo teclado</string>
     <string name="pref_title_appbar_compact_mode">Ocultar o cabeçalho do nome da rede</string>
     <string name="pref_title_message_format">Formato</string>
-    <string name="pref_title_nick_autocomplete">Preenchimento automático de apelido/canal</string>
     <string name="pref_title_chat_box_always_multiline">Caixa de texto de envio multilinha</string>
     <string name="pref_summary_chat_box_always_multiline">Ative a quebra automática de linha na caixa de texto e substitua o botão enviar por um enter no IME</string>
-    <string name="pref_title_chat_box_history_swipe_mode">Modo de navegação baseado em histórico de furto</string>
-    <string name="pref_title_chat_multi_scroll_mode">Usar um modo de seleção de mensagens em lote</string>
-    <string name="pref_summary_chat_multi_scroll_mode">Sempre habilite o antigo modo de seleção de mensagens em lote</string>
 
     <string name="pref_title_chat_show_dcc_send">Habilitar envio direto via DCC</string>
     <string name="pref_summary_chat_show_dcc_send">Adicionar Enviar via DCC ao menu Enviar em bate-papos privados</string>
 
-    <string name="pref_title_nick_autocomplete_show_button">Mostrar um botão</string>
-    <string name="pref_summary_nick_autocomplete_show_button">Mostrar um botão de preenchimento automático de apelido</string>
-    <string name="pref_title_nick_autocomplete_double_tap">Toque duas vezes no campo de texto</string>
-    <string name="pref_summary_nick_autocomplete_double_tap">Toque duas vezes no campo de texto para completar o nick ou canal</string>
-    <string name="pref_title_nick_autocomplete_suggestions">Sugerir apelidos</string>
-    <string name="pref_summary_nick_autocomplete_suggestions">Mostrar sugestões de apelidos após digitar pelo menos dois caracteres</string>
-    <string name="pref_title_nick_autocomplete_at_suggestions">Sugerir nicks após \'@\'</string>
-    <string name="pref_summary_nick_autocomplete_at_suggestions">Mostrar sugestões de apelidos após um caractere \'@\'</string>
-    <string name="pref_title_nick_autocomplete_at_suggestions_remove_at">Remova automaticamente o \'@\'</string>
-    <string name="pref_summary_nick_autocomplete_at_suggestions_remove_at">Remova o caractere \'@\' após selecionar uma sugestão</string>
-    <string name="pref_title_channel_autocomplete_suggestions">Sugerir canais</string>
-    <string name="pref_summary_channel_autocomplete_suggestions">Mostrar sugestões de canais após digitar um caractere \'#\'</string>
 
     <string-array name="pref_entries_font">
         <item>Padrão (Sans)</item>
@@ -445,13 +413,6 @@
         <item>Se houver pouco espaço para mensagens</item>
     </string-array>
 
-    <string-array name="pref_entries_chat_history_swipe_mode">
-        <item>Desativado</item>
-        <item>Horizontal (anterior da esquerda para a direita)</item>
-        <item>Horizontal (anterior da direita para a esquerda)</item>
-        <item>Vertical (anterior de cima para baixo)</item>
-        <item>Vertical (anterior como de baixo para cima)</item>
-    </string-array>
 
     <!-- Message format -->
 
@@ -459,14 +420,6 @@
 
     <string name="message_format">Prefixo</string>
 
-    <string name="message_format_date">Formato de hora</string>
-    <string name="message_format_date_fixed_width">Largura fixa</string>
-    <string name="message_format_normal">Formato</string>
-    <string name="message_format_normal_mention">com formato de menção</string>
-    <string name="message_format_action">Formato de mensagem de ação (me)</string>
-    <string name="message_format_action_mention">Mensagem de ação (me) com formato de menção</string>
-    <string name="message_format_notice">Formato da mensagem de aviso</string>
-    <string name="message_format_event">(ingressar/sair/etc.)</string>
     <string name="message_format_event_hostname">Exibir o nome do host do usuário</string>
     <string name="message_format_date_invalid">Formato de data/hora inválido</string>
 
@@ -477,7 +430,6 @@
     <string name="message_format_time_add">Remetente</string>
     <string name="message_format_sender_add">Mensagem</string>
     <string name="message_format_message_add">Cor do apelido</string>
-    <string name="message_format_wrap_anchor_add">Âncora envolvente</string>
     <string name="message_format_sender_prefix_add">Prefixo do remetente</string>
 
     <string name="message_format_add_chip">Adicionar chip de formato</string>
@@ -496,20 +448,18 @@
     <!-- Theme settings -->
 
     <string name="pref_header_appearance_preset">Predefinição gráfica</string>
-    <string name="appearance_preset_summary">Aplica uma aparência completa ao chat. Alterar uma configuração visual muda o estado para Personalizado.</string>
     <string name="appearance_preset_irc_light">IRC claro</string>
     <string name="appearance_preset_irc_dark">IRC escuro</string>
     <string name="appearance_preset_graphic_light">Gráfico claro</string>
     <string name="appearance_preset_graphic_dark">Gráfico escuro</string>
+    <string name="appearance_preset_soft">Suave</string>
     <string name="appearance_preset_terminal">Terminal</string>
     <string name="appearance_preset_color_blind">Daltonismo</string>
     <string name="appearance_preset_custom">Personalizado</string>
     <string name="theme_terminal">Terminal</string>
     <string name="theme_high_contrast">Alto contraste</string>
 
-    <string name="pref_header_theme">Editor de tema</string>
 
-    <string name="theme_create_new">Crie um novo tema</string>
     <string name="theme_custom_default_name">@string/value_custom</string>
 
     <string name="title_activity_theme_editor">Tema básico</string>
@@ -570,8 +520,9 @@
     <string name="notification_in_app_mention">%1$s mencionou você em %2$s</string>
     <string name="notification_in_app_close">Fechar alerta</string>
     <plurals name="notification_in_app_more">
-        <item quantity="one">e mais uma notificação para conferir</item>
+        <item quantity="one">e mais %1$d notificação para conferir</item>
         <item quantity="other">e mais %1$d notificações para conferir</item>
+        <item quantity="many">e mais %1$d notificações para conferir</item>
     </plurals>
     <string name="pref_header_notifications">Mensagens do canal</string>
 
@@ -605,13 +556,15 @@
     <string name="notification_rule_summary_any_server">Qualquer servidor</string>
     <string name="notification_rule_summary_any_channel">qualquer canal</string>
     <plurals name="notification_rule_summary_multi_channels">
-        <item quantity="one">%1$d</item>
-        <item quantity="other">%1$d</item>
+        <item quantity="one">%1$d canal</item>
+        <item quantity="other">%1$d canais</item>
+        <item quantity="many">%1$d canais</item>
     </plurals>
     <string name="notification_rule_summary_any_nick">qualquer apelido</string>
     <plurals name="notification_rule_summary_multi_nicks">
-        <item quantity="one">%1$d cortes</item>
-        <item quantity="other">%1$d cortes</item>
+        <item quantity="one">%1$d apelido</item>
+        <item quantity="other">%1$d apelidos</item>
+        <item quantity="many">%1$d apelidos</item>
     </plurals>
 
     <string name="notification_header_options">Prioridade</string>
@@ -651,8 +604,9 @@
     <string name="reconnect_header_tries">tenta</string>
 
     <plurals name="reconnect_desc_tries">
-        <item quantity="one">\"(Tente %1$d)\"</item>
-        <item quantity="other">\"(%1$d tenta)\"</item>
+        <item quantity="one">" (%1$d tentativa)"</item>
+        <item quantity="other">" (%1$d tentativas)"</item>
+        <item quantity="many">" (%1$d tentativas)"</item>
     </plurals>
 
     <string-array name="duration_types">
@@ -747,14 +701,11 @@
 
     <!-- Ignore list -->
 
-    <string name="title_activity_ignore_list">Lista de ignorados</string>
-    <string name="title_activity_ignore_list_network">Lista de ignorados para %1$s</string>
     <string name="title_activity_edit_ignore_entry">Editar uma entrada ignorada</string>
     <string name="title_activity_add_ignore_entry">Adicionar uma entrada para ignorar</string>
 
     <!-- User info -->
 
-    <string name="user_title_away">%1$s (ausente)</string>
     <string name="user_nick">Nick</string>
     <string name="user_hostname">Canais</string>
     <string name="user_server">Voz</string>
@@ -812,8 +763,9 @@
     <string name="notification_channel_dcc">@string/title_activity_dcc</string>
     <string name="dcc_summary_notification_title">Transferências DCC em andamento</string>
     <plurals name="dcc_summary_notification_text">
-        <item quantity="one">%1$d em andamento</item>
-        <item quantity="other">Transferências %1$d em andamento</item>
+        <item quantity="one">%1$d transferência em andamento</item>
+        <item quantity="other">%1$d transferências em andamento</item>
+        <item quantity="many">%1$d transferências em andamento</item>
     </plurals>
     <string name="dcc_active_upload_transfer_status">Fazendo upload para %1$s</string>
     <string name="dcc_active_download_transfer_status">Baixando de %1$s</string>
@@ -857,38 +809,11 @@
     <string name="channel_modes_none">Este servidor não anunciou nenhum modo de sinalizador editável.</string>
     <string name="channel_modes_no_changes">Nenhuma mudança de modo selecionada.</string>
     <string name="channel_modes_profile">: %1$s</string>
-    <string name="channel_modes_profile_inspircd3">InspIRCd 3</string>
-    <string name="channel_modes_profile_inspircd4">InspIRCd 4</string>
-    <string name="channel_modes_profile_generic">Tipos padrão IRC / anunciados pelo servidor</string>
     <string name="channel_mode_key">(+k)</string>
     <string name="channel_mode_limit">Limite de usuários (+l)</string>
     <string name="channel_mode_key_hint">Lista de banimentos</string>
     <string name="channel_mode_limit_hint">Máximo de usuários</string>
     <string name="channel_mode_value_required">Insira um valor para o modo +%1$s.</string>
-    <string name="channel_mode_desc_i">Canal somente para convidados</string>
-    <string name="channel_mode_desc_m">Somente usuários com voz ou com privilégios podem falar</string>
-    <string name="channel_mode_desc_n">Bloquear mensagens de fora do canal</string>
-    <string name="channel_mode_desc_t">Somente operadores de canal podem mudar de assunto</string>
-    <string name="channel_mode_desc_s">Canal secreto, oculto de listas públicas</string>
-    <string name="channel_mode_desc_p">Canal privado</string>
-    <string name="channel_mode_desc_c">Bloquear mensagens contendo cores IRC</string>
-    <string name="channel_mode_desc_C">Bloquear mensagens CTCP</string>
-    <string name="channel_mode_desc_A">Permitir que membros do canal convidem usuários</string>
-    <string name="channel_mode_desc_D">Ocultar junções até que o usuário fale</string>
-    <string name="channel_mode_desc_K">Desativar solicitações KNOCK</string>
-    <string name="channel_mode_desc_M">Somente usuários registrados podem falar</string>
-    <string name="channel_mode_desc_N">Bloquear alterações de apelido</string>
-    <string name="channel_mode_desc_O">Canal reservado para operadoras IRC</string>
-    <string name="channel_mode_desc_Q">Bloqueio de kicks do canal</string>
-    <string name="channel_mode_desc_R">Somente usuários registrados podem participar</string>
-    <string name="channel_mode_desc_S">Tira cores e formatação de IRC de mensagens</string>
-    <string name="channel_mode_desc_T">Bloquear mensagens NOTICE</string>
-    <string name="channel_mode_desc_U">Mensagens sem privilégios são visíveis apenas para usuários privilegiados</string>
-    <string name="channel_mode_desc_r">Canal registrado</string>
-    <string name="channel_mode_desc_u">: ocultar usuários sem privilégios uns dos outros</string>
-    <string name="channel_mode_desc_z">Requer uma conexão TLS segura para ingressar</string>
-    <string name="channel_mode_desc_unknown">Modo de comutação definido pelo servidor (sem parâmetro)</string>
-    <string name="channel_mode_managed">gerenciado por servidor ou serviços</string>
 
     <string name="ban_list_menu">Data</string>
     <string name="ban_list_title">Lista de banimentos para %1$s</string>
@@ -907,8 +832,9 @@
     <string name="ban_list_cleanup_none">Nenhum identificador elegível ou banimento de host foi encontrado entre 48 e 72 horas.</string>
     <string name="ban_list_cleanup_confirm_title">Limpar banimentos temporários?</string>
     <plurals name="ban_list_cleanup_confirm_message">
-        <item quantity="one">%1$d banimento elegível está selecionado. entradas j: e R:, datas desconhecidas e outros tipos de máscaras são excluídas.</item>
-        <item quantity="other">Os banimentos elegíveis para %1$d são selecionados. entradas j: e R:, datas desconhecidas e outros tipos de máscaras são excluídas.</item>
+        <item quantity="one">%1$d banimento elegível foi selecionado. Entradas j: e R:, datas desconhecidas e outros tipos de máscaras são excluídos.</item>
+        <item quantity="other">%1$d banimentos elegíveis foram selecionados. Entradas j: e R:, datas desconhecidas e outros tipos de máscaras são excluídos.</item>
+        <item quantity="many">%1$d banimentos elegíveis foram selecionados. Entradas j: e R:, datas desconhecidas e outros tipos de máscaras são excluídos.</item>
     </plurals>
     <string name="ban_list_cleanup_review">Calculadora</string>
     <string name="ban_list_cleanup_remove">Remover agora</string>
@@ -923,7 +849,6 @@
     <string name="pref_operator_reason_empty">Não definido</string>
     <string name="pref_quick_commands_enabled">Habilitar comandos rápidos</string>
     <string name="pref_quick_commands_enabled_desc">Processo habilitado! comandos localmente antes de enviar seu resultado para o chat atual</string>
-    <string name="pref_quick_commands_words">Comandos e palavras de ativação</string>
     <string name="pref_quick_commands_services">Serviços externos</string>
     <string name="pref_quick_command_youtube">YouTube</string>
     <string name="pref_quick_command_wiki">Pesquisa na Wikipédia</string>
@@ -931,10 +856,6 @@
     <string name="pref_quick_command_movie">Pesquisa de filmes</string>
     <string name="pref_quick_command_time">Remetente</string>
     <string name="pref_quick_command_dictionary">Parada</string>
-    <string name="pref_quick_command_enable_desc">Habilite %1$s e sua palavra de ativação personalizada</string>
-    <string name="pref_quick_command_word">: %1$s</string>
-    <string name="pref_quick_command_word_normalized">A palavra de ativação foi corrigida. Usar ! seguido por letras, números ou sublinhados.</string>
-    <string name="pref_quick_command_word_duplicate">Essa palavra de ativação já foi usada. O valor padrão foi restaurado.</string>
     <string name="pref_tmdb_key">Chave TMDb API (v3)</string>
     <string name="pref_tmdb_key_hint">Insira sua chave de API pessoal do TMDb</string>
     <string name="quick_command_empty">Grave uma pesquisa após o comando.</string>
@@ -1023,7 +944,6 @@
     <string name="reply_original_unavailable">Mensagem original indisponível</string>
     <string name="action_reply_message">Responder</string>
     <string name="reply_cancel">Cancelar resposta</string>
-    <string name="pref_reply_swipe_title">Deslize a mensagem para a direita para responder</string>
     <string name="reply_send_failed">Resposta não enviada. Verifique a conexão ou encurte a mensagem.</string>
     <string name="reply_single_line">Use uma linha de texto ou cancele a resposta antes de enviar um comando.</string>
     <string name="outgoing_confirmed">Confirmado pelo servidor (não indica leitura)</string>
@@ -1032,4 +952,159 @@
     <string name="outgoing_failed">Mensagem não enviada</string>
     <string name="outgoing_callerid">O destinatário ativou +g: mensagem recusada</string>
     <string name="outgoing_channel_rejected">Não é possível enviar ao canal</string>
+
+    <!-- Audit 4.5: complete general strings localization. -->
+    <string name="file_upload_insert_confirm">Enviar %1$s (%2$s) e inserir o link no seu rascunho?</string>
+    <string name="file_upload_network_required">Os envios do SimosNap exigem uma conexão à rede IRC SimosNap.</string>
+    <string name="file_upload_connection_required">Conecte-se ao SimosNap e autentique sua conta IRC antes do envio.</string>
+    <string name="file_upload_auth_required">O SimosNap exige uma conta IRC registrada e autenticada para enviar arquivos. Identifique-se no NickServ ou ative SASL e tente novamente.</string>
+    <string name="file_upload_busy">Já há uma solicitação de autenticação de envio em andamento. Tente novamente quando terminar.</string>
+    <string name="file_upload_token_timeout">O SimosNap não retornou um token de autenticação de envio. Verifique sua autenticação e tente novamente.</string>
+    <string name="server_client_certificate_enabled">Apresentar certificado de cliente TLS (CertFP / SASL EXTERNAL)</string>
+    <string name="server_client_certificate_help">Registrar certificado / Novo telefone</string>
+    <string name="server_client_certificate_fingerprints">SHA-512: %1$s\nSHA-1: %2$s</string>
+    <string name="server_client_certificate_missing_key">Chave do certificado indisponível neste dispositivo. Gere um novo certificado e registre-o na sua rede IRC.</string>
+    <string name="server_client_certificate_protected">Protegido neste dispositivo (Android Keystore); a chave privada não pode ser transferida em um backup.</string>
+    <string name="server_client_certificate_portable">Certificado importado (transferível com backup criptografado).</string>
+    <string name="server_client_certificate_help_title">Registrar um certificado de cliente</string>
+    <string name="server_client_certificate_help_text">Ao trocar de telefone, crie um novo certificado no novo dispositivo. Adicione a impressão digital à sua conta IRC existente usando o telefone antigo ou conecte-se temporariamente com usuário e senha SASL mantendo “Apresentar certificado de cliente TLS” ativado. Nas redes compatíveis, identifique-se no NickServ e use /msg NickServ CERT ADD para registrar o certificado atualmente apresentado por TLS. Outras redes podem exigir um comando com a impressão digital ou outro procedimento; consulte as instruções delas. Volte ao SASL EXTERNAL após o registro. Não é necessário criar uma nova conta IRC. Uma chave privada protegida não pode ser restaurada em outro dispositivo.</string>
+    <string name="server_client_certificate_help_fingerprint">\n\nImpressão digital SHA-512:\n%1$s\n\nImpressão digital SHA-1:\n%2$s</string>
+    <string name="server_client_certificate_copy_sha512">Copiar SHA-512</string>
+    <string name="server_client_certificate_copy_sha1">Copiar SHA-1</string>
+    <string name="server_client_certificate_copy_done">Impressão digital copiada</string>
+    <string name="server_client_certificate_generate_confirm">Um novo certificado terá uma impressão digital diferente. A rede IRC não o reconhecerá até que você registre a nova impressão digital na sua conta. Continuar?</string>
+    <string name="server_client_certificate_generate_failed">Não foi possível criar um certificado protegido neste dispositivo.</string>
+    <string name="server_client_certificate_import_mismatch">A chave privada não corresponde ao certificado importado.</string>
+    <string name="server_client_certificate_tls_required">Um certificado de cliente TLS requer SSL/TLS ativado.</string>
+    <string name="server_client_certificate_select_first">Gere ou importe um certificado de cliente válido antes de conectar.</string>
+    <string name="server_client_certificate_backup_warning">Um ou mais certificados de cliente protegidos não foram restaurados: suas chaves privadas permanecem no dispositivo original. Abra cada servidor afetado, gere um novo certificado e registre-o na rede IRC. Certificados portáteis importados não são afetados.</string>
+    <string name="message_format_preview_title">Prévia</string>
+    <string name="message_format_message_layout">Layout das mensagens</string>
+    <string name="message_format_event_layout">Layout dos eventos do canal</string>
+    <string name="message_format_nickname_style">Estilo do apelido</string>
+    <string name="message_format_bold">Negrito</string>
+    <string name="message_format_italic">Itálico</string>
+    <string name="message_format_underline">Sublinhado</string>
+    <string name="message_format_advanced">Editor avançado de formato</string>
+    <string name="message_format_avatars">Exibir avatares</string>
+    <string name="message_format_custom_avatars">Exibir avatares personalizados, quando disponíveis</string>
+    <string name="notification_in_app_private_enabled">Mensagens privadas (PVT)</string>
+    <string name="notification_in_app_mentions_enabled">Menções nos canais</string>
+    <string name="operator_composer_user_modes">USUÁRIO E MODOS · %1$s</string>
+    <string name="operator_composer_details">Nome real: %1$s  ·  Conta: %2$s</string>
+    <string name="operator_composer_unavailable">—</string>
+    <string name="operator_composer_actions">AÇÕES</string>
+    <string name="operator_composer_remove_ban">Remover banimento desta máscara</string>
+    <string name="operator_composer_extban">EXTBAN</string>
+    <string name="operator_composer_acting">AÇÃO</string>
+    <string name="operator_composer_matching">CORRESPONDÊNCIA</string>
+    <string name="operator_composer_mask_match">MÁSCARA</string>
+    <string name="operator_composer_preview">PRÉVIA</string>
+    <string name="operator_composer_regenerate">Gerar prévia novamente</string>
+    <string name="operator_composer_missing_extban">O servidor não anuncia EXTBAN: modos especiais indisponíveis.</string>
+    <string name="operator_composer_modified">Prévia editada manualmente: pressione Gerar novamente para aplicar as novas seleções.</string>
+    <string name="operator_composer_manual">Prévia manual: os comandos serão enviados exatamente como digitados.</string>
+    <string name="operator_composer_no_extras">Nenhum outro banimento estendido anunciado pelo servidor</string>
+    <string name="operator_composer_other_acting">Outras ações extban</string>
+    <string name="operator_composer_other_matching">Outras correspondências</string>
+    <string name="operator_composer_others_count">Outros (%1$d) ▾</string>
+    <string name="operator_composer_country">G: País</string>
+    <string name="operator_composer_unauth">U: Não autenticado</string>
+    <string name="operator_composer_account">R: Conta</string>
+    <string name="operator_composer_nonick">N: Sem alterações de apelido</string>
+    <string name="operator_composer_auditorium">u: Auditório</string>
+    <string name="operator_composer_mute">m: Silenciar</string>
+    <string name="operator_composer_kick">Expulsar</string>
+    <string name="operator_composer_ban">Banir</string>
+    <string name="operator_composer_timed">Temporário</string>
+    <string name="operator_composer_nickname">Apelido</string>
+    <string name="operator_composer_ident">Ident</string>
+    <string name="operator_composer_host">Host</string>
+    <string name="operator_composer_country_invalid">Digite um código de país ISO de duas letras (por exemplo, IT).</string>
+    <string name="lua_close_pvt_title">Fechar conversas privadas</string>
+    <string name="lua_close_pvt_empty">Nenhuma conversa privada aberta</string>
+    <string name="lua_close_pvt_select_all">Todas</string>
+    <string name="lua_close_pvt_deselect_all">Nenhuma</string>
+    <string name="lua_close_pvt_selected_count">Fechar (%1$d)</string>
+    <string name="chat_target_changing">A conversa está mudando. Aguarde até que fique visível antes de enviar.</string>
+    <string name="lua_close_pvt_result">Conversas privadas fechadas: %1$d; não fechadas: %2$d</string>
+    <string name="connection_event_attempt">Conectando a %1$s…</string>
+    <string name="connection_event_connected">Conectado a %1$s</string>
+    <string name="connection_event_failed">Falha na conexão a %1$s: %2$s</string>
+    <string name="connection_event_lost">Conexão a %1$s perdida: %2$s</string>
+    <string name="connection_event_fallback">Tentando o próximo endereço de servidor configurado</string>
+    <string name="connection_event_retry">Nova tentativa automática agendada para %1$d s</string>
+    <string name="connection_event_dns">Falha na resolução DNS</string>
+    <string name="connection_event_refused">Conexão recusada</string>
+    <string name="connection_event_timeout">Tempo limite de conexão excedido</string>
+    <string name="connection_event_unreachable">Rede ou host inacessível</string>
+    <string name="connection_event_closed">Conexão encerrada pelo ponto remoto</string>
+    <string name="connection_event_reset">Conexão redefinida</string>
+    <string name="connection_event_tls">Erro SSL/TLS</string>
+    <string name="connection_event_certificate">Falha na verificação do certificado</string>
+    <string name="connection_event_certificate_rejected">Certificado rejeitado pelo usuário</string>
+    <string name="connection_event_banned">Servidor informa banimento IRC (465)</string>
+    <string name="connection_event_password">Servidor rejeitou a senha (464)</string>
+    <string name="connection_event_connect_failed">Não foi possível estabelecer a conexão</string>
+    <string name="connection_event_io">Erro de E/S de rede</string>
+    <string name="connection_event_unknown">Erro de conexão inesperado</string>
+
+    <string-array name="message_layout_presets">
+        <item>Manter formato atual/personalizado</item>
+        <item>Clássico, uma linha</item>
+        <item>Compacto, duas linhas</item>
+        <item>Estilo IRC &lt;nick&gt;</item>
+    </string-array>
+    <string-array name="message_sender_colors">
+        <item>Manter cor atual/personalizada</item>
+        <item>Automática para cada apelido</item>
+        <item>Cor de texto normal</item>
+    </string-array>
+    <string-array name="event_layout_presets">
+        <item>Manter formato atual/personalizado</item>
+        <item>Compacto, uma linha</item>
+        <item>Duas linhas</item>
+    </string-array>
+    <string name="notification_save_error">Não foi possível salvar as configurações de notificações. Tente novamente.</string>
+    <string name="backup_restore_incomplete">Uma restauração anterior não foi concluída. Algumas configurações podem ter mudado. A limpeza automática do histórico está pausada. Restaure novamente um backup válido.</string>
+    <string name="operator_seq_limit">Muitas ações ou predefinições</string>
+    <string name="operator_seq_permanent">Permanente</string>
+    <string name="operator_seq_reduced">Host reduzido (regra Kill)</string>
+    <string name="operator_seq_account_nick">Conta como apelido</string>
+    <string name="operator_seq_custom">Máscara personalizada</string>
+    <string name="operator_seq_empty">Nenhuma ação ou predefinição salva</string>
+    <string name="operator_seq_edit">Editar</string>
+    <string name="operator_seq_invalid">Ação não suportada ou incompleta</string>
+    <string name="operator_seq_up">Mover para cima</string>
+    <string name="operator_seq_down">Mover para baixo</string>
+    <string name="operator_seq_duplicate">Duplicar</string>
+    <string name="operator_seq_delete">Excluir</string>
+    <string name="operator_seq_type">Tipo de ação</string>
+    <string name="operator_seq_standard">Máscara padrão</string>
+    <string name="operator_seq_block_colors">Bloquear cores</string>
+    <string name="operator_seq_strip_colors">Remover cores</string>
+    <string name="operator_seq_channel">Outro canal</string>
+    <string name="operator_seq_certificate">Certificado</string>
+    <string name="operator_seq_class">Classe</string>
+    <string name="operator_seq_shared">Banimentos compartilhados</string>
+    <string name="operator_seq_match_value">Valor de correspondência (opcional para nome real/país)</string>
+    <string name="operator_seq_add">Adicionar ação</string>
+    <string name="operator_seq_replace">Substituir a sequência ou predefinição atual?</string>
+    <string name="operator_seq_stale">Usuário, sessão ou permissões alterados. Reabra as ações de operador.</string>
+    <string name="operator_seq_protected">Kill não pode atingir um usuário com privilégios acima de voice.</string>
+    <string name="operator_seq_kill_reason">usuário indesejado</string>
+    <string name="operator_seq_presets">PREDEFINIÇÕES DE MODERAÇÃO</string>
+    <string name="operator_seq_saved">Predefinições salvas</string>
+    <string name="operator_seq_save">Salvar predefinição</string>
+    <string name="operator_seq_save_structured">Salve uma sequência estruturada não vazia, não uma prévia editada manualmente.</string>
+    <string name="operator_seq_save_literal">Remova máscaras personalizadas e valores literais antes de salvar.</string>
+    <string name="operator_seq_name">Nome da predefinição (máx. 60 caracteres)</string>
+    <string name="operator_seq_load">Carregar</string>
+    <string name="operator_seq_delete_confirm">Excluir esta predefinição salva?</string>
+    <string name="operator_seq_reset">Redefinir predefinições</string>
+    <string name="operator_seq_reset_confirm">Excluir todas as predefinições de moderação personalizadas?</string>
+    <string name="operator_seq_execute">Executar (%1$d)</string>
+    <string name="operator_seq_sequence">SEQUÊNCIA DE AÇÕES</string>
+    <string name="operator_seq_clear">Limpar sequência</string>
+    <string name="operator_seq_more">Mais ações</string>
 </resources>

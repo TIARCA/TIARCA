@@ -7,7 +7,6 @@
     <string name="action_mention_user">Erwähnen</string>
     <string name="action_edit_monitor_user">Überwachung bearbeiten</string>
     <string name="operator_kickban_ident">Kickban nach Ident</string>
-    <string name="operator_devoice">Voice entziehen</string>
     <string name="operator_ident_unavailable">Der Ident des Benutzers ist nicht verfügbar.</string>
     <string name="pref_title_custom_username">Benutzerdefinierten Benutzernamen verwenden</string>
 
@@ -25,9 +24,7 @@
     <string name="monitor_user_notify_online">Benachrichtigen, wenn der Benutzer online kommt</string>
     <string name="monitor_user_notify_offline">Benachrichtigen, wenn der Benutzer offline geht</string>
     <string name="monitor_status_online">Online</string>
-    <string name="monitor_status_offline">Offline</string>
     <string name="monitor_status_away">Abwesend</string>
-    <string name="monitor_status_unavailable">Anwesenheit nicht verfügbar</string>
     <string name="monitor_status_over_limit">Nicht überwacht: Serverlimit erreicht</string>
     <string name="monitor_server_unsupported">Dieser Server unterstützt MONITOR nicht.</string>
     <string name="monitor_notification_online">%1$s ist online gekommen</string>
@@ -53,10 +50,6 @@
     <string name="monitor_status_unknown">Status noch nicht verfügbar</string>
     <string name="monitor_status_some_aliases_over_limit">einige Aliase überschreiten das Serverlimit</string>
     <string name="monitor_status_partial_unavailable">Anwesenheit teilweise nicht verfügbar: Serverlimit erreicht</string>
-    <plurals name="monitor_status_aliases_online">
-        <item quantity="one">%1$d Alias online</item>
-        <item quantity="other">%1$d Aliase online</item>
-    </plurals>
 
     <string name="action_ignore_user">Benutzer ignorieren</string>
     <string name="ignore_user_title">%1$s ignorieren</string>

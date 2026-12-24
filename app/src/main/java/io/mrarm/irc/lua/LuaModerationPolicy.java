@@ -3,7 +3,6 @@ package io.mrarm.irc.lua;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 import io.mrarm.irc.dialog.OperatorCommandComposer;
 import io.mrarm.chatlib.irc.IRCCaseMapping;
 import io.mrarm.chatlib.dto.NickWithPrefix;
@@ -67,16 +66,7 @@ final class LuaModerationPolicy {
     }
 
     static boolean validBanHost(String host) {
-        if (host == null || host.isEmpty() || host.length() > 192 ||
-                host.getBytes(StandardCharsets.UTF_8).length > 220)
-            return false;
-        for (int i = 0; i < host.length(); i++) {
-            char c = host.charAt(i);
-            if (c <= 0x20 || c >= 0x7f || c == '*' || c == '?' ||
-                    c == '@' || c == '!' || c == ',' || c == ':')
-                return false;
-        }
-        return true;
+        return OperatorCommandComposer.validBanHost(host);
     }
 
     static boolean isSelf(IRCCaseMapping mapping, String targetNick, String ownNick) {
@@ -143,6 +133,25 @@ final class LuaModerationPolicy {
                 v4Script(script) && targetHasVoice(member);
     }
 
+    /** Only the actual live owner of the source nickname may receive an automatic
+     * sanction or warning. The opaque token is transport-local and cannot be
+     * reconstructed from an archived nickname, account or host. */
+    static boolean sameObservedSender(Object capturedToken,Object currentToken,
+                                      String[] captured,String ident,String host,
+                                      String account,boolean accountKnown) {
+        if(capturedToken==null||capturedToken!=currentToken||captured==null||
+                captured.length!=LuaArchiveIdentity.CAPTURE_FIELDS||
+                captured[0]==null||captured[0].isEmpty()||
+                captured[1]==null||captured[1].isEmpty()||
+                !captured[0].equals(ident)||!captured[1].equalsIgnoreCase(host))
+            return false;
+        String observed=captured[3];
+        if(observed==null)return false;
+        if(observed.isEmpty())return true; // Account was not known at ingress.
+        if("*".equals(observed))return accountKnown&&account==null;
+        return accountKnown&&account!=null&&observed.equalsIgnoreCase(account);
+    }
+
     static boolean v4Script(LuaScriptStore.Script script) {
         return script != null && "automod_v4.lua".equals(script.name);
     }
@@ -179,51 +188,38 @@ final class LuaModerationPolicy {
 
     /** Preserve literal IRC hosts when a safe reduction cannot be inferred. */
     static boolean validEjectHost(String host) {
-        if (host == null || host.isEmpty() || host.indexOf('+') >= 0) return false;
-        if (host.indexOf(':') >= 0) {
-            // Numeric IPv6 only: no DNS lookups, scopes, or extban syntax.
-            if (host.length() > 45 || !host.matches("[0-9A-Fa-f:.]+")) return false;
-            try {
-                java.net.InetAddress.getByName(host);
-                return true;
-            } catch (java.net.UnknownHostException ex) {
-                return false;
-            }
-        }
-        if (!validBanHost(host) || host.startsWith(".") || host.endsWith(".") ||
-                host.contains("..")) return false;
-        if (host.matches("[0-9.]+") && host.indexOf('.') >= 0) {
-            String[] parts = host.split("\\.", -1);
-            if (parts.length != 4) return false;
-            for (String part : parts) {
-                if (part.length() > 3 || Integer.parseInt(part) > 255) return false;
-            }
-        }
-        return true;
+        return OperatorCommandComposer.validEjectHost(host);
     }
 
     static String revisedHost(String host) {
-        if (!validEjectHost(host)) return null;
-        // An opaque cloak does not expose a reliable boundary between the
-        // hash and provider. Use the complete observed host, not a guessed
-        // suffix that could include unrelated users.
-        if (host.regionMatches(true, 0, "SimosNap-", 0, 9) ||
-                host.indexOf(':') >= 0) return host;
-        if (host.matches("[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+"))
-            return "*" + host.substring(host.indexOf('.') + 1);
-        int firstDot = host.indexOf('.');
-        if (firstDot < 1 || firstDot == host.lastIndexOf('.')) return host;
-        return "*." + host.substring(firstDot + 1);
+        return OperatorCommandComposer.revisedHost(host);
     }
 
     /** A timed mute must use the server-advertised quiet extban; never a plain ban. */
     static String timedMuteCommand(OperatorCommandComposer.Dialect dialect,
                                    String channel, String duration, String host) {
-        if (dialect == null || !validBanHost(host) ||
-                !duration.matches("(?i)[1-9][0-9]?[hmd]")) return null;
-        String acting = dialect.acting('m');
-        if (acting == null) return null;
-        return dialect.timedCommand(channel, duration, acting + "*!*@" + host);
+        if(!validBanHost(host))return null;
+        String[] args=restrictionArguments(dialect,channel,"*!*@"+host,true,true,duration);
+        return args==null?null:String.join(" ",args);
+    }
+
+    /** Preflight the server's restriction syntax, before any compound kick. */
+    static String[] restrictionArguments(OperatorCommandComposer.Dialect dialect,String channel,
+                                         String mask,boolean mute,boolean timed,String duration) {
+        if(dialect==null)return null;
+        if(mute) {
+            String acting=dialect.acting('m');
+            if(acting==null)return null;
+            mask=acting+mask;
+        }
+        if(!timed)return new String[]{"MODE",channel,"+b",mask};
+        if(!duration.matches("(?i)[1-9][0-9]?[hmd]"))return null;
+        String command=dialect.timedCommand(channel,duration,mask);
+        if(command==null)return null;
+        if(dialect.isInspStyle())return new String[]{"TBAN",channel,duration,mask};
+        if(dialect.isUnrealStyle())return new String[]{"MODE",channel,"+b",
+                command.substring(command.lastIndexOf(' ')+1)};
+        return null;
     }
 
     /** Only this host suffix gets temporary no-nick and mute restrictions.
@@ -270,19 +266,8 @@ final class LuaModerationPolicy {
                 !"a:".equals(dialect.matching('a')) || realname == null ||
                 realname.trim().isEmpty() || realname.length() > 256)
             return null;
-        StringBuilder pattern = new StringBuilder(realname.length());
-        boolean literal = false;
-        for (int i = 0; i < realname.length(); i++) {
-            char ch = realname.charAt(i);
-            if (ch < 32 || ch >= 127) return null;
-            if (ch == ' ' || ch == '*' || ch == '?' || ch == '+') {
-                pattern.append('?');
-            } else {
-                pattern.append(ch);
-                literal = true;
-            }
-        }
-        if (!literal) return null;
+        String pattern = OperatorCommandComposer.realnamePattern(realname);
+        if (pattern == null) return null;
         String mask = "a:*!*@" + hostSuffix + "+" + pattern;
         return Arrays.asList("N:" + mask, "m:U:" + mask);
     }

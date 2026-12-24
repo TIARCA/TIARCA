@@ -1,4 +1,5 @@
 package io.mrarm.irc.lua;
+import static io.mrarm.irc.lua.LuaModerationPolicy.v4Script;
 
 import android.content.Context;
 import android.database.Cursor;
@@ -7,23 +8,23 @@ import android.provider.OpenableColumns;
 import android.util.AtomicFile;
 
 import net.lingala.zip4j.ZipFile;
-import net.lingala.zip4j.model.FileHeader;
-import net.lingala.zip4j.model.ZipParameters;
 
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
+import io.mrarm.irc.util.FilePersistence;
+import io.mrarm.irc.util.BackupArchive;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -33,20 +34,21 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import io.mrarm.irc.config.ServerConfigData;
 import io.mrarm.irc.config.ServerConfigManager;
 
-/**
- * Main-process ownership of user-imported Lua scripts. Actual execution always
- * happens elsewhere in the Android isolated service. Metadata and sources are
- * app-private and bounded; no downloaded plugins or executable binaries.
- */
+/** Private bounded script store; execution only in isolated service. */
 public final class LuaScriptStore {
     public static final int MAX_SCRIPTS = 8;
     public static final int MAX_SOURCE_BYTES = 128 * 1024;
     public static final int MAX_NETWORKS_PER_SCRIPT = 16;
+
+    // 4 KiB covers 16 UUIDs and escaped names/errors.
+    static final int MAX_INDEX_BYTES = MAX_SCRIPTS * 4096;
+    private static final int MAX_ERROR_CHARS = 240;
 
     private static final String BACKUP_INDEX = "lua_scripts/index.json";
     private static LuaScriptStore instance;
@@ -61,9 +63,7 @@ public final class LuaScriptStore {
         public final String id;
         public final String name;
         public final String sha256;
-        // The first entry mirrors the legacy single-server field. The full list
-        // is the explicit per-script network allowlist.
-        public final String serverId;
+        // Single network allowlist; normalize old JSON.
         public final List<String> serverIds;
         public final boolean enabled;
         public final boolean allowSend;
@@ -71,35 +71,15 @@ public final class LuaScriptStore {
         public final boolean allowModeration;
         public final boolean allowStorage;
         public final String error;
+        private String approval=""; // Set before publishing the policy.
 
-        Script(String id, String name, String hash, String serverId,
-               boolean enabled, boolean allowSend, String error) {
-            this(id, name, hash, serverId, enabled, allowSend, false, false, error);
-        }
-
-        Script(String id, String name, String hash, String serverId,
-               boolean enabled, boolean allowSend, boolean allowUserInfo,
-               boolean allowModeration, String error) {
-            this(id, name, hash, serverId, enabled, allowSend, allowUserInfo,
-                    allowModeration, false, error);
-        }
-
-        Script(String id, String name, String hash, String serverId,
-               boolean enabled, boolean allowSend, boolean allowUserInfo,
-               boolean allowModeration, boolean allowStorage, String error) {
-            this(id, name, hash, serverId == null || serverId.isEmpty() ?
-                            Collections.emptyList() : Collections.singletonList(serverId),
-                    enabled, allowSend, allowUserInfo, allowModeration, allowStorage, error);
-        }
-
-        private Script(String id, String name, String hash, List<String> serverIds,
+        Script(String id, String name, String hash, List<String> serverIds,
                        boolean enabled, boolean allowSend, boolean allowUserInfo,
                        boolean allowModeration, boolean allowStorage, String error) {
             this.id = id;
             this.name = name;
             this.sha256 = hash;
             this.serverIds = Collections.unmodifiableList(new ArrayList<>(serverIds));
-            this.serverId = serverIds.isEmpty() ? "" : serverIds.get(0);
             this.enabled = enabled;
             this.allowSend = allowSend;
             this.allowUserInfo = allowUserInfo;
@@ -108,50 +88,47 @@ public final class LuaScriptStore {
             this.error = error;
         }
 
+        String inboxKey(){return approval.isEmpty()?sha256:sha256+":"+approval;}
+
         boolean isEnabledOn(String networkId) {
             return enabled && networkId != null && serverIds.contains(networkId);
         }
 
-        Script configured(String serverId, boolean enabled, boolean allowSend, String error) {
-            return configured(serverId, enabled, allowSend,
-                    enabled && allowUserInfo, enabled && allowModeration,
-                    enabled && allowStorage, error);
-        }
-
-        Script configured(String serverId, boolean enabled, boolean allowSend,
-                          boolean allowUserInfo, boolean allowModeration, String error) {
-            return configured(serverId, enabled, allowSend, allowUserInfo,
-                    allowModeration, enabled && allowStorage, error);
-        }
-
-        Script configured(String serverId, boolean enabled, boolean allowSend,
-                          boolean allowUserInfo, boolean allowModeration,
-                          boolean allowStorage, String error) {
-            return configured(serverId == null || serverId.isEmpty() ?
-                            Collections.emptyList() : Collections.singletonList(serverId),
-                    enabled, allowSend, allowUserInfo, allowModeration,
-                    allowStorage, error);
+        Script withoutApprovals() {
+            return configured(Collections.emptyList(),false,false,false,false,false,"");
         }
 
         Script configured(List<String> networks, boolean enabled, boolean allowSend,
                           boolean allowUserInfo, boolean allowModeration,
                           boolean allowStorage, String error) {
-            return new Script(id, name, sha256, networks, enabled, enabled && allowSend,
-                    enabled && allowUserInfo, enabled && allowModeration,
-                    enabled && allowStorage, error);
+            Script next=new Script(id,name,sha256,networks,enabled,enabled&&allowSend,
+                    enabled&&allowUserInfo,enabled&&allowModeration,enabled&&allowStorage,error);
+            if(enabled)next.approval=UUID.randomUUID().toString();
+            return next;
         }
     }
 
     private final Context context;
     private final File directory;
     private final File approvalMarker;
+    // Exclude same-device approvals from Android Auto Backup.
+    private final File previousDirectory;
     private final AtomicFile index;
     private final LuaScriptStorage storage;
+    private final LuaAutoModStorage autoModStorage;
     private final ArrayList<Script> scripts = new ArrayList<>();
+    private volatile List<Script> ingressPolicies=Collections.emptyList();
+
+    private void publishPolicies(){ingressPolicies=Collections.unmodifiableList(new ArrayList<>(scripts));}
+    List<Script> ingressPolicies(){return ingressPolicies;}
+    Script ingressPolicy(String id){
+        for(Script s:ingressPolicies)if(s.id.equals(id))return s;
+        return null;
+    }
     private final Map<String, String> ephemeralLogs = new HashMap<>();
     private final Map<String, Output> ephemeralOutputs = new HashMap<>();
 
-    /** Local UI output; it is never an IRC message and is not restored from backup. */
+    /** Local output, not IRC or backup state. */
     public static final class Output {
         public final String title;
         public final String body;
@@ -166,20 +143,26 @@ public final class LuaScriptStore {
     private LuaScriptStore(Context context) {
         this.context = context;
         directory = new File(context.getFilesDir(), "lua_scripts");
+        previousDirectory = new File(context.getNoBackupFilesDir(), "lua-restore-previous");
+        try {
+            recoverPreviousDirectory();
+        } catch (IOException failure) {
+            throw new IllegalStateException("Cannot recover Lua script directory", failure);
+        }
         if (!directory.isDirectory() && !directory.mkdirs())
             throw new IllegalStateException("Cannot create private Lua script directory");
         index = new AtomicFile(new File(directory, "index.json"));
         storage = new LuaScriptStorage(directory);
+        autoModStorage = new LuaAutoModStorage(context,directory,storage);
         approvalMarker = new File(context.getNoBackupFilesDir(), "lua_approvals_v1");
         load();
         for (Script script : scripts)
             pruneSources(script.id, currentSourceFile(script));
         if (!approvalMarker.exists()) {
-            // Android Auto Backup restores the script sources and index, but not
-            // files in getNoBackupFilesDir(). Never inherit script permissions.
+            // Auto Backup lacks approval markers; require consent.
             ArrayList<Script> copies = new ArrayList<>();
             for (Script script : scripts)
-                copies.add(script.configured("", false, false, ""));
+                copies.add(script.withoutApprovals());
             scripts.clear();
             scripts.addAll(copies);
             try {
@@ -190,13 +173,13 @@ public final class LuaScriptStore {
                 throw new IllegalStateException("Cannot initialize Lua approvals", error);
             }
         }
+        publishPolicies();
     }
 
     private void load() {
         try {
-            if (!index.getBaseFile().isFile()) return;
-            byte[] encoded = index.readFully();
-            if (encoded.length > 16384) throw new IOException("Lua index too large");
+            // AtomicFile recovers legacy .bak.
+            byte[] encoded = readIndex();
             JSONArray list = new JSONArray(new String(encoded, StandardCharsets.UTF_8));
             if (list.length() > MAX_SCRIPTS) throw new IOException("Too many Lua scripts");
             for (int i = 0; i < list.length(); i++) {
@@ -207,13 +190,12 @@ public final class LuaScriptStore {
                 scripts.add(s);
             }
         } catch (IOException | JSONException | IllegalArgumentException error) {
-            // A malformed metadata file is never an excuse to enable a script.
+            // Malformed metadata cannot enable scripts.
             scripts.clear();
         }
     }
 
-    // Script filenames also appear in local server-tab notices: never accept
-    // separators, control characters or Unicode line separators from SAF/ZIP.
+    // Reject filename separators, controls and Unicode line breaks.
     static boolean validScriptName(String name) {
         if (name == null || name.isEmpty() || name.length() > 80 ||
                 !name.toLowerCase(Locale.ROOT).endsWith(".lua") ||
@@ -231,13 +213,12 @@ public final class LuaScriptStore {
     private static Script fromJson(JSONObject obj) throws JSONException {
         String id = obj.getString("id");
         String hash = obj.getString("sha256");
-        if (!validId(id) || !hash.matches("[a-f0-9]{64}"))
+        if (!LuaScriptStorage.validId(id) || !hash.matches("[a-f0-9]{64}"))
             throw new JSONException("Invalid Lua metadata");
         String name = obj.optString("name", "script.lua");
         if (!validScriptName(name))
             throw new JSONException("Invalid Lua filename");
-        // Metadata written by older versions has only "server". Read it
-        // without losing existing approvals during a same-device APK upgrade.
+        // Read legacy server field without losing same-device consent.
         ArrayList<String> servers = new ArrayList<>();
         JSONArray selected = obj.optJSONArray("servers");
         if (obj.has("servers") && selected == null)
@@ -247,23 +228,26 @@ public final class LuaScriptStore {
                 throw new JSONException("Too many Lua network approvals");
             for (int i = 0; i < selected.length(); i++) {
                 String network = selected.getString(i);
-                if (!validId(network) || servers.contains(network))
+                if (!LuaScriptStorage.validId(network) || servers.contains(network))
                     throw new JSONException("Invalid or repeated Lua network UUID");
                 servers.add(network);
             }
         } else {
             String legacy = obj.optString("server", "");
             if (!legacy.isEmpty()) {
-                if (!validId(legacy)) throw new JSONException("Invalid Lua server UUID");
+                if (!LuaScriptStorage.validId(legacy)) throw new JSONException("Invalid Lua server UUID");
                 servers.add(legacy);
             }
         }
         if (obj.optBoolean("enabled", false) && servers.isEmpty())
             throw new JSONException("Enabled Lua script has no approved network");
-        return new Script(id, name, hash, servers, obj.optBoolean("enabled", false),
-                obj.optBoolean("send", false), obj.optBoolean("users", false),
-                obj.optBoolean("moderation", false), obj.optBoolean("storage", false),
-                obj.optString("error", ""));
+        Script script=new Script(id,name,hash,servers,obj.optBoolean("enabled",false),
+                obj.optBoolean("send",false),obj.optBoolean("users",false),
+                obj.optBoolean("moderation",false),obj.optBoolean("storage",false),
+                boundedError(obj.optString("error","")));
+        script.approval=obj.optString("approval","");
+        if(!script.approval.isEmpty()&&!LuaScriptStorage.validId(script.approval))throw new JSONException("Invalid approval revision");
+        return script;
     }
 
     private static JSONObject toJson(Script script) throws JSONException {
@@ -271,11 +255,11 @@ public final class LuaScriptStore {
         item.put("id", script.id);
         item.put("name", script.name);
         item.put("sha256", script.sha256);
-        item.put("server", script.serverId); // backward-compatible first network
         JSONArray networks = new JSONArray();
         for (String network : script.serverIds) networks.put(network);
         item.put("servers", networks);
         item.put("enabled", script.enabled);
+        if(!script.approval.isEmpty())item.put("approval",script.approval);
         item.put("send", script.allowSend);
         item.put("users", script.allowUserInfo);
         item.put("moderation", script.allowModeration);
@@ -284,52 +268,47 @@ public final class LuaScriptStore {
         return item;
     }
 
+    private static String boundedError(String reason) {
+        return reason.length() <= MAX_ERROR_CHARS ? reason
+                : reason.substring(0, MAX_ERROR_CHARS);
+    }
+
+    private byte[] readIndex() throws IOException {
+        try (InputStream input = index.openRead()) {
+            return readBounded(input, MAX_INDEX_BYTES);
+        }
+    }
+
+    private static byte[] encodeIndex(JSONArray array) throws IOException {
+        byte[] bytes = array.toString().getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > MAX_INDEX_BYTES)
+            throw new IOException("Lua index too large");
+        return bytes;
+    }
+
     private void save() throws IOException {
+        writeIndex(index, scripts);
+        publishPolicies();
+    }
+
+    private static void writeIndex(AtomicFile target, List<Script> entries) throws IOException {
         JSONArray array = new JSONArray();
         try {
-            for (Script s : scripts) array.put(toJson(s));
+            for (Script s : entries) array.put(toJson(s));
         } catch (JSONException error) {
             throw new IOException("Cannot encode Lua metadata", error);
         }
-        byte[] bytes = array.toString().getBytes(StandardCharsets.UTF_8);
-        FileOutputStream stream = index.startWrite();
-        try {
-            stream.write(bytes);
-            index.finishWrite(stream);
-        } catch (IOException error) {
-            index.failWrite(stream);
-            throw error;
-        }
-        // AtomicFile can report a failed rename only through logging.
-        if (!java.util.Arrays.equals(bytes, index.readFully()))
-            throw new IOException("Lua index write verification failed");
-    }
-
-    private static boolean validId(String id) {
-        if (id == null) return false;
-        try {
-            return UUID.fromString(id).toString().equals(id);
-        } catch (IllegalArgumentException error) {
-            return false;
-        }
+        FilePersistence.writeAtomic(target, encodeIndex(array));
     }
 
     private File sourceFile(String id) {
-        if (!validId(id)) throw new IllegalArgumentException("Invalid Lua script ID");
+        if (!LuaScriptStorage.validId(id)) throw new IllegalArgumentException("Invalid Lua script ID");
         return new File(directory, id + ".lua");
     }
 
     static byte[] readBounded(InputStream input, int maxBytes) throws IOException {
         if (input == null) throw new IOException("No script input");
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buffer = new byte[1024];
-        int count;
-        while ((count = input.read(buffer)) != -1) {
-            if (out.size() + count > maxBytes)
-                throw new IOException("Lua script is too large");
-            out.write(buffer, 0, count);
-        }
-        return out.toByteArray();
+        return FilePersistence.readLimited(input, maxBytes, 1024, "Lua script is too large");
     }
 
     static String checkedSource(byte[] bytes) throws IOException {
@@ -390,8 +369,7 @@ public final class LuaScriptStore {
         }
     }
 
-    // Updated sources are staged under their digest. The atomic index is the
-    // commit point: a process death before it changes leaves the old source valid.
+    // Digest-staged source; atomic index is commit point.
     private File versionedSourceFile(Script script) {
         return new File(directory, script.id + "." + script.sha256 + ".lua");
     }
@@ -412,17 +390,6 @@ public final class LuaScriptStore {
         }
     }
 
-    private void writeSource(String id, byte[] data) throws IOException {
-        writeSourceFile(sourceFile(id), data);
-    }
-
-    private void writeSourceFile(File file, byte[] data) throws IOException {
-        try (FileOutputStream output = new FileOutputStream(file)) {
-            output.write(data);
-            output.getFD().sync();
-        }
-    }
-
     private Script importData(String displayName, byte[] data, String suppliedId)
             throws IOException {
         checkedSource(data);
@@ -433,9 +400,10 @@ public final class LuaScriptStore {
         for (Script old : scripts)
             if (old.sha256.equals(digest)) throw new IOException("Script already imported");
         String id = suppliedId == null ? UUID.randomUUID().toString() : suppliedId;
-        if (!validId(id) || find(id) != null) throw new IOException("Duplicate/invalid script ID");
-        Script script = new Script(id, displayName, digest, "", false, false, "");
-        writeSource(id, data);
+        if (!LuaScriptStorage.validId(id) || find(id) != null) throw new IOException("Duplicate/invalid script ID");
+        Script script = new Script(id, displayName, digest, Collections.emptyList(),
+                false, false, false, false, false, "");
+        FilePersistence.writeSynced(sourceFile(id),data);
         scripts.add(script);
         try {
             save();
@@ -475,14 +443,14 @@ public final class LuaScriptStore {
     }
 
     public Script importFromUri(Uri uri) throws IOException {
-        // Read potentially remote SAF streams outside the store monitor.
+        // Read remote SAF off store lock.
         SourceDocument document = readDocument(uri);
         synchronized (this) {
             return importData(document.name, document.bytes, null);
         }
     }
 
-    /** Explicit, confirmed replacement: never remove or recreate the storage UUID. */
+    /** Confirmed replacement preserves storage UUID. */
     synchronized Script updateSource(Script expected, SourceDocument document) throws IOException {
         Script before = find(expected.id);
         if (before != expected) throw new IOException("Lua script changed; select it again");
@@ -497,31 +465,13 @@ public final class LuaScriptStore {
                 before.enabled, before.allowSend, before.allowUserInfo,
                 before.allowModeration, before.allowStorage, "");
         File staged = versionedSourceFile(after);
-        writeSourceFile(staged, document.bytes);
-        // If metadata save fails, replace() restores the old in-memory entry.
-        // The previous source and all persistent state remain untouched.
+        FilePersistence.writeSynced(staged, document.bytes);
+        // Failed replace restores entry and leaves state/source intact.
         replace(before, after);
         ephemeralLogs.remove(before.id);
         ephemeralOutputs.remove(before.id);
-        // A coordinator load may still hold the previous Script snapshot.
-        // Keep old sources until the next app process starts, rather than
-        // letting an in-flight read disable the newly updated script.
+        // Retain old sources until process restart for in-flight loads.
         return after;
-    }
-
-    public synchronized void enable(String id, String serverId, boolean send) throws IOException {
-        enable(id, serverId, send, false, false);
-    }
-
-    public synchronized void enable(String id, String serverId, boolean send,
-                                    boolean users, boolean moderation) throws IOException {
-        enable(id, serverId, send, users, moderation, false);
-    }
-
-    public synchronized void enable(String id, String serverId, boolean send,
-                                    boolean users, boolean moderation, boolean stored)
-            throws IOException {
-        enable(id, Collections.singletonList(serverId), send, users, moderation, stored);
     }
 
     public synchronized void enable(String id, List<String> selectedNetworks,
@@ -537,7 +487,7 @@ public final class LuaScriptStore {
         for (ServerConfigData server : ServerConfigManager.getInstance(context).getServers())
             if (server.uuid != null) configured.add(server.uuid.toString());
         for (String network : selected)
-            if (!validId(network) || !configured.contains(network))
+            if (!LuaScriptStorage.validId(network) || !configured.contains(network))
                 throw new IOException("Selected Lua network is not configured");
         Script script = find(id);
         if (script == null) throw new IOException("Lua script not found");
@@ -556,17 +506,18 @@ public final class LuaScriptStore {
         Script s = find(id);
         if (s == null) return;
         String reason = message == null ? "Lua failure" : message;
-        if (reason.length() > 240) reason = reason.substring(0, 240);
+        reason = boundedError(reason);
         try {
             replace(s, s.configured(s.serverIds, false, false,
                     false, false, false, reason));
         } catch (IOException ignored) {
-            // An in-memory failure still disables execution in this process.
+            // Disable execution even if persistence fails.
             int i = scripts.indexOf(s);
             if (i >= 0) scripts.set(i, s.configured(s.serverIds, false, false,
                     false, false, false, reason));
+            publishPolicies();
         }
-        // Only alert for an automatic transition from enabled to disabled.
+        // Alert only automatic disable.
         if (s.enabled) LuaFailureNotifications.post(context, s.id, s.name, reason);
     }
 
@@ -582,31 +533,105 @@ public final class LuaScriptStore {
         }
     }
 
-    /** Committed state is cached in the main process, shared across network VMs. */
+    /** Shared committed state across network VMs. */
     synchronized ArrayList<String> storageSnapshot(String id) throws IOException {
-        return storage.snapshot(id).pairs();
+        Script script=find(id);
+        if(script==null)return new ArrayList<>();
+        return v4Script(script)
+                ? storage.newSnapshot(autoModStorage.portable(id)).pairs()
+                : autoModStorage.snapshot(id).pairs();
     }
 
-    synchronized LuaScriptStorage.Snapshot storageRevision(String id, String server)
-            throws IOException {
-        Script script = find(id);
-        if (script == null || !script.isEnabledOn(server) || !script.allowStorage)
+    private Script requireStorage(String id,String server) throws IOException {
+        Script script=find(id);
+        if(script==null||!script.isEnabledOn(server)||!script.allowStorage)
             throw new IOException("Lua storage permission revoked");
-        return storage.snapshot(id);
+        return script;
     }
 
-    synchronized boolean commitStorage(String id, String server, long revision, List<String> actions)
+    synchronized LuaScriptStorage.Snapshot storageRevision(String id,String server,String archiveWire,
+                                                            long eventSeconds,boolean timer,String channel,String command,String account) throws IOException {
+        Script script=requireStorage(id,server);
+        return v4Script(script)
+                ? autoModStorage.snapshot(id,server,archiveWire,eventSeconds,timer,channel,command,account)
+                : autoModStorage.snapshot(id);
+    }
+
+    synchronized LuaScriptStorage.Snapshot prepareAutoModSamples(String id,String server,long revision,
+                                                                 String channel,String description,boolean selective) throws IOException {
+        Script script=requireStorage(id,server);
+        if(!v4Script(script)||!script.allowUserInfo)
+            throw new IOException("AutoMod sample permission revoked");
+        return autoModStorage.prepareSamples(id,revision,channel,description,selective);
+    }
+
+    synchronized boolean commitStorage(String id,String server,long revision,List<String> actions,String source)
             throws IOException {
-        storageRevision(id, server);
-        return storage.applyBatch(id, revision, actions).version != revision;
+        Script script=requireStorage(id,server);
+        return v4Script(script)
+                ? autoModStorage.commit(id,revision,actions,source)
+                : autoModStorage.applyBatch(id,revision,actions,source).version != revision;
+    }
+    // Only the audited script revisions opt into host-side scope filtering.
+    synchronized boolean observationAllowed(Script script,String server,String channel,String event,String type) {
+        if(!script.allowStorage)return true;
+        try {
+            String hash=script.sha256;
+            if(("455d83fd538da40e91e65d7c29601130422fbaff54cac624c63c5145ee5e7902".equals(hash)||"2a53fce6adc48d84fbfe660ceb4e7e230dcf8452cf59a328b9cf65b447d02d56".equals(hash))&&v4Script(script)&&"message".equals(event))
+                return "normal".equals(type)&&autoModStorage.observationAllowed(script.id,server,channel);
+            if(("aa748208393e2dd61830559d66bf390df04ba45a090e751677927b3644e40100".equals(hash)||"0c7c2115bad825b75128203e9ecec561a1704297095bf5ba93714988fc6c401a".equals(hash))&&LuaScriptDispatcher.passiveObservation(event))
+                return harvesterScope(autoModStorage.snapshot(script.id).value("h.cfg."+server),channel)
+                        &&(!("message".equals(event)||"own_message".equals(event))||"normal".equals(type)||"notice".equals(type)||"me".equals(type));
+        }catch(IOException|RuntimeException failure) {
+            // Fail open; the callback reports storage/configuration errors.
+        }
+        return true;
     }
 
-    synchronized void applyStorage(String id, String server, String operation,
-                                   String key, String value) throws IOException {
-        Script script = find(id);
-        if (script == null || !script.isEnabledOn(server) ||
-                !script.allowStorage) return;
-        storage.apply(id, operation, key, value);
+    static boolean harvesterScope(String raw,String channel) {
+        if(raw==null)return false;
+        if(!raw.startsWith("0;")&&!raw.startsWith("1;"))return true;
+        boolean match=false;
+        String selected=LuaAutoModConfig.lower(channel);
+        for(String ch:raw.substring(2).split(",")){
+            if(ch.isEmpty())continue;
+            if(!LuaAutoModConfig.channel(ch))return true;
+            match|=LuaAutoModConfig.lower(ch).equals(selected);
+        }
+        return raw.charAt(0)=='1'&&match;
+    }
+
+    synchronized void compactStorageFreedPages() {
+        autoModStorage.compactFreedPages();
+    }
+
+    synchronized boolean hasBufferedAutoModSamples() {return autoModStorage.hasBufferedSamples();}
+
+    synchronized long[] autoModStorageCounters() {return autoModStorage.performanceCounters();}
+
+    synchronized void flushBufferedAutoModSamples() throws IOException {
+        autoModStorage.flushBufferedSamples();
+    }
+
+    long storageDiskBytes() {
+        return io.mrarm.chatlib.android.storage.SQLiteCompactionPolicy.diskBytes(
+                new File(autoModStorage.getDatabaseName()));
+    }
+
+    synchronized void retireInboxReceipt(String script,String source) {
+        autoModStorage.retireInboxReceipt(script,source);
+    }
+
+    synchronized void clearReceiptsWhenInboxEmpty() {
+        autoModStorage.clearReceiptsWhenInboxEmpty();
+    }
+
+    synchronized void acknowledgeInbox(String script,String source) throws IOException {
+        autoModStorage.acknowledgeInbox(script,source);
+    }
+
+    synchronized boolean autoModInboxAcked(String script,String source) {
+        return autoModStorage.inboxAcked(script,source);
     }
 
     public synchronized void recordOutput(String id, String title, String body,
@@ -641,8 +666,7 @@ public final class LuaScriptStore {
         try {
             save();
         } catch (IOException error) {
-            // Do not show a script as removed when an I/O failure leaves its
-            // previous (possibly enabled) approval intact on disk.
+            // Failed removal preserves on-disk approval; report failure.
             scripts.add(position, s);
             throw error;
         }
@@ -650,6 +674,7 @@ public final class LuaScriptStore {
         ephemeralLogs.remove(id);
         ephemeralOutputs.remove(id);
         storage.delete(id);
+        autoModStorage.remove(id);
     }
 
     public synchronized void clearAll() throws IOException {
@@ -658,15 +683,14 @@ public final class LuaScriptStore {
         try {
             save();
         } catch (IOException error) {
-            // An interrupted reset must not disagree with the persisted index
-            // and silently re-enable old script permissions on next launch.
+            // Interrupted reset must not silently restore approvals.
             scripts.addAll(previous);
             throw error;
         }
         ephemeralLogs.clear();
         ephemeralOutputs.clear();
         for (Script script : previous) storage.delete(script.id);
-        storage.invalidateAll();
+        autoModStorage.clearAll();
         File[] files = directory.listFiles();
         if (files != null)
             for (File f : files)
@@ -674,64 +698,164 @@ public final class LuaScriptStore {
                         f.getName().endsWith(".state.json"))) f.delete();
     }
 
-    public synchronized void exportToBackup(ZipFile zip, ZipParameters params)
-            throws IOException {
+    public synchronized void exportToBackup(BackupArchive.Writer zip) throws IOException {
         JSONArray manifest = new JSONArray();
         try {
             for (Script s : scripts) {
-                // Never export approvals: backup restoration always requires new consent.
-                JSONObject data = toJson(s.configured("", false, false, ""));
+                // Backup restore always needs fresh consent.
+                JSONObject data = toJson(s.withoutApprovals());
                 manifest.put(data);
-                params.setFileNameInZip("lua_scripts/" + s.id + ".lua");
-                zip.addStream(new ByteArrayInputStream(sourceBytes(s)), params);
-                storage.export(zip, params, s.id);
+                zip.put("lua_scripts/" + s.id + ".lua",sourceBytes(s));
+                if(v4Script(s)) {
+                    storage.exportValues(zip,s.id,autoModStorage.portable(s.id));
+                    exportAutoModTable(zip,s.id,"config",autoModStorage::exportConfig);
+                    exportAutoModTable(zip,s.id,"stats",autoModStorage::exportStats);
+                } else storage.exportValues(zip,s.id,autoModStorage.snapshot(s.id).copyValues());
             }
-            params.setFileNameInZip(BACKUP_INDEX);
-            zip.addStream(new ByteArrayInputStream(
-                    manifest.toString().getBytes(StandardCharsets.UTF_8)), params);
+            zip.put(BACKUP_INDEX,encodeIndex(manifest));
         } catch (JSONException error) {
             throw new IOException(error);
         }
     }
 
-    public synchronized void restoreFromBackup(ZipFile zip) throws IOException {
-        FileHeader header = zip.getFileHeader(BACKUP_INDEX);
-        if (header == null) {
-            clearAll();
-            return;
-        }
-        List<Script> restored = new ArrayList<>();
-        Map<String, byte[]> data = new HashMap<>();
-        Map<String, byte[]> stored = new HashMap<>();
-        try (InputStream input = zip.getInputStream(header)) {
-            JSONArray manifest = new JSONArray(new String(readBounded(input, 16384),
-                    StandardCharsets.UTF_8));
-            if (manifest.length() > MAX_SCRIPTS) throw new IOException("Too many Lua scripts in backup");
-            for (int i = 0; i < manifest.length(); i++) {
-                Script entry = fromJson(manifest.getJSONObject(i));
-                if (data.containsKey(entry.id)) throw new IOException("Duplicate Lua script in backup");
-                FileHeader sourceHeader = zip.getFileHeader("lua_scripts/" + entry.id + ".lua");
-                if (sourceHeader == null) throw new IOException("Lua source missing from backup");
-                byte[] source;
-                try (InputStream in = zip.getInputStream(sourceHeader)) {
-                    source = readBounded(in, MAX_SOURCE_BYTES);
-                }
-                checkedSource(source);
-                if (!hash(source).equals(entry.sha256))
-                    throw new IOException("Lua backup integrity check failed");
-                data.put(entry.id, source);
-                stored.put(entry.id, storage.inspectBackup(zip, entry.id));
-                restored.add(entry.configured("", false, false, ""));
-            }
-        } catch (JSONException error) {
-            throw new IOException("Invalid Lua backup metadata", error);
-        }
-        clearAll();
-        for (Script item : restored) {
-            writeSource(item.id, data.get(item.id));
-            storage.restoreValidated(item.id, stored.get(item.id));
-            scripts.add(item);
-        }
-        save();
+    private interface AutoModExport {
+        void write(String script, java.io.OutputStream out) throws IOException;
     }
+
+    private void exportAutoModTable(BackupArchive.Writer zip, String script,
+                                    String type, AutoModExport export) throws IOException {
+        zip.write("lua_scripts/"+script+"."+type+".bin",out->export.write(script,out));
+    }
+
+    /** Validated replacement, no execution approval. */
+    public static final class PreparedRestore implements AutoCloseable {
+        private final File directory;
+        private final List<Script> scripts = new ArrayList<>();
+        private PreparedRestore(File directory) { this.directory = directory; }
+
+        @Override public void close() {
+            FilePersistence.cleanupTree(directory);
+        }
+    }
+
+    public synchronized PreparedRestore prepareRestore(ZipFile zip) throws IOException {
+        return prepareRestore(new BackupArchive(zip));
+    }
+
+    public synchronized PreparedRestore prepareRestore(BackupArchive zip) throws IOException {
+        PreparedRestore prepared = new PreparedRestore(Files.createTempDirectory(
+                context.getNoBackupFilesDir().toPath(), "lua-restore-stage-").toFile());
+        try {
+            stageRestore(zip, prepared);
+            return prepared;
+        } catch (IOException | RuntimeException error) {
+            prepared.close();
+            throw error;
+        }
+    }
+
+    private void stageRestore(BackupArchive zip, PreparedRestore prepared) throws IOException {
+        File staged = prepared.directory;
+        LuaScriptStorage stagedStorage = new LuaScriptStorage(staged);
+        LuaAutoModStorage stagedAutoMod = new LuaAutoModStorage(context, staged, stagedStorage);
+        try {
+            if (zip.has(BACKUP_INDEX)) {
+                try {
+                    JSONArray manifest = new JSONArray(new String(zip.bytes(BACKUP_INDEX,MAX_INDEX_BYTES),
+                            StandardCharsets.UTF_8));
+                    if (manifest.length() > MAX_SCRIPTS) throw new IOException("Too many Lua scripts in backup");
+                    Set<String> ids = new java.util.HashSet<>();
+                    for (int i = 0; i < manifest.length(); i++) {
+                        Script safe = fromJson(manifest.getJSONObject(i)).withoutApprovals();
+                        if (!ids.add(safe.id)) throw new IOException("Duplicate Lua script in backup");
+                        String path = "lua_scripts/" + safe.id;
+                        byte[] source=zip.bytes(path+".lua",MAX_SOURCE_BYTES);
+                        checkedSource(source);
+                        if (!hash(source).equals(safe.sha256))
+                            throw new IOException("Lua backup integrity check failed");
+                        FilePersistence.writeSynced(new File(staged, safe.id + ".lua"), source);
+                        boolean autoMod=v4Script(safe);
+                        stagedAutoMod.restorePortable(safe.id,stagedStorage.inspectBackup(zip,safe.id),autoMod);
+                        if (autoMod) {
+                            if (zip.has(path+".config.bin")) {
+                                try (InputStream in = new java.io.BufferedInputStream(zip.open(path+".config.bin"))) {
+                                    stagedAutoMod.restoreConfig(safe.id, in);
+                                }
+                            }
+                            if (zip.has(path+".stats.bin")) {
+                                try (InputStream in = new java.io.BufferedInputStream(zip.open(path+".stats.bin"))) {
+                                    stagedAutoMod.restoreStats(safe.id, in);
+                                }
+                            }
+                        }
+                        prepared.scripts.add(safe);
+                    }
+                } catch (JSONException error) {
+                    throw new IOException("Invalid Lua backup metadata", error);
+                }
+            }
+            writeIndex(new AtomicFile(new File(staged, "index.json")), prepared.scripts);
+        } finally {
+            stagedAutoMod.close();
+        }
+    }
+
+    public synchronized void restoreFromBackup(ZipFile zip) throws IOException {
+        try (PreparedRestore prepared = prepareRestore(zip)) {
+            restorePrepared(prepared);
+        }
+    }
+
+    private void recoverPreviousDirectory() throws IOException {
+        if (!previousDirectory.exists()) return;
+        if (!previousDirectory.isDirectory())
+            throw new IOException("Invalid Lua recovery directory");
+        if (!directory.exists()) {
+            // Crash between old-directory move and publish.
+            Files.move(previousDirectory.toPath(), directory.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE);
+        } else {
+            // Discard previous copy only with valid published directory/index.
+            if (!directory.isDirectory() || !new File(directory, "index.json").isFile())
+                throw new IOException("Incomplete Lua replacement");
+            FilePersistence.deleteTree(previousDirectory);
+        }
+    }
+
+    private void installPreparedDirectory(File staged) throws IOException {
+        recoverPreviousDirectory();
+        autoModStorage.close();
+        Files.move(directory.toPath(), previousDirectory.toPath(),
+                StandardCopyOption.ATOMIC_MOVE);
+        try {
+            Files.move(staged.toPath(), directory.toPath(), StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException | RuntimeException failure) {
+            try {
+                Files.move(previousDirectory.toPath(), directory.toPath(),
+                        StandardCopyOption.ATOMIC_MOVE);
+            } catch (IOException recovery) {
+                // Retain recovery copy; prevent stale approvals.
+                scripts.clear();
+                publishPolicies();
+                ephemeralLogs.clear();
+                ephemeralOutputs.clear();
+                failure.addSuppressed(recovery);
+            }
+            throw failure;
+        }
+    }
+
+    /** Stage all scripts/state before publish. */
+    public synchronized void restorePrepared(PreparedRestore prepared) throws IOException {
+        if (!new File(prepared.directory, "index.json").isFile())
+            throw new IOException("Prepared Lua restore unavailable");
+        installPreparedDirectory(prepared.directory);
+        scripts.clear();
+        scripts.addAll(prepared.scripts);
+        publishPolicies();
+        ephemeralLogs.clear();
+        ephemeralOutputs.clear();
+        FilePersistence.cleanupTree(previousDirectory);
+    }
+
 }

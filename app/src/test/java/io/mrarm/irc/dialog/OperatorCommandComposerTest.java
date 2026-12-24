@@ -1,140 +1,147 @@
 package io.mrarm.irc.dialog;
 
 import org.junit.Test;
-
 import java.util.Arrays;
-
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
+import java.util.Collections;
+import static org.junit.Assert.*;
+import static io.mrarm.irc.dialog.OperatorCommandComposer.*;
 
 public class OperatorCommandComposerTest {
-    private OperatorCommandComposer.State state() {
-        OperatorCommandComposer.State s = new OperatorCommandComposer.State();
+    private State state() {
+        State s = new State();
         s.channel = "#canale";
         s.nick = "nickname";
-        s.maskNick = "nickname";
         s.ident = "ident";
         s.host = "host";
         s.account = "account";
-        s.useHost = true;
         return s;
     }
 
-    private OperatorCommandComposer.Dialect inspircd() {
-        return new OperatorCommandComposer.Dialect(",mNuURGrjz", "R");
+    private Dialect insp() { return new Dialect(",mNuURGrjza", "R"); }
+    private Action ban(char acting, char matching, String duration) {
+        return Action.ban(Target.HOST, acting, matching, false, duration);
     }
 
-    @Test public void combinesModeKickAndIndependentMatchingBans() {
-        OperatorCommandComposer.State s = state();
+    @Test public void archivedValuesProduceOnlyExactMasks() {
+        assertEquals("Marco!*@*",archiveMask(0,"Marco"));
+        assertEquals("*!ident@*",archiveMask(1,"ident"));
+        assertEquals("*!*@host.example",archiveMask(2,"host.example"));
+        assertEquals("Marco!ident@host.example",archiveMask(4,"Marco!ident@host.example"));
+        assertNull(archiveMask(0,"Mar*"));
+        assertNull(archiveMask(1,"id?nt"));
+        assertNull(archiveMask(2,"host.example\nMODE #x +o attacker"));
+        assertNull(archiveMask(4,"Marco!*@host.example"));
+        assertNull(archiveMask(4,"Marco!ident@host.example extra"));
+    }
+
+    @Test public void modeButtonsDescribeNextActionIncludingQueuedChanges() {
+        State s = state();
         s.currentModes.put('v', true);
-        s.wantedModes.put('v', false);
-        s.kick = true;
-        s.reason = "motivazione";
-        s.ban = true;
-        s.matching.add('R');
-        s.matching.add('U');
-        assertEquals(Arrays.asList(
-                "MODE #canale -v nickname",
-                "KICK #canale nickname :motivazione",
-                "MODE #canale +b R:account",
-                "MODE #canale +b U:*!*@host"
-        ), OperatorCommandComposer.build(s, inspircd()).commands);
+        s.currentModes.put('o', false);
+        assertEquals("-v", nextMode(s, Collections.emptyList(), 'v'));
+        assertEquals("+o", nextMode(s, Collections.emptyList(), 'o'));
+        assertEquals("+v", nextMode(s, Collections.singletonList(Action.mode("-v")), 'v'));
+        assertEquals("-o", nextMode(s, Collections.singletonList(Action.mode("+o")), 'o'));
+        assertEquals("-v", nextMode(s, Arrays.asList(Action.mode("-v"), Action.mode("+v")), 'v'));
+        assertNull(nextMode(s, Collections.singletonList(Action.kick("reason")), 'v'));
+        assertNull(nextMode(s, Collections.emptyList(), 'q'));
+        assertTrue(s.currentModes.get('v'));
     }
 
-    @Test public void combinesActingAndMatchingRatherThanAddingUnrelatedBans() {
-        OperatorCommandComposer.State s = state();
-        s.ban = true;
-        s.acting.add('m');
-        s.matching.add('U');
-        OperatorCommandComposer.Result result =
-                OperatorCommandComposer.build(s, inspircd());
-        assertNull(result.error);
-        assertEquals(Arrays.asList("MODE #canale +b m:U:*!*@host"), result.commands);
+    @Test public void quickKickBanUsesSelectedReasonDurationAndOrder() {
+        Action draft=ban('\0','\0',"3h");
+        assertEquals(Arrays.asList("KICK #canale nickname :no annunci","TBAN #canale 3h *!*@host"),
+                buildSequence(state(),insp(),quickActions(true,true,"no annunci",draft)).commands);
+        assertEquals(Arrays.asList("KICK #canale nickname :no hot","MODE #canale +b *!*@host"),
+                buildSequence(state(),insp(),quickActions(true,true,"no hot",ban('\0','\0',""))).commands);
+        assertSame(draft,quickActions(false,true,"ignored",draft).get(0));
     }
 
-    @Test public void supportsMultipleActsAndMatchingTargetsAsSeparateCompositions() {
-        OperatorCommandComposer.State s = state();
-        s.ban = true;
-        s.acting.add('m');
-        s.acting.add('N');
-        s.matching.add('R');
-        s.matching.add('U');
-        assertEquals(4, OperatorCommandComposer.build(s, inspircd()).commands.size());
+    @Test public void explicitIndependentActionsPreserveOrder() {
+        State s = state();
+        s.currentModes.put('v', true);
+        assertEquals(Arrays.asList("MODE #canale -v nickname", "KICK #canale nickname :reason",
+                "MODE #canale +b R:account", "MODE #canale +b U:*!*@host"),
+                buildSequence(s, insp(), Arrays.asList(Action.mode("-v"), Action.kick("reason"),
+                        ban('\0', 'R', ""), ban('\0', 'U', ""))).commands);
+        assertEquals(Arrays.asList("MODE #canale +b m:U:*!*@host",
+                "MODE #canale +b u:U:*!*@host", "MODE #canale +b N:U:*!*@host"),
+                buildSequence(s, insp(), Arrays.asList(ban('m','U',""), ban('u','U',""), ban('N','U',""))).commands);
     }
 
-    @Test public void combinesThreeActingBansWithOneMatching() {
-        OperatorCommandComposer.State s = state();
-        s.ban = true;
-        s.acting.add('m');
-        s.acting.add('u');
-        s.acting.add('N');
-        s.matching.add('U');
-        OperatorCommandComposer.Result result = OperatorCommandComposer.build(s, inspircd());
-        assertNull(result.error);
-        assertEquals(Arrays.asList(
-                "MODE #canale +b m:U:*!*@host",
-                "MODE #canale +b u:U:*!*@host",
-                "MODE #canale +b N:U:*!*@host"
-        ), result.commands);
-    }
-
-    @Test public void multipleMatchingExtbansAreSeparateOrConditions() {
-        OperatorCommandComposer.State s = state();
-        s.ban = true;
-        s.acting.add('m');
-        s.matching.add('U');
-        s.matching.add('G');
+    @Test public void separateMatchingRestrictionsAndDurations() {
+        State s = state();
         s.matchingValues.put('G', "IT");
-        OperatorCommandComposer.Result result = OperatorCommandComposer.build(s, inspircd());
+        assertEquals(Arrays.asList("TBAN #canale 3h m:U:*!*@host", "MODE #canale +b N:G:IT"),
+                buildSequence(s, insp(), Arrays.asList(ban('m','U',"3h"), ban('N','G',""))).commands);
+    }
+
+    @Test public void unrealNamedAccountAndMinutesWithoutBroadeningUnauth() {
+        Dialect unreal = new Dialect("~,quiet,nickchange,account,country,time", "account");
+        assertEquals(Collections.singletonList("MODE #canale +b ~time:180:~quiet:~account:account"),
+                buildSequence(state(), unreal, Collections.singletonList(ban('m','R',"3h"))).commands);
+        assertNotNull(buildSequence(state(), unreal, Collections.singletonList(ban('\0','U',""))).error);
+        Action explicit = new Action(Kind.BAN, Target.CUSTOM, '\0', 'U', false, "", "", "", "", "*!*@*");
+        assertEquals(Collections.singletonList("MODE #canale +b ~account:0"),
+                buildSequence(state(), unreal, Collections.singletonList(explicit)).commands);
+    }
+
+    @Test public void unsupportedExtbanFailsClosedAndRulesArePortable() {
+        assertTrue(buildSequence(state(), new Dialect(null, null), Arrays.asList(
+                Action.kick("reason"), ban('m','\0',""))).commands.isEmpty());
+        assertTrue(ban('N','a',"6h").portable());
+        assertFalse(new Action(Kind.BAN, Target.CUSTOM, '\0','\0',false,"","","","","*!*@host").portable());
+        assertFalse(new Action(Kind.BAN, Target.HOST, '\0','r',false,"","literal","","","").portable());
+        assertNotNull(buildSequence(state(), insp(), Collections.nCopies(21, ban('\0','\0',""))).error);
+    }
+
+    @Test public void orderedIndependentRealMaskActionsAndDurations() {
+        OperatorCommandComposer.State s = state();
+        s.host = "SimosNap-abcdef.37.IP";
+        s.realname = "A B";
+        OperatorCommandComposer.Dialect d = new OperatorCommandComposer.Dialect(",NmUaR", "R");
+        OperatorCommandComposer.Result result = OperatorCommandComposer.buildSequence(s, d, Arrays.asList(
+                OperatorCommandComposer.Action.ban(OperatorCommandComposer.Target.REDUCED_HOST, 'N', 'a', false, "6h"),
+                OperatorCommandComposer.Action.ban(OperatorCommandComposer.Target.HOST, 'm', 'a', true, "15m"),
+                OperatorCommandComposer.Action.kick("reason"),
+                OperatorCommandComposer.Action.ban(OperatorCommandComposer.Target.NICK, '\0', '\0', false, "")));
         assertNull(result.error);
-        assertEquals(Arrays.asList(
-                "MODE #canale +b m:U:*!*@host",
-                "MODE #canale +b m:G:IT"
-        ), result.commands);
+        assertEquals(Arrays.asList("TBAN #canale 6h N:a:*!*@*.37.IP+A?B",
+                "TBAN #canale 15m m:U:a:*!*@SimosNap-abcdef.37.IP+A?B",
+                "KICK #canale nickname :reason", "MODE #canale +b nickname!*@*"), result.commands);
     }
 
-    @Test public void timedBanUsesThreeHoursByDefault() {
+    @Test public void killUsesObservedAccountAndVoice() {
         OperatorCommandComposer.State s = state();
-        s.ban = true;
-        s.timed = true;
-        assertEquals("TBAN #canale 3h *!*@host",
-                OperatorCommandComposer.build(s, inspircd()).commands.get(0));
+        s.realname = "A B";
+        s.currentModes.put('v', true);
+        OperatorCommandComposer.Result result = OperatorCommandComposer.buildKill(s,
+                new OperatorCommandComposer.Dialect(",NmUaR", "R"), true, "reason");
+        assertNull(result.error);
+        assertEquals(Arrays.asList("TBAN #canale 6h N:a:*!*@host+A?B",
+                "TBAN #canale 6h m:U:a:*!*@host+A?B", "MODE #canale -v nickname",
+                "KICK #canale nickname :reason", "MODE #canale +b R:account",
+                "MODE #canale +b nickname!*@*", "MODE #canale +b account!*@*"), result.commands);
     }
 
-    @Test public void unrealUsesNamedAccountAndMinutes() {
-        OperatorCommandComposer.Dialect unreal = new OperatorCommandComposer.Dialect(
-                "~,quiet,nickchange,account,country,time", "account");
+    @Test public void incompleteRealMaskDoesNotEmitEarlierKick() {
         OperatorCommandComposer.State s = state();
-        s.ban = true;
-        s.timed = true;
-        s.acting.add('m');
-        s.matching.add('R');
-        assertEquals("MODE #canale +b ~time:180:~quiet:~account:account",
-                OperatorCommandComposer.build(s, unreal).commands.get(0));
+        OperatorCommandComposer.Result result = OperatorCommandComposer.buildSequence(s,
+                new OperatorCommandComposer.Dialect(",NmUaR", "R"), Arrays.asList(
+                        OperatorCommandComposer.Action.kick("reason"),
+                        OperatorCommandComposer.Action.ban(OperatorCommandComposer.Target.HOST, 'N', 'a', false, "6h")));
+        assertNotNull(result.error);
+        assertTrue(result.commands.isEmpty());
     }
 
-    @Test public void rejectsUnrealUnauthenticatedHostSpecificBan() {
-        OperatorCommandComposer.Dialect unreal = new OperatorCommandComposer.Dialect(
-                "~,account,quiet", "account");
+    @Test public void unsupportedNestedExtbanFailsClosed() {
         OperatorCommandComposer.State s = state();
-        s.matching.add('U');
-        s.ban = true;
-        assertNotNull(OperatorCommandComposer.build(s, unreal).error);
-        s.useHost = false;
-        s.useNick = false;
-        s.useIdent = false;
-        assertEquals("MODE #canale +b ~account:0",
-                OperatorCommandComposer.build(s, unreal).commands.get(0));
-    }
-
-    @Test public void doesNotInventExtbansWhenServerDoesNotAdvertiseThem() {
-        OperatorCommandComposer.State s = state();
-        s.acting.add('m');
-        assertNotNull(OperatorCommandComposer.build(s,
-                new OperatorCommandComposer.Dialect(null, null)).error);
+        s.realname = "A B";
+        OperatorCommandComposer.Result result = OperatorCommandComposer.buildSequence(s,
+                new OperatorCommandComposer.Dialect(",NmaR", "R"), Arrays.asList(
+                        OperatorCommandComposer.Action.ban(OperatorCommandComposer.Target.HOST, 'm', 'a', true, "6h")));
+        assertNotNull(result.error);
+        assertTrue(result.commands.isEmpty());
     }
 
     @Test public void preservesManualPreviewOrderAndRestrictsChannel() {

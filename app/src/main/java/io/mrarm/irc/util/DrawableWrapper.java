@@ -1,7 +1,6 @@
 // This file is under the public domain.
 package io.mrarm.irc.util;
 
-import android.annotation.TargetApi;
 import android.content.res.ColorStateList;
 import android.content.res.Resources;
 import android.graphics.Canvas;
@@ -11,7 +10,6 @@ import android.graphics.PorterDuff;
 import android.graphics.Rect;
 import android.graphics.Region;
 import android.graphics.drawable.Drawable;
-import android.os.Build;
 import androidx.annotation.NonNull;
 
 public class DrawableWrapper extends Drawable implements Drawable.Callback {
@@ -48,7 +46,6 @@ public class DrawableWrapper extends Drawable implements Drawable.Callback {
         mDrawable.setBounds(bounds);
     }
 
-    @TargetApi(Build.VERSION_CODES.LOLLIPOP)
     @NonNull
     @Override
     public Rect getDirtyBounds() {
@@ -76,19 +73,16 @@ public class DrawableWrapper extends Drawable implements Drawable.Callback {
         mDrawable.setFilterBitmap(filter);
     }
 
-    @TargetApi(Build.VERSION_CODES.M)
     @Override
     public boolean isFilterBitmap() {
         return mDrawable.isFilterBitmap();
     }
 
-    @TargetApi(Build.VERSION_CODES.M)
     @Override
     public int getLayoutDirection() {
         return mDrawable.getLayoutDirection();
     }
 
-    @TargetApi(Build.VERSION_CODES.M)
     @Override
     public boolean onLayoutDirectionChanged(int dir) {
         return mDrawable.onLayoutDirectionChanged(dir);
@@ -99,7 +93,6 @@ public class DrawableWrapper extends Drawable implements Drawable.Callback {
         mDrawable.setAlpha(alpha);
     }
 
-    @TargetApi(Build.VERSION_CODES.KITKAT)
     @Override
     public int getAlpha() {
         return mDrawable.getAlpha();
@@ -116,43 +109,36 @@ public class DrawableWrapper extends Drawable implements Drawable.Callback {
         mDrawable.setColorFilter(color, mode);
     }
 
-    @TargetApi(Build.VERSION_CODES.LOLLIPOP)
     @Override
     public void setTint(int tintColor) {
         mDrawable.setTint(tintColor);
     }
 
-    @TargetApi(Build.VERSION_CODES.LOLLIPOP)
     @Override
     public void setTintList(ColorStateList tint) {
         mDrawable.setTintList(tint);
     }
 
-    @TargetApi(Build.VERSION_CODES.LOLLIPOP)
     @Override
     public void setTintMode(@NonNull PorterDuff.Mode tintMode) {
         mDrawable.setTintMode(tintMode);
     }
 
-    @TargetApi(Build.VERSION_CODES.LOLLIPOP)
     @Override
     public ColorFilter getColorFilter() {
         return mDrawable.getColorFilter();
     }
 
-    @TargetApi(Build.VERSION_CODES.LOLLIPOP)
     @Override
     public void setHotspot(float x, float y) {
         mDrawable.setHotspot(x, y);
     }
 
-    @TargetApi(Build.VERSION_CODES.M)
     @Override
     public void setHotspotBounds(int left, int top, int right, int bottom) {
         mDrawable.setHotspotBounds(left, top, right, bottom);
     }
 
-    @TargetApi(Build.VERSION_CODES.M)
     @Override
     public void getHotspotBounds(@NonNull Rect outRect) {
         mDrawable.getHotspotBounds(outRect);
@@ -194,25 +180,21 @@ public class DrawableWrapper extends Drawable implements Drawable.Callback {
         return super.setVisible(visible, restart);
     }
 
-    @TargetApi(Build.VERSION_CODES.KITKAT)
     @Override
     public void setAutoMirrored(boolean mirrored) {
         mDrawable.setAutoMirrored(mirrored);
     }
 
-    @TargetApi(Build.VERSION_CODES.KITKAT)
     @Override
     public boolean isAutoMirrored() {
         return mDrawable.isAutoMirrored();
     }
 
-    @TargetApi(Build.VERSION_CODES.LOLLIPOP)
     @Override
     public void applyTheme(@NonNull Resources.Theme theme) {
         mDrawable.applyTheme(theme);
     }
 
-    @TargetApi(Build.VERSION_CODES.LOLLIPOP)
     @Override
     public boolean canApplyTheme() {
         return mDrawable.canApplyTheme();
@@ -254,7 +236,6 @@ public class DrawableWrapper extends Drawable implements Drawable.Callback {
         return mDrawable.getPadding(padding);
     }
 
-    @TargetApi(Build.VERSION_CODES.LOLLIPOP)
     @Override
     public void getOutline(@NonNull Outline outline) {
         mDrawable.getOutline(outline);

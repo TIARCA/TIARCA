@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="identity_archive_title">Archiwum tożsamości</string>
+    <string name="identity_archive_enable">Włącz pasywne zbieranie danych o tożsamościach na kanałach (obecnie wyłączone)</string>
+    <string name="identity_archive_disable">Wyłącz pasywne zbieranie danych o tożsamościach na kanałach (obecnie włączone)</string>
+    <string name="identity_archive_retention">Okres przechowywania historii technicznej: %1$d dni</string>
+    <string name="identity_archive_retention_title">Okres przechowywania historii technicznej</string>
+    <string name="identity_archive_days">%1$d dni</string>
+    <string name="identity_archive_clear">Usuń archiwum tożsamości</string>
+    <string name="identity_archive_done">Archiwum tożsamości zaktualizowane</string>
+    <string name="identity_archive_failed">Nie udało się zaktualizować archiwum tożsamości</string>
+    <string name="identity_archive_export">Eksportuj archiwum</string>
+    <string name="identity_archive_export_done">Wyeksportowano archiwum tożsamości</string>
+    <string name="identity_archive_export_failed">Nie można wyeksportować archiwum tożsamości</string>
+    <string name="identity_archive_import">Importuj archiwum</string>
+    <string name="identity_archive_import_confirm">Zastąpić archiwum tożsamości? Aktywne serwery zostaną rozłączone. Prywatne wiadomości zostaną zachowane, lecz ich powiązania mogą się zmienić.</string>
+    <string name="identity_archive_import_done">Zaimportowano archiwum tożsamości</string>
+    <string name="identity_archive_import_failed">Import nie powiódł się; istniejące archiwum zachowano.</string>
+    <string name="identity_archive_import_wait">Importowanie archiwum tożsamości…</string>
+    <string name="identity_archive_import_pvt_conflict">Import zablokowany: nie można bezpiecznie powiązać istniejących rozmów prywatnych. Bieżące archiwum zachowano.</string>
+    <string name="identity_archive_size_limit">Maksymalny rozmiar archiwum: %1$s</string>
+    <string name="identity_archive_size_limit_title">Maksymalny rozmiar archiwum tożsamości</string>
+    <string name="identity_archive_size_limit_note">Limit uwzględnia zajęte strony bazy. Ostatnie obserwacje i tożsamości połączone z prywatnymi rozmowami pozostają, więc plik może przekroczyć limit.</string>
+    <string name="identity_archive_size_limit_confirm">Starsze niechronione dane tożsamości mogą zostać automatycznie usunięte. Kontynuować?</string>
+    <string name="identity_archive_expiry_title">Usuwaj obserwacje tożsamości po</string>
+    <string name="identity_archive_expiry_confirm">Usunąć niechronione obserwacje tożsamości starsze niż %1$d dni? Dane potrzebne do prywatnych rozmów pozostaną.</string>
+</resources>

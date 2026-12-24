@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="simosnap_verification_title">SimosNap-Verifizierung</string>
+    <string name="simosnap_verification_message">SimosNap verlangt eine menschliche Verifizierung, bevor du fortfahren kannst.\n\nServernachricht:\n%1$s\n\nGib unten die angeforderte Antwort ein. TIARCA sendet sie als SOLVE-Befehl.</string>
+    <string name="simosnap_verification_answer_hint">Antwort</string>
+    <string name="simosnap_verification_action">Verifizieren</string>
+    <string name="simosnap_verification_answer_error">Gib die von SimosNap angeforderte Antwort ein</string>
+    <string name="simosnap_verification_send_failed">Die Verifizierungsantwort konnte nicht gesendet werden</string>
+    <string name="simosnap_verification_sent">Verifizierungsantwort gesendet</string>
+    <string name="simosnap_verification_notification">SimosNap wartet auf eine Verifizierungsantwort</string>
+</resources>

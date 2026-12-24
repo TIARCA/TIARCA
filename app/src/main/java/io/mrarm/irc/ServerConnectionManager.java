@@ -7,11 +7,10 @@ import android.net.NetworkCapabilities;
 import android.app.Activity;
 import android.content.Intent;
 
-import java.io.BufferedReader;
-import java.io.BufferedWriter;
+import android.util.Log;
+
 import java.io.File;
-import java.io.FileReader;
-import java.io.FileWriter;
+import java.io.IOException;
 import java.nio.charset.Charset;
 import java.security.GeneralSecurityException;
 import java.security.PrivateKey;
@@ -28,10 +27,10 @@ import javax.net.ssl.TrustManager;
 import io.mrarm.chatlib.irc.IRCConnectionRequest;
 import io.mrarm.chatlib.irc.cap.SASLOptions;
 import io.mrarm.irc.config.AppSettings;
+import io.mrarm.irc.config.AutoconnectStore;
 import io.mrarm.irc.config.IdentitySettings;
 import io.mrarm.irc.config.ServerConfigData;
 import io.mrarm.irc.config.ServerConfigManager;
-import io.mrarm.irc.config.SettingsHelper;
 import io.mrarm.irc.setting.ReconnectIntervalSetting;
 import io.mrarm.irc.util.AppExecutors;
 
@@ -40,6 +39,7 @@ public class ServerConnectionManager {
     public static final String CONNECTED_SERVERS_FILE_PATH = "connected_servers.json";
 
     private static ServerConnectionManager instance;
+    private static final Object AUTOCONNECT_IO_LOCK = new Object();
 
     private final Context mContext;
     private final File mConnectedServersFile;
@@ -49,7 +49,7 @@ public class ServerConnectionManager {
     private final List<ConnectionsListener> mListeners = new ArrayList<>();
     private final List<ServerConnectionInfo.ChannelListChangeListener> mChannelsListeners = new ArrayList<>();
     private final List<ServerConnectionInfo.InfoChangeListener> mInfoListeners = new ArrayList<>();
-    private boolean mDestroying = false;
+    private volatile boolean mDestroying = false;
 
     public static boolean hasInstance() {
         return instance != null;
@@ -78,15 +78,17 @@ public class ServerConnectionManager {
         mContext = context.getApplicationContext();
 
         mConnectedServersFile = new File(context.getFilesDir(), CONNECTED_SERVERS_FILE_PATH);
-        ConnectedServersList servers = null;
-        try {
-            servers = SettingsHelper.getGson().fromJson(new BufferedReader(new FileReader(mConnectedServersFile)), ConnectedServersList.class);
-        } catch (Exception ignored) {
+        List<AutoconnectStore.Entry> servers = new ArrayList<>();
+        synchronized (AUTOCONNECT_IO_LOCK) {
+            try {
+                servers = AutoconnectStore.read(mConnectedServersFile);
+            } catch (IOException error) {
+                Log.w("ServerConnectionManager", "Unable to read automatic reconnection state");
+            }
         }
-
-        if (servers != null) {
+        if (!servers.isEmpty()) {
             ServerConfigManager configManager = ServerConfigManager.getInstance(context);
-            for (ConnectedServerInfo server : servers.servers) {
+            for (AutoconnectStore.Entry server : servers) {
                 ServerConfigData configData = configManager.findServer(server.uuid);
                 if (configData != null) {
                     try {
@@ -99,19 +101,21 @@ public class ServerConnectionManager {
     }
 
     private void saveAutoconnectList() {
-        ConnectedServersList list = new ConnectedServersList();
-        list.servers = new ArrayList<>();
-        for (ServerConnectionInfo connectionInfo : getConnections()) {
-            ConnectedServerInfo server = new ConnectedServerInfo();
-            server.uuid = connectionInfo.getUUID();
-            server.channels = connectionInfo.getChannels();
-            list.servers.add(server);
-        }
-        try {
-            BufferedWriter writer = new BufferedWriter(new FileWriter(mConnectedServersFile));
-            SettingsHelper.getGson().toJson(list, writer);
-            writer.close();
-        } catch (Exception ignored) {
+        // Snapshot and commit must be serialized: the shared I/O executor is parallel.
+        synchronized (AUTOCONNECT_IO_LOCK) {
+            if (mDestroying)
+                return;
+            try {
+                List<AutoconnectStore.Entry> entries = new ArrayList<>();
+                for (ServerConnectionInfo connection : getConnections()) {
+                    entries.add(new AutoconnectStore.Entry(connection.getUUID(),
+                            connection.getChannels()));
+                }
+                if (!mDestroying)
+                    AutoconnectStore.write(mConnectedServersFile, entries);
+            } catch (IOException | RuntimeException error) {
+                Log.w("ServerConnectionManager", "Unable to save automatic reconnection state");
+            }
         }
     }
 
@@ -131,19 +135,12 @@ public class ServerConnectionManager {
 
     private void sortConnectionsInternal() {
         List<ServerConfigData> serverConfigs = ServerConfigManager.getInstance(mContext).getServers();
-        mConnections.sort((conn1, conn2) -> {
-            int idx1 = -1;
-            int idx2 = -1;
-            for (int i = 0; i < serverConfigs.size(); i++) {
-                if (serverConfigs.get(i).uuid.equals(conn1.getUUID()))
-                    idx1 = i;
-                if (serverConfigs.get(i).uuid.equals(conn2.getUUID()))
-                    idx2 = i;
-            }
-            if (idx1 == -1) idx1 = Integer.MAX_VALUE;
-            if (idx2 == -1) idx2 = Integer.MAX_VALUE;
-            return Integer.compare(idx1, idx2);
-        });
+        HashMap<UUID, Integer> positions = new HashMap<>();
+        for (int i = 0; i < serverConfigs.size(); i++)
+            positions.put(serverConfigs.get(i).uuid, i);
+        mConnections.sort((conn1, conn2) -> Integer.compare(
+                positions.getOrDefault(conn1.getUUID(), Integer.MAX_VALUE),
+                positions.getOrDefault(conn2.getUUID(), Integer.MAX_VALUE)));
     }
 
     public void reorderConnections() {
@@ -179,7 +176,17 @@ public class ServerConnectionManager {
     }
 
     private ServerConnectionInfo createConnection(ServerConfigData data, List<String> joinChannels, boolean saveAutoconnect) {
+        if(io.mrarm.irc.identity.IdentityArchiveImport.importing())return null;
+        // Closing an older connection takes its monitor; do that before the
+        // import gate to preserve the connection-monitor -> gate lock order.
         killDisconnectingConnection(data.uuid);
+        synchronized(io.mrarm.irc.identity.IdentityArchiveImport.connectionGate()) {
+            if(io.mrarm.irc.identity.IdentityArchiveImport.importing())return null;
+            return createConnectionWhileAvailable(data,joinChannels,saveAutoconnect);
+        }
+    }
+
+    private ServerConnectionInfo createConnectionWhileAvailable(ServerConfigData data, List<String> joinChannels, boolean saveAutoconnect) {
 
         IRCConnectionRequest request = new IRCConnectionRequest();
         request
@@ -236,7 +243,10 @@ public class ServerConnectionManager {
             }
         }
         ServerConnectionInfo connectionInfo = new ServerConnectionInfo(this, data, request, saslOptions, joinChannels);
-        connectionInfo.connect();
+        if (saveAutoconnect)
+            connectionInfo.connect();
+        else
+            connectionInfo.connectAutomatically();
         addConnection(connectionInfo, saveAutoconnect);
         return connectionInfo;
     }
@@ -270,14 +280,11 @@ public class ServerConnectionManager {
                     !connection.hasUserDisconnectRequest())) {
                 throw new RuntimeException("Trying to remove a non-disconnected connection");
             }
-            if (!disconnecting)
-                connection.close();
-        }
-        if (disconnecting) {
-            synchronized (mDisconnectingConnections) {
-                if (mDisconnectingConnections.containsKey(connection.getUUID()))
-                    throw new RuntimeException("mDisconnectingConnections already contains a disconnecting connection with this UUID");
-                mDisconnectingConnections.put(connection.getUUID(), connection);
+            if (!disconnecting)connection.close();
+            else synchronized(mDisconnectingConnections){
+                if(mDisconnectingConnections.containsKey(connection.getUUID()))
+                    throw new RuntimeException("Connection already disconnecting");
+                mDisconnectingConnections.put(connection.getUUID(),connection);
             }
         }
         boolean hasConnections;
@@ -309,13 +316,9 @@ public class ServerConnectionManager {
      * want to do something with this server's logs to make sure they are properly released.
      */
     public void killDisconnectingConnection(UUID uuid) {
-        synchronized (mDisconnectingConnections) {
-            ServerConnectionInfo connection = mDisconnectingConnections.get(uuid);
-            if (connection == null)
-                return;
-            connection.close();
-            mDisconnectingConnections.remove(uuid);
-        }
+        ServerConnectionInfo connection;
+        synchronized(mDisconnectingConnections){connection=mDisconnectingConnections.remove(uuid);}
+        if(connection!=null)connection.close();
     }
 
     public void disconnectAndRemoveAllConnections(boolean kill) {
@@ -440,11 +443,12 @@ public class ServerConnectionManager {
     }
 
     public void notifyConnectivityChanged(boolean hasAnyConnectivity) {
-        boolean hasWifi = isWifiConnected(mContext);
-        synchronized (this) {
-            for (ServerConnectionInfo server : mConnectionsMap.values())
-                server.notifyConnectivityChanged(hasAnyConnectivity, hasWifi);
-        }
+        notifyConnectivityChanged(hasAnyConnectivity,isWifiConnected(mContext));
+    }
+
+    public void notifyConnectivityChanged(boolean hasAnyConnectivity,boolean hasWifi){
+        for(ServerConnectionInfo server:getConnections())
+            server.notifyConnectivityChanged(hasAnyConnectivity,hasWifi);
     }
 
     public static boolean isWifiConnected(Context context) {
@@ -467,19 +471,6 @@ public class ServerConnectionManager {
 
         default void onConnectionOrderChanged() {
         }
-
-    }
-
-    private static class ConnectedServerInfo {
-
-        public UUID uuid;
-        public List<String> channels;
-
-    }
-
-    private static class ConnectedServersList {
-
-        public List<ConnectedServerInfo> servers;
 
     }
 

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_topic_edit_title">Muokkaa aihetta — %1$s</string>
+    <string name="channel_topic_edit_confirm_title">Vahvista aiheen muutos</string>
+    <string name="channel_topic_edit_confirm_message">Olet muuttamassa kanavan %1$s aihetta. Oletko varma?</string>
+    <string name="channel_topic_edit_send_failed">TOPIC-komentoa ei voitu lähettää.</string>
+    <string name="channel_topic_edit_content_description">Muokkaa kanavan aihetta</string>
+</resources>

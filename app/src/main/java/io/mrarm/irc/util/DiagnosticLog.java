@@ -85,8 +85,10 @@ public final class DiagnosticLog {
         sEnabled = preferences(sContext).getBoolean(PREF_ENABLED, false);
         sInitialized = true;
         if (sEnabled) {
-            writeLine("I", "APP", "Diagnostic logger resumed after process start", null);
+            writeLine("I", "APP", "Diagnostic logger resumed after process start commit=" +
+                    BuildConfig.SOURCE_COMMIT, null);
             collectProcessExitsLocked();
+            writePerformanceSnapshotLocked("startup");
         }
     }
 
@@ -196,10 +198,12 @@ public final class DiagnosticLog {
         if (sContext == null)
             throw new IOException("Diagnostic logger is not initialized");
         collectProcessExitsLocked();
+        if (sEnabled) writePerformanceSnapshotLocked("share");
         File cacheDir = new File(sContext.getCacheDir(), DIR_NAME);
         if (!cacheDir.exists() && !cacheDir.mkdirs())
             throw new IOException("Unable to create diagnostics cache directory");
-        File output = new File(cacheDir, "TIARCA-debug-log.txt");
+        File output = new File(cacheDir, "tiarca-log-" + new SimpleDateFormat(
+                "yyyy-MM-dd-HH.mm.ss", Locale.US).format(new Date()) + ".log");
         try (BufferedOutputStream out = new BufferedOutputStream(new FileOutputStream(output))) {
             File old = oldLogFile();
             if (old.isFile()) {
@@ -293,6 +297,26 @@ public final class DiagnosticLog {
         }
     }
 
+    /** One-shot resource snapshot; no polling or background monitoring. */
+    private static void writePerformanceSnapshotLocked(String trigger) {
+        if (!sEnabled || sContext == null) return;
+        try {
+            Runtime runtime = Runtime.getRuntime();
+            android.os.Debug.MemoryInfo memory = new android.os.Debug.MemoryInfo();
+            android.os.Debug.getMemoryInfo(memory);
+            writeLine("I", "PERF", "trigger=" + trigger +
+                    ", elapsedRealtimeMs=" + android.os.SystemClock.elapsedRealtime() +
+                    ", processCpuMs=" + android.os.Process.getElapsedCpuTime() +
+                    ", pssKiB=" + memory.getTotalPss() +
+                    ", javaUsedBytes=" + (runtime.totalMemory() - runtime.freeMemory()) +
+                    ", javaMaxBytes=" + runtime.maxMemory() +
+                    ", nativeAllocatedBytes=" + android.os.Debug.getNativeHeapAllocatedSize() +
+                    ", javaThreads=" + Thread.getAllStackTraces().size(), null);
+        } catch (RuntimeException error) {
+            writeLine("W", "PERF", "Resource snapshot unavailable", error);
+        }
+    }
+
     private static String exitReasonName(int reason) {
         switch (reason) {
             case ApplicationExitInfo.REASON_EXIT_SELF: return "EXIT_SELF";
@@ -356,6 +380,7 @@ public final class DiagnosticLog {
                 writer.println("TIARCA diagnostic log");
                 writer.println("Version: " + BuildConfig.VERSION_NAME + " (" +
                         BuildConfig.VERSION_CODE + ")");
+                writer.println("Commit: " + BuildConfig.SOURCE_COMMIT);
                 writer.println("Android: " + Build.VERSION.RELEASE + " (SDK " +
                         Build.VERSION.SDK_INT + ")");
                 writer.println("Device: " + safeHeaderValue(Build.MANUFACTURER) + " " +

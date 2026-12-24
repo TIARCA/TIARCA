@@ -2,12 +2,9 @@ package io.mrarm.irc.config;
 
 import android.content.Context;
 
-import java.io.BufferedReader;
-import java.io.BufferedWriter;
 import java.io.File;
-import java.io.FileReader;
-import java.io.FileWriter;
-import java.io.IOException;
+import android.util.Log;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.io.Reader;
 import java.io.Writer;
 import java.util.ArrayList;
@@ -26,12 +23,12 @@ public class NotificationRuleManager {
     public static NotificationRule sZNCPlaybackRule;
     static List<NotificationRule> sDefaultTopRules;
     static List<NotificationRule> sDefaultBottomRules;
-    static List<NotificationRule> sUserRules;
+    static volatile List<NotificationRule> sUserRules;
     private static boolean sUserRulesLoaded;
 
-    private static class UserRuleSettings {
+    static class UserRuleSettings {
 
-        private static int CURRENT_VERSION = 1;
+        private static final int CURRENT_VERSION = 1;
 
         private int version;
 
@@ -66,68 +63,159 @@ public class NotificationRuleManager {
         sDefaultBottomRules.add(NotificationRuleManager.sChannelNoticeRule);
     }
 
-    public static void loadUserRuleSettings(Reader reader) {
+    static UserRuleSettings prepareUserRuleSettings(Reader reader) {
         UserRuleSettings settings = SettingsHelper.getGson().fromJson(reader,
                 UserRuleSettings.class);
+        // Parse and validate the entire replacement before publishing any rules.
+        if (settings == null || settings.version < 0 ||
+                settings.version > UserRuleSettings.CURRENT_VERSION ||
+                settings.nickMentionRuleSettings == null || settings.directMessageRuleSettings == null ||
+                settings.directNoticeRuleSettings == null || settings.channelNoticeRuleSettings == null ||
+                settings.userRules == null)
+            throw new IllegalArgumentException("Invalid notification rule settings");
+        for (NotificationRule rule : settings.userRules) {
+            if (rule == null || rule.settings == null || rule.getAppliesTo() == null ||
+                    rule.getAppliesTo().contains(null))
+                throw new IllegalArgumentException("Invalid notification rule");
+            rule.updateRegex();
+        }
+        if (settings.version == 0) {
+            settings.directMessageRuleSettings.mentionFormatting = false;
+            settings.directNoticeRuleSettings.mentionFormatting = false;
+        }
+        return settings;
+    }
+
+    public static synchronized void loadUserRuleSettings(Reader reader) {
+        installUserRuleSettings(prepareUserRuleSettings(reader));
+    }
+
+    static synchronized void installUserRuleSettings(UserRuleSettings settings) {
         sZNCPlaybackRule.settings.enabled = settings.zncPlaybackRuleEnabled;
         sNickMentionRule.settings = settings.nickMentionRuleSettings;
         sDirectMessageRule.settings = settings.directMessageRuleSettings;
         sDirectNoticeRule.settings = settings.directNoticeRuleSettings;
         sChannelNoticeRule.settings = settings.channelNoticeRuleSettings;
-        if (settings.version == 0) {
-            // set the mentionFormatting to false for the direct message rules
-            sDirectMessageRule.settings.mentionFormatting = false;
-            sDirectNoticeRule.settings.mentionFormatting = false;
-        }
-        sUserRules = settings.userRules;
+        sUserRules = new CopyOnWriteArrayList<>(settings.userRules);
+        sUserRulesLoaded = true;
     }
 
-    public static boolean loadUserRuleSettings(Context context) {
-        if (sUserRulesLoaded)
-            return true;
-        sUserRulesLoaded = true;
-        try {
-            BufferedReader reader = new BufferedReader(new FileReader(
-                    new File(context.getFilesDir(), RULES_PATH)));
+    public static synchronized boolean loadUserRuleSettings(Context context) {
+        if (sUserRulesLoaded) return true;
+        try (Reader reader=BackupManager.openAtomicReader(new File(context.getFilesDir(),RULES_PATH))) {
             loadUserRuleSettings(reader);
-            reader.close();
             return true;
-        } catch (Exception ignored) {
+        } catch (java.io.FileNotFoundException ignored) {
+            // First launch: no saved rules yet.
+        } catch (Exception error) {
+            Log.w("NotificationRules", "Cannot read notification settings; preserving file", error);
         }
+        sUserRulesLoaded = true;
         return false;
     }
 
-    public static void saveUserRuleSettings(Context context, Writer writer) {
+    private static UserRuleSettings snapshot(Context context) {
         UserRuleSettings settings = new UserRuleSettings();
         settings.version = UserRuleSettings.CURRENT_VERSION;
-        settings.userRules = getUserRules(context);
+        settings.userRules = new ArrayList<>(getUserRules(context));
         settings.zncPlaybackRuleEnabled = sZNCPlaybackRule.settings.enabled;
         settings.nickMentionRuleSettings = sNickMentionRule.settings;
         settings.directMessageRuleSettings = sDirectMessageRule.settings;
         settings.directNoticeRuleSettings = sDirectNoticeRule.settings;
         settings.channelNoticeRuleSettings = sChannelNoticeRule.settings;
-        SettingsHelper.getGson().toJson(settings, writer);
+        return settings;
     }
 
-    public static boolean saveUserRuleSettings(Context context) {
-        try {
-            BufferedWriter writer = new BufferedWriter(new FileWriter(
-                    new File(context.getFilesDir(), RULES_PATH)));
-            saveUserRuleSettings(context, writer);
-            writer.close();
-            return true;
-        } catch (IOException ignored) {
+    static synchronized java.io.InputStream exportSettings(Context context) {
+        return BackupManager.jsonStream(snapshot(context));
+    }
+
+    public static synchronized void saveUserRuleSettings(Context context, Writer writer) {
+        SettingsHelper.getGson().toJson(snapshot(context), writer);
+    }
+
+    private static boolean persist(Context context, UserRuleSettings settings) {
+        return BackupManager.persistJson(context,RULES_PATH,settings,"NotificationRules");
+    }
+
+    public static synchronized boolean saveUserRuleSettings(Context context) {
+        return persist(context, snapshot(context));
+    }
+
+    /** Restore a preflighted section without replacing the active rules on write failure. */
+    static synchronized boolean restoreUserRuleSettings(Context context, UserRuleSettings prepared) {
+        prepared.version = UserRuleSettings.CURRENT_VERSION;
+        if (!persist(context, prepared)) return false;
+        installUserRuleSettings(prepared);
+        return true;
+    }
+
+    /** Detached draft: edits must not mutate active rules before disk commit. */
+    public static synchronized NotificationRule copyRule(NotificationRule rule) {
+        NotificationRule copy = SettingsHelper.getGson().fromJson(
+                SettingsHelper.getGson().toJson(rule), NotificationRule.class);
+        copy.notEditable = rule.notEditable;
+        copy.updateRegex();
+        return copy;
+    }
+
+    /** Commit a new or edited rule before exposing it to message processing. */
+    public static synchronized boolean saveEditedRule(Context context, NotificationRule original,
+                                                       NotificationRule draft) {
+        UserRuleSettings settings = snapshot(context);
+        boolean builtin = original != null && (sDefaultTopRules.contains(original)
+                || sDefaultBottomRules.contains(original));
+        if (original == null) {
+            settings.userRules.add(draft);
+        } else if (original == sZNCPlaybackRule) {
+            settings.zncPlaybackRuleEnabled = draft.settings.enabled;
+        } else if (original == sNickMentionRule) {
+            settings.nickMentionRuleSettings = draft.settings;
+        } else if (original == sDirectMessageRule) {
+            settings.directMessageRuleSettings = draft.settings;
+        } else if (original == sDirectNoticeRule) {
+            settings.directNoticeRuleSettings = draft.settings;
+        } else if (original == sChannelNoticeRule) {
+            settings.channelNoticeRuleSettings = draft.settings;
+        } else {
+            int index = settings.userRules.indexOf(original);
+            if (index < 0) return false; // rule removed or replaced while editing
+            settings.userRules.set(index, draft);
         }
-        return false;
+        if (!persist(context, settings)) return false;
+        if (builtin) {
+            if (original == sZNCPlaybackRule)
+                original.settings.enabled = draft.settings.enabled;
+            else
+                original.settings = draft.settings;
+        } else {
+            sUserRules = new CopyOnWriteArrayList<>(settings.userRules);
+        }
+        return true;
+    }
+
+    /** Atomic list replacement, rejecting a stale editor/drag snapshot. */
+    public static synchronized boolean saveUserRuleList(Context context,
+            List<NotificationRule> expected, List<NotificationRule> replacement) {
+        UserRuleSettings settings = snapshot(context);
+        if (!settings.userRules.equals(expected)) return false;
+        settings.userRules = new ArrayList<>(replacement);
+        if (!persist(context, settings)) return false;
+        sUserRules = new CopyOnWriteArrayList<>(settings.userRules);
+        return true;
     }
 
     public static List<NotificationRule> getUserRules(Context context) {
-        if (sUserRules == null) {
-            loadUserRuleSettings(context);
-            if (sUserRules == null)
-                sUserRules = new ArrayList<>();
+        List<NotificationRule> rules = sUserRules;
+        if (rules != null) return rules;
+        synchronized (NotificationRuleManager.class) {
+            if (sUserRules == null) {
+                loadUserRuleSettings(context);
+                if (sUserRules == null)
+                    sUserRules = new CopyOnWriteArrayList<>();
+            }
+            return sUserRules;
         }
-        return sUserRules;
     }
 
     public static List<NotificationRule> getDefaultTopRules() {

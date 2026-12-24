@@ -104,15 +104,33 @@ public class ServerStatusMessagesAdapter extends RecyclerView.Adapter<RecyclerVi
         if (viewType == TYPE_MESSAGE) {
             ((MessageHolder) holder).bind(mMessages.getMessages().get(position));
         } else if (viewType == TYPE_EXPANDABLE_MESSAGE) {
-            ((ExpandableMessageHolder) holder).bind(position,
-                    mMessages.getMessages().get(position));
+            ((ExpandableMessageHolder) holder).bind(mMessages.getMessages().get(position));
         } else if (viewType == TYPE_WHOWAS) {
             ((WhowasHolder) holder).bind((WhowasStatusMessageInfo)
                     mMessages.getMessages().get(position));
         }
     }
 
-    private void toggleExpandItem(int position) {
+    /** Append a live event and discard expansion state for evicted rows. */
+    void appendLiveMessage(StatusMessageInfo message, int limit) {
+        java.util.List<StatusMessageInfo> rows = mMessages.getMessages();
+        int oldSize = rows.size();
+        rows.add(message);
+        int removed = Math.max(0, rows.size() - limit);
+        if (removed > 0) {
+            for (int i = 0; i < removed; i++)
+                mExpandedMessages.remove(rows.get(i));
+            rows.subList(0, removed).clear();
+            notifyItemRangeRemoved(0, removed);
+        }
+        notifyItemInserted(oldSize - removed);
+    }
+
+    boolean isExpanded(StatusMessageInfo message) {
+        return mExpandedMessages.contains(message);
+    }
+
+    void toggleExpandItem(int position) {
         StatusMessageInfo info = mMessages.getMessages().get(position);
         if (mExpandedMessages.contains(info))
             mExpandedMessages.remove(info);
@@ -265,9 +283,17 @@ public class ServerStatusMessagesAdapter extends RecyclerView.Adapter<RecyclerVi
         if (!sent.isEmpty()) {
             text.append("\n");
             start = text.length();
-            text.append("✓ Comando inviato: ").append(sent);
+            text.append("✓ Scritto su IRC (non confermato): ").append(sent);
             tint(text, start, green);
             text.setSpan(new RelativeSizeSpan(0.85f), start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        String failure=info.failureText();
+        if(!failure.isEmpty()) {
+            text.append("\n");
+            start=text.length();
+            text.append(failure);
+            tint(text,start,dark?0xffff8383:0xffb11e28);
+            text.setSpan(new RelativeSizeSpan(0.85f),start,text.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         return text;
     }
@@ -454,7 +480,6 @@ public class ServerStatusMessagesAdapter extends RecyclerView.Adapter<RecyclerVi
         private TextView mText;
         private TextView mExpandedText;
         private ImageView mExpandIcon;
-        private int mPosition;
 
         public ExpandableMessageHolder(View v, ServerStatusMessagesAdapter adapter) {
             super(v);
@@ -469,7 +494,10 @@ public class ServerStatusMessagesAdapter extends RecyclerView.Adapter<RecyclerVi
             configureSelectableText(mExpandedText);
 
             v.setOnClickListener((View view) -> {
-                StatusMessageInfo msg = mMessages.getMessages().get(mPosition);
+                int position = getBindingAdapterPosition();
+                if (position == RecyclerView.NO_POSITION)
+                    return;
+                StatusMessageInfo msg = mMessages.getMessages().get(position);
                 if (msg instanceof WhoisStatusMessageInfo) {
                     UserBottomSheetDialog dialog = new UserBottomSheetDialog(view.getContext());
                     dialog.setConnection(mConnection);
@@ -478,12 +506,12 @@ public class ServerStatusMessagesAdapter extends RecyclerView.Adapter<RecyclerVi
                     if (view.getContext() instanceof MainActivity)
                         ((MainActivity) view.getContext()).setFragmentDialog(d);
                 } else {
-                    mAdapter.toggleExpandItem(mPosition);
+                    mAdapter.toggleExpandItem(position);
                 }
             });
         }
 
-        public void bind(int pos, StatusMessageInfo message) {
+        public void bind(StatusMessageInfo message) {
             if (mTypeface != null)
                 mText.setTypeface(mTypeface);
             if (mFontSize != -1) {
@@ -491,12 +519,10 @@ public class ServerStatusMessagesAdapter extends RecyclerView.Adapter<RecyclerVi
                 mExpandedText.setTextSize(TypedValue.COMPLEX_UNIT_SP, mFontSize);
             }
 
-            this.mPosition = pos;
-
             mText.setText(AlignToPointSpan.apply(mText,
                     MessageBuilder.getInstance(mText.getContext()).buildStatusMessage(message)));
 
-            boolean expanded = mAdapter.mExpandedMessages.contains(message);
+            boolean expanded = mAdapter.isExpanded(message);
 
             mExpandedText.setVisibility(expanded ? View.VISIBLE : View.GONE);
             mExpandIcon.setRotation(expanded ? 180.f : 0.f);
@@ -511,7 +537,7 @@ public class ServerStatusMessagesAdapter extends RecyclerView.Adapter<RecyclerVi
 
     private static void configureSelectableText(TextView text) {
         text.setTextIsSelectable(true);
-        text.setMovementMethod(SelectableLinkMovementMethod.getInstance());
+        SelectableLinkMovementMethod.install(text);
     }
 
 }

@@ -104,6 +104,26 @@ public class LuaAutoModReportTest {
         assertNull(render(line + "\nforged notice"));
     }
 
+    @Test public void nativeAliasEnrichmentUsesLogBudgetInsteadOfEightNameCeiling() {
+        String canonical="AutoModV4 test-ser/#room Nick-2 100.0% infrazione 1 (avviso) motore A";
+        java.util.List<String> aliases=new java.util.ArrayList<>();
+        aliases.add(NICK);aliases.add("nick-2");aliases.add("invalid/name");
+        for (int i=0;i<20;i++) aliases.add("Former"+i);
+        aliases.add("former0");
+        for (int i=0;i<100;i++) aliases.add("LongFormerNick"+i);
+        String line=LuaAutoModReport.withNativeAliases(canonical,NICK,aliases);
+        assertTrue(line.getBytes(java.nio.charset.StandardCharsets.UTF_8).length<=512);
+        assertEquals(canonical,LuaAutoModReport.canonicalLine(line));
+        LuaAutoModReport.Notice n=LuaAutoModReport.notice("message",SERVER,CHANNEL,NICK,line,0,null);
+        assertNotNull(n);assertTrue(n.aliases.length>=20);
+        assertEquals("Former0",n.aliases[0]);assertEquals("Former19",n.aliases[19]);
+        assertFalse(java.util.Arrays.asList(n.aliases).contains(NICK));
+        assertFalse(java.util.Arrays.asList(n.aliases).contains("invalid/name"));
+        assertFalse(java.util.Arrays.asList(n.aliases).contains("former0"));
+        assertTrue(LuaAutoModReport.isNativeDetection("message",SERVER,CHANNEL,NICK,line));
+        assertFalse(LuaAutoModReport.isNativeDetection("message",SERVER,CHANNEL,"Other",line));
+    }
+
     @Test public void structuredNoticeUsesEngineAndActualDeliveryDuration() {
         LuaAutoModReport.Notice n = LuaAutoModReport.notice("message", SERVER, CHANNEL, NICK,
                 "AutoModV4 test-ser/#room Nick-2 100.0% infrazione 4 (tmute) motore A aliases FormerNick",
@@ -138,6 +158,13 @@ public class LuaAutoModReportTest {
         assertNotNull(b1);
         assertEquals("B1", b1.engine);
         assertTrue(b1.isWarning());
+        assertFalse(b1.recordSent(CHANNEL,"Other","AVVISO PVT",""));
+        assertTrue(b1.recordSent(CHANNEL,NICK,"AVVISO PVT",""));
+        assertEquals("AVVISO PVT",b1.sentText());
+        assertFalse(monitor.recordFailure(CHANNEL,NICK,"pm","non inviata"));
+        assertFalse(b1.recordFailure(CHANNEL,"Other","pm","non inviata"));
+        assertTrue(b1.recordFailure(CHANNEL,NICK,"pm","scrittura IRC fallita"));
+        assertEquals("pm: scrittura IRC fallita",b1.failureText());
     }
 
     @Test public void unrelatedOrForgedLogsAreNotInjectedIntoServerTab() {

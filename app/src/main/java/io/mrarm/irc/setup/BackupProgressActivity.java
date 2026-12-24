@@ -7,6 +7,8 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
+import java.io.InputStream;
+import java.io.OutputStream;
 import android.webkit.MimeTypeMap;
 
 import androidx.activity.result.ActivityResult;
@@ -28,6 +30,7 @@ import io.mrarm.irc.config.BackupManager;
 import io.mrarm.irc.R;
 import io.mrarm.irc.util.AppExecutors;
 import io.mrarm.irc.util.DiagnosticLog;
+import io.mrarm.irc.util.FilePersistence;
 
 public class BackupProgressActivity extends SetupProgressActivity {
 
@@ -121,7 +124,9 @@ public class BackupProgressActivity extends SetupProgressActivity {
     public void onRestoreDone(Integer result) {
         final int restoreResult = result == null ? -1 : result;
         DiagnosticLog.i(this, "BACKUP", () -> "Restore task completed result=" + restoreResult);
-        if (result == RestoreTask.RESULT_OK) {
+        if (result == null) {
+            setDone(R.string.error_generic);
+        } else if (result == RestoreTask.RESULT_OK) {
             setDone(R.string.backup_restored);
         } else if (result == RestoreTask.RESULT_ERROR) {
             setDone(R.string.error_generic);
@@ -155,10 +160,19 @@ public class BackupProgressActivity extends SetupProgressActivity {
                     startRestoreTask(null);
                 }
             } else {
+                deleteTemporaryArchive();
                 setDone(R.string.backup_created);
             }
         } else {
+            deleteTemporaryArchive();
             setDone(R.string.error_generic);
+        }
+    }
+
+    private void deleteTemporaryArchive() {
+        if (mBackupFile != null) {
+            mBackupFile.delete();
+            mBackupFile = null;
         }
     }
 
@@ -176,8 +190,7 @@ public class BackupProgressActivity extends SetupProgressActivity {
     public void cancel() {
         DiagnosticLog.i(this, "BACKUP", () ->
                 "Backup flow cancelled restoreMode=" + mRestoreMode);
-        if (mBackupFile != null)
-            mBackupFile.delete();
+        deleteTemporaryArchive();
         setDone(mRestoreMode ? R.string.backup_restore_cancelled : R.string.backup_cancelled);
         setSlideAnimation(true);
     }
@@ -193,27 +206,18 @@ public class BackupProgressActivity extends SetupProgressActivity {
             Uri uri = data.getData();
             if (mRestoreMode) {
                 DiagnosticLog.d(this, "BACKUP", () -> "Opening selected restore source");
-                ParcelFileDescriptor desc = getContentResolver().openFileDescriptor(uri, "r");
-                if (desc == null)
-                    throw new IOException("Unable to open backup for reading");
-                mBackupFile = new File(getCacheDir(), "temp-backup.zip");
-                mBackupFile.deleteOnExit();
-                FileInputStream fis = new FileInputStream(desc.getFileDescriptor());
-                FileOutputStream fos = new FileOutputStream(mBackupFile);
-                new CopyFileTask(this).execute(new CopyRequest(fis, fos, desc));
+                mBackupFile = File.createTempFile("tiarca-restore-", ".zip", getCacheDir());
+                new CopyFileTask(this).execute(new CopyRequest(uri, mBackupFile, true));
             } else {
                 DiagnosticLog.d(this, "BACKUP", () -> "Opening selected backup destination");
-                ParcelFileDescriptor desc = getContentResolver().openFileDescriptor(uri, "w");
-                if (desc == null)
-                    throw new IOException("Unable to open backup destination");
-                FileOutputStream fos = new FileOutputStream(desc.getFileDescriptor());
-                FileInputStream fis = new FileInputStream(mBackupFile);
-                new CopyFileTask(this).execute(new CopyRequest(fis, fos, desc));
+                if (mBackupFile == null) throw new IOException("Backup archive unavailable");
+                new CopyFileTask(this).execute(new CopyRequest(uri, mBackupFile, false));
             }
         } catch (IOException e) {
             e.printStackTrace();
             DiagnosticLog.e(this, "BACKUP", () ->
                     "Unable to open backup source/destination restoreMode=" + mRestoreMode, e);
+            deleteTemporaryArchive();
             setDone(R.string.error_generic);
         }
     }
@@ -250,24 +254,25 @@ public class BackupProgressActivity extends SetupProgressActivity {
                     BackupProgressActivity activity = mActivity.get();
                     if (activity != null && !activity.isFinishing() && !activity.isDestroyed())
                         activity.onBackupDone(file);
+                    else if (file != null)
+                        file.delete();
                 });
             });
         }
 
         private File createBackup(BackupRequest request) {
-            File backupFile = new File(mContext.getCacheDir(), "temp-backup.zip");
-            if (backupFile.exists())
-                backupFile.delete();
-            backupFile.deleteOnExit(); // in case something fails
+            File backupFile = null;
             try {
+                backupFile = File.createTempFile("tiarca-export-", ".zip", mContext.getCacheDir());
                 DiagnosticLog.d(mContext, "BACKUP", () -> "Creating backup archive");
                 BackupManager.createBackup(mContext, backupFile, request.password);
+                final long archiveSize = backupFile.length();
                 DiagnosticLog.i(mContext, "BACKUP", () ->
-                        "Backup archive generation succeeded bytes=" + backupFile.length());
+                        "Backup archive generation succeeded bytes=" + archiveSize);
             } catch (IOException e) {
                 e.printStackTrace();
                 DiagnosticLog.e(mContext, "BACKUP", () -> "Backup archive generation failed", e);
-                backupFile.delete();
+                if (backupFile != null) backupFile.delete();
                 return null;
             }
             return backupFile;
@@ -302,6 +307,8 @@ public class BackupProgressActivity extends SetupProgressActivity {
                     BackupProgressActivity activity = mActivity.get();
                     if (activity != null && !activity.isFinishing() && !activity.isDestroyed())
                         activity.onRestoreDone(result);
+                    else if (result == RESULT_INVALID_PASSWORD && request.deleteFile)
+                        request.file.delete();
                 });
             });
         }
@@ -342,13 +349,13 @@ public class BackupProgressActivity extends SetupProgressActivity {
     }
 
     private static class CopyRequest {
-        public FileInputStream fis;
-        public FileOutputStream fos;
-        public ParcelFileDescriptor fd;
-        public CopyRequest(FileInputStream fis, FileOutputStream fos, ParcelFileDescriptor fd) {
-            this.fis = fis;
-            this.fos = fos;
-            this.fd = fd;
+        final Uri uri;
+        final File archive;
+        final boolean restore;
+        CopyRequest(Uri uri, File archive, boolean restore) {
+            this.uri = uri;
+            this.archive = archive;
+            this.restore = restore;
         }
     }
 
@@ -369,43 +376,47 @@ public class BackupProgressActivity extends SetupProgressActivity {
                     BackupProgressActivity activity = mActivity.get();
                     if (activity != null && !activity.isFinishing() && !activity.isDestroyed())
                         activity.onBackupCopyDone(success);
+                    else
+                        request.archive.delete();
                 });
             });
         }
 
         private boolean copyFile(CopyRequest request) {
-            long total = 0;
             try {
-                FileInputStream fis = request.fis;
-                FileOutputStream fos = request.fos;
-                byte[] buf = new byte[1024 * 16];
-                int c;
-                while ((c = fis.read(buf, 0, buf.length)) > 0) {
-                    fos.write(buf, 0, c);
-                    total += c;
+                long bytes;
+                if (request.restore) {
+                    ParcelFileDescriptor fd = mContext.getContentResolver()
+                            .openFileDescriptor(request.uri, "r");
+                    if (fd == null) throw new IOException("Unable to open backup source");
+                    try (InputStream input = new ParcelFileDescriptor.AutoCloseInputStream(fd);
+                         OutputStream output = new FileOutputStream(request.archive)) {
+                        bytes = copyArchive(input, output);
+                    }
+                } else {
+                    // Open the local source before creating/truncating the chosen destination.
+                    try (InputStream input = new FileInputStream(request.archive)) {
+                        ParcelFileDescriptor fd = mContext.getContentResolver()
+                                .openFileDescriptor(request.uri, "wt");
+                        if (fd == null) throw new IOException("Unable to open backup destination");
+                        try (OutputStream output = new ParcelFileDescriptor.AutoCloseOutputStream(fd)) {
+                            bytes = copyArchive(input, output);
+                        }
+                    }
                 }
-                fis.close();
-                fos.close();
-                final long copiedBytes = total;
-                DiagnosticLog.i(mContext, "BACKUP", () ->
-                        "Document copy succeeded bytes=" + copiedBytes);
-            } catch (Exception e) {
-                e.printStackTrace();
-                final long copiedBytes = total;
-                DiagnosticLog.e(mContext, "BACKUP", () ->
-                        "Document copy failed afterBytes=" + copiedBytes, e);
+                final long copiedBytes = bytes;
+                DiagnosticLog.i(mContext, "BACKUP", () -> "Document copy succeeded bytes=" + copiedBytes);
+                return true;
+            } catch (IOException | RuntimeException error) {
+                DiagnosticLog.e(mContext, "BACKUP", () -> "Document copy failed", error);
                 return false;
-            } finally {
-                try {
-                    if (request.fd != null)
-                        request.fd.close();
-                } catch (Exception e) {
-                    DiagnosticLog.w(mContext, "BACKUP", () ->
-                            "Closing document descriptor failed", e);
-                }
             }
-            return true;
         }
     }
 
+    static long copyArchive(InputStream input, OutputStream output) throws IOException {
+        long total = FilePersistence.copyLimited(input, output, Long.MAX_VALUE, 16384, "Backup size overflow");
+        output.flush();
+        return total;
+    }
 }

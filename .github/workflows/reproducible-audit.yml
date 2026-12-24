@@ -3,6 +3,12 @@ name: Verify TIARCA reproducible APKs
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      scope:
+        description: Audit to run
+        type: choice
+        options: [all, apk, catalog]
+        default: all
 
 permissions:
   contents: read
@@ -16,155 +22,97 @@ jobs:
   classify:
     runs-on: ubuntu-latest
     outputs:
-      required: ${{ steps.check.outputs.required }}
+      source: ${{ steps.source.outputs.sha }}
+      apk: ${{ steps.select.outputs.apk }}
+      catalog: ${{ steps.select.outputs.catalog }}
+      apk_key: ${{ steps.select.outputs.apk_key }}
+      catalog_key: ${{ steps.select.outputs.catalog_key }}
     steps:
-      - name: Checkout
-        if: github.event_name == 'pull_request'
+      - name: Checkout exact source
         uses: actions/checkout@v5
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
 
-      - name: Determine whether reproducibility audit is needed
+      - name: Identify source commit
+        id: source
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Test audit classifier
+        run: python3 tools/test_ci_reproducibility.py
+
+      - name: Classify build inputs
         id: check
-        shell: bash
+        if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          EVENT_NAME: ${{ github.event_name }}
+        run: python3 tools/ci_reproducibility.py "$BASE_SHA" >> "$GITHUB_OUTPUT"
+
+      # These exact-key markers are PR-only and never accepted by Release.
+      - name: Check previously verified APK inputs
+        id: apk_cache
+        if: github.event_name == 'pull_request' && steps.check.outputs.apk == 'true' && steps.check.outputs.apk_fingerprint != ''
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/tiarca-proof-apk
+          key: tiarca-pr-${{ github.event.pull_request.number }}-apk-v1-${{ steps.check.outputs.apk_fingerprint }}
+          lookup-only: true
+
+      - name: Check previously verified catalog inputs
+        id: catalog_cache
+        if: github.event_name == 'pull_request' && steps.check.outputs.catalog == 'true' && steps.check.outputs.catalog_fingerprint != ''
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/tiarca-proof-catalog
+          key: tiarca-pr-${{ github.event.pull_request.number }}-catalog-v1-${{ steps.check.outputs.catalog_fingerprint }}
+          lookup-only: true
+
+      - name: Select audits
+        id: select
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          SCOPE: ${{ inputs.scope }}
+          APK: ${{ steps.check.outputs.apk }}
+          CATALOG: ${{ steps.check.outputs.catalog }}
+          APK_HIT: ${{ steps.apk_cache.outputs.cache-hit }}
+          CATALOG_HIT: ${{ steps.catalog_cache.outputs.cache-hit }}
+          APK_KEY: ${{ steps.check.outputs.apk_fingerprint != '' && format('tiarca-pr-{0}-apk-v1-{1}', github.event.pull_request.number, steps.check.outputs.apk_fingerprint) || '' }}
+          CATALOG_KEY: ${{ steps.check.outputs.catalog_fingerprint != '' && format('tiarca-pr-{0}-catalog-v1-{1}', github.event.pull_request.number, steps.check.outputs.catalog_fingerprint) || '' }}
         run: |
           set -euo pipefail
-          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then
-            echo 'required=true' >> "$GITHUB_OUTPUT"
+          if [[ "$EVENT" == workflow_dispatch ]]; then
+            APK=true
+            CATALOG=true
+            [[ "$SCOPE" != catalog ]] || APK=false
+            [[ "$SCOPE" != apk ]] || CATALOG=false
+            APK_KEY=
+            CATALOG_KEY=
           else
-            bash tools/ci_lua_stress_required.sh "$BASE_SHA" reproducibility >> "$GITHUB_OUTPUT"
+            [[ "$APK" == false || "$APK_HIT" == true ]] && APK=false || APK=true
+            [[ "$CATALOG" == false || "$CATALOG_HIT" == true ]] && CATALOG=false || CATALOG=true
           fi
+          printf 'apk=%s\ncatalog=%s\napk_key=%s\ncatalog_key=%s\n' \
+            "$APK" "$CATALOG" "$APK_KEY" "$CATALOG_KEY" >> "$GITHUB_OUTPUT"
+          echo "APK audit: $APK; catalog audit: $CATALOG"
+          {
+            printf '### Reproducibility audit selection\n\nSource: `%s`\n\n' "$SOURCE_SHA"
+            printf '| Check | Independent builds scheduled | Prior matching input proof |\n| --- | --- | --- |\n'
+            printf '| APK | %s | %s |\n' "$APK" "${APK_HIT:-false}"
+            printf '| Dependency catalog | %s | %s |\n' "$CATALOG" "${CATALOG_HIT:-false}"
+            printf '\nA skipped PR audit does not establish a new byte-for-byte proof of this exact source. A scheduled audit is only a proof after its comparison job succeeds. Release validation is independent.\n'
+          } >> "$GITHUB_STEP_SUMMARY"
 
-  compare-independent-builds:
+  audit:
     needs: classify
-    if: needs.classify.outputs.required != 'false'
-    runs-on: ubuntu-latest
-    env:
-      LANG: C.UTF-8
-      LC_ALL: C.UTF-8
-      TZ: UTC
-    steps:
-      - name: Checkout A
-        uses: actions/checkout@v5
-        with:
-          path: build-a
-          fetch-depth: 1
-
-      - name: Checkout B
-        uses: actions/checkout@v5
-        with:
-          path: build-b
-          fetch-depth: 1
-
-      - name: Setup Java 21
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      # Tool installation is shared, but the two builds have isolated GRADLE_USER_HOME
-      # and sources; no resolved dependencies or build outputs are shared.
-      - name: Configure Gradle caching and validate wrapper
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          cache-provider: basic
-
-      - name: Cache verified Gradle 9.9.0 archive
-        uses: actions/cache@v6
-        with:
-          path: ${{ runner.temp }}/tiarca-gradle-archive/gradle-9.9.0-bin.zip
-          key: tiarca-gradle-dist-9.9.0-0b00b0ffe07c4d4789c12d4935a44a7057d55774b7540bd4a3f76f336deb177a
-
-      - name: Install checksum-verified Gradle 9.9.0
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash build-a/tools/install_pinned_gradle.sh
-
-      - name: Prepare deterministic environment
-        shell: bash
-        run: |
-          set -euo pipefail
-          chmod +x build-a/gradlew build-b/gradlew
-          SOURCE_DATE_EPOCH=$(git -C build-a show -s --format=%ct HEAD)
-          echo "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" >> "$GITHUB_ENV"
-          test "$(git -C build-a rev-parse HEAD)" = "$(git -C build-b rev-parse HEAD)"
-
-      - name: Build unsigned APKs A
-        working-directory: build-a
-        env:
-          GRADLE_USER_HOME: ${{ runner.temp }}/tiarca-gradle-a
-        run: gradle --no-daemon --no-build-cache clean :app:assembleStandardRelease :app:assembleFdroidRelease
-
-      - name: Build unsigned APKs B
-        working-directory: build-b
-        env:
-          GRADLE_USER_HOME: ${{ runner.temp }}/tiarca-gradle-b
-        run: gradle --no-daemon --no-build-cache clean :app:assembleStandardRelease :app:assembleFdroidRelease
-
-      - name: Compare APKs byte-for-byte
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p reproducibility-report
-          for flavor in standard fdroid; do
-            apk_a=$(find "build-a/app/build/outputs/apk/$flavor/release" -maxdepth 1 -type f -name '*.apk' | sort | head -n 1)
-            apk_b=$(find "build-b/app/build/outputs/apk/$flavor/release" -maxdepth 1 -type f -name '*.apk' | sort | head -n 1)
-            test -n "$apk_a" && test -n "$apk_b"
-            sha256sum "$apk_a" "$apk_b" | tee "reproducibility-report/$flavor.sha256"
-            cmp "$apk_a" "$apk_b"
-            echo "$flavor: byte-for-byte identical"
-          done
-
-      - name: Restore Robolectric framework cache
-        uses: actions/cache@v6
-        with:
-          path: ${{ runner.temp }}/tiarca-robolectric-4.17
-          key: tiarca-robolectric-${{ runner.os }}-java21-${{ hashFiles('build-a/tools/prepare_robolectric_jars.sh') }}
-
-      - name: Prepare checksum-verified Robolectric frameworks
-        shell: bash
-        run: |
-          set -euo pipefail
-          directory="$RUNNER_TEMP/tiarca-robolectric-4.17"
-          bash build-a/tools/prepare_robolectric_jars.sh "$directory" 21
-          echo "ROBOLECTRIC_DEPENDENCY_DIR=$directory" >> "$GITHUB_ENV"
-
-      - name: Generate Gradle SHA-256 catalog A
-        working-directory: build-a
-        env:
-          GRADLE_USER_HOME: ${{ runner.temp }}/tiarca-gradle-a
-        run: gradle --no-daemon --init-script tools/audit_kotlin_compiler.init.gradle --write-verification-metadata sha256 :resolveTiarcaAuditKotlinCompiler :app:assembleStandardRelease :app:assembleFdroidRelease :app:testStandardDebugUnitTest :app:testFdroidDebugUnitTest
-
-      - name: Generate Gradle SHA-256 catalog B
-        working-directory: build-b
-        env:
-          GRADLE_USER_HOME: ${{ runner.temp }}/tiarca-gradle-b
-        run: gradle --no-daemon --init-script tools/audit_kotlin_compiler.init.gradle --write-verification-metadata sha256 :resolveTiarcaAuditKotlinCompiler :app:assembleStandardRelease :app:assembleFdroidRelease :app:testStandardDebugUnitTest :app:testFdroidDebugUnitTest
-
-      - name: Compare independently generated checksum catalogs
-        shell: bash
-        run: |
-          set -euo pipefail
-          if ! cmp -s build-a/gradle/verification-metadata.xml build-b/gradle/verification-metadata.xml; then
-            echo "::error::Independently resolved Gradle SHA-256 catalogs differ"
-            # Keep the complete evidence and print a bounded diff, without bypassing the gate.
-            cp build-a/gradle/verification-metadata.xml reproducibility-report/verification-metadata-A.xml
-            cp build-b/gradle/verification-metadata.xml reproducibility-report/verification-metadata-B.xml
-            diff -u build-a/gradle/verification-metadata.xml build-b/gradle/verification-metadata.xml > reproducibility-report/catalog.diff || true
-            head -n 160 reproducibility-report/catalog.diff
-            exit 1
-          fi
-          cp build-a/gradle/verification-metadata.xml reproducibility-report/verification-metadata.xml
-          sha256sum reproducibility-report/verification-metadata.xml
-
-      - name: Upload reproducibility hashes
-        if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: reproducibility-sha256
-          path: reproducibility-report/
-          if-no-files-found: ignore
-          retention-days: 7
+    if: needs.classify.outputs.apk == 'true' || needs.classify.outputs.catalog == 'true'
+    uses: ./.github/workflows/reproducible-builds.yml
+    with:
+      source_sha: ${{ needs.classify.outputs.source }}
+      check_apk: ${{ needs.classify.outputs.apk == 'true' }}
+      check_catalog: ${{ needs.classify.outputs.catalog == 'true' }}
+      apk_key: ${{ needs.classify.outputs.apk_key }}
+      catalog_key: ${{ needs.classify.outputs.catalog_key }}

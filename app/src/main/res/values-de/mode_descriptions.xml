@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="irc_mode_user_channel_deaf">Alle Kanalnachrichten ignorieren</string>
+    <string name="irc_mode_user_private_deaf">Private Nachrichten ignorieren</string>
+    <string name="irc_mode_user_common_channels">Private Nachrichten nur von Benutzern mit einem gemeinsamen Kanal annehmen</string>
+    <string name="irc_mode_user_callerid">Caller-ID: private Nachrichten nur von akzeptierten Benutzern annehmen</string>
+    <string name="irc_mode_user_helpop">Kennzeichnet den Benutzer als verfügbar für IRC-Hilfe</string>
+    <string name="irc_mode_user_hide_channels">Kanalliste des Benutzers in WHOIS verbergen</string>
+    <string name="irc_mode_user_antiredirect">Automatische Kanalweiterleitungen verhindern</string>
+    <string name="irc_mode_user_nohistory">Keinen Kanalverlauf empfangen</string>
+    <string name="irc_mode_user_override">Override-Modus für IRC-Operatoren</string>
+    <string name="irc_mode_user_registered_only_pm">Private Nachrichten nur von angemeldeten Benutzern annehmen</string>
+    <string name="irc_mode_user_strip_formatting">IRC-Farben und Formatierung aus privaten Nachrichten entfernen</string>
+    <string name="irc_mode_user_noctcp">CTCP-Anfragen blockieren</string>
+    <string name="irc_mode_user_noinvites">Kanaleinladungen blockieren</string>
+    <string name="irc_mode_user_services_protected">Schutz für Pseudoclients der Dienste</string>
+    <string name="irc_mode_user_insp_unknown">Serverspezifischer InspIRCd-Benutzermodus</string>
+    <string name="irc_mode_user_undernet_d">Deaf: Kanalchat ignorieren</string>
+    <string name="irc_mode_user_undernet_x">Echten Hostnamen verbergen</string>
+    <string name="irc_mode_user_libera_D">Deaf: alle Kanalnachrichten ignorieren</string>
+    <string name="irc_mode_user_libera_g">Caller-ID: private Nachrichten unbekannter Benutzer bis zur Freigabe ignorieren</string>
+    <string name="irc_mode_user_libera_Q">Nicht automatisch in einen anderen Kanal weiterleiten</string>
+    <string name="irc_mode_user_libera_R">Private Nachrichten von Benutzern ohne Kontoanmeldung blockieren</string>
+    <string name="irc_mode_user_libera_u">Normalerweise von Libera.Chat gefilterte Nachrichten empfangen</string>
+    <string name="irc_mode_user_network_specific">Netzwerkspezifischer Benutzermodus</string>
+    <string name="irc_mode_channel_libera_c">IRC-Farben und Formatierung aus Kanalnachrichten entfernen</string>
+    <string name="irc_mode_channel_libera_C">CTCP-Befehle außer /me blockieren</string>
+    <string name="irc_mode_channel_libera_F">Anderen Kanälen erlauben, Benutzer hierher weiterzuleiten</string>
+    <string name="irc_mode_channel_libera_g">Allen Kanalmitgliedern erlauben, Benutzer einzuladen</string>
+    <string name="irc_mode_channel_libera_Q">Aus anderen Kanälen weitergeleitete Benutzer abweisen</string>
+    <string name="irc_mode_channel_libera_r">Nur angemeldete Benutzer dürfen beitreten</string>
+    <string name="irc_mode_channel_libera_R">Nur angemeldete Benutzer dürfen schreiben</string>
+    <string name="irc_mode_channel_libera_S">Nur über TLS verbundene Benutzer dürfen beitreten</string>
+    <string name="irc_mode_channel_libera_T">NOTICE-Nachrichten an den Kanal blockieren</string>
+    <string name="irc_mode_channel_libera_u">Normalerweise von Libera.Chat gefilterte Nachrichten empfangen</string>
+    <string name="irc_mode_channel_libera_z">Reduzierte Moderation: blockierte Nachrichten werden Kanaloperatoren angezeigt</string>
+    <string name="irc_mode_channel_simosnap_B">Nachrichten mit übermäßig vielen Großbuchstaben blockieren</string>
+    <string name="irc_mode_channel_simosnap_H">Neuen Kanalmitgliedern den jüngsten Kanalverlauf anzeigen</string>
+    <string name="irc_mode_channel_simosnap_J">Erneuten Beitritt nach einem Kick vorübergehend verhindern</string>
+    <string name="irc_mode_channel_simosnap_X">Kanaloperatoren von ausgewählten Modusbeschränkungen ausnehmen</string>
+</resources>

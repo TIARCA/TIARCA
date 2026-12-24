@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="irc_mode_user_channel_deaf">Ignoră toate mesajele canalelor</string>
+    <string name="irc_mode_user_private_deaf">Ignoră mesajele private</string>
+    <string name="irc_mode_user_common_channels">Acceptă mesaje private numai de la utilizatori cu un canal comun</string>
+    <string name="irc_mode_user_callerid">Caller-ID: acceptă mesaje private numai de la utilizatorii acceptați</string>
+    <string name="irc_mode_user_helpop">Marchează utilizatorul ca disponibil pentru asistență IRC</string>
+    <string name="irc_mode_user_hide_channels">Ascunde lista canalelor utilizatorului din WHOIS</string>
+    <string name="irc_mode_user_antiredirect">Împiedică redirecționările între canale</string>
+    <string name="irc_mode_user_nohistory">Nu primi istoricul canalelor</string>
+    <string name="irc_mode_user_override">Mod de suprascriere a restricțiilor pentru operatorul IRC</string>
+    <string name="irc_mode_user_registered_only_pm">Acceptă mesaje private numai de la utilizatori autentificați</string>
+    <string name="irc_mode_user_strip_formatting">Elimină culorile și formatarea IRC din mesajele private</string>
+    <string name="irc_mode_user_noctcp">Blochează solicitările CTCP</string>
+    <string name="irc_mode_user_noinvites">Blochează invitațiile pe canale</string>
+    <string name="irc_mode_user_services_protected">Protecția pseudoclienților serviciilor</string>
+    <string name="irc_mode_user_insp_unknown">Mod de utilizator specific serverului InspIRCd</string>
+    <string name="irc_mode_user_undernet_d">Deaf: ignoră conversațiile canalelor</string>
+    <string name="irc_mode_user_undernet_x">Ascunde numele real al gazdei</string>
+    <string name="irc_mode_user_libera_D">Deaf: ignoră toate mesajele canalelor</string>
+    <string name="irc_mode_user_libera_g">Caller-ID: ignoră mesajele private de la utilizatori necunoscuți până la acceptare</string>
+    <string name="irc_mode_user_libera_Q">Nu redirecționa automat către alt canal</string>
+    <string name="irc_mode_user_libera_R">Blochează mesajele private de la utilizatori neautentificați într-un cont</string>
+    <string name="irc_mode_user_libera_u">Primește mesajele filtrate în mod normal de Libera.Chat</string>
+    <string name="irc_mode_user_network_specific">Mod de utilizator specific rețelei</string>
+    <string name="irc_mode_channel_libera_c">Elimină culorile și formatarea IRC din mesajele canalului</string>
+    <string name="irc_mode_channel_libera_C">Blochează comenzile CTCP, cu excepția /me</string>
+    <string name="irc_mode_channel_libera_F">Permite altor canale să redirecționeze utilizatori aici</string>
+    <string name="irc_mode_channel_libera_g">Permite oricărui membru al canalului să invite utilizatori</string>
+    <string name="irc_mode_channel_libera_Q">Respinge utilizatorii redirecționați de pe alte canale</string>
+    <string name="irc_mode_channel_libera_r">Numai utilizatorii autentificați pot intra</string>
+    <string name="irc_mode_channel_libera_R">Numai utilizatorii autentificați pot scrie</string>
+    <string name="irc_mode_channel_libera_S">Numai utilizatorii conectați prin TLS pot intra</string>
+    <string name="irc_mode_channel_libera_T">Blochează mesajele NOTICE ale canalului</string>
+    <string name="irc_mode_channel_libera_u">Primește mesajele filtrate în mod normal de Libera.Chat</string>
+    <string name="irc_mode_channel_libera_z">Moderare redusă: mesajele blocate sunt afișate operatorilor canalului</string>
+    <string name="irc_mode_channel_simosnap_B">Blochează mesajele cu prea multe majuscule</string>
+    <string name="irc_mode_channel_simosnap_H">Afișează istoricul recent al canalului utilizatorilor care intră</string>
+    <string name="irc_mode_channel_simosnap_J">Împiedică reintrarea pentru o perioadă după un kick</string>
+    <string name="irc_mode_channel_simosnap_X">Exceptă operatorii canalului de la anumite restricții de mod</string>
+</resources>

@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="identity_browser_title">Identiteettiarkisto</string>
+    <string name="identity_browser_query">Tarkka haettava arvo</string>
+    <string name="identity_browser_search">Hae</string>
+    <string name="identity_browser_back">Takaisin</string>
+    <string name="identity_browser_unknown">Tuntematon</string>
+    <string name="identity_browser_disabled">Keruu on pois käytöstä. Olemassa olevia tietoja voi edelleen hakea.</string>
+    <string name="identity_browser_account_value">Tili: %1$s</string>
+    <string name="identity_browser_dates">Ensimmäinen: %1$s · Viimeisin: %2$s</string>
+    <string name="identity_browser_blocked">Poissuljettu</string>
+    <string name="identity_browser_active">Aktiivinen</string>
+    <string name="identity_browser_last">Viimeisin havainto: %1$s</string>
+    <string name="identity_browser_loading">Luetaan paikallista arkistoa…</string>
+    <string name="identity_browser_changed">Arkisto tai tunnistusperuste on muuttunut tai vanhentunut. Hae uudelleen.</string>
+    <string name="identity_browser_error">Paikallista arkistoa ei voitu lukea.</string>
+    <string name="identity_browser_invalid_query">Anna kelvollinen tarkka arvo ilman välilyöntejä.</string>
+    <string name="identity_browser_previous">Edellinen sivu</string>
+    <string name="identity_browser_next">Seuraava sivu</string>
+    <string name="identity_browser_no_results">Valitulla alueella ei ole vastaavia havaintoja tai tilejä.</string>
+    <string name="identity_browser_find_account_observations">Hae tällä tilinimellä</string>
+    <string name="identity_browser_related">Näytä toisiinsa liittyvät havainnot</string>
+    <string name="identity_browser_masks_limited">Vain uusimmat maskit näytetään.</string>
+    <string name="identity_browser_no_evidence">Tällä havainnolla ei ole aktiivisia tai poissuljettuja tunnistusperusteita.</string>
+    <string name="identity_browser_evidence_help">Tunnistusperusteet – napauta kohdetta sulkeaksesi sen pois tai palauttaaksesi sen.</string>
+    <string name="identity_browser_selected">Valittu</string>
+    <string name="identity_browser_path">Polun tunnistusperusteet: %1$s</string>
+    <string name="identity_browser_related_count">Näytetyt liittyvät havainnot: %1$d</string>
+    <string name="identity_browser_restore">Palauta tunnistusperuste</string>
+    <string name="identity_browser_exclude">Sulje tunnistusperuste pois</string>
+    <string name="identity_browser_restore_confirm">Palautetaanko tämä täsmällinen jäsenyys tai siirtymä? Muut poissulkemiset eivät muutu.</string>
+    <string name="identity_browser_exclude_confirm">Suljetaanko pois tämän havainnon jäsenyys valitussa avaimessa tai valittu siirtymä? Muut polut voivat edelleen yhdistää havaintoja. Tunnistusperusteen voi palauttaa niin kauan kuin se säilyy arkistossa.</string>
+    <string name="identity_kind_account">Todennettu tili</string>
+    <string name="identity_kind_nick_change">Havaittu nimimerkin vaihto</string>
+    <string name="identity_kind_nick_ident">Nimimerkki + ident</string>
+    <string name="identity_kind_nick_provider">Nimimerkki + palveluntarjoaja</string>
+    <string name="identity_kind_nick_ip1">Nimimerkki + cloak-pääte IP1</string>
+    <string name="identity_kind_nick_ip2">Nimimerkki + cloak-pääte IP2</string>
+    <string name="identity_kind_host_ident">Host + ident</string>
+    <string name="identity_kind_ident_provider">Ident + palveluntarjoaja</string>
+    <string name="identity_kind_ident_ip1">Ident + cloak-pääte IP1</string>
+    <string name="identity_kind_ident_ip2">Ident + cloak-pääte IP2</string>
+    <string name="identity_kind_account_change">Havaittu ACCOUNT-tapahtuma</string>
+    <string name="identity_kind_chghost">Havaittu hostin vaihto</string>
+    <string name="identity_browser_whois_hint">Avaa paikallinen identiteettiarkisto</string>
+    <string name="identity_browser_nicks">Havaitut nimimerkit (%1$d): %2$s</string>
+    <string name="identity_browser_logged_out">Ei todennettu</string>
+    <string name="identity_browser_mask_unavailable">Maski ei ole saatavilla (vanha havainto)</string>
+    <string name="identity_browser_copied">Kopioitu</string>
+    <string name="identity_browser_results">Tulokset: %1$d</string>
+    <string name="identity_browser_page_short">Sivu %1$d</string>
+    <string name="identity_browser_reset_usage">Tyhjennä paikallinen identiteettiarkisto komennolla /archivio reset.</string>
+    <string name="identity_browser_reset_confirm">Poistetaanko koko paikallinen identiteettiarkisto, mukaan lukien pysyvät tilit, yhteydet ja yksityiskeskustelujen identiteettisidokset? Keskusteluviestit, Lua-asetukset ja lokit säilyvät. Poistettuihin natiiveihin havaintoihin liittyvää AutoMod-historiaa ei voi enää käyttää. Keruu jatkuu, jos se on käytössä. Toimintoa ei voi perua.</string>
+    <string name="identity_browser_clear_search">Tyhjennä haku</string>
+    <string name="identity_browser_field_nick">Nimimerkki</string>
+    <string name="identity_browser_field_ident">Ident</string>
+    <string name="identity_browser_field_host">Host</string>
+    <string name="identity_browser_field_account">Viimeksi havaittu tili</string>
+    <string name="identity_browser_field_mask">Koko maski</string>
+    <string name="identity_browser_copy_field">Kopioi %1$s</string>
+    <string name="identity_browser_expand_card">Laajenna tulos</string>
+    <string name="identity_browser_collapse_card">Supista tulos</string>
+    <string name="identity_browser_details_action">Tiedot ja liittyvät identiteetit</string>
+    <string name="identity_browser_linked_mask">Linkitetty havainto: %1$s</string>
+    <string name="identity_browser_link_unavailable">Linkitetty havainto ei ole saatavilla</string>
+    <string name="identity_browser_session_history">Istuntohistoria</string>
+    <string-array name="identity_browser_fields">
+        <item>Nimimerkki</item>
+        <item>Ident</item>
+        <item>Host</item>
+        <item>Tili</item>
+    </string-array>
+    <string name="identity_browser_all_fields">Kaikki</string>
+    <string name="identity_browser_exact_match">Tarkka vastaavuus</string>
+</resources>

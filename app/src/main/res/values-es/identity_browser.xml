@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="identity_browser_title">Archivo de identidades</string>
+    <string name="identity_browser_query">Valor exacto que buscar</string>
+    <string name="identity_browser_search">Buscar</string>
+    <string name="identity_browser_back">Atrás</string>
+    <string name="identity_browser_unknown">Desconocido</string>
+    <string name="identity_browser_disabled">Recopilación desactivada. Los datos existentes siguen disponibles para búsquedas.</string>
+    <string name="identity_browser_account_value">Cuenta: %1$s</string>
+    <string name="identity_browser_dates">Primera: %1$s · Última: %2$s</string>
+    <string name="identity_browser_blocked">Excluida</string>
+    <string name="identity_browser_active">Activa</string>
+    <string name="identity_browser_last">Última observación: %1$s</string>
+    <string name="identity_browser_loading">Leyendo archivo local…</string>
+    <string name="identity_browser_changed">El archivo o el indicio de reconocimiento ha cambiado o caducado. Busca de nuevo.</string>
+    <string name="identity_browser_error">No se pudo leer el archivo local.</string>
+    <string name="identity_browser_invalid_query">Introduce un valor exacto válido, sin espacios.</string>
+    <string name="identity_browser_previous">Página anterior</string>
+    <string name="identity_browser_next">Página siguiente</string>
+    <string name="identity_browser_no_results">No hay observaciones ni cuentas coincidentes en el ámbito seleccionado.</string>
+    <string name="identity_browser_find_account_observations">Buscar este nombre de cuenta</string>
+    <string name="identity_browser_related">Mostrar observaciones relacionadas</string>
+    <string name="identity_browser_masks_limited">Solo se muestran las máscaras más recientes.</string>
+    <string name="identity_browser_no_evidence">No hay indicios de reconocimiento activos ni excluidos para esta observación.</string>
+    <string name="identity_browser_evidence_help">Indicios de reconocimiento: toca un elemento para excluirlo o restaurarlo.</string>
+    <string name="identity_browser_selected">Seleccionada</string>
+    <string name="identity_browser_path">Indicios a lo largo de la ruta: %1$s</string>
+    <string name="identity_browser_related_count">Observaciones relacionadas mostradas: %1$d</string>
+    <string name="identity_browser_restore">Restaurar indicio</string>
+    <string name="identity_browser_exclude">Excluir indicio</string>
+    <string name="identity_browser_restore_confirm">¿Restaurar esta asociación exacta o transición? Las demás exclusiones permanecen sin cambios.</string>
+    <string name="identity_browser_exclude_confirm">¿Excluir la asociación de esta observación a la clave seleccionada o la transición seleccionada? Otras rutas pueden seguir conectando observaciones. Puedes restaurar el indicio mientras permanezca en el archivo.</string>
+    <string name="identity_kind_account">Cuenta autenticada</string>
+    <string name="identity_kind_nick_change">Cambio de apodo observado</string>
+    <string name="identity_kind_nick_ident">Apodo + ident</string>
+    <string name="identity_kind_nick_provider">Apodo + proveedor</string>
+    <string name="identity_kind_nick_ip1">Apodo + sufijo cloak IP1</string>
+    <string name="identity_kind_nick_ip2">Apodo + sufijo cloak IP2</string>
+    <string name="identity_kind_host_ident">Host + ident</string>
+    <string name="identity_kind_ident_provider">Ident + proveedor</string>
+    <string name="identity_kind_ident_ip1">Ident + sufijo cloak IP1</string>
+    <string name="identity_kind_ident_ip2">Ident + sufijo cloak IP2</string>
+    <string name="identity_kind_account_change">Evento ACCOUNT observado</string>
+    <string name="identity_kind_chghost">Cambio de host observado</string>
+    <string name="identity_browser_whois_hint">Abrir archivo local de identidades</string>
+    <string name="identity_browser_nicks">Apodos observados (%1$d): %2$s</string>
+    <string name="identity_browser_logged_out">No autenticado</string>
+    <string name="identity_browser_mask_unavailable">Máscara no disponible (observación antigua)</string>
+    <string name="identity_browser_copied">Copiado</string>
+    <string name="identity_browser_results">Resultados: %1$d</string>
+    <string name="identity_browser_page_short">Página %1$d</string>
+    <string name="identity_browser_reset_usage">Usa /archivio reset para vaciar el archivo local de identidades.</string>
+    <string name="identity_browser_reset_confirm">¿Eliminar todo el archivo local de identidades, incluidas las cuentas permanentes, las correlaciones y las asociaciones de identidad de las conversaciones privadas? Se conservan los mensajes, los ajustes de Lua y los diarios. El historial de AutoMod vinculado a las observaciones nativas eliminadas ya no podrá utilizarse. La recopilación se reanuda si está activada. Esta acción es irreversible.</string>
+    <string name="identity_browser_clear_search">Borrar búsqueda</string>
+    <string name="identity_browser_field_nick">Apodo</string>
+    <string name="identity_browser_field_ident">Ident</string>
+    <string name="identity_browser_field_host">Host</string>
+    <string name="identity_browser_field_account">Última cuenta observada</string>
+    <string name="identity_browser_field_mask">Máscara completa</string>
+    <string name="identity_browser_copy_field">Copiar %1$s</string>
+    <string name="identity_browser_expand_card">Ampliar resultado</string>
+    <string name="identity_browser_collapse_card">Contraer resultado</string>
+    <string name="identity_browser_details_action">Detalles e identidades relacionadas</string>
+    <string name="identity_browser_linked_mask">Observación vinculada: %1$s</string>
+    <string name="identity_browser_link_unavailable">Observación vinculada no disponible</string>
+    <string name="identity_browser_session_history">Historial de la sesión</string>
+    <string-array name="identity_browser_fields">
+        <item>Apodo</item>
+        <item>Ident</item>
+        <item>Host</item>
+        <item>Cuenta</item>
+    </string-array>
+    <string name="identity_browser_all_fields">Todos</string>
+    <string name="identity_browser_exact_match">Coincidencia exacta</string>
+</resources>

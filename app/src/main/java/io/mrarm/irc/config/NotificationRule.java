@@ -5,21 +5,27 @@ import java.util.List;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 import io.mrarm.chatlib.dto.MessageInfo;
 import io.mrarm.irc.NotificationManager;
 
 public class NotificationRule {
 
+    private static final String WORD_PREFIX = "(^|[ ,:;@])";
+    private static final String WORD_SUFFIX = "($|[ ,:;'?])";
+
     private String name;
     private int nameId = -1;
     private String regex;
     private boolean regexCaseInsensitive;
-    private List<AppliesToEntry> appliesTo = new ArrayList<>();
-    public NotificationSettings settings = new NotificationSettings();
+    private volatile List<AppliesToEntry> appliesTo = new ArrayList<>();
+    public volatile NotificationSettings settings = new NotificationSettings();
     public transient boolean notEditable = false;
 
     private transient Pattern mCompiledPattern;
+    private transient boolean mRegexPrepared;
+    private transient long regexRevision;
 
     public NotificationRule() {
     }
@@ -64,17 +70,52 @@ public class NotificationRule {
         return regexCaseInsensitive;
     }
 
-    public void setRegex(String regex, boolean caseInsensitive) {
+    public synchronized void setRegex(String regex, boolean caseInsensitive) {
+        // Validate before publishing either the expression or its flags.
+        Pattern compiled = prepareRegex(regex, caseInsensitive);
         this.regex = regex;
         this.regexCaseInsensitive = caseInsensitive;
-        updateRegex();
+        mCompiledPattern = compiled;
+        mRegexPrepared = true;
+        regexRevision++;
     }
 
     public void setMatchText(String text, boolean matchWord, boolean caseInsensitive) {
-        if (matchWord)
-            setRegex("(^|[ ,:;@])" + Pattern.quote(text) + "($|[ ,:;'?])", caseInsensitive);
-        else
-            setRegex(Pattern.quote(text), caseInsensitive);
+        setRegex(literalRegex(text, matchWord), caseInsensitive);
+    }
+
+    private static String literalRegex(String text, boolean matchWord) {
+        String quoted = Pattern.quote(text);
+        return matchWord ? WORD_PREFIX + quoted + WORD_SUFFIX : quoted;
+    }
+
+    /**
+     * Recognize only the canonical expression that setMatchText would produce.
+     * Older word delimiters and arbitrary regexes must stay in regex mode.
+     */
+    public static String decodeLiteralRegex(String expression, boolean matchWord) {
+        if (expression == null) return null;
+        String quoted = expression;
+        if (matchWord) {
+            if (!expression.startsWith(WORD_PREFIX) || !expression.endsWith(WORD_SUFFIX))
+                return null;
+            quoted = expression.substring(WORD_PREFIX.length(),
+                    expression.length() - WORD_SUFFIX.length());
+        }
+        if (quoted.length() < 4 || !quoted.startsWith("\\Q") || !quoted.endsWith("\\E"))
+            return null;
+        String text = quoted.substring(2, quoted.length() - 2)
+                .replace("\\E\\\\E\\Q", "\\E");
+        return expression.equals(literalRegex(text, matchWord)) ? text : null;
+    }
+
+    public static boolean isValidRegex(String expression, boolean caseInsensitive) {
+        try {
+            prepareRegex(expression, caseInsensitive);
+            return true;
+        } catch (PatternSyntaxException invalid) {
+            return false;
+        }
     }
 
     public List<AppliesToEntry> getAppliesTo() {
@@ -85,18 +126,24 @@ public class NotificationRule {
         this.appliesTo = appliesTo;
     }
 
-    public void updateRegex() {
-        // A previously static pattern must not remain active after editing this rule.
-        mCompiledPattern = null;
-        if (regex == null)
-            return;
-        Matcher matcher = CommandAliasManager.mMatchVariablesRegex.matcher(regex);
-        if (!matcher.find())
-            mCompiledPattern = Pattern.compile(regex, regexCaseInsensitive ? Pattern.CASE_INSENSITIVE : 0);
+    public synchronized void updateRegex() {
+        mCompiledPattern = prepareRegex(regex, regexCaseInsensitive);
+        mRegexPrepared = true;
+        regexRevision++;
     }
 
-    private String resolveSpecificRegex(String currentNick) {
-        Matcher matcher = CommandAliasManager.mMatchVariablesRegex.matcher(regex);
+    private static Pattern prepareRegex(String expression, boolean caseInsensitive) {
+        if (expression == null)
+            return null;
+        int flags = caseInsensitive ? Pattern.CASE_INSENSITIVE : 0;
+        if (!CommandAliasManager.mMatchVariablesRegex.matcher(expression).find())
+            return Pattern.compile(expression, flags);
+        Pattern.compile(resolveSpecificRegex(expression, "nick"), flags);
+        return null;
+    }
+
+    private static String resolveSpecificRegex(String expression, String currentNick) {
+        Matcher matcher = CommandAliasManager.mMatchVariablesRegex.matcher(expression);
         StringBuffer buf = new StringBuffer();
         while (matcher.find()) {
             String type = matcher.group(1);
@@ -109,46 +156,52 @@ public class NotificationRule {
         return buf.toString();
     }
 
-    public Pattern createSpecificRegex(NotificationManager.ConnectionManager conn) {
-        return Pattern.compile(resolveSpecificRegex(conn.getConnection().getUserNick()),
+    public synchronized Pattern createSpecificRegex(NotificationManager.ConnectionManager conn) {
+        return Pattern.compile(resolveSpecificRegex(regex, conn.getConnection().getUserNick()),
                 regexCaseInsensitive ? Pattern.CASE_INSENSITIVE : 0);
     }
 
-    public Pattern getCompiledPattern(NotificationManager.ConnectionManager conn) {
-        if (mCompiledPattern != null)
-            return mCompiledPattern;
-        if (regex == null)
-            return null;
-        return getCompiledPattern(conn, conn.getConnection().getUserNick());
+    public synchronized Pattern getCompiledPattern(NotificationManager.ConnectionManager conn) {
+        return getCompiledPattern(conn, conn.getConnection() == null ? null : conn.getConnection().getUserNick());
     }
 
     /** Package-private for tests: a nickname change must invalidate a resolved ${nick} rule. */
-    Pattern getCompiledPattern(NotificationManager.ConnectionManager conn, String currentNick) {
-        if (mCompiledPattern != null)
-            return mCompiledPattern;
-        if (regex == null)
-            return null;
-
-        String resolved = resolveSpecificRegex(currentNick);
-        int flags = regexCaseInsensitive ? Pattern.CASE_INSENSITIVE : 0;
-        // The cache belongs to the connection, so simultaneous servers with different
-        // nicks cannot overwrite each other's matching rules.
-        synchronized (conn.getCompiledPatterns()) {
-            Pattern cached = conn.getCompiledPatterns().get(this);
-            if (cached == null || !cached.pattern().equals(resolved) || cached.flags() != flags) {
-                cached = Pattern.compile(resolved, flags);
-                conn.getCompiledPatterns().put(this, cached);
+    synchronized Pattern getCompiledPattern(NotificationManager.ConnectionManager conn, String currentNick) {
+        if (!mRegexPrepared) updateRegex();
+        java.util.Map<NotificationRule, ResolvedPattern> cache = conn.getCompiledPatterns();
+        synchronized (cache) {
+            if (mCompiledPattern != null || regex == null) {
+                cache.remove(this);
+                return mCompiledPattern;
             }
-            return cached;
+            ResolvedPattern cached = cache.get(this);
+            if (cached == null || cached.revision != regexRevision ||
+                    !java.util.Objects.equals(cached.nick, currentNick)) {
+                cached = new ResolvedPattern(regexRevision, currentNick,
+                        Pattern.compile(resolveSpecificRegex(regex, currentNick),
+                                regexCaseInsensitive ? Pattern.CASE_INSENSITIVE : 0));
+                cache.put(this, cached);
+            }
+            return cached.pattern;
+        }
+    }
+
+    /** Per-connection cache value; never holds a strong reference to its weak rule key. */
+    public static final class ResolvedPattern {
+        final long revision;
+        final String nick;
+        final Pattern pattern;
+        ResolvedPattern(long revision, String nick, Pattern pattern) {
+            this.revision = revision;
+            this.nick = nick;
+            this.pattern = pattern;
         }
     }
 
     public boolean appliesTo(NotificationManager.ConnectionManager conn, String channel, MessageInfo message) {
-        if (regex != null && !getCompiledPattern(conn).matcher(message.getMessage()).find())
-            return false;
         boolean isNotice = message.getType() == MessageInfo.MessageType.NOTICE;
         for (AppliesToEntry entry : appliesTo) {
-            if (entry.server != null && entry.server != conn.getServerUUID())
+            if (entry.server != null && !entry.server.equals(conn.getServerUUID()))
                 continue;
             if (channel == null) {
                 if ((isNotice && !entry.matchDirectNotices) ||
@@ -160,11 +213,13 @@ public class NotificationRule {
                         (entry.channels != null && !entry.channels.contains(channel)))
                     continue;
             }
-            if (entry.nicks != null && !entry.nicks.contains(message.getSender().getNick()))
+            if (entry.nicks != null && (message.getSender() == null || !entry.nicks.contains(message.getSender().getNick())))
                 continue;
             if (entry.messageBatches != null && (message.getBatch() == null || !entry.messageBatches.contains(message.getBatch().getType())))
                 continue;
-            return true;
+            Pattern pattern = getCompiledPattern(conn);
+            return pattern == null || (message.getMessage() != null
+                    && pattern.matcher(message.getMessage()).find());
         }
         return false;
     }
@@ -183,7 +238,11 @@ public class NotificationRule {
 
         public AppliesToEntry clone() {
             try {
-                return (AppliesToEntry) super.clone();
+                AppliesToEntry copy = (AppliesToEntry) super.clone();
+                copy.channels = channels == null ? null : new ArrayList<>(channels);
+                copy.nicks = nicks == null ? null : new ArrayList<>(nicks);
+                copy.messageBatches = messageBatches == null ? null : new ArrayList<>(messageBatches);
+                return copy;
             } catch (CloneNotSupportedException e) {
                 throw new RuntimeException(e);
             }
