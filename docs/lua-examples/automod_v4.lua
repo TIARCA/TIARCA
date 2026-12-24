@@ -523,13 +523,13 @@ return {wire=description,slow=slow,key=key,bkey=bkey,ordinary=ordinary,form=form
 end
 
 -- Second pass: use the fixed-size sufficient statistics of all retained
--- samples. Thresholds, cooldowns and B2-before-C precedence stay in Lua.
+-- samples. Thresholds and B2-before-C precedence stay in Lua.
 local function slowDecide(e,id,now,c,d,raw,pending)
 local v={}
 for item in raw:gmatch("[^,]+")do v[#v+1]=tonumber(item)end
 if #v~=30 then error("V4: statistiche campioni non valide")end
 local bReport,cReport=false,false
-if d.slow and v[13]==0 and c.b2 and d.bkey and (v[6]==0 or now-v[6]>=300)then
+if d.slow and v[13]==0 and c.b2 and d.bkey then
 local hits,total,first,n=v[1],v[2],v[3],v[4]
 local lim=(n==0 and 3 or n==1 and 4 or n<5 and 5 or 6)+v[5]
 if hits>=lim and hits*4>=total*3 and now-first>=300 then
@@ -537,19 +537,16 @@ bReport=true
 slowReport(e,id,now,"B2","B2_HOUR",hits,total,lim,pending)
 end
 end
-if d.slow and v[13]==0 and c.c and (d.key or d.ordinary)and
-(v[11]==0 or now-v[11]>=300)then
+if d.slow and v[13]==0 and c.c and (d.key or d.ordinary)then
 local hits,total,first=v[7],v[8],v[9]
 if v[10]==0 and hits>=4 and hits*5>=total*4 and now-first>=900 then
 cReport=true
 slowReport(e,id,now,"C","C_EXACT_SIX",hits,total,4,pending)
 end
 end
-if c.c and d.form and v[14]==0 and not cReport and
-(v[11]==0 or now-v[11]>=300)then
+if c.c and d.form and v[14]==0 and not cReport then
 local windows={{300,"FAST"},{3600,"HOUR"},{21600,"SIX"},{TTL,"DAY"}}
 for i,w in ipairs(windows)do
-if v[12]==0 or now-v[12]>w[1]then
 local j=15+(i-1)*4
 local hits,total,first,diversity=v[j],v[j+1],v[j+2],v[j+3]
 local threshold=diversity>=2 and 3 or 5
@@ -559,7 +556,6 @@ cReport=true
 slowReport(e,id,now,"C","C_"..cNames[d.form[1]].."_"..w[2],
 hits,total,threshold,pending)
 break
-end
 end
 end
 end
