@@ -129,6 +129,8 @@ public class LuaAutoModStorageTest {
         preference(SERVER,LuaAutoModConfig.ALLOW,"acct\talias");
         preference(SERVER,LuaAutoModConfig.DISALLOW,"micaela");
         android.database.sqlite.SQLiteDatabase raw=db.getWritableDatabase();
+        raw.execSQL("DROP TABLE IF EXISTS repetition_groups");
+        raw.execSQL("DROP TABLE IF EXISTS conversation_credit");
         raw.setVersion(10);db.close();db=new LuaAutoModStorage(context,directory,legacy);
         LuaScriptStorage.Snapshot state=db.snapshot(SCRIPT,SERVER,null,NOW,false,null,null,"micaela");
         assertEquals(SERVER+"\t0\t2\t0\t1\t123\t456",value(state,LuaAutoModConfig.CONFIG));
@@ -506,6 +508,8 @@ public class LuaAutoModStorageTest {
         db.snapshot(SCRIPT,SERVER,null,NOW,false,null,null,null);
         android.database.sqlite.SQLiteDatabase raw=db.getWritableDatabase();
         raw.execSQL("INSERT INTO settings VALUES(?,?,?)",new Object[]{SCRIPT,"v4.stat0",legacyStats});
+        raw.execSQL("DROP TABLE IF EXISTS repetition_groups");
+        raw.execSQL("DROP TABLE IF EXISTS conversation_credit");
         raw.setVersion(9);
         db.close();
         db=new LuaAutoModStorage(context,directory,legacy);
@@ -573,6 +577,8 @@ public class LuaAutoModStorageTest {
         raw.execSQL("INSERT OR REPLACE INTO mod_config VALUES(?,?,?)",new Object[]{SCRIPT,SERVER,old});
         raw.execSQL("INSERT INTO mod_config VALUES(?,?,?)",new Object[]{SCRIPT,other,
                 other+"\t1\tmonitor\t1\t1\t75\t15\t2\t3\t1\t\t30\t3\t2\t2\t0\t0"});
+        raw.execSQL("DROP TABLE IF EXISTS repetition_groups");
+        raw.execSQL("DROP TABLE IF EXISTS conversation_credit");
         raw.setVersion(7);db.close();db=new LuaAutoModStorage(context,directory,legacy);
         state=db.snapshot(SCRIPT,SERVER,wire(1,"1"),NOW+1,false,"#room","mod stato","acct");
         assertEquals(SERVER+"\t1\t1\t1\t0\t123\t456",value(state,LuaAutoModConfig.CONFIG));
@@ -808,6 +814,8 @@ public class LuaAutoModStorageTest {
                 "\n"+other+"\t1\tmonitor\t1\t1\t75\t15\t2\t3\t1\t#second"});
         raw.execSQL("INSERT INTO settings VALUES(?,?,?)",new Object[]{SCRIPT,"v4.allow",
                 SERVER+"|account\toldnick\n"+other+"|otheracct\tothernick"});
+        raw.execSQL("DROP TABLE IF EXISTS repetition_groups");
+        raw.execSQL("DROP TABLE IF EXISTS conversation_credit");
         raw.setVersion(6);db.close();db=new LuaAutoModStorage(context,directory,legacy);
         LuaScriptStorage.Snapshot state=db.snapshot(SCRIPT,SERVER,null,NOW,false,"#more","mod stato","account");
         assertEquals("2",value(state,LuaAutoModConfig.COUNT));
@@ -878,6 +886,8 @@ public class LuaAutoModStorageTest {
         raw.execSQL("CREATE TABLE inbox_acks(script TEXT NOT NULL,source TEXT NOT NULL,PRIMARY KEY(script,source)) WITHOUT ROWID");
         raw.execSQL("INSERT INTO inbox_acks VALUES(?,?)",new Object[]{SCRIPT,"previous:1"});
         raw.execSQL("INSERT INTO inbox_acks VALUES(?,?)",new Object[]{SCRIPT,"previous:2"});
+        raw.execSQL("DROP TABLE IF EXISTS repetition_groups");
+        raw.execSQL("DROP TABLE IF EXISTS conversation_credit");
         raw.setVersion(8);
         db.close();db=new LuaAutoModStorage(context,directory,legacy);
         assertFalse(db.inboxAcked(SCRIPT,"previous:1"));
@@ -949,6 +959,8 @@ public class LuaAutoModStorageTest {
         raw.execSQL("CREATE TABLE inbox_acks(script TEXT PRIMARY KEY,source TEXT NOT NULL) WITHOUT ROWID");
         raw.execSQL("INSERT INTO inbox_acks SELECT script,source FROM new_acks");
         raw.execSQL("DROP TABLE new_acks");
+        raw.execSQL("DROP TABLE IF EXISTS repetition_groups");
+        raw.execSQL("DROP TABLE IF EXISTS conversation_credit");
         raw.setVersion(11);
         db.close();db=new LuaAutoModStorage(context,directory,legacy);
         assertTrue(db.inboxAcked(SCRIPT,"previous:1"));
