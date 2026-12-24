@@ -95,7 +95,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     }
 
     LuaAutoModStorage(Context context, File directory, LuaScriptStorage legacy) {
-        super(context, new File(directory,"automod.sqlite").getAbsolutePath(), null, 12);
+        super(context, new File(directory,"automod.sqlite").getAbsolutePath(), null, 13);
         this.file = new File(directory,"automod.sqlite");
         this.context = context.getApplicationContext();
         this.legacy = legacy;
@@ -124,6 +124,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                 +"PRIMARY KEY(script,server,instance,node)) WITHOUT ROWID");
         db.execSQL("CREATE INDEX infraction_expiry ON infractions(at)");
         createSamples(db);
+        createRepetitionHistory(db);
         LuaAutoModStatsStorage.create(db);
         createInboxReceipt(db);
         LuaAutoModConfigStorage.create(db);
@@ -146,8 +147,21 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         db.execSQL("CREATE INDEX samples_expiry ON samples(at)");
     }
 
+    /** Aggregate repetition groups and conversational credit share the sample owner scope. */
+    private static void createRepetitionHistory(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE repetition_groups(id INTEGER PRIMARY KEY,owner INTEGER NOT NULL REFERENCES sample_owners(id) ON DELETE CASCADE,"
+                +"representative BLOB NOT NULL,at INTEGER NOT NULL,occurrences INTEGER NOT NULL CHECK(occurrences>0),"
+                +"initial_credit INTEGER NOT NULL CHECK(initial_credit IN (0,1)))");
+        db.execSQL("CREATE INDEX repetition_groups_scope ON repetition_groups(owner,at)");
+        db.execSQL("CREATE INDEX repetition_groups_expiry ON repetition_groups(at)");
+        db.execSQL("CREATE TABLE conversation_credit(owner INTEGER PRIMARY KEY REFERENCES sample_owners(id) ON DELETE CASCADE,"
+                +"score INTEGER NOT NULL,at INTEGER NOT NULL,last_normal INTEGER NOT NULL,"
+                +"extra INTEGER NOT NULL CHECK(extra IN (0,1)))");
+        db.execSQL("CREATE INDEX conversation_credit_expiry ON conversation_credit(at)");
+    }
+
     @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {
-        if(oldVersion<1||oldVersion>=newVersion||newVersion>12)
+        if(oldVersion<1||oldVersion>=newVersion||newVersion>13)
             throw new IllegalStateException("Unsupported AutoMod database schema");
         if(oldVersion<2&&newVersion>=2)createSamples(db);
         if(oldVersion<4&&newVersion>=4)LuaAutoModStatsStorage.create(db);
@@ -171,6 +185,7 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
         }
         if(oldVersion<10) LuaAutoModStatsStorage.migrateAll(db);
         if(oldVersion<11) LuaAutoModConfigStorage.seedLegacy(db,null);
+        if(oldVersion<13&&newVersion>=13)createRepetitionHistory(db);
         if(oldVersion>=9 && oldVersion<12) {
             db.execSQL("ALTER TABLE inbox_acks RENAME TO inbox_acks_old");
             createInboxReceipt(db);
@@ -423,7 +438,11 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
                     db.delete("infractions","script=? AND at<=?",new String[]{script,Long.toString(at-TTL)});
                     db.delete("samples","at<? AND owner IN (SELECT id FROM sample_owners WHERE script=?)",
                             new String[]{Long.toString(at-LuaAutoModSamples.TTL),script});
-                    db.execSQL("DELETE FROM sample_owners WHERE script=? AND NOT EXISTS (SELECT 1 FROM samples WHERE samples.owner=sample_owners.id)",new Object[]{script});
+                    db.delete("repetition_groups","at<? AND owner IN (SELECT id FROM sample_owners WHERE script=?)",new String[]{Long.toString(at-TTL),script});
+                    db.delete("conversation_credit","at<? AND owner IN (SELECT id FROM sample_owners WHERE script=?)",new String[]{Long.toString(at-TTL),script});
+                    db.execSQL("DELETE FROM sample_owners WHERE script=? AND NOT EXISTS (SELECT 1 FROM samples WHERE samples.owner=sample_owners.id)"
+                            +" AND NOT EXISTS (SELECT 1 FROM repetition_groups WHERE owner=sample_owners.id)"
+                            +" AND NOT EXISTS (SELECT 1 FROM conversation_credit WHERE owner=sample_owners.id)",new Object[]{script});
                     if(lastStatsPrune==0||at-lastStatsPrune>=86400||at<lastStatsPrune)
                         LuaAutoModStatsStorage.prune(db,at);
                     db.setTransactionSuccessful();
