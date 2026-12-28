@@ -4,7 +4,7 @@ Baseline DEV-0: 0338d47fc08ac4cfd08a84acdc93fca273dbc34b. Roadmap: [AGENTIC_WORK
 
 | ID | Stato | Dipendenza |
 |---|---|---|
-| DEV-1 | READY_FOR_CODEX | DEV-0 DONE |
+| DEV-1 | BLOCKED | DEV-0 DONE |
 | DEV-2 | QUEUED | DEV-1 DONE |
 | DEV-3 | QUEUED | DEV-2 DONE |
 | DEV-4 | QUEUED | DEV-3 DONE |
@@ -18,6 +18,8 @@ Repository TIARCA/TIARCA, branch feature/identity-engine-complete, PR #346; mode
 ## DEV-1 — Protocollo e ambiente
 
 Obiettivo: rendere avvio Codex deterministico e poco costoso. Consultare AGENTS, build.gradle, gradle wrapper, ci.yml, strumenti ci_gradle/install_pinned_gradle/prepare_robolectric_jars e Federica AGENTS, .codex/config.toml, bootstrap Cloud e DEV-6 ambiente. Preservare tutte le regole TIARCA. Integrare protocollo di lettura selettiva, riuso prove, escalation, checkpoint e modello/effort; configurare Codex solo con chiavi supportate e verificate. Definire bootstrap idempotente che controlli Java, Gradle, SDK/NDK/CMake, Python e cache effettivamente richiesti; riutilizzare installazioni valide, installare solo mancanti nel setup autorizzato, mai nel preflight. Non alterare toolchain o dipendenze applicative. Separare errori ambiente da codice. Documentare comandi locali e Cloud e limiti offline. Test sintetici: ambiente valido, componente mancante, versione incompatibile, cache valida riusata, secondo avvio senza reinstallazione; verificare messaggi e exit code. Accettazione: tutti i casi passano, configurazione verificata o limite esplicito, nessuna modifica applicativa, CI pertinente verificata. Non avviare DEV-2.
+
+Checkpoint DEV-1: bootstrap e test sintetici sono nel branch autorizzato; il checkout locale e i casi sporco/divergente sono verificati. La configurazione persistente del source Codex Cloud (ref repository e setup command) non è stata applicata: l'ambiente di questa chat espone solo richieste di modifica all'istanza corrente, non la lista completa di repository né la pubblicazione per i task futuri. Non dichiarare DONE finché il ref e il setup command non sono salvati nell'editor Cloud e l'avvio di un nuovo task non li verifica. DEV-2–DEV-6 restano QUEUED.
 
 ## DEV-2 — Registro, lifecycle, checkpoint e planning
 

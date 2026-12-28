@@ -30,6 +30,15 @@ Follow the live repository as the source of truth; these instructions are not a 
 - Work by substantial coherent selective reconstruction blocks S1–S5, not routine micro-commits. The 12 December commit 42a377a7 is an architectural reference, not a blanket rollback; current behavior and tests are the specification. Prefer deletion and simplification; report whole-source byte deltas and evidence per block. Do not require per-file 100% semantic attestations or pursue every theoretical warning. Preserve useful tests and existing gates.
 - Use existing branch `feature/identity-engine-complete` and PR #346, not additional task branches. Single authorized writer; reviewers read-only. Verify expected parent SHA before fast-forward; never overwrite another writer. No merge, Candidate, version/tag/release or main changes without explicit approval. Do not cancel jobs. No unattended execution claimed without verification.
 
+## Codex task protocol
+
+- Use `.codex/config.toml` only for configuration keys verified by the installed Codex CLI. The requested profile is `gpt-6-luna` with `medium` reasoning; a model catalog/config check does not prove which model served a conversation.
+- At startup run `python tools/codex_cloud_bootstrap.py checkout`; stop without changing files if the worktree is dirty, `origin` is not `TIARCA/TIARCA`, or the current HEAD diverges from `feature/identity-engine-complete`.
+- Read this file, `docs/audit/COORDINATION.md`, the live roadmap and only the applicable task section. Use `rg` and bounded `sed` excerpts. Reuse an existing test, build or audit result only when its SHA and relevant input fingerprint match.
+- `python tools/codex_cloud_bootstrap.py check` is read-only and never installs dependencies. `setup` is only for the configured Codex Cloud environment setup step; it installs missing pinned SDK packages through `sdkmanager`, lets the checksum-pinned Gradle wrapper prepare Gradle, and uses the existing Robolectric helper only when requested. It never replaces Python or Java.
+- Before edits, record the expected parent SHA. Before publishing, verify that the authorized remote branch still has that exact parent; stop and reconcile any change. Never force-push, merge, or publish to another branch.
+- Separate environment failures from code failures. At an interruption, save a checkpoint with branch, SHA, changed paths, completed checks, blocker and next command. Report only checks and CI runs observed on the relevant SHA.
+
 ## Versions, Candidate builds, tags and releases
 - **Never change `versionName` or `versionCode` automatically** for fixes, features, tests or Candidate builds.
 - Do not create/push release tags, publish releases, or modify existing tags/releases without explicit user authorization.

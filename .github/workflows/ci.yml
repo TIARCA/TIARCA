@@ -129,6 +129,10 @@ jobs:
         with:
           python-version: '3.x'
 
+      - name: Test deterministic Codex Cloud bootstrap
+        if: matrix.flavor == 'Standard'
+        run: python tools/test_codex_cloud_bootstrap.py
+
       - name: Measure production Java sources
         if: matrix.flavor == 'Standard'
         run: python tools/check_java_budget.py
