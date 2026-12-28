@@ -29,7 +29,7 @@ TIARCA già possiede `tools/ci_gradle.py`, `install_pinned_gradle.sh`, `prepare_
 | ID | Stato | Deliverable e criterio di accettazione |
 |---|---|---|
 | DEV-0 | Completato documentale | Baseline SHA, inventario funzionale con evidenze/limiti, benchmark già eseguiti recuperati, confronto Federica e piano. Solo documenti. |
-| DEV-1 | Da autorizzare | Protocollo AGENTS e configurazione operativa compatibile con ambiente effettivo; definire letture minime, budget output, stop/escalation e checkpoint; preservare istruzioni esistenti. |
+| DEV-1 / DEV-1.1 | BLOCKED | Consolidamento del bootstrap branch-dinamico, installazione persistente branch-indipendente e setup Android pulito; pubblicazione della configurazione Cloud e verifica di un nuovo avvio sono ancora necessarie. |
 | DEV-2 | Da autorizzare | Contratto task/register/current-task, validatore e lifecycle deterministici; verificare un solo IN_PROGRESS, transizioni, checkpoint e collisioni. Eventuale branch di planning esclusivamente documentale solo con approvazione e aggiornamento coerente di AGENTS (oggi vige il branch unico). |
 | DEV-3 | Da autorizzare | Preflight e inventario test/invarianti con rilevamento impatto; comandi esistenti, verifica SHA e ambiente, test mirati o full gate a seconda del rischio; test del preflight sui casi rappresentativi. |
 | DEV-4 | Da autorizzare | Context pack deterministico: riferimenti minimi e dipendenze pertinenti per Java/C/Lua/XML/Gradle; confronto contro lettura ampia su almeno tre task di natura diversa, senza omissioni critiche identificate; misurare byte/letture/tempo e non inferire quota direttamente. |
