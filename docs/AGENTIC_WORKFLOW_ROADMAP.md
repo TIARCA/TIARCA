@@ -1,0 +1,72 @@
+# Roadmap del workflow di sviluppo assistito — TIARCA
+
+Stato DEV-0: baseline documentale consolidata, 28 dicembre 2026.
+Snapshot analizzato: `b2111e03c1d7da465c43bc731f685322e9333cab`, branch `feature/identity-engine-complete`, PR #346 draft.
+Main osservato: `820a3451768e47ed4647acff700f1f7199cfd30d`; versione 0.9.10 (91000), ultimo tag/release stabile v0.9.10 nella ricognizione precedente.
+
+## Scopo e vincoli
+
+Ridurre il lavoro ripetuto e il consumo di contesto/quota durante lo sviluppo, non ridurre i controlli di correttezza. Questa è una roadmap del **metodo**, non un nuovo piano funzionale: [TIARCA leggera](lua/NATIVE_CLEANUP_ROADMAP.md) resta autorevole; [coordinamento](audit/COORDINATION.md), [CPU Lua/AutoMod](AUTOMOD_CPU_ROADMAP.md) e [registro dei lavori sospesi](SUSPENDED_WORK_REGISTER.md) conservano rispettivamente vincoli, piano settoriale e stato delle attività. Nessuna attività funzionale viene riattivata automaticamente.
+
+Rispettare [AGENTS.md](../AGENTS.md): un writer, controllare HEAD e parent atteso, aggiornamento fast-forward senza force; branch e PR esistenti, nessun merge, Candidate, modifica main, versione, tag o release senza autorizzazione. Non cancellare job. Rispettare privacy/consensi, separazione PVT, criteri Identity Engine, FIFO e recupero durabile delle sanzioni prima degli effetti IRC, Standard/F-Droid e riproducibilità. Non ripristinare per inerzia il vecchio watchdog né le attestazioni individuali dell'audit storico.
+
+## Ricognizione comparativa
+
+| Federica: infrastruttura esistente consultata | Adattamento TIARCA |
+|---|---|
+| AGENTS.md, .codex/config.toml, docs/AGENTIC_WORKFLOW_ROADMAP.md | Protocollo breve, profilo esplicito, escalation autorizzata; non copiare il branch di destinazione né assumere che il modello di Federica sia disponibile. |
+| CURRENT_TASK, TASK_REGISTER, check_task_register.py, task_lifecycle.py, validate_planning.py | Una sola attività in corso, ID e stati validabili, checkpoint SHA/diff/azione successiva, blocco delle collisioni. |
+| preflight.py, test_inventory.json | Inventario test e invarianti TIARCA, riuso degli strumenti Gradle, audit, Lua e benchmark effettivamente presenti. |
+| context_pack.py | Pacchetti mirati a Java, risorse XML, C/JNI, Lua, Gradle, test e docs; Kotlin di produzione non attivo nello snapshot. |
+| diagnose_failure.py | Sintesi errori CI con riferimenti precisi, senza rileggere log completi o ripetere job verdi. |
+
+Fonte: ricognizione dei repository GitHub TIARCA/TIARCA e tuxnowar/Federica precedente a DEV-0. Federica DEV-4 ha riportato riduzione del volume delle letture di orientamento 89,9–99,8% in tre scenari (3/3, nessuna omissione rilevata nei casi provati); non è una misura di quota, non è un risultato TIARCA e non è una promessa. Federica usa gpt-6-luna/medium come configurazione di riferimento, da verificare prima di un eventuale adattamento.
+
+TIARCA già possiede `tools/ci_gradle.py`, `install_pinned_gradle.sh`, `prepare_robolectric_jars.sh`, `repository_audit.py`, `ci_lua_stress.py`, `ci_reproducibility.py`, `identity_replay.py`, `perf_irc_fixture.py`, `run_android_benchmark.py`, `summarize_automod_v2.py` e workflow dedicati. CI riusa Gradle/Robolectric verificati, raggruppa invocazioni Gradle e può riusare prova Lua stress per PR con fingerprint esatto. Non sostituire strumenti funzionanti con duplicati. Gradle CI 9.9.0, JDK 17, SDK 36/min 28, NDK 28.2.13676358, CMake 3.22.1, Robolectric 4.17 nella ricognizione; sempre verificare live se rilevanti.
+
+## Fasi DEV
+
+| ID | Stato | Deliverable e criterio di accettazione |
+|---|---|---|
+| DEV-0 | Completato documentale | Baseline SHA, inventario funzionale con evidenze/limiti, benchmark già eseguiti recuperati, confronto Federica e piano. Solo documenti. |
+| DEV-1 | Da autorizzare | Protocollo AGENTS e configurazione operativa compatibile con ambiente effettivo; definire letture minime, budget output, stop/escalation e checkpoint; preservare istruzioni esistenti. |
+| DEV-2 | Da autorizzare | Contratto task/register/current-task, validatore e lifecycle deterministici; verificare un solo IN_PROGRESS, transizioni, checkpoint e collisioni. Eventuale branch di planning esclusivamente documentale solo con approvazione e aggiornamento coerente di AGENTS (oggi vige il branch unico). |
+| DEV-3 | Da autorizzare | Preflight e inventario test/invarianti con rilevamento impatto; comandi esistenti, verifica SHA e ambiente, test mirati o full gate a seconda del rischio; test del preflight sui casi rappresentativi. |
+| DEV-4 | Da autorizzare | Context pack deterministico: riferimenti minimi e dipendenze pertinenti per Java/C/Lua/XML/Gradle; confronto contro lettura ampia su almeno tre task di natura diversa, senza omissioni critiche identificate; misurare byte/letture/tempo e non inferire quota direttamente. |
+| DEV-5 | Da autorizzare | Diagnostica compatta di fallimenti CI/build/test/benchmark, log e artifact già prodotti, impronte, classificazione causa certa/ipotesi, prossimo comando; casi simulati e reali senza ripetere job inutilmente. |
+| DEV-6 | Da autorizzare | Validazione end-to-end con task rappresentativi, confronto prima/dopo a parità di perimetro e gate, consolidamento e scelta esplicita dell'attività funzionale da riprendere. |
+
+Non implementare tutte le fasi in un solo blocco; ciascuna ha perimetro e verifica autonomi. Prima di ogni fase leggere solo AGENTS, coordinamento, registro/attività e sorgenti pertinenti; acquisire lo stato GitHub live con una lettura mirata; riusare evidenze immutabili legate a SHA e input, non la memoria come stato corrente. Evitare scansioni e log integrali; filtrare prima di trasmettere al modello; eseguire analisi ripetibili con script. Conservare checkpoint e riferimenti invece di riscrivere riassunti interi. Escalare solo quando mancano evidenze, l'architettura è ambigua o il rischio richiede controllo più profondo; non cambiare autonomamente modello/effort. Alla chiusura: parent/HEAD, file modificati, test effettivi e non verificati, prossimo passo. Misurare letture, byte, comandi, tempo e ripetizioni; quota effettiva solo se osservabile.
+
+## Baseline verificata — benchmark esistenti
+
+Run del 24 dicembre 2026 sullo stesso SHA `b2111e03c1d7da465c43bc731f685322e9333cab`:
+[CI #1759](https://github.com/TIARCA/TIARCA/actions/runs/51577297509), [audit #250](https://github.com/TIARCA/TIARCA/actions/runs/51577297363), [riproducibilità](https://github.com/TIARCA/TIARCA/actions/runs/51577297296), [V1](https://github.com/TIARCA/TIARCA/actions/runs/51577290109), [V2](https://github.com/TIARCA/TIARCA/actions/runs/51577290315): SUCCESS a livello run nella ricognizione (non attestazione di ogni step o nuova doppia build).
+
+DEV-0 ha scaricato e verificato l'integrità ZIP di 9 artifact; estratti esclusivamente i 40 `result.json`, senza lanciare benchmark. Tutti riportano source identico, device emulator Android 15 x86_64, variante fdroidDebug, Harvester disattivato. Per V2, stesso workload SHA256 tra le quattro configurazioni di ogni profilo. Artifact (scadenza osservata 23 gennaio 2027); ID e run consentono il recupero finché disponibili.
+
+CPU = `cpu.total_pct` del processo app + sandbox nella finestra di carico osservata; percentuali arrotondate a due decimali, BG = background, FG = foreground, NS = senza script, AM = AutoMod. Latenza AM = stima wire-to-completion p95/max in secondi, non tempo di effettiva sanzione IRC. Durata nominale fixture e conteggio eventi per scenario. Le misure BG/FG sono esecuzioni distinte, non repliche.
+
+| V2 profilo / artifact ID | Eventi / durata (rate/s) | CPU BG NS / AM (%) | CPU FG NS / AM (%) | Latenza AM BG p95/max s | Latenza AM FG p95/max s |
+|---|---:|---:|---:|---:|---:|
+| Normal / 17765942717 | 30 / 60 s (0,5) | 0,29 / 0,70 | 1,65 / 1,99 | 0,75 / 0,76 | 0,80 / 0,80 |
+| Hour2x / 17766970403 | 86 / 60 s (1,43) | 0,43 / 1,37 | 2,24 / 3,21 | 0,75 / 0,77 | 0,76 / 0,78 |
+| Minute / 17766126395 | 192 / 60 s (3,2) | 0,86 / 2,95 | 4,07 / 5,78 | 0,82 / 0,90 | 0,82 / 0,86 |
+| Burst1 / 17765641525 | 16 / 1 s (16) | 3,01 / 5,96 | 21,99 / 26,92 | 0,75 / 0,75 | 0,77 / 0,77 |
+| Burst5 / 17764774734 | 40 / 5 s (8) | 1,86 / 5,97 | 13,84 / 15,83 | 0,76 / 0,78 | 0,79 / 0,79 |
+| Burst10 / 17765942354 | 62 / 10 s (6,2) | 1,56 / 5,82 | 10,20 / 14,39 | 0,82 / 0,84 | 0,83 / 0,84 |
+| Burst30 / 17765173139 | 150 / 30 s (5) | 1,18 / 4,71 | 7,29 / 9,94 | 0,84 / 0,92 | 0,85 / 0,86 |
+| Sustained / 17766872080 | 694 / 300 s (2,31) | 0,68 / 2,28 | 3,09 / 4,63 | 0,83 / 2,12 | 0,84 / 0,86 |
+
+V2: 32/32 passed, 5080/5080 messaggi numerati attesi osservati e persistiti, zero duplicati; 2540/2540 completamenti AutoMod, zero stime oltre 30 s. Normal +0,41 punti percentuali BG e +0,34 FG; Sustained +1,60 BG e +1,54 FG. Su Normal BG AM: 3 flush / 30 campioni, 31 chiamate cancellazione FIFO / 31 righe; Sustained BG AM: 11/694 e 699/699. Burst30 BG AM: 2/150 e 151/151. La cancellazione è misurata per chiamate, non per transazioni; questi risultati non dimostrano un accorpamento FIFO efficace su tali fixture. Cronologia V2: una transazione per riga in questi scenari. Normal recovery CPU BG NS/AM 0,09/0,11%; Sustained 0,07/0,15%; PSS peak BG Normal 81,5/102,9 MiB, Sustained 81,5/107,3 MiB.
+
+| V1 / artifact 17765737133 | Carico per scenario | CPU BG NS / AM (%) | CPU FG NS / AM (%) | Picco CPU BG NS / AM (%) | Picco CPU FG NS / AM (%) |
+|---|---|---:|---:|---:|---:|
+| Normal | 120 eventi / 30 s, 35 messaggi numerati | 1,67 / 2,69 | 3,37 / 5,44 | 2,61 / 4,48 | 7,69 / 11,23 |
+| Peaks | 1850 eventi wire / 131 s nominali, 444 messaggi numerati | 4,53 / 7,46 | 7,72 / 10,60 | 34,18 / 37,97 | 35,90 / 37,11 |
+
+V1: 8/8 passed, 1916/1916 messaggi numerati osservati/persistiti, zero duplicati. Peaks include 420/60 s + 780/60 s + 500/10 s + 150/1 s; non equivale a V2 Burst30. Non confrontare V1 e V2 Normal come stesso workload. Aggregati per suite sommano gli stessi messaggi fixture ripetuti in configurazioni diverse, non utenti reali. Punti percentuali CPU non sono percentuali di risparmio tra versioni. CPU Burst1 ha una finestra campionata di circa 1,3–1,5 s: sensibile a rumore. Nessuna replica, misura su telefono reale, Harvester concorrente, idle prolungato, tre connessioni SimosNap reali o dimostrazione di recupero dopo arresto improvviso; non verificato. Il budget utente di circa 25 s a Burst30 lascia margine nel test attuale, ma il profilo concreto è 5 eventi/s, non 30 eventi/s. Nessuna conclusione sulla quota dai benchmark applicativi.
+
+## Prossimo passo
+
+DEV-1 solo su autorizzazione; mantenere il registro funzionale sospeso. Non rieseguire benchmark per ottenere dati già presenti: se si perde l'accesso agli artifact, usare baseline documentata e segnare eventuali metriche mancanti non verificate.
