@@ -29,7 +29,8 @@ TIARCA già possiede `tools/ci_gradle.py`, `install_pinned_gradle.sh`, `prepare_
 | ID | Stato | Deliverable e criterio di accettazione |
 |---|---|---|
 | DEV-0 | Completato documentale | Baseline SHA, inventario funzionale con evidenze/limiti, benchmark già eseguiti recuperati, confronto Federica e piano. Solo documenti. |
-| DEV-1 / DEV-1.1 | BLOCKED | Consolidamento del bootstrap branch-dinamico, installazione persistente branch-indipendente e setup Android pulito; pubblicazione della configurazione Cloud e verifica di un nuovo avvio sono ancora necessarie. |
+| DEV-1 | BLOCKED | Bootstrap branch-dinamico, protezioni Git e provisioning incrementale consolidati e verificati sul commit `49ff691e` di `feature/identity-engine-complete`. Rimane obbligatorio pubblicare Install/Start nella configurazione Cloud e verificare un ambiente nuovo; l'API di questa sessione non espone pubblicazione. |
+| DEV-1.1 | BLOCKED | Riusa DEV-1; toolchain Android/Gradle/Robolectric verificata e idempotente nell'istanza corrente. Persistenza cross-sessione, configurazione pubblicata, nuovo avvio e CI sul commit finale restano non verificati. Evidenze: [DEV1_CODEX_STARTUP.md](DEV1_CODEX_STARTUP.md); install integrale: [codex_cloud_install_config.sh](../tools/codex_cloud_install_config.sh). |
 | DEV-2 | Da autorizzare | Contratto task/register/current-task, validatore e lifecycle deterministici; verificare un solo IN_PROGRESS, transizioni, checkpoint e collisioni. Eventuale branch di planning esclusivamente documentale solo con approvazione e aggiornamento coerente di AGENTS (oggi vige il branch unico). |
 | DEV-3 | Da autorizzare | Preflight e inventario test/invarianti con rilevamento impatto; comandi esistenti, verifica SHA e ambiente, test mirati o full gate a seconda del rischio; test del preflight sui casi rappresentativi. |
 | DEV-4 | Da autorizzare | Context pack deterministico: riferimenti minimi e dipendenze pertinenti per Java/C/Lua/XML/Gradle; confronto contro lettura ampia su almeno tre task di natura diversa, senza omissioni critiche identificate; misurare byte/letture/tempo e non inferire quota direttamente. |
@@ -37,6 +38,29 @@ TIARCA già possiede `tools/ci_gradle.py`, `install_pinned_gradle.sh`, `prepare_
 | DEV-6 | Da autorizzare | Validazione end-to-end con task rappresentativi, confronto prima/dopo a parità di perimetro e gate, consolidamento e scelta esplicita dell'attività funzionale da riprendere. |
 
 Non implementare tutte le fasi in un solo blocco; ciascuna ha perimetro e verifica autonomi. Prima di ogni fase leggere solo AGENTS, coordinamento, registro/attività e sorgenti pertinenti; acquisire lo stato GitHub live con una lettura mirata; riusare evidenze immutabili legate a SHA e input, non la memoria come stato corrente. Evitare scansioni e log integrali; filtrare prima di trasmettere al modello; eseguire analisi ripetibili con script. Conservare checkpoint e riferimenti invece di riscrivere riassunti interi. Escalare solo quando mancano evidenze, l'architettura è ambigua o il rischio richiede controllo più profondo; non cambiare autonomamente modello/effort. Alla chiusura: parent/HEAD, file modificati, test effettivi e non verificati, prossimo passo. Misurare letture, byte, comandi, tempo e ripetizioni; quota effettiva solo se osservabile.
+
+## Chiusura DEV-1 / DEV-1.1 — 29 dicembre 2026
+
+Branch autorizzato per il solo incarico: `feature/identity-engine-complete`. La sessione Cloud era iniziata sul branch `work` (`1acd5e3c`), che non conteneva la roadmap né gli script; il branch remoto autorizzato era `fea2515b` e aveva la PR draft #346. Il lavoro precedente è stato recuperato, non ricreato da zero. Nessun file applicativo o versione app modificati.
+
+| Verifica | Esito | Evidenza |
+|---|---|---|
+| Recupero requisiti reali da progetto/CI | PASS | Java 17, Gradle 9.9.0, SDK 36, Build Tools 36.0.0, NDK 28.2.13676358, CMake 3.22.1, Robolectric 4.17; `app/build.gradle`, wrapper e workflow CI. |
+| Bootstrap esplicito, branch omesso, branch dirty/divergente/avanti | PASS | `tools/test_codex_cloud_bootstrap.py`: 20 test sintetici, inclusi elenco branch remoti, collisione worktree e rifiuto senza eliminare modifiche. |
+| Install/check incrementale e Gradle `GRADLE_HOME` | PASS | Test sintetici per riparazione selettiva e riuso Gradle; `codex_cloud_install_config.sh --check-only` riusa JDK 17/21 e Gradle SHA-256; preflight live con Start activation PASS. |
+| Provisioning toolchain nel runtime attuale | PASS | JDK 17/21, SDK, platform, Build Tools, NDK, CMake e licenze esistenti riusati; setup Robolectric iniziale 228,2 s. |
+| Secondo setup, nessun download/reinstall | PASS | 7,5 s; output `verified cache reused`, nessun componente installato/scaricato. |
+| Robolectric checksum | PASS | 4 JAR verificati via helper esistente, circa 584 MiB. |
+| Variabili/proxy nel processo avviato | PASS | `activate.sh 17` ripristina i percorsi; Gradle ha usato il proxy e il mirror Maven iniziale. |
+| Risoluzione dipendenze Gradle e test Android | PASS | `python3 tools/ci_gradle.py :app:testStandardDebugUnitTest :app:testFdroidDebugUnitTest`: BUILD SUCCESSFUL in 10m48s; 1.044 test per flavor, 0 failure/error/skipped. Cache Gradle/Maven circa 1,4 GiB. |
+| Pubblicazione Config Cloud e avvio indipendente | NON VERIFICATO | Strumenti disponibili espongono solo lo stato/patch dell'istanza corrente, non la configurazione sorgente o pubblicazione; nuovi ambienti non provati. |
+| CI sul nuovo commit | NON VERIFICATO | CI PASS al vecchio SHA `fea2515b` non si trasferisce ai commit nuovi; verificare il check-run associato allo SHA remoto finale dopo push. |
+
+Correzioni recuperate e applicate: rilevamento della distribuzione Gradle via `GRADLE_HOME` (il precedente codice controllava solo PATH/cache wrapper e avrebbe scaricato di nuovo); verifica di Build Tools, SDK platform, NDK/CMake e licenze; installazione dei soli pacchetti mancanti/non validi; accettazione automatica delle licenze Android autorizzata; elenco dei branch remoti quando `--branch` manca; esecuzione dell'helper Robolectric tramite `bash` perché non è eseguibile nel checkout. Nessun aggiornamento dipendenze o cache esistente.
+
+Commit pertinenti: `49ff691e` (bootstrap, test e script integrale Cloud) e il commit documentale corrente di questa roadmap. Il branch è un branch già usato dalla PR draft #346; la ricognizione live ha rilevato default branch `main` a `820a3451`, release/tag stabile `v0.9.10` e nessun issue aperto trovato per DEV-1. La CI su `fea2515b` era PASS, quella sui nuovi SHA è da verificare.
+
+Stato effettivo: **DEV-1 BLOCKED**, **DEV-1.1 BLOCKED**. Entrambi restano bloccati esclusivamente dalla configurazione Cloud pubblicata e dal collaudo di un task/ambiente nuovo; l'unica operazione richiesta all'amministratore è pubblicare i contenuti Install/Start descritti in `docs/DEV1_CODEX_STARTUP.md`. DEV-2 resta in attesa di autorizzazione.
 
 ## Baseline verificata — benchmark esistenti
 
