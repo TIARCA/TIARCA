@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 54,
-  "event_seq": 76,
-  "current_task_id": "PVT-02",
+  "revision": 56,
+  "event_seq": 78,
+  "current_task_id": null,
   "tasks": [
     {
       "id": "DEV-0",
@@ -770,66 +770,34 @@
         "Rileggere la riga sorgente in docs/SUSPENDED_WORK_REGISTER.md e i documenti tecnici referenziati.",
         "Eseguire solo verifiche pertinenti autorizzate al momento della ripresa."
       ],
-      "status": "IN_PROGRESS",
+      "status": "BLOCKED",
       "authorization": {
-        "state": "GRANTED",
-        "authorized_by": "user",
-        "reference": "Autorizzo la riattivazione e l’esecuzione di PVT-02 nel messaggio utente corrente.",
-        "at": "2026-12-29T22:35:19Z",
-        "branch": "feature/identity-engine-complete"
+        "state": "NOT_AUTHORIZED"
       },
       "checkpoint": {
-        "sequence": 4,
-        "created_at": "2026-12-29T22:47:44Z",
-        "head": "352fa2efe13b0e267aa87f0d3c1a262d01e6a66b",
+        "sequence": 5,
+        "created_at": "2026-12-29T22:54:58Z",
+        "head": "1ff81eed68ae1356f9f27a502994282865453d4e",
         "branch": "feature/identity-engine-complete",
-        "summary": "Fix PVT-02 e test mirati completati: un WHOIS online ora consente il riuso solo con owner storico reciproco e session token invariato; alias conservato soltanto per tale sessione. Test/compile Android locali impediti da DNS dl.google.com; diagnostica ha correlato il log a Gradle/DNS. Procedura congiunta PVT-01/PVT-02 documentata.",
-        "next_action": "Verificare il diff finale, pubblicare in fast-forward sul branch autorizzato, attendere CI sullo SHA esatto e lasciare entrambi i PVT BLOCKED finché il collaudo Android non è eseguito.",
+        "summary": "CI Standard/F-Droid PASS con test e build release, repository audit PASS e riproducibilità PASS sul commit 1ff81eed; implementazione PVT-02 completata. Resta obbligatoria la verifica Android congiunta PVT-01/PVT-02 e osservazione delle schede durante WHOIS.",
+        "next_action": "Registrare PVT-02 BLOCKED in attesa del collaudo Android congiunto, pubblicare aggiornamento lifecycle e verificare CI sullo SHA finale esatto.",
         "changed_paths": [
-          {
-            "path": "app/src/main/java/io/mrarm/irc/PrivateConversationAliases.java",
-            "git_status": " M",
-            "sha256": "2bcf775602fddce7f149dfe433523f6290e905a2e4e8164910c8f9d672c73445"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/PrivateOpenIdentity.java",
-            "git_status": " M",
-            "sha256": "96ff52bd272d87addee9acd83fdc061105d6262f3e79d10988a874b3e2f7656c"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/ServerConnectionInfo.java",
-            "git_status": " M",
-            "sha256": "3c6bdf13d83a1a0086a14d53b5a198e5a26ba7174a0590565d6797d090a64a3a"
-          },
-          {
-            "path": "app/src/test/java/io/mrarm/irc/PrivateConversationMergeTest.java",
-            "git_status": " M",
-            "sha256": "d4563f1c8bb7355d8ecc238a56074df677006e30f69137367233e0c9104ad5ff"
-          },
-          {
-            "path": "app/src/test/java/io/mrarm/irc/PrivateOpenIdentityTest.java",
-            "git_status": " M",
-            "sha256": "2ee902cc42bb218f7131c088ac46f9ee909ba62a17f427f0368175eb2000419f"
-          },
           {
             "path": "docs/SUSPENDED_WORK_REGISTER.md",
             "git_status": " M",
-            "sha256": "c17dffaaf35dd2c66eaff13c7106bfd4a418dbf88fe7ca81e40ac83a96707246"
-          },
-          {
-            "path": "docs/tasks/PVT-01.md",
-            "git_status": " M",
-            "sha256": "eec4c27530151ad331bfa4cb8bdcf2c96c0e058f9a376f6b1a286a67f17c6b6e"
+            "sha256": "2d9cb6567a066475b8e623c3583d9d5ed808e42f8dae2d33b43b9237da09e897"
           },
           {
             "path": "docs/tasks/PVT-02.md",
-            "git_status": "??",
-            "sha256": "6671beb791e22780e864dfdc5ee04b407cd7a37b2eadb2e0a5ce351d3e2cb917"
+            "git_status": " M",
+            "sha256": "499b807d6e14c94d10575ef3e23c54cb065527c4eb8c5c80870e0215f7a1ef06"
           }
         ]
       },
       "evidence": [],
-      "impediments": [],
+      "impediments": [
+        "Implementazione, test automatici, build release, audit e riproducibilità PASS sul commit 1ff81eed. Resta indispensabile il collaudo manuale Android congiunto PVT-01/PVT-02, in particolare osservare che WHOIS concorrenti non pubblichino temporaneamente una seconda scheda; nessuna Candidate è stata avviata. PVT-01 resta BLOCKED invariato."
+      ],
       "source": {
         "register": "docs/SUSPENDED_WORK_REGISTER.md",
         "status": "PARZIALE",
@@ -2493,6 +2461,33 @@
       "at": "2026-12-29T22:47:44Z",
       "details": {
         "checkpoint_sequence": 4
+      }
+    },
+    {
+      "seq": 77,
+      "revision": 55,
+      "task_id": "PVT-02",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-29T22:54:58Z",
+      "details": {
+        "checkpoint_sequence": 5
+      }
+    },
+    {
+      "seq": 78,
+      "revision": 56,
+      "task_id": "PVT-02",
+      "operation": "TRANSITION",
+      "from_status": "IN_PROGRESS",
+      "to_status": "BLOCKED",
+      "actor": "Codex",
+      "at": "2026-12-29T22:54:58Z",
+      "details": {
+        "reason": "Implementazione, test automatici, build release, audit e riproducibilità PASS sul commit 1ff81eed. Resta indispensabile il collaudo manuale Android congiunto PVT-01/PVT-02, in particolare osservare che WHOIS concorrenti non pubblichino temporaneamente una seconda scheda; nessuna Candidate è stata avviata. PVT-01 resta BLOCKED invariato.",
+        "evidence": {}
       }
     }
   ]

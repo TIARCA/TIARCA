@@ -70,10 +70,13 @@ il resolver non ha potuto raggiungere `dl.google.com` per JUnit, Robolectric,
 AndroidX Test e dipendenze AndroidX. `tools/diagnose_failure.py` ha classificato
 il log come blocco Java/Gradle con errore di risoluzione DNS; il tool indica
 certezza non determinabile sulla causa di rete. Non è stato ripetuto
-provisioning. La CI ufficiale sullo SHA
-iniziale `352fa2efe13b0e267aa87f0d3c1a262d01e6a66b` è verde; dopo la pubblicazione
-va verificata nuovamente sullo SHA finale. I test automatici non sostituiscono
-WHOIS concorrenti e visibilità transitoria osservati su Android.
+provisioning. Sul commit applicativo `1ff81eed68ae1356f9f27a502994282865453d4e`
+sono PASS la CI Standard/F-Droid (`52630720936`), il repository audit
+(`52630720675`) e il controllo riproducibilità (`52630720655`). La CI ha
+compilato, eseguito i test unitari e costruito/verificato gli APK release per
+entrambi i flavor, includendo i test PVT-01 e PVT-02. I test automatici non
+sostituiscono WHOIS concorrenti e visibilità transitoria osservati su Android;
+il gate va ripetuto sul commit finale che aggiorna il registro.
 
 ## Collaudo manuale congiunto PVT-01/PVT-02
 
