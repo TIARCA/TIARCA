@@ -73,6 +73,11 @@ l’associazione dello storico.
   la risoluzione è proseguita ma JitPack ha restituito HTTP 403 per le
   dipendenze `chatlib-android-core`, `arscwriter` e `thememonkey`. **Test e
   compilazione locali: NON VERIFICATI.**
+- La diagnostica compatta è stata eseguita sul log locale del gate; ha restituito
+  `no-error-detected` e nessuna causa, anche se il log originale mostra tre
+  HTTP 403 JitPack. Questo è un limite osservato del classificatore per questo
+  errore Gradle. La causa del blocco è stata classificata dal log originale,
+  non dall’esito sintetico.
 - Sul commit applicativo `6b60a0fd7ee771c957f92b85606c4ed3bdc7873a`, CI run
   [52623926043](https://github.com/TIARCA/TIARCA/actions/runs/52623926043) ha
   superato unit test e build release Standard/F-Droid, verifica degli APK e
