@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import io.mrarm.chatlib.ChannelListListener;
@@ -89,6 +90,8 @@ public class ServerConnectionInfo {
     private final Set<String> mServiceNicks = new LinkedHashSet<>();
     /** Old query nick -> current nick, for stale channel-list callbacks after NICK. */
     private final Map<String, String> mQueryNickAliases = new LinkedHashMap<>();
+    /** Session tokens that keep a WHOIS-verified same-identity alias across incoming PVTs. */
+    private final Map<String, Object> mVerifiedPrivateAliasSessions = new LinkedHashMap<>();
     private final Map<String, PendingPrivateOpen> mPendingPrivateOpens = new LinkedHashMap<>();
     // One reconciliation per observed session/identity revision, not per PVT message.
     private final Map<String, PrivateOpenCheck> mPrivateOpenChecks = new LinkedHashMap<>();
@@ -101,6 +104,7 @@ public class ServerConnectionInfo {
         final boolean alreadyVisible;
         final List<Runnable> callbacks = new ArrayList<>();
         final List<Runnable> newTabCallbacks = new ArrayList<>();
+        final Map<String,Object> verifiedOnlineCandidates = new ConcurrentHashMap<>();
         PendingPrivateOpen(String nick, List<String> candidates, long epoch, Object token,
                            boolean alreadyVisible) {
             this.nick=nick; this.candidates=candidates; this.epoch=epoch; this.token=token;
@@ -674,6 +678,9 @@ public class ServerConnectionInfo {
         }
         synchronized(this) {
             String key=nick.toLowerCase(Locale.ROOT);
+            if(mQueryNickAliases.containsKey(key)
+                    &&PrivateConversationAliases.sameVerifiedSession(
+                    mVerifiedPrivateAliasSessions.get(key),token))return false;
             if(mPendingPrivateOpens.containsKey(key))return false;
             boolean alreadyVisible=hasChannel(nick);
             long generation=IdentityArchive.generation(), revision=IdentityArchive.moderationRevision();
@@ -730,23 +737,46 @@ public class ServerConnectionInfo {
                         +" targetResolved="+(target!=null&&!target.owner.startsWith("session/")));
                 if(matches.isEmpty()||!privateOpenCurrent(pending,api)){finishPrivateOpen(pending,null);return;}
                 // Multiple historical nicknames may already have their own duplicate tabs.
-                // Reconcile only those the server confirms are no longer online.
-                List<String> offline=Collections.synchronizedList(new ArrayList<>());
+                // Reuse only a candidate confirmed absent, or freshly WHOIS-verified as the
+                // same stable identity while its session token remains unchanged.
+                List<String> reusable=Collections.synchronizedList(new ArrayList<>());
                 AtomicInteger remaining=new AtomicInteger(matches.size());
                 for(String old:matches) {
                     Runnable done=()->{
                         if(remaining.decrementAndGet()==0)
-                            finishPrivateOpen(pending,new ArrayList<>(offline));
+                            finishPrivateOpen(pending,new ArrayList<>(reusable));
                     };
                     api.sendWhois(old,info->{
                         privateRouteLog(old,"candidate online");
-                        done.run();
+                        ServerConnectionData liveData=api.getServerConnectionData();
+                        if(info==null||!liveData.getSupportList().getCaseMapping().equals(old,info.getNick())
+                                ||info.getUser()==null||info.getHost()==null
+                                ||!privateOpenCurrent(pending,api)) {done.run();return;}
+                        liveData.getIdentityCache().note(old,info.getUser(),info.getHost(),
+                                info.getLoggedInAsAccount()==null?"*":info.getLoggedInAsAccount());
+                        Object candidateToken=liveData.getIdentityCache().privateSessionToken(old);
+                        java.util.function.Supplier<PrivateHistoryScope> captured=mPrivateHistoryRouter==null
+                                ?null:mPrivateHistoryRouter.captureVerifiedPeer(old);
+                        if(candidateToken==null||captured==null) {done.run();return;}
+                        PRIVATE_ROUTE_WORKER.execute(()->{
+                            try {
+                                PrivateHistoryScope confirmed=captured.get();
+                                Object currentToken=liveData.getIdentityCache().privateSessionToken(old);
+                                if(PrivateOpenIdentity.sameVerifiedLivePeer(target,confirmed,candidateToken,currentToken)
+                                        &&privateOpenCurrent(pending,api)) {
+                                    pending.verifiedOnlineCandidates.put(old,candidateToken);
+                                    reusable.add(old);
+                                }
+                            } catch(RuntimeException ignored) {
+                                // An unavailable or stale identity stays separate.
+                            } finally {done.run();}
+                        });
                     },error->{
                         if(error instanceof NumericReplyException
                                 && ((NumericReplyException)error).getErrorCommandId()==WhoisCommandHandler.ERR_NOSUCHNICK
                                 && privateOpenCurrent(pending,api)
                                 && api.getServerConnectionData().getIdentityCache().get(old)==null)
-                            offline.add(old);
+                            reusable.add(old);
                         privateRouteLog(old,"candidate whois="
                                 +(error instanceof NumericReplyException
                                   ? Integer.toString(((NumericReplyException)error).getErrorCommandId())
@@ -762,7 +792,7 @@ public class ServerConnectionInfo {
         });
     }
 
-    private void finishPrivateOpen(PendingPrivateOpen pending,List<String> offline) {
+    private void finishPrivateOpen(PendingPrivateOpen pending,List<String> reusable) {
         List<Runnable> callbacks;
         ChatApi api;
         synchronized(this) {
@@ -770,20 +800,27 @@ public class ServerConnectionInfo {
             if(mPendingPrivateOpens.get(key)!=pending)return;
             api=mApi;
             boolean merged=false;
-            if(offline!=null && api instanceof IRCConnection
+            if(reusable!=null && api instanceof IRCConnection
                     && privateOpenCurrent(pending,(IRCConnection)api)
                     && (!pending.alreadyVisible || hasChannel(pending.nick))) {
-                for(String old:offline) {
+                for(String old:reusable) {
                     if(hasChannel(old) && ((IRCConnection)api).getServerConnectionData()
                             .getIdentityCache().get(old)==null) {
+                        followIdentityPrivateNickChange(old,pending.nick,false);
+                        merged=true;
+                    } else if(hasChannel(old) && pending.verifiedOnlineCandidates.containsKey(old)
+                            && ((IRCConnection)api).getServerConnectionData().getIdentityCache()
+                            .privateSessionToken(old)==pending.verifiedOnlineCandidates.get(old)) {
+                        mVerifiedPrivateAliasSessions.put(old.toLowerCase(Locale.ROOT),
+                                pending.verifiedOnlineCandidates.get(old));
                         followIdentityPrivateNickChange(old,pending.nick,false);
                         merged=true;
                     }
                 }
             }
             privateRouteLog(pending.nick,"finish result="+(merged?"merged":
-                    offline==null?"not_resolved":"no_offline_match")
-                    +" offlineCandidates="+(offline==null?0:offline.size()));
+                    reusable==null?"not_resolved":"no_verified_match")
+                    +" candidates="+(reusable==null?0:reusable.size()));
             mPendingPrivateOpens.remove(key);
             callbacks=new ArrayList<>(pending.callbacks);
             // A script must not acquire ownership of a user's already-open PVT.
@@ -959,6 +996,13 @@ public class ServerConnectionInfo {
         if(nick==null)return false;
         synchronized(this) {
             String key=nick.toLowerCase(Locale.ROOT);
+            Object verified=mVerifiedPrivateAliasSessions.get(key);
+            ChatApi api=mApi;
+            if(verified!=null&&api instanceof ServerConnectionApi
+                    &&PrivateConversationAliases.sameVerifiedSession(verified,
+                    ((ServerConnectionApi)api).getServerConnectionData()
+                            .getIdentityCache().privateSessionToken(nick)))return false;
+            mVerifiedPrivateAliasSessions.remove(key);
             if(mQueryNickAliases.remove(key)==null)return false;
             return true;
         }
@@ -1164,7 +1208,11 @@ public class ServerConnectionInfo {
         if(isConnected()
                 &&api instanceof ServerConnectionApi&&!isKnownServiceNick(target)) {
             ServerConnectionData data=((ServerConnectionApi)api).getServerConnectionData();
-            synchronized(this) {mQueryNickAliases.remove(target.toLowerCase(Locale.ROOT));}
+            synchronized(this) {
+                String key=target.toLowerCase(Locale.ROOT);
+                mQueryNickAliases.remove(key);
+                mVerifiedPrivateAliasSessions.remove(key);
+            }
             io.mrarm.chatlib.irc.IrcIdentityCache.Identity peer=data.getIdentityCache().get(target);
             if(peer==null||peer.ident==null||peer.host==null||!peer.accountKnown) {
                 long epoch=mPrivateTransportEpoch;

@@ -10,5 +10,11 @@ final class PrivateOpenIdentity {
                 && current.visibleOwners.contains(previous.owner)
                 && previous.visibleOwners.contains(current.owner);
     }
+
+    static boolean sameVerifiedLivePeer(PrivateHistoryScope target, PrivateHistoryScope candidate,
+                                        Object observedSession, Object currentSession) {
+        return observedSession != null && observedSession == currentSession
+                && same(target, candidate);
+    }
     private PrivateOpenIdentity() {}
 }

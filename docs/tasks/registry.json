@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 48,
-  "event_seq": 70,
-  "current_task_id": null,
+  "revision": 54,
+  "event_seq": 76,
+  "current_task_id": "PVT-02",
   "tasks": [
     {
       "id": "DEV-0",
@@ -747,7 +747,7 @@
       "objective": "Riprendere e verificare il lavoro funzionale descritto nel registro sorgente, solo dopo autorizzazione esplicita.",
       "context": "`bdcc3276` unifica PVT duplicati e local echo; `7f3a701e` riprova al cambiare delle evidenze. HEAD: `ServerConnectionInfo.java` gestisce PrivateOpenCheck, candidati, generazione, revisione e riconciliazione; `PrivateOpenCheck.java` presente. Verificare che non si apra una seconda scheda per identità verificata, non solo il merge successivo; riuso nick, account distinto dall'identità, riconnessione, storico offline, nessuna fusione non autorizzata.",
       "dependencies": [],
-      "authorized_branch": null,
+      "authorized_branch": "feature/identity-engine-complete",
       "scope": [
         "Seguire il perimetro e i gate della roadmap funzionale collegata.",
         "Conservare evidenze e limiti di verifica."
@@ -770,11 +770,64 @@
         "Rileggere la riga sorgente in docs/SUSPENDED_WORK_REGISTER.md e i documenti tecnici referenziati.",
         "Eseguire solo verifiche pertinenti autorizzate al momento della ripresa."
       ],
-      "status": "SUSPENDED",
+      "status": "IN_PROGRESS",
       "authorization": {
-        "state": "NOT_AUTHORIZED"
+        "state": "GRANTED",
+        "authorized_by": "user",
+        "reference": "Autorizzo la riattivazione e l’esecuzione di PVT-02 nel messaggio utente corrente.",
+        "at": "2026-12-29T22:35:19Z",
+        "branch": "feature/identity-engine-complete"
       },
-      "checkpoint": null,
+      "checkpoint": {
+        "sequence": 4,
+        "created_at": "2026-12-29T22:47:44Z",
+        "head": "352fa2efe13b0e267aa87f0d3c1a262d01e6a66b",
+        "branch": "feature/identity-engine-complete",
+        "summary": "Fix PVT-02 e test mirati completati: un WHOIS online ora consente il riuso solo con owner storico reciproco e session token invariato; alias conservato soltanto per tale sessione. Test/compile Android locali impediti da DNS dl.google.com; diagnostica ha correlato il log a Gradle/DNS. Procedura congiunta PVT-01/PVT-02 documentata.",
+        "next_action": "Verificare il diff finale, pubblicare in fast-forward sul branch autorizzato, attendere CI sullo SHA esatto e lasciare entrambi i PVT BLOCKED finché il collaudo Android non è eseguito.",
+        "changed_paths": [
+          {
+            "path": "app/src/main/java/io/mrarm/irc/PrivateConversationAliases.java",
+            "git_status": " M",
+            "sha256": "2bcf775602fddce7f149dfe433523f6290e905a2e4e8164910c8f9d672c73445"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/PrivateOpenIdentity.java",
+            "git_status": " M",
+            "sha256": "96ff52bd272d87addee9acd83fdc061105d6262f3e79d10988a874b3e2f7656c"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/ServerConnectionInfo.java",
+            "git_status": " M",
+            "sha256": "3c6bdf13d83a1a0086a14d53b5a198e5a26ba7174a0590565d6797d090a64a3a"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/PrivateConversationMergeTest.java",
+            "git_status": " M",
+            "sha256": "d4563f1c8bb7355d8ecc238a56074df677006e30f69137367233e0c9104ad5ff"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/PrivateOpenIdentityTest.java",
+            "git_status": " M",
+            "sha256": "2ee902cc42bb218f7131c088ac46f9ee909ba62a17f427f0368175eb2000419f"
+          },
+          {
+            "path": "docs/SUSPENDED_WORK_REGISTER.md",
+            "git_status": " M",
+            "sha256": "c17dffaaf35dd2c66eaff13c7106bfd4a418dbf88fe7ca81e40ac83a96707246"
+          },
+          {
+            "path": "docs/tasks/PVT-01.md",
+            "git_status": " M",
+            "sha256": "eec4c27530151ad331bfa4cb8bdcf2c96c0e058f9a376f6b1a286a67f17c6b6e"
+          },
+          {
+            "path": "docs/tasks/PVT-02.md",
+            "git_status": "??",
+            "sha256": "6671beb791e22780e864dfdc5ee04b407cd7a37b2eadb2e0a5ce351d3e2cb917"
+          }
+        ]
+      },
       "evidence": [],
       "impediments": [],
       "source": {
@@ -2362,6 +2415,84 @@
           "scope": "6b60a0fd7ee771c957f92b85606c4ed3bdc7873a",
           "verification": "https://github.com/TIARCA/TIARCA/actions/runs/52623926043"
         }
+      }
+    },
+    {
+      "seq": 71,
+      "revision": 49,
+      "task_id": "PVT-02",
+      "operation": "TRANSITION",
+      "from_status": "SUSPENDED",
+      "to_status": "QUEUED",
+      "actor": "user",
+      "at": "2026-12-29T22:35:19Z",
+      "details": {
+        "reason": "Riattivazione esclusiva autorizzata nel messaggio utente corrente per PVT-02 sul branch feature/identity-engine-complete; PVT-01 resta BLOCKED e nessun altro incarico viene riattivato.",
+        "evidence": {}
+      }
+    },
+    {
+      "seq": 72,
+      "revision": 50,
+      "task_id": "PVT-02",
+      "operation": "READY",
+      "from_status": "QUEUED",
+      "to_status": "READY_FOR_CODEX",
+      "actor": "user",
+      "at": "2026-12-29T22:35:19Z",
+      "details": {}
+    },
+    {
+      "seq": 73,
+      "revision": 51,
+      "task_id": "PVT-02",
+      "operation": "ACQUIRE",
+      "from_status": "READY_FOR_CODEX",
+      "to_status": "IN_PROGRESS",
+      "actor": "user",
+      "at": "2026-12-29T22:35:19Z",
+      "details": {
+        "authorization_ref": "Autorizzo la riattivazione e l’esecuzione di PVT-02 nel messaggio utente corrente.",
+        "branch": "feature/identity-engine-complete"
+      }
+    },
+    {
+      "seq": 74,
+      "revision": 52,
+      "task_id": "PVT-02",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-29T22:35:31Z",
+      "details": {
+        "checkpoint_sequence": 2
+      }
+    },
+    {
+      "seq": 75,
+      "revision": 53,
+      "task_id": "PVT-02",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-29T22:45:17Z",
+      "details": {
+        "checkpoint_sequence": 3
+      }
+    },
+    {
+      "seq": 76,
+      "revision": 54,
+      "task_id": "PVT-02",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-29T22:47:44Z",
+      "details": {
+        "checkpoint_sequence": 4
       }
     }
   ]

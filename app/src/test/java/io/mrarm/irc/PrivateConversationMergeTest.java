@@ -9,6 +9,13 @@ import java.util.Map;
 import static org.junit.Assert.*;
 
 public class PrivateConversationMergeTest {
+    @Test public void verifiedOnlineAliasSurvivesOnlyTheSameSession() {
+        Object session=new Object();
+        assertTrue(PrivateConversationAliases.sameVerifiedSession(session,session));
+        assertFalse(PrivateConversationAliases.sameVerifiedSession(session,new Object()));
+        assertFalse(PrivateConversationAliases.sameVerifiedSession(null,null));
+    }
+
     @Test public void existingDuplicateTabsCollapseIntoCurrentNick() {
         Map<String,String> aliases=new LinkedHashMap<>();
         PrivateConversationAliases.recordNickChange(aliases,"Old1","New");

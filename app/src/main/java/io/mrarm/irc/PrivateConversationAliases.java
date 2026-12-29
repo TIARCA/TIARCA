@@ -8,6 +8,10 @@ import java.util.Map;
 
 /** Pure-Java alias resolution for private IRC conversations. */
 final class PrivateConversationAliases {
+    static boolean sameVerifiedSession(Object expected, Object current) {
+        return expected != null && expected == current;
+    }
+
 
     private PrivateConversationAliases() {
     }

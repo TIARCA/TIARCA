@@ -98,6 +98,11 @@ l’associazione dello storico.
 
 ## Procedura manuale Android
 
+Per il collaudo congiunto di PVT-01 e PVT-02 su una sola Candidate firmata
+futura, seguire la procedura consolidata in
+[`PVT-02.md`](PVT-02.md). I passi qui sotto documentano l’origine del
+controllo PVT-01 e non costituiscono una seconda Candidate o un gate separato.
+
 Usare una build Standard del commit finale e un server di prova controllato,
 con due account distinti. Annotare i nickname di prova, senza condividere
 contenuto di chat reale.
