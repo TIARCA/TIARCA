@@ -41,6 +41,7 @@ def state(tasks):
 
 class LifecycleTests(unittest.TestCase):
     def setUp(self):
+        self.real_registry_before = life.DEFAULT_REGISTRY.read_bytes()
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         self.repo = self.root / "repo"
@@ -49,7 +50,10 @@ class LifecycleTests(unittest.TestCase):
         subprocess.run(["git", "config", "user.name", "Lifecycle Test"], cwd=self.repo, check=True)
         subprocess.run(["git", "config", "user.email", "lifecycle@example.invalid"], cwd=self.repo, check=True)
         (self.repo / "tracked").write_text("fixture\n")
-        subprocess.run(["git", "add", "tracked"], cwd=self.repo, check=True)
+        nested = self.repo / ".github" / "workflows" / "ci.yml"
+        nested.parent.mkdir(parents=True)
+        nested.write_text("name: fixture\n")
+        subprocess.run(["git", "add", "tracked", ".github/workflows/ci.yml"], cwd=self.repo, check=True)
         subprocess.run(["git", "commit", "-qm", "fixture"], cwd=self.repo, check=True)
         self.path = self.root / "registry.json"
         self.write(state([task("DEV-TEST")]))
@@ -146,11 +150,20 @@ class LifecycleTests(unittest.TestCase):
         subprocess.run(["git", "commit", "-qm", "checkpointed change"], cwd=self.repo, check=True)
         self.assertTrue(life.resume(self.path, self.repo, "DEV-TEST")[0])
 
+    def test_checkpoint_preserves_leading_status_space_and_dot_path(self):
+        target = self.repo / ".github/workflows/ci.yml"
+        target.write_text("name: changed fixture\n")
+        changed = life._git_status_paths(self.repo, self.path)
+        self.assertEqual(1, len(changed))
+        self.assertEqual(".github/workflows/ci.yml", changed[0]["path"])
+        self.assertEqual(" M", changed[0]["git_status"])
+        self.assertRegex(changed[0]["sha256"], r"^[0-9a-f]{64}$")
+
     def test_real_registry_is_not_mutated_by_synthetic_fixture(self):
         real = life.load_state(life.DEFAULT_REGISTRY)
         self.assertEqual(23, len(real["tasks"]))
-        self.assertIsNone(real["current_task_id"])
         self.assertEqual("DONE", life.task_map(real)["DEV-2"]["status"])
+        self.assertEqual(self.real_registry_before, life.DEFAULT_REGISTRY.read_bytes())
 
 
 if __name__ == "__main__":

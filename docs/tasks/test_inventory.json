@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "description": "Inventario selettivo dei controlli TIARCA. Aggiornare le regole dopo aver verificato workflow e comandi correnti.",
+  "full_gate": {
+    "id": "ci_full",
+    "description": "Suite CI live completa: workflow CI, audit repository e riproducibilità; verificare i job attivi e non duplicare run verdi sullo stesso input.",
+    "source": [
+      ".github/workflows/ci.yml",
+      ".github/workflows/repository-audit.yml",
+      ".github/workflows/reproducible-audit.yml"
+    ]
+  },
+  "commands": {
+    "preflight_tests": {
+      "argv": ["python3", "tools/test_preflight.py"],
+      "source": ".github/workflows/ci.yml > jobs.test > Test selective verification preflight"
+    },
+    "lifecycle_tests": {
+      "steps": [["python3", "tools/task_lifecycle.py", "validate"], ["python3", "tools/test_task_lifecycle.py"]],
+      "source": ".github/workflows/ci.yml > jobs.test > Validate task lifecycle registry / Test task lifecycle"
+    },
+    "translation_checks": {
+      "steps": [["python3", "tools/translation_structure_audit.py"], ["python3", "tools/sync_release_home.py", "--check"]],
+      "source": ".github/workflows/ci.yml > jobs.test > Audit translation resources / Verify release home is synchronized"
+    },
+    "android_unit_tests": {
+      "steps": [["python3", "tools/ci_gradle.py", ":chatlib:test", ":app:testStandardDebugUnitTest", ":app:assembleStandardRelease"], ["python3", "tools/ci_gradle.py", ":app:testFdroidDebugUnitTest", ":app:assembleFdroidRelease"]],
+      "source": ".github/workflows/ci.yml > jobs.test > Run unit tests and build release APK"
+    },
+    "android_release_gate": {
+      "steps": [["python3", "tools/ci_gradle.py", ":app:assembleStandardRelease", ":app:assembleFdroidRelease"], ["python3", "tools/verify_distribution_apk.py", "Standard"], ["python3", "tools/verify_distribution_apk.py", "Fdroid"]],
+      "source": ".github/workflows/ci.yml > jobs.test > Run unit tests and build release APK / Verify distribution APK"
+    },
+    "native_lua_tests": {
+      "steps": [["python3", "tools/test_ci_lua_stress.py"]],
+      "additional_steps": "Native Lua host compile and regression steps are inline in the referenced workflow job.",
+      "source": ".github/workflows/ci.yml > jobs.lua"
+    },
+    "repository_audit": {
+      "argv": ["python3", "tools/repository_audit.py"],
+      "source": ".github/workflows/repository-audit.yml"
+    },
+    "reproducibility_audit": {
+      "argv": ["python3", "tools/ci_reproducibility.py"],
+      "source": ".github/workflows/reproducible-audit.yml"
+    },
+    "bootstrap_tests": {
+      "argv": ["python3", "tools/test_codex_cloud_bootstrap.py"],
+      "source": ".github/workflows/ci.yml > jobs.test > Test deterministic Codex Cloud bootstrap"
+    }
+  },
+  "areas": [
+    {
+      "id": "task_lifecycle",
+      "paths": ["tools/task_lifecycle.py", "tools/test_task_lifecycle.py", "docs/tasks/**", "AGENTS.md"],
+      "invariants": ["one active task", "revision and lock conflicts fail closed", "authorization and checkpoint required", "suspended work remains inactive"],
+      "commands": ["lifecycle_tests", "preflight_tests"],
+      "full_gate": false
+    },
+    {
+      "id": "cloud_bootstrap",
+      "paths": ["tools/codex_cloud_*.py", "tools/codex_cloud_*.sh", "tools/prepare_robolectric_jars.sh"],
+      "invariants": ["selected branch is explicit", "checkout preserves local work", "check is read only", "toolchain and Robolectric payloads match pinned versions and checksums"],
+      "commands": ["bootstrap_tests", "preflight_tests"],
+      "full_gate": false
+    },
+    {
+      "id": "irc_protocol_and_storage",
+      "paths": ["chatlib/src/**", "app/src/main/java/io/mrarm/chatlib/**", "app/src/main/java/io/mrarm/irc/**", "app/src/test/**", "chatlib/src/test/**"],
+      "invariants": ["IRC wire semantics and network compatibility", "identity and account evidence remain scoped and reversible", "private conversation ownership/history is not merged without verified evidence", "persistent storage migration/reset/backup behavior remains compatible"],
+      "commands": ["android_unit_tests"],
+      "full_gate": false
+    },
+    {
+      "id": "android_resources_and_translations",
+      "paths": ["app/src/main/res/**", "docs/**/README.md", "README.md"],
+      "invariants": ["resource IDs and translations remain structurally valid", "light/dark and accessibility resources remain coherent", "release-home copies stay synchronized"],
+      "commands": ["translation_checks", "android_unit_tests"],
+      "full_gate": false
+    },
+    {
+      "id": "native_and_lua",
+      "paths": ["app/src/main/cpp/**", "docs/lua-examples/**", "docs/lua/**", "tools/lua-native-poc/**"],
+      "invariants": ["native Lua sandbox and host interface remain compatible", "script limits and moderation outcomes stay bounded", "Lua documentation examples match the supported API"],
+      "commands": ["native_lua_tests", "android_unit_tests", "android_release_gate"],
+      "full_gate": false
+    },
+    {
+      "id": "ci_and_build_configuration",
+      "paths": [".github/workflows/**", ".gitignore", "build.gradle", "settings.gradle", "gradle/**", "app/build.gradle", "app/ircSettingsPlugin/**", "app/src/main/AndroidManifest.xml", "app/src/main/cpp/CMakeLists.txt", "*.properties"],
+      "invariants": ["Standard and F-Droid build contracts stay aligned", "wrapper and dependency versions remain pinned", "security, signing, permissions and distribution checks remain enforced"],
+      "commands": ["android_unit_tests", "android_release_gate", "repository_audit", "reproducibility_audit"],
+      "full_gate": true
+    },
+    {
+      "id": "application_logic",
+      "paths": ["app/src/main/java/**", "app/src/androidTest/**", "app/src/test/**"],
+      "invariants": ["UI, persistence and service lifecycle behavior remains compatible", "Standard and F-Droid variants preserve their distribution-specific behavior"],
+      "commands": ["android_unit_tests"],
+      "full_gate": false
+    },
+    {
+      "id": "tooling_and_method_docs",
+      "paths": ["tools/**", "docs/AGENTIC_WORKFLOW_ROADMAP.md", "docs/audit/COORDINATION.md"],
+      "invariants": ["tool inputs and selected checks are deterministic", "evidence reuse requires exact source and inventory fingerprints", "existing repository tools are reused rather than duplicated"],
+      "commands": ["preflight_tests"],
+      "full_gate": false
+    },
+    {
+      "id": "project_documentation",
+      "paths": ["docs/**", "CHANGELOG.md", ".codex/config.toml"],
+      "invariants": ["published behavior and version claims stay accurate", "suspended work remains suspended without explicit authorization", "environment profile settings use supported keys"],
+      "commands": [],
+      "review": "Review the changed text against the implementation, authoritative task registry and current release state; no automated project check is mapped to general documentation.",
+      "full_gate": false
+    }
+  ],
+  "unknown_path_policy": "full_gate"
+}

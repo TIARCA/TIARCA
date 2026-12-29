@@ -51,7 +51,9 @@ def git(root: Path, *args: str) -> str:
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
     if result.returncode:
         raise LifecycleError("git " + " ".join(args) + " failed")
-    return result.stdout.strip()
+    # Keep leading spaces: porcelain status uses them to distinguish unstaged
+    # changes, and stripping them corrupts the first path/status in a checkpoint.
+    return result.stdout.rstrip("\n")
 
 
 def task_map(state: dict) -> dict[str, dict]:

@@ -32,7 +32,7 @@ TIARCA già possiede `tools/ci_gradle.py`, `install_pinned_gradle.sh`, `prepare_
 | DEV-1 | DONE | Bootstrap branch-dinamico e protezioni Git verificati; configurazione pubblicata e sessione indipendente riferita dall'utente con helper corrispondenti byte per byte, branch autorizzato e worktree pulito. CI sullo SHA di codice `04cbd219` PASS. |
 | DEV-1.1 | DONE | In una root inizialmente vuota nello stesso ambiente Cloud: provisioning dei payload locali verificati, licenze e integrità PASS; cache Robolectric scaricata e SHA-256 verificata; preflight completo PASS; seconda esecuzione senza reinstallazioni; ripristino selettivo di un JAR PASS; Gradle ufficiale riusa archivio/distribuzione verificati senza download duplicato. La persistenza tra sessioni resta un controllo operativo separato per DEV-2. |
 | DEV-2 | DONE | Contratto, registro autorevole, lifecycle deterministico e validatore verificati; chiusura ed evidenze nel registro `docs/tasks/registry.json`, istruzioni in `docs/tasks/README.md`. DEV-3 e le attività funzionali restano non autorizzati/sospesi. |
-| DEV-3 | In coda, non autorizzato | Preflight e inventario test/invarianti con rilevamento impatto; comandi esistenti, verifica SHA e ambiente, test mirati o full gate a seconda del rischio; test del preflight sui casi rappresentativi. |
+| DEV-3 | DONE | Inventario test/invarianti, selezione d'impatto fail-closed, riuso prove per SHA/fingerprint esatti e test sintetici integrati in CI. |
 | DEV-4 | In coda, non autorizzato | Context pack deterministico: riferimenti minimi e dipendenze pertinenti per Java/C/Lua/XML/Gradle; confronto contro lettura ampia su almeno tre task di natura diversa, senza omissioni critiche identificate; misurare byte/letture/tempo e non inferire quota direttamente. |
 | DEV-5 | In coda, non autorizzato | Diagnostica compatta di fallimenti CI/build/test/benchmark, log e artifact già prodotti, impronte, classificazione causa certa/ipotesi, prossimo comando; casi simulati e reali senza ripetere job inutilmente. |
 | DEV-6 | In coda, non autorizzato | Validazione end-to-end con task rappresentativi, confronto prima/dopo a parità di perimetro e gate, consolidamento e scelta esplicita dell'attività funzionale da riprendere. |
@@ -44,6 +44,23 @@ DEV-2 definisce le fonti autorevoli: `docs/tasks/registry.json` possiede contrat
 DEV-2 è concluso sul branch `feature/identity-engine-complete`. Contratto e lifecycle standard-library, fixture sintetiche, protezione da revisioni/lock concorrenti e gate CI sono descritti in `docs/tasks/README.md`; il registro contiene la conclusione con evidenza per ogni criterio. La suite lifecycle conta 10 test e il validatore copre 23 incarichi (DEV-0/1/1.1 DONE, DEV-2 DONE, DEV-3–6 QUEUED e 15 interventi funzionali SUSPENDED). Nessun task successivo è autorizzato automaticamente.
 
 CI sul commit di implementazione `ba4033fdba12e66eb8a8e630b4e7c9520cb1ca89`: workflow CI [52527875503](https://github.com/TIARCA/TIARCA/actions/runs/52527875503) PASS, audit repository [52527875533](https://github.com/TIARCA/TIARCA/actions/runs/52527875533) PASS e riproducibilità [52527875565](https://github.com/TIARCA/TIARCA/actions/runs/52527875565) PASS. La chiusura è registrata con revisione successiva nel registro.
+
+## Chiusura DEV-3 — inventario e selezione delle verifiche
+
+Sul branch autorizzato `feature/identity-engine-complete`, DEV-3 aggiunge `docs/tasks/test_inventory.json` e `tools/preflight.py`. Il selettore mappa i percorsi modificati a invarianti e comandi dei workflow correnti; percorsi non mappati, base non risolvibili o cambi a build/workflow richiedono il gate completo. Le prove PASS sono candidabili al riuso solo quando SHA, fingerprint dell'input e riferimento coincidono; il tool non esegue né salta test. I soli cambi al registro selezionano i test lifecycle, non la suite Android.
+
+| Criterio/verifica | Esito | Evidenza |
+|---|---|---|
+| Inventario e impatto | PASS | `docs/tasks/test_inventory.json`, `tools/preflight.py`; il piano live contro `origin/main` ha identificato i percorsi e richiesto il gate CI completo per il diff ampio del branch. |
+| Test di selezione e riuso prove | PASS | `python3 tools/test_preflight.py`: 6/6 casi sintetici, inclusi selezione, file sconosciuti, cambi al solo registro, documentazione da revisionare, fallback completo e SHA/fingerprint non corrispondenti. Il test è aggiunto al job Standard di `.github/workflows/ci.yml`. |
+| Integrità del checkpoint | PASS | Corretta la conservazione degli spazi iniziali nell'output `git status`; la regressione `tools/test_task_lifecycle.py` verifica il percorso `.github/workflows/ci.yml`, la colonna di stato e il digest. Suite lifecycle: 11/11. |
+| Verifica workflow attuale | PASS | Confrontati comandi e gate con `.github/workflows/ci.yml`, `repository-audit.yml` e `reproducible-audit.yml`; il preflight seleziona il gate completo per modifiche alla configurazione CI. |
+| Lifecycle | PASS | `python3 tools/task_lifecycle.py validate`: 23 incarichi validi, DEV-3 attivo durante l'esecuzione; nessun altro incarico attivato. |
+| Helper persistenti | DIVERGENZA OSSERVATA | `activate.sh` e `provision.sh` in `/workspace/scratch/tiarca` differiscono dai file correnti nel repository; `proxy-options.py` coincide. Nessun helper persistente è stato sovrascritto. |
+| Preflight toolchain read-only | PASS parziale | Dopo l'attivazione JDK 17, `python3 tools/codex_cloud_bootstrap.py check` passa. `check --robolectric` segnala che la cache Robolectric verificata non è presente; nessun setup o download è stato avviato. |
+| Persistenza cache fra sessioni | NON VERIFICATO | La cache attesa non è presente nel runtime corrente. Lo stato Cloud indica che l'istanza usa la configurazione pubblicata corrente, ma non espone l'identità della sessione precedente; non è possibile stabilire se questa sia effettivamente indipendente né attribuire la cache mancante a una mancata persistenza. |
+
+Non sono state avviate sessioni dedicate, non sono stati ripetuti i collaudi DEV-1.1, e non sono stati attivati DEV-4 o incarichi funzionali sospesi. Nessun sorgente applicativo, versione, tag, release o `main` è stato modificato.
 
 ## Chiusura DEV-1 / DEV-1.1 — 29 dicembre 2026
 

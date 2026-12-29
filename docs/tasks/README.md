@@ -4,6 +4,25 @@
 
 Il tool usa solo Python standard library. Ogni mutazione richiede la revisione attesa, un lock esclusivo non bloccante e sostituzione atomica del JSON. In caso di conflitto il comando fallisce senza sovrascrivere. Il registro conserva un log sequenziale delle transizioni. Il tool non cambia branch, non committa e non pubblica.
 
+## Preflight e inventario delle verifiche
+
+`test_inventory.json` associa percorsi e rischi alle invarianti e ai controlli già presenti nei workflow. Dopo aver scelto il branch e prima di lanciare test costosi, confrontare il commit base con il checkout:
+
+```sh
+python3 tools/preflight.py --base origin/main --head HEAD
+python3 tools/preflight.py --base origin/main --head HEAD --json
+```
+
+Il preflight legge i diff Git e lo stato locale, seleziona i controlli pertinenti e stampa un fingerprint ripetibile. Un percorso non classificato o una base non risolvibile richiede il gate CI completo. Le modifiche documentali senza test automatici mappati generano una richiesta di revisione manuale. Le modifiche al solo registro selezionano i test lifecycle, senza attivare test Android.
+
+Per proporre il riuso di una prova, passare un JSON `schema_version: 1` con voci `command_id`, `head_sha`, `input_fingerprint`, `result: "PASS"` e `ref`:
+
+```sh
+python3 tools/preflight.py --base origin/main --head HEAD --evidence-file evidence.json
+```
+
+La prova è riutilizzabile solo con SHA, fingerprint esatto e riferimento presenti. Lo strumento non esegue né salta test; verificare che il riferimento mostri davvero il successo del controllo indicato. L'inventario va confrontato con i workflow live e aggiornato quando cambiano comandi o copertura.
+
 ## Comandi
 
 Validare e individuare revisione/incarico attivo:

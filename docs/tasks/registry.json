@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "revision": 2,
-  "event_seq": 24,
+  "revision": 7,
+  "event_seq": 29,
   "current_task_id": null,
   "tasks": [
     {
@@ -190,7 +190,7 @@
       "objective": "Creare inventario mirato di test/invarianti e selezione delle verifiche pertinenti.",
       "context": "Fase metodo successiva; non autorizzata.",
       "dependencies": [],
-      "authorized_branch": null,
+      "authorized_branch": "feature/identity-engine-complete",
       "scope": [
         "Inventario per area e rischio.",
         "Rilevamento impatto e riuso evidenze legate a SHA/fingerprint."
@@ -213,12 +213,75 @@
         "Test selezione e rilevamento impatto.",
         "Confronto con workflow CI live."
       ],
-      "status": "QUEUED",
+      "status": "DONE",
       "authorization": {
-        "state": "NOT_AUTHORIZED"
+        "state": "HISTORICAL"
       },
-      "checkpoint": null,
-      "evidence": [],
+      "checkpoint": {
+        "sequence": 3,
+        "created_at": "2026-12-29T13:48:57Z",
+        "head": "26d279dbc328c124518f9515a0ae1138427fd423",
+        "branch": "feature/identity-engine-complete",
+        "summary": "Preflight e inventario verificati; regressione checkpoint con percorso nascosto corretta; suite preflight 6/6 e lifecycle 11/11.",
+        "next_action": "Verificare il checkpoint, chiudere DEV-3 con evidenze, commit e pubblicare sul solo branch autorizzato.",
+        "changed_paths": [
+          {
+            "path": ".github/workflows/ci.yml",
+            "git_status": " M",
+            "sha256": "2ecaa193bbd893cea79ec987854118e2ff76384fbab5a4c89fe530b447f80122"
+          },
+          {
+            "path": "AGENTS.md",
+            "git_status": " M",
+            "sha256": "f13384f7d2fa661ba34618b59e5db54ef0b4263bd08498f4022be191911dc892"
+          },
+          {
+            "path": "docs/AGENTIC_WORKFLOW_ROADMAP.md",
+            "git_status": " M",
+            "sha256": "2ccf8c71c3c948e2f9742b48d7f33207fc33e6370238fb9743e10e8919f2dcf0"
+          },
+          {
+            "path": "docs/tasks/README.md",
+            "git_status": " M",
+            "sha256": "e7709570665edd5672e26f3c7ccedfe0be501ad887e5b0271a9e65da8bdbd0e2"
+          },
+          {
+            "path": "docs/tasks/test_inventory.json",
+            "git_status": "??",
+            "sha256": "8f79310d794f137186dea3445cef2247a55d936e3e1dce543a2e6409675dd936"
+          },
+          {
+            "path": "tools/preflight.py",
+            "git_status": "??",
+            "sha256": "4bb50cf1364e0adb22316cb0d1a0ee35948e6cda750101bd03dfcf894d30d937"
+          },
+          {
+            "path": "tools/task_lifecycle.py",
+            "git_status": " M",
+            "sha256": "e16122cc9e70c5d53031493cf36fb62f2885a3e599bd97c2e76c4dc6bcff5925"
+          },
+          {
+            "path": "tools/test_preflight.py",
+            "git_status": "??",
+            "sha256": "f81ce9826a1dc5f124ef033e9cbea119f2f7930a3ed79c9fc2e04e5c489d1a52"
+          },
+          {
+            "path": "tools/test_task_lifecycle.py",
+            "git_status": " M",
+            "sha256": "d2d19a31fc59307248e5aa805bd35a8d8517e761257e3a43872643806be96d4d"
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "acceptance_id": "deliverable",
+          "ref": "tools/preflight.py;docs/tasks/test_inventory.json;docs/tasks/README.md"
+        },
+        {
+          "acceptance_id": "evidence",
+          "ref": "tools/test_preflight.py:6/6;tools/test_task_lifecycle.py:11/11;CI-workflow-live-comparison;docs/AGENTIC_WORKFLOW_ROADMAP.md"
+        }
+      ],
       "impediments": []
     },
     {
@@ -1294,6 +1357,74 @@
           "lifecycle": "https://github.com/TIARCA/TIARCA/actions/runs/52527875503",
           "tests": "tools/test_task_lifecycle.py-and-CI-52527875503",
           "docs": "docs/tasks/README.md-and-AGENTS.md"
+        }
+      }
+    },
+    {
+      "seq": 25,
+      "revision": 3,
+      "task_id": "DEV-3",
+      "operation": "READY",
+      "from_status": "QUEUED",
+      "to_status": "READY_FOR_CODEX",
+      "actor": "user",
+      "at": "2026-12-29T13:47:34Z",
+      "details": {}
+    },
+    {
+      "seq": 26,
+      "revision": 4,
+      "task_id": "DEV-3",
+      "operation": "ACQUIRE",
+      "from_status": "READY_FOR_CODEX",
+      "to_status": "IN_PROGRESS",
+      "actor": "user",
+      "at": "2026-12-29T13:47:34Z",
+      "details": {
+        "authorization_ref": "Richiesta utente del 2026-12-29: promozione, acquisizione ed esecuzione DEV-3; branch esplicito feature/identity-engine-complete",
+        "branch": "feature/identity-engine-complete"
+      }
+    },
+    {
+      "seq": 27,
+      "revision": 5,
+      "task_id": "DEV-3",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "codex",
+      "at": "2026-12-29T13:47:40Z",
+      "details": {
+        "checkpoint_sequence": 2
+      }
+    },
+    {
+      "seq": 28,
+      "revision": 6,
+      "task_id": "DEV-3",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "codex",
+      "at": "2026-12-29T13:48:57Z",
+      "details": {
+        "checkpoint_sequence": 3
+      }
+    },
+    {
+      "seq": 29,
+      "revision": 7,
+      "task_id": "DEV-3",
+      "operation": "TRANSITION",
+      "from_status": "IN_PROGRESS",
+      "to_status": "DONE",
+      "actor": "codex",
+      "at": "2026-12-29T13:48:58Z",
+      "details": {
+        "reason": null,
+        "evidence": {
+          "deliverable": "tools/preflight.py;docs/tasks/test_inventory.json;docs/tasks/README.md",
+          "evidence": "tools/test_preflight.py:6/6;tools/test_task_lifecycle.py:11/11;CI-workflow-live-comparison;docs/AGENTIC_WORKFLOW_ROADMAP.md"
         }
       }
     }
