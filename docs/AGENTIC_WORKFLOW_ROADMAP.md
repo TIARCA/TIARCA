@@ -33,7 +33,7 @@ TIARCA già possiede `tools/ci_gradle.py`, `install_pinned_gradle.sh`, `prepare_
 | DEV-1.1 | DONE | In una root inizialmente vuota nello stesso ambiente Cloud: provisioning dei payload locali verificati, licenze e integrità PASS; cache Robolectric scaricata e SHA-256 verificata; preflight completo PASS; seconda esecuzione senza reinstallazioni; ripristino selettivo di un JAR PASS; Gradle ufficiale riusa archivio/distribuzione verificati senza download duplicato. La persistenza tra sessioni resta un controllo operativo separato per DEV-2. |
 | DEV-2 | DONE | Contratto, registro autorevole, lifecycle deterministico e validatore verificati; chiusura ed evidenze nel registro `docs/tasks/registry.json`, istruzioni in `docs/tasks/README.md`. DEV-3 e le attività funzionali restano non autorizzati/sospesi. |
 | DEV-3 | DONE | Inventario test/invarianti, selezione d'impatto fail-closed, riuso prove per SHA/fingerprint esatti e test sintetici integrati in CI. |
-| DEV-3.1 | In coda, non autorizzato | Consolidamento Cloud: helper e configurazione allineati, causa cache assente risolta, persistenza provata in sessioni indipendenti, ripristino selettivo e zero download duplicati di payload validi. Prerequisito obbligatorio di DEV-4. |
+| DEV-3.1 | BLOCKED | Toolchain e cache ripristinate nel runtime corrente; helper locali allineati. Campi Install/Start pubblicati non leggibili e persistenza fra sessioni indipendenti non dimostrabile con gli strumenti disponibili. DEV-4 resta in coda e non autorizzato. |
 | DEV-4 | In coda, non autorizzato; dipende da DEV-3.1 | Context pack deterministico: riferimenti minimi e dipendenze pertinenti per Java/C/Lua/XML/Gradle; confronto contro lettura ampia su almeno tre task di natura diversa, senza omissioni critiche identificate; misurare byte/letture/tempo e non inferire quota direttamente. |
 | DEV-5 | In coda, non autorizzato | Diagnostica compatta di fallimenti CI/build/test/benchmark, log e artifact già prodotti, impronte, classificazione causa certa/ipotesi, prossimo comando; casi simulati e reali senza ripetere job inutilmente. |
 | DEV-6 | In coda, non autorizzato | Validazione end-to-end con task rappresentativi, confronto prima/dopo a parità di perimetro e gate, consolidamento, riesame di tutti gli esiti FAIL e NON VERIFICATO e scelta esplicita dell'attività funzionale da riprendere. |
@@ -151,4 +151,28 @@ V1: 8/8 passed, 1916/1916 messaggi numerati osservati/persistiti, zero duplicati
 
 ## Prossimo passo
 
-DEV-1 solo su autorizzazione; mantenere il registro funzionale sospeso. Non rieseguire benchmark per ottenere dati già presenti: se si perde l'accesso agli artifact, usare baseline documentata e segnare eventuali metriche mancanti non verificate.
+DEV-4 resta in coda finché i gate di DEV-3.1 non sono soddisfatti e non riceve autorizzazione distinta. Mantenere il registro funzionale sospeso. Non rieseguire benchmark per ottenere dati già presenti: se si perde l'accesso agli artifact, usare baseline documentata e segnare eventuali metriche mancanti non verificate.
+
+## DEV-3.1 — consolidamento Cloud (29 dicembre 2026)
+
+Lavoro autorizzato su `feature/identity-engine-complete`, inizialmente a
+`7a73c1dd529547107fe9047f4fa35c1d5064a1de`. Il runtime è
+`ccarenv_b64_Y2NhcmVudl83Y2Q3OWI4YzNjZTA4MTkxYTE0MTdmN2FiOGQxYTFlNg`,
+sessione `6b33bfe0-7d54-83ed-9735-3fa48f35905c`. L'API Cloud riporta source
+configuration version uguale all'ultima pubblicata:
+`bc897268-56bd-4bb7-ade0-132ed33c7efe~cecfgver_f139ee4472908197a57f44c05f5b0a96`.
+Questi identificativi non rivelano Install script o Start Skill e non attestano
+un secondo avvio indipendente.
+
+| Controllo | Esito | Evidenza |
+|---|---|---|
+| Checkout e helper | PASS parziale | Branch autorizzato. `proxy-options.py` coincideva già. Il `provision.sh` live differiva dal sorgente perché non collegava il payload Gradle verificato nel layout canonico del wrapper; `activate.sh` live non esponeva la cache Robolectric senza marker `.ready-*`. Entrambi sono stati sostituiti dai sorgenti del branch. Hash: activate `fa7a9f7c693ff545389f0a6a92606721eecc086f93f935127aa422efa5abbbdc`; provision `b569dbbaadcf944af2922ecb1156aba1ab1eb90bbeb6714b9272d1eb333d59c6`; proxy `ff71a26200c8fed8ec71f52f1675dd14f798c02206cef62e07378a6d900ad463`. Install script pubblicato e Start Skill restano non leggibili via API disponibile. |
+| Causa cache assente | PARZIALE | Nel runtime non c'erano JAR nella directory con hash helper e non c'era il wrapper Gradle 9.9.0 nel layout canonicale. La divergenza del provisioner spiegava il wrapper mancante; il gating dell'attivatore nascondeva il percorso Robolectric fino al marker. La causa per cui i JAR non erano persistiti tra sessioni non è dimostrabile senza una seconda sessione identificata. |
+| Ripristino e verifica Robolectric | PASS | Quattro JAR Java 17 scaricati nella directory hash `4ee2893665e3adbb9e32e9247858241eea4f7dd1db81e8c94524fb63efe3a98d`, tutti SHA-256 validi: 9=`dbb1c88987b54cef3132695a1b4d2f4851ba06286a6fa7d15772f98fd1f0cdf7` (106.130.412 B); 13=`1c3fd182c03d47626686ca3b39c4ec5bdb0898b1056f4eb8f96f32c6209a5c04` (163.233.590 B); 14=`3fdac2d463f431c6b8d83b9d0ca739e795de75fffedee648c6761bd4bd864701` (151.142.227 B); 15=`06c4c8602d6db7486266a982bc55834ed6dfebd62a0b88daca204139ecf142cb` (200.643.142 B). Totale 621.149.371 B, setup 81 s; successivo setup 3 s, cache riusata e nessun nuovo download. |
+| Riparazione selettiva isolata | PASS con evidenza precedente | Il collaudo DEV-1.1 documenta una root isolata con un solo JAR rimosso e ripristinato; gli altri tre furono riusati e la seconda esecuzione non scaricò payload. Gli helper rilevanti e `prepare_robolectric_jars.sh` sono identici a quelli di quel collaudo. In questo runtime il ripristino ha riguardato solo i quattro JAR mancanti; nessun payload valido JDK, SDK o Gradle è stato riscaricato. |
+| Toolchain e wrapper | PASS | JDK 17 e 21, SDK 36, Build Tools 36.0.0, NDK 28.2.13676358, CMake 3.22.1 e licenze accettate. Preflight completo Java 17 con Robolectric e JDK 21 senza cache Robolectric PASS. Il provisioning ha riusato Gradle 9.9.0 con SHA-256 `0b00b0ffe07c4d4789c12d4935a44a7057d55774b7540bd4a3f76f336deb177a`; ha creato i collegamenti ufficiali del wrapper senza duplicare i 151.952.495 B del payload. `./gradlew --version` PASS su entrambi i JDK. |
+| Test mirati e registro | PASS locale | Bootstrap `20/20`, preflight `6/6`, lifecycle `11/11`, registro valido. Aggiornato il test lifecycle che assumeva 23 task; DEV-3.1 porta il registro a 24. |
+| Sessioni indipendenti e persistenza | NON VERIFICATO | È identificata solo la sessione corrente. Nessuna prova lega una seconda sessione indipendente agli stessi percorsi o dimostra il riuso della cache senza download duplicati. |
+| CI sullo SHA pubblicato | IN ATTESA | Le modifiche di questo task non sono ancora pubblicate; CI sul commit finale va controllata dopo push al branch. Gli step pertinenti sono nel workflow CI live. |
+
+DEV-3.1 è registrato **BLOCKED** per i due gate non osservabili: configurazione Install/Start pubblicata e persistenza in una sessione indipendente. Non avviare DEV-4. Nessun file applicativo, versione, tag, release o `main` è stato modificato.
