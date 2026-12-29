@@ -145,6 +145,10 @@ jobs:
         if: matrix.flavor == 'Standard'
         run: python tools/test_context_pack.py
 
+      - name: Test compact CI failure diagnostics
+        if: matrix.flavor == 'Standard'
+        run: python tools/test_diagnose_failure.py
+
       - name: Test selective verification preflight
         if: matrix.flavor == 'Standard'
         run: python tools/test_preflight.py

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 28,
-  "event_seq": 50,
-  "current_task_id": null,
+  "revision": 35,
+  "event_seq": 57,
+  "current_task_id": "DEV-5",
   "tasks": [
     {
       "id": "DEV-0",
@@ -301,7 +301,7 @@
       "prohibited": [
         "Non modificare codice applicativo, main, versioni, tag o release; nessun merge o Candidate.",
         "Non cancellare cache valide, non ripetere collaudi già validi senza necessità, non esporre credenziali.",
-        "Non dichiarare DONE senza prova di sessioni indipendenti; non avviare DEV-4 o incarichi funzionali."
+        "Non rappresentare gli esiti NON VERIFICATO come PASS. L'assenza delle verifiche Cloud residue non blocca DEV-4 secondo i criteri revisionati; ogni incarico successivo richiede comunque autorizzazione distinta."
       ],
       "acceptance": [
         {
@@ -330,10 +330,9 @@
         }
       ],
       "verification_required": [
-        "Registrare identificativi sessione/configurazione, hash, percorsi, byte scaricati e tempi; distinguere cache riusata da ricreata.",
-        "Eseguire preflight completo Robolectric e wrapper Gradle; verificare idempotenza e riparazione selettiva senza alterare cache operative valide.",
-        "Se accesso Cloud o prova indipendente manca, registrare BLOCKED e non promuovere DEV-4.",
-        "Validare registro e controllare CI pertinente sul commit esatto."
+        "Preservare gli esiti NON VERIFICATO della revisione autorizzata; non richiedere le verifiche Cloud residue né bloccare DEV-4 per la loro assenza.",
+        "Riutilizzare le evidenze esistenti di riparazione selettiva e toolchain, senza ripetere collaudi validi o provisioning.",
+        "Eseguire e registrare soltanto i gate pertinenti; mantenere distinti limiti osservati, prove mancanti e risultati PASS."
       ],
       "status": "DONE",
       "authorization": {
@@ -500,7 +499,7 @@
       "objective": "Riassumere fallimenti da output e artifact esistenti con cause e prossimo passo.",
       "context": "Fase metodo successiva; non autorizzata.",
       "dependencies": [],
-      "authorized_branch": null,
+      "authorized_branch": "feature/identity-engine-complete",
       "scope": [
         "Classificazione causa certa/ipotesi.",
         "Usare log e artifact già prodotti."
@@ -522,11 +521,79 @@
       "verification_required": [
         "Casi simulati e reali senza ripetere job inutilmente."
       ],
-      "status": "QUEUED",
+      "status": "IN_PROGRESS",
       "authorization": {
-        "state": "NOT_AUTHORIZED"
+        "state": "GRANTED",
+        "authorized_by": "user",
+        "reference": "Autorizzo l'esecuzione di DEV-5 — Diagnostica compatta CI",
+        "at": "2026-12-29T20:48:58Z",
+        "branch": "feature/identity-engine-complete"
       },
-      "checkpoint": null,
+      "checkpoint": {
+        "sequence": 4,
+        "created_at": "2026-12-29T21:09:23Z",
+        "head": "37c71fdd180922e16d2e81bc400abe21ac265e5a",
+        "branch": "feature/identity-engine-complete",
+        "summary": "Diagnostic test 8/8, lifecycle 14/14, context pack 7/7, preflight 6/6 PASS; due log CI reali classificati, una failure e una cancellation esterna.",
+        "next_action": "Riesaminare diff completo, commit e push fast-forward sul branch autorizzato; verificare CI pertinente sullo SHA pubblicato.",
+        "changed_paths": [
+          {
+            "path": ".github/workflows/ci.yml",
+            "git_status": " M",
+            "sha256": "d8e2bdf606d38732eb4d9cebbbb4264e3bd285362fa1724cac394313f4175683"
+          },
+          {
+            "path": "docs/AGENTIC_WORKFLOW_ROADMAP.md",
+            "git_status": " M",
+            "sha256": "72c1fd3b092e3c09a042aecc14a29c8478326d5b39f2fa0f7c7d4a553f7dc004"
+          },
+          {
+            "path": "docs/tasks/README.md",
+            "git_status": " M",
+            "sha256": "cbc7e71db0cff8c85b318e6a045238805c9527f458e8f6473dbcd321582b6ae4"
+          },
+          {
+            "path": "docs/tasks/dev5-real-cancel-diagnosis.json",
+            "git_status": "??",
+            "sha256": "eb5c7a1d4a2faf3829c2f8132ad524fd5b7f8f58dfba8901f4f28b2eaf56cd9d"
+          },
+          {
+            "path": "docs/tasks/dev5-real-log-diagnosis.json",
+            "git_status": "??",
+            "sha256": "c0b877d3f8f0ed23f2b68d55f0c8abab00097fe1b4eb550b57aa01a4fc67d0eb"
+          },
+          {
+            "path": "docs/tasks/dev5-real-log-summary.txt",
+            "git_status": "??",
+            "sha256": "47bf7348faf77a406c4fd1ff199caf0b5a7376deaef5e66f2390f98b1eb96182"
+          },
+          {
+            "path": "docs/tasks/test_inventory.json",
+            "git_status": " M",
+            "sha256": "4c56843f5a06c2828328fe73f9c98c01be2dc7fec348a01811e29a0d7ca721e1"
+          },
+          {
+            "path": "tools/diagnose_failure.py",
+            "git_status": "??",
+            "sha256": "92e4dfcac45579878507e1f66425bc6299c2f9270f83bff688baeadb566b6bc1"
+          },
+          {
+            "path": "tools/task_lifecycle.py",
+            "git_status": " M",
+            "sha256": "6aaa1ce33b1421af8747e5571d0734804c4a01d466de592d06a8977f0d4b0b34"
+          },
+          {
+            "path": "tools/test_diagnose_failure.py",
+            "git_status": "??",
+            "sha256": "44cd78b4e28f9301ff8054cd06856bb154cd75e588eaf5896547b01445e721d7"
+          },
+          {
+            "path": "tools/test_task_lifecycle.py",
+            "git_status": " M",
+            "sha256": "1175e6d783ead7835a8c047f73384f67e2b032105b1389555d70ec84f0f5e31f"
+          }
+        ]
+      },
       "evidence": [],
       "impediments": []
     },
@@ -1946,6 +2013,111 @@
           "deliverable": "tools/context_pack.py,tools/test_context_pack.py,docs/tasks/README.md",
           "evidence": "tools/test_context_pack.py-7/7,tools/measure_context_pack.py,docs/AGENTIC_WORKFLOW_ROADMAP.md,CI-52599248893-AUDIT-52599247999-REPRO-52599247985"
         }
+      }
+    },
+    {
+      "seq": 51,
+      "revision": 29,
+      "task_id": "DEV-5",
+      "operation": "READY",
+      "from_status": "QUEUED",
+      "to_status": "READY_FOR_CODEX",
+      "actor": "user",
+      "at": "2026-12-29T20:48:57Z",
+      "details": {}
+    },
+    {
+      "seq": 52,
+      "revision": 30,
+      "task_id": "DEV-5",
+      "operation": "ACQUIRE",
+      "from_status": "READY_FOR_CODEX",
+      "to_status": "IN_PROGRESS",
+      "actor": "user",
+      "at": "2026-12-29T20:48:58Z",
+      "details": {
+        "authorization_ref": "Autorizzo l'esecuzione di DEV-5 — Diagnostica compatta CI",
+        "branch": "feature/identity-engine-complete"
+      }
+    },
+    {
+      "seq": 53,
+      "revision": 31,
+      "task_id": "DEV-3.1",
+      "operation": "CONTRACT_REVIEW",
+      "from_status": "DONE",
+      "to_status": "DONE",
+      "actor": "Codex",
+      "at": "2026-12-29T20:49:10Z",
+      "details": {
+        "reason": "Allineamento documentale residuo richiesto dall'utente; DEV-3.1 resta DONE e storico/evidenze/esiti invariati.",
+        "verification_required": [
+          "Preservare gli esiti NON VERIFICATO della revisione autorizzata; non richiedere le verifiche Cloud residue né bloccare DEV-4 per la loro assenza.",
+          "Riutilizzare le evidenze esistenti di riparazione selettiva e toolchain, senza ripetere collaudi validi o provisioning.",
+          "Eseguire e registrare soltanto i gate pertinenti; mantenere distinti limiti osservati, prove mancanti e risultati PASS."
+        ]
+      }
+    },
+    {
+      "seq": 54,
+      "revision": 32,
+      "task_id": "DEV-5",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "codex",
+      "at": "2026-12-29T21:03:46Z",
+      "details": {
+        "checkpoint_sequence": 2
+      }
+    },
+    {
+      "seq": 55,
+      "revision": 33,
+      "task_id": "DEV-3.1",
+      "operation": "CONTRACT_REVIEW",
+      "from_status": "DONE",
+      "to_status": "DONE",
+      "actor": "Codex",
+      "at": "2026-12-29T21:04:51Z",
+      "details": {
+        "reason": "Allineamento autorizzato di verification_required e divieti residui: gli esiti NON VERIFICATO e le evidenze restano invariati e DEV-3.1 non viene riaperto.",
+        "verification_required": [
+          "Preservare gli esiti NON VERIFICATO della revisione autorizzata; non richiedere le verifiche Cloud residue né bloccare DEV-4 per la loro assenza.",
+          "Riutilizzare le evidenze esistenti di riparazione selettiva e toolchain, senza ripetere collaudi validi o provisioning.",
+          "Eseguire e registrare soltanto i gate pertinenti; mantenere distinti limiti osservati, prove mancanti e risultati PASS."
+        ],
+        "prohibited": [
+          "Non modificare codice applicativo, main, versioni, tag o release; nessun merge o Candidate.",
+          "Non cancellare cache valide, non ripetere collaudi già validi senza necessità, non esporre credenziali.",
+          "Non rappresentare gli esiti NON VERIFICATO come PASS. L'assenza delle verifiche Cloud residue non blocca DEV-4 secondo i criteri revisionati; ogni incarico successivo richiede comunque autorizzazione distinta."
+        ]
+      }
+    },
+    {
+      "seq": 56,
+      "revision": 34,
+      "task_id": "DEV-5",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "codex",
+      "at": "2026-12-29T21:05:15Z",
+      "details": {
+        "checkpoint_sequence": 3
+      }
+    },
+    {
+      "seq": 57,
+      "revision": 35,
+      "task_id": "DEV-5",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "codex",
+      "at": "2026-12-29T21:09:23Z",
+      "details": {
+        "checkpoint_sequence": 4
       }
     }
   ]

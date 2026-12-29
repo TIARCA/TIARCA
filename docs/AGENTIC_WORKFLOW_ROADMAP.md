@@ -35,7 +35,7 @@ TIARCA già possiede `tools/ci_gradle.py`, `install_pinned_gradle.sh`, `prepare_
 | DEV-3 | DONE | Inventario test/invarianti, selezione d'impatto fail-closed, riuso prove per SHA/fingerprint esatti e test sintetici integrati in CI. |
 | DEV-3.1 | DONE con criteri residui riesaminati | Revisione autorizzata ed evidenze disponibili documentate; recepimento automatico Start Skill, esecuzione integrale del nuovo Install script e persistenza cache fra sessioni restano NON VERIFICATI. |
 | DEV-4 | DONE | Context pack TIARCA e tre confronti misurati documentati; test mirati e CI completa PASS sul commit pubblicato. |
-| DEV-5 | In coda, non autorizzato | Diagnostica compatta di fallimenti CI/build/test/benchmark, log e artifact già prodotti, impronte, classificazione causa certa/ipotesi, prossimo comando; casi simulati e reali senza ripetere job inutilmente. |
+| DEV-5 | In corso | Diagnostica compatta deterministica su log testuali con output testo/JSON, classificazione e impronta; integrazione CI, test sintetici e confronto con un log reale già prodotto. |
 | DEV-6 | In coda, non autorizzato | Validazione end-to-end con task rappresentativi, confronto prima/dopo a parità di perimetro e gate, consolidamento, riesame di tutti gli esiti FAIL e NON VERIFICATO e scelta esplicita dell'attività funzionale da riprendere. |
 
 DEV-2 definisce le fonti autorevoli: `docs/tasks/registry.json` possiede contratto, stato, autorizzazione, checkpoint, evidenze e impedimenti; questa roadmap possiede obiettivi e sequenza delle fasi metodo; `docs/SUSPENDED_WORK_REGISTER.md` conserva evidenze tecniche e stato sorgente degli interventi funzionali sospesi. La conclusione non promuove o autorizza automaticamente un incarico successivo. Non implementare tutte le fasi in un solo blocco; ciascuna ha perimetro e verifica autonomi. Prima di ogni fase leggere solo AGENTS, coordinamento, registro/attività e sorgenti pertinenti; acquisire lo stato GitHub live con una lettura mirata; riusare evidenze immutabili legate a SHA e input, non la memoria come stato corrente. Evitare scansioni e log integrali; filtrare prima di trasmettere al modello; eseguire analisi ripetibili con script. Conservare checkpoint e riferimenti invece di riscrivere riassunti interi. Escalare solo quando mancano evidenze, l'architettura è ambigua o il rischio richiede controllo più profondo; non cambiare autonomamente modello/effort. Alla chiusura: parent/HEAD, file modificati, test effettivi e non verificati, prossimo passo. Misurare letture, byte, comandi, tempo e ripetizioni; quota effettiva solo se osservabile.
@@ -175,7 +175,7 @@ un secondo avvio indipendente.
 | Sessioni indipendenti e persistenza | NON VERIFICATO | È identificata solo la sessione corrente. Nessuna prova lega una seconda sessione indipendente agli stessi percorsi o dimostra il riuso della cache senza download duplicati. |
 | CI sullo SHA pubblicato | PASS | Sul commit `63b3d33d6863a4943523f586519210e3d15bf25f`: [CI run 52540611937](https://github.com/TIARCA/TIARCA/actions/runs/52540611937), [audit 4.5 run 52540612011](https://github.com/TIARCA/TIARCA/actions/runs/52540612011) e [riproducibilità run 52540611956](https://github.com/TIARCA/TIARCA/actions/runs/52540611956) conclusi SUCCESS. I job del bootstrap, lifecycle e preflight passano anche nella CI pubblicata. |
 
-DEV-3.1 è registrato **BLOCKED** per i due gate non osservabili: configurazione Install/Start pubblicata e persistenza in una sessione indipendente. Non avviare DEV-4. Nessun file applicativo, versione, tag, release o `main` è stato modificato.
+Al checkpoint originario DEV-3.1 era **BLOCKED** per i gate Cloud non osservabili e l'istruzione allora corrente era non avviare DEV-4. Quella istruzione storica è stata superata dalla revisione autorizzata qui sotto; DEV-3.1 è DONE secondo i criteri rivisti e DEV-4 è stato poi autorizzato e completato. Gli esiti non verificati restano tali.
 
 ### Revisione autorizzata dei residui DEV-3.1
 
@@ -227,3 +227,57 @@ SHA `90de9fdd74774a83fe42bd4d831cab125d1e3c72` è PASS: [CI
 52599248893](https://github.com/TIARCA/TIARCA/actions/runs/52599248893), [audit
 4.5 52599247999](https://github.com/TIARCA/TIARCA/actions/runs/52599247999) e
 [riproducibilità 52599247985](https://github.com/TIARCA/TIARCA/actions/runs/52599247985).
+
+## DEV-5 — Diagnostica compatta CI
+
+Implementazione in `tools/diagnose_failure.py`, senza duplicare i parser e gli
+auditor già presenti per Gradle, Lua stress, riproducibilità, repository audit,
+benchmark e provisioning. L'input è un log testuale esistente; l'output è testo
+compatto o JSON schema 1 con metadati GitHub, comando/exit code, test e sorgente
+quando ricavabili, righe, classificazione, impronta, riferimenti e prossimo
+comando. L'analisi segnala esplicitamente log vuoti, categoria sconosciuta,
+ambiguità, timeout, cancellazioni e infrastruttura. Le credenziali riconoscibili
+sono oscurate. Non modifica codice, non rilancia workflow e non deduce PASS.
+
+La fixture `tools/fixtures/dev5-ci-lifecycle-failure.log` è un estratto
+sanitizzato dal log CI reale [run 52538444753, job 162549677908](https://github.com/TIARCA/TIARCA/actions/runs/52538444753/job/162549677908), SHA
+`7a73c1dd529547107fe9047f4fa35c1d5064a1de`: test lifecycle fallito con
+`AssertionError: 23 != 24` (log righe 309–320, step “Test task lifecycle”).
+La lettura ampia sanificata del job conteneva 358 righe e 28.207 byte. Sulla
+stessa input il riepilogo testo misura 810 byte/12 righe (riduzione byte 97,13%,
+righe 96,65%); il JSON pretty misura 1.958 byte/54 righe (riduzione byte
+93,06%, righe 84,92%). Elaborazione JSON osservata 28,254 ms in quella misura;
+il riepilogo testo riportò 29,618 ms in esecuzione separata. Il tempo varia fra
+esecuzioni. GitHub CLI riceveva HTTP 403 per log/artifact; il connettore GitHub
+ha reso disponibile il log e il riferimento all'artifact `dependency-inventory-Fdroid`
+(`18152905519`, generato dal job F-Droid passato). L'artifact è stato recuperato
+come riferimento ma non usato per diagnosticare il job Standard fallito.
+L'output conserva test, assertion, categoria, SHA, job/step, comando, exit code e riferimento, ma omette
+gran parte del contesto ambiente. Il job Android F-Droid dello stesso run è
+PASS e il job Native Lua è PASS, quindi il fallimento non è attribuito a quelle
+categorie.
+
+Secondo caso live, senza riesecuzione: [run 52522948564, job Native Lua
+162496729747](https://github.com/TIARCA/TIARCA/actions/runs/52522948564/job/162496729747), SHA
+`9047b7e6f6000fae69129003fd50f0d06bd4c55b`. La step stress terminò con
+`The operation was canceled` alla riga 357 del log. La diagnostica restituisce
+`external-cancellation`, causa non determinabile e nessuna riga primaria di
+errore; non attribuisce il risultato a un difetto Lua. Il run è concluso
+cancelled; il motivo esterno specifico resta non verificato.
+
+Le fixture sintetiche coprono Actions, Gradle/Android, JUnit/Robolectric,
+C/JNI/CMake/NDK, Lua stress, audit/riproducibilità, benchmark IRC/AutoMod e
+bootstrap Cloud, oltre a log ambiguo, errori multipli, warning, cascata,
+timeout, cancellazione, log incompleto, nessun errore, segreti e artefatto
+mancante. La stabilità verificata è quella dell'impronta, non dei tempi di
+elaborazione. La sintesi non garantisce di preservare ogni dettaglio del log;
+per cause multiple o incomplete rimanda ai riferimenti originali. I byte
+misurati sono volume testuale, non consumo di quota.
+
+Come riferimento, `tuxnowar/Federica/tools/diagnose_failure.py` al blob
+`6f4a8fcf0675b906da1d6138403624b9e45b546b` restringe i log Python al blocco
+FAIL, cerca assertion/posizioni e produce una sola riga sanificata. TIARCA ne
+riusa l'approccio di filtraggio e redazione, estendendolo ai metadati Actions,
+formati JSON/testo, righe log originali, categorie TIARCA, impronte, ambiguità,
+timeout/cancellazioni/infrastruttura e log/artifact mancanti. La CI esegue il
+test sintetico dedicato.

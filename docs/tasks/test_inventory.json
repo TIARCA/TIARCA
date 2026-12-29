@@ -23,6 +23,10 @@
       "argv": ["python3", "tools/test_context_pack.py"],
       "source": ".github/workflows/ci.yml > jobs.test > Test deterministic TIARCA context packs"
     },
+    "diagnostic_tests": {
+      "argv": ["python3", "tools/test_diagnose_failure.py"],
+      "source": ".github/workflows/ci.yml > jobs.test > Test compact CI failure diagnostics"
+    },
     "translation_checks": {
       "steps": [["python3", "tools/translation_structure_audit.py"], ["python3", "tools/sync_release_home.py", "--check"]],
       "source": ".github/workflows/ci.yml > jobs.test > Audit translation resources / Verify release home is synchronized"
@@ -107,7 +111,7 @@
       "id": "tooling_and_method_docs",
       "paths": ["tools/**", "docs/AGENTIC_WORKFLOW_ROADMAP.md", "docs/audit/COORDINATION.md"],
       "invariants": ["tool inputs and selected checks are deterministic", "evidence reuse requires exact source and inventory fingerprints", "existing repository tools are reused rather than duplicated"],
-      "commands": ["context_pack_tests", "preflight_tests"],
+      "commands": ["context_pack_tests", "diagnostic_tests", "preflight_tests"],
       "full_gate": false
     },
     {

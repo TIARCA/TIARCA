@@ -144,6 +144,38 @@ class LifecycleTests(unittest.TestCase):
             life.review_acceptance(self.path, "DEV-TEST", 2, "user", "bad review",
                                    [{"id": "other", "description": "bad"}])
 
+    def test_verification_review_preserves_done_status_and_evidence(self):
+        done = task("DEV-TEST", "DONE")
+        original_evidence = copy.deepcopy(done["evidence"])
+        self.write(state([done]))
+        revised = ["Keep the recorded nonverified outcomes unchanged."]
+        updated = life.review_acceptance(self.path, "DEV-TEST", 1, "user",
+                                         "Align residual instructions with accepted criteria.",
+                                         verification=revised)
+        reviewed = life.task_map(updated)["DEV-TEST"]
+        self.assertEqual("DONE", reviewed["status"])
+        self.assertEqual(original_evidence, reviewed["evidence"])
+        self.assertEqual(revised, reviewed["verification_required"])
+        self.assertEqual("CONTRACT_REVIEW", updated["events"][-1]["operation"])
+
+    def test_contract_review_can_align_verification_and_prohibitions(self):
+        done = task("DEV-TEST", "DONE")
+        original_acceptance = copy.deepcopy(done["acceptance"])
+        self.write(state([done]))
+        verification = ["Keep unknown outcomes explicit."]
+        prohibited = ["Do not report unverified checks as PASS."]
+        updated = life.review_acceptance(self.path, "DEV-TEST", 1, "user", "align contract",
+                                         verification=verification, prohibited=prohibited)
+        reviewed = life.task_map(updated)["DEV-TEST"]
+        self.assertEqual("DONE", reviewed["status"])
+        self.assertEqual(original_acceptance, reviewed["acceptance"])
+        self.assertEqual(verification, reviewed["verification_required"])
+        self.assertEqual(prohibited, reviewed["prohibited"])
+        self.assertEqual("CONTRACT_REVIEW", updated["events"][-1]["operation"])
+        with self.assertRaisesRegex(life.LifecycleError, "acceptance criteria can be reviewed only"):
+            life.review_acceptance(self.path, "DEV-TEST", 2, "user", "cannot reopen done criteria",
+                                   criteria=original_acceptance)
+
     def test_lock_collision_fails_without_mutation(self):
         before = self.path.read_bytes()
         with life.registry_lock(self.path):

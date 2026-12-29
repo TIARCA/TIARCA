@@ -1,0 +1,45 @@
+{
+  "category": "github-actions",
+  "cause": {
+    "certainty": "non determinabile",
+    "summary": "2026-12-29T12:43:31.0560254Z ##[error]The operation was canceled."
+  },
+  "detected_categories": [
+    "github-actions"
+  ],
+  "fingerprint": "04a0e4cbaf3eefd79df6",
+  "input": {
+    "bytes": 66,
+    "lines": 1
+  },
+  "lines": {
+    "cancellations": [
+      357
+    ],
+    "cascading": [],
+    "infrastructure": [],
+    "primary": null,
+    "timeouts": [],
+    "warnings": []
+  },
+  "metadata": {
+    "command": null,
+    "exit_code": null,
+    "job": "Native Lua",
+    "run": "52522948564",
+    "sha": "9047b7e6f6000fae69129003fd50f0d06bd4c55b",
+    "step": "Stress native Lua at 5, 10, 25 and 50 messages per second",
+    "workflow": "CI"
+  },
+  "next_command": "Inspect the failed Actions step and its uploaded logs/artifacts.",
+  "references": {
+    "artifact_status": [],
+    "artifacts": [],
+    "log": "https://github.com/TIARCA/TIARCA/actions/runs/52522948564/job/162496729747"
+  },
+  "schema_version": 1,
+  "source": null,
+  "status": "external-cancellation",
+  "summary": "[external-cancellation] github-actions (non determinabile)\nCI: CI · 52522948564 · Native Lua · Stress native Lua at 5, 10, 25 and 50 messages per second · 9047b7e6f6000fae69129003fd50f0d06bd4c55b\nCausa: 2026-12-29T12:43:31.0560254Z ##[error]The operation was canceled.\nImpronta: 04a0e4cbaf3eefd79df6\nLog line: n/d · Test: n/d · File: n/d\nSegnali: cascata=0, warning=0, timeout=0, cancellazioni=1, infrastruttura=0\nProssimo passo: Inspect the failed Actions step and its uploaded logs/artifacts.",
+  "test": null
+}

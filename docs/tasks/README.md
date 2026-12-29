@@ -95,7 +95,42 @@ incerto. I byte descrivono letture locali del processo, non consumo di quota.
 Le misure sono confronti d'orientamento su questo checkout e non attestano una
 riduzione di quota.
 
-Una revisione autorizzata dei criteri residui su task inattivo `BLOCKED` o
-`QUEUED` si registra con `review` e un file JSON con gli stessi ID criterio.
-L'operazione richiede revisione attesa, motivo e lock, aggiunge evento
-`CRITERIA_REVIEW` e non cambia lo stato né l'autorizzazione del task.
+## Diagnostica compatta dei log CI
+
+`tools/diagnose_failure.py` classifica log testuali già prodotti e restituisce
+una sintesi leggibile oppure JSON stabile (`schema_version: 1`). Non rilancia
+job e non modifica sorgenti. I parser e gli auditor specifici restano la fonte
+di dettaglio per Gradle, Lua stress, riproducibilità, repository audit e
+benchmark; il diagnostico li correla e propone il prossimo comando mirato.
+
+```sh
+python3 tools/diagnose_failure.py build/ci.log --workflow CI --run 123 \
+  --job 'Android (Standard)' --step 'Run unit tests' --sha <full-sha> \
+  --command './gradlew :app:testStandardDebugUnitTest' --exit-code 1 \
+  --artifact 'repository-audit-lint-Standard'
+python3 tools/diagnose_failure.py build/ci.log --format json
+python3 tools/diagnose_failure.py build/ci.log --format json --measure
+cat build/ci.log | python3 tools/diagnose_failure.py - --format json
+python3 tools/test_diagnose_failure.py
+```
+
+I log originali e gli artifact restano i riferimenti di prova. Il tool redige
+token e credenziali riconoscibili, segnala log vuoti/incompleti, ambiguità,
+timeout, cancellazioni e infrastruttura e non promuove assenza di errori a
+PASS. Le impronte sono SHA-256 troncate su categoria, stato e firma normalizzata;
+non sostituiscono SHA, workflow o riferimenti originali.
+Il risultato predefinito è deterministico; `--measure` aggiunge il tempo
+osservazionale, che varia fra esecuzioni.
+Gli artifact possono essere dichiarati con `file:<path>` (esistenza verificata),
+`missing:<riferimento>` o `unavailable:<riferimento>`; un URL viene solo
+conservato e non scaricato.
+
+Una revisione autorizzata dei criteri su task inattivo `BLOCKED` o `QUEUED` si
+registra con `review` e un file JSON con gli stessi ID criterio. Una correzione
+alle sole istruzioni di verifica può essere registrata anche su un task
+completato: usare `--verification-json` con una lista non vuota di stringhe.
+Le restrizioni si possono allineare nello stesso evento tramite
+`--prohibited-json` con una lista non vuota di stringhe.
+Entrambe le forme richiedono revisione attesa, motivo e lock, aggiungono un
+evento `CRITERIA_REVIEW` o `CONTRACT_REVIEW` e non cambiano stato,
+autorizzazione, storico delle transizioni o prove già registrate.

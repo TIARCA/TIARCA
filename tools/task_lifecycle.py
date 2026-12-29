@@ -194,7 +194,7 @@ def validate_state(state: dict) -> list[str]:
             errors.append("event refers to missing task or invalid status")
             continue
         if source is not None and destination not in ALLOWED.get(source, set()) and not (
-                event.get("operation") in {"CHECKPOINT", "CRITERIA_REVIEW"} and source == destination):
+                event.get("operation") in {"CHECKPOINT", "CRITERIA_REVIEW", "CONTRACT_REVIEW"} and source == destination):
             errors.append("illegal transition in event log for " + task_id)
         if source is not None and last_status.get(task_id) != source:
             errors.append("event history is discontinuous for " + task_id)
@@ -407,26 +407,50 @@ def checkpoint(path: Path, root: Path, task_id: str, expected_revision: int,
 
 
 def review_acceptance(path: Path, task_id: str, expected_revision: int, actor: str,
-                      reason: str, criteria: list[dict]) -> dict:
-    """Record an explicitly authorized revision of criteria on an inactive task."""
+                      reason: str, criteria: list[dict] | None = None,
+                      verification: list[str] | None = None,
+                      prohibited: list[str] | None = None) -> dict:
+    """Record an explicitly authorized contract clarification without reopening a task."""
     if not _nonempty(reason):
         raise LifecycleError("criteria review requires a reason")
-    if not isinstance(criteria, list) or not criteria:
+    if criteria is None and verification is None and prohibited is None:
+        raise LifecycleError("review requires contract fields")
+    if criteria is not None and (not isinstance(criteria, list) or not criteria):
         raise LifecycleError("criteria review requires a nonempty acceptance list")
+    if verification is not None and (not isinstance(verification, list) or
+                                     not verification or
+                                     any(not _nonempty(item) for item in verification)):
+        raise LifecycleError("verification review requires nonempty string instructions")
+    if prohibited is not None and (not isinstance(prohibited, list) or
+                                   not prohibited or
+                                   any(not _nonempty(item) for item in prohibited)):
+        raise LifecycleError("prohibited review requires nonempty string instructions")
 
     def change(state: dict) -> None:
         task = _task(state, task_id)
-        if task["status"] not in {"BLOCKED", "QUEUED"}:
-            raise LifecycleError("criteria can be reviewed only on an inactive BLOCKED or QUEUED task")
-        old_ids = {item["id"] for item in task["acceptance"]}
-        new_ids = [item.get("id") for item in criteria if isinstance(item, dict)]
-        if len(new_ids) != len(criteria) or set(new_ids) != old_ids or len(set(new_ids)) != len(new_ids):
-            raise LifecycleError("criteria review must preserve the existing unique criterion IDs")
-        if any(not _nonempty(item.get("description")) for item in criteria):
-            raise LifecycleError("each reviewed criterion needs a description")
-        task["acceptance"] = copy.deepcopy(criteria)
-        append_event(state, task, "CRITERIA_REVIEW", task["status"], actor,
-                     {"reason": reason, "acceptance": criteria})
+        if task["status"] == "IN_PROGRESS":
+            raise LifecycleError("cannot review the contract of an active task")
+        if criteria is not None and task["status"] not in {"BLOCKED", "QUEUED"}:
+            raise LifecycleError("acceptance criteria can be reviewed only on an inactive BLOCKED or QUEUED task")
+        details = {"reason": reason}
+        if criteria is not None:
+            old_ids = {item["id"] for item in task["acceptance"]}
+            new_ids = [item.get("id") for item in criteria if isinstance(item, dict)]
+            if len(new_ids) != len(criteria) or set(new_ids) != old_ids or len(set(new_ids)) != len(new_ids):
+                raise LifecycleError("criteria review must preserve the existing unique criterion IDs")
+            if any(not _nonempty(item.get("description")) for item in criteria):
+                raise LifecycleError("each reviewed criterion needs a description")
+            task["acceptance"] = copy.deepcopy(criteria)
+            details["acceptance"] = criteria
+        if verification is not None:
+            task["verification_required"] = copy.deepcopy(verification)
+            details["verification_required"] = verification
+        if prohibited is not None:
+            task["prohibited"] = copy.deepcopy(prohibited)
+            details["prohibited"] = prohibited
+        append_event(state, task,
+                     "CONTRACT_REVIEW" if verification is not None or prohibited is not None else "CRITERIA_REVIEW",
+                     task["status"], actor, details)
     return mutate(path, expected_revision, "CRITERIA_REVIEW", actor, change)
 
 
@@ -543,6 +567,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--to", choices=sorted(STATES))
     parser.add_argument("--reason")
     parser.add_argument("--acceptance-json", type=Path)
+    parser.add_argument("--verification-json", type=Path)
+    parser.add_argument("--prohibited-json", type=Path)
     parser.add_argument("--evidence", action="append", default=[], metavar="CRITERION=REFERENCE")
     args = parser.parse_args(argv)
     root = args.registry.resolve().parents[2] if args.registry.resolve().parent.name == "tasks" else ROOT
@@ -590,14 +616,18 @@ def main(argv: list[str] | None = None) -> int:
             updated = transition(args.registry, args.task_id, args.expected_revision,
                                  actor, args.to, args.reason, parsed)
         elif args.command == "review":
-            if not args.acceptance_json:
-                raise LifecycleError("review requires --acceptance-json")
+            criteria = verification = prohibited = None
             try:
-                criteria = json.loads(args.acceptance_json.read_text(encoding="utf-8"))
+                if args.acceptance_json:
+                    criteria = json.loads(args.acceptance_json.read_text(encoding="utf-8"))
+                if args.verification_json:
+                    verification = json.loads(args.verification_json.read_text(encoding="utf-8"))
+                if args.prohibited_json:
+                    prohibited = json.loads(args.prohibited_json.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError) as error:
-                raise LifecycleError("cannot read acceptance JSON: " + str(error)) from error
+                raise LifecycleError("cannot read review JSON: " + str(error)) from error
             updated = review_acceptance(args.registry, args.task_id, args.expected_revision,
-                                        actor, args.reason or "", criteria)
+                                        actor, args.reason or "", criteria, verification, prohibited)
         else:
             raise LifecycleError("unsupported operation")
         print("PASS %s: %s revision %d" % (args.command, args.task_id, updated["revision"]))

@@ -1,0 +1,54 @@
+{
+  "category": "ci-tooling",
+  "cause": {
+    "certainty": "accertata",
+    "summary": "2026-12-29T14:12:15.5178525Z AssertionError: 23 != 24"
+  },
+  "detected_categories": [
+    "github-actions",
+    "ci-tooling",
+    "bootstrap-cloud",
+    "java-robolectric-junit"
+  ],
+  "fingerprint": "3056884d0d5a4fe8de27",
+  "input": {
+    "bytes": 28207,
+    "lines": 358
+  },
+  "lines": {
+    "cancellations": [],
+    "cascading": [],
+    "infrastructure": [],
+    "primary": 315,
+    "timeouts": [],
+    "warnings": [
+      70,
+      342
+    ]
+  },
+  "metadata": {
+    "command": "python tools/test_task_lifecycle.py",
+    "exit_code": 1,
+    "job": "Android (Standard)",
+    "run": "52538444753",
+    "sha": "7a73c1dd529547107fe9047f4fa35c1d5064a1de",
+    "step": "Test task lifecycle",
+    "workflow": "CI"
+  },
+  "next_command": "python tools/test_task_lifecycle.py",
+  "processing_ms": 28.254,
+  "references": {
+    "artifact_status": [
+      "referenced"
+    ],
+    "artifacts": [
+      "https://api.github.com/repos/TIARCA/TIARCA/actions/artifacts/18152905519"
+    ],
+    "log": "https://github.com/TIARCA/TIARCA/actions/runs/52538444753/job/162549677908"
+  },
+  "schema_version": 1,
+  "source": "tools/test_task_lifecycle.py:164",
+  "status": "failure",
+  "summary": "[failure] ci-tooling (accertata)\nCI: CI · 52538444753 · Android (Standard) · Test task lifecycle · 7a73c1dd529547107fe9047f4fa35c1d5064a1de\nComando: python tools/test_task_lifecycle.py (exit 1)\nCausa: 2026-12-29T14:12:15.5178525Z AssertionError: 23 != 24\nImpronta: 3056884d0d5a4fe8de27\nLog line: 315 · Test: __main__.LifecycleTests.test_real_registry_is_not_mutated_by_synthetic_fixture · File: tools/test_task_lifecycle.py:164\nSegnali: cascata=0, warning=2, timeout=0, cancellazioni=0, infrastruttura=0\nProssimo passo: python tools/test_task_lifecycle.py\nElaborazione: 28.254 ms",
+  "test": "__main__.LifecycleTests.test_real_registry_is_not_mutated_by_synthetic_fixture"
+}
