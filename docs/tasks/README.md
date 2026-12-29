@@ -71,3 +71,31 @@ La chiusura non autorizza il task successivo. `DONE` e `CANCELLED` sono terminal
 ## Ripresa dopo interruzione
 
 Leggere `status`, validare il registro e poi `resume` sul task corrente. Il checkpoint include SHA HEAD, branch, percorsi modificati con stato Git e hash dei file leggibili, riepilogo e azione successiva. Commit che toccano solo il registro possono essere ignorati nel confronto HEAD; cambiamenti al codice o al worktree bloccano la ripresa fino a revisione esplicita. Il tool non risolve conflitti né ripristina file.
+
+## Context pack
+
+`tools/context_pack.py` costruisce riferimenti a file e righe per i pacchetti
+TIARCA `identity`, `automod` e `preset`, oltre alle aree Java/C/Lua/XML/Gradle,
+alla documentazione e a un percorso Git-tracked esplicito. È un navigatore
+deterministico basato su riferimenti revisionati nel sorgente: non introduce
+servizi, embedding o copie di strumenti esistenti. Esempi:
+
+```sh
+python tools/context_pack.py --area identity
+python tools/context_pack.py --area automod --symbol NativeLuaRuntime --json
+python tools/context_pack.py --path app/src/main/java/io/mrarm/irc/MainActivity.java
+python tools/measure_context_pack.py
+python tools/test_context_pack.py
+```
+
+Ogni riferimento comprende percorso, riga, tipo e byte letti. Simboli assenti,
+percorsi non tracciati, riferimenti stantii e risultati troncati sono espliciti;
+allargare il contesto o usare i gate CI completi quando l'impatto è condiviso o
+incerto. I byte descrivono letture locali del processo, non consumo di quota.
+Le misure sono confronti d'orientamento su questo checkout e non attestano una
+riduzione di quota.
+
+Una revisione autorizzata dei criteri residui su task inattivo `BLOCKED` o
+`QUEUED` si registra con `review` e un file JSON con gli stessi ID criterio.
+L'operazione richiede revisione attesa, motivo e lock, aggiunge evento
+`CRITERIA_REVIEW` e non cambia lo stato né l'autorizzazione del task.

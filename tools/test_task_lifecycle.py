@@ -131,6 +131,19 @@ class LifecycleTests(unittest.TestCase):
         with self.assertRaisesRegex(life.LifecycleError, "revision conflict"):
             life.mark_ready(self.path, "DEV-TEST", 0, "user")
 
+    def test_explicit_criteria_review_is_recorded_and_preserves_ids(self):
+        blocked = task("DEV-TEST", "BLOCKED")
+        blocked["impediments"] = ["external gate"]
+        self.write(state([blocked]))
+        revised = [{"id": "result", "description": "document the verified outcome and limits"}]
+        updated = life.review_acceptance(self.path, "DEV-TEST", 1, "user", "explicit review", revised)
+        self.assertEqual(revised, life.task_map(updated)["DEV-TEST"]["acceptance"])
+        self.assertEqual("CRITERIA_REVIEW", updated["events"][-1]["operation"])
+        self.assertEqual("BLOCKED", life.task_map(updated)["DEV-TEST"]["status"])
+        with self.assertRaisesRegex(life.LifecycleError, "preserve the existing unique criterion IDs"):
+            life.review_acceptance(self.path, "DEV-TEST", 2, "user", "bad review",
+                                   [{"id": "other", "description": "bad"}])
+
     def test_lock_collision_fails_without_mutation(self):
         before = self.path.read_bytes()
         with life.registry_lock(self.path):

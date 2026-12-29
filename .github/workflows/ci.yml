@@ -141,6 +141,10 @@ jobs:
         if: matrix.flavor == 'Standard'
         run: python tools/test_task_lifecycle.py
 
+      - name: Test deterministic TIARCA context packs
+        if: matrix.flavor == 'Standard'
+        run: python tools/test_context_pack.py
+
       - name: Test selective verification preflight
         if: matrix.flavor == 'Standard'
         run: python tools/test_preflight.py

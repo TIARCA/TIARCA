@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 12,
-  "event_seq": 34,
-  "current_task_id": null,
+  "revision": 22,
+  "event_seq": 44,
+  "current_task_id": "DEV-3.1",
   "tasks": [
     {
       "id": "DEV-0",
@@ -306,27 +306,27 @@
       "acceptance": [
         {
           "id": "alignment",
-          "description": "Install script e Start Skill pubblicati e helper coerenti con sorgente verificata, con hash e identificativi configurazione."
+          "description": "Documentare allineamento helper/checkout osservabile; il recepimento automatico della Start Skill e l'esecuzione integrale del nuovo Install script restano entrambi NON VERIFICATI e non sono dichiarati PASS."
         },
         {
           "id": "cause",
-          "description": "Causa della cache assente identificata con evidenze e corretta; quattro JAR checksum-validi."
+          "description": "Documentare la causa osservata per helper/cache e distinguere ciò che non è attribuibile senza sessione indipendente."
         },
         {
           "id": "persistence",
-          "description": "Due sessioni realmente indipendenti identificate; la seconda riusa cache valida senza download duplicati, con evidenze prima/dopo."
+          "description": "Conservare come NON VERIFICATO il riuso della cache fra due sessioni indipendenti; la revisione autorizzata consente di proseguire senza attestarlo come PASS."
         },
         {
           "id": "repair",
-          "description": "Ripristino selettivo di un componente mancante o corrotto in ambiente isolato; componenti validi invariati; seconda esecuzione idempotente."
+          "description": "Riutilizzare l'evidenza esistente del ripristino selettivo isolato e documentarne il riferimento, senza ripetere il collaudo valido."
         },
         {
           "id": "toolchain",
-          "description": "JDK 17/21, SDK, licenze, proxy e Gradle wrapper verificati; nessun download duplicato di distribuzioni valide."
+          "description": "Riutilizzare l'evidenza esistente JDK/SDK/licenze/proxy/Gradle e checksum, senza provisioning o collaudi duplicati."
         },
         {
           "id": "gates",
-          "description": "Test mirati, registro e CI pertinente PASS sullo SHA pubblicato; evidenze e limiti documentati."
+          "description": "Test mirati, registro, documentazione e CI pertinente sul commit pubblicato PASS; limiti espliciti e nessuna evidenza assente promossa a PASS."
         }
       ],
       "verification_required": [
@@ -335,34 +335,71 @@
         "Se accesso Cloud o prova indipendente manca, registrare BLOCKED e non promuovere DEV-4.",
         "Validare registro e controllare CI pertinente sul commit esatto."
       ],
-      "status": "BLOCKED",
+      "status": "IN_PROGRESS",
       "authorization": {
-        "state": "NOT_AUTHORIZED"
+        "state": "GRANTED",
+        "authorized_by": "user",
+        "reference": "Revisione criteri residui autorizzata nel messaggio utente corrente.",
+        "at": "2026-12-29T19:29:12Z",
+        "branch": "feature/identity-engine-complete"
       },
       "checkpoint": {
         "sequence": 2,
-        "created_at": "2026-12-29T14:23:08Z",
-        "head": "7a73c1dd529547107fe9047f4fa35c1d5064a1de",
+        "created_at": "2026-12-29T19:32:37Z",
+        "head": "75484e8a9e1b0bc252d32c60aa5ab5364319182e",
         "branch": "feature/identity-engine-complete",
-        "summary": "Helper e cache live riallineati; JDK 17/21, SDK e wrapper verificati; Robolectric ripristinata e riusata al secondo setup; test mirati passano. Configurazione Install/Start e persistenza in sessione indipendente restano non verificabili.",
-        "next_action": "Registrare l’impedimento esterno, pubblicare il branch autorizzato e verificare CI; mantenere DEV-4 in coda.",
+        "summary": "Criteri riesaminati; context pack e test sintetici implementati, confronti misurati; gate CI del commit pubblicato pendente.",
+        "next_action": "Commit/push sul branch autorizzato; verificare CI del PR #346 e poi chiudere DEV-3.1 secondo i criteri rivisti, acquisire DEV-4.",
         "changed_paths": [
+          {
+            "path": ".github/workflows/ci.yml",
+            "git_status": " M",
+            "sha256": "f0ec9c2eba41f2c47496444035d98ddcfa844b8692a011d8d02430f7808601cb"
+          },
           {
             "path": "docs/AGENTIC_WORKFLOW_ROADMAP.md",
             "git_status": " M",
-            "sha256": "621a6227e54b1e9170b40ca89770978fc91f2f91dc36837126ed29ec18b5adcd"
+            "sha256": "ce7b1f727091c107502dd74193181e2140daba1c66cf39fc2fd5e86d45ab2d8c"
+          },
+          {
+            "path": "docs/tasks/README.md",
+            "git_status": " M",
+            "sha256": "f3228d2fca18947427283689228e327b079ec34a8f2dbdbe8861b73566013375"
+          },
+          {
+            "path": "docs/tasks/test_inventory.json",
+            "git_status": " M",
+            "sha256": "e5fe114286e3cd933192ad7affe6bbf74060df8106337b4b898a7ff974006050"
+          },
+          {
+            "path": "tools/context_pack.py",
+            "git_status": "??",
+            "sha256": "98b0bdb561581cb8863178ce8e93530840cc67a22ee7dfa18311a88b25359932"
+          },
+          {
+            "path": "tools/measure_context_pack.py",
+            "git_status": "??",
+            "sha256": "818a1b4447033d46e078c3af3884affa43381b568ffdeadcbaeab79ffabde051"
+          },
+          {
+            "path": "tools/task_lifecycle.py",
+            "git_status": " M",
+            "sha256": "42075676470029d2fe8dc64e6c736843310649bd73b15c1e6dcfc4b820be269e"
+          },
+          {
+            "path": "tools/test_context_pack.py",
+            "git_status": "??",
+            "sha256": "8e417608498fa71b73f5351aeda2e246be4e1182a078cc0513077cdcb29b07a8"
           },
           {
             "path": "tools/test_task_lifecycle.py",
             "git_status": " M",
-            "sha256": "3fef618a234236d50a3ebc97539d3c7b69dbf02e8cd88f7486d7a26feb14f41c"
+            "sha256": "af374ebd0d17f6e9858827f4db51d7f4ee95b6ad6a91d40bfeddbc40fada59fc"
           }
         ]
       },
       "evidence": [],
-      "impediments": [
-        "Non sono disponibili strumenti per leggere o pubblicare i campi Install script/Start Skill; è verificata una sola sessione, quindi manca la prova di due sessioni realmente indipendenti e della persistenza della cache tra esse."
-      ]
+      "impediments": []
     },
     {
       "id": "DEV-4",
@@ -1583,6 +1620,189 @@
           "toolchain": "docs/AGENTIC_WORKFLOW_ROADMAP.md#DEV-3.1",
           "gates": "docs/AGENTIC_WORKFLOW_ROADMAP.md#DEV-3.1"
         }
+      }
+    },
+    {
+      "seq": 35,
+      "revision": 13,
+      "task_id": "DEV-3.1",
+      "operation": "CRITERIA_REVIEW",
+      "from_status": "BLOCKED",
+      "to_status": "BLOCKED",
+      "actor": "user",
+      "at": "2026-12-29T19:28:30Z",
+      "details": {
+        "reason": "Revisione esplicitamente autorizzata: consentire DEV-4 mantenendo non verificati Start Skill automatico e persistenza tra sessioni indipendenti.",
+        "acceptance": [
+          {
+            "id": "alignment",
+            "description": "Documentare allineamento helper/checkout osservabile; l'eventuale recepimento automatico della Start Skill resta NON VERIFICATO e non è dichiarato PASS."
+          },
+          {
+            "id": "cause",
+            "description": "Documentare la causa osservata per helper/cache e distinguere ciò che non è attribuibile senza sessione indipendente."
+          },
+          {
+            "id": "persistence",
+            "description": "Conservare come NON VERIFICATO il riuso della cache fra due sessioni indipendenti; la revisione autorizzata consente di proseguire senza attestarlo come PASS."
+          },
+          {
+            "id": "repair",
+            "description": "Riutilizzare l'evidenza esistente del ripristino selettivo isolato e documentarne il riferimento, senza ripetere il collaudo valido."
+          },
+          {
+            "id": "toolchain",
+            "description": "Riutilizzare l'evidenza esistente JDK/SDK/licenze/proxy/Gradle e checksum, senza provisioning o collaudi duplicati."
+          },
+          {
+            "id": "gates",
+            "description": "Test mirati, registro, documentazione e CI pertinente sul commit pubblicato PASS; limiti espliciti e nessuna evidenza assente promossa a PASS."
+          }
+        ]
+      }
+    },
+    {
+      "seq": 36,
+      "revision": 14,
+      "task_id": "DEV-3.1",
+      "operation": "TRANSITION",
+      "from_status": "BLOCKED",
+      "to_status": "QUEUED",
+      "actor": "user",
+      "at": "2026-12-29T19:28:30Z",
+      "details": {
+        "reason": "Criteri residui riesaminati; nessuna evidenza mancante convertita in PASS.",
+        "evidence": {}
+      }
+    },
+    {
+      "seq": 37,
+      "revision": 15,
+      "task_id": "DEV-3.1",
+      "operation": "READY",
+      "from_status": "QUEUED",
+      "to_status": "READY_FOR_CODEX",
+      "actor": "user",
+      "at": "2026-12-29T19:28:30Z",
+      "details": {}
+    },
+    {
+      "seq": 38,
+      "revision": 16,
+      "task_id": "DEV-3.1",
+      "operation": "ACQUIRE",
+      "from_status": "READY_FOR_CODEX",
+      "to_status": "IN_PROGRESS",
+      "actor": "user",
+      "at": "2026-12-29T19:28:30Z",
+      "details": {
+        "authorization_ref": "Revisione criteri residui autorizzata nel messaggio utente corrente.",
+        "branch": "feature/identity-engine-complete"
+      }
+    },
+    {
+      "seq": 39,
+      "revision": 17,
+      "task_id": "DEV-3.1",
+      "operation": "TRANSITION",
+      "from_status": "IN_PROGRESS",
+      "to_status": "BLOCKED",
+      "actor": "Codex",
+      "at": "2026-12-29T19:29:00Z",
+      "details": {
+        "reason": "Allineata la formulazione dei criteri ai due residui utente, mantenuti NON VERIFICATI.",
+        "evidence": {}
+      }
+    },
+    {
+      "seq": 40,
+      "revision": 18,
+      "task_id": "DEV-3.1",
+      "operation": "CRITERIA_REVIEW",
+      "from_status": "BLOCKED",
+      "to_status": "BLOCKED",
+      "actor": "user",
+      "at": "2026-12-29T19:29:12Z",
+      "details": {
+        "reason": "Revisione esplicitamente autorizzata: consentire DEV-4 mantenendo non verificati recepimento automatico Start Skill ed esecuzione integrale nuovo Install script.",
+        "acceptance": [
+          {
+            "id": "alignment",
+            "description": "Documentare allineamento helper/checkout osservabile; il recepimento automatico della Start Skill e l'esecuzione integrale del nuovo Install script restano entrambi NON VERIFICATI e non sono dichiarati PASS."
+          },
+          {
+            "id": "cause",
+            "description": "Documentare la causa osservata per helper/cache e distinguere ciò che non è attribuibile senza sessione indipendente."
+          },
+          {
+            "id": "persistence",
+            "description": "Conservare come NON VERIFICATO il riuso della cache fra due sessioni indipendenti; la revisione autorizzata consente di proseguire senza attestarlo come PASS."
+          },
+          {
+            "id": "repair",
+            "description": "Riutilizzare l'evidenza esistente del ripristino selettivo isolato e documentarne il riferimento, senza ripetere il collaudo valido."
+          },
+          {
+            "id": "toolchain",
+            "description": "Riutilizzare l'evidenza esistente JDK/SDK/licenze/proxy/Gradle e checksum, senza provisioning o collaudi duplicati."
+          },
+          {
+            "id": "gates",
+            "description": "Test mirati, registro, documentazione e CI pertinente sul commit pubblicato PASS; limiti espliciti e nessuna evidenza assente promossa a PASS."
+          }
+        ]
+      }
+    },
+    {
+      "seq": 41,
+      "revision": 19,
+      "task_id": "DEV-3.1",
+      "operation": "TRANSITION",
+      "from_status": "BLOCKED",
+      "to_status": "QUEUED",
+      "actor": "Codex",
+      "at": "2026-12-29T19:29:12Z",
+      "details": {
+        "reason": "Revisione criteri residui applicata; limiti registrati e nessuna evidenza mancante convertita in PASS.",
+        "evidence": {}
+      }
+    },
+    {
+      "seq": 42,
+      "revision": 20,
+      "task_id": "DEV-3.1",
+      "operation": "READY",
+      "from_status": "QUEUED",
+      "to_status": "READY_FOR_CODEX",
+      "actor": "Codex",
+      "at": "2026-12-29T19:29:12Z",
+      "details": {}
+    },
+    {
+      "seq": 43,
+      "revision": 21,
+      "task_id": "DEV-3.1",
+      "operation": "ACQUIRE",
+      "from_status": "READY_FOR_CODEX",
+      "to_status": "IN_PROGRESS",
+      "actor": "user",
+      "at": "2026-12-29T19:29:12Z",
+      "details": {
+        "authorization_ref": "Revisione criteri residui autorizzata nel messaggio utente corrente.",
+        "branch": "feature/identity-engine-complete"
+      }
+    },
+    {
+      "seq": 44,
+      "revision": 22,
+      "task_id": "DEV-3.1",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-29T19:32:37Z",
+      "details": {
+        "checkpoint_sequence": 2
       }
     }
   ]
