@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 40,
-  "event_seq": 62,
-  "current_task_id": "DEV-6",
+  "revision": 42,
+  "event_seq": 64,
+  "current_task_id": null,
   "tasks": [
     {
       "id": "DEV-0",
@@ -631,35 +631,35 @@
       "verification_required": [
         "Confronto prima/dopo e limiti espliciti."
       ],
-      "status": "IN_PROGRESS",
+      "status": "DONE",
       "authorization": {
-        "state": "GRANTED",
-        "authorized_by": "user",
-        "reference": "Autorizzo l’esecuzione di DEV-6 — Validazione end-to-end del workflow agentico",
-        "at": "2026-12-29T21:31:33Z",
-        "branch": "feature/identity-engine-complete"
+        "state": "HISTORICAL"
       },
       "checkpoint": {
-        "sequence": 3,
-        "created_at": "2026-12-29T21:36:05Z",
-        "head": "c40879808d762b4678d9b7b6a216b234bebfd4e0",
+        "sequence": 4,
+        "created_at": "2026-12-29T21:42:21Z",
+        "head": "3f970940104bbf4dc3440db35fd796c9ac0d1deb",
         "branch": "feature/identity-engine-complete",
-        "summary": "Rapporto DEV-6 e procedura operativa completati; preflight full gate, diff limitato a roadmap/README/registro.",
-        "next_action": "Commit/push fast-forward sul branch autorizzato; attendere i gate pertinenti sullo SHA; chiudere via lifecycle con evidenze esatte.",
+        "summary": "Rapporto aggiornato con CI/audit/riproducibilità PASS sullo SHA 3f970940; branch remoto e worktree allineati; nessun codice app.",
+        "next_action": "Registrare DONE con evidenze per criterio; pubblicare registro/documenti aggiornati e verificare CI sullo SHA di chiusura.",
         "changed_paths": [
           {
             "path": "docs/AGENTIC_WORKFLOW_ROADMAP.md",
             "git_status": " M",
-            "sha256": "c1dcb95272f5902a64de0f05171e9874b5751614fe03eadbf2e738d8dc4b1af8"
-          },
-          {
-            "path": "docs/tasks/README.md",
-            "git_status": " M",
-            "sha256": "695f1e50c18e5f2b01891b40742876448da049c13bba55c0b27c6d45d0e25a16"
+            "sha256": "f716ddbcdba228533c8a12a116427ad7a2af9f9c359828bb6264bd604f2f9dca"
           }
         ]
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "acceptance_id": "deliverable",
+          "ref": "docs/AGENTIC_WORKFLOW_ROADMAP.md#DEV-6;docs/tasks/README.md#flusso-operativo-sintetico"
+        },
+        {
+          "acceptance_id": "evidence",
+          "ref": "tools/test_task_lifecycle.py:14/14;tools/test_preflight.py:6/6;tools/test_context_pack.py:7/7;tools/test_diagnose_failure.py:8/8;tools/test_codex_cloud_bootstrap.py:20/20;CI-52618968555;AUDIT-52618968603;REPRO-52618968588"
+        }
+      ],
       "impediments": []
     },
     {
@@ -2214,6 +2214,36 @@
       "at": "2026-12-29T21:36:05Z",
       "details": {
         "checkpoint_sequence": 3
+      }
+    },
+    {
+      "seq": 63,
+      "revision": 41,
+      "task_id": "DEV-6",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-29T21:42:21Z",
+      "details": {
+        "checkpoint_sequence": 4
+      }
+    },
+    {
+      "seq": 64,
+      "revision": 42,
+      "task_id": "DEV-6",
+      "operation": "TRANSITION",
+      "from_status": "IN_PROGRESS",
+      "to_status": "DONE",
+      "actor": "Codex",
+      "at": "2026-12-29T21:42:30Z",
+      "details": {
+        "reason": null,
+        "evidence": {
+          "deliverable": "docs/AGENTIC_WORKFLOW_ROADMAP.md#DEV-6;docs/tasks/README.md#flusso-operativo-sintetico",
+          "evidence": "tools/test_task_lifecycle.py:14/14;tools/test_preflight.py:6/6;tools/test_context_pack.py:7/7;tools/test_diagnose_failure.py:8/8;tools/test_codex_cloud_bootstrap.py:20/20;CI-52618968555;AUDIT-52618968603;REPRO-52618968588"
+        }
       }
     }
   ]
