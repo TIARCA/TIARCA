@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 47,
-  "event_seq": 69,
-  "current_task_id": "PVT-01",
+  "revision": 48,
+  "event_seq": 70,
+  "current_task_id": null,
   "tasks": [
     {
       "id": "DEV-0",
@@ -691,13 +691,9 @@
         "Rileggere la riga sorgente in docs/SUSPENDED_WORK_REGISTER.md e i documenti tecnici referenziati.",
         "Eseguire solo verifiche pertinenti autorizzate al momento della ripresa."
       ],
-      "status": "IN_PROGRESS",
+      "status": "BLOCKED",
       "authorization": {
-        "state": "GRANTED",
-        "authorized_by": "user",
-        "reference": "Autorizzo la riattivazione e l’esecuzione di PVT-01 nel messaggio utente corrente.",
-        "at": "2026-12-29T21:56:47Z",
-        "branch": "feature/identity-engine-complete"
+        "state": "NOT_AUTHORIZED"
       },
       "checkpoint": {
         "sequence": 3,
@@ -735,7 +731,9 @@
         ]
       },
       "evidence": [],
-      "impediments": [],
+      "impediments": [
+        "Implementazione e CI applicative PASS sul commit 6b60a0fd; resta indispensabile verificare su Android il flusso UI/IRC e il report del 27/12, il cui percorso non è disponibile. Nessun dispositivo è collegato. Procedura e risultati sono in docs/tasks/PVT-01.md."
+      ],
       "source": {
         "register": "docs/SUSPENDED_WORK_REGISTER.md",
         "status": "DA VERIFICARE",
@@ -2347,6 +2345,23 @@
       "at": "2026-12-29T22:05:48Z",
       "details": {
         "checkpoint_sequence": 3
+      }
+    },
+    {
+      "seq": 70,
+      "revision": 48,
+      "task_id": "PVT-01",
+      "operation": "TRANSITION",
+      "from_status": "IN_PROGRESS",
+      "to_status": "BLOCKED",
+      "actor": "Codex",
+      "at": "2026-12-29T22:13:45Z",
+      "details": {
+        "reason": "Implementazione e CI applicative PASS sul commit 6b60a0fd; resta indispensabile verificare su Android il flusso UI/IRC e il report del 27/12, il cui percorso non è disponibile. Nessun dispositivo è collegato. Procedura e risultati sono in docs/tasks/PVT-01.md.",
+        "evidence": {
+          "scope": "6b60a0fd7ee771c957f92b85606c4ed3bdc7873a",
+          "verification": "https://github.com/TIARCA/TIARCA/actions/runs/52623926043"
+        }
       }
     }
   ]

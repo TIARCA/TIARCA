@@ -71,10 +71,24 @@ l’associazione dello storico.
   JUnit/Robolectric mancavano dalla cache e il processo Java usava un proxy
   irraggiungibile. Dopo aver individuato `proxy:8080` e il truststore di sistema,
   la risoluzione è proseguita ma JitPack ha restituito HTTP 403 per le
-  dipendenze `chatlib-android-core`, `arscwriter` e `thememonkey`. **Test
-  automatici locali: NON VERIFICATI. Compilazione locale: NON VERIFICATA.**
-- PR preesistente #346 era verde su `01f5ad43`, che non include questa
-  correzione. Ciò non vale come prova per il commit PVT-01.
+  dipendenze `chatlib-android-core`, `arscwriter` e `thememonkey`. **Test e
+  compilazione locali: NON VERIFICATI.**
+- Sul commit applicativo `6b60a0fd7ee771c957f92b85606c4ed3bdc7873a`, CI run
+  [52623926043](https://github.com/TIARCA/TIARCA/actions/runs/52623926043) ha
+  superato unit test e build release Standard/F-Droid, verifica degli APK e
+  advisory; include `PrivateConversationVisibilityTest`. La CI esatta è PASS.
+  Repository audit [52623925818](https://github.com/TIARCA/TIARCA/actions/runs/52623925818)
+  e classificazione riproducibilità
+  [52623925852](https://github.com/TIARCA/TIARCA/actions/runs/52623925852)
+  sono PASS. L’audit riporta soltanto deprecazioni `Locale` già presenti in
+  `ChatUIDataLocaleTest`.
+- Workflow benchmark separato `TIARCA AutoMod benchmark v2`, run 52623916800:
+  il job `benchmark (minute)` è FALLITO allo step “Boot disposable emulator and
+  run six scenarios”; altri job erano ancora in corso al controllo. Il log
+  remoto non era scaricabile (HTTP 403), quindi causa e rilevanza per PVT sono
+  **NON VERIFICATE**. Non è stato usato come gate funzionale PVT.
+- La PR preesistente #346 era verde su `01f5ad43`, che non includeva questa
+  correzione; solo i run sopra sono prove successive al commit PVT-01.
 - **Verifica manuale Android: NON VERIFICATA.**
 
 ## Procedura manuale Android
