@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then exit 2; fi
-_tbase=/workspace/scratch/tiarca
+_tbase=${TIARCA_BASE:-/workspace/scratch/tiarca}
 _tjava=${1:-17}
 case $_tjava in 17|21) ;; *) return 2;; esac
 _troot=$(git -C "${TIARCA_PROJECT_ROOT:-$PWD}" rev-parse --show-toplevel 2>/dev/null) || _troot=/workspace/TIARCA
@@ -22,6 +22,6 @@ if [[ -n $_tproxy ]]; then export GRADLE_OPTS="${GRADLE_OPTS:-} $_tproxy"; fi
 unset ROBOLECTRIC_DEPENDENCY_DIR
 if [[ -f $_troot/tools/prepare_robolectric_jars.sh ]]; then
   _trobo=$_tbase/robolectric/$(sha256sum "$_troot/tools/prepare_robolectric_jars.sh" | cut -d' ' -f1)
-  if [[ -f $_trobo/.ready-$_tjava ]]; then export ROBOLECTRIC_DEPENDENCY_DIR=$_trobo; fi
+  export ROBOLECTRIC_DEPENDENCY_DIR=$_trobo
 fi
 unset _trobo _tbase _tjava _troot _tver _tclean _tparts _tp _tjoined _tproxy _tcm

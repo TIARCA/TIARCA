@@ -2,7 +2,7 @@
 # Paste this complete file into the Cloud Install script. It carries the
 # branch-independent provisioner and its two helpers outside the Git checkout.
 set -euo pipefail
-B=/workspace/scratch/tiarca
+B=${TIARCA_BASE:-/workspace/scratch/tiarca}
 mkdir -p "$B"
 write_helper() {
   local target=$1 content=$2
@@ -17,7 +17,7 @@ trap 'rm -rf "$helper_stage"' EXIT
 cat > "$helper_stage/activate.sh" <<'TIARCA_ACTIVATE'
 #!/usr/bin/env bash
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then exit 2; fi
-_tbase=/workspace/scratch/tiarca
+_tbase=${TIARCA_BASE:-/workspace/scratch/tiarca}
 _tjava=${1:-17}
 case $_tjava in 17|21) ;; *) return 2;; esac
 _troot=$(git -C "${TIARCA_PROJECT_ROOT:-$PWD}" rev-parse --show-toplevel 2>/dev/null) || _troot=/workspace/TIARCA
@@ -39,7 +39,7 @@ if [[ -n $_tproxy ]]; then export GRADLE_OPTS="${GRADLE_OPTS:-} $_tproxy"; fi
 unset ROBOLECTRIC_DEPENDENCY_DIR
 if [[ -f $_troot/tools/prepare_robolectric_jars.sh ]]; then
   _trobo=$_tbase/robolectric/$(sha256sum "$_troot/tools/prepare_robolectric_jars.sh" | cut -d' ' -f1)
-  if [[ -f $_trobo/.ready-$_tjava ]]; then export ROBOLECTRIC_DEPENDENCY_DIR=$_trobo; fi
+  export ROBOLECTRIC_DEPENDENCY_DIR=$_trobo
 fi
 unset _trobo _tbase _tjava _troot _tver _tclean _tparts _tp _tjoined _tproxy _tcm
 TIARCA_ACTIVATE
@@ -69,7 +69,7 @@ TIARCA_PROXY
 cat > "$helper_stage/provision.sh" <<'TIARCA_PROVISION'
 #!/usr/bin/env bash
 set -euo pipefail
-B=/workspace/scratch/tiarca
+B=${TIARCA_BASE:-/workspace/scratch/tiarca}
 S=$B/android-sdk
 check=false
 case ${1:-} in '') ;; --check-only) check=true;; *) exit 2;; esac
@@ -166,7 +166,32 @@ if [[ ! -x $d/bin/gradle || $(cat "$d/.tiarca-sha256" 2>/dev/null || true) != "$
   rm -rf "$d"; mv "$stage/gradle-$v" "$d"; rmdir "$stage"
 fi
 echo "REUSE/VERIFIED Gradle $v SHA256=$h"
-if ! $check; then ln -sfnT "$d" "$B/gradle-$v"; fi
+wrapper_url=$(sed -nE 's/^distributionUrl=(.*)$/\1/p' gradle/wrapper/gradle-wrapper.properties | sed 's@\\:@:@g')
+wrapper_key=$(python3 - "$wrapper_url" <<'PY'
+import hashlib, sys
+number = int.from_bytes(hashlib.md5(sys.argv[1].encode("utf-8")).digest(), "big")
+digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+result = ""
+while number:
+    number, remainder = divmod(number, 36)
+    result = digits[remainder] + result
+print(result or "0")
+PY
+)
+wrapper_cache="$B/gradle/wrapper/dists/gradle-$v-bin/$wrapper_key"
+wrapper_dist="$wrapper_cache/gradle-$v"
+wrapper_zip="$wrapper_cache/gradle-$v-bin.zip"
+if ! $check; then
+  mkdir -p "$wrapper_cache"
+  if [[ ! -e $wrapper_dist && ! -L $wrapper_dist ]]; then ln -s "$d" "$wrapper_dist"; fi
+  if [[ ! -e $wrapper_zip && ! -L $wrapper_zip ]]; then ln -s "$z" "$wrapper_zip"; fi
+  [[ -x $wrapper_dist/bin/gradle ]] || fail 'Gradle wrapper cache conflicts with the verified distribution'
+  sha "$h" "$wrapper_zip" || fail 'Gradle wrapper archive checksum mismatch'
+  touch "$wrapper_zip.ok"
+  touch "$wrapper_cache/gradle-$v.ok"
+  ln -sfnT "$d" "$B/gradle-$v"
+  echo "REUSE/VERIFIED Gradle wrapper cache via GRADLE_HOME (no duplicate distribution)"
+fi
 source "$B/activate.sh" 21
 p=$(python3 "$B/proxy-options.py" JAVA_OPTS)
 if [[ -n $p ]]; then export JAVA_OPTS="${JAVA_OPTS:-} $p"; fi

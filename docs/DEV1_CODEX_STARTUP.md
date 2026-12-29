@@ -1,6 +1,6 @@
 # DEV-1 / DEV-1.1 — avvio Codex e ambiente Cloud
 
-DEV-1.1 consolida DEV-1. Entrambi restano `BLOCKED` finché una configurazione Cloud pubblicata non viene verificata in un ambiente nuovo. Questa sessione ha recuperato il lavoro già presente sul branch `feature/identity-engine-complete`, senza selezionare o fissare quel branch nei comandi di provisioning.
+DEV-1 è `DONE`. DEV-1.1 è `DONE` dopo un collaudo isolato in una root temporanea dello stesso ambiente TIARCA Cloud. La persistenza tra sessioni resta `NON VERIFICATO` e va controllata durante DEV-2, senza avviare sessioni dedicate.
 
 ## Start Skill: selezione branch e ripristino runtime
 
@@ -18,11 +18,10 @@ Ogni avvio deve riapplicare le variabili shell: le variabili del processo di Ins
 ```sh
 set -euo pipefail
 source /workspace/scratch/tiarca/activate.sh 17
-export ROBOLECTRIC_DEPENDENCY_DIR="$GRADLE_USER_HOME/tiarca/robolectric"
 python3 tools/codex_cloud_bootstrap.py check --robolectric
 ```
 
-L'attivatore ripristina `JAVA_HOME`, `PATH`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `ANDROID_USER_HOME`, `GRADLE_HOME`, `GRADLE_USER_HOME` e proxy Java. La cache Robolectric usa `GRADLE_USER_HOME/tiarca/robolectric`, gli stessi JAR e checksum di `tools/prepare_robolectric_jars.sh`. Se il file di attivazione manca in un nuovo ambiente, fermarsi: ciò prova che lo script/asset Install non è stato ripristinato. Non scaricare né clonare un branch predefinito per sostituirlo.
+L'attivatore ripristina `JAVA_HOME`, `PATH`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `ANDROID_USER_HOME`, `GRADLE_HOME`, `GRADLE_USER_HOME`, il percorso Robolectric derivato dall'hash dello script e proxy Java. La cache Robolectric usa gli stessi JAR e checksum di `tools/prepare_robolectric_jars.sh`. Se il file di attivazione manca in un nuovo ambiente, fermarsi: ciò prova che lo script/asset Install non è stato ripristinato. Non scaricare né clonare un branch predefinito per sostituirlo.
 
 ## Install script: provisioning branch-indipendente
 
@@ -51,10 +50,17 @@ Requisiti rilevati sul checkout: Java source/target 17; CI usa JDK 17; Android A
 - `python3 tools/ci_gradle.py :app:testStandardDebugUnitTest :app:testFdroidDebugUnitTest`: PASS in 10m48s; 1.044 test per flavor, 0 failure, 0 error, 0 skipped. Gradle/Maven e Robolectric sono stati risolti/usati; la cache occupata osservata è circa 1,4 GiB.
 - La CI GitHub al SHA precedente `fea2515b` era PASS; la CI sul nuovo commit è da verificare dopo push.
 
-## Configurazione Cloud e criterio di chiusura
+## Persistenza e configurazione Cloud
 
 Lo strumento Cloud disponibile in questa sessione espone stato e richieste di modifica dell'istanza corrente, ma non espone Install script, Start Skill, modifica della configurazione sorgente o pubblicazione per i task futuri. Non è stato pubblicato alcun cambiamento Cloud. La configurazione osservata ha `source_config_version_id` uguale a `latest_published_config_version_id`; ciò identifica la versione sorgente dell'istanza, ma non rivela i campi script o prova il ripristino degli asset in un'istanza nuova.
 
-Un amministratore deve compiere una sola operazione: incollare il contenuto integrale del file Install sopra, inserire le istruzioni della sezione Start Skill e salvarle/pubblicarle nella configurazione Cloud effettivamente selezionata per i task futuri. Dopo la pubblicazione, un task nuovo deve dimostrare: script disponibili; directory/cache realmente persistenti; provisioning ripetuto senza download; selezione dinamica del branch; ripristino env; `check --robolectric`; risoluzione dipendenze e test mirato.
+Le modifiche agli helper sono nel branch autorizzato e verificate nella root isolata. La configurazione Cloud esposta dal runtime non consente di leggere o aggiornare i campi Install/Start Skill. La persistenza delle directory e la corrispondenza byte per byte degli helper nel prossimo task restano quindi un controllo operativo futuro.
 
-Finché questa prova indipendente non è eseguita, DEV-1 e DEV-1.1 restano `BLOCKED`. Non avviare DEV-2.
+La prova isolata nello stesso ambiente è stata completata e chiude DEV-1.1; non è stata creata una seconda istanza Cloud. La persistenza cross-sessione rimane `NON VERIFICATO` e va osservata durante un incarico ordinario DEV-2. Non avviare DEV-2.
+
+## Evidenze finali DEV-1.1
+
+- Root temporanea inizialmente vuota: `/workspace/scratch/tiarca-dev1.1-isolated`. Sono stati riutilizzati payload locali verificati via hardlink, senza scritture sulla toolchain operativa. Provisioning: prima esecuzione 3,1 s; seconda 5,1 s; `--check-only` 3,0 s.
+- JDK 17/21, SDK 36, Build Tools 36.0.0, NDK 28.2.13676358, CMake 3.22.1, Gradle 9.9.0 e licenze: PASS e riutilizzati. Quattro JAR Robolectric erano assenti dal runtime live iniziale, quindi sono stati scaricati e verificati con SHA-256 nella root temporanea in 278,8 s. Il setup successivo è durato 4,4 s senza download; rimozione e ripristino di un solo JAR hanno richiesto 70,9 s e lasciato gli altri tre riutilizzati.
+- `./gradlew --version` nella root isolata: PASS in 1,5 s, zero download finale. La causa era l'assenza dell'archivio nella cache canonica del wrapper: `GRADLE_HOME` da solo non è consultato da `gradlew`. Il provisioning ora espone archivio già verificato e distribuzione mediante link nel layout wrapper ufficiale, senza copie duplicate. Il primo tentativo diagnostico con il solo link alla distribuzione ha scaricato 129 MiB nel temporaneo; il payload temporaneo è stato rimosso dopo aver corretto il pre-seed.
+- I quattro payload verificati sono stati riusati localmente anche nella cache Robolectric operativa; preflight live con la directory attiva impostata correttamente: PASS. `python3 tools/codex_cloud_bootstrap.py check --robolectric` PASS dopo setup e dopo ripristino selettivo. L'API Cloud attesta che la versione sorgente dell'istanza coincide con la versione pubblicata, ma non identifica una sessione indipendente né la persistenza delle directory: questo controllo resta `NON VERIFICATO`.

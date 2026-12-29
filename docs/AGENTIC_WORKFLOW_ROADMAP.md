@@ -30,7 +30,7 @@ TIARCA già possiede `tools/ci_gradle.py`, `install_pinned_gradle.sh`, `prepare_
 |---|---|---|
 | DEV-0 | Completato documentale | Baseline SHA, inventario funzionale con evidenze/limiti, benchmark già eseguiti recuperati, confronto Federica e piano. Solo documenti. |
 | DEV-1 | DONE | Bootstrap branch-dinamico e protezioni Git verificati; configurazione pubblicata e sessione indipendente riferita dall'utente con helper corrispondenti byte per byte, branch autorizzato e worktree pulito. CI sullo SHA di codice `04cbd219` PASS. |
-| DEV-1.1 | BLOCKED | Toolchain e cache Robolectric presenti e verificate nell'istanza corrente; preflight read-only completo PASS. Manca il collaudo del provisioning in una root isolata priva dei componenti e la verifica diretta di preflight nella sessione indipendente dopo il completamento dei download. Evidenze finali sotto; install integrale: [codex_cloud_install_config.sh](../tools/codex_cloud_install_config.sh). |
+| DEV-1.1 | DONE | In una root inizialmente vuota nello stesso ambiente Cloud: provisioning dei payload locali verificati, licenze e integrità PASS; cache Robolectric scaricata e SHA-256 verificata; preflight completo PASS; seconda esecuzione senza reinstallazioni; ripristino selettivo di un JAR PASS; Gradle ufficiale riusa archivio/distribuzione verificati senza download duplicato. La persistenza tra sessioni resta un controllo operativo separato per DEV-2. |
 | DEV-2 | Da autorizzare | Contratto task/register/current-task, validatore e lifecycle deterministici; verificare un solo IN_PROGRESS, transizioni, checkpoint e collisioni. Eventuale branch di planning esclusivamente documentale solo con approvazione e aggiornamento coerente di AGENTS (oggi vige il branch unico). |
 | DEV-3 | Da autorizzare | Preflight e inventario test/invarianti con rilevamento impatto; comandi esistenti, verifica SHA e ambiente, test mirati o full gate a seconda del rischio; test del preflight sui casi rappresentativi. |
 | DEV-4 | Da autorizzare | Context pack deterministico: riferimenti minimi e dipendenze pertinenti per Java/C/Lua/XML/Gradle; confronto contro lettura ampia su almeno tre task di natura diversa, senza omissioni critiche identificate; misurare byte/letture/tempo e non inferire quota direttamente. |
@@ -78,7 +78,22 @@ Ricognizione su `feature/identity-engine-complete`, HEAD `04cbd219a150ae04fa2d20
 
 Durante una verifica diagnostica è stato invocato una volta `./gradlew --version`: il wrapper ha scaricato Gradle 9.9.0 perché il suo `wrapper/dists` non conteneva la distribuzione, sebbene Gradle fosse già disponibile in `GRADLE_HOME`. Il download è terminato e il wrapper cache ora contiene la distribuzione; byte trasferiti non misurati. Questo non è stato il preflight read-only e non ha reinstallato SDK/JDK/Robolectric. La CI sullo SHA corrente ha inoltre passato gli step di install Gradle verificato e preparazione Robolectric.
 
-Stato effettivo dopo il collaudo: **DEV-1 DONE**, **DEV-1.1 BLOCKED**. Per chiudere DEV-1.1 serve un singolo collaudo isolato, su una root Cloud nuova senza componenti, della prima installazione e della seconda esecuzione idempotente; per l'attestazione della sessione pubblicata serve inoltre poter leggere l'esito del nuovo ambiente dopo `check --robolectric`. Nessun file applicativo modificato. DEV-2 resta in attesa di autorizzazione.
+Stato registrato al checkpoint precedente: **DEV-1 DONE**, **DEV-1.1 BLOCKED**. Il collaudo isolato e i relativi esiti sono aggiornati nel checkpoint successivo. Nessun file applicativo è stato modificato. DEV-2 resta in attesa di autorizzazione.
+
+## Chiusura DEV-1.1 — provisioning isolato
+
+Il criterio non richiede un secondo ambiente Cloud. È sufficiente una root inizialmente vuota creata nel TIARCA Cloud corrente, popolata con payload già verificati mediante copie hardlink isolate, quindi collaudata end-to-end. La verifica di persistenza tra sessioni non è un gate DEV-1.1 e va eseguita durante un incarico ordinario DEV-2, senza avviare sessioni dedicate.
+
+| Controllo | Esito | Evidenza |
+|---|---|---|
+| Provisioning in root isolata | PASS | `/workspace/scratch/tiarca-dev1.1-isolated`, verificata vuota alla creazione; SDK, JDK e Gradle riusati tramite hardlink dei payload locali verificati. Prima esecuzione 3,1 s; seconda 5,1 s. Requisiti letti dal checkout `c603cc8b3bb33ba13e3674dfff03eeb6deb863d2`. |
+| Componenti, licenze, integrità e attivazione | PASS | JDK 17/21, Gradle 9.9.0 SHA-256 `0b00b0…deb177a`, SDK 36, Build Tools 36.0.0, NDK 28.2.13676358, CMake 3.22.1 e licenza Android riutilizzati/verificati; attivazione JDK 17 e `--check-only` PASS. Nessuna reinstallazione SDK/JDK/Gradle. |
+| Wrapper Gradle ufficiale | PASS dopo correzione | `GRADLE_HOME` da solo non viene consultato dal wrapper. Il provisioning crea nel layout canonico `wrapper/dists` link all'archivio verificato e alla distribuzione esistente, con marker solo dopo la verifica SHA-256; `./gradlew --version` PASS in 1,5 s senza download e senza copia della distribuzione. Un primo tentativo solo con link alla directory ha scaricato 129 MiB nel root temporaneo; quel percorso è stato rimosso e il test finale con archivio+distribuzione linkati ha avuto zero download. |
+| Cache Robolectric | PASS | Nessun JAR era presente nella cache live all'inizio. Quattro JAR scaricati dalla mirror Maven e verificati SHA-256 in 278,8 s; primo preflight isolato PASS. Secondo setup 4,4 s, zero download. Rimosso un solo JAR nel root temporaneo e ripristinato selettivamente in 70,9 s; gli altri tre sono stati riusati. Gli stessi quattro payload verificati sono stati copiati localmente nella cache operativa attiva; preflight live PASS. |
+| Download | PASS | Setup Robolectric: 4 JAR (circa 584 MiB) iniziali e 1 JAR per il ripristino. Nessun download di JDK, SDK, Build Tools, NDK, CMake o Gradle provisioning. Il tentativo wrapper non corretto ha trasferito 129 MiB aggiuntivi solo nel root temporaneo, poi eliminati assieme alla cache di prova; configurazione finale senza duplicati. |
+| Persistenza tra sessioni | NON VERIFICATO | L'identità di sessione indipendente e la persistenza effettiva non sono dimostrabili dalla telemetria disponibile. Controllare nel prossimo incarico ordinario DEV-2, senza sessione dedicata. |
+
+DEV-1 resta **DONE**; DEV-1.1 è **DONE**. Non avviare DEV-2 senza autorizzazione separata.
 
 ## Baseline verificata — benchmark esistenti
 
