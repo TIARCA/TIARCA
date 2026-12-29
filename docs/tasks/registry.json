@@ -1,0 +1,1269 @@
+{
+  "schema_version": 1,
+  "revision": 1,
+  "event_seq": 23,
+  "current_task_id": "DEV-2",
+  "tasks": [
+    {
+      "id": "DEV-0",
+      "title": "Baseline agentica",
+      "objective": "Consolidare la baseline documentale, le evidenze e i limiti.",
+      "context": "Completato nella ricognizione agentica.",
+      "dependencies": [],
+      "authorized_branch": null,
+      "scope": [
+        "Conservare soltanto evidenze già acquisite."
+      ],
+      "prohibited": [
+        "Non modificare codice applicativo, main, versioni, tag o release.",
+        "Non effettuare merge; non avviare incarichi successivi senza autorizzazione esplicita."
+      ],
+      "acceptance": [
+        {
+          "id": "evidence",
+          "description": "Evidenze e limiti riportati nella roadmap DEV."
+        }
+      ],
+      "verification_required": [
+        "Confrontare i riferimenti con docs/AGENTIC_WORKFLOW_ROADMAP.md."
+      ],
+      "status": "DONE",
+      "authorization": {
+        "state": "HISTORICAL"
+      },
+      "checkpoint": null,
+      "evidence": [
+        {
+          "acceptance_id": "evidence",
+          "ref": "docs/AGENTIC_WORKFLOW_ROADMAP.md"
+        }
+      ],
+      "impediments": []
+    },
+    {
+      "id": "DEV-1",
+      "title": "Bootstrap Codex Cloud",
+      "objective": "Preparare bootstrap branch-dinamico e preflight persistente.",
+      "context": "Completato e verificato; CI storica registrata nella roadmap.",
+      "dependencies": [],
+      "authorized_branch": null,
+      "scope": [
+        "Conservare soltanto evidenze già acquisite."
+      ],
+      "prohibited": [
+        "Non modificare codice applicativo, main, versioni, tag o release.",
+        "Non effettuare merge; non avviare incarichi successivi senza autorizzazione esplicita."
+      ],
+      "acceptance": [
+        {
+          "id": "evidence",
+          "description": "Evidenze e limiti riportati nella roadmap DEV."
+        }
+      ],
+      "verification_required": [
+        "Confrontare i riferimenti con docs/AGENTIC_WORKFLOW_ROADMAP.md."
+      ],
+      "status": "DONE",
+      "authorization": {
+        "state": "HISTORICAL"
+      },
+      "checkpoint": null,
+      "evidence": [
+        {
+          "acceptance_id": "evidence",
+          "ref": "docs/AGENTIC_WORKFLOW_ROADMAP.md"
+        }
+      ],
+      "impediments": []
+    },
+    {
+      "id": "DEV-1.1",
+      "title": "Provisioning incrementale",
+      "objective": "Dimostrare provisioning isolato, idempotente e riparazione selettiva.",
+      "context": "Completato nello stesso ambiente Cloud; persistenza fra sessioni resta NON VERIFICATA.",
+      "dependencies": [],
+      "authorized_branch": null,
+      "scope": [
+        "Conservare soltanto evidenze già acquisite."
+      ],
+      "prohibited": [
+        "Non modificare codice applicativo, main, versioni, tag o release.",
+        "Non effettuare merge; non avviare incarichi successivi senza autorizzazione esplicita."
+      ],
+      "acceptance": [
+        {
+          "id": "evidence",
+          "description": "Evidenze e limiti riportati nella roadmap DEV."
+        }
+      ],
+      "verification_required": [
+        "Confrontare i riferimenti con docs/AGENTIC_WORKFLOW_ROADMAP.md."
+      ],
+      "status": "DONE",
+      "authorization": {
+        "state": "HISTORICAL"
+      },
+      "checkpoint": null,
+      "evidence": [
+        {
+          "acceptance_id": "evidence",
+          "ref": "docs/AGENTIC_WORKFLOW_ROADMAP.md"
+        }
+      ],
+      "impediments": []
+    },
+    {
+      "id": "DEV-2",
+      "title": "Gestione degli incarichi e lifecycle",
+      "objective": "Realizzare contratto, registro persistente, transizioni deterministiche, validazione, test e istruzioni operative.",
+      "context": "Autorizzato dall’utente nella richiesta DEV-2; implementazione limitata all’infrastruttura di gestione incarichi.",
+      "dependencies": [],
+      "authorized_branch": "feature/identity-engine-complete",
+      "scope": [
+        "Formato e registro degli incarichi.",
+        "Lifecycle e protezione da collisioni.",
+        "Test isolati, CI pertinente e documentazione operativa."
+      ],
+      "prohibited": [
+        "Non modificare codice applicativo, main, versioni, tag o release.",
+        "Non effettuare merge; non avviare incarichi successivi senza autorizzazione esplicita."
+      ],
+      "acceptance": [
+        {
+          "id": "contract",
+          "description": "Ogni incarico soddisfa il contratto strutturato."
+        },
+        {
+          "id": "lifecycle",
+          "description": "Transizioni, autorizzazioni, dipendenze, checkpoint e conflitti sono fail-closed."
+        },
+        {
+          "id": "tests",
+          "description": "Test mirati passano su fixture isolate."
+        },
+        {
+          "id": "docs",
+          "description": "Roadmap, AGENTS e istruzioni operative sono coerenti."
+        }
+      ],
+      "verification_required": [
+        "Validare il registro completo.",
+        "Eseguire la suite lifecycle e i test sintetici isolati.",
+        "Verificare CI remota sul commit pubblicato."
+      ],
+      "status": "IN_PROGRESS",
+      "authorization": {
+        "state": "GRANTED",
+        "authorized_by": "user",
+        "reference": "Richiesta utente: TIARCA — DEV-2: Gestione degli incarichi e lifecycle",
+        "at": "2026-12-29T00:00:00Z",
+        "branch": "feature/identity-engine-complete"
+      },
+      "checkpoint": {
+        "sequence": 1,
+        "created_at": "2026-12-29T00:00:00Z",
+        "head": "4e36d9a642684155797bf3bc4a7e8318dce78a5c",
+        "branch": "feature/identity-engine-complete",
+        "summary": "Stato iniziale verificato; avviata implementazione lifecycle.",
+        "next_action": "Completare registro, CLI, test e documentazione operativa.",
+        "changed_paths": []
+      },
+      "evidence": [],
+      "impediments": []
+    },
+    {
+      "id": "DEV-3",
+      "title": "Preflight e inventario verifiche",
+      "objective": "Creare inventario mirato di test/invarianti e selezione delle verifiche pertinenti.",
+      "context": "Fase metodo successiva; non autorizzata.",
+      "dependencies": [],
+      "authorized_branch": null,
+      "scope": [
+        "Inventario per area e rischio.",
+        "Rilevamento impatto e riuso evidenze legate a SHA/fingerprint."
+      ],
+      "prohibited": [
+        "Non modificare codice applicativo, main, versioni, tag o release.",
+        "Non effettuare merge; non avviare incarichi successivi senza autorizzazione esplicita."
+      ],
+      "acceptance": [
+        {
+          "id": "deliverable",
+          "description": "Deliverable della fase completato senza riattivare attività funzionali."
+        },
+        {
+          "id": "evidence",
+          "description": "Criteri e verifiche documentati con evidenze pertinenti."
+        }
+      ],
+      "verification_required": [
+        "Test selezione e rilevamento impatto.",
+        "Confronto con workflow CI live."
+      ],
+      "status": "QUEUED",
+      "authorization": {
+        "state": "NOT_AUTHORIZED"
+      },
+      "checkpoint": null,
+      "evidence": [],
+      "impediments": []
+    },
+    {
+      "id": "DEV-4",
+      "title": "Context pack deterministico",
+      "objective": "Preparare riferimenti e dipendenze minime per task tecnici TIARCA.",
+      "context": "Fase metodo successiva; non autorizzata.",
+      "dependencies": [],
+      "authorized_branch": null,
+      "scope": [
+        "Pacchetti per Java, C/JNI, Lua, XML e Gradle dove presenti.",
+        "Confronto su almeno tre task senza omissioni critiche identificate."
+      ],
+      "prohibited": [
+        "Non modificare codice applicativo, main, versioni, tag o release.",
+        "Non effettuare merge; non avviare incarichi successivi senza autorizzazione esplicita."
+      ],
+      "acceptance": [
+        {
+          "id": "deliverable",
+          "description": "Deliverable della fase completato senza riattivare attività funzionali."
+        },
+        {
+          "id": "evidence",
+          "description": "Criteri e verifiche documentati con evidenze pertinenti."
+        }
+      ],
+      "verification_required": [
+        "Test determinismo e inclusione riferimenti.",
+        "Misurare letture/byte/tempo senza inferire quota."
+      ],
+      "status": "QUEUED",
+      "authorization": {
+        "state": "NOT_AUTHORIZED"
+      },
+      "checkpoint": null,
+      "evidence": [],
+      "impediments": []
+    },
+    {
+      "id": "DEV-5",
+      "title": "Diagnostica compatta CI",
+      "objective": "Riassumere fallimenti da output e artifact esistenti con cause e prossimo passo.",
+      "context": "Fase metodo successiva; non autorizzata.",
+      "dependencies": [],
+      "authorized_branch": null,
+      "scope": [
+        "Classificazione causa certa/ipotesi.",
+        "Usare log e artifact già prodotti."
+      ],
+      "prohibited": [
+        "Non modificare codice applicativo, main, versioni, tag o release.",
+        "Non effettuare merge; non avviare incarichi successivi senza autorizzazione esplicita."
+      ],
+      "acceptance": [
+        {
+          "id": "deliverable",
+          "description": "Deliverable della fase completato senza riattivare attività funzionali."
+        },
+        {
+          "id": "evidence",
+          "description": "Criteri e verifiche documentati con evidenze pertinenti."
+        }
+      ],
+      "verification_required": [
+        "Casi simulati e reali senza ripetere job inutilmente."
+      ],
+      "status": "QUEUED",
+      "authorization": {
+        "state": "NOT_AUTHORIZED"
+      },
+      "checkpoint": null,
+      "evidence": [],
+      "impediments": []
+    },
+    {
+      "id": "DEV-6",
+      "title": "Validazione end-to-end del workflow",
+      "objective": "Verificare il workflow agentico a perimetro e gate comparabili.",
+      "context": "Fase metodo successiva; non autorizzata.",
+      "dependencies": [],
+      "authorized_branch": null,
+      "scope": [
+        "Task rappresentativi e consolidamento.",
+        "Selezione esplicita di una futura attività funzionale."
+      ],
+      "prohibited": [
+        "Non modificare codice applicativo, main, versioni, tag o release.",
+        "Non effettuare merge; non avviare incarichi successivi senza autorizzazione esplicita."
+      ],
+      "acceptance": [
+        {
+          "id": "deliverable",
+          "description": "Deliverable della fase completato senza riattivare attività funzionali."
+        },
+        {
+          "id": "evidence",
+          "description": "Criteri e verifiche documentati con evidenze pertinenti."
+        }
+      ],
+      "verification_required": [
+        "Confronto prima/dopo e limiti espliciti."
+      ],
+      "status": "QUEUED",
+      "authorization": {
+        "state": "NOT_AUTHORIZED"
+      },
+      "checkpoint": null,
+      "evidence": [],
+      "impediments": []
+    },
+    {
+      "id": "PVT-01",
+      "title": "Conversazioni 17–27/12: PVT non visibile, apertura/selezione da scheda o /msg",
+      "objective": "Riprendere e verificare il lavoro funzionale descritto nel registro sorgente, solo dopo autorizzazione esplicita.",
+      "context": "Conversazioni 17–27/12: PVT non visibile, apertura/selezione da scheda o /msg. Report recente 27/12 non chiuso; riprodurre percorso esatto, offline/online, invio locale e ritorno dalla chat. `1071f637`, `bdcc3276` hanno introdotto instradamento verificato e riconciliazione; non provano che il nuovo report sia risolto.",
+      "dependencies": [],
+      "authorized_branch": null,
+      "scope": [
+        "Seguire il perimetro e i gate della roadmap funzionale collegata.",
+        "Conservare evidenze e limiti di verifica."
+      ],
+      "prohibited": [
+        "Non iniziare senza autorizzazione esplicita.",
+        "Non presumere risolti comportamenti descritti come parziali o da verificare."
+      ],
+      "acceptance": [
+        {
+          "id": "scope",
+          "description": "Esito coerente con il registro e con la roadmap funzionale autorevole."
+        },
+        {
+          "id": "verification",
+          "description": "Verifiche pertinenti documentate, inclusi limiti e controlli manuali non eseguiti."
+        }
+      ],
+      "verification_required": [
+        "Rileggere la riga sorgente in docs/SUSPENDED_WORK_REGISTER.md e i documenti tecnici referenziati.",
+        "Eseguire solo verifiche pertinenti autorizzate al momento della ripresa."
+      ],
+      "status": "SUSPENDED",
+      "authorization": {
+        "state": "NOT_AUTHORIZED"
+      },
+      "checkpoint": null,
+      "evidence": [],
+      "impediments": [],
+      "source": {
+        "register": "docs/SUSPENDED_WORK_REGISTER.md",
+        "status": "DA VERIFICARE",
+        "priority": "P1",
+        "detail": "Conversazioni 17–27/12: PVT non visibile, apertura/selezione da scheda o /msg. Report recente 27/12 non chiuso; riprodurre percorso esatto, offline/online, invio locale e ritorno dalla chat. `1071f637`, `bdcc3276` hanno introdotto instradamento verificato e riconciliazione; non provano che il nuovo report sia risolto."
+      }
+    },
+    {
+      "id": "PVT-02",
+      "title": "`bdcc3276` unifica PVT duplicati e local echo; `7f3a701e` riprova al cambiare delle evidenze",
+      "objective": "Riprendere e verificare il lavoro funzionale descritto nel registro sorgente, solo dopo autorizzazione esplicita.",
+      "context": "`bdcc3276` unifica PVT duplicati e local echo; `7f3a701e` riprova al cambiare delle evidenze. HEAD: `ServerConnectionInfo.java` gestisce PrivateOpenCheck, candidati, generazione, revisione e riconciliazione; `PrivateOpenCheck.java` presente. Verificare che non si apra una seconda scheda per identità verificata, non solo il merge successivo; riuso nick, account distinto dall'identità, riconnessione, storico offline, nessuna fusione non autorizzata.",
+      "dependencies": [],
+      "authorized_branch": null,
+      "scope": [
+        "Seguire il perimetro e i gate della roadmap funzionale collegata.",
+        "Conservare evidenze e limiti di verifica."
+      ],
+      "prohibited": [
+        "Non iniziare senza autorizzazione esplicita.",
+        "Non presumere risolti comportamenti descritti come parziali o da verificare."
+      ],
+      "acceptance": [
+        {
+          "id": "scope",
+          "description": "Esito coerente con il registro e con la roadmap funzionale autorevole."
+        },
+        {
+          "id": "verification",
+          "description": "Verifiche pertinenti documentate, inclusi limiti e controlli manuali non eseguiti."
+        }
+      ],
+      "verification_required": [
+        "Rileggere la riga sorgente in docs/SUSPENDED_WORK_REGISTER.md e i documenti tecnici referenziati.",
+        "Eseguire solo verifiche pertinenti autorizzate al momento della ripresa."
+      ],
+      "status": "SUSPENDED",
+      "authorization": {
+        "state": "NOT_AUTHORIZED"
+      },
+      "checkpoint": null,
+      "evidence": [],
+      "impediments": [],
+      "source": {
+        "register": "docs/SUSPENDED_WORK_REGISTER.md",
+        "status": "PARZIALE",
+        "priority": "P1",
+        "detail": "`bdcc3276` unifica PVT duplicati e local echo; `7f3a701e` riprova al cambiare delle evidenze. HEAD: `ServerConnectionInfo.java` gestisce PrivateOpenCheck, candidati, generazione, revisione e riconciliazione; `PrivateOpenCheck.java` presente. Verificare che non si apra una seconda scheda per identità verificata, non solo il merge successivo; riuso nick, account distinto dall'identità, riconnessione, storico offline, nessuna fusione non autorizzata."
+      }
+    },
+    {
+      "id": "IE-01",
+      "title": "Conversazioni 17–21/12: proliferazione nodi, ultimo dato nick/account con timestamp, WHO/WHOX/WHOIS",
+      "objective": "Riprendere e verificare il lavoro funzionale descritto nel registro sorgente, solo dopo autorizzazione esplicita.",
+      "context": "Conversazioni 17–21/12: proliferazione nodi, ultimo dato nick/account con timestamp, WHO/WHOX/WHOIS. Non assumere che precedente tasso di creazione nodi valga oggi. Inventariare percorsi collector/parser e query anche con tre connessioni; ripetere analisi su snapshot/journal comparabili solo quando disponibili.",
+      "dependencies": [],
+      "authorized_branch": null,
+      "scope": [
+        "Seguire il perimetro e i gate della roadmap funzionale collegata.",
+        "Conservare evidenze e limiti di verifica."
+      ],
+      "prohibited": [
+        "Non iniziare senza autorizzazione esplicita.",
+        "Non presumere risolti comportamenti descritti come parziali o da verificare."
+      ],
+      "acceptance": [
+        {
+          "id": "scope",
+          "description": "Esito coerente con il registro e con la roadmap funzionale autorevole."
+        },
+        {
+          "id": "verification",
+          "description": "Verifiche pertinenti documentate, inclusi limiti e controlli manuali non eseguiti."
+        }
+      ],
+      "verification_required": [
+        "Rileggere la riga sorgente in docs/SUSPENDED_WORK_REGISTER.md e i documenti tecnici referenziati.",
+        "Eseguire solo verifiche pertinenti autorizzate al momento della ripresa."
+      ],
+      "status": "SUSPENDED",
+      "authorization": {
+        "state": "NOT_AUTHORIZED"
+      },
+      "checkpoint": null,
+      "evidence": [],
+      "impediments": [],
+      "source": {
+        "register": "docs/SUSPENDED_WORK_REGISTER.md",
+        "status": "DA VERIFICARE",
+        "priority": "P2",
+        "detail": "Conversazioni 17–21/12: proliferazione nodi, ultimo dato nick/account con timestamp, WHO/WHOX/WHOIS. Non assumere che precedente tasso di creazione nodi valga oggi. Inventariare percorsi collector/parser e query anche con tre connessioni; ripetere analisi su snapshot/journal comparabili solo quando disponibili."
+      }
+    },
+    {
+      "id": "IE-02",
+      "title": "`26b37926` wildcard/campi, `2655bf14` risultati raggruppati, `f1c42cae` dedup suggerimenti, `72ab6f71` opt-in e `8e4f1f54` uso disco",
+      "objective": "Riprendere e verificare il lavoro funzionale descritto nel registro sorgente, solo dopo autorizzazione esplicita.",
+      "context": "`26b37926` wildcard/campi, `2655bf14` risultati raggruppati, `f1c42cae` dedup suggerimenti, `72ab6f71` opt-in e `8e4f1f54` uso disco. `78d2e0aa`, `d3f0122a`, `18ab9470`, `e555cd8b` quote/protezione/expiry. Verificare UI, correlazioni, limiti, reset/backup/migrazione, protezione proprietari PVT e storico.",
+      "dependencies": [],
+      "authorized_branch": null,
+      "scope": [
+        "Seguire il perimetro e i gate della roadmap funzionale collegata.",
+        "Conservare evidenze e limiti di verifica."
+      ],
+      "prohibited": [
+        "Non iniziare senza autorizzazione esplicita.",
+        "Non presumere risolti comportamenti descritti come parziali o da verificare."
+      ],
+      "acceptance": [
+        {
+          "id": "scope",
+          "description": "Esito coerente con il registro e con la roadmap funzionale autorevole."
+        },
+        {
+          "id": "verification",
+          "description": "Verifiche pertinenti documentate, inclusi limiti e controlli manuali non eseguiti."
+        }
+      ],
+      "verification_required": [
+        "Rileggere la riga sorgente in docs/SUSPENDED_WORK_REGISTER.md e i documenti tecnici referenziati.",
+        "Eseguire solo verifiche pertinenti autorizzate al momento della ripresa."
+      ],
+      "status": "SUSPENDED",
+      "authorization": {
+        "state": "NOT_AUTHORIZED"
+      },
+      "checkpoint": null,
+      "evidence": [],
+      "impediments": [],
+      "source": {
+        "register": "docs/SUSPENDED_WORK_REGISTER.md",
+        "status": "DA VERIFICARE",
+        "priority": "P2",
+        "detail": "`26b37926` wildcard/campi, `2655bf14` risultati raggruppati, `f1c42cae` dedup suggerimenti, `72ab6f71` opt-in e `8e4f1f54` uso disco. `78d2e0aa`, `d3f0122a`, `18ab9470`, `e555cd8b` quote/protezione/expiry. Verificare UI, correlazioni, limiti, reset/backup/migrazione, protezione proprietari PVT e storico."
+      }
+    },
+    {
+      "id": "IE-03",
+      "title": "`d4cf2f96` export coerente, `bb08a789` sostituzione atomica offline, `02c1d5f8` protezione PVT, `0cd9de18` ripara trasferimento archivio nelle impostazioni (file IdentityArchiveTransferActivity, StorageSettingsActivity/Adapter/Fragment, SettingsActivity)",
+      "objective": "Riprendere e verificare il lavoro funzionale descritto nel registro sorgente, solo dopo autorizzazione esplicita.",
+      "context": "`d4cf2f96` export coerente, `bb08a789` sostituzione atomica offline, `02c1d5f8` protezione PVT, `0cd9de18` ripara trasferimento archivio nelle impostazioni (file IdentityArchiveTransferActivity, StorageSettingsActivity/Adapter/Fragment, SettingsActivity). Prova reale import/export, errori, riapertura, condivisione di rete senza confondere profili server.",
+      "dependencies": [],
+      "authorized_branch": null,
+      "scope": [
+        "Seguire il perimetro e i gate della roadmap funzionale collegata.",
+        "Conservare evidenze e limiti di verifica."
+      ],
+      "prohibited": [
+        "Non iniziare senza autorizzazione esplicita.",
+        "Non presumere risolti comportamenti descritti come parziali o da verificare."
+      ],
+      "acceptance": [
+        {
+          "id": "scope",
+          "description": "Esito coerente con il registro e con la roadmap funzionale autorevole."
+        },
+        {
+          "id": "verification",
+          "description": "Verifiche pertinenti documentate, inclusi limiti e controlli manuali non eseguiti."
+        }
+      ],
+      "verification_required": [
+        "Rileggere la riga sorgente in docs/SUSPENDED_WORK_REGISTER.md e i documenti tecnici referenziati.",
+        "Eseguire solo verifiche pertinenti autorizzate al momento della ripresa."
+      ],
+      "status": "SUSPENDED",
+      "authorization": {
+        "state": "NOT_AUTHORIZED"
+      },
+      "checkpoint": null,
+      "evidence": [],
+      "impediments": [],
+      "source": {
+        "register": "docs/SUSPENDED_WORK_REGISTER.md",
+        "status": "DA VERIFICARE",
+        "priority": "P1",
+        "detail": "`d4cf2f96` export coerente, `bb08a789` sostituzione atomica offline, `02c1d5f8` protezione PVT, `0cd9de18` ripara trasferimento archivio nelle impostazioni (file IdentityArchiveTransferActivity, StorageSettingsActivity/Adapter/Fragment, SettingsActivity). Prova reale import/export, errori, riapertura, condivisione di rete senza confondere profili server."
+      }
+    },
+    {
+      "id": "AM-01",
+      "title": "HEAD `docs/lua-examples/automod_v4",
+      "objective": "Riprendere e verificare il lavoro funzionale descritto nel registro sorgente, solo dopo autorizzazione esplicita.",
+      "context": "HEAD `docs/lua-examples/automod_v4.lua` espone soltanto B2/C; help indica esplicitamente «A e B1 rimossi». Ripristino A/B1 richiesto il 24/12, non attuato nello script. Recuperare regole/classificatori e compatibilità journal, integrazione IE e storage, senza vecchio watchdog.",
+      "dependencies": [
+        "AM-02"
+      ],
+      "authorized_branch": null,
+      "scope": [
+        "Seguire il perimetro e i gate della roadmap funzionale collegata.",
+        "Conservare evidenze e limiti di verifica."
+      ],
+      "prohibited": [
+        "Non iniziare senza autorizzazione esplicita.",
+        "Non presumere risolti comportamenti descritti come parziali o da verificare."
+      ],
+      "acceptance": [
+        {
+          "id": "scope",
+          "description": "Esito coerente con il registro e con la roadmap funzionale autorevole."
+        },
+        {
+          "id": "verification",
+          "description": "Verifiche pertinenti documentate, inclusi limiti e controlli manuali non eseguiti."
+        }
+      ],
+      "verification_required": [
+        "Rileggere la riga sorgente in docs/SUSPENDED_WORK_REGISTER.md e i documenti tecnici referenziati.",
+        "Eseguire solo verifiche pertinenti autorizzate al momento della ripresa."
+      ],
+      "status": "SUSPENDED",
+      "authorization": {
+        "state": "NOT_AUTHORIZED"
+      },
+      "checkpoint": null,
+      "evidence": [],
+      "impediments": [],
+      "source": {
+        "register": "docs/SUSPENDED_WORK_REGISTER.md",
+        "status": "APERTO",
+        "priority": "P1",
+        "detail": "HEAD `docs/lua-examples/automod_v4.lua` espone soltanto B2/C; help indica esplicitamente «A e B1 rimossi». Ripristino A/B1 richiesto il 24/12, non attuato nello script. Recuperare regole/classificatori e compatibilità journal, integrazione IE e storage, senza vecchio watchdog."
+      }
+    },
+    {
+      "id": "AM-02",
+      "title": "`46eb2bac` schema 13, `9ad0d78d` fixture",
+      "objective": "Riprendere e verificare il lavoro funzionale descritto nel registro sorgente, solo dopo autorizzazione esplicita.",
+      "context": "`46eb2bac` schema 13, `9ad0d78d` fixture. HEAD `LuaAutoModStorage.java`: tabelle repetition_groups e conversation_credit, indici, creazione/migrazione, pruning e conservazione owner. Nei riferimenti a queste tabelle non ci sono lettura/upsert dei gruppi/credito; non dimostrato buffering operativo. Prossimo lavoro autorizzabile: lettura, aggiornamento, buffering SQLite coerenti con owner/epoch/TTL, dedup/recovery, poi consumo da A/B1.",
+      "dependencies": [],
+      "authorized_branch": null,
+      "scope": [
+        "Seguire il perimetro e i gate della roadmap funzionale collegata.",
+        "Conservare evidenze e limiti di verifica."
+      ],
+      "prohibited": [
+        "Non iniziare senza autorizzazione esplicita.",
+        "Non presumere risolti comportamenti descritti come parziali o da verificare."
+      ],
+      "acceptance": [
+        {
+          "id": "scope",
+          "description": "Esito coerente con il registro e con la roadmap funzionale autorevole."
+        },
+        {
+          "id": "verification",
+          "description": "Verifiche pertinenti documentate, inclusi limiti e controlli manuali non eseguiti."
+        }
+      ],
+      "verification_required": [
+        "Rileggere la riga sorgente in docs/SUSPENDED_WORK_REGISTER.md e i documenti tecnici referenziati.",
+        "Eseguire solo verifiche pertinenti autorizzate al momento della ripresa."
+      ],
+      "status": "SUSPENDED",
+      "authorization": {
+        "state": "NOT_AUTHORIZED"
+      },
+      "checkpoint": null,
+      "evidence": [],
+      "impediments": [],
+      "source": {
+        "register": "docs/SUSPENDED_WORK_REGISTER.md",
+        "status": "PARZIALE",
+        "priority": "P1",
+        "detail": "`46eb2bac` schema 13, `9ad0d78d` fixture. HEAD `LuaAutoModStorage.java`: tabelle repetition_groups e conversation_credit, indici, creazione/migrazione, pruning e conservazione owner. Nei riferimenti a queste tabelle non ci sono lettura/upsert dei gruppi/credito; non dimostrato buffering operativo. Prossimo lavoro autorizzabile: lettura, aggiornamento, buffering SQLite coerenti con owner/epoch/TTL, dedup/recovery, poi consumo da A/B1."
+      }
+    },
+    {
+      "id": "AM-03",
+      "title": "`aeee84ec` rimuove cooldown post-detection B2/C; `255ff0c2` test escalation consecutiva; HEAD `b2111e03` conserva veto conversazionale C indipendente dal cooldown",
+      "objective": "Riprendere e verificare il lavoro funzionale descritto nel registro sorgente, solo dopo autorizzazione esplicita.",
+      "context": "`aeee84ec` rimuove cooldown post-detection B2/C; `255ff0c2` test escalation consecutiva; HEAD `b2111e03` conserva veto conversazionale C indipendente dal cooldown. Decisione utente: ripetizioni ravvicinate e distanziate devono poter ricevere stessa sanzione, nessun cooldown generale non approvato. Verificare effetti reali, veto legittimo, autorizzazioni e durable state prima dell'IRC. Non assimilare veto a cooldown.",
+      "dependencies": [],
+      "authorized_branch": null,
+      "scope": [
+        "Seguire il perimetro e i gate della roadmap funzionale collegata.",
+        "Conservare evidenze e limiti di verifica."
+      ],
+      "prohibited": [
+        "Non iniziare senza autorizzazione esplicita.",
+        "Non presumere risolti comportamenti descritti come parziali o da verificare."
+      ],
+      "acceptance": [
+        {
+          "id": "scope",
+          "description": "Esito coerente con il registro e con la roadmap funzionale autorevole."
+        },
+        {
+          "id": "verification",
+          "description": "Verifiche pertinenti documentate, inclusi limiti e controlli manuali non eseguiti."
+        }
+      ],
+      "verification_required": [
+        "Rileggere la riga sorgente in docs/SUSPENDED_WORK_REGISTER.md e i documenti tecnici referenziati.",
+        "Eseguire solo verifiche pertinenti autorizzate al momento della ripresa."
+      ],
+      "status": "SUSPENDED",
+      "authorization": {
+        "state": "NOT_AUTHORIZED"
+      },
+      "checkpoint": null,
+      "evidence": [],
+      "impediments": [],
+      "source": {
+        "register": "docs/SUSPENDED_WORK_REGISTER.md",
+        "status": "DA VERIFICARE",
+        "priority": "P1",
+        "detail": "`aeee84ec` rimuove cooldown post-detection B2/C; `255ff0c2` test escalation consecutiva; HEAD `b2111e03` conserva veto conversazionale C indipendente dal cooldown. Decisione utente: ripetizioni ravvicinate e distanziate devono poter ricevere stessa sanzione, nessun cooldown generale non approvato. Verificare effetti reali, veto legittimo, autorizzazioni e durable state prima dell'IRC. Non assimilare veto a cooldown."
+      }
+    },
+    {
+      "id": "CPU-01",
+      "title": "Roadmap CPU punti 1, 2A/B/C, 3A/B",
+      "objective": "Riprendere e verificare il lavoro funzionale descritto nel registro sorgente, solo dopo autorizzazione esplicita.",
+      "context": "Roadmap CPU punti 1, 2A/B/C, 3A/B.1/B.2/C/C.1 implementati a livello codice/documenti (`028d301e` ultimo consolidamento), metriche e test FIFO. Benchmark baseline nel documento DEV: chiamate FIFO spesso una per riga; non prova perdita né guadagno tra versioni. Recupero dopo arresto su Android e CPU reale non verificati.",
+      "dependencies": [],
+      "authorized_branch": null,
+      "scope": [
+        "Seguire il perimetro e i gate della roadmap funzionale collegata.",
+        "Conservare evidenze e limiti di verifica."
+      ],
+      "prohibited": [
+        "Non iniziare senza autorizzazione esplicita.",
+        "Non presumere risolti comportamenti descritti come parziali o da verificare."
+      ],
+      "acceptance": [
+        {
+          "id": "scope",
+          "description": "Esito coerente con il registro e con la roadmap funzionale autorevole."
+        },
+        {
+          "id": "verification",
+          "description": "Verifiche pertinenti documentate, inclusi limiti e controlli manuali non eseguiti."
+        }
+      ],
+      "verification_required": [
+        "Rileggere la riga sorgente in docs/SUSPENDED_WORK_REGISTER.md e i documenti tecnici referenziati.",
+        "Eseguire solo verifiche pertinenti autorizzate al momento della ripresa."
+      ],
+      "status": "SUSPENDED",
+      "authorization": {
+        "state": "NOT_AUTHORIZED"
+      },
+      "checkpoint": null,
+      "evidence": [],
+      "impediments": [],
+      "source": {
+        "register": "docs/SUSPENDED_WORK_REGISTER.md",
+        "status": "DA VERIFICARE",
+        "priority": "P2",
+        "detail": "Roadmap CPU punti 1, 2A/B/C, 3A/B.1/B.2/C/C.1 implementati a livello codice/documenti (`028d301e` ultimo consolidamento), metriche e test FIFO. Benchmark baseline nel documento DEV: chiamate FIFO spesso una per riga; non prova perdita né guadagno tra versioni. Recupero dopo arresto su Android e CPU reale non verificati."
+      }
+    },
+    {
+      "id": "CPU-02",
+      "title": "HEAD `LuaScriptDispatcher",
+      "objective": "Riprendere e verificare il lavoro funzionale descritto nel registro sorgente, solo dopo autorizzazione esplicita.",
+      "context": "HEAD `LuaScriptDispatcher.java`: INGRESS_COALESCE_MS 300, PUMP 250, DELETION 250 separata, RECEIPT 24, JOURNAL 1000 ms. Ipotesi approvata per valutazione: ingressi 2000, pump 1000, conferme 500, journal 5000 ms; non ancora implementate nello snapshot. Conservare comando manuale reattivo, ordine, retry e consistenza; misurare CPU/latency a parità workload.",
+      "dependencies": [],
+      "authorized_branch": null,
+      "scope": [
+        "Seguire il perimetro e i gate della roadmap funzionale collegata.",
+        "Conservare evidenze e limiti di verifica."
+      ],
+      "prohibited": [
+        "Non iniziare senza autorizzazione esplicita.",
+        "Non presumere risolti comportamenti descritti come parziali o da verificare."
+      ],
+      "acceptance": [
+        {
+          "id": "scope",
+          "description": "Esito coerente con il registro e con la roadmap funzionale autorevole."
+        },
+        {
+          "id": "verification",
+          "description": "Verifiche pertinenti documentate, inclusi limiti e controlli manuali non eseguiti."
+        }
+      ],
+      "verification_required": [
+        "Rileggere la riga sorgente in docs/SUSPENDED_WORK_REGISTER.md e i documenti tecnici referenziati.",
+        "Eseguire solo verifiche pertinenti autorizzate al momento della ripresa."
+      ],
+      "status": "SUSPENDED",
+      "authorization": {
+        "state": "NOT_AUTHORIZED"
+      },
+      "checkpoint": null,
+      "evidence": [],
+      "impediments": [],
+      "source": {
+        "register": "docs/SUSPENDED_WORK_REGISTER.md",
+        "status": "APERTO",
+        "priority": "P2",
+        "detail": "HEAD `LuaScriptDispatcher.java`: INGRESS_COALESCE_MS 300, PUMP 250, DELETION 250 separata, RECEIPT 24, JOURNAL 1000 ms. Ipotesi approvata per valutazione: ingressi 2000, pump 1000, conferme 500, journal 5000 ms; non ancora implementate nello snapshot. Conservare comando manuale reattivo, ordine, retry e consistenza; misurare CPU/latency a parità workload."
+      }
+    },
+    {
+      "id": "CPU-03",
+      "title": "Punto 5 roadmap CPU: valutare differimento dei campioni oltre 30 s",
+      "objective": "Riprendere e verificare il lavoro funzionale descritto nel registro sorgente, solo dopo autorizzazione esplicita.",
+      "context": "Punto 5 roadmap CPU: valutare differimento dei campioni oltre 30 s. Non confondere buffering campioni con persistenza immediata sanzioni, recovery e FIFO. Budget circa 25 s per Burst30 riferito al profilo, non vincolo di latenza zero.",
+      "dependencies": [],
+      "authorized_branch": null,
+      "scope": [
+        "Seguire il perimetro e i gate della roadmap funzionale collegata.",
+        "Conservare evidenze e limiti di verifica."
+      ],
+      "prohibited": [
+        "Non iniziare senza autorizzazione esplicita.",
+        "Non presumere risolti comportamenti descritti come parziali o da verificare."
+      ],
+      "acceptance": [
+        {
+          "id": "scope",
+          "description": "Esito coerente con il registro e con la roadmap funzionale autorevole."
+        },
+        {
+          "id": "verification",
+          "description": "Verifiche pertinenti documentate, inclusi limiti e controlli manuali non eseguiti."
+        }
+      ],
+      "verification_required": [
+        "Rileggere la riga sorgente in docs/SUSPENDED_WORK_REGISTER.md e i documenti tecnici referenziati.",
+        "Eseguire solo verifiche pertinenti autorizzate al momento della ripresa."
+      ],
+      "status": "SUSPENDED",
+      "authorization": {
+        "state": "NOT_AUTHORIZED"
+      },
+      "checkpoint": null,
+      "evidence": [],
+      "impediments": [],
+      "source": {
+        "register": "docs/SUSPENDED_WORK_REGISTER.md",
+        "status": "APERTO",
+        "priority": "P2",
+        "detail": "Punto 5 roadmap CPU: valutare differimento dei campioni oltre 30 s. Non confondere buffering campioni con persistenza immediata sanzioni, recovery e FIFO. Budget circa 25 s per Burst30 riferito al profilo, non vincolo di latenza zero."
+      }
+    },
+    {
+      "id": "HAR-01",
+      "title": "23/12: evitare salvataggi per ogni occorrenza; segnalazione perdita storia con reinstall/update/restart",
+      "objective": "Riprendere e verificare il lavoro funzionale descritto nel registro sorgente, solo dopo autorizzazione esplicita.",
+      "context": "23/12: evitare salvataggi per ogni occorrenza; segnalazione perdita storia con reinstall/update/restart. HEAD harvester.lua ensureEpoch legge h.epoch e incrementa l'epoch a inizializzazione, salva in storage; dizionari per rete/epoch/segmento e parser riconosce A/B1/B2/C nei report. Il cambio epoch è intenzionale per separare definizioni; non dimostra perdita di record. Verificare export, parser, persistenza su riavvio, aggiornamento, reinstall con ripristino; Harvester non incluso nei benchmark baseline.",
+      "dependencies": [],
+      "authorized_branch": null,
+      "scope": [
+        "Seguire il perimetro e i gate della roadmap funzionale collegata.",
+        "Conservare evidenze e limiti di verifica."
+      ],
+      "prohibited": [
+        "Non iniziare senza autorizzazione esplicita.",
+        "Non presumere risolti comportamenti descritti come parziali o da verificare."
+      ],
+      "acceptance": [
+        {
+          "id": "scope",
+          "description": "Esito coerente con il registro e con la roadmap funzionale autorevole."
+        },
+        {
+          "id": "verification",
+          "description": "Verifiche pertinenti documentate, inclusi limiti e controlli manuali non eseguiti."
+        }
+      ],
+      "verification_required": [
+        "Rileggere la riga sorgente in docs/SUSPENDED_WORK_REGISTER.md e i documenti tecnici referenziati.",
+        "Eseguire solo verifiche pertinenti autorizzate al momento della ripresa."
+      ],
+      "status": "SUSPENDED",
+      "authorization": {
+        "state": "NOT_AUTHORIZED"
+      },
+      "checkpoint": null,
+      "evidence": [],
+      "impediments": [],
+      "source": {
+        "register": "docs/SUSPENDED_WORK_REGISTER.md",
+        "status": "DA VERIFICARE",
+        "priority": "P2",
+        "detail": "23/12: evitare salvataggi per ogni occorrenza; segnalazione perdita storia con reinstall/update/restart. HEAD harvester.lua ensureEpoch legge h.epoch e incrementa l'epoch a inizializzazione, salva in storage; dizionari per rete/epoch/segmento e parser riconosce A/B1/B2/C nei report. Il cambio epoch è intenzionale per separare definizioni; non dimostra perdita di record. Verificare export, parser, persistenza su riavvio, aggiornamento, reinstall con ripristino; Harvester non incluso nei benchmark baseline."
+      }
+    },
+    {
+      "id": "BEN-01",
+      "title": "V1/V2 artifact numerici recuperati (40/40 passed su SHA base, [baseline](AGENTIC_WORKFLOW_ROADMAP",
+      "objective": "Riprendere e verificare il lavoro funzionale descritto nel registro sorgente, solo dopo autorizzazione esplicita.",
+      "context": "V1/V2 artifact numerici recuperati (40/40 passed su SHA base, [baseline](AGENTIC_WORKFLOW_ROADMAP.md#baseline-verificata--benchmark-esistenti)). `abb94026` diagnostica stalli peak. Mancano repliche, confronto same-workload fra commit, prove telefono/Harvester e verifica recovery. Riusare artifact, non rilanciare per duplicare dati; nuovi test solo su domanda concreta.",
+      "dependencies": [],
+      "authorized_branch": null,
+      "scope": [
+        "Seguire il perimetro e i gate della roadmap funzionale collegata.",
+        "Conservare evidenze e limiti di verifica."
+      ],
+      "prohibited": [
+        "Non iniziare senza autorizzazione esplicita.",
+        "Non presumere risolti comportamenti descritti come parziali o da verificare."
+      ],
+      "acceptance": [
+        {
+          "id": "scope",
+          "description": "Esito coerente con il registro e con la roadmap funzionale autorevole."
+        },
+        {
+          "id": "verification",
+          "description": "Verifiche pertinenti documentate, inclusi limiti e controlli manuali non eseguiti."
+        }
+      ],
+      "verification_required": [
+        "Rileggere la riga sorgente in docs/SUSPENDED_WORK_REGISTER.md e i documenti tecnici referenziati.",
+        "Eseguire solo verifiche pertinenti autorizzate al momento della ripresa."
+      ],
+      "status": "SUSPENDED",
+      "authorization": {
+        "state": "NOT_AUTHORIZED"
+      },
+      "checkpoint": null,
+      "evidence": [],
+      "impediments": [],
+      "source": {
+        "register": "docs/SUSPENDED_WORK_REGISTER.md",
+        "status": "PARZIALE",
+        "priority": "P2",
+        "detail": "V1/V2 artifact numerici recuperati (40/40 passed su SHA base, [baseline](AGENTIC_WORKFLOW_ROADMAP.md#baseline-verificata--benchmark-esistenti)). `abb94026` diagnostica stalli peak. Mancano repliche, confronto same-workload fra commit, prove telefono/Harvester e verifica recovery. Riusare artifact, non rilanciare per duplicare dati; nuovi test solo su domanda concreta."
+      }
+    },
+    {
+      "id": "UI-01",
+      "title": "`861ae781`, `b2cb7428`, `cc83cc68` preset Tenue, prefissi, spunta prima dell'orologio destro",
+      "objective": "Riprendere e verificare il lavoro funzionale descritto nel registro sorgente, solo dopo autorizzazione esplicita.",
+      "context": "`861ae781`, `b2cb7428`, `cc83cc68` preset Tenue, prefissi, spunta prima dell'orologio destro. Controllare scuro/chiaro, terminale/grafico, orario sinistra/destra, font/default, preset Personalizzato e backup/ripristino; screenshot/riscontro manuale non verificati.",
+      "dependencies": [],
+      "authorized_branch": null,
+      "scope": [
+        "Seguire il perimetro e i gate della roadmap funzionale collegata.",
+        "Conservare evidenze e limiti di verifica."
+      ],
+      "prohibited": [
+        "Non iniziare senza autorizzazione esplicita.",
+        "Non presumere risolti comportamenti descritti come parziali o da verificare."
+      ],
+      "acceptance": [
+        {
+          "id": "scope",
+          "description": "Esito coerente con il registro e con la roadmap funzionale autorevole."
+        },
+        {
+          "id": "verification",
+          "description": "Verifiche pertinenti documentate, inclusi limiti e controlli manuali non eseguiti."
+        }
+      ],
+      "verification_required": [
+        "Rileggere la riga sorgente in docs/SUSPENDED_WORK_REGISTER.md e i documenti tecnici referenziati.",
+        "Eseguire solo verifiche pertinenti autorizzate al momento della ripresa."
+      ],
+      "status": "SUSPENDED",
+      "authorization": {
+        "state": "NOT_AUTHORIZED"
+      },
+      "checkpoint": null,
+      "evidence": [],
+      "impediments": [],
+      "source": {
+        "register": "docs/SUSPENDED_WORK_REGISTER.md",
+        "status": "DA VERIFICARE",
+        "priority": "P3",
+        "detail": "`861ae781`, `b2cb7428`, `cc83cc68` preset Tenue, prefissi, spunta prima dell'orologio destro. Controllare scuro/chiaro, terminale/grafico, orario sinistra/destra, font/default, preset Personalizzato e backup/ripristino; screenshot/riscontro manuale non verificati."
+      }
+    },
+    {
+      "id": "IRC-01",
+      "title": "Domanda 24/12 «fanali» autojoin SimosNap: chiarire comportamento attuale e problema concreto; nessuna modifica richiesta implicita e nessuna implementazione verificata in questa ricognizione",
+      "objective": "Riprendere e verificare il lavoro funzionale descritto nel registro sorgente, solo dopo autorizzazione esplicita.",
+      "context": "Domanda 24/12 «fanali» autojoin SimosNap: chiarire comportamento attuale e problema concreto; nessuna modifica richiesta implicita e nessuna implementazione verificata in questa ricognizione.",
+      "dependencies": [],
+      "authorized_branch": null,
+      "scope": [
+        "Seguire il perimetro e i gate della roadmap funzionale collegata.",
+        "Conservare evidenze e limiti di verifica."
+      ],
+      "prohibited": [
+        "Non iniziare senza autorizzazione esplicita.",
+        "Non presumere risolti comportamenti descritti come parziali o da verificare."
+      ],
+      "acceptance": [
+        {
+          "id": "scope",
+          "description": "Esito coerente con il registro e con la roadmap funzionale autorevole."
+        },
+        {
+          "id": "verification",
+          "description": "Verifiche pertinenti documentate, inclusi limiti e controlli manuali non eseguiti."
+        }
+      ],
+      "verification_required": [
+        "Rileggere la riga sorgente in docs/SUSPENDED_WORK_REGISTER.md e i documenti tecnici referenziati.",
+        "Eseguire solo verifiche pertinenti autorizzate al momento della ripresa."
+      ],
+      "status": "SUSPENDED",
+      "authorization": {
+        "state": "NOT_AUTHORIZED"
+      },
+      "checkpoint": null,
+      "evidence": [],
+      "impediments": [],
+      "source": {
+        "register": "docs/SUSPENDED_WORK_REGISTER.md",
+        "status": "APERTO",
+        "priority": "P3",
+        "detail": "Domanda 24/12 «fanali» autojoin SimosNap: chiarire comportamento attuale e problema concreto; nessuna modifica richiesta implicita e nessuna implementazione verificata in questa ricognizione."
+      }
+    }
+  ],
+  "events": [
+    {
+      "seq": 1,
+      "revision": 1,
+      "task_id": "DEV-0",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "DONE",
+      "actor": "DEV-2 registry initialization",
+      "at": "2026-12-29T00:00:00Z",
+      "details": {
+        "source": "DEV roadmap"
+      }
+    },
+    {
+      "seq": 2,
+      "revision": 1,
+      "task_id": "DEV-1",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "DONE",
+      "actor": "DEV-2 registry initialization",
+      "at": "2026-12-29T00:00:00Z",
+      "details": {
+        "source": "DEV roadmap"
+      }
+    },
+    {
+      "seq": 3,
+      "revision": 1,
+      "task_id": "DEV-1.1",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "DONE",
+      "actor": "DEV-2 registry initialization",
+      "at": "2026-12-29T00:00:00Z",
+      "details": {
+        "source": "DEV roadmap"
+      }
+    },
+    {
+      "seq": 4,
+      "revision": 1,
+      "task_id": "DEV-2",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "IN_PROGRESS",
+      "actor": "DEV-2 registry initialization",
+      "at": "2026-12-29T00:00:00Z",
+      "details": {
+        "source": "DEV roadmap"
+      }
+    },
+    {
+      "seq": 5,
+      "revision": 1,
+      "task_id": "DEV-3",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "QUEUED",
+      "actor": "DEV-2 registry initialization",
+      "at": "2026-12-29T00:00:00Z",
+      "details": {
+        "source": "DEV roadmap"
+      }
+    },
+    {
+      "seq": 6,
+      "revision": 1,
+      "task_id": "DEV-4",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "QUEUED",
+      "actor": "DEV-2 registry initialization",
+      "at": "2026-12-29T00:00:00Z",
+      "details": {
+        "source": "DEV roadmap"
+      }
+    },
+    {
+      "seq": 7,
+      "revision": 1,
+      "task_id": "DEV-5",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "QUEUED",
+      "actor": "DEV-2 registry initialization",
+      "at": "2026-12-29T00:00:00Z",
+      "details": {
+        "source": "DEV roadmap"
+      }
+    },
+    {
+      "seq": 8,
+      "revision": 1,
+      "task_id": "DEV-6",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "QUEUED",
+      "actor": "DEV-2 registry initialization",
+      "at": "2026-12-29T00:00:00Z",
+      "details": {
+        "source": "DEV roadmap"
+      }
+    },
+    {
+      "seq": 9,
+      "revision": 1,
+      "task_id": "PVT-01",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "SUSPENDED",
+      "actor": "DEV-2 registry initialization",
+      "at": "2026-12-29T00:00:00Z",
+      "details": {
+        "source": "docs/SUSPENDED_WORK_REGISTER.md"
+      }
+    },
+    {
+      "seq": 10,
+      "revision": 1,
+      "task_id": "PVT-02",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "SUSPENDED",
+      "actor": "DEV-2 registry initialization",
+      "at": "2026-12-29T00:00:00Z",
+      "details": {
+        "source": "docs/SUSPENDED_WORK_REGISTER.md"
+      }
+    },
+    {
+      "seq": 11,
+      "revision": 1,
+      "task_id": "IE-01",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "SUSPENDED",
+      "actor": "DEV-2 registry initialization",
+      "at": "2026-12-29T00:00:00Z",
+      "details": {
+        "source": "docs/SUSPENDED_WORK_REGISTER.md"
+      }
+    },
+    {
+      "seq": 12,
+      "revision": 1,
+      "task_id": "IE-02",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "SUSPENDED",
+      "actor": "DEV-2 registry initialization",
+      "at": "2026-12-29T00:00:00Z",
+      "details": {
+        "source": "docs/SUSPENDED_WORK_REGISTER.md"
+      }
+    },
+    {
+      "seq": 13,
+      "revision": 1,
+      "task_id": "IE-03",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "SUSPENDED",
+      "actor": "DEV-2 registry initialization",
+      "at": "2026-12-29T00:00:00Z",
+      "details": {
+        "source": "docs/SUSPENDED_WORK_REGISTER.md"
+      }
+    },
+    {
+      "seq": 14,
+      "revision": 1,
+      "task_id": "AM-01",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "SUSPENDED",
+      "actor": "DEV-2 registry initialization",
+      "at": "2026-12-29T00:00:00Z",
+      "details": {
+        "source": "docs/SUSPENDED_WORK_REGISTER.md"
+      }
+    },
+    {
+      "seq": 15,
+      "revision": 1,
+      "task_id": "AM-02",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "SUSPENDED",
+      "actor": "DEV-2 registry initialization",
+      "at": "2026-12-29T00:00:00Z",
+      "details": {
+        "source": "docs/SUSPENDED_WORK_REGISTER.md"
+      }
+    },
+    {
+      "seq": 16,
+      "revision": 1,
+      "task_id": "AM-03",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "SUSPENDED",
+      "actor": "DEV-2 registry initialization",
+      "at": "2026-12-29T00:00:00Z",
+      "details": {
+        "source": "docs/SUSPENDED_WORK_REGISTER.md"
+      }
+    },
+    {
+      "seq": 17,
+      "revision": 1,
+      "task_id": "CPU-01",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "SUSPENDED",
+      "actor": "DEV-2 registry initialization",
+      "at": "2026-12-29T00:00:00Z",
+      "details": {
+        "source": "docs/SUSPENDED_WORK_REGISTER.md"
+      }
+    },
+    {
+      "seq": 18,
+      "revision": 1,
+      "task_id": "CPU-02",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "SUSPENDED",
+      "actor": "DEV-2 registry initialization",
+      "at": "2026-12-29T00:00:00Z",
+      "details": {
+        "source": "docs/SUSPENDED_WORK_REGISTER.md"
+      }
+    },
+    {
+      "seq": 19,
+      "revision": 1,
+      "task_id": "CPU-03",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "SUSPENDED",
+      "actor": "DEV-2 registry initialization",
+      "at": "2026-12-29T00:00:00Z",
+      "details": {
+        "source": "docs/SUSPENDED_WORK_REGISTER.md"
+      }
+    },
+    {
+      "seq": 20,
+      "revision": 1,
+      "task_id": "HAR-01",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "SUSPENDED",
+      "actor": "DEV-2 registry initialization",
+      "at": "2026-12-29T00:00:00Z",
+      "details": {
+        "source": "docs/SUSPENDED_WORK_REGISTER.md"
+      }
+    },
+    {
+      "seq": 21,
+      "revision": 1,
+      "task_id": "BEN-01",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "SUSPENDED",
+      "actor": "DEV-2 registry initialization",
+      "at": "2026-12-29T00:00:00Z",
+      "details": {
+        "source": "docs/SUSPENDED_WORK_REGISTER.md"
+      }
+    },
+    {
+      "seq": 22,
+      "revision": 1,
+      "task_id": "UI-01",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "SUSPENDED",
+      "actor": "DEV-2 registry initialization",
+      "at": "2026-12-29T00:00:00Z",
+      "details": {
+        "source": "docs/SUSPENDED_WORK_REGISTER.md"
+      }
+    },
+    {
+      "seq": 23,
+      "revision": 1,
+      "task_id": "IRC-01",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "SUSPENDED",
+      "actor": "DEV-2 registry initialization",
+      "at": "2026-12-29T00:00:00Z",
+      "details": {
+        "source": "docs/SUSPENDED_WORK_REGISTER.md"
+      }
+    }
+  ]
+}

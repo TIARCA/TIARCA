@@ -133,6 +133,14 @@ jobs:
         if: matrix.flavor == 'Standard'
         run: python tools/test_codex_cloud_bootstrap.py
 
+      - name: Validate task lifecycle registry
+        if: matrix.flavor == 'Standard'
+        run: python tools/task_lifecycle.py validate
+
+      - name: Test task lifecycle
+        if: matrix.flavor == 'Standard'
+        run: python tools/test_task_lifecycle.py
+
       - name: Measure production Java sources
         if: matrix.flavor == 'Standard'
         run: python tools/check_java_budget.py

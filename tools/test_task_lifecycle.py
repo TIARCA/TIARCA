@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""Focused, isolated tests for the TIARCA task lifecycle."""
+import copy
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+import task_lifecycle as life
+
+
+def task(task_id, status="QUEUED", dependencies=None):
+    value = {
+        "id": task_id, "title": "Synthetic task", "objective": "Test lifecycle behavior.",
+        "context": "Isolated fixture.", "dependencies": dependencies or [],
+        "authorized_branch": None, "scope": ["test"], "prohibited": ["touch real registry"],
+        "acceptance": [{"id": "result", "description": "result exists"}],
+        "verification_required": ["run this test"], "status": status,
+        "authorization": {"state": "NOT_AUTHORIZED"}, "checkpoint": None,
+        "evidence": [], "impediments": [],
+    }
+    if status == "DONE":
+        value["authorization"] = {"state": "HISTORICAL"}
+        value["evidence"] = [{"acceptance_id": "result", "ref": "fixture evidence"}]
+    return value
+
+
+def state(tasks):
+    events = []
+    current = None
+    for item in tasks:
+        if item["status"] == "IN_PROGRESS":
+            current = item["id"]
+        events.append({"seq": len(events)+1, "revision": 1, "task_id": item["id"],
+                       "operation": "SEED", "from_status": None, "to_status": item["status"],
+                       "actor": "fixture", "at": "2026-01-01T00:00:00Z", "details": {}})
+    return {"schema_version": 1, "revision": 1, "event_seq": len(events),
+            "current_task_id": current, "tasks": tasks, "events": events}
+
+
+class LifecycleTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.repo = self.root / "repo"
+        self.repo.mkdir()
+        subprocess.run(["git", "init", "-q", "-b", "task-fixture"], cwd=self.repo, check=True)
+        subprocess.run(["git", "config", "user.name", "Lifecycle Test"], cwd=self.repo, check=True)
+        subprocess.run(["git", "config", "user.email", "lifecycle@example.invalid"], cwd=self.repo, check=True)
+        (self.repo / "tracked").write_text("fixture\n")
+        subprocess.run(["git", "add", "tracked"], cwd=self.repo, check=True)
+        subprocess.run(["git", "commit", "-qm", "fixture"], cwd=self.repo, check=True)
+        self.path = self.root / "registry.json"
+        self.write(state([task("DEV-TEST")]))
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def write(self, data):
+        self.path.write_text(json.dumps(data))
+
+    def read(self):
+        return json.loads(self.path.read_text())
+
+    def test_contract_rejects_duplicate_ids_and_invalid_status(self):
+        s = state([task("DEV-TEST"), task("DEV-TEST")])
+        self.assertTrue(any("duplicate task ID" in e for e in life.validate_state(s)))
+        s = state([task("DEV-TEST")]); s["tasks"][0]["status"] = "RUNNING"
+        self.assertTrue(any("invalid status" in e for e in life.validate_state(s)))
+
+    def test_ready_checks_dependency_and_never_authorizes(self):
+        self.write(state([task("DEV-DEP"), task("DEV-TEST", dependencies=["DEV-DEP"])]))
+        with self.assertRaisesRegex(life.LifecycleError, "dependencies not DONE"):
+            life.mark_ready(self.path, "DEV-TEST", 1, "user")
+        done = task("DEV-DEP", "DONE")
+        self.write(state([done, task("DEV-TEST", dependencies=["DEV-DEP"])]))
+        updated = life.mark_ready(self.path, "DEV-TEST", 1, "user")
+        self.assertEqual("READY_FOR_CODEX", life.task_map(updated)["DEV-TEST"]["status"])
+        self.assertEqual("NOT_AUTHORIZED", life.task_map(updated)["DEV-TEST"]["authorization"]["state"])
+
+    def test_acquire_requires_explicit_auth_and_authorized_branch(self):
+        self.write(state([task("DEV-TEST", "READY_FOR_CODEX")]))
+        with self.assertRaisesRegex(life.LifecycleError, "explicit authorization"):
+            life.acquire(self.path, self.repo, "DEV-TEST", 1, "", "", None)
+        updated = life.acquire(self.path, self.repo, "DEV-TEST", 1, "user", "user request", "task-fixture")
+        self.assertEqual("DEV-TEST", updated["current_task_id"])
+        self.assertEqual("IN_PROGRESS", life.task_map(updated)["DEV-TEST"]["status"])
+        self.assertTrue(life.resume(self.path, self.repo, "DEV-TEST")[0])
+
+    def test_second_active_task_and_illegal_transition_are_rejected(self):
+        running = task("DEV-TEST", "IN_PROGRESS")
+        running["authorized_branch"] = "task-fixture"
+        running["authorization"] = {"state": "GRANTED", "authorized_by": "user", "reference": "test", "at": "now", "branch": "task-fixture"}
+        running["checkpoint"] = {"sequence": 1, "created_at": "now", "head": "a"*40, "branch": "task-fixture", "summary": "start", "next_action": "continue", "changed_paths": []}
+        self.write(state([running, task("DEV-OTHER", "READY_FOR_CODEX")]))
+        with self.assertRaisesRegex(life.LifecycleError, "another task"):
+            life.acquire(self.path, self.repo, "DEV-OTHER", 1, "user", "explicit", "task-fixture")
+        with self.assertRaisesRegex(life.LifecycleError, "illegal transition"):
+            life.transition(self.path, "DEV-OTHER", 1, "user", "DONE", evidence={"result": "x"})
+
+    def test_checkpoint_resume_and_worktree_collision(self):
+        item = task("DEV-TEST", "IN_PROGRESS")
+        item["authorized_branch"] = "task-fixture"
+        item["authorization"] = {"state": "GRANTED", "authorized_by": "user", "reference": "test", "at": "now", "branch": "task-fixture"}
+        item["checkpoint"] = {"sequence": 1, "created_at": "now", "head": subprocess.check_output(["git","rev-parse","HEAD"],cwd=self.repo,text=True).strip(), "branch": "task-fixture", "summary": "start", "next_action": "continue", "changed_paths": []}
+        self.write(state([item]))
+        self.assertTrue(life.resume(self.path, self.repo, "DEV-TEST")[0])
+        (self.repo / "new-file").write_text("change")
+        self.assertFalse(life.resume(self.path, self.repo, "DEV-TEST")[0])
+        updated = life.checkpoint(self.path, self.repo, "DEV-TEST", 1, "user", "record change", "continue")
+        self.assertEqual(2, life.task_map(updated)["DEV-TEST"]["checkpoint"]["sequence"])
+        self.assertTrue(life.resume(self.path, self.repo, "DEV-TEST")[0])
+
+    def test_done_requires_evidence_and_evidence_closes(self):
+        item = task("DEV-TEST", "IN_PROGRESS"); item["authorized_branch"] = "task-fixture"
+        item["authorization"] = {"state": "GRANTED", "authorized_by": "user", "reference": "test", "at": "now", "branch": "task-fixture"}
+        item["checkpoint"] = {"sequence": 1, "created_at": "now", "head": "a"*40, "branch": "task-fixture", "summary": "start", "next_action": "done", "changed_paths": []}
+        self.write(state([item]))
+        with self.assertRaisesRegex(life.LifecycleError, "closure evidence missing"):
+            life.transition(self.path, "DEV-TEST", 1, "user", "DONE", evidence={})
+        updated = life.transition(self.path, "DEV-TEST", 1, "user", "DONE", evidence={"result": "test output"})
+        self.assertEqual("DONE", life.task_map(updated)["DEV-TEST"]["status"])
+        self.assertEqual(None, updated["current_task_id"])
+
+    def test_revision_collision_fails_closed(self):
+        with self.assertRaisesRegex(life.LifecycleError, "revision conflict"):
+            life.mark_ready(self.path, "DEV-TEST", 0, "user")
+
+    def test_resume_accepts_checkpointed_changes_committed_unchanged(self):
+        item = task("DEV-TEST", "IN_PROGRESS")
+        item["authorized_branch"] = "task-fixture"
+        item["authorization"] = {"state": "GRANTED", "authorized_by": "user", "reference": "test", "at": "now", "branch": "task-fixture"}
+        item["checkpoint"] = {"sequence": 1, "created_at": "now", "head": subprocess.check_output(["git","rev-parse","HEAD"],cwd=self.repo,text=True).strip(), "branch": "task-fixture", "summary": "work ready", "next_action": "continue", "changed_paths": []}
+        (self.repo / "new-file").write_text("finished change\n")
+        item["checkpoint"]["changed_paths"] = life._git_status_paths(self.repo, self.path)
+        self.write(state([item]))
+        subprocess.run(["git", "add", "new-file"], cwd=self.repo, check=True)
+        subprocess.run(["git", "commit", "-qm", "checkpointed change"], cwd=self.repo, check=True)
+        self.assertTrue(life.resume(self.path, self.repo, "DEV-TEST")[0])
+
+    def test_real_registry_is_not_mutated_by_synthetic_fixture(self):
+        real = life.load_state(life.DEFAULT_REGISTRY)
+        self.assertEqual("DEV-2", real["current_task_id"])
+        self.assertEqual(23, len(real["tasks"]))
+        self.assertEqual("IN_PROGRESS", life.task_map(real)["DEV-2"]["status"])
+
+
+if __name__ == "__main__":
+    unittest.main()
