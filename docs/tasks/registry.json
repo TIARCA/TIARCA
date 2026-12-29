@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 22,
-  "event_seq": 44,
-  "current_task_id": "DEV-3.1",
+  "revision": 27,
+  "event_seq": 49,
+  "current_task_id": "DEV-4",
   "tasks": [
     {
       "id": "DEV-0",
@@ -335,13 +335,9 @@
         "Se accesso Cloud o prova indipendente manca, registrare BLOCKED e non promuovere DEV-4.",
         "Validare registro e controllare CI pertinente sul commit esatto."
       ],
-      "status": "IN_PROGRESS",
+      "status": "DONE",
       "authorization": {
-        "state": "GRANTED",
-        "authorized_by": "user",
-        "reference": "Revisione criteri residui autorizzata nel messaggio utente corrente.",
-        "at": "2026-12-29T19:29:12Z",
-        "branch": "feature/identity-engine-complete"
+        "state": "HISTORICAL"
       },
       "checkpoint": {
         "sequence": 2,
@@ -398,7 +394,32 @@
           }
         ]
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "acceptance_id": "alignment",
+          "ref": "docs/AGENTIC_WORKFLOW_ROADMAP.md#revisione-autorizzata"
+        },
+        {
+          "acceptance_id": "cause",
+          "ref": "docs/AGENTIC_WORKFLOW_ROADMAP.md#DEV-3.1"
+        },
+        {
+          "acceptance_id": "gates",
+          "ref": "https://github.com/TIARCA/TIARCA/actions/runs/52597432611"
+        },
+        {
+          "acceptance_id": "persistence",
+          "ref": "docs/AGENTIC_WORKFLOW_ROADMAP.md#revisione-autorizzata-NON-VERIFICATO"
+        },
+        {
+          "acceptance_id": "repair",
+          "ref": "docs/AGENTIC_WORKFLOW_ROADMAP.md#DEV-3.1-riparazione-selettiva-DEV-1.1"
+        },
+        {
+          "acceptance_id": "toolchain",
+          "ref": "docs/AGENTIC_WORKFLOW_ROADMAP.md#DEV-3.1-toolchain"
+        }
+      ],
       "impediments": []
     },
     {
@@ -409,7 +430,7 @@
       "dependencies": [
         "DEV-3.1"
       ],
-      "authorized_branch": null,
+      "authorized_branch": "feature/identity-engine-complete",
       "scope": [
         "Pacchetti per Java, C/JNI, Lua, XML e Gradle dove presenti.",
         "Confronto su almeno tre task senza omissioni critiche identificate."
@@ -432,11 +453,39 @@
         "Test determinismo e inclusione riferimenti.",
         "Misurare letture/byte/tempo senza inferire quota."
       ],
-      "status": "QUEUED",
+      "status": "IN_PROGRESS",
       "authorization": {
-        "state": "NOT_AUTHORIZED"
+        "state": "GRANTED",
+        "authorized_by": "user",
+        "reference": "Autorizzo DEV-4 — Context pack deterministico nel messaggio utente corrente.",
+        "at": "2026-12-29T19:40:43Z",
+        "branch": "feature/identity-engine-complete"
       },
-      "checkpoint": null,
+      "checkpoint": {
+        "sequence": 3,
+        "created_at": "2026-12-29T19:43:06Z",
+        "head": "79305202d9c3e90e8a5e5e9b23c00c0e8ed83113",
+        "branch": "feature/identity-engine-complete",
+        "summary": "Context pack ampliato con riferimenti espliciti a chiamanti/dipendenze di Identity, AutoMod e preset; test 7/7 e confronto misurato aggiornato.",
+        "next_action": "Commit/push delle ultime evidenze; verificare full CI sul nuovo SHA e chiudere DEV-4 solo dopo PASS.",
+        "changed_paths": [
+          {
+            "path": "docs/AGENTIC_WORKFLOW_ROADMAP.md",
+            "git_status": " M",
+            "sha256": "f624f317a43bd82c10cfd24f18e283a995dccc2675aad296960adc648ede3f99"
+          },
+          {
+            "path": "tools/context_pack.py",
+            "git_status": " M",
+            "sha256": "bfaab0cd644a74c416c973580990995d352fef9be957eee9bd31c56b0fb0b17e"
+          },
+          {
+            "path": "tools/measure_context_pack.py",
+            "git_status": " M",
+            "sha256": "fcfa99fc64da165f1848559ec745e1b2dd85044c7b52e1ce9fbe2e7c4dee8ca3"
+          }
+        ]
+      },
       "evidence": [],
       "impediments": []
     },
@@ -1803,6 +1852,78 @@
       "at": "2026-12-29T19:32:37Z",
       "details": {
         "checkpoint_sequence": 2
+      }
+    },
+    {
+      "seq": 45,
+      "revision": 23,
+      "task_id": "DEV-3.1",
+      "operation": "TRANSITION",
+      "from_status": "IN_PROGRESS",
+      "to_status": "DONE",
+      "actor": "Codex",
+      "at": "2026-12-29T19:40:43Z",
+      "details": {
+        "reason": null,
+        "evidence": {
+          "alignment": "docs/AGENTIC_WORKFLOW_ROADMAP.md#revisione-autorizzata",
+          "cause": "docs/AGENTIC_WORKFLOW_ROADMAP.md#DEV-3.1",
+          "persistence": "docs/AGENTIC_WORKFLOW_ROADMAP.md#revisione-autorizzata-NON-VERIFICATO",
+          "repair": "docs/AGENTIC_WORKFLOW_ROADMAP.md#DEV-3.1-riparazione-selettiva-DEV-1.1",
+          "toolchain": "docs/AGENTIC_WORKFLOW_ROADMAP.md#DEV-3.1-toolchain",
+          "gates": "https://github.com/TIARCA/TIARCA/actions/runs/52597432611"
+        }
+      }
+    },
+    {
+      "seq": 46,
+      "revision": 24,
+      "task_id": "DEV-4",
+      "operation": "READY",
+      "from_status": "QUEUED",
+      "to_status": "READY_FOR_CODEX",
+      "actor": "user",
+      "at": "2026-12-29T19:40:43Z",
+      "details": {}
+    },
+    {
+      "seq": 47,
+      "revision": 25,
+      "task_id": "DEV-4",
+      "operation": "ACQUIRE",
+      "from_status": "READY_FOR_CODEX",
+      "to_status": "IN_PROGRESS",
+      "actor": "user",
+      "at": "2026-12-29T19:40:43Z",
+      "details": {
+        "authorization_ref": "Autorizzo DEV-4 — Context pack deterministico nel messaggio utente corrente.",
+        "branch": "feature/identity-engine-complete"
+      }
+    },
+    {
+      "seq": 48,
+      "revision": 26,
+      "task_id": "DEV-4",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-29T19:40:43Z",
+      "details": {
+        "checkpoint_sequence": 2
+      }
+    },
+    {
+      "seq": 49,
+      "revision": 27,
+      "task_id": "DEV-4",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-29T19:43:06Z",
+      "details": {
+        "checkpoint_sequence": 3
       }
     }
   ]

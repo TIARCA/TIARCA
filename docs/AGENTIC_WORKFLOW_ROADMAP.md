@@ -33,8 +33,8 @@ TIARCA già possiede `tools/ci_gradle.py`, `install_pinned_gradle.sh`, `prepare_
 | DEV-1.1 | DONE | In una root inizialmente vuota nello stesso ambiente Cloud: provisioning dei payload locali verificati, licenze e integrità PASS; cache Robolectric scaricata e SHA-256 verificata; preflight completo PASS; seconda esecuzione senza reinstallazioni; ripristino selettivo di un JAR PASS; Gradle ufficiale riusa archivio/distribuzione verificati senza download duplicato. La persistenza tra sessioni resta un controllo operativo separato per DEV-2. |
 | DEV-2 | DONE | Contratto, registro autorevole, lifecycle deterministico e validatore verificati; chiusura ed evidenze nel registro `docs/tasks/registry.json`, istruzioni in `docs/tasks/README.md`. DEV-3 e le attività funzionali restano non autorizzati/sospesi. |
 | DEV-3 | DONE | Inventario test/invarianti, selezione d'impatto fail-closed, riuso prove per SHA/fingerprint esatti e test sintetici integrati in CI. |
-| DEV-3.1 | Criteri residui riesaminati su autorizzazione esplicita | Completamento dell'ambiente documentato secondo il perimetro rivisto; recepimento automatico Start Skill, esecuzione integrale del nuovo Install script e persistenza cache fra sessioni restano NON VERIFICATI. |
-| DEV-4 | Autorizzato, in coda | Implementazione e confronti pronti; acquisizione lifecycle dopo la chiusura autorizzata DEV-3.1 e la verifica CI del commit pubblicato. |
+| DEV-3.1 | DONE con criteri residui riesaminati | Revisione autorizzata ed evidenze disponibili documentate; recepimento automatico Start Skill, esecuzione integrale del nuovo Install script e persistenza cache fra sessioni restano NON VERIFICATI. |
+| DEV-4 | IN_PROGRESS | Context pack TIARCA e tre confronti misurati pronti; CI sul commit che include gli ultimi riferimenti curati è pendente. |
 | DEV-5 | In coda, non autorizzato | Diagnostica compatta di fallimenti CI/build/test/benchmark, log e artifact già prodotti, impronte, classificazione causa certa/ipotesi, prossimo comando; casi simulati e reali senza ripetere job inutilmente. |
 | DEV-6 | In coda, non autorizzato | Validazione end-to-end con task rappresentativi, confronto prima/dopo a parità di perimetro e gate, consolidamento, riesame di tutti gli esiti FAIL e NON VERIFICATO e scelta esplicita dell'attività funzionale da riprendere. |
 
@@ -185,10 +185,10 @@ roadmap. La revisione è registrata come evento `CRITERIA_REVIEW` nel lifecycle
 della Start Skill, l'esecuzione integrale del nuovo Install script e il riuso
 della cache in due sessioni indipendenti. Nessuno di questi è registrato PASS.
 
-I tre riferimenti di collaudo forniti dall'utente sono stati provati tramite la
-superficie browser disponibile, che non ha reso accessibile il contenuto delle
-conversazioni locali. Sono quindi riportati come **NON ACCESSIBILI**, senza
-ricostruirne o attribuirne esiti:
+Il tentativo di aprire i tre riferimenti di collaudo locali non è riuscito:
+la superficie browser non si è inizializzata, quindi nessun contenuto è stato
+osservato. Sono riportati come **NON ACCESSIBILI**, senza ricostruirne o
+attribuirne esiti:
 
 | Evidenza | Riferimento | Esito accesso |
 |---|---|---|
@@ -214,13 +214,17 @@ Confronto sul medesimo checkout e insiemi ampi dichiarati prima della misura:
 
 | Scenario | Lettura ampia: file / byte / ms | Context pack: file / byte / ms | Riduzione byte | Omissioni critiche |
 |---|---:|---:|---:|---:|
-| Identity cache/recognition/archive | 113 / 780.115 / 1,956 | 17 / 269.458 / 6,675 | 65,46% | 0 |
-| AutoMod Java/JNI/Lua | 102 / 1.193.910 / 1,603 | 14 / 368.859 / 6,046 | 69,10% | 0 |
-| Preset e distribuzione | 40 / 267.022 / 0,542 | 10 / 132.678 / 4,680 | 50,31% | 0 |
+| Identity cache/recognition/archive | 116 / 831.005 / 1,727 | 23 / 362.779 / 7,353 | 56,34% | 0 |
+| AutoMod Java/JNI/Lua | 102 / 1.193.910 / 1,673 | 16 / 411.421 / 6,655 | 65,54% | 0 |
+| Preset e distribuzione | 44 / 295.333 / 0,610 | 17 / 177.984 / 10,138 | 39,73% | 0 |
 
 I riferimenti critici sono stati fissati nel comparatore e verificati come
 sottoinsieme del pack. Il processo context-pack ha maggiore overhead temporale
 di avvio su queste letture ampie già calde; sono misure di byte letti localmente,
 non consumo effettivo di quota. Test determinismo, riferimenti tracciati,
-simbolo assente, percorso sconosciuto e limiti: 7/7 PASS. Il gate CI remoto sul
-commit pubblicato resta da verificare.
+simbolo assente, percorso sconosciuto e limiti: 7/7 PASS. La CI completa sullo
+SHA `79305202d9c3e90e8a5e5e9b23c00c0e8ed83113` è PASS; le aggiunte successive
+ai riferimenti curati sono in attesa di CI sul commit aggiornato: [CI
+52597432611](https://github.com/TIARCA/TIARCA/actions/runs/52597432611), [audit
+4.5 52597432748](https://github.com/TIARCA/TIARCA/actions/runs/52597432748) e
+[riproducibilità 52597432574](https://github.com/TIARCA/TIARCA/actions/runs/52597432574).

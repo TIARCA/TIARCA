@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # second index implementation or scanning application source at runtime.
 PACKS: dict[str, dict[str, list[tuple[str, str]]]] = {
     "identity": {"java": [
+        ("chatlib/src/main/java/io/mrarm/chatlib/irc/IRCConnection.java", "class IRCConnection"),
         ("chatlib/src/main/java/io/mrarm/chatlib/irc/IrcIdentityCache.java", "class IrcIdentityCache"),
         ("chatlib/src/main/java/io/mrarm/chatlib/irc/PassiveIdentityObserver.java", "class PassiveIdentityObserver"),
         ("app/src/main/java/io/mrarm/irc/identity/IdentityRecognition.java", "class IdentityRecognition"),
@@ -30,13 +31,18 @@ PACKS: dict[str, dict[str, list[tuple[str, str]]]] = {
         ("app/src/main/java/io/mrarm/irc/identity/IdentityArchiveSettings.java", "class IdentityArchiveSettings"),
         ("app/src/main/java/io/mrarm/irc/config/IdentitySettings.java", "class IdentitySettings"),
         ("app/src/main/java/io/mrarm/irc/IdentityArchiveTransferActivity.java", "class IdentityArchiveTransferActivity"),
+        ("app/src/main/java/io/mrarm/irc/dialog/IdentityArchiveBrowser.java", "class IdentityArchiveBrowser"),
+        ("app/src/main/java/io/mrarm/irc/PrivateOpenIdentity.java", "class PrivateOpenIdentity"),
     ], "test": [
         ("chatlib/src/test/java/io/mrarm/chatlib/irc/IrcIdentityCacheTest.java", "class IrcIdentityCacheTest"),
+        ("chatlib/src/test/java/io/mrarm/chatlib/irc/IRCConnectionLifecycleTest.java", "class IRCConnectionLifecycleTest"),
         ("chatlib/src/test/java/io/mrarm/chatlib/irc/PassiveIdentityObserverTest.java", "class PassiveIdentityObserverTest"),
         ("app/src/test/java/io/mrarm/irc/identity/IdentityRecognitionTest.java", "class IdentityRecognitionTest"),
         ("app/src/test/java/io/mrarm/irc/identity/IdentityArchiveTest.java", "class IdentityArchiveTest"),
         ("app/src/test/java/io/mrarm/irc/config/IdentitySettingsTest.java", "class IdentitySettingsTest"),
         ("app/src/test/java/io/mrarm/irc/IdentityArchiveBrowserStructureTest.java", "class IdentityArchiveBrowserStructureTest"),
+        ("app/src/test/java/io/mrarm/irc/identity/IdentityArchiveBrowserTest.java", "class IdentityArchiveBrowserTest"),
+        ("app/src/test/java/io/mrarm/irc/PrivateOpenIdentityTest.java", "class PrivateOpenIdentityTest"),
     ], "build": [("chatlib/build.gradle", "plugins"), ("app/build.gradle", "android") ]},
     "automod": {"java": [
         ("app/src/main/java/io/mrarm/irc/lua/NativeLuaRuntime.java", "class NativeLuaRuntime"),
@@ -51,6 +57,8 @@ PACKS: dict[str, dict[str, list[tuple[str, str]]]] = {
         ("tools/lua-native-poc/HostLuaRuntimeTest.java", "class HostLuaRuntimeTest"),
         ("tools/lua-native-poc/HostAutoModSamples.java", "class HostAutoModSamples"),
         ("tools/lua-native-poc/lua_poc_tests.c", "int main"),
+        ("tools/lua-native-poc/fixtures/automod_annunci.lua", "STORAGE_PREFIX"),
+        ("tools/lua-native-poc/fixtures/automod_antiripetizione.lua", "local MAX_UTENTI"),
         ("app/src/test/java/io/mrarm/irc/lua/LuaAutoModStorageTest.java", "class LuaAutoModStorageTest"),
         ("app/src/test/java/io/mrarm/irc/lua/LuaAutoModReportTest.java", "class LuaAutoModReportTest"),
     ], "build": [("app/build.gradle", "externalNativeBuild") ]},
@@ -58,6 +66,11 @@ PACKS: dict[str, dict[str, list[tuple[str, str]]]] = {
         ("app/src/main/java/io/mrarm/irc/util/theme/AppearancePresetManager.java", "class AppearancePresetManager"),
         ("app/src/main/java/io/mrarm/irc/util/theme/AppearancePreset.java", "class AppearancePreset"),
         ("app/src/main/java/io/mrarm/irc/util/theme/UserPresetStore.java", "class UserPresetStore"),
+        ("app/src/main/java/io/mrarm/irc/util/theme/ThemePresetMigrator.java", "class ThemePresetMigrator"),
+        ("app/src/main/java/io/mrarm/irc/setting/fragment/theme/CommonThemeSettings.java", "class CommonThemeSettings"),
+        ("app/src/main/java/io/mrarm/irc/setting/fragment/theme/ChatThemeSettings.java", "class ChatThemeSettings"),
+        ("app/src/main/java/io/mrarm/irc/ThemeEditorActivity.java", "class ThemeEditorActivity"),
+        ("app/src/main/java/io/mrarm/irc/PresetImportActivity.java", "class PresetImportActivity"),
     ], "xml": [
         ("app/src/main/res/values/strings.xml", "theme"),
         ("app/src/main/res/xml/backup_rules.xml", "include"),
@@ -65,6 +78,8 @@ PACKS: dict[str, dict[str, list[tuple[str, str]]]] = {
         ("app/src/test/java/io/mrarm/irc/util/theme/AppearancePresetManagerTest.java", "class AppearancePresetManagerTest"),
         ("app/src/test/java/io/mrarm/irc/util/theme/UserPresetStoreTest.java", "class UserPresetStoreTest"),
         ("app/src/test/java/io/mrarm/irc/util/theme/ThemeBackupRecoveryTest.java", "class ThemeBackupRecoveryTest"),
+        ("app/src/test/java/io/mrarm/irc/util/theme/ThemePresetMigratorTest.java", "class ThemePresetMigratorTest"),
+        ("app/src/test/java/io/mrarm/irc/PresetImportActivityTest.java", "class PresetImportActivityTest"),
     ], "build": [("app/build.gradle", "productFlavors"), ("docs/distribution-builds.md", "Standard") ]},
 }
 
