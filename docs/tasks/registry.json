@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "revision": 7,
-  "event_seq": 29,
+  "revision": 8,
+  "event_seq": 30,
   "current_task_id": null,
   "tasks": [
     {
@@ -285,11 +285,72 @@
       "impediments": []
     },
     {
+      "id": "DEV-3.1",
+      "title": "Consolidamento definitivo ambiente Codex Cloud",
+      "objective": "Risolvere le criticità residue di DEV-1/1.1–3 prima di DEV-4, evitando download ripetuti.",
+      "context": "DEV-3: activate.sh e provision.sh divergenti, proxy-options.py coincidente, cache Robolectric assente, persistenza fra sessioni NON VERIFICATA. Profilo richiesto Luna medium.",
+      "dependencies": [
+        "DEV-3"
+      ],
+      "authorized_branch": null,
+      "scope": [
+        "Verificare configurazione Cloud pubblicata, Install script, Start Skill, helper e checkout; sincronizzare senza fissare il branch futuro.",
+        "Diagnosticare cache Robolectric assente, percorsi e identità delle sessioni; correggere la causa e ripristinare solo componenti mancanti o non validi.",
+        "Verificare JDK 17/21, SDK, licenze, proxy, Gradle wrapper e cache con checksum; misurare download e tempi."
+      ],
+      "prohibited": [
+        "Non modificare codice applicativo, main, versioni, tag o release; nessun merge o Candidate.",
+        "Non cancellare cache valide, non ripetere collaudi già validi senza necessità, non esporre credenziali.",
+        "Non dichiarare DONE senza prova di sessioni indipendenti; non avviare DEV-4 o incarichi funzionali."
+      ],
+      "acceptance": [
+        {
+          "id": "alignment",
+          "description": "Install script e Start Skill pubblicati e helper coerenti con sorgente verificata, con hash e identificativi configurazione."
+        },
+        {
+          "id": "cause",
+          "description": "Causa della cache assente identificata con evidenze e corretta; quattro JAR checksum-validi."
+        },
+        {
+          "id": "persistence",
+          "description": "Due sessioni realmente indipendenti identificate; la seconda riusa cache valida senza download duplicati, con evidenze prima/dopo."
+        },
+        {
+          "id": "repair",
+          "description": "Ripristino selettivo di un componente mancante o corrotto in ambiente isolato; componenti validi invariati; seconda esecuzione idempotente."
+        },
+        {
+          "id": "toolchain",
+          "description": "JDK 17/21, SDK, licenze, proxy e Gradle wrapper verificati; nessun download duplicato di distribuzioni valide."
+        },
+        {
+          "id": "gates",
+          "description": "Test mirati, registro e CI pertinente PASS sullo SHA pubblicato; evidenze e limiti documentati."
+        }
+      ],
+      "verification_required": [
+        "Registrare identificativi sessione/configurazione, hash, percorsi, byte scaricati e tempi; distinguere cache riusata da ricreata.",
+        "Eseguire preflight completo Robolectric e wrapper Gradle; verificare idempotenza e riparazione selettiva senza alterare cache operative valide.",
+        "Se accesso Cloud o prova indipendente manca, registrare BLOCKED e non promuovere DEV-4.",
+        "Validare registro e controllare CI pertinente sul commit esatto."
+      ],
+      "status": "QUEUED",
+      "authorization": {
+        "state": "NOT_AUTHORIZED"
+      },
+      "checkpoint": null,
+      "evidence": [],
+      "impediments": []
+    },
+    {
       "id": "DEV-4",
       "title": "Context pack deterministico",
       "objective": "Preparare riferimenti e dipendenze minime per task tecnici TIARCA.",
       "context": "Fase metodo successiva; non autorizzata.",
-      "dependencies": [],
+      "dependencies": [
+        "DEV-3.1"
+      ],
       "authorized_branch": null,
       "scope": [
         "Pacchetti per Java, C/JNI, Lua, XML e Gradle dove presenti.",
@@ -366,7 +427,8 @@
       "authorized_branch": null,
       "scope": [
         "Task rappresentativi e consolidamento.",
-        "Selezione esplicita di una futura attività funzionale."
+        "Selezione esplicita di una futura attività funzionale.",
+        "Riesaminare tutti gli esiti FAIL e NON VERIFICATO delle fasi DEV; conservare evidenze e impedimenti residui."
       ],
       "prohibited": [
         "Non modificare codice applicativo, main, versioni, tag o release.",
@@ -1426,6 +1488,21 @@
           "deliverable": "tools/preflight.py;docs/tasks/test_inventory.json;docs/tasks/README.md",
           "evidence": "tools/test_preflight.py:6/6;tools/test_task_lifecycle.py:11/11;CI-workflow-live-comparison;docs/AGENTIC_WORKFLOW_ROADMAP.md"
         }
+      }
+    },
+    {
+      "seq": 30,
+      "revision": 8,
+      "task_id": "DEV-3.1",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "QUEUED",
+      "actor": "chatgpt",
+      "at": "2026-12-29T14:11:45Z",
+      "details": {
+        "reason": "Richiesta utente: inserire DEV-3.1 senza eseguirlo",
+        "dependency_added": "DEV-4",
+        "final_review": "DEV-6"
       }
     }
   ]
