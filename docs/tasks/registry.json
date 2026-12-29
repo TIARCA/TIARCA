@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 36,
-  "event_seq": 58,
-  "current_task_id": null,
+  "revision": 40,
+  "event_seq": 62,
+  "current_task_id": "DEV-6",
   "tasks": [
     {
       "id": "DEV-0",
@@ -608,7 +608,7 @@
       "objective": "Verificare il workflow agentico a perimetro e gate comparabili.",
       "context": "Fase metodo successiva; non autorizzata.",
       "dependencies": [],
-      "authorized_branch": null,
+      "authorized_branch": "feature/identity-engine-complete",
       "scope": [
         "Task rappresentativi e consolidamento.",
         "Selezione esplicita di una futura attività funzionale.",
@@ -631,11 +631,34 @@
       "verification_required": [
         "Confronto prima/dopo e limiti espliciti."
       ],
-      "status": "QUEUED",
+      "status": "IN_PROGRESS",
       "authorization": {
-        "state": "NOT_AUTHORIZED"
+        "state": "GRANTED",
+        "authorized_by": "user",
+        "reference": "Autorizzo l’esecuzione di DEV-6 — Validazione end-to-end del workflow agentico",
+        "at": "2026-12-29T21:31:33Z",
+        "branch": "feature/identity-engine-complete"
       },
-      "checkpoint": null,
+      "checkpoint": {
+        "sequence": 3,
+        "created_at": "2026-12-29T21:36:05Z",
+        "head": "c40879808d762b4678d9b7b6a216b234bebfd4e0",
+        "branch": "feature/identity-engine-complete",
+        "summary": "Rapporto DEV-6 e procedura operativa completati; preflight full gate, diff limitato a roadmap/README/registro.",
+        "next_action": "Commit/push fast-forward sul branch autorizzato; attendere i gate pertinenti sullo SHA; chiudere via lifecycle con evidenze esatte.",
+        "changed_paths": [
+          {
+            "path": "docs/AGENTIC_WORKFLOW_ROADMAP.md",
+            "git_status": " M",
+            "sha256": "c1dcb95272f5902a64de0f05171e9874b5751614fe03eadbf2e738d8dc4b1af8"
+          },
+          {
+            "path": "docs/tasks/README.md",
+            "git_status": " M",
+            "sha256": "695f1e50c18e5f2b01891b40742876448da049c13bba55c0b27c6d45d0e25a16"
+          }
+        ]
+      },
       "evidence": [],
       "impediments": []
     },
@@ -2140,6 +2163,57 @@
           "deliverable": "tools/diagnose_failure.py;.github/workflows/ci.yml;docs/tasks/README.md",
           "evidence": "tools/test_diagnose_failure.py:8/8;tools/test_task_lifecycle.py:14/14;tools/test_context_pack.py:7/7;tools/test_preflight.py:6/6;docs/tasks/dev5-real-log-diagnosis.json;docs/tasks/dev5-real-cancel-diagnosis.json;CI-52614441116;AUDIT-52614440878;REPRO-52614440887"
         }
+      }
+    },
+    {
+      "seq": 59,
+      "revision": 37,
+      "task_id": "DEV-6",
+      "operation": "READY",
+      "from_status": "QUEUED",
+      "to_status": "READY_FOR_CODEX",
+      "actor": "user",
+      "at": "2026-12-29T21:31:33Z",
+      "details": {}
+    },
+    {
+      "seq": 60,
+      "revision": 38,
+      "task_id": "DEV-6",
+      "operation": "ACQUIRE",
+      "from_status": "READY_FOR_CODEX",
+      "to_status": "IN_PROGRESS",
+      "actor": "user",
+      "at": "2026-12-29T21:31:33Z",
+      "details": {
+        "authorization_ref": "Autorizzo l’esecuzione di DEV-6 — Validazione end-to-end del workflow agentico",
+        "branch": "feature/identity-engine-complete"
+      }
+    },
+    {
+      "seq": 61,
+      "revision": 39,
+      "task_id": "DEV-6",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-29T21:34:37Z",
+      "details": {
+        "checkpoint_sequence": 2
+      }
+    },
+    {
+      "seq": 62,
+      "revision": 40,
+      "task_id": "DEV-6",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-29T21:36:05Z",
+      "details": {
+        "checkpoint_sequence": 3
       }
     }
   ]

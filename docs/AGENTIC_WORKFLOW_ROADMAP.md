@@ -36,7 +36,7 @@ TIARCA già possiede `tools/ci_gradle.py`, `install_pinned_gradle.sh`, `prepare_
 | DEV-3.1 | DONE con criteri residui riesaminati | Revisione autorizzata ed evidenze disponibili documentate; recepimento automatico Start Skill, esecuzione integrale del nuovo Install script e persistenza cache fra sessioni restano NON VERIFICATI. |
 | DEV-4 | DONE | Context pack TIARCA e tre confronti misurati documentati; test mirati e CI completa PASS sul commit pubblicato. |
 | DEV-5 | DONE | Diagnostica compatta deterministica, test sintetici e casi CI reali; log/artifact referenziati, misure e limiti documentati; CI completa PASS sullo SHA pubblicato. |
-| DEV-6 | In coda, non autorizzato | Validazione end-to-end con task rappresentativi, confronto prima/dopo a parità di perimetro e gate, consolidamento, riesame di tutti gli esiti FAIL e NON VERIFICATO e scelta esplicita dell'attività funzionale da riprendere. |
+| DEV-6 | DONE | Collaudo integrato simulato su Identity/PVT, AutoMod/Lua e preset; confronto misurabile limitato ai dati DEV-4/5; residui, procedura operativa e proposta di ripresa registrati qui e nel registro autorevole. |
 
 DEV-2 definisce le fonti autorevoli: `docs/tasks/registry.json` possiede contratto, stato, autorizzazione, checkpoint, evidenze e impedimenti; questa roadmap possiede obiettivi e sequenza delle fasi metodo; `docs/SUSPENDED_WORK_REGISTER.md` conserva evidenze tecniche e stato sorgente degli interventi funzionali sospesi. La conclusione non promuove o autorizza automaticamente un incarico successivo. Non implementare tutte le fasi in un solo blocco; ciascuna ha perimetro e verifica autonomi. Prima di ogni fase leggere solo AGENTS, coordinamento, registro/attività e sorgenti pertinenti; acquisire lo stato GitHub live con una lettura mirata; riusare evidenze immutabili legate a SHA e input, non la memoria come stato corrente. Evitare scansioni e log integrali; filtrare prima di trasmettere al modello; eseguire analisi ripetibili con script. Conservare checkpoint e riferimenti invece di riscrivere riassunti interi. Escalare solo quando mancano evidenze, l'architettura è ambigua o il rischio richiede controllo più profondo; non cambiare autonomamente modello/effort. Alla chiusura: parent/HEAD, file modificati, test effettivi e non verificati, prossimo passo. Misurare letture, byte, comandi, tempo e ripetizioni; quota effettiva solo se osservabile.
 
@@ -290,3 +290,109 @@ riusa l'approccio di filtraggio e redazione, estendendolo ai metadati Actions,
 formati JSON/testo, righe log originali, categorie TIARCA, impronte, ambiguità,
 timeout/cancellazioni/infrastruttura e log/artifact mancanti. La CI esegue il
 test sintetico dedicato.
+
+## DEV-6 — validazione end-to-end e consolidamento
+
+Collaudo eseguito sul branch `feature/identity-engine-complete`, inizialmente
+allineato al remoto `c40879808d762b4678d9b7b6a216b234bebfd4e0`, PR #346 aperta
+verso `main`. I tre incarichi rappresentativi sono scenari di navigazione e
+verifica in sola lettura: Identity Engine/PVT (`identity`), AutoMod con Lua e
+JNI (`automod`), preset/UI Android e risorse (`preset`). Non sono stati
+riattivati incarichi funzionali né eseguiti test Android o benchmark applicativi.
+
+| Passo coordinato | Esito osservato | Limite |
+|---|---|---|
+| Bootstrap e selezione branch | PASS: `codex_cloud_bootstrap.py checkout --branch feature/identity-engine-complete` ha allineato HEAD al remoto `c4087980`; la worktree dedicata era pulita. Il branch operativo iniziale `work` su `main` è rimasto intatto. | Test sintetici coprono branch assente/divergente, HEAD detached e worktree sporca; non sono stati provocati nel checkout operativo. |
+| Toolchain e cache | In questa istanza `check` è FAIL per Gradle 9.9.0, Android cmdline tools/platform 36/build-tools 36, NDK/CMake e licenze mancanti. | Nessun setup, download o riprovisioning eseguito. Le prove storiche DEV-1.1 restano valide per la loro root/sessione; l'attuale Snapshot Lab non dimostra persistenza di cache. CI sullo SHA `c4087980` ha invece eseguito e passato cache/prepare Gradle e Robolectric. |
+| Acquisizione/lifecycle | PASS: registro revisioni 36→37 (`ready`) e 37→38 (`acquire`), branch e richiesta utente espliciti; DEV-0, DEV-1, DEV-1.1, DEV-2, DEV-3, DEV-3.1, DEV-4 e DEV-5 sono DONE prima dell'acquisizione. | La selezione non autorizza alcun task funzionale. |
+| Context pack | PASS: pacchetti identity, automod e preset generati; `measure_context_pack.py` non ha rilevato omissioni critiche. Dettagli numerici sotto. | Il pack riduce byte locali nei casi provati ma parte più lentamente delle letture ampie calde; byte letti non sono byte trasmessi al modello. |
+| Preflight | PASS come selettore: diff del branch contro `origin/main` ha selezionato gate completo perché include percorsi applicativi, workflow/build e documentazione. | Nessun test viene eseguito o saltato dal preflight. La selezione è per il branch ampio esistente, non una prova isolata del solo DEV-6; il fingerprint varia quando cambia l'input. |
+| Anomalie | PASS in fixture: bootstrap prova branch errato/assente, branch divergente, HEAD detached e worktree sporca; preflight prova input/base non risolvibili e riuso con SHA/fingerprint vecchi; context pack rende ambiguità/troncamento/fallback espliciti; diagnostica prova failure, ambiguità, timeout, cancellation, log vuoto/incompleto e artifact mancante. | Le fixture provano la risposta degli strumenti, non un guasto Android o IRC live. Nessun errore artificiale è stato introdotto nella worktree. |
+| Diagnostica/checkpoint/ripresa | PASS: suite mirate e storico DEV-5 coprono un FAIL CI reale, una cancellation esterna e input incompleti; il lifecycle salva branch/HEAD/diff/hash nel checkpoint. | Le cause non estraibili dal log restano non verificate; il motivo della cancellation esterna storica non è noto. |
+| Validazione finale/gate | Su SHA `c4087980`, CI #52615772236, audit #52615772227 e riproducibilità #52615772338 sono SUCCESS. CI Standard e F-Droid, Native Lua e audit sono stati eseguiti; nella lane F-Droid test di tooling Standard-only sono SKIPPED, e l'audit ha classificato gli input e saltato il job audit perché input già verificati. | Sono prove esatte per `c4087980`, non per il commit DEV-6 successivo. Lo SHA finale richiede gate CI pertinenti nuovi o riutilizzabili con prova/fingerprint esatti. |
+
+### Misure e confronto prima/dopo
+
+Il confronto quantitativo di orientamento è quello DEV-4, ripetuto ora con lo
+stesso script e gli stessi insiemi ampi dichiarati; gli assoluti sono letture
+locali e il tempo è solo elaborazione dello script. I valori originari restano
+la misura principale; la nuova esecuzione mostra rumore temporale senza
+cambiare file/byte o omissioni:
+
+| Scenario | Prima: file/byte/ms | Pack: file/byte/ms | Riduzione byte | Omissioni |
+|---|---:|---:|---:|---:|
+| Identity/PVT | 116 / 831.005 / 1,727 (DEV-4); 2,717 nuova misura | 23 / 362.779 / 7,353 (DEV-4); 9,570 nuova misura | 56,34% | 0 |
+| AutoMod/Lua | 102 / 1.193.910 / 1,673; 4,055 nuova misura | 16 / 411.421 / 6,655; 10,779 nuova misura | 65,54% | 0 |
+| Preset/UI | 44 / 295.333 / 0,610; 0,852 nuova misura | 17 / 177.984 / 10,138; 7,335 nuova misura | 39,73% | 0 |
+
+Per DEV-5 il caso comparabile è il log sanificato del job Android Standard:
+358 righe/28.207 byte letti in modo ampio contro testo 12/810 e JSON
+54/1.958; riduzioni 96,65%/97,13% e 84,92%/93,06% rispettivamente. Elaborazione
+JSON 28,254 ms e testo 29,618 ms in esecuzioni separate. Questo è volume
+diagnostico, non quota. Non esiste un confronto end-to-end osservato con uguali
+incarico, checkout, gate, stato cache e workflow pre-DEV: numero complessivo di
+comandi, byte effettivamente trasmessi al modello, tempo umano di orientamento,
+tempo complessivo, quota/token e download evitati tra sessioni sono **NON
+VERIFICATO**. Non si sommano percentuali di fasi diverse. Nessun test,
+compilazione o download è stato ripetuto in questa sessione; i test Python
+mirati sono stati eseguiti una volta.
+
+### Riesame esiti precedenti e riserve
+
+| Evidenza/esito residuo | Limite e impatto ordinario | Bloccante? | Verifica futura |
+|---|---|---|---|
+| DEV-1 e DEV-1.1: toolchain/provisioning PASS nelle root collaudate; persistenza fra sessioni non provata. | Il bootstrap può dover riusare o riparare componenti; l'istanza attuale ha cache/toolchain mancanti e non può fare build locale Android. | Non blocca analisi, Python e gate remoti; blocca una build Android locale in questa istanza. | Nel prossimo incarico ordinario osservare `check` e checksum senza sessioni dedicate; setup solo se autorizzato e necessario. |
+| DEV-3/3.1: `Start Skill` recepita automaticamente, esecuzione integrale del nuovo `Install script` e persistenza delle cache tra sessioni indipendenti restano NON VERIFICATO. | Le API viste non espongono quei dettagli o identità indipendenti; non si può attribuire la cache mancante. | Non bloccante secondo revisione autorizzata dei criteri DEV-3.1. | Solo nuova evidenza diretta dell'ambiente/configurazione, senza riaprire DEV-3.1 o ripetere provisioning valido. |
+| DEV-3.1 helper/cache inizialmente divergenti; ripristino selettivo e toolchain storici PASS. | La divergenza osservata era in helper/cache di una sessione precedente; nessuna prova che tutte le sessioni future persistano. | Nessun difetto di codice applicativo dimostrato. | Check read-only nel lavoro ordinario; preservare checksum e riferimenti esistenti. |
+| DEV-5 log reale: assertion `23 != 24` nel test lifecycle; successivamente suite 14/14 e CI sullo SHA DEV-5 PASS. | Il fallimento era reale per quel commit e il tool preserva righe/asserzione; causa corretta in seguito. | Risolto per la suite corrente sullo SHA documentato. | Conservare run storico; riaprire solo se una nuova prova fallisce. |
+| DEV-5 cancellation reale del Native Lua stress. | Riga di cancellation nota, causa primaria e attore non ricavabili. | Non prova un difetto Lua; non blocca gate successivi. | Nuovo log/run solo se la cancellation si ripete; non attribuire causalità per assenza di errori. |
+| DEV-4 pack: letture/byte diminuiscono ma tempo di avvio aumenta nel workload caldo; pack può essere parziale/ambiguo. | Utilità maggiore per contesto selezionato, non per velocità dello script in questi casi. | Non bloccante se fallback/limiti vengono revisionati e gate completi scelti quando serve. | Ampliare il pack in base ai riferimenti mancanti; eseguire test completi su impatto condiviso o incerto. |
+| Altre prove CI DEV-0–5: CI storiche sui rispettivi SHA passate, con run DEV-1 che non ebbe CI GitHub. | Uno stato di run storico non certifica un nuovo SHA e lo status CI DEV-1 è dichiarato non eseguito. | DEV-1: non bloccante per le successive prove; il commit non ha una CI retroattiva. | Usare run esatti e gate del nuovo SHA; non promuovere la CI DEV-1 a PASS. |
+
+Non risultano altre righe `FAIL` residue nelle evidenze documentate dei DEV; i
+fallimenti diagnostici storici sono conservati come prove di classificazione,
+non cancellati né riscritti come successo originario.
+
+### Procedura consolidata e scelta di ripresa
+
+La procedura sintetica per branch, bootstrap, acquisizione, ripresa, context
+pack, preflight, diagnostica, gate e chiusura è in
+[`docs/tasks/README.md`](tasks/README.md); `registry.json` resta la sola fonte
+autorevole per contratto, autorizzazioni, stato e prove.
+
+Il registro funzionale resta tutto `SUSPENDED`; i livelli tecnici nel registro
+di ricognizione sono fonti storiche datate 28/12/2026 e vanno interpretati con
+il codice corrente, non come prova di comportamento completo. L'ispezione
+attuale conferma presenza di `PrivateOpenCheck`, router/archive Identity,
+fixture/test PVT e local echo; motori AutoMod A/B1 ancora assenti dallo script
+v4, tabelle storage repetition/credit presenti, ma uso operativo e recovery
+non dimostrati. I file e workflow Android/UI sono presenti; screenshot,
+device, storage transfer reale e IRC live restano non verificati.
+
+Ordine proposto alla prossima autorizzazione:
+
+1. **PVT-01**, riprodurre il problema di visibilità/apertura con fixture e
+   percorso controllato, prima di modificare; priorità alta e impatto diretto
+   sull'accesso alla conversazione. Se la causa coincide con doppia apertura,
+   collegare il test a PVT-02 senza fondere identità non verificate.
+2. **PVT-02 e Identity Engine**: verificare dedup/riconciliazione attraverso
+   cambi nick, account e riconnessioni; poi IE-01/02/03 secondo superficie
+   (collector, correlazioni, archive/transfer). Alto rischio privacy e
+   regressione, quindi fissare i test prima di cambiare persistenza.
+3. **AM-02 → AM-01 → AM-03**: completare storage operativo, poi ripristinare A/B1
+   sopra dati persistenti, quindi verificare veto/escalation e autorizzazioni.
+   Le dipendenze documentate rendono AM-02 prerequisito concreto; evitare
+   sanzioni IRC prima di gate durable-state.
+4. **CPU-01**, quindi valutare CPU-02/03 sullo stesso workload e semantica FIFO;
+   **BEN-01** solo per un confronto same-workload richiesto, riusando gli
+   artifact V1/V2 esistenti senza duplicarli. **HAR-01** separato perché
+   persistenza/export e concorrenza non sono coperti dai benchmark precedenti.
+5. **UI-01** e **IRC-01** dopo riscontro/manuale: la prima ha priorità minore e
+   richiede controllo visuale; la seconda richiede chiarire il caso concreto.
+
+Primo incarico raccomandato: **PVT-01, limitato alla riproduzione e alla
+definizione dei test**. È una priorità alta aperta/da verificare, circoscrive
+il rischio conversazionale prima del lavoro più ampio sull'Identity Engine e
+non presume che la correzione storica abbia risolto il report più recente.
+Resta sospeso fino ad autorizzazione esplicita dell'utente; nessuna modifica
+funzionale è stata avviata in DEV-6.

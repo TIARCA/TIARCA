@@ -4,6 +4,17 @@
 
 Il tool usa solo Python standard library. Ogni mutazione richiede la revisione attesa, un lock esclusivo non bloccante e sostituzione atomica del JSON. In caso di conflitto il comando fallisce senza sovrascrivere. Il registro conserva un log sequenziale delle transizioni. Il tool non cambia branch, non committa e non pubblica.
 
+## Flusso operativo sintetico
+
+1. Leggere `AGENTS.md`, il task nel registro e gli eventuali vincoli della sua area. L'utente deve indicare il branch autorizzato; se manca, Codex mostra `python tools/task_lifecycle.py branches` e chiede la scelta. Non scegliere `main` o il branch corrente per deduzione.
+2. Eseguire `python tools/codex_cloud_bootstrap.py checkout --branch <branch>` e `python tools/codex_cloud_bootstrap.py check`. Fermarsi se branch remoto, HEAD o worktree non sono allineati; non riparare o installare toolchain senza autorizzazione e necessità concrete. Le cache già verificate si riusano.
+3. Eseguire `validate`, `status`, poi `ready` e `acquire` con revisione attesa, riferimento all'autorizzazione utente e lo stesso branch selezionato. Per un incarico acquisito, riprendere con `resume`; se checkpoint, HEAD o impronta differiscono, investigare e registrare il nuovo checkpoint prima di agire.
+4. Generare il context pack per area/simbolo e controllare fallback, riferimenti obsoleti o troncamenti. Eseguire il preflight dopo aver definito il perimetro; riusare una prova solo con SHA, fingerprint e risultato verificati. Il preflight seleziona i gate, ma non li esegue né li salta.
+5. Se un gate fallisce, analizzare il log/artifact esistente con `tools/diagnose_failure.py`, conservare il riferimento originale e rilanciare solo il controllo mirato quando serve. Log incompleti o ambigui non sono PASS.
+6. Fermarsi e chiedere autorizzazione quando branch, requisiti, impatto, evidenze o gate sono ambigui; anche un task finito non autorizza il successivo. Prima della chiusura verificare diff, test selezionati, integrità del registro e SHA remoto atteso. Chiudere con evidenza per ogni criterio; fare commit e fast-forward solo sul branch autorizzato, senza sovrascrivere un parent cambiato.
+
+I comandi dettagliati e i limiti di context pack, preflight, lifecycle e diagnostica restano nelle sezioni sottostanti; questo flusso non introduce una seconda fonte di stato o autorizzazione.
+
 ## Preflight e inventario delle verifiche
 
 `test_inventory.json` associa percorsi e rischi alle invarianti e ai controlli già presenti nei workflow. Dopo aver scelto il branch e prima di lanciare test costosi, confrontare il commit base con il checkout:
