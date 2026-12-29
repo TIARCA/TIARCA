@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 1,
-  "event_seq": 23,
-  "current_task_id": "DEV-2",
+  "revision": 2,
+  "event_seq": 24,
+  "current_task_id": null,
   "tasks": [
     {
       "id": "DEV-0",
@@ -151,13 +151,9 @@
         "Eseguire la suite lifecycle e i test sintetici isolati.",
         "Verificare CI remota sul commit pubblicato."
       ],
-      "status": "IN_PROGRESS",
+      "status": "DONE",
       "authorization": {
-        "state": "GRANTED",
-        "authorized_by": "user",
-        "reference": "Richiesta utente: TIARCA — DEV-2: Gestione degli incarichi e lifecycle",
-        "at": "2026-12-29T00:00:00Z",
-        "branch": "feature/identity-engine-complete"
+        "state": "HISTORICAL"
       },
       "checkpoint": {
         "sequence": 1,
@@ -168,7 +164,24 @@
         "next_action": "Completare registro, CLI, test e documentazione operativa.",
         "changed_paths": []
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "acceptance_id": "contract",
+          "ref": "docs/tasks/registry.json"
+        },
+        {
+          "acceptance_id": "docs",
+          "ref": "docs/tasks/README.md-and-AGENTS.md"
+        },
+        {
+          "acceptance_id": "lifecycle",
+          "ref": "https://github.com/TIARCA/TIARCA/actions/runs/52527875503"
+        },
+        {
+          "acceptance_id": "tests",
+          "ref": "tools/test_task_lifecycle.py-and-CI-52527875503"
+        }
+      ],
       "impediments": []
     },
     {
@@ -1263,6 +1276,25 @@
       "at": "2026-12-29T00:00:00Z",
       "details": {
         "source": "docs/SUSPENDED_WORK_REGISTER.md"
+      }
+    },
+    {
+      "seq": 24,
+      "revision": 2,
+      "task_id": "DEV-2",
+      "operation": "TRANSITION",
+      "from_status": "IN_PROGRESS",
+      "to_status": "DONE",
+      "actor": "Codex",
+      "at": "2026-12-29T13:17:45Z",
+      "details": {
+        "reason": null,
+        "evidence": {
+          "contract": "docs/tasks/registry.json",
+          "lifecycle": "https://github.com/TIARCA/TIARCA/actions/runs/52527875503",
+          "tests": "tools/test_task_lifecycle.py-and-CI-52527875503",
+          "docs": "docs/tasks/README.md-and-AGENTS.md"
+        }
       }
     }
   ]
