@@ -69,7 +69,7 @@ class BootstrapTests(unittest.TestCase):
         with patch.dict(os.environ, {
             "ANDROID_HOME": str(self.sdk), "ANDROID_SDK_ROOT": "",
             "GRADLE_USER_HOME": str(self.gradle_home),
-        }, clear=False), patch.object(bootstrap.shutil, "which", side_effect=fake_which), \
+        }, clear=True), patch.object(bootstrap.shutil, "which", side_effect=fake_which), \
              patch.object(bootstrap, "command", side_effect=fake_command):
             return bootstrap.check_environment(self.root)
 
