@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 27,
-  "event_seq": 49,
-  "current_task_id": "DEV-4",
+  "revision": 28,
+  "event_seq": 50,
+  "current_task_id": null,
   "tasks": [
     {
       "id": "DEV-0",
@@ -453,13 +453,9 @@
         "Test determinismo e inclusione riferimenti.",
         "Misurare letture/byte/tempo senza inferire quota."
       ],
-      "status": "IN_PROGRESS",
+      "status": "DONE",
       "authorization": {
-        "state": "GRANTED",
-        "authorized_by": "user",
-        "reference": "Autorizzo DEV-4 — Context pack deterministico nel messaggio utente corrente.",
-        "at": "2026-12-29T19:40:43Z",
-        "branch": "feature/identity-engine-complete"
+        "state": "HISTORICAL"
       },
       "checkpoint": {
         "sequence": 3,
@@ -486,7 +482,16 @@
           }
         ]
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "acceptance_id": "deliverable",
+          "ref": "tools/context_pack.py,tools/test_context_pack.py,docs/tasks/README.md"
+        },
+        {
+          "acceptance_id": "evidence",
+          "ref": "tools/test_context_pack.py-7/7,tools/measure_context_pack.py,docs/AGENTIC_WORKFLOW_ROADMAP.md,CI-52599248893-AUDIT-52599247999-REPRO-52599247985"
+        }
+      ],
       "impediments": []
     },
     {
@@ -1924,6 +1929,23 @@
       "at": "2026-12-29T19:43:06Z",
       "details": {
         "checkpoint_sequence": 3
+      }
+    },
+    {
+      "seq": 50,
+      "revision": 28,
+      "task_id": "DEV-4",
+      "operation": "TRANSITION",
+      "from_status": "IN_PROGRESS",
+      "to_status": "DONE",
+      "actor": "Codex",
+      "at": "2026-12-29T19:49:38Z",
+      "details": {
+        "reason": null,
+        "evidence": {
+          "deliverable": "tools/context_pack.py,tools/test_context_pack.py,docs/tasks/README.md",
+          "evidence": "tools/test_context_pack.py-7/7,tools/measure_context_pack.py,docs/AGENTIC_WORKFLOW_ROADMAP.md,CI-52599248893-AUDIT-52599247999-REPRO-52599247985"
+        }
       }
     }
   ]

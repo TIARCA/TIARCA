@@ -34,7 +34,7 @@ TIARCA già possiede `tools/ci_gradle.py`, `install_pinned_gradle.sh`, `prepare_
 | DEV-2 | DONE | Contratto, registro autorevole, lifecycle deterministico e validatore verificati; chiusura ed evidenze nel registro `docs/tasks/registry.json`, istruzioni in `docs/tasks/README.md`. DEV-3 e le attività funzionali restano non autorizzati/sospesi. |
 | DEV-3 | DONE | Inventario test/invarianti, selezione d'impatto fail-closed, riuso prove per SHA/fingerprint esatti e test sintetici integrati in CI. |
 | DEV-3.1 | DONE con criteri residui riesaminati | Revisione autorizzata ed evidenze disponibili documentate; recepimento automatico Start Skill, esecuzione integrale del nuovo Install script e persistenza cache fra sessioni restano NON VERIFICATI. |
-| DEV-4 | IN_PROGRESS | Context pack TIARCA e tre confronti misurati pronti; CI sul commit che include gli ultimi riferimenti curati è pendente. |
+| DEV-4 | DONE | Context pack TIARCA e tre confronti misurati documentati; test mirati e CI completa PASS sul commit pubblicato. |
 | DEV-5 | In coda, non autorizzato | Diagnostica compatta di fallimenti CI/build/test/benchmark, log e artifact già prodotti, impronte, classificazione causa certa/ipotesi, prossimo comando; casi simulati e reali senza ripetere job inutilmente. |
 | DEV-6 | In coda, non autorizzato | Validazione end-to-end con task rappresentativi, confronto prima/dopo a parità di perimetro e gate, consolidamento, riesame di tutti gli esiti FAIL e NON VERIFICATO e scelta esplicita dell'attività funzionale da riprendere. |
 
@@ -223,8 +223,7 @@ sottoinsieme del pack. Il processo context-pack ha maggiore overhead temporale
 di avvio su queste letture ampie già calde; sono misure di byte letti localmente,
 non consumo effettivo di quota. Test determinismo, riferimenti tracciati,
 simbolo assente, percorso sconosciuto e limiti: 7/7 PASS. La CI completa sullo
-SHA `79305202d9c3e90e8a5e5e9b23c00c0e8ed83113` è PASS; le aggiunte successive
-ai riferimenti curati sono in attesa di CI sul commit aggiornato: [CI
-52597432611](https://github.com/TIARCA/TIARCA/actions/runs/52597432611), [audit
-4.5 52597432748](https://github.com/TIARCA/TIARCA/actions/runs/52597432748) e
-[riproducibilità 52597432574](https://github.com/TIARCA/TIARCA/actions/runs/52597432574).
+SHA `90de9fdd74774a83fe42bd4d831cab125d1e3c72` è PASS: [CI
+52599248893](https://github.com/TIARCA/TIARCA/actions/runs/52599248893), [audit
+4.5 52599247999](https://github.com/TIARCA/TIARCA/actions/runs/52599247999) e
+[riproducibilità 52599247985](https://github.com/TIARCA/TIARCA/actions/runs/52599247985).
