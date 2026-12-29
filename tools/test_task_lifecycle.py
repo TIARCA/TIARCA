@@ -127,6 +127,13 @@ class LifecycleTests(unittest.TestCase):
         with self.assertRaisesRegex(life.LifecycleError, "revision conflict"):
             life.mark_ready(self.path, "DEV-TEST", 0, "user")
 
+    def test_lock_collision_fails_without_mutation(self):
+        before = self.path.read_bytes()
+        with life.registry_lock(self.path):
+            with self.assertRaisesRegex(life.LifecycleError, "another process"):
+                life.mark_ready(self.path, "DEV-TEST", 1, "user")
+        self.assertEqual(before, self.path.read_bytes())
+
     def test_resume_accepts_checkpointed_changes_committed_unchanged(self):
         item = task("DEV-TEST", "IN_PROGRESS")
         item["authorized_branch"] = "task-fixture"

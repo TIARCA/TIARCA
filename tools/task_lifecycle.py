@@ -540,7 +540,7 @@ def main(argv: list[str] | None = None) -> int:
             updated = mark_ready(args.registry, args.task_id, args.expected_revision, actor)
         elif args.command == "acquire":
             updated = acquire(args.registry, root, args.task_id, args.expected_revision,
-                              args.authorized_by or actor,
+                              args.authorized_by or "",
                               args.authorization_ref, args.branch)
         elif args.command == "checkpoint":
             if not args.summary or not args.next_action:

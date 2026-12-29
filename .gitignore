@@ -7,6 +7,7 @@ build
 *.apk
 *.aab
 *.tmp
+.registry.json.lock
 *.bak
 *.old
 *.orig
