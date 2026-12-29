@@ -27,6 +27,7 @@ EXPECTED_REMOTE = "TIARCA/TIARCA"
 CMDLINE_TOOLS_REVISION = "11076708"
 CMDLINE_TOOLS_SHA1 = "d313adb7aedccf6cf0cfca51ec180f0059f5f8f8"
 ANDROID_API = "36"
+BUILD_TOOLS_VERSION = "36.0.0"
 NDK_VERSION = "28.2.13676358"
 CMAKE_VERSION = "3.22.1"
 GRADLE_VERSION = "9.9.0"
@@ -88,6 +89,7 @@ def ensure_checkout(branch: str, path: Path = Path.cwd()) -> Path:
         raise BootstrapError("worktree is dirty; preserving local changes and refusing checkout")
 
     remote_ref = f"refs/remotes/origin/{branch}"
+    initial_head = command(["git", "rev-parse", "HEAD"], root).stdout.strip()
     result = command(["git", "ls-remote", "--exit-code", "--heads", "origin", f"refs/heads/{branch}"], root,
                      check=False)
     if result.returncode:
@@ -95,12 +97,23 @@ def ensure_checkout(branch: str, path: Path = Path.cwd()) -> Path:
             raise BootstrapError(f"remote branch does not exist: {branch}")
         raise BootstrapError(f"could not verify remote branch {branch}: {result.stdout.strip()}")
     command(["git", "fetch", "--no-tags", "origin", f"refs/heads/{branch}:{remote_ref}"], root)
+    if command(["git", "rev-parse", "HEAD"], root).stdout.strip() != initial_head or not clean_worktree(root):
+        raise BootstrapError("checkout changed while remote was fetched; preserving concurrent work")
     target_sha = command(["git", "rev-parse", remote_ref], root).stdout.strip()
+    current_remote_sha = command(["git", "ls-remote", "--exit-code", "--heads", "origin",
+                                  f"refs/heads/{branch}"], root).stdout.split()[0]
+    if current_remote_sha != target_sha:
+        raise BootstrapError(f"remote branch {branch} changed during fetch; retry from a clean checkout")
     head_sha = command(["git", "rev-parse", "HEAD"], root).stdout.strip()
     head_is_ancestor = command(["git", "merge-base", "--is-ancestor", head_sha, target_sha], root,
                                check=False).returncode == 0
     has_local_target = command(["git", "show-ref", "--verify", "--quiet", f"refs/heads/{branch}"],
                                root, check=False).returncode == 0
+    if has_local_target:
+        worktrees = command(["git", "worktree", "list", "--porcelain"], root).stdout
+        for block in worktrees.split("\n\n"):
+            if f"branch refs/heads/{branch}" in block and f"worktree {root}" not in block:
+                raise BootstrapError(f"local branch {branch} is checked out in another worktree; preserving both")
     if has_local_target:
         local_sha = command(["git", "rev-parse", f"refs/heads/{branch}"], root).stdout.strip()
         local_is_ancestor = command(["git", "merge-base", "--is-ancestor", local_sha, target_sha],
@@ -122,6 +135,12 @@ def ensure_checkout(branch: str, path: Path = Path.cwd()) -> Path:
     checked_out_sha = command(["git", "rev-parse", "HEAD"], root).stdout.strip()
     if checked_out_sha != target_sha:
         raise BootstrapError(f"checkout HEAD {checked_out_sha} does not match remote {target_sha}")
+    if not clean_worktree(root):
+        raise BootstrapError("checkout became dirty during switch; preserving concurrent work")
+    final_remote_sha = command(["git", "ls-remote", "--exit-code", "--heads", "origin",
+                                f"refs/heads/{branch}"], root).stdout.split()[0]
+    if final_remote_sha != target_sha:
+        raise BootstrapError(f"remote branch {branch} moved during checkout; local work is preserved at {target_sha}")
     print(f"PASS checkout: {branch} aligned with origin at {target_sha[:12]}")
     return root
 
@@ -139,8 +158,12 @@ def gradle_distribution(root: Path, gradle_home: Path) -> Path | None:
 
 
 def gradle_binary(root: Path, gradle_home: Path) -> Path | None:
-    installed = shutil.which("gradle")
-    if installed:
+    candidates = [os.environ.get("GRADLE_HOME") and
+                  str(Path(os.environ["GRADLE_HOME"]).expanduser() / "bin" / "gradle"),
+                  shutil.which("gradle")]
+    for installed in candidates:
+        if not installed:
+            continue
         result = command([installed, "--version"], root, check=False)
         if result.returncode == 0 and re.search(rf"Gradle {re.escape(GRADLE_VERSION)}\b", result.stdout):
             return Path(installed)
@@ -252,15 +275,34 @@ def robolectric_cache_valid(root: Path, destination: Path, java_major: int) -> b
 
 
 def missing_sdk_packages(sdk: Path) -> list[str]:
-    platform = sdk / f"platforms/android-{ANDROID_API}/android.jar"
+    def has_property(path: Path, key: str, value: str) -> bool:
+        if not path.is_file():
+            return False
+        content = path.read_text(encoding="utf-8", errors="replace")
+        match = re.search(rf"^\s*{re.escape(key)}\s*=\s*(.*?)\s*$", content, re.MULTILINE)
+        return bool(match and match.group(1) == value)
+
+    platform_dir = sdk / f"platforms/android-{ANDROID_API}"
+    platform = platform_dir / "android.jar"
+    build_tools = sdk / "build-tools" / BUILD_TOOLS_VERSION
+    build_tools_props = build_tools / "source.properties"
+    build_tools_ok = (has_property(build_tools_props, "Pkg.Revision", BUILD_TOOLS_VERSION) and
+                      (build_tools / "aapt2").is_file() and (build_tools / "aapt").is_file())
+    platform_props = platform_dir / "source.properties"
+    platform_ok = platform.is_file() and has_property(platform_props, "AndroidVersion.ApiLevel", ANDROID_API)
     ndk_properties = sdk / "ndk" / NDK_VERSION / "source.properties"
-    ndk_ok = ndk_properties.is_file() and f"Pkg.Revision = {NDK_VERSION}" in ndk_properties.read_text(
-        encoding="utf-8", errors="replace")
+    ndk_dir = sdk / "ndk" / NDK_VERSION
+    ndk_ok = (has_property(ndk_properties, "Pkg.Revision", NDK_VERSION) and
+        (ndk_dir / "ndk-build").is_file() and
+        (ndk_dir / "toolchains/llvm/prebuilt/linux-x86_64/bin/clang").is_file())
     cmake = sdk / "cmake" / CMAKE_VERSION / "bin" / "cmake"
+    cmake_properties = sdk / "cmake" / CMAKE_VERSION / "source.properties"
+    cmake_ok = cmake.is_file() and has_property(cmake_properties, "Pkg.Revision", CMAKE_VERSION)
     required = (
-        (platform.is_file(), f"platforms;android-{ANDROID_API}"),
+        (platform_ok, f"platforms;android-{ANDROID_API}"),
+        (build_tools_ok, f"build-tools;{BUILD_TOOLS_VERSION}"),
         (ndk_ok, f"ndk;{NDK_VERSION}"),
-        (cmake.is_file(), f"cmake;{CMAKE_VERSION}"),
+        (cmake_ok, f"cmake;{CMAKE_VERSION}"),
     )
     return [package for installed, package in required if not installed]
 
@@ -290,11 +332,18 @@ def check_environment(root: Path, *, require_robolectric: bool = False) -> list[
     if sdk is None:
         errors.append("Android SDK root unavailable; set ANDROID_HOME or ANDROID_SDK_ROOT")
     else:
-        if not (sdk / f"platforms/android-{ANDROID_API}/android.jar").is_file():
+        sdk_missing = set(missing_sdk_packages(sdk))
+        manager = sdkmanager(sdk)
+        if not manager or not os.access(manager, os.X_OK):
+            errors.append("Android SDK Command-line Tools (sdkmanager) are unavailable")
+        if f"platforms;android-{ANDROID_API}" in sdk_missing:
             errors.append(f"Android platform {ANDROID_API} is not installed")
-        source_properties = sdk / "ndk" / NDK_VERSION / "source.properties"
-        if not source_properties.is_file() or f"Pkg.Revision = {NDK_VERSION}" not in source_properties.read_text(encoding="utf-8", errors="replace"):
+        if f"build-tools;{BUILD_TOOLS_VERSION}" in sdk_missing:
+            errors.append(f"Android Build Tools {BUILD_TOOLS_VERSION} are missing or incomplete")
+        if f"ndk;{NDK_VERSION}" in sdk_missing:
             errors.append(f"Android NDK {NDK_VERSION} is not installed or does not match")
+        if f"cmake;{CMAKE_VERSION}" in sdk_missing:
+            errors.append(f"CMake {CMAKE_VERSION} is missing or incompatible")
         cmake = cmake_binary(sdk)
         if not cmake:
             errors.append(f"CMake {CMAKE_VERSION} is unavailable")
@@ -305,16 +354,33 @@ def check_environment(root: Path, *, require_robolectric: bool = False) -> list[
         if require_robolectric and java_major:
             if not robolectric_cache_valid(root, cache_destination(), java_major):
                 errors.append("verified Robolectric framework cache is missing or incomplete")
+        if not (sdk / "licenses" / "android-sdk-license").is_file():
+            errors.append("Android SDK license acceptance is missing")
     return errors
 
 
 def install_missing_sdk(sdk: Path, root: Path) -> None:
     manager = ensure_command_line_tools(sdk, root)
     missing = missing_sdk_packages(sdk)
-    if not missing:
-        print("PASS Android SDK packages: pinned platform, NDK and CMake already present")
+    license_file = sdk / "licenses" / "android-sdk-license"
+    if not missing and license_file.is_file():
+        print("PASS Android SDK packages: pinned platform, Build Tools, NDK and CMake already present")
         return
-    print("SETUP installing missing Android SDK packages: " + ", ".join(missing))
+    if missing:
+        print("SETUP installing missing or invalid Android SDK packages: " + ", ".join(missing))
+    if not license_file.is_file():
+        print("SETUP accepting official Android SDK licenses")
+        try:
+            accepted = subprocess.run([str(manager), f"--sdk_root={sdk}", "--licenses"], cwd=root,
+                                      input="y\n" * 64, text=True, stdout=subprocess.PIPE,
+                                      stderr=subprocess.STDOUT, check=False)
+        except OSError as exc:
+            raise BootstrapError(f"Android SDK license acceptance could not start: {exc}") from exc
+        if accepted.returncode or not license_file.is_file():
+            raise BootstrapError("Android SDK license acceptance failed; preserving existing SDK files"
+                                 + (f"\n{accepted.stdout.strip()}" if accepted.stdout.strip() else ""))
+    if not missing:
+        return
     result = command([str(manager), f"--sdk_root={sdk}", "--install", *missing], root, check=False)
     remaining = missing_sdk_packages(sdk)
     if result.returncode or remaining:
@@ -356,7 +422,7 @@ def ensure_robolectric(root: Path, java_major: int) -> None:
 
     def prepare() -> None:
         print(f"SETUP preparing only missing or invalid Robolectric cache entries at {destination}")
-        command([str(helper), str(destination), str(java_major)], root)
+        command(["bash", str(helper), str(destination), str(java_major)], root)
 
     prepared = ensure_cached(
         lambda: robolectric_cache_valid(root, destination, java_major), prepare,
@@ -408,6 +474,10 @@ def setup(root: Path, *, require_robolectric: bool = False) -> None:
     if not os.environ.get("ANDROID_HOME") and not os.environ.get("ANDROID_SDK_ROOT"):
         os.environ["ANDROID_HOME"] = str(sdk)
         os.environ["ANDROID_SDK_ROOT"] = str(sdk)
+    elif not os.environ.get("ANDROID_HOME"):
+        os.environ["ANDROID_HOME"] = str(sdk)
+    elif not os.environ.get("ANDROID_SDK_ROOT"):
+        os.environ["ANDROID_SDK_ROOT"] = str(sdk)
     gradle_home = Path(os.environ.get("GRADLE_USER_HOME", Path.home() / ".gradle")).expanduser()
     robolectric = cache_destination()
     report_storage(sdk, gradle_home, robolectric)
@@ -431,7 +501,20 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.mode == "checkout" and not args.branch:
-            raise BootstrapError("checkout requires --branch selected by Codex from the task or user instruction")
+            root = repo_root(args.root)
+            remote_url = command(["git", "remote", "get-url", "origin"], root).stdout.strip()
+            if not remote_matches(remote_url):
+                raise BootstrapError("origin is not the TIARCA/TIARCA GitHub repository; cannot list branches")
+            result = command(["git", "ls-remote", "--heads", "origin"], root, check=False)
+            if result.returncode:
+                raise BootstrapError("could not list active remote branches: " + result.stdout.strip())
+            branches = sorted(line.split("refs/heads/", 1)[1] for line in result.stdout.splitlines()
+                              if "refs/heads/" in line)
+            print("Active remote branches:")
+            for branch in branches:
+                print(f"  {branch}")
+            print("Select a branch explicitly, then rerun: python tools/codex_cloud_bootstrap.py checkout --branch <name>")
+            return 2
         root = repo_root(args.root)
         if args.mode == "checkout":
             ensure_checkout(args.branch, root)

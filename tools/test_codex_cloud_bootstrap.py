@@ -24,13 +24,32 @@ class BootstrapTests(unittest.TestCase):
         ndk = self.sdk / "ndk/28.2.13676358"
         ndk.mkdir(parents=True)
         (ndk / "source.properties").write_text("Pkg.Revision = 28.2.13676358\n", encoding="utf-8")
+        (ndk / "ndk-build").touch()
+        clang = ndk / "toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+        clang.parent.mkdir(parents=True)
+        clang.touch()
+        (self.sdk / "cmdline-tools/latest/bin").mkdir(parents=True)
+        manager = self.sdk / "cmdline-tools/latest/bin/sdkmanager"
+        manager.write_text("#!/bin/sh\necho '22.0'\n", encoding="utf-8")
+        manager.chmod(0o755)
         cmake = self.sdk / "cmake/3.22.1/bin/cmake"
         cmake.parent.mkdir(parents=True)
         cmake.write_text("#!/bin/sh\necho 'cmake version 3.22.1'\n", encoding="utf-8")
         cmake.chmod(0o755)
+        (self.sdk / "cmake/3.22.1/source.properties").write_text(
+            "Pkg.Revision = 3.22.1\n", encoding="utf-8")
+        (self.sdk / "platforms/android-36/source.properties").write_text(
+            "AndroidVersion.ApiLevel=36\n", encoding="utf-8")
+        build_tools = self.sdk / "build-tools/36.0.0"
+        build_tools.mkdir(parents=True)
+        (build_tools / "source.properties").write_text("Pkg.Revision = 36.0.0\n", encoding="utf-8")
+        (build_tools / "aapt").touch()
+        (build_tools / "aapt2").touch()
+        (self.sdk / "licenses").mkdir()
+        (self.sdk / "licenses/android-sdk-license").write_text("accepted\n", encoding="utf-8")
         gradle = (self.gradle_home / "wrapper/dists/gradle-9.9.0-bin/hash/"
                   "gradle-9.9.0/bin/gradle")
-        gradle.parent.mkdir(parents=True)
+        gradle.parent.mkdir(parents=True, exist_ok=True)
         gradle.write_text("#!/bin/sh\necho 'Gradle 9.9.0'\n", encoding="utf-8")
         gradle.chmod(0o755)
 
@@ -57,10 +76,30 @@ class BootstrapTests(unittest.TestCase):
     def test_valid_environment_passes(self):
         self.assertEqual([], self.run_environment_check())
 
+    def test_gradle_home_distribution_is_reused_without_user_cache_copy(self):
+        gradle = self.root / "separate-gradle/gradle-9.9.0/bin/gradle"
+        gradle.parent.mkdir(parents=True, exist_ok=True)
+        gradle.write_text("#!/bin/sh\necho 'Gradle 9.9.0'\n", encoding="utf-8")
+        gradle.chmod(0o755)
+        with patch.dict(os.environ, {"GRADLE_HOME": str(gradle.parent.parent),
+                                    "GRADLE_USER_HOME": str(self.root / "empty-gradle-home")},
+                        clear=False), patch.object(bootstrap.shutil, "which", return_value=None), \
+             patch.object(bootstrap, "command", side_effect=lambda args, cwd, check=True:
+                          subprocess.CompletedProcess(args, 0, 'openjdk version "17.0.1"\n'
+                                                     if args[0] == "/usr/bin/java" else
+                                                     "Gradle 9.9.0\n")):
+            with patch.object(bootstrap.shutil, "which", side_effect=lambda name:
+                              "/usr/bin/java" if name == "java" else None):
+                self.assertIsNotNone(bootstrap.gradle_binary(self.root, self.root / "empty-gradle-home"))
+
     def test_missing_component_fails_preflight(self):
         (self.sdk / "platforms/android-36/android.jar").unlink()
         errors = self.run_environment_check()
         self.assertTrue(any("Android platform 36" in error for error in errors))
+
+    def test_missing_build_tools_are_detected_selectively(self):
+        (self.sdk / "build-tools/36.0.0/aapt2").unlink()
+        self.assertEqual(["build-tools;36.0.0"], bootstrap.missing_sdk_packages(self.sdk))
 
     def test_incompatible_java_version_fails_preflight(self):
         errors = self.run_environment_check(java_major=8)
@@ -116,6 +155,22 @@ class BootstrapTests(unittest.TestCase):
         with patch.object(bootstrap, "ensure_command_line_tools", return_value=manager):
             with self.assertRaisesRegex(bootstrap.BootstrapError, "Still missing"):
                 bootstrap.install_missing_sdk(self.sdk, self.root)
+
+    def test_sdk_setup_installs_only_the_incompatible_component(self):
+        (self.sdk / "build-tools/36.0.0/aapt2").unlink()
+        manager = self.sdk / "cmdline-tools/latest/bin/sdkmanager"
+        calls = []
+
+        def fake_command(args, cwd, check=True):
+            calls.append(args)
+            self.assertEqual(["build-tools;36.0.0"], args[3:])
+            (self.sdk / "build-tools/36.0.0/aapt2").touch()
+            return subprocess.CompletedProcess(args, 0, "installed\n")
+
+        with patch.object(bootstrap, "command", side_effect=fake_command):
+            bootstrap.install_missing_sdk(self.sdk, self.root)
+        self.assertEqual(1, len(calls))
+        self.assertEqual([], bootstrap.missing_sdk_packages(self.sdk))
 
     def make_checkout(self, base: Path, *, divergent=False) -> Path:
         base.mkdir(parents=True)
@@ -220,6 +275,22 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(local_sha, subprocess.check_output(
             ["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True).strip())
 
+    def test_branch_checked_out_in_another_worktree_is_rejected(self):
+        case = self.root / "worktree-collision"
+        checkout = self.make_checkout(case)
+        other = case / "other-worktree"
+        subprocess.run(["git", "-C", str(checkout), "fetch", "origin"], check=True,
+                       stdout=subprocess.DEVNULL)
+        subprocess.run(["git", "-C", str(checkout), "worktree", "add", "--track", "-b",
+                        "feature/identity-engine-complete", str(other),
+                        "origin/feature/identity-engine-complete"], check=True,
+                       stdout=subprocess.DEVNULL)
+        with patch.object(bootstrap, "remote_matches", return_value=True):
+            with self.assertRaisesRegex(bootstrap.BootstrapError, "another worktree"):
+                bootstrap.ensure_checkout("feature/identity-engine-complete", checkout)
+        self.assertEqual("main", subprocess.check_output(
+            ["git", "-C", str(checkout), "branch", "--show-current"], text=True).strip())
+
     def test_detached_checkout_can_switch_to_selected_remote_branch(self):
         checkout = self.make_checkout(self.root / "detached")
         subprocess.run(["git", "-C", str(checkout), "switch", "--detach"], check=True,
@@ -235,8 +306,18 @@ class BootstrapTests(unittest.TestCase):
             with self.assertRaisesRegex(bootstrap.BootstrapError, "remote branch does not exist"):
                 bootstrap.ensure_checkout("missing", checkout)
 
-    def test_missing_explicit_branch_is_rejected_by_cli(self):
-        self.assertEqual(1, bootstrap.main(["checkout", "--root", str(self.root)]))
+    def test_missing_branch_lists_active_refs_and_requests_selection(self):
+        def fake_command(args, cwd, check=True):
+            if args[:4] == ["git", "remote", "get-url", "origin"]:
+                return subprocess.CompletedProcess(args, 0, "https://github.com/TIARCA/TIARCA.git\n")
+            if args[:3] == ["git", "ls-remote", "--heads"]:
+                return subprocess.CompletedProcess(args, 0,
+                    "abc refs/heads/main\ndef refs/heads/feature/example\n")
+            raise AssertionError(args)
+        with patch.object(bootstrap, "repo_root", return_value=self.root), \
+             patch.object(bootstrap, "command", side_effect=fake_command), \
+             patch.object(bootstrap, "remote_matches", return_value=True):
+            self.assertEqual(2, bootstrap.main(["checkout", "--root", str(self.root)]))
 
 
 if __name__ == "__main__":
