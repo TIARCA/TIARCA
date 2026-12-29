@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 42,
-  "event_seq": 64,
-  "current_task_id": null,
+  "revision": 47,
+  "event_seq": 69,
+  "current_task_id": "PVT-01",
   "tasks": [
     {
       "id": "DEV-0",
@@ -668,7 +668,7 @@
       "objective": "Riprendere e verificare il lavoro funzionale descritto nel registro sorgente, solo dopo autorizzazione esplicita.",
       "context": "Conversazioni 17–27/12: PVT non visibile, apertura/selezione da scheda o /msg. Report recente 27/12 non chiuso; riprodurre percorso esatto, offline/online, invio locale e ritorno dalla chat. `1071f637`, `bdcc3276` hanno introdotto instradamento verificato e riconciliazione; non provano che il nuovo report sia risolto.",
       "dependencies": [],
-      "authorized_branch": null,
+      "authorized_branch": "feature/identity-engine-complete",
       "scope": [
         "Seguire il perimetro e i gate della roadmap funzionale collegata.",
         "Conservare evidenze e limiti di verifica."
@@ -691,11 +691,49 @@
         "Rileggere la riga sorgente in docs/SUSPENDED_WORK_REGISTER.md e i documenti tecnici referenziati.",
         "Eseguire solo verifiche pertinenti autorizzate al momento della ripresa."
       ],
-      "status": "SUSPENDED",
+      "status": "IN_PROGRESS",
       "authorization": {
-        "state": "NOT_AUTHORIZED"
+        "state": "GRANTED",
+        "authorized_by": "user",
+        "reference": "Autorizzo la riattivazione e l’esecuzione di PVT-01 nel messaggio utente corrente.",
+        "at": "2026-12-29T21:56:47Z",
+        "branch": "feature/identity-engine-complete"
       },
-      "checkpoint": null,
+      "checkpoint": {
+        "sequence": 3,
+        "created_at": "2026-12-29T22:05:48Z",
+        "head": "01f5ad43ad88d8deddeb4ba66df736102999fe33",
+        "branch": "feature/identity-engine-complete",
+        "summary": "Analisi UI/IRC/storage conclusa: i PVT ricevuti e il local echo /msg salvavano messaggi senza pubblicare il nuovo target nelle schede. Aggiunta visibilità dopo riconciliazione verificata e test di regressione; gate Python 14/14, 6/6, 7/7, 8/8 PASS. Test/build Android locali non eseguibili: JitPack risponde 403.",
+        "next_action": "Rivedere diff e documentazione, pubblicare con fast-forward sul branch autorizzato, verificare CI sullo SHA risultante; mantenere PVT-01 bloccato finché Android manuale e scenario originale non sono verificati.",
+        "changed_paths": [
+          {
+            "path": "app/src/main/java/io/mrarm/irc/ServerConnectionInfo.java",
+            "git_status": " M",
+            "sha256": "3a8ad9894c52daf7b183be60e7be87239b19dda3715be4165898be310e3fe761"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/irc/ServiceMessageCommandHandler.java",
+            "git_status": " M",
+            "sha256": "3f74c243771fccd89828f34c12461019bd06f530c6428dfdcac58030fc31e9d9"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/PrivateConversationVisibilityTest.java",
+            "git_status": "??",
+            "sha256": "d5b4632f5cd391400e14c2daf29e77635ba9c9b727d063805dab3cd3f243f9aa"
+          },
+          {
+            "path": "docs/SUSPENDED_WORK_REGISTER.md",
+            "git_status": " M",
+            "sha256": "41cbfacb1ea0635f928cc2e814fd5b847b4e24feac2a3922e0a3ec826c09445b"
+          },
+          {
+            "path": "docs/tasks/PVT-01.md",
+            "git_status": "??",
+            "sha256": "4496362edd2432954f632fc36230c38a330a4818323098b49f76e719289a411c"
+          }
+        ]
+      },
       "evidence": [],
       "impediments": [],
       "source": {
@@ -2244,6 +2282,71 @@
           "deliverable": "docs/AGENTIC_WORKFLOW_ROADMAP.md#DEV-6;docs/tasks/README.md#flusso-operativo-sintetico",
           "evidence": "tools/test_task_lifecycle.py:14/14;tools/test_preflight.py:6/6;tools/test_context_pack.py:7/7;tools/test_diagnose_failure.py:8/8;tools/test_codex_cloud_bootstrap.py:20/20;CI-52618968555;AUDIT-52618968603;REPRO-52618968588"
         }
+      }
+    },
+    {
+      "seq": 65,
+      "revision": 43,
+      "task_id": "PVT-01",
+      "operation": "TRANSITION",
+      "from_status": "SUSPENDED",
+      "to_status": "QUEUED",
+      "actor": "user",
+      "at": "2026-12-29T21:56:47Z",
+      "details": {
+        "reason": "Riattivazione esplicitamente autorizzata dall’utente per PVT-01 sul branch feature/identity-engine-complete; nessun altro task sospeso riattivato.",
+        "evidence": {}
+      }
+    },
+    {
+      "seq": 66,
+      "revision": 44,
+      "task_id": "PVT-01",
+      "operation": "READY",
+      "from_status": "QUEUED",
+      "to_status": "READY_FOR_CODEX",
+      "actor": "user",
+      "at": "2026-12-29T21:56:47Z",
+      "details": {}
+    },
+    {
+      "seq": 67,
+      "revision": 45,
+      "task_id": "PVT-01",
+      "operation": "ACQUIRE",
+      "from_status": "READY_FOR_CODEX",
+      "to_status": "IN_PROGRESS",
+      "actor": "user",
+      "at": "2026-12-29T21:56:47Z",
+      "details": {
+        "authorization_ref": "Autorizzo la riattivazione e l’esecuzione di PVT-01 nel messaggio utente corrente.",
+        "branch": "feature/identity-engine-complete"
+      }
+    },
+    {
+      "seq": 68,
+      "revision": 46,
+      "task_id": "PVT-01",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-29T21:56:55Z",
+      "details": {
+        "checkpoint_sequence": 2
+      }
+    },
+    {
+      "seq": 69,
+      "revision": 47,
+      "task_id": "PVT-01",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-29T22:05:48Z",
+      "details": {
+        "checkpoint_sequence": 3
       }
     }
   ]

@@ -260,7 +260,9 @@ public class ServerConnectionInfo {
                 if (isKnownServiceNick(nick)) return null;
                 if (monitoredConnectionData.getIdentityCache().get(nick)!=null)
                     clearPrivateAliasForIncoming(nick);
-                return beginPrivateOpen(nick) ? () -> resolvePrivateOpen(nick) : null;
+                boolean pending=beginPrivateOpen(nick);
+                ensurePrivateConversationVisible(nick);
+                return pending ? () -> resolvePrivateOpen(nick) : null;
             });
             monitoredConnectionData.setPrivateNickChangeListener((oldNick,newNick) -> {
                 if(!isKnownServiceNick(oldNick)&&hasOpenConversation(oldNick)) {
@@ -637,6 +639,23 @@ public class ServerConnectionInfo {
 
     /** True when a private-query tab with this nickname already exists. */
     public boolean hasOpenConversation(String nick) {return hasChannel(nick);}
+
+    /** Ensure an incoming or locally echoed PVT has a visible tab after routing settles. */
+    public void ensurePrivateConversationVisible(String nick) {
+        if (nick == null || nick.isEmpty() || isKnownServiceNick(nick))
+            return;
+        ChatApi api=getApiInstance();
+        if (api instanceof ServerConnectionApi && !isPrivateConversationName(nick)) return;
+        if (!(api instanceof ServerConnectionApi) && "#&+!".indexOf(nick.charAt(0)) >= 0) return;
+        synchronized (this) {
+            PendingPrivateOpen opening = mPendingPrivateOpens.get(nick.toLowerCase(Locale.ROOT));
+            if (opening != null) {
+                opening.callbacks.add(() -> addStoredConversation(nick));
+                return;
+            }
+        }
+        addStoredConversation(nick);
+    }
 
     /** Keep a prospective query out of the visible list until identity routing finishes. */
     public boolean beginPrivateOpen(String nick) {
