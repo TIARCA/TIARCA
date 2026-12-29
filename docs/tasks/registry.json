@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 35,
-  "event_seq": 57,
-  "current_task_id": "DEV-5",
+  "revision": 36,
+  "event_seq": 58,
+  "current_task_id": null,
   "tasks": [
     {
       "id": "DEV-0",
@@ -521,13 +521,9 @@
       "verification_required": [
         "Casi simulati e reali senza ripetere job inutilmente."
       ],
-      "status": "IN_PROGRESS",
+      "status": "DONE",
       "authorization": {
-        "state": "GRANTED",
-        "authorized_by": "user",
-        "reference": "Autorizzo l'esecuzione di DEV-5 — Diagnostica compatta CI",
-        "at": "2026-12-29T20:48:58Z",
-        "branch": "feature/identity-engine-complete"
+        "state": "HISTORICAL"
       },
       "checkpoint": {
         "sequence": 4,
@@ -594,7 +590,16 @@
           }
         ]
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "acceptance_id": "deliverable",
+          "ref": "tools/diagnose_failure.py;.github/workflows/ci.yml;docs/tasks/README.md"
+        },
+        {
+          "acceptance_id": "evidence",
+          "ref": "tools/test_diagnose_failure.py:8/8;tools/test_task_lifecycle.py:14/14;tools/test_context_pack.py:7/7;tools/test_preflight.py:6/6;docs/tasks/dev5-real-log-diagnosis.json;docs/tasks/dev5-real-cancel-diagnosis.json;CI-52614441116;AUDIT-52614440878;REPRO-52614440887"
+        }
+      ],
       "impediments": []
     },
     {
@@ -2118,6 +2123,23 @@
       "at": "2026-12-29T21:09:23Z",
       "details": {
         "checkpoint_sequence": 4
+      }
+    },
+    {
+      "seq": 58,
+      "revision": 36,
+      "task_id": "DEV-5",
+      "operation": "TRANSITION",
+      "from_status": "IN_PROGRESS",
+      "to_status": "DONE",
+      "actor": "codex",
+      "at": "2026-12-29T21:17:18Z",
+      "details": {
+        "reason": null,
+        "evidence": {
+          "deliverable": "tools/diagnose_failure.py;.github/workflows/ci.yml;docs/tasks/README.md",
+          "evidence": "tools/test_diagnose_failure.py:8/8;tools/test_task_lifecycle.py:14/14;tools/test_context_pack.py:7/7;tools/test_preflight.py:6/6;docs/tasks/dev5-real-log-diagnosis.json;docs/tasks/dev5-real-cancel-diagnosis.json;CI-52614441116;AUDIT-52614440878;REPRO-52614440887"
+        }
       }
     }
   ]

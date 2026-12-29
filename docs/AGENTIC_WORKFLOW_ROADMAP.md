@@ -35,7 +35,7 @@ TIARCA già possiede `tools/ci_gradle.py`, `install_pinned_gradle.sh`, `prepare_
 | DEV-3 | DONE | Inventario test/invarianti, selezione d'impatto fail-closed, riuso prove per SHA/fingerprint esatti e test sintetici integrati in CI. |
 | DEV-3.1 | DONE con criteri residui riesaminati | Revisione autorizzata ed evidenze disponibili documentate; recepimento automatico Start Skill, esecuzione integrale del nuovo Install script e persistenza cache fra sessioni restano NON VERIFICATI. |
 | DEV-4 | DONE | Context pack TIARCA e tre confronti misurati documentati; test mirati e CI completa PASS sul commit pubblicato. |
-| DEV-5 | In corso | Diagnostica compatta deterministica su log testuali con output testo/JSON, classificazione e impronta; integrazione CI, test sintetici e confronto con un log reale già prodotto. |
+| DEV-5 | DONE | Diagnostica compatta deterministica, test sintetici e casi CI reali; log/artifact referenziati, misure e limiti documentati; CI completa PASS sullo SHA pubblicato. |
 | DEV-6 | In coda, non autorizzato | Validazione end-to-end con task rappresentativi, confronto prima/dopo a parità di perimetro e gate, consolidamento, riesame di tutti gli esiti FAIL e NON VERIFICATO e scelta esplicita dell'attività funzionale da riprendere. |
 
 DEV-2 definisce le fonti autorevoli: `docs/tasks/registry.json` possiede contratto, stato, autorizzazione, checkpoint, evidenze e impedimenti; questa roadmap possiede obiettivi e sequenza delle fasi metodo; `docs/SUSPENDED_WORK_REGISTER.md` conserva evidenze tecniche e stato sorgente degli interventi funzionali sospesi. La conclusione non promuove o autorizza automaticamente un incarico successivo. Non implementare tutte le fasi in un solo blocco; ciascuna ha perimetro e verifica autonomi. Prima di ogni fase leggere solo AGENTS, coordinamento, registro/attività e sorgenti pertinenti; acquisire lo stato GitHub live con una lettura mirata; riusare evidenze immutabili legate a SHA e input, non la memoria come stato corrente. Evitare scansioni e log integrali; filtrare prima di trasmettere al modello; eseguire analisi ripetibili con script. Conservare checkpoint e riferimenti invece di riscrivere riassunti interi. Escalare solo quando mancano evidenze, l'architettura è ambigua o il rischio richiede controllo più profondo; non cambiare autonomamente modello/effort. Alla chiusura: parent/HEAD, file modificati, test effettivi e non verificati, prossimo passo. Misurare letture, byte, comandi, tempo e ripetizioni; quota effettiva solo se osservabile.
@@ -264,6 +264,15 @@ Secondo caso live, senza riesecuzione: [run 52522948564, job Native Lua
 `external-cancellation`, causa non determinabile e nessuna riga primaria di
 errore; non attribuisce il risultato a un difetto Lua. Il run è concluso
 cancelled; il motivo esterno specifico resta non verificato.
+
+Verifiche locali sul commit `8ec3f3431e8681d2a501963c781246eaf6638445`:
+diagnostica 8/8, lifecycle 14/14, context pack 7/7, preflight 6/6; registro e
+JSON validi, `git diff --check` PASS. Sullo stesso SHA la [CI
+52614441116](https://github.com/TIARCA/TIARCA/actions/runs/52614441116), [audit
+4.5 52614440878](https://github.com/TIARCA/TIARCA/actions/runs/52614440878) e
+[riproducibilità 52614440887](https://github.com/TIARCA/TIARCA/actions/runs/52614440887)
+sono tutte SUCCESS; i check includono test Standard/F-Droid, Native Lua,
+compilazioni, lint, inventario e confronti riproducibili.
 
 Le fixture sintetiche coprono Actions, Gradle/Android, JUnit/Robolectric,
 C/JNI/CMake/NDK, Lua stress, audit/riproducibilità, benchmark IRC/AutoMod e
