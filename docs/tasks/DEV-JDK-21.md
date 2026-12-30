@@ -153,6 +153,15 @@ temporaneamente non disponibile per `dl.google.com`; non è stata modificata la
 policy di rete. I gate GitHub remoti sono PASS e nessun nuovo download locale è
 stato necessario.
 
+Dopo la riacquisizione lifecycle, il commit di supporto lifecycle/report
+`d304e90cb28eb60055f096f8adc181be59796bd2` ha avuto a sua volta CI #1796 PASS
+(5m43s) e repository audit #287 PASS (3m41s). Riproducibilità automatica #969
+PASS tramite riuso del fingerprint; la doppia build fresca obbligatoria resta
+quella #968 sul commit verificato `14086f71`. La modifica lifecycle è limitata a
+una transizione esplicita e testata per risolvere impedimenti obsoleti su task
+inattivi; la suite `tools/test_task_lifecycle.py` passa 16/16. Non modifica
+workflow, JDK, app, AGP o input riproducibili.
+
 ### Checkpoint DEV-JDK-21 prima della riacquisizione
 
 Il checkpoint seguente è stato copiato dal registro prima dell'acquisizione

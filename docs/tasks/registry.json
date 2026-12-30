@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "revision": 76,
-  "event_seq": 98,
+  "revision": 82,
+  "event_seq": 104,
   "current_task_id": null,
   "tasks": [
     {
@@ -1443,29 +1443,56 @@
         "Se JDK 21 presenta esclusivamente il medesimo NPE preesistente, registrare migrazione implementata ma mantenere gate completa aperta e task non DONE.",
         "Verificare HEAD remoto prima del push e attendere workflow sullo SHA esatto; se occorre sospendere per IE-01, registrare checkpoint/transizione senza avviarlo."
       ],
-      "status": "SUSPENDED",
+      "status": "DONE",
       "authorization": {
-        "state": "NOT_AUTHORIZED"
+        "state": "HISTORICAL"
       },
       "checkpoint": {
-        "sequence": 3,
-        "created_at": "2026-12-30T08:45:36Z",
-        "head": "dc23a1440cf13b46adf0992efc19de3ae3306d08",
+        "sequence": 2,
+        "created_at": "2026-12-30T10:19:22Z",
+        "head": "d304e90cb28eb60055f096f8adc181be59796bd2",
         "branch": "feature/identity-engine-complete",
-        "summary": "Migrazione JDK 21 pubblicata su dc23a1440cf13b46adf0992efc19de3ae3306d08. CI #1790 usa JDK 21, Native Lua e F-Droid PASS; Standard riproduce solo il NPE preesistente PassiveIdentityObserverTest alla riga 22 (85 test, 1 failure). Repository audit #281, doppia riproducibilità #961 e benchmark #74/#52 PASS. Gate CI completa aperto.",
-        "next_action": "Attendere una successiva correzione IE-01 autorizzata; quindi riacquisire DEV-JDK-21 secondo lifecycle, verificare gli esiti JDK21 senza modificare il test preesistente nell’ambito DEV e chiudere solo dopo CI completa verde.",
+        "summary": "Verificati criteri DEV: migrazione/workflow invariati da dc23; CI #1795 e #1796, audit #286 e #287, doppia riproducibilità #968 su 14086 PASS. Conteggi aggiornati e Java esterno F-Droid non esposti; DNS locale registrato come limite. Report finale aggiornato.",
+        "next_action": "Transizione DONE con evidenza per tutti i sette acceptance ID, preserving i limiti espliciti del report.",
         "changed_paths": [
           {
             "path": "docs/tasks/DEV-JDK-21.md",
             "git_status": " M",
-            "sha256": "6fd91c43e65bd5efa1f5a6efe8b157547e203fe694d02f8b39a255a0ab8345ac"
+            "sha256": "0992aee6af1e31be7333055735c434b8f3dcfef25508b7e5b7cd4f18257684b8"
           }
         ]
       },
-      "evidence": [],
-      "impediments": [
-        "CI completa non verde: Standard su JDK 21 riproduce esclusivamente il NPE preesistente PassiveIdentityObserverTest.realNameFlowsOnlyFromObservedJoinWhoWhoxAndWhoisFields riga 22 (85 test, 1 failure); correzione IE-01 necessaria e non autorizzata in DEV-JDK-21."
-      ]
+      "evidence": [
+        {
+          "acceptance_id": "audits",
+          "ref": "repository audit #286 (14086f71) e #287 (d304e90c); OSV PASS"
+        },
+        {
+          "acceptance_id": "baseline",
+          "ref": "docs/tasks/DEV-JDK-21.md: CI #1789 vs #1795; conteggi non pubblicati marcati NON VERIFICATO"
+        },
+        {
+          "acceptance_id": "ci_green",
+          "ref": "CI #1795 sullo SHA esatto 14086f71; follow-up CI #1796 PASS"
+        },
+        {
+          "acceptance_id": "lifecycle_report",
+          "ref": "docs/tasks/DEV-JDK-21.md; checkpoint sospeso pre-acquisizione conservato; acceptance invariati"
+        },
+        {
+          "acceptance_id": "migration",
+          "ref": "docs/tasks/DEV-JDK-21.md#verifica-finale-e-chiusura; configurazione dc23 invariata"
+        },
+        {
+          "acceptance_id": "reproducible",
+          "ref": "doppia build A/B e cataloghi #968 (14086f71); report distingue riuso #967/#969"
+        },
+        {
+          "acceptance_id": "tests_builds",
+          "ref": "CI #1795 (14086f71), CI #1796 (d304e90c), test lifecycle 16/16"
+        }
+      ],
+      "impediments": []
     }
   ],
   "events": [
@@ -2882,6 +2909,96 @@
       "details": {
         "reason": "Sospensione temporanea autorizzata esplicitamente dall’utente per consentire la chiusura DEV-JDK-21. Conservare checkpoint sequence 4, evidence e acceptance invariati.",
         "evidence": {}
+      }
+    },
+    {
+      "seq": 99,
+      "revision": 77,
+      "task_id": "DEV-JDK-21",
+      "operation": "RESOLVE_IMPEDIMENTS",
+      "from_status": "SUSPENDED",
+      "to_status": "SUSPENDED",
+      "actor": "Codex",
+      "at": "2026-12-30T10:12:51Z",
+      "details": {
+        "reason": "I workflow che hanno originato il blocco sono superati dalla correzione IE-01 e dalle evidenze CI #1795, repository audit #286 e doppia riproducibilità #968 sul commit 14086f71. Chiarire questo impedimento storico attraverso un evento lifecycle; i limiti residui sono riportati nel task report.",
+        "resolved": [
+          "CI completa non verde: Standard su JDK 21 riproduce esclusivamente il NPE preesistente PassiveIdentityObserverTest.realNameFlowsOnlyFromObservedJoinWhoWhoxAndWhoisFields riga 22 (85 test, 1 failure); correzione IE-01 necessaria e non autorizzata in DEV-JDK-21."
+        ]
+      }
+    },
+    {
+      "seq": 100,
+      "revision": 78,
+      "task_id": "DEV-JDK-21",
+      "operation": "TRANSITION",
+      "from_status": "SUSPENDED",
+      "to_status": "QUEUED",
+      "actor": "Codex",
+      "at": "2026-12-30T10:12:57Z",
+      "details": {
+        "reason": "Riapertura autorizzata per verifica finale e chiusura usando evidenze JDK 21 già pubblicate; checkpoint sospeso pre-acquisizione conservato in docs/tasks/DEV-JDK-21.md.",
+        "evidence": {}
+      }
+    },
+    {
+      "seq": 101,
+      "revision": 79,
+      "task_id": "DEV-JDK-21",
+      "operation": "READY",
+      "from_status": "QUEUED",
+      "to_status": "READY_FOR_CODEX",
+      "actor": "user",
+      "at": "2026-12-30T10:12:57Z",
+      "details": {}
+    },
+    {
+      "seq": 102,
+      "revision": 80,
+      "task_id": "DEV-JDK-21",
+      "operation": "ACQUIRE",
+      "from_status": "READY_FOR_CODEX",
+      "to_status": "IN_PROGRESS",
+      "actor": "user",
+      "at": "2026-12-30T10:12:57Z",
+      "details": {
+        "authorization_ref": "messaggio utente corrente: acquisire DEV-JDK-21 e chiudere se tutti i criteri sono soddisfatti",
+        "branch": "feature/identity-engine-complete"
+      }
+    },
+    {
+      "seq": 103,
+      "revision": 81,
+      "task_id": "DEV-JDK-21",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-30T10:19:22Z",
+      "details": {
+        "checkpoint_sequence": 2
+      }
+    },
+    {
+      "seq": 104,
+      "revision": 82,
+      "task_id": "DEV-JDK-21",
+      "operation": "TRANSITION",
+      "from_status": "IN_PROGRESS",
+      "to_status": "DONE",
+      "actor": "Codex",
+      "at": "2026-12-30T10:19:29Z",
+      "details": {
+        "reason": null,
+        "evidence": {
+          "migration": "docs/tasks/DEV-JDK-21.md#verifica-finale-e-chiusura; configurazione dc23 invariata",
+          "tests_builds": "CI #1795 (14086f71), CI #1796 (d304e90c), test lifecycle 16/16",
+          "audits": "repository audit #286 (14086f71) e #287 (d304e90c); OSV PASS",
+          "reproducible": "doppia build A/B e cataloghi #968 (14086f71); report distingue riuso #967/#969",
+          "baseline": "docs/tasks/DEV-JDK-21.md: CI #1789 vs #1795; conteggi non pubblicati marcati NON VERIFICATO",
+          "ci_green": "CI #1795 sullo SHA esatto 14086f71; follow-up CI #1796 PASS",
+          "lifecycle_report": "docs/tasks/DEV-JDK-21.md; checkpoint sospeso pre-acquisizione conservato; acceptance invariati"
+        }
       }
     }
   ]
