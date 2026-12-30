@@ -1,0 +1,59 @@
+// Resolve dependency artifacts without executing compilation, packaging or tests.
+// Run once for the main build and once for the included settings plugin build.
+gradle.projectsEvaluated {
+    def selectedProjects = gradle.rootProject.allprojects.toList().sort { it.path }
+    selectedProjects.each { project ->
+        project.tasks.register('tiarcaResolveDependencyArtifacts') {
+            group = 'verification'
+            description = 'Resolves compile, runtime, processor and test artifacts for every variant.'
+            doLast {
+                def configurations = project.configurations.findAll { configuration ->
+                    configuration.canBeResolved &&
+                            !configuration.name.toLowerCase(Locale.ROOT).contains('androidtest') &&
+                            (configuration.name ==~ /(?i).*(CompileClasspath|RuntimeClasspath|AnnotationProcessor|Kapt.*Classpath)$/ ||
+                                    configuration.name.startsWith('detachedConfiguration'))
+                }.sort { it.name }
+                configurations.each { configuration ->
+                    logger.lifecycle("Resolving ${project.path}:${configuration.name}")
+                    // Resolve external artifacts, including transitives, into this build's
+                    // GRADLE_USER_HOME. Android unit-test classpaths also carry a project
+                    // component for the app under test; AGP supplies its artifact transform
+                    // attributes when compiling, so do not ask generic resolution to choose
+                    // an app output variant here. The app's own compile/runtime classpaths
+                    // are resolved separately above.
+                    def artifacts = configuration.incoming.artifactView {
+                        componentFilter { id -> !(id instanceof org.gradle.api.artifacts.component.ProjectComponentIdentifier) }
+                    }.files.files
+                    logger.lifecycle("Resolved ${project.path}:${configuration.name}: ${artifacts.size()} files")
+                }
+                def androidPlugin = project.plugins.findPlugin('com.android.application')
+                if (androidPlugin != null) {
+                    def pluginJar = new java.util.jar.JarFile(new File(androidPlugin.class.protectionDomain.codeSource.location.toURI()))
+                    def agpVersion = pluginJar.manifest.mainAttributes.getValue('Plugin-Version')
+                    pluginJar.close()
+                    def versionStream = androidPlugin.class.classLoader.getResourceAsStream(
+                            'com/android/build/gradle/internal/res/aapt2_version.properties')
+                    if (agpVersion == null || versionStream == null) {
+                        throw new GradleException('Cannot determine the Android Gradle Plugin AAPT2 version')
+                    }
+                    def aaptProperties = new Properties()
+                    versionStream.withCloseable { aaptProperties.load(it) }
+                    def architecture = System.getProperty('os.arch').toLowerCase(Locale.ROOT)
+                    def classifier = architecture in ['aarch64', 'arm64'] ? 'linux_arm64' : 'linux'
+                    def aapt2Version = "${agpVersion}-${aaptProperties.getProperty('aapt2Version')}"
+                    def aapt2Configuration = project.configurations.detachedConfiguration(
+                            project.dependencies.create("com.android.tools.build:aapt2:${aapt2Version}:${classifier}"))
+                    logger.lifecycle("Resolving ${project.path}:com.android.tools.build:aapt2:${aapt2Version}:${classifier}")
+                    def aapt2Artifacts = aapt2Configuration.files
+                    logger.lifecycle("Resolved ${project.path}:AAPT2: ${aapt2Artifacts.size()} files")
+                }
+            }
+        }
+    }
+
+    gradle.rootProject.tasks.register('tiarcaPrefetchDependencies') {
+        group = 'verification'
+        description = 'Resolves all selected dependency artifacts without running application tests.'
+        dependsOn selectedProjects.collect { it.tasks.named('tiarcaResolveDependencyArtifacts') }
+    }
+}
