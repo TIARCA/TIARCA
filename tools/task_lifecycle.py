@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_REGISTRY = ROOT / "docs/tasks/registry.json"
 STATES = {"QUEUED", "READY_FOR_CODEX", "IN_PROGRESS", "BLOCKED",
           "DONE", "SUSPENDED", "CANCELLED"}
-ID_RE = re.compile(r"^[A-Z][A-Z0-9]*-[A-Z0-9]+(?:\.[0-9]+)?$")
+ID_RE = re.compile(r"^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+(?:\.[0-9]+)?$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 ALLOWED = {
     "QUEUED": {"READY_FOR_CODEX", "SUSPENDED", "CANCELLED"},
