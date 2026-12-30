@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "revision": 74,
-  "event_seq": 96,
+  "revision": 75,
+  "event_seq": 97,
   "current_task_id": "IE-01",
   "tasks": [
     {
@@ -855,24 +855,13 @@
         "branch": "feature/identity-engine-complete"
       },
       "checkpoint": {
-        "sequence": 3,
-        "created_at": "2026-12-30T09:54:22Z",
-        "head": "9ca8d1a7417841cbc15838614c7a98b21edf97c4",
+        "sequence": 4,
+        "created_at": "2026-12-30T09:55:18Z",
+        "head": "fcb59576a1a5ed76a8ae9eae42830054c2abf7b7",
         "branch": "feature/identity-engine-complete",
-        "summary": "NPE test fixture corretto in 9ca8d1a. CI JDK21 #1793 Standard/F-Droid/Native Lua PASS; audit #284 PASS; riproducibilità PR #964 riusa prove e doppia build forzata #965 A/B+catalog PASS. Test count app/F-Droid non esposto; count JUnit nuovo non verificato. DEV-JDK-21 checkpoint invariato.",
-        "next_action": "Continuare gli acceptance originali IE-01 non coperti da questi gate (workload/archivio/benchmark e Android reale), senza acquisire IE-02 o DEV-JDK-21. La correzione del fixture e i gate JDK21 sono validati; mantenere IE-01 aperto finché i criteri originali non hanno evidenze.",
-        "changed_paths": [
-          {
-            "path": "docs/SUSPENDED_WORK_REGISTER.md",
-            "git_status": " M",
-            "sha256": "5716e47aa7d35617d403e10968f09a95fa2977337ba45e945afbad2492a18883"
-          },
-          {
-            "path": "docs/tasks/IE-01.md",
-            "git_status": " M",
-            "sha256": "6f43b422133af3238587d526f131cf96c76b6becf0457df0ded9622e8e4f145e"
-          }
-        ]
+        "summary": "IE-01 fixture NPE corretto e report pubblicato. Test SHA sorgente 9ca8d1a: CI #1793, audit #284, riproducibilità doppia #965 PASS; CI #964 è solo riuso. Report e registry sono su HEAD fcb59576; DEV-JDK-21 sospeso con checkpoint invariato.",
+        "next_action": "Continuare gli acceptance originali IE-01 non coperti (dataset reale, workload e concorrenza, archivio/migrazioni, benchmark comparabili, Android reale). Non acquisire DEV-JDK-21 o IE-02 automaticamente.",
+        "changed_paths": []
       },
       "evidence": [],
       "impediments": [],
@@ -2870,6 +2859,19 @@
       "at": "2026-12-30T09:54:22Z",
       "details": {
         "checkpoint_sequence": 3
+      }
+    },
+    {
+      "seq": 97,
+      "revision": 75,
+      "task_id": "IE-01",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-30T09:55:18Z",
+      "details": {
+        "checkpoint_sequence": 4
       }
     }
   ]
