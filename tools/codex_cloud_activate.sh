@@ -20,17 +20,49 @@ if [[ -e $_tlab/.snapshot-6MUXHNAW || -e $_tlab/activate || -d $_tlab/jdk21 || -
     return 1
   fi
   export TIARCA_PROJECT_ROOT=$_troot TIARCA_JAVA_VERSION=$_tjava
+  _tver=$(sed -nE 's@^distributionUrl=.*gradle-([0-9.]+)-bin\.zip$@\1@p' "$_troot/gradle/wrapper/gradle-wrapper.properties")
+  _tgradle_home=${TIARCA_GRADLE_USER_HOME:-${GRADLE_USER_HOME:-/workspace/.gradle}}
+  _turl=$(sed -nE 's/^distributionUrl=(.*)$/\1/p' "$_troot/gradle/wrapper/gradle-wrapper.properties" | sed 's@\\:@:@g')
+  _tkey=$(python3 - "$_turl" <<'PY'
+import hashlib, sys
+number = int.from_bytes(hashlib.md5(sys.argv[1].encode("utf-8")).digest(), "big")
+digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+result = ""
+while number:
+    number, remainder = divmod(number, 36)
+    result = digits[remainder] + result
+print(result or "0")
+PY
+)
+  _tdist=$_tgradle_home/wrapper/dists/gradle-$_tver-bin/$_tkey/gradle-$_tver
+  [[ -x $_tdist/bin/gradle ]] || { echo 'Cached Gradle wrapper distribution is missing from GRADLE_USER_HOME' >&2; return 1; }
+  export TIARCA_GRADLE_USER_HOME=$_tgradle_home GRADLE_USER_HOME=$_tgradle_home GRADLE_HOME=$_tdist
+  export PATH="$GRADLE_HOME/bin:$PATH"
   _tproxy=$(python3 "$_troot/tools/codex_cloud_proxy_options.py" GRADLE_OPTS) || return 1
   if [[ -n $_tproxy ]]; then export GRADLE_OPTS="${GRADLE_OPTS:-} $_tproxy"; fi
-  unset _tlab _tjava _troot _tproxy _tbase
+  unset _tlab _tjava _troot _tproxy _tbase _tver _tgradle_home _turl _tkey _tdist
   return 0
 fi
 
 _tver=$(sed -nE 's@^distributionUrl=.*gradle-([0-9.]+)-bin\.zip$@\1@p' "$_troot/gradle/wrapper/gradle-wrapper.properties")
-[[ $_tver =~ ^[0-9.]+$ && -x $_tbase/jdk-$_tjava/bin/javac && -x $_tbase/gradle-dist/gradle-$_tver/bin/gradle ]] || { echo 'TIARCA Cloud JDK 21 or Gradle is not provisioned' >&2; return 1; }
+_tgradle_home=${TIARCA_GRADLE_USER_HOME:-${GRADLE_USER_HOME:-/workspace/.gradle}}
+_turl=$(sed -nE 's/^distributionUrl=(.*)$/\1/p' "$_troot/gradle/wrapper/gradle-wrapper.properties" | sed 's@\\:@:@g')
+_tkey=$(python3 - "$_turl" <<'PY'
+import hashlib, sys
+number = int.from_bytes(hashlib.md5(sys.argv[1].encode("utf-8")).digest(), "big")
+digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+result = ""
+while number:
+    number, remainder = divmod(number, 36)
+    result = digits[remainder] + result
+print(result or "0")
+PY
+)
+_tdist=$_tgradle_home/wrapper/dists/gradle-$_tver-bin/$_tkey/gradle-$_tver
+[[ $_tver =~ ^[0-9.]+$ && -x $_tbase/jdk-$_tjava/bin/javac && -x $_tdist/bin/gradle ]] || { echo 'TIARCA Cloud JDK 21 or cached Gradle wrapper distribution is not provisioned' >&2; return 1; }
 export TIARCA_PROJECT_ROOT=$_troot TIARCA_JAVA_VERSION=$_tjava TIARCA_BASE=$_tbase
 export JAVA_HOME=$_tbase/jdk-$_tjava ANDROID_HOME=$_tbase/android-sdk
-export ANDROID_SDK_ROOT=$ANDROID_HOME ANDROID_USER_HOME=$_tbase/android-user GRADLE_USER_HOME=$_tbase/gradle GRADLE_HOME=$_tbase/gradle-dist/gradle-$_tver
+export ANDROID_SDK_ROOT=$ANDROID_HOME ANDROID_USER_HOME=$_tbase/android-user GRADLE_USER_HOME=$_tgradle_home GRADLE_HOME=$_tdist
 _tcm=$(sed -nE "s/^[[:space:]]*version[[:space:]]+['\"]([0-9]+\.[0-9]+\.[0-9]+)['\"].*/\1/p" "$_troot/app/build.gradle" | head -n 1)
 _tclean=()
 IFS=: read -r -a _tparts <<< "$PATH"
@@ -45,4 +77,4 @@ if [[ -f $_troot/tools/prepare_robolectric_jars.sh ]]; then
   _trobo=$_tbase/robolectric/$(sha256sum "$_troot/tools/prepare_robolectric_jars.sh" | cut -d' ' -f1)
   export ROBOLECTRIC_DEPENDENCY_DIR=$_trobo
 fi
-unset _trobo _tbase _tjava _troot _tver _tclean _tparts _tp _tjoined _tproxy _tcm
+unset _trobo _tbase _tjava _troot _tver _tclean _tparts _tp _tjoined _tproxy _tcm _tgradle_home _turl _tkey _tdist

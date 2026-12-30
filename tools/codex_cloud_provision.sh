@@ -2,12 +2,32 @@
 set -euo pipefail
 B=${TIARCA_BASE:-/workspace/scratch/tiarca}
 S=$B/android-sdk
+GRADLE_HOME_CACHE=${TIARCA_GRADLE_USER_HOME:-${GRADLE_USER_HOME:-/workspace/.gradle}}
+export TIARCA_GRADLE_USER_HOME=$GRADLE_HOME_CACHE GRADLE_USER_HOME=$GRADLE_HOME_CACHE
 check=false
 case ${1:-} in '') ;; --check-only) check=true;; *) exit 2;; esac
 [[ $# -le 1 ]] || exit 2
 fail(){ echo "TIARCA SETUP FAIL: $*" >&2; exit 1; }
 fetch(){ curl -fLsS --retry 2 --connect-timeout 20 "$@"; }
 sha(){ [[ -s $2 ]] && printf '%s  %s\n' "$1" "$2" | sha256sum -c --status; }
+warm_dependencies(){
+  local warm_fingerprint warm_marker
+  warm_fingerprint=$({
+    git ls-files -z -- '*.gradle' '*.gradle.kts' 'gradle/wrapper/gradle-wrapper.properties' \
+      'tools/prepare_robolectric_jars.sh' | sort -z | xargs -0 sha256sum
+    sha256sum tools/gradle_dependency_prefetch.init.gradle tools/prepare_gradle_dependencies.sh
+  } | sha256sum | cut -d' ' -f1)
+  warm_marker="$GRADLE_USER_HOME/tiarca/dependency-prefetch-fingerprint"
+  if [[ -s $warm_marker && $(cat "$warm_marker") == "$warm_fingerprint" ]]; then
+    echo "Dependency prefetch fingerprint matches; verifying the actual offline cache."
+  else
+    echo "Dependency prefetch fingerprint changed; verifying the actual offline cache."
+  fi
+  bash "$root/tools/prepare_gradle_dependencies.sh"
+  mkdir -p "$(dirname "$warm_marker")"
+  printf '%s\n' "$warm_fingerprint" > "$warm_marker.tmp"
+  mv "$warm_marker.tmp" "$warm_marker"
+}
 root=$(git -C "${TIARCA_PROJECT_ROOT:-$PWD}" rev-parse --show-toplevel 2>/dev/null) || root=/workspace/TIARCA
 [[ -r $root/app/build.gradle && -r $root/gradle/wrapper/gradle-wrapper.properties ]] || root=/workspace/TIARCA
 cd "$root" || fail 'Checkout unavailable'
@@ -18,7 +38,12 @@ cd "$root" || fail 'Checkout unavailable'
 LAB=/workspace/tiarca-lab
 if [[ -e $LAB/.snapshot-6MUXHNAW || -e $LAB/activate || -d $LAB/jdk21 || -d $LAB/sdk ]]; then
   source "$root/tools/codex_cloud_activate.sh" 21 || fail 'Existing Snapshot Lab toolchain could not be activated'
-  exec python3 "$root/tools/codex_cloud_bootstrap.py" check --robolectric --root "$root"
+  if $check; then
+    exec python3 "$root/tools/codex_cloud_bootstrap.py" check --robolectric --root "$root"
+  fi
+  python3 "$root/tools/codex_cloud_bootstrap.py" check --robolectric --root "$root"
+  warm_dependencies
+  exit 0
 fi
 if $check; then
   exec python3 "$root/tools/codex_cloud_bootstrap.py" check --robolectric --root "$root"
@@ -47,7 +72,7 @@ PY
 [[ ${#req[@]} == 5 && -n ${req[0]} ]] || fail 'Cannot parse SDK requirements'
 sdk=${req[0]}; bt=${req[1]}; ndk=${req[2]}; cm=${req[3]}; agp=${req[4]}
 if [[ -z $bt ]]; then case $agp in 9.5.0) bt=36.0.0;; *) fail "Unknown AGP default: $agp";; esac; fi
-if ! $check; then mkdir -p "$B"/{jdks,download-cache,gradle-dist,gradle,android-user} "$S/cmdline-tools"; fi
+if ! $check; then mkdir -p "$B"/{jdks,download-cache,android-user} "$S/cmdline-tools" "$GRADLE_HOME_CACHE"; fi
 validjdk(){ [[ -x $1/bin/java && -x $1/bin/javac ]] && [[ $("$1/bin/javac" -version 2>&1 | sed -nE 's/^javac ([0-9]+).*/\1/p') == "$2" ]]; }
 for j in 21; do
   if validjdk "$B/jdk-$j" "$j"; then echo "REUSE JDK $j"; continue; fi
@@ -100,29 +125,6 @@ PY
   ln -sfnT "$d" "$B/jdk-$j"
   rm -f "$z"
 done
-# Gradle first, preserving the existing archive and dependency cache.
-z=$B/gradle-dist/gradle-$v-bin.zip; d=$B/gradle-dist/gradle-$v
-if ! sha "$h" "$z"; then
-  $check && fail 'Gradle archive missing or invalid'
-  echo "INSTALL Gradle $v"
-  downloaded=false
-  if sha "$h" "$B/gradle-archives/gradle-$v-bin.zip"; then mv "$B/gradle-archives/gradle-$v-bin.zip" "$z"; downloaded=true; fi
-  if ! $downloaded; then
-    for url in "https://downloads.gradle.org/distributions/gradle-$v-bin.zip" "https://services.gradle.org/distributions/gradle-$v-bin.zip" "https://github.com/gradle/gradle-distributions/releases/download/v$v/gradle-$v-bin.zip"; do
-      if fetch "$url" -o "$z.part" && sha "$h" "$z.part"; then mv "$z.part" "$z"; downloaded=true; break; fi
-    done
-  fi
-  $downloaded || fail 'Gradle download or checksum'
-fi
-if [[ ! -x $d/bin/gradle || $(cat "$d/.tiarca-sha256" 2>/dev/null || true) != "$h" ]]; then
-  $check && fail 'Gradle distribution missing or invalid'
-  stage=$(mktemp -d "$B/gradle-dist/.stage.XXXXXX")
-  unzip -q "$z" -d "$stage"
-  [[ -x $stage/gradle-$v/bin/gradle ]] || fail 'Invalid Gradle distribution'
-  printf '%s\n' "$h" > "$stage/gradle-$v/.tiarca-sha256"
-  rm -rf "$d"; mv "$stage/gradle-$v" "$d"; rmdir "$stage"
-fi
-echo "REUSE/VERIFIED Gradle $v SHA256=$h"
 wrapper_url=$(sed -nE 's/^distributionUrl=(.*)$/\1/p' gradle/wrapper/gradle-wrapper.properties | sed 's@\\:@:@g')
 wrapper_key=$(python3 - "$wrapper_url" <<'PY'
 import hashlib, sys
@@ -135,19 +137,36 @@ while number:
 print(result or "0")
 PY
 )
-wrapper_cache="$B/gradle/wrapper/dists/gradle-$v-bin/$wrapper_key"
+wrapper_cache="$GRADLE_HOME_CACHE/wrapper/dists/gradle-$v-bin/$wrapper_key"
 wrapper_dist="$wrapper_cache/gradle-$v"
 wrapper_zip="$wrapper_cache/gradle-$v-bin.zip"
-if ! $check; then
+if [[ -x $wrapper_dist/bin/gradle && -e $wrapper_cache/gradle-$v.ok ]]; then
+  echo "REUSE Gradle $v from GRADLE_USER_HOME=$GRADLE_HOME_CACHE"
+else
+  $check && fail 'Gradle wrapper distribution missing or invalid'
   mkdir -p "$wrapper_cache"
-  if [[ ! -e $wrapper_dist && ! -L $wrapper_dist ]]; then ln -s "$d" "$wrapper_dist"; fi
-  if [[ ! -e $wrapper_zip && ! -L $wrapper_zip ]]; then ln -s "$z" "$wrapper_zip"; fi
-  [[ -x $wrapper_dist/bin/gradle ]] || fail 'Gradle wrapper cache conflicts with the verified distribution'
+  if ! sha "$h" "$wrapper_zip"; then
+    archive="$B/download-cache/gradle-$v-bin.zip"
+    if ! sha "$h" "$archive"; then
+      rm -f "$archive" "$archive.part"
+      downloaded=false
+      for url in "https://downloads.gradle.org/distributions/gradle-$v-bin.zip" "https://services.gradle.org/distributions/gradle-$v-bin.zip" "https://github.com/gradle/gradle-distributions/releases/download/v$v/gradle-$v-bin.zip"; do
+        if fetch "$url" -o "$archive.part" && sha "$h" "$archive.part"; then mv "$archive.part" "$archive"; downloaded=true; break; fi
+      done
+      $downloaded || fail 'Gradle download or checksum'
+    fi
+    ln -s "$archive" "$wrapper_zip"
+  fi
   sha "$h" "$wrapper_zip" || fail 'Gradle wrapper archive checksum mismatch'
-  touch "$wrapper_zip.ok"
-  touch "$wrapper_cache/gradle-$v.ok"
-  ln -sfnT "$d" "$B/gradle-$v"
-  echo "REUSE/VERIFIED Gradle wrapper cache via GRADLE_HOME (no duplicate distribution)"
+  if [[ ! -x $wrapper_dist/bin/gradle ]]; then
+    [[ ! -e $wrapper_dist && ! -L $wrapper_dist ]] || fail 'Inspect invalid existing Gradle wrapper distribution'
+    stage=$(mktemp -d "$wrapper_cache/.stage.XXXXXX")
+    unzip -q "$wrapper_zip" -d "$stage"
+    [[ -x $stage/gradle-$v/bin/gradle ]] || fail 'Invalid Gradle distribution'
+    mv "$stage/gradle-$v" "$wrapper_dist"; rmdir "$stage"
+  fi
+  touch "$wrapper_zip.ok" "$wrapper_cache/gradle-$v.ok"
+  echo "INSTALLED/VERIFIED Gradle $v in the sole GRADLE_USER_HOME distribution cache"
 fi
 source "$root/tools/codex_cloud_activate.sh" 21
 p=$(python3 "$root/tools/codex_cloud_proxy_options.py" JAVA_OPTS)
@@ -201,17 +220,5 @@ echo ROBOLECTRIC_CACHE_NON_VERIFICATO
 echo TOOLCHAIN_CORE_READY
 if ! $check; then
   python3 tools/codex_cloud_bootstrap.py setup --robolectric
-  warm_fingerprint=$(git ls-files -z -- '*.gradle' '*.gradle.kts' \
-      'gradle/wrapper/gradle-wrapper.properties' 'tools/prepare_robolectric_jars.sh' |
-    sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
-  warm_marker="$B/gradle-warmup-fingerprint"
-  if [[ -s $warm_marker && $(cat "$warm_marker") == "$warm_fingerprint" ]]; then
-    echo "REUSE offline dependency warm-up fingerprint=$warm_fingerprint"
-  else
-    echo "CACHE Gradle/Maven/JUnit/Hamcrest/Robolectric/JitPack warm-up fingerprint=$warm_fingerprint"
-    ./gradlew --no-daemon :chatlib:test :app:testStandardDebugUnitTest :app:testFdroidDebugUnitTest :app:assembleStandardDebug :app:assembleFdroidDebug
-    ./gradlew --offline --no-daemon :chatlib:test :app:testStandardDebugUnitTest :app:testFdroidDebugUnitTest :app:assembleStandardDebug :app:assembleFdroidDebug
-    printf '%s\n' "$warm_fingerprint" > "$warm_marker.tmp"
-    mv "$warm_marker.tmp" "$warm_marker"
-  fi
+  warm_dependencies
 fi

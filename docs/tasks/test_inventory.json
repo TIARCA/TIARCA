@@ -67,8 +67,8 @@
     },
     {
       "id": "cloud_bootstrap",
-      "paths": ["tools/codex_cloud_*.py", "tools/codex_cloud_*.sh", "tools/prepare_robolectric_jars.sh"],
-      "invariants": ["selected branch is explicit", "checkout preserves local work", "check is read only", "toolchain and Robolectric payloads match pinned versions and checksums"],
+      "paths": ["tools/codex_cloud_*.py", "tools/codex_cloud_*.sh", "tools/prepare_robolectric_jars.sh", "tools/gradle_dependency_prefetch.init.gradle", "tools/prepare_gradle_dependencies.sh"],
+      "invariants": ["selected branch is explicit", "checkout preserves local work", "check is read only", "toolchain and Robolectric payloads match pinned versions and checksums", "Gradle dependency prefetch checks the shared cache offline before downloading missing artifacts"],
       "commands": ["bootstrap_tests", "preflight_tests"],
       "full_gate": false
     },

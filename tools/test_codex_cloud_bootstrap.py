@@ -94,6 +94,35 @@ class BootstrapTests(unittest.TestCase):
                               "/usr/bin/java" if name == "java" else None):
                 self.assertIsNotNone(bootstrap.gradle_binary(self.root, self.root / "empty-gradle-home"))
 
+    def test_dependency_prefetch_resolves_artifacts_offline_first_for_both_builds(self):
+        root = Path(__file__).resolve().parents[1]
+        resolver = (root / "tools/gradle_dependency_prefetch.init.gradle").read_text(encoding="utf-8")
+        runner = (root / "tools/prepare_gradle_dependencies.sh").read_text(encoding="utf-8")
+        provisioner = (root / "tools/codex_cloud_provision.sh").read_text(encoding="utf-8")
+        self.assertIn("configuration.canBeResolved", resolver)
+        self.assertIn("configuration.incoming.artifactView", resolver)
+        self.assertIn("ProjectComponentIdentifier", resolver)
+        self.assertIn("detachedConfiguration", resolver)
+        self.assertIn("com.android.tools.build:aapt2", resolver)
+        self.assertIn("CompileClasspath|RuntimeClasspath|AnnotationProcessor|Kapt.*Classpath", resolver)
+        self.assertIn("check_all_builds", runner)
+        self.assertIn("resolve_build true ''", runner)
+        self.assertIn("resolve_build true app/ircSettingsPlugin", runner)
+        self.assertIn("resolve_build false ''", runner)
+        self.assertIn("resolve_build false app/ircSettingsPlugin", runner)
+        self.assertIn("prepare_gradle_dependencies.sh", provisioner)
+        self.assertNotIn(":app:testStandardDebugUnitTest", provisioner)
+        self.assertNotIn(":app:testFdroidDebugUnitTest", provisioner)
+
+    def test_activation_and_provisioner_share_wrapper_distribution_home(self):
+        root = Path(__file__).resolve().parents[1]
+        activation = (root / "tools/codex_cloud_activate.sh").read_text(encoding="utf-8")
+        provisioner = (root / "tools/codex_cloud_provision.sh").read_text(encoding="utf-8")
+        self.assertIn("/workspace/.gradle", activation)
+        self.assertIn("/wrapper/dists/gradle-$_tver-bin/$_tkey/gradle-$_tver", activation)
+        self.assertIn("GRADLE_HOME_CACHE", provisioner)
+        self.assertIn('wrapper_cache="$GRADLE_HOME_CACHE/wrapper/dists/', provisioner)
+
     def test_missing_component_fails_preflight(self):
         (self.sdk / "platforms/android-36/android.jar").unlink()
         errors = self.run_environment_check()
