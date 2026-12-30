@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 94,
-  "event_seq": 116,
-  "current_task_id": "DEV-INFRA-MAIN",
+  "revision": 95,
+  "event_seq": 117,
+  "current_task_id": null,
   "tasks": [
     {
       "id": "DEV-0",
@@ -1632,13 +1632,9 @@
         "Conflitti branch feature risolti con merge normale e revisione puntuale dei delta applicativi.",
         "Verificare branch esplicito e assenza di riferimenti rigidi al branch Identity Engine."
       ],
-      "status": "IN_PROGRESS",
+      "status": "DONE",
       "authorization": {
-        "state": "GRANTED",
-        "authorized_by": "user",
-        "reference": "Richiesta esplicita: consolidare infrastruttura generale su main e sincronizzare feature/identity-engine-complete",
-        "at": "2026-12-30T11:48:44Z",
-        "branch": "infra/dev-infra-main"
+        "state": "HISTORICAL"
       },
       "checkpoint": {
         "sequence": 4,
@@ -1655,7 +1651,28 @@
           }
         ]
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "acceptance_id": "independence",
+          "ref": "docs/DEV_INFRASTRUCTURE.md"
+        },
+        {
+          "acceptance_id": "inventory",
+          "ref": "docs/DEV_INFRA_MAIN_inventory.tsv"
+        },
+        {
+          "acceptance_id": "lifecycle",
+          "ref": "https://github.com/TIARCA/TIARCA/actions/runs/52750222939"
+        },
+        {
+          "acceptance_id": "main",
+          "ref": "https://github.com/TIARCA/TIARCA/pull/353"
+        },
+        {
+          "acceptance_id": "sync",
+          "ref": "https://github.com/TIARCA/TIARCA/pull/346"
+        }
+      ],
       "impediments": [],
       "source": {
         "register": "Richiesta utente del 2026-12-30",
@@ -3326,6 +3343,26 @@
       "at": "2026-12-30T12:06:40Z",
       "details": {
         "checkpoint_sequence": 4
+      }
+    },
+    {
+      "seq": 117,
+      "revision": 95,
+      "task_id": "DEV-INFRA-MAIN",
+      "operation": "TRANSITION",
+      "from_status": "IN_PROGRESS",
+      "to_status": "DONE",
+      "actor": "codex",
+      "at": "2026-12-30T12:36:15Z",
+      "details": {
+        "reason": null,
+        "evidence": {
+          "inventory": "docs/DEV_INFRA_MAIN_inventory.tsv",
+          "main": "https://github.com/TIARCA/TIARCA/pull/353",
+          "sync": "https://github.com/TIARCA/TIARCA/pull/346",
+          "independence": "docs/DEV_INFRASTRUCTURE.md",
+          "lifecycle": "https://github.com/TIARCA/TIARCA/actions/runs/52750222939"
+        }
       }
     }
   ]
