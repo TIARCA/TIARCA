@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "revision": 73,
-  "event_seq": 95,
+  "revision": 74,
+  "event_seq": 96,
   "current_task_id": "IE-01",
   "tasks": [
     {
@@ -855,17 +855,22 @@
         "branch": "feature/identity-engine-complete"
       },
       "checkpoint": {
-        "sequence": 2,
-        "created_at": "2026-12-30T09:44:13Z",
-        "head": "7f675bbb2ddeca22c55ae66db772b73ee0b192c2",
+        "sequence": 3,
+        "created_at": "2026-12-30T09:54:22Z",
+        "head": "9ca8d1a7417841cbc15838614c7a98b21edf97c4",
         "branch": "feature/identity-engine-complete",
-        "summary": "Causa del NPE accertata nel fixture: JOIN attraversa JoinCommandHandler, che richiede UserInfoApi e ChannelData; il test ometteva API utenti, storage e canale. Fixture completato senza modificare implementazione o asserzioni.",
-        "next_action": "Pubblicare la correzione del fixture solo dopo verifica che HEAD remoto resti il parent 7f675bbb; attendere CI completa sul nuovo SHA.",
+        "summary": "NPE test fixture corretto in 9ca8d1a. CI JDK21 #1793 Standard/F-Droid/Native Lua PASS; audit #284 PASS; riproducibilità PR #964 riusa prove e doppia build forzata #965 A/B+catalog PASS. Test count app/F-Droid non esposto; count JUnit nuovo non verificato. DEV-JDK-21 checkpoint invariato.",
+        "next_action": "Continuare gli acceptance originali IE-01 non coperti da questi gate (workload/archivio/benchmark e Android reale), senza acquisire IE-02 o DEV-JDK-21. La correzione del fixture e i gate JDK21 sono validati; mantenere IE-01 aperto finché i criteri originali non hanno evidenze.",
         "changed_paths": [
           {
-            "path": "chatlib/src/test/java/io/mrarm/chatlib/irc/PassiveIdentityObserverTest.java",
+            "path": "docs/SUSPENDED_WORK_REGISTER.md",
             "git_status": " M",
-            "sha256": "9ec69fd551e5846b34a548375f355097d927b425099257e80d0da20dca2e7b90"
+            "sha256": "5716e47aa7d35617d403e10968f09a95fa2977337ba45e945afbad2492a18883"
+          },
+          {
+            "path": "docs/tasks/IE-01.md",
+            "git_status": " M",
+            "sha256": "6f43b422133af3238587d526f131cf96c76b6becf0457df0ded9622e8e4f145e"
           }
         ]
       },
@@ -2852,6 +2857,19 @@
       "at": "2026-12-30T09:44:13Z",
       "details": {
         "checkpoint_sequence": 2
+      }
+    },
+    {
+      "seq": 96,
+      "revision": 74,
+      "task_id": "IE-01",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-30T09:54:22Z",
+      "details": {
+        "checkpoint_sequence": 3
       }
     }
   ]
