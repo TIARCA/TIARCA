@@ -53,6 +53,38 @@ mantiene `options.release=8`. Gradle, AGP e dipendenze non sono stati cambiati.
 `tools/prepare_robolectric_jars.sh` supporta già Java 21 con checksum per API
 36 e 37, quindi lo script non ha richiesto modifiche.
 
+## Validazione GitHub Actions sullo SHA pubblicato
+
+Commit pubblicato: `dc23a1440cf13b46adf0992efc19de3ae3306d08`. L’HEAD remoto del
+branch è stato verificato prima del push a `f47fe6f69dbb5c9d41c1b3b5a91a42580f680469`;
+push fast-forward. `main` resta `820a3451768e47ed4647acff700f1f7199cfd30d`.
+
+- CI #1790 [FAIL](https://github.com/TIARCA/TIARCA/actions/runs/52709975535),
+  durata 4m37s. Log conferma JDK 21. Standard: 85 test chatlib completati, 84
+  superati e 1 fallito; il solo fallimento è lo stesso NPE alla riga 22 di
+  `PassiveIdentityObserverTest.realNameFlowsOnlyFromObservedJoinWhoWhoxAndWhoisFields`
+  presente nella baseline JDK 17. Nessun errore nuovo attribuibile alla
+  migrazione. F-Droid test/build PASS. Native Lua/JNI/stress PASS. Il conteggio
+  dei test Android F-Droid e dei test saltati non è esposto dai log/artifact.
+- Repository audit #281 [PASS](https://github.com/TIARCA/TIARCA/actions/runs/52709975538),
+  durata 3m56s: inventario immutabile, Android lint Standard e F-Droid PASS;
+  controllo Maven OSV nella CI F-Droid ha 0 pacchetti affetti.
+- Riproducibilità #961 [PASS](https://github.com/TIARCA/TIARCA/actions/runs/52709975642),
+  durata 6m53s: build indipendenti `a` e `b` completate, confronto APK e
+  confronto dei cataloghi PASS. È una doppia build effettivamente eseguita.
+- Benchmark Android #74 [PASS](https://github.com/TIARCA/TIARCA/actions/runs/52709965241),
+  durata 18m.
+- AutoMod benchmark v2 #52 [PASS](https://github.com/TIARCA/TIARCA/actions/runs/52709965296),
+  durata 29m; tutti gli otto scenari PASS.
+
+Il criterio “CI completa PASS” è FAIL, nonostante i workflow separati audit e
+riproducibilità siano PASS. Migrazione e test non sono stati modificati per
+aggirare il fallimento. Nessun test è stato disabilitato; nessun file applicativo
+è stato modificato. La migrazione è implementata, ma il gate di accettazione
+resta aperto e DEV-JDK-21 viene sospeso finché una correzione IE-01 autorizzata
+non consenta una successiva CI completa verde. La correzione IE-01 non è
+compresa né avviata da questo incarico.
+
 ## Verifiche svolte in locale
 
 - Temurin `21.0.13.1+2`, Gradle `9.9.0`: PASS; daemon Gradle usa JDK 21.
@@ -83,7 +115,8 @@ mantiene `options.release=8`. Gradle, AGP e dipendenze non sono stati cambiati.
 
 ## Compatibilità F-Droid
 
-Il job F-Droid esistente passa su JDK 17 e i workflow Candidate/Release già
-usano JDK 21. La compatibilità di build F-Droid su JDK 21 deve essere confermata
-dal workflow migrato; requisiti Java esterni del metadata F-Droid non sono
-ancora stati accertati.
+Il job F-Droid passa su JDK 17 nella baseline e su JDK 21 nel workflow migrato;
+compatibilità della build F-Droid accertata. I requisiti Java esterni del
+metadata F-Droid non sono stati accertati. Raccomandazione Cloud: mantenere
+JDK 17 finché la CI completa non sarà verde e il gate DEV-JDK-21 non potrà essere
+chiuso; nessuna rimozione è stata fatta.

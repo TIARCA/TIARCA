@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 66,
-  "event_seq": 88,
-  "current_task_id": "DEV-JDK-21",
+  "revision": 69,
+  "event_seq": 91,
+  "current_task_id": null,
   "tasks": [
     {
       "id": "DEV-0",
@@ -1554,56 +1554,29 @@
         "Se JDK 21 presenta esclusivamente il medesimo NPE preesistente, registrare migrazione implementata ma mantenere gate completa aperta e task non DONE.",
         "Verificare HEAD remoto prima del push e attendere workflow sullo SHA esatto; se occorre sospendere per IE-01, registrare checkpoint/transizione senza avviarlo."
       ],
-      "status": "IN_PROGRESS",
+      "status": "SUSPENDED",
       "authorization": {
-        "state": "GRANTED",
-        "authorized_by": "user",
-        "reference": "Autorizzazione DEV-JDK-21 esplicita nel messaggio utente corrente; acquisizione dopo sospensione autorizzata IE-01.",
-        "at": "2026-12-30T08:06:45Z",
-        "branch": "feature/identity-engine-complete"
+        "state": "NOT_AUTHORIZED"
       },
       "checkpoint": {
-        "sequence": 2,
-        "created_at": "2026-12-30T08:14:22Z",
-        "head": "f47fe6f69dbb5c9d41c1b3b5a91a42580f680469",
+        "sequence": 3,
+        "created_at": "2026-12-30T08:45:36Z",
+        "head": "dc23a1440cf13b46adf0992efc19de3ae3306d08",
         "branch": "feature/identity-engine-complete",
-        "summary": "Ricognizione e baseline #1789 verificate; task acquisito, workflow Java 17 migrati a 21 inclusi repository audit e benchmark. Toolchain 21/preflight e checksum Robolectric PASS; test lifecycle/Lua/JNI host PASS. Suite Gradle bloccata da errore DNS temporaneo dl.google.com; gate CI completo resta aperto.",
-        "next_action": "Revisionare diff/contratto e configurazioni Java, verificare HEAD remoto, poi commit e fast-forward sul solo branch autorizzato; attendere i workflow sullo SHA esatto e classificare il NPE preesistente senza modificarlo.",
+        "summary": "Migrazione JDK 21 pubblicata su dc23a1440cf13b46adf0992efc19de3ae3306d08. CI #1790 usa JDK 21, Native Lua e F-Droid PASS; Standard riproduce solo il NPE preesistente PassiveIdentityObserverTest alla riga 22 (85 test, 1 failure). Repository audit #281, doppia riproducibilità #961 e benchmark #74/#52 PASS. Gate CI completa aperto.",
+        "next_action": "Attendere una successiva correzione IE-01 autorizzata; quindi riacquisire DEV-JDK-21 secondo lifecycle, verificare gli esiti JDK21 senza modificare il test preesistente nell’ambito DEV e chiudere solo dopo CI completa verde.",
         "changed_paths": [
           {
-            "path": ".github/workflows/automod-benchmark-v2.yml",
-            "git_status": " M",
-            "sha256": "1aab7a7c91aa76fbd3ffc177af1c822fe730661b2e16fb197761b0656f27cdaa"
-          },
-          {
-            "path": ".github/workflows/ci.yml",
-            "git_status": " M",
-            "sha256": "8737fdd92c937a1b89199799d75550fab888ddf70fdac7fc9bba24c9556e38c6"
-          },
-          {
-            "path": ".github/workflows/performance-benchmark.yml",
-            "git_status": " M",
-            "sha256": "baf6a7621d040dfc8fb1e430f866b10b7e0c7af1f97a0daa959fd10265938786"
-          },
-          {
-            "path": ".github/workflows/repository-audit.yml",
-            "git_status": " M",
-            "sha256": "c87dca9fee9a8116d1cf684836a09d4a9d197d86cea6dbdb3590feeacac1d8f9"
-          },
-          {
             "path": "docs/tasks/DEV-JDK-21.md",
-            "git_status": "??",
-            "sha256": "41554783d31d0d2af8af8786506dbff547a3177869b1694d71fba94618dfd23a"
-          },
-          {
-            "path": "tools/task_lifecycle.py",
             "git_status": " M",
-            "sha256": "9fb9dec46ba4229115a1ab712803e96cb8059f1e2a865296a77d785d7c66c527"
+            "sha256": "6fd91c43e65bd5efa1f5a6efe8b157547e203fe694d02f8b39a255a0ab8345ac"
           }
         ]
       },
       "evidence": [],
-      "impediments": []
+      "impediments": [
+        "CI completa non verde: Standard su JDK 21 riproduce esclusivamente il NPE preesistente PassiveIdentityObserverTest.realNameFlowsOnlyFromObservedJoinWhoWhoxAndWhoisFields riga 22 (85 test, 1 failure); correzione IE-01 necessaria e non autorizzata in DEV-JDK-21."
+      ]
     }
   ],
   "events": [
@@ -2887,6 +2860,47 @@
       "at": "2026-12-30T08:14:22Z",
       "details": {
         "checkpoint_sequence": 2
+      }
+    },
+    {
+      "seq": 89,
+      "revision": 67,
+      "task_id": "DEV-JDK-21",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-30T08:45:36Z",
+      "details": {
+        "checkpoint_sequence": 3
+      }
+    },
+    {
+      "seq": 90,
+      "revision": 68,
+      "task_id": "DEV-JDK-21",
+      "operation": "TRANSITION",
+      "from_status": "IN_PROGRESS",
+      "to_status": "BLOCKED",
+      "actor": "Codex",
+      "at": "2026-12-30T08:45:36Z",
+      "details": {
+        "reason": "CI completa non verde: Standard su JDK 21 riproduce esclusivamente il NPE preesistente PassiveIdentityObserverTest.realNameFlowsOnlyFromObservedJoinWhoWhoxAndWhoisFields riga 22 (85 test, 1 failure); correzione IE-01 necessaria e non autorizzata in DEV-JDK-21.",
+        "evidence": {}
+      }
+    },
+    {
+      "seq": 91,
+      "revision": 69,
+      "task_id": "DEV-JDK-21",
+      "operation": "TRANSITION",
+      "from_status": "BLOCKED",
+      "to_status": "SUSPENDED",
+      "actor": "Codex",
+      "at": "2026-12-30T08:45:36Z",
+      "details": {
+        "reason": "Sospensione temporanea richiesta dal lifecycle per consentire una successiva correzione IE-01 autorizzata. Non avviare IE-01 automaticamente; conservare checkpoint e gate CI DEV-JDK-21 aperto.",
+        "evidence": {}
       }
     }
   ]
