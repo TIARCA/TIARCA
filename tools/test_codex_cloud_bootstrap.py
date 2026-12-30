@@ -217,8 +217,8 @@ class BootstrapTests(unittest.TestCase):
         subprocess.run(["git", "-C", str(seed), "add", "base.txt"], check=True)
         subprocess.run(["git", "-C", str(seed), "commit", "-m", "base"], check=True,
                        stdout=subprocess.DEVNULL)
-        subprocess.run(["git", "-C", str(seed), "branch", "feature/identity-engine-complete"], check=True)
-        subprocess.run(["git", "-C", str(seed), "switch", "feature/identity-engine-complete"], check=True,
+        subprocess.run(["git", "-C", str(seed), "branch", "feature/example"], check=True)
+        subprocess.run(["git", "-C", str(seed), "switch", "feature/example"], check=True,
                        stdout=subprocess.DEVNULL)
         (seed / "feature.txt").write_text("feature\n", encoding="utf-8")
         subprocess.run(["git", "-C", str(seed), "add", "feature.txt"], check=True)
@@ -226,7 +226,7 @@ class BootstrapTests(unittest.TestCase):
                        stdout=subprocess.DEVNULL)
         subprocess.run(["git", "-C", str(seed), "remote", "add", "origin", str(remote)], check=True)
         subprocess.run(["git", "-C", str(seed), "push", "origin", "main",
-                        "feature/identity-engine-complete"], check=True, stdout=subprocess.DEVNULL)
+                        "feature/example"], check=True, stdout=subprocess.DEVNULL)
         subprocess.run(["git", "clone", "--branch", "main", str(remote), str(checkout)], check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         subprocess.run(["git", "-C", str(checkout), "config", "user.name", "Bootstrap Test"], check=True)
@@ -241,9 +241,9 @@ class BootstrapTests(unittest.TestCase):
     def test_clean_checkout_moves_to_authorized_branch(self):
         checkout = self.make_checkout(self.root / "checkout-case")
         with patch.object(bootstrap, "remote_matches", return_value=True):
-            bootstrap.ensure_checkout("feature/identity-engine-complete", checkout)
+            bootstrap.ensure_checkout("feature/example", checkout)
         branch = subprocess.check_output(["git", "-C", str(checkout), "branch", "--show-current"], text=True).strip()
-        self.assertEqual("feature/identity-engine-complete", branch)
+        self.assertEqual("feature/example", branch)
         self.assertTrue((checkout / "feature.txt").is_file())
 
     def test_dirty_checkout_is_preserved(self):
@@ -251,7 +251,7 @@ class BootstrapTests(unittest.TestCase):
         (checkout / "untracked.txt").write_text("preserve\n", encoding="utf-8")
         with patch.object(bootstrap, "remote_matches", return_value=True):
             with self.assertRaisesRegex(bootstrap.BootstrapError, "worktree is dirty"):
-                bootstrap.ensure_checkout("feature/identity-engine-complete", checkout)
+                bootstrap.ensure_checkout("feature/example", checkout)
         self.assertTrue((checkout / "untracked.txt").is_file())
         self.assertEqual("main", subprocess.check_output(
             ["git", "-C", str(checkout), "branch", "--show-current"], text=True).strip())
@@ -261,7 +261,7 @@ class BootstrapTests(unittest.TestCase):
         local_sha = subprocess.check_output(["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True).strip()
         with patch.object(bootstrap, "remote_matches", return_value=True):
             with self.assertRaisesRegex(bootstrap.BootstrapError, "not an ancestor"):
-                bootstrap.ensure_checkout("feature/identity-engine-complete", checkout)
+                bootstrap.ensure_checkout("feature/example", checkout)
         self.assertEqual(local_sha, subprocess.check_output(
             ["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True).strip())
         self.assertTrue((checkout / "local.txt").is_file())
@@ -272,7 +272,7 @@ class BootstrapTests(unittest.TestCase):
         subprocess.run(["git", "-C", str(checkout), "fetch", "origin"], check=True,
                        stdout=subprocess.DEVNULL)
         subprocess.run(["git", "-C", str(checkout), "switch", "--track",
-                        "origin/feature/identity-engine-complete"], check=True,
+                        "origin/feature/example"], check=True,
                        stdout=subprocess.DEVNULL)
         seed = case / "seed"
         (seed / "new-remote-commit.txt").write_text("remote update\n", encoding="utf-8")
@@ -280,9 +280,9 @@ class BootstrapTests(unittest.TestCase):
         subprocess.run(["git", "-C", str(seed), "commit", "-m", "remote update"], check=True,
                        stdout=subprocess.DEVNULL)
         subprocess.run(["git", "-C", str(seed), "push", "origin",
-                        "feature/identity-engine-complete"], check=True, stdout=subprocess.DEVNULL)
+                        "feature/example"], check=True, stdout=subprocess.DEVNULL)
         with patch.object(bootstrap, "remote_matches", return_value=True):
-            bootstrap.ensure_checkout("feature/identity-engine-complete", checkout)
+            bootstrap.ensure_checkout("feature/example", checkout)
         self.assertEqual("remote update", subprocess.check_output(
             ["git", "-C", str(checkout), "show", "-s", "--format=%s", "HEAD"], text=True).strip())
 
@@ -291,7 +291,7 @@ class BootstrapTests(unittest.TestCase):
         subprocess.run(["git", "-C", str(checkout), "fetch", "origin"], check=True,
                        stdout=subprocess.DEVNULL)
         subprocess.run(["git", "-C", str(checkout), "switch", "--track",
-                        "origin/feature/identity-engine-complete"], check=True,
+                        "origin/feature/example"], check=True,
                        stdout=subprocess.DEVNULL)
         (checkout / "local-only.txt").write_text("preserve\n", encoding="utf-8")
         subprocess.run(["git", "-C", str(checkout), "add", "local-only.txt"], check=True)
@@ -301,7 +301,7 @@ class BootstrapTests(unittest.TestCase):
                                             text=True).strip()
         with patch.object(bootstrap, "remote_matches", return_value=True):
             with self.assertRaisesRegex(bootstrap.BootstrapError, "ahead of remote"):
-                bootstrap.ensure_checkout("feature/identity-engine-complete", checkout)
+                bootstrap.ensure_checkout("feature/example", checkout)
         self.assertEqual(local_sha, subprocess.check_output(
             ["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True).strip())
 
@@ -312,12 +312,12 @@ class BootstrapTests(unittest.TestCase):
         subprocess.run(["git", "-C", str(checkout), "fetch", "origin"], check=True,
                        stdout=subprocess.DEVNULL)
         subprocess.run(["git", "-C", str(checkout), "worktree", "add", "--track", "-b",
-                        "feature/identity-engine-complete", str(other),
-                        "origin/feature/identity-engine-complete"], check=True,
+                        "feature/example", str(other),
+                        "origin/feature/example"], check=True,
                        stdout=subprocess.DEVNULL)
         with patch.object(bootstrap, "remote_matches", return_value=True):
             with self.assertRaisesRegex(bootstrap.BootstrapError, "another worktree"):
-                bootstrap.ensure_checkout("feature/identity-engine-complete", checkout)
+                bootstrap.ensure_checkout("feature/example", checkout)
         self.assertEqual("main", subprocess.check_output(
             ["git", "-C", str(checkout), "branch", "--show-current"], text=True).strip())
 
@@ -326,8 +326,8 @@ class BootstrapTests(unittest.TestCase):
         subprocess.run(["git", "-C", str(checkout), "switch", "--detach"], check=True,
                        stdout=subprocess.DEVNULL)
         with patch.object(bootstrap, "remote_matches", return_value=True):
-            bootstrap.ensure_checkout("feature/identity-engine-complete", checkout)
-        self.assertEqual("feature/identity-engine-complete", subprocess.check_output(
+            bootstrap.ensure_checkout("feature/example", checkout)
+        self.assertEqual("feature/example", subprocess.check_output(
             ["git", "-C", str(checkout), "branch", "--show-current"], text=True).strip())
 
     def test_nonexistent_remote_branch_is_rejected(self):

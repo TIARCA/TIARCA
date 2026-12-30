@@ -237,8 +237,8 @@ class LifecycleTests(unittest.TestCase):
 
     def test_real_registry_is_not_mutated_by_synthetic_fixture(self):
         real = life.load_state(life.DEFAULT_REGISTRY)
-        self.assertIn("DEV-3.1", life.task_map(real))
-        self.assertEqual("DONE", life.task_map(real)["DEV-2"]["status"])
+        self.assertTrue(real["tasks"])
+        self.assertEqual([], life.validate_state(real))
         self.assertEqual(self.real_registry_before, life.DEFAULT_REGISTRY.read_bytes())
 
 

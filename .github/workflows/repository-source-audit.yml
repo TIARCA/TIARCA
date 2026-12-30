@@ -1,0 +1,49 @@
+name: Repository source audit
+on:
+  pull_request:
+    paths:
+      - 'tools/repository_audit.py'
+      - 'tools/test_repository_audit.py'
+      - 'docs/audit/**'
+      - '.github/workflows/repository-audit.yml'
+      - 'app/**'
+      - 'chatlib/**'
+      - 'third_party/**'
+      - 'tools/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - name: Test audit parsers
+        run: python tools/test_repository_audit.py
+      - name: Verify pinned Lua source and audit tracked files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/repository-audit
+          archive="$RUNNER_TEMP/lua-5.5.1.tar.gz"
+          args=()
+          if curl --fail --location --silent --show-error --retry 2 --max-time 120 https://www.lua.org/ftp/lua-5.5.1.tar.gz -o "$archive"; then
+            args=(--vendor-archive "$archive")
+          else
+            echo 'Upstream archive unavailable; repository audit records vendor provenance as not verified.'
+          fi
+          python tools/repository_audit.py --manifest docs/audit/main-baseline.tsv --output build/repository-audit/baseline "${args[@]}"
+          python tools/repository_audit.py --manifest docs/audit/main-baseline.tsv --current --output build/repository-audit/current "${args[@]}"
+      - name: Upload full audit output
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: repository-audit
+          path: build/repository-audit/
+          if-no-files-found: warn
+          retention-days: 30

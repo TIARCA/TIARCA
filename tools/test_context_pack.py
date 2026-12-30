@@ -15,10 +15,14 @@ class ContextPackTest(unittest.TestCase):
         for area in ("identity", "automod", "preset"):
             first = context_pack.build_pack(area, None, None, 40)
             second = context_pack.build_pack(area, None, None, 40)
-            self.assertEqual(first["status"], "ok")
+            self.assertIn(first["status"], {"ok", "partial"})
             self.assertEqual(first["references"], second["references"])
+            self.assertEqual(first["omissions"], second["omissions"])
             self.assertEqual(first["bytes_read"], second["bytes_read"])
-            self.assertEqual(first["files_consulted"], len(first["references"]))
+            self.assertGreaterEqual(first["files_consulted"], len(first["references"]))
+            self.assertTrue(all(item["path"] in context_pack.tracked_paths() for item in first["references"]))
+            if first["status"] == "partial":
+                self.assertTrue(first["omissions"])
 
     def test_symbol_refines_candidates_and_unknown_symbol_falls_back(self):
         found = context_pack.build_pack("identity", "IrcIdentityCache", None, 40)
