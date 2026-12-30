@@ -153,8 +153,13 @@ public final class IrcIdentityCache {
         String id = key(nick);
         if (id == null || realname == null || realname.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 256)
             return;
-        for (int n = 0; n < realname.length(); n++)
-            if (Character.isISOControl(realname.charAt(n))) return;
+        for (int n = 0; n < realname.length(); n++) {
+            char c=realname.charAt(n);
+            if (Character.isISOControl(c)) return;
+            if (Character.isHighSurrogate(c)) {
+                if (n+1>=realname.length()||!Character.isLowSurrogate(realname.charAt(++n))) return;
+            } else if (Character.isLowSurrogate(c)) return;
+        }
         Identity old = find(id);
         if (old == null || old.ident == null || old.host == null || realname.equals(old.realname)) return;
         remember(id, new Identity(old.ident, old.host, old.account, old.accountKnown, realname,
@@ -364,11 +369,12 @@ public final class IrcIdentityCache {
             note(params.get(1), null, null, params.get(2));
         } else if ("354".equals(command) && params.size() >= 7) {
             if (!acceptsWhox(params)) return;
-            // IRCv3 WHOX replies always use canonical field order, regardless
-            // of the order in %tnuhaf: token, user, host, nick, flags, account.
-            // WHO #channel %tnuhaf,042 => 354 <me> 042 <user> <host>
+            // WHOX replies follow the requested field order. The application
+            // requests %tuhnfar: token, user, host, nick, flags, account, realname.
+            // WHO #channel %tuhnfar,042 => 354 <me> 042 <user> <host>
             // <nick> <flags> <account>
             note(params.get(4), params.get(2), params.get(3), params.get(6));
+            if (params.size() >= 8) noteRealname(params.get(4), params.get(7));
         }
     }
 

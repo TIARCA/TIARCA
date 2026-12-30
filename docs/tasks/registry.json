@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 56,
-  "event_seq": 78,
-  "current_task_id": null,
+  "revision": 61,
+  "event_seq": 83,
+  "current_task_id": "IE-01",
   "tasks": [
     {
       "id": "DEV-0",
@@ -811,34 +811,169 @@
       "objective": "Riprendere e verificare il lavoro funzionale descritto nel registro sorgente, solo dopo autorizzazione esplicita.",
       "context": "Conversazioni 17–21/12: proliferazione nodi, ultimo dato nick/account con timestamp, WHO/WHOX/WHOIS. Non assumere che precedente tasso di creazione nodi valga oggi. Inventariare percorsi collector/parser e query anche con tre connessioni; ripetere analisi su snapshot/journal comparabili solo quando disponibili.",
       "dependencies": [],
-      "authorized_branch": null,
+      "authorized_branch": "feature/identity-engine-complete",
       "scope": [
         "Seguire il perimetro e i gate della roadmap funzionale collegata.",
         "Conservare evidenze e limiti di verifica."
       ],
       "prohibited": [
-        "Non iniziare senza autorizzazione esplicita.",
-        "Non presumere risolti comportamenti descritti come parziali o da verificare."
+        "Non modificare main, versioni, tag, release, AutoMod o Harvester.",
+        "Non modificare direttamente il routing PVT; se necessario, documentare causa e fermarsi prima dell'intervento. Preservare tutte le associazioni PVT protette e non indebolire test/assertions PVT.",
+        "Non usare GECOS come chiave di riconoscimento, correlazione, autorizzazione o identificazione del proprietario PVT; non inviare richieste IRC aggiuntive.",
+        "Non avviare Candidate, IE-02 o altri incarichi automaticamente; non chiudere PVT-01/02 sulla base dei soli test automatici.",
+        "Non dichiarare verifiche reali Android senza evidenze; distinguere PASS, FAIL, NON VERIFICATO e BLOCKED; non inventare obiettivi percentuali o risultati di misurazione.",
+        "Pubblicare solo in fast-forward sul branch autorizzato feature/identity-engine-complete; non sovrascrivere un parent remoto cambiato."
       ],
       "acceptance": [
         {
           "id": "scope",
-          "description": "Esito coerente con il registro e con la roadmap funzionale autorevole."
+          "description": "Auditare tutti i percorsi effettivi Identity Engine; correggere soltanto anomalie dimostrate in raccolta, normalizzazione, isolamento rete/sessione, nodi, alias, chiavi, correlazioni, timestamp, deduplicazione, writer condiviso, cache, concorrenza e recovery. Integrare la persistenza passiva del GECOS con stringhe atomizzate deduplicate, associazioni identità/valore timestampate, valori multipli, retention, quote, pruning, migrazione e cleanup. Non usare il real name per correlazione o autorizzazione. Preservare le associazioni PVT protette senza modificare il routing PVT."
         },
         {
           "id": "verification",
-          "description": "Verifiche pertinenti documentate, inclusi limiti e controlli manuali non eseguiti."
+          "description": "Documentare risultati, cause, modifiche e prove in docs/tasks/IE-01.md e aggiornare registro funzionale/lifecycle. Coprire fixture per osservazioni ripetute 10.000 volte e fuori ordine; nick/account/logout/riconnessione/riuso/ambiguità; una e tre connessioni, stessa rete e reti diverse; zero correlazioni indebite e zero eventi persi dopo flush ordinario; integrità SQLite e controlli referenziali; test Identity Engine e PVT pertinenti. Misurare baseline e risultato sullo stesso workload, almeno cinque repliche temporali con mediana/dispersione. Per il GECOS misurare senza/con persistenza su 100.000 identità con 100, 2.000 e 100.000 valori distinti, riportando dimensione DB/WAL, righe, scritture, transazioni, tempi e CPU disponibile. Riutilizzare snapshot/journal se presenti, distinguere dati sintetici da reali e classificare ogni esito PASS/FAIL/NON VERIFICATO/BLOCKED. Eseguire preflight, gate pertinenti e verificare CI sullo SHA esatto pubblicato; non dichiarare verificato Android senza prova reale."
         }
       ],
       "verification_required": [
-        "Rileggere la riga sorgente in docs/SUSPENDED_WORK_REGISTER.md e i documenti tecnici referenziati.",
-        "Eseguire solo verifiche pertinenti autorizzate al momento della ripresa."
+        "Inventariare collector, parser e chiamanti WHO/WHOX/WHOIS, JOIN esteso, nick/account, messaggi ed eventi IRC e confrontare col context pack identity; verificare normalizzazione e CASEMAPPING.",
+        "Riprodurre 10.000 osservazioni identiche e timestamp crescenti/fuori ordine; verificare nodi, alias, chiavi, collegamenti, first_seen e last_seen.",
+        "Eseguire fixture di cambio nick/account, logout, riconnessione, riuso nickname e identità ambigue, con 100% esiti attesi e nessuna fusione incompatibile.",
+        "Eseguire workload a una e tre connessioni simultanee, stessa rete e reti diverse; verificare isolamento rete/sessione/scope e flush ordinario senza eventi persi.",
+        "Verificare writer condiviso, batching, cache, invalidazione, concorrenza e recovery; controllare integrità SQLite e foreign key applicabili.",
+        "Verificare i percorsi passivi GECOS in extended JOIN, WHO, WHOX e WHOIS senza generare richieste IRC; testare input Unicode/case/spazi, limiti lunghezza/controlli, dedup atomica, associazioni ripetute/fuori ordine e valori multipli, quote/retention/pruning, migrazione archivi precedenti e cleanup atomi senza riferimenti.",
+        "Verificare che il GECOS non generi correlazioni e che PVT-01/02 restino protetti: visibilità conversazioni ricevute/local echo, scope reciprocamente autorizzati, token di sessione, owner discordanti/non verificati, storico, riconnessione e invalidazione; non modificare routing PVT.",
+        "Registrare misurazioni comparabili: baseline e risultato Identity Engine con almeno cinque repliche; GECOS senza/con persistenza per tre cardinalità di dizionario. Riportare mediane e dispersioni e tutte le grandezze richieste; dichiarare dati sintetici/reali.",
+        "Eseguire test pertinenti senza indebolire asserzioni, preflight e gate CI necessari sullo SHA esatto; registrare esiti e limiti, inclusa verifica Android reale non disponibile.",
+        "Aggiornare docs/tasks/IE-01.md, docs/SUSPENDED_WORK_REGISTER.md e lifecycle; lasciare PVT-01/02 nello stato previsto e non avviare IE-02 o altri incarichi."
       ],
-      "status": "SUSPENDED",
+      "status": "IN_PROGRESS",
       "authorization": {
-        "state": "NOT_AUTHORIZED"
+        "state": "GRANTED",
+        "authorized_by": "user",
+        "reference": "IE-01 con estensione autorizzata Real Name (GECOS) nel messaggio del 2026-12-30",
+        "at": "2026-12-30T06:25:43Z",
+        "branch": "feature/identity-engine-complete"
       },
-      "checkpoint": null,
+      "checkpoint": {
+        "sequence": 2,
+        "created_at": "2026-12-30T06:49:16Z",
+        "head": "85b24b723329ba55f00db5bee141a0e24366d2f6",
+        "branch": "feature/identity-engine-complete",
+        "summary": "Audit e consolidamento Identity Engine implementati; estensione passiva GECOS, migrazione schema 24, benchmark sintetico e fixture aggiunte. Compilazione chatlib PASS; test Android e gate completi BLOCKED per DNS/dipendenze non disponibili. Dataset reale e runtime Android NON VERIFICATI; PVT-01/02 restano BLOCKED.",
+        "next_action": "Commit/push fast-forward autorizzato; recuperare esecuzione dei test Android e CI sull’esatto SHA, quindi completare le prove concorrenti e aggiornare lo stato senza chiudere PVT-01/02.",
+        "changed_paths": [
+          {
+            "path": "app/src/main/java/io/mrarm/irc/identity/IdentityArchive.java",
+            "git_status": " M",
+            "sha256": "d8e438c76a31d2f1a1b5981d11d8bf551bff5ae8cf517d5be0530a0968b329e1"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/identity/IdentityArchiveImport.java",
+            "git_status": " M",
+            "sha256": "8441d5ff509d1e846e13d6ba323f3f4290bbf01eb470ff4685ecd6b072d17544"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/identity/IdentityCollector.java",
+            "git_status": " M",
+            "sha256": "d953ea9581c31da92115cb9e71814722834d86238d18fb6dd3e52a2ea7f3aa1e"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/identity/IdentityRecognition.java",
+            "git_status": " M",
+            "sha256": "0bac756906fb9f97aa91b5ff3dd64024fce30afd11e55231468325ffa932aa29"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/irc/WhoXAccountHandler.java",
+            "git_status": " M",
+            "sha256": "340182cb939190cfd9e1e1f6d49c4243b995b3e0104baa5b93a016e5ccc2b971"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/lua/LuaScriptDispatcher.java",
+            "git_status": " M",
+            "sha256": "bcab1c7b981dfc50db248fa062dcbc06b968c5ceeee7ac39230dff317bc3381c"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/lua/MaskFinderManager.java",
+            "git_status": " M",
+            "sha256": "138c3298d60c279f755f9e54766095d9f2684d4519e92697e69408a2bdab7c50"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/identity/IdentityArchiveTest.java",
+            "git_status": " M",
+            "sha256": "6ff2ec0300d6627eade4343f71c5070591ca0ffa4d3db3ea873274ce38360acf"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/irc/WhoXAccountHandlerTest.java",
+            "git_status": " M",
+            "sha256": "b24b1a19860884dc238c9045b90af7e511c64f30f6dcdd46bcc05abab691b711"
+          },
+          {
+            "path": "chatlib/src/main/java/io/mrarm/chatlib/irc/IrcIdentityCache.java",
+            "git_status": " M",
+            "sha256": "ba99640c5a9e248744fa8453dce4746fd11fe356d21fd53fec63b390fddc7469"
+          },
+          {
+            "path": "chatlib/src/main/java/io/mrarm/chatlib/irc/MessageHandler.java",
+            "git_status": " M",
+            "sha256": "69ba1ee47355d4873ba89bf5e553831b71fadf03f2f30db672ca2c7f0816496a"
+          },
+          {
+            "path": "chatlib/src/main/java/io/mrarm/chatlib/irc/PassiveIdentityObserver.java",
+            "git_status": " M",
+            "sha256": "a3c8850c23e45565392def6a31e1970f696bd1c7d2ceee431fe94b3d88d2f344"
+          },
+          {
+            "path": "chatlib/src/main/java/io/mrarm/chatlib/irc/WhoSnapshotCollector.java",
+            "git_status": " M",
+            "sha256": "72098c93aa435f74b3ba6f1568e30c5fdd3284720a1ee641e2367ccddf21ca85"
+          },
+          {
+            "path": "chatlib/src/main/java/io/mrarm/chatlib/irc/handlers/WhoisCommandHandler.java",
+            "git_status": " M",
+            "sha256": "6e7ac8ea80130930cc4fe5fdf41049f4545fe41bc8cc3cadb8b314eabf0d45a2"
+          },
+          {
+            "path": "chatlib/src/test/java/io/mrarm/chatlib/irc/IrcIdentityCacheTest.java",
+            "git_status": " M",
+            "sha256": "1a6fe27718fa77442e0cb9fabbfa0affed4b57fa3db22f001871b97e40f7d87c"
+          },
+          {
+            "path": "chatlib/src/test/java/io/mrarm/chatlib/irc/PassiveIdentityObserverTest.java",
+            "git_status": " M",
+            "sha256": "d7f19375a7f664aed199ce1cef25ef93f992baf854a19be8d8bf924c7cec462b"
+          },
+          {
+            "path": "docs/SUSPENDED_WORK_REGISTER.md",
+            "git_status": " M",
+            "sha256": "d1f942c837f5ae5af585432f7dd4724c48b494708f18b58955cb45e95e0cdb38"
+          },
+          {
+            "path": "docs/identity-engine-completion.md",
+            "git_status": " M",
+            "sha256": "036d042e4fac70d00df63e9217c4d5c0780de0b6693cddce44a5a0ec37637bb8"
+          },
+          {
+            "path": "docs/identity-engine-validation.md",
+            "git_status": " M",
+            "sha256": "2790574059915b5666e26cd18d1e66424f79c0af0fa28075f260bbd8a5e73d48"
+          },
+          {
+            "path": "docs/identity-engine.md",
+            "git_status": " M",
+            "sha256": "bee95e7bc5e87cfabd894d338cb1ffaa7b5a3ce0a69ce8a36398f6fc7c11f1da"
+          },
+          {
+            "path": "docs/tasks/IE-01.md",
+            "git_status": "??",
+            "sha256": "c4d9fa17b1ba55d7f52c27e58f0f034e67817db8e836a30a2f7224f77da27f5d"
+          },
+          {
+            "path": "tools/identity_realname_benchmark.py",
+            "git_status": "??",
+            "sha256": "a5a2a8eac2c198291625db8f8223a92a4e1a4e116064408cd78fad2b4b0f20c1"
+          }
+        ]
+      },
       "evidence": [],
       "impediments": [],
       "source": {
@@ -2488,6 +2623,101 @@
       "details": {
         "reason": "Implementazione, test automatici, build release, audit e riproducibilità PASS sul commit 1ff81eed. Resta indispensabile il collaudo manuale Android congiunto PVT-01/PVT-02, in particolare osservare che WHOIS concorrenti non pubblichino temporaneamente una seconda scheda; nessuna Candidate è stata avviata. PVT-01 resta BLOCKED invariato.",
         "evidence": {}
+      }
+    },
+    {
+      "seq": 79,
+      "revision": 57,
+      "task_id": "IE-01",
+      "operation": "TRANSITION",
+      "from_status": "SUSPENDED",
+      "to_status": "QUEUED",
+      "actor": "Codex",
+      "at": "2026-12-30T06:25:08Z",
+      "details": {
+        "reason": "L’utente ha autorizzato esplicitamente l’esecuzione di IE-01 sul branch feature/identity-engine-complete, inclusa l’estensione Real Name (GECOS).",
+        "evidence": {}
+      }
+    },
+    {
+      "seq": 80,
+      "revision": 58,
+      "task_id": "IE-01",
+      "operation": "CONTRACT_REVIEW",
+      "from_status": "QUEUED",
+      "to_status": "QUEUED",
+      "actor": "Codex",
+      "at": "2026-12-30T06:25:38Z",
+      "details": {
+        "reason": "Recepimento del contratto esplicito IE-01 e dell’estensione Real Name (GECOS) autorizzati dall’utente; preservati gli ID criterio e i gate lifecycle.",
+        "acceptance": [
+          {
+            "id": "scope",
+            "description": "Auditare tutti i percorsi effettivi Identity Engine; correggere soltanto anomalie dimostrate in raccolta, normalizzazione, isolamento rete/sessione, nodi, alias, chiavi, correlazioni, timestamp, deduplicazione, writer condiviso, cache, concorrenza e recovery. Integrare la persistenza passiva del GECOS con stringhe atomizzate deduplicate, associazioni identità/valore timestampate, valori multipli, retention, quote, pruning, migrazione e cleanup. Non usare il real name per correlazione o autorizzazione. Preservare le associazioni PVT protette senza modificare il routing PVT."
+          },
+          {
+            "id": "verification",
+            "description": "Documentare risultati, cause, modifiche e prove in docs/tasks/IE-01.md e aggiornare registro funzionale/lifecycle. Coprire fixture per osservazioni ripetute 10.000 volte e fuori ordine; nick/account/logout/riconnessione/riuso/ambiguità; una e tre connessioni, stessa rete e reti diverse; zero correlazioni indebite e zero eventi persi dopo flush ordinario; integrità SQLite e controlli referenziali; test Identity Engine e PVT pertinenti. Misurare baseline e risultato sullo stesso workload, almeno cinque repliche temporali con mediana/dispersione. Per il GECOS misurare senza/con persistenza su 100.000 identità con 100, 2.000 e 100.000 valori distinti, riportando dimensione DB/WAL, righe, scritture, transazioni, tempi e CPU disponibile. Riutilizzare snapshot/journal se presenti, distinguere dati sintetici da reali e classificare ogni esito PASS/FAIL/NON VERIFICATO/BLOCKED. Eseguire preflight, gate pertinenti e verificare CI sullo SHA esatto pubblicato; non dichiarare verificato Android senza prova reale."
+          }
+        ],
+        "verification_required": [
+          "Inventariare collector, parser e chiamanti WHO/WHOX/WHOIS, JOIN esteso, nick/account, messaggi ed eventi IRC e confrontare col context pack identity; verificare normalizzazione e CASEMAPPING.",
+          "Riprodurre 10.000 osservazioni identiche e timestamp crescenti/fuori ordine; verificare nodi, alias, chiavi, collegamenti, first_seen e last_seen.",
+          "Eseguire fixture di cambio nick/account, logout, riconnessione, riuso nickname e identità ambigue, con 100% esiti attesi e nessuna fusione incompatibile.",
+          "Eseguire workload a una e tre connessioni simultanee, stessa rete e reti diverse; verificare isolamento rete/sessione/scope e flush ordinario senza eventi persi.",
+          "Verificare writer condiviso, batching, cache, invalidazione, concorrenza e recovery; controllare integrità SQLite e foreign key applicabili.",
+          "Verificare i percorsi passivi GECOS in extended JOIN, WHO, WHOX e WHOIS senza generare richieste IRC; testare input Unicode/case/spazi, limiti lunghezza/controlli, dedup atomica, associazioni ripetute/fuori ordine e valori multipli, quote/retention/pruning, migrazione archivi precedenti e cleanup atomi senza riferimenti.",
+          "Verificare che il GECOS non generi correlazioni e che PVT-01/02 restino protetti: visibilità conversazioni ricevute/local echo, scope reciprocamente autorizzati, token di sessione, owner discordanti/non verificati, storico, riconnessione e invalidazione; non modificare routing PVT.",
+          "Registrare misurazioni comparabili: baseline e risultato Identity Engine con almeno cinque repliche; GECOS senza/con persistenza per tre cardinalità di dizionario. Riportare mediane e dispersioni e tutte le grandezze richieste; dichiarare dati sintetici/reali.",
+          "Eseguire test pertinenti senza indebolire asserzioni, preflight e gate CI necessari sullo SHA esatto; registrare esiti e limiti, inclusa verifica Android reale non disponibile.",
+          "Aggiornare docs/tasks/IE-01.md, docs/SUSPENDED_WORK_REGISTER.md e lifecycle; lasciare PVT-01/02 nello stato previsto e non avviare IE-02 o altri incarichi."
+        ],
+        "prohibited": [
+          "Non modificare main, versioni, tag, release, AutoMod o Harvester.",
+          "Non modificare direttamente il routing PVT; se necessario, documentare causa e fermarsi prima dell'intervento. Preservare tutte le associazioni PVT protette e non indebolire test/assertions PVT.",
+          "Non usare GECOS come chiave di riconoscimento, correlazione, autorizzazione o identificazione del proprietario PVT; non inviare richieste IRC aggiuntive.",
+          "Non avviare Candidate, IE-02 o altri incarichi automaticamente; non chiudere PVT-01/02 sulla base dei soli test automatici.",
+          "Non dichiarare verifiche reali Android senza evidenze; distinguere PASS, FAIL, NON VERIFICATO e BLOCKED; non inventare obiettivi percentuali o risultati di misurazione.",
+          "Pubblicare solo in fast-forward sul branch autorizzato feature/identity-engine-complete; non sovrascrivere un parent remoto cambiato."
+        ]
+      }
+    },
+    {
+      "seq": 81,
+      "revision": 59,
+      "task_id": "IE-01",
+      "operation": "READY",
+      "from_status": "QUEUED",
+      "to_status": "READY_FOR_CODEX",
+      "actor": "Codex",
+      "at": "2026-12-30T06:25:42Z",
+      "details": {}
+    },
+    {
+      "seq": 82,
+      "revision": 60,
+      "task_id": "IE-01",
+      "operation": "ACQUIRE",
+      "from_status": "READY_FOR_CODEX",
+      "to_status": "IN_PROGRESS",
+      "actor": "user",
+      "at": "2026-12-30T06:25:43Z",
+      "details": {
+        "authorization_ref": "IE-01 con estensione autorizzata Real Name (GECOS) nel messaggio del 2026-12-30",
+        "branch": "feature/identity-engine-complete"
+      }
+    },
+    {
+      "seq": 83,
+      "revision": 61,
+      "task_id": "IE-01",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "codex",
+      "at": "2026-12-30T06:49:16Z",
+      "details": {
+        "checkpoint_sequence": 2
       }
     }
   ]

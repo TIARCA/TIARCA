@@ -91,12 +91,20 @@ public final class IdentityCollector implements PassiveIdentityObserver {
     @Override public synchronized void observe(IRCCaseMapping mapping,String nick,String ident,String host,String account,
                                   String newNick,String newIdent,String newHost,String newAccount,
                                   String transition,long receivedAt) {
+        observe(mapping,nick,ident,host,account,newNick,newIdent,newHost,newAccount,
+                transition,receivedAt,null);
+    }
+
+    @Override public synchronized void observe(IRCCaseMapping mapping,String nick,String ident,String host,String account,
+                                  String newNick,String newIdent,String newHost,String newAccount,
+                                  String transition,long receivedAt,String realname) {
         long g=IdentityArchive.generation();
         if(!enabled())return;
         if(scopeGeneration!=g) {scopes.clear();scopeGeneration=g;nextScopePrune=0;}
         long clock=android.os.SystemClock.elapsedRealtime();
         if(clock>=nextScopePrune) {pruneScopes();nextScopePrune=clock+REFRESH_MS;}
         IdentityRecognition.Sample raw=new IdentityRecognition.Sample(network,mapping,nick,ident,host,account,receivedAt);
+        if(realname!=null)raw=raw.withRealname(realname);
         mapping=raw.mapping;
         if(!raw.valid()) {
             if(raw.accountObservation())writer.offer(new IdentityRecognition.Event(raw),g);
@@ -182,7 +190,7 @@ public final class IdentityCollector implements PassiveIdentityObserver {
             if(generation!=g) {
                 invalidated+=queue.size();queue.clear();recent.clear();generation=g;retryDelay=1000;
             }
-            String key=event.before.tuple()+"/"+event.before.sessionScope;
+            String key=event.before.writerKey();
             if(event.after==null) {
                 Long last=recent.get(key);
                 if(last!=null&&event.before.at>=last&&event.before.at-last<REFRESH_MS) {
@@ -193,7 +201,7 @@ public final class IdentityCollector implements PassiveIdentityObserver {
             // observations admitted. The existing tuple/time deduplication
             // suppresses repeated traffic without evicting unique events.
             recent.put(key,event.before.at);
-            if(event.after!=null)recent.put(event.after.tuple()+"/"+event.after.sessionScope,event.after.at);
+            if(event.after!=null)recent.put(event.after.writerKey(),event.after.at);
             queue.addLast(event);
             accepted++;
             queuePeak=Math.max(queuePeak,queue.size());

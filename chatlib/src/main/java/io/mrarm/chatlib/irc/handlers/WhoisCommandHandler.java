@@ -154,7 +154,8 @@ public class WhoisCommandHandler extends RequestResponseCommandHandler<String, W
                     if (observer != null && observer.enabled())
                         observer.observe(connection.getSupportList().getCaseMapping(),
                                 whoisInfo.getNick(), whoisInfo.getUser(), whoisInfo.getHost(),
-                                whoisInfo.getLoggedInAsAccount(), null, null, null, null, null, now);
+                                whoisInfo.getLoggedInAsAccount(), null, null, null, null, null, now,
+                                whoisInfo.getRealName());
                 } catch (RuntimeException ignored) { /* Observers must not disrupt WHOIS. */ }
             }
             // A completed WHOIS is the freshest server-confirmed away state. Clear stale

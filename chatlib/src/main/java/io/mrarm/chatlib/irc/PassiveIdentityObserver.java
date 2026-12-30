@@ -6,4 +6,12 @@ public interface PassiveIdentityObserver {
     void observe(IRCCaseMapping mapping, String nick, String ident, String host, String account,
                  String newNick, String newIdent, String newHost, String newAccount,
                  String transition, long receivedAt);
+
+    /** Optional GECOS from the same raw server observation. Existing observers may ignore it. */
+    default void observe(IRCCaseMapping mapping, String nick, String ident, String host, String account,
+                         String newNick, String newIdent, String newHost, String newAccount,
+                         String transition, long receivedAt, String realname) {
+        observe(mapping, nick, ident, host, account, newNick, newIdent, newHost, newAccount,
+                transition, receivedAt);
+    }
 }

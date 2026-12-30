@@ -22,8 +22,8 @@ public final class WhoXAccountHandler implements CommandDisconnectHandler {
     private static final int MAX_REQUESTS = 32;
     private final Map<String, Request> requests = new LinkedHashMap<>();
 
-    /** Standard WHOX field order: token, user, host, nick, flags, account. */
-    public static String query(String target,String token) { return "WHO "+target+" %tnuhaf,"+token; }
+    /** Order fields as token, user, host, nick, flags, account, real name. */
+    public static String query(String target,String token) { return "WHO "+target+" %tuhnfar,"+token; }
 
     @Override public Object[] getHandledCommands() {
         return new Object[] { RPL_WHOSPCRPL, RPL_ENDOFWHO };
@@ -62,7 +62,7 @@ public final class WhoXAccountHandler implements CommandDisconnectHandler {
             throws InvalidMessageException {
         int numeric = CommandHandler.toNumeric(command);
         if (numeric == RPL_WHOSPCRPL) {
-            // WHO #channel %tnuhaf,NNN -> requester, token, user, host, nick, flags, account
+            // WHO #channel %tuhnfar,NNN -> requester, token, user, host, nick, flags, account, real name
             if (params.size() < 7||!freshServerReply(sender,tags))return;
             String token = params.get(1);
             Request request;
@@ -71,8 +71,10 @@ public final class WhoXAccountHandler implements CommandDisconnectHandler {
                 if(request==null)return;
             }
             String ident=params.get(2),host=params.get(3),nick=params.get(4),account=params.get(6);
+            String realname=params.size()>=8?params.get(7):null;
             if(ident.isEmpty()||host.isEmpty()||nick.isEmpty()||account.isEmpty())return;
             connection.getIdentityCache().note(nick,ident,host,account);
+            if(realname!=null)connection.getIdentityCache().noteRealname(nick,realname);
             if(request.observer!=null)request.observer.accept(nick,account);
             io.mrarm.chatlib.irc.PassiveIdentityObserver observer = connection.getPassiveIdentityObserver();
             if (observer != null && sender != null && sender.getUser() == null && sender.getHost() == null
@@ -80,7 +82,7 @@ public final class WhoXAccountHandler implements CommandDisconnectHandler {
                 try {
                     observer.observe(connection.getSupportList().getCaseMapping(), nick,
                             ident, host, account, null, null, null, null, null,
-                            System.currentTimeMillis());
+                            System.currentTimeMillis(),realname);
                 } catch (RuntimeException ignored) { /* Passive observation must not break WHOX. */ }
             }
             return;

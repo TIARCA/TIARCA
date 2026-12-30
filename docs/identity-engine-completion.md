@@ -70,6 +70,17 @@ Do not mark the phase finished solely on compilation.
 - [ ] Test cross-nick, restart, account changes, suppression, expired data,
   passive disabled and crowded channels.
 
+### IE-01 extension — passive real name
+
+Schema v24 stores GECOS as shared dictionary atoms plus independent
+`identity_real_names(identity_id, real_name, first_seen, last_seen)` rows.
+Acquisition uses the real-name fields already returned by extended JOIN,
+WHO, WHOX, and WHOIS; WHOX asks for `r` in the same request. The value is not
+a recognition key or a PVT owner signal. Retention and quotas prune
+unpinned associations and atom cleanup removes unreferenced strings. Android
+test execution and real-server field-order validation are tracked in
+[`docs/tasks/IE-01.md`](tasks/IE-01.md).
+
 ### Phase 2 implementation status (2026-12-12)
 
 CI #1449/#1451 and reproducibility #620/#622 passed on the earlier

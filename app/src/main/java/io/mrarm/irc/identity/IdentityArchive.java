@@ -36,7 +36,7 @@ import java.util.Map;
 
 /** Local archive, not recognizer: caller assigns nodes, no IRC/text/account guesses. Serialized worker-only disk access; node IDs are archive-local. */
 public final class IdentityArchive {
-    public static final int SCHEMA_VERSION = 23;
+    public static final int SCHEMA_VERSION = 24;
     public static final int CACHE_IDENTITIES = 4096;
     static final int CACHE_BYTES = 2 * 1024 * 1024; // conservative estimated payload budget
     static final int BATCH_LIMIT = 512;
@@ -361,9 +361,21 @@ public final class IdentityArchive {
         if(!created)db.execSQL("UPDATE identities SET first_seen=min(first_seen,?),last_seen=max(last_seen,?) WHERE id=?",
                 new Object[]{s.at,s.at,id});
         if(!accountKey.isEmpty())rememberAccount(db,s.network,mappingCode(s.mapping),foldedAccount,s.at,s.at);
+        recordRealName(db,atoms,id,s.realname,s.at);
         recordKeys(db,atoms,s,id,created);
         if(!s.sessionScope.isEmpty())liveScopes.put(s.sessionScope,id);
         return id;
+    }
+
+    /** GECOS is descriptive evidence attached to one observed node, never a recognition key. */
+    private static void recordRealName(SQLiteDatabase db,Map<String,Long> atoms,long identity,
+                                       String realname,long at) {
+        if(!IdentityRecognition.validRealname(realname))return;
+        long name=atom(db,atoms,realname);
+        if(updateRows(db,"UPDATE identity_real_names SET first_seen=min(first_seen,?),"
+                +"last_seen=max(last_seen,?) WHERE identity_id=? AND real_name=?",at,at,identity,name)==0)
+            db.execSQL("INSERT INTO identity_real_names(identity_id,real_name,first_seen,last_seen) VALUES(?,?,?,?)",
+                    new Object[]{identity,name,at,at});
     }
 
     /** Preserve blocks; invalidate membership only on inserted/revived keys. */
@@ -1665,6 +1677,7 @@ public final class IdentityArchive {
             db.delete("recognition_keys","last_seen < ? AND NOT "
                     +pinned("recognition_keys.identity_id"),new String[]{str(cutoff)});
             db.delete("identity_aliases","last_seen < ? AND NOT "+pinned("identity_aliases.identity_id"),new String[]{str(cutoff)});
+            db.delete("identity_real_names","last_seen < ? AND NOT "+pinned("identity_real_names.identity_id"),new String[]{str(cutoff)});
             // PVT-pinned keys and aliases survive until their last reference is removed.
             db.delete("identity_links","last_seen < ? AND NOT "+retainedLink(),new String[]{str(cutoff)});
             db.execSQL("DELETE FROM identities WHERE last_seen < ?"
@@ -1689,6 +1702,7 @@ public final class IdentityArchive {
                     + " UNION SELECT account_key FROM observed_nodes UNION SELECT p1 FROM recognition_keys"
                     + " UNION SELECT p2 FROM recognition_keys UNION SELECT p3 FROM recognition_keys UNION SELECT atom FROM parameter_blocks"
                     + " UNION SELECT nick FROM identity_aliases UNION SELECT nick_key FROM identity_aliases"
+                    + " UNION SELECT real_name FROM identity_real_names"
                     + " UNION SELECT account_key FROM identity_aliases UNION SELECT network FROM technical_masks"
                     + " UNION SELECT ident FROM technical_masks UNION SELECT host FROM technical_masks"
                     + " UNION SELECT account FROM account_anchors UNION SELECT account FROM archived_account_anchors)");
@@ -1707,10 +1721,12 @@ public final class IdentityArchive {
             long oldest;
             try(Cursor c=db.rawQuery("SELECT min(stamp) FROM (SELECT last_seen stamp FROM observed_nodes WHERE last_seen<? AND NOT "
                     +pinned("observed_nodes.identity_id")
+                    +" UNION ALL SELECT last_seen FROM identity_real_names WHERE last_seen<? AND NOT "
+                    +pinned("identity_real_names.identity_id")
                     +" UNION ALL SELECT last_seen FROM account_anchors WHERE last_seen<?"+accountUnpinned()
                     +" UNION ALL SELECT last_seen FROM archived_account_anchors WHERE last_seen<?"
                     +" UNION ALL SELECT last_seen FROM unassigned_observations WHERE last_seen<?)",
-                    new String[]{str(recent),str(recent),str(recent),str(recent)})) {
+                    new String[]{str(recent),str(recent),str(recent),str(recent),str(recent)})) {
                 if(!c.moveToFirst()||c.isNull(0))return false;
                 oldest=c.getLong(0);
             }
@@ -2006,6 +2022,7 @@ public final class IdentityArchive {
                     + "PRIMARY KEY(identity_id,kind,p1,p2,p3)) WITHOUT ROWID");
             db.execSQL("CREATE INDEX recognition_lookup ON recognition_keys(kind,p1,p2,p3)");
             db.execSQL("CREATE INDEX recognition_key_expiry ON recognition_keys(last_seen)");
+            createIdentityRealNames(db);
             db.execSQL("CREATE TABLE identity_links(left_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,"
                     + "right_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,kind TEXT NOT NULL,"
                     + "first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,blocked INTEGER NOT NULL DEFAULT 0,"
@@ -2013,6 +2030,13 @@ public final class IdentityArchive {
             db.execSQL("CREATE INDEX identity_links_right ON identity_links(right_id)");
             db.execSQL("CREATE INDEX identity_links_expiry ON identity_links(last_seen)");
         }
+        private void createIdentityRealNames(SQLiteDatabase db) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS identity_real_names(identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,"
+                    +"real_name INTEGER NOT NULL REFERENCES atoms(id),first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,"
+                    +"PRIMARY KEY(identity_id,real_name)) WITHOUT ROWID");
+            db.execSQL("CREATE INDEX IF NOT EXISTS identity_real_name_expiry ON identity_real_names(last_seen)");
+        }
+
         private void createAliasTables(SQLiteDatabase db) {
             db.execSQL("CREATE TABLE technical_masks(id INTEGER PRIMARY KEY,network INTEGER NOT NULL REFERENCES atoms(id),"
                     + "mapping INTEGER NOT NULL,ident INTEGER NOT NULL REFERENCES atoms(id),host INTEGER NOT NULL REFERENCES atoms(id),"
@@ -2095,6 +2119,7 @@ public final class IdentityArchive {
             if(oldVersion>=18&&oldVersion<23)migrateAliasHistory(db);
             createArchivedAccounts(db);
             createUnassigned(db);
+            createIdentityRealNames(db);
             // Old IP2 is exactly the new IP1 for long cloaks.
             String suffix=" AND CASE WHEN kind<7 THEN p3 ELSE p2 END IN(SELECT id FROM atoms WHERE value GLOB '1:[6-9]*' OR value GLOB '2:*')";
             if(oldVersion<20){

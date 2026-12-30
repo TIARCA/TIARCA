@@ -3485,7 +3485,7 @@ public final class LuaScriptDispatcher {
                 boolean whox = api.getServerConnectionData().getSupportList().isWhoxSupported();
                 if (whox) api.getServerConnectionData().getIdentityCache().expectWhox();
                 api.sendCommand("WHO", false, whox ?
-                        new String[]{channel, "%tnuhaf," + IrcIdentityCache.whoxToken()} :
+                        new String[]{channel, "%tuhnfar," + IrcIdentityCache.whoxToken()} :
                         new String[]{channel}, null, null);
                 lastWho.put(scriptNetwork, now);
                 return true;

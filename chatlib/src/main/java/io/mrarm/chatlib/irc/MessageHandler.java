@@ -107,19 +107,27 @@ public class MessageHandler {
             long now=System.currentTimeMillis();
             IRCCaseMapping mapping=connection.getSupportList().getCaseMapping();
             if(prefix.getUser()==null && prefix.getHost()==null) {
-                if("352".equals(command)&&params.size()>=6)
+                if("352".equals(command)&&params.size()>=6) {
+                    String realname=null;
+                    if(params.size()>=8) {
+                        String tail=params.get(7);
+                        int separator=tail.indexOf(' ');
+                        if(separator>=0)realname=tail.substring(separator+1);
+                    }
                     observer.observe(mapping,params.get(5),params.get(2),params.get(3),null,
-                            null,null,null,null,null,now);
-                else if("354".equals(command)&&connection.getIdentityCache().acceptsWhox(params))
+                            null,null,null,null,null,now,realname);
+                } else if("354".equals(command)&&(connection.getIdentityCache().acceptsWhox(params)
+                        ||connection.getWhoSnapshotCollector().acceptsWhox(params)))
                     observer.observe(mapping,params.get(4),params.get(2),params.get(3),params.get(6),
-                            null,null,null,null,null,now);
+                            null,null,null,null,null,now,params.size()>=8?params.get(7):null);
                 return;
             }
             String n=prefix.getNick(),i=prefix.getUser(),h=prefix.getHost(),a=null;
+            String realname=null;
             if(i==null||h==null) return;
             switch(command) {
                 case "JOIN":
-                    if(params.size()>=3) a=params.get(1);
+                    if(params.size()>=3) { a=params.get(1); realname=params.get(2); }
                     break;
                 case "PRIVMSG": case "NOTICE": case "TAGMSG":
                     a=tags.get("account");
@@ -152,7 +160,7 @@ public class MessageHandler {
                     if(cache.hasSharedMember(channel,n))remaining--;
                 if(remaining<=0)lifecycle=command;
             }
-            observer.observe(mapping,n,i,h,a,null,null,null,null,lifecycle,now);
+            observer.observe(mapping,n,i,h,a,null,null,null,null,lifecycle,now,realname);
         } catch(RuntimeException ignored) {
             // Invalid timestamp/observer input cannot interrupt the IRC reader.
         }

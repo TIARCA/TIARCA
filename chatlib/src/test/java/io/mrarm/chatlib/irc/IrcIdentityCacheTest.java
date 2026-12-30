@@ -63,6 +63,7 @@ public class IrcIdentityCacheTest {
                 "server", "Alice", "H", "0 test"));
         assertEquals("ident", cache.get("alice").ident);
         assertEquals("cloak.host", cache.get("ALICE").host);
+        assertEquals("test", cache.get("alice").realname);
         assertNull(cache.get("alice").account);
         cache.noteNumeric("330", Arrays.asList("me", "Alice", "registered", "logged in"));
         assertEquals("registered", cache.get("Alice").account);
@@ -86,6 +87,9 @@ public class IrcIdentityCacheTest {
         assertEquals("cloak2", connection.getIdentityCache().get("Bob").host);
         assertEquals("account2", connection.getIdentityCache().get("Bob").account);
         handler.handleLine(":irc.example 315 me #room :End of WHO");
+        connection.getIdentityCache().expectWhox();
+        handler.handleLine(":irc.example 354 me 042 ident3 cloak3 Carol H account3 :  Zoë  ");
+        assertEquals("  Zoë  ",connection.getIdentityCache().get("Carol").realname);
     }
 
     @Test public void ircv3AccountEvidenceAndExplicitLogout() throws Exception {

@@ -1,5 +1,10 @@
 # Identity Engine — phase 3 validation report
 
+> This file retains historical phase-3 replay and SQLite evidence. It is not a
+> current app-level baseline. The IE-01 source audit, schema-v24 GECOS work,
+> synthetic marginal-cost measures, and current verification limits are in
+> [`docs/tasks/IE-01.md`](tasks/IE-01.md).
+
 ## Scope and reproducibility
 
 Baseline code: phase 2 commit e5dee5f520127c7325600a26aae2996017de346b.

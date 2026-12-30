@@ -43,6 +43,114 @@ public class IdentityArchiveTest {
                 nick,"ident123","cloak.example","acct",at);
     }
 
+    private IdentityRecognition.Sample noKeySample(String nick,long at,String realname) {
+        return new IdentityRecognition.Sample("network-realname",io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,
+                nick,"guest","unknown","*",at).withRealname(realname);
+    }
+
+    private android.database.sqlite.SQLiteDatabase openArchiveDb() {
+        return android.database.sqlite.SQLiteDatabase.openDatabase(
+                new java.io.File(context.getNoBackupFilesDir(),"irc-identities.db").getPath(),null,
+                android.database.sqlite.SQLiteDatabase.OPEN_READWRITE);
+    }
+
+    @Test public void realNameValidationPreservesUnicodeSpacingAndRejectsControlsOrOversize() {
+        assertTrue(IdentityRecognition.validRealname("  Jöhn Δ  "));
+        assertFalse(IdentityRecognition.validRealname("bad\nname"));
+        assertFalse(IdentityRecognition.validRealname(new String(new char[257]).replace('\0','x')));
+        assertFalse(IdentityRecognition.validRealname("\ud800"));
+    }
+
+    @Test public void realNameAtomIsSharedAcrossTenThousandIndependentIdentities() {
+        final int count=10_000;
+        for(int start=0;start<count;start+=500) {
+            java.util.ArrayList<IdentityRecognition.Event> events=new java.util.ArrayList<>();
+            for(int i=start;i<Math.min(count,start+500);i++)
+                events.add(new IdentityRecognition.Event(noKeySample("guest"+i,now,"Same Name Δ")));
+            assertTrue(archive.recordRecognitionBatch(events,IdentityArchive.generation()));
+        }
+        try(android.database.sqlite.SQLiteDatabase db=openArchiveDb();
+            android.database.Cursor names=db.rawQuery("SELECT count(*),count(DISTINCT identity_id),"
+                    +"min(first_seen),max(last_seen) FROM identity_real_names",null);
+            android.database.Cursor atom=db.rawQuery("SELECT count(*) FROM atoms WHERE value=?",new String[]{"Same Name Δ"});
+            android.database.Cursor identities=db.rawQuery("SELECT count(*) FROM identities",null)) {
+            assertTrue(names.moveToFirst());assertEquals(count,names.getInt(0));assertEquals(count,names.getInt(1));
+            assertTrue(atom.moveToFirst());assertEquals(1,atom.getInt(0));
+            assertTrue(identities.moveToFirst());assertEquals(count,identities.getInt(0));
+        }
+    }
+
+    @Test public void repeatedRealNameAssociationAndOutOfOrderTimesAreIdempotent() {
+        IdentityRecognition.Sample latest=noKeySample("guest-repeat",now,"  José Δ  ");
+        for(int start=0;start<10_000;start+=500) {
+            java.util.ArrayList<IdentityRecognition.Event> repeated=new java.util.ArrayList<>();
+            for(int i=0;i<500;i++)repeated.add(new IdentityRecognition.Event(latest));
+            assertTrue(archive.recordRecognitionBatch(repeated,IdentityArchive.generation()));
+        }
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(
+                noKeySample("guest-repeat",now-10_000,"  José Δ  "))),IdentityArchive.generation()));
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(
+                noKeySample("guest-repeat",now+5_000,"Another Name"))),IdentityArchive.generation()));
+        long id=archive.findObservationNode(latest);
+        try(android.database.sqlite.SQLiteDatabase db=openArchiveDb();
+            android.database.Cursor rows=db.rawQuery("SELECT a.value,r.first_seen,r.last_seen FROM identity_real_names r"
+                    +" JOIN atoms a ON a.id=r.real_name WHERE r.identity_id=? ORDER BY a.value",new String[]{String.valueOf(id)})) {
+            assertEquals(2,rows.getCount());
+            boolean first=false,second=false;
+            while(rows.moveToNext()) {
+                String value=rows.getString(0);
+                if("  José Δ  ".equals(value)) {
+                    first=true;assertEquals(now-10_000,rows.getLong(1));assertEquals(now,rows.getLong(2));
+                } else if("Another Name".equals(value)) {
+                    second=true;assertEquals(now+5_000,rows.getLong(1));assertEquals(now+5_000,rows.getLong(2));
+                }
+            }
+            assertTrue(first&&second);
+            assertEquals(1,android.database.DatabaseUtils.longForQuery(db,
+                    "SELECT count(*) FROM identity_real_names WHERE identity_id=? AND real_name=(SELECT id FROM atoms WHERE value=?)",
+                    new String[]{String.valueOf(id),"  José Δ  "}));
+        }
+    }
+
+    @Test public void sharedRealNameDoesNotCreateRecognitionCorrelation() {
+        IdentityRecognition.Sample alice=noKeySample("guest-alice",now,"Shared Person Name");
+        IdentityRecognition.Sample bob=noKeySample("guest-bob",now+1,"Shared Person Name");
+        assertTrue(IdentityRecognition.keys(alice).isEmpty());
+        assertTrue(archive.recordRecognitionBatch(Arrays.asList(new IdentityRecognition.Event(alice),
+                new IdentityRecognition.Event(bob)),IdentityArchive.generation()));
+        long a=archive.findObservationNode(alice),b=archive.findObservationNode(bob);
+        assertNotEquals(a,b);
+        assertTrue(archive.findCandidates(bob,64).ids.isEmpty());
+        try(android.database.sqlite.SQLiteDatabase db=openArchiveDb()) {
+            assertEquals(0,android.database.DatabaseUtils.longForQuery(db,
+                    "SELECT count(*) FROM recognition_keys WHERE p1=(SELECT id FROM atoms WHERE value=?) "
+                            +"OR p2=(SELECT id FROM atoms WHERE value=?) OR p3=(SELECT id FROM atoms WHERE value=?)",
+                    new String[]{"Shared Person Name","Shared Person Name","Shared Person Name"}));
+        }
+    }
+
+    @Test public void retentionKeepsPinnedRealNamesAndPrunesUnreferencedAtoms() {
+        long day=86_400_000L;
+        IdentityRecognition.Sample pinned=noKeySample("guest-pinned",now-31*day,"Pinned Real Name");
+        IdentityRecognition.Sample expired=noKeySample("guest-expired",now-31*day,"Expired Real Name");
+        assertTrue(archive.recordRecognitionBatch(Arrays.asList(new IdentityRecognition.Event(pinned),
+                new IdentityRecognition.Event(expired)),IdentityArchive.generation()));
+        long pinnedId=archive.findObservationNode(pinned);
+        assertTrue(pinnedId>0);
+        archive.pinPrivateOwner("server",archive.archiveInstance()+"/node/"+pinnedId);
+        archive.finishQuotaPinInventory(archive.archiveInstance(),IdentityArchive.generation());
+        archive.maintain(now,true,false);
+        try(android.database.sqlite.SQLiteDatabase db=openArchiveDb()) {
+            assertEquals(1,android.database.DatabaseUtils.longForQuery(db,
+                    "SELECT count(*) FROM identity_real_names r JOIN atoms a ON a.id=r.real_name "
+                            +"WHERE r.identity_id=? AND a.value=?",new String[]{String.valueOf(pinnedId),"Pinned Real Name"}));
+            assertEquals(1,android.database.DatabaseUtils.longForQuery(db,
+                    "SELECT count(*) FROM atoms WHERE value=?",new String[]{"Pinned Real Name"}));
+            assertEquals(0,android.database.DatabaseUtils.longForQuery(db,
+                    "SELECT count(*) FROM atoms WHERE value=?",new String[]{"Expired Real Name"}));
+        }
+    }
+
     @Test public void staleInventoryCannotEnableMaintenanceAfterArchiveGenerationChanges() {
         assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(sample("Nick",now))),
                 IdentityArchive.generation()));
@@ -156,6 +264,14 @@ public class IdentityArchiveTest {
         }
     }
 
+    private static void convertToV23(java.io.File file) {
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+            db.execSQL("DROP TABLE IF EXISTS identity_real_names");
+            db.setVersion(23);
+        }
+    }
+
     @Test public void existingV22ArchiveUpgradesWithoutLosingIdentities() {
         IdentityRecognition.Sample sample=sample("Alice",now);
         assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(sample)),
@@ -187,6 +303,42 @@ public class IdentityArchiveTest {
             }
             prepared=IdentityArchiveImport.prepare(context,new java.io.ByteArrayInputStream(data.toByteArray()));
             IdentityArchiveImport.validate(prepared);
+            assertTrue(IdentityArchiveImport.begin());
+            try {archive.replaceFrom(prepared,Collections.emptySet());}
+            finally {IdentityArchiveImport.end();}
+            assertNotNull(archive.readIdentity(id));
+            assertEquals(id,archive.findObservationNode(sample));
+        } finally {
+            snapshot.delete();
+            if(prepared!=null)IdentityArchiveImport.discard(prepared);
+        }
+    }
+
+    @Test public void exportedV23ArchiveMigratesRealNameTablesWithoutLosingData() throws Exception {
+        IdentityRecognition.Sample sample=sample("Legacy",now);
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(sample)),
+                IdentityArchive.generation()));
+        long id=archive.findObservationNode(sample);
+        java.io.File snapshot=java.io.File.createTempFile("legacy-v23-identity-", ".db",context.getCacheDir());
+        java.io.File prepared=null;
+        try {
+            archive.snapshotTo(snapshot);
+            convertToV23(snapshot);
+            java.io.ByteArrayOutputStream data=new java.io.ByteArrayOutputStream();
+            try(java.util.zip.ZipOutputStream zip=new java.util.zip.ZipOutputStream(data);
+                java.io.FileInputStream input=new java.io.FileInputStream(snapshot)) {
+                zip.putNextEntry(new java.util.zip.ZipEntry("identity.sqlite"));
+                byte[] buffer=new byte[4096];int count;
+                while((count=input.read(buffer))!=-1)zip.write(buffer,0,count);
+                zip.closeEntry();
+            }
+            prepared=IdentityArchiveImport.prepare(context,new java.io.ByteArrayInputStream(data.toByteArray()));
+            IdentityArchiveImport.validate(prepared);
+            try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                    prepared.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
+                android.database.Cursor version=db.rawQuery("SELECT count(*) FROM identity_real_names",null)) {
+                assertEquals(24,db.getVersion());assertTrue(version.moveToFirst());assertEquals(0,version.getInt(0));
+            }
             assertTrue(IdentityArchiveImport.begin());
             try {archive.replaceFrom(prepared,Collections.emptySet());}
             finally {IdentityArchiveImport.end();}

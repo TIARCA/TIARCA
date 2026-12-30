@@ -71,7 +71,7 @@ public final class IdentityArchiveImport {
         try(SQLiteDatabase db=SQLiteDatabase.openDatabase(file.getPath(),null,
                 SQLiteDatabase.OPEN_READONLY|SQLiteDatabase.NO_LOCALIZED_COLLATORS)) {
             int version=db.getVersion();
-            if(version!=IdentityArchive.SCHEMA_VERSION&&!(allowV22&&version==22))
+            if(version!=IdentityArchive.SCHEMA_VERSION&&!(allowV22&&version>=22&&version<IdentityArchive.SCHEMA_VERSION))
                 throw new IOException("Unsupported identity archive version");
             try(Cursor c=db.rawQuery("PRAGMA quick_check",null)) {
                 if(!c.moveToFirst()||!"ok".equalsIgnoreCase(c.getString(0))||c.moveToNext())
@@ -114,6 +114,10 @@ public final class IdentityArchiveImport {
                 "SELECT mask_id,nick,account,first_seen,last_seen FROM unassigned_observations LIMIT 0",
                 "SELECT name,seq FROM sqlite_sequence LIMIT 0"};
             for(String query:queries)try(Cursor ignored=db.rawQuery(query,null)){ignored.getColumnCount();}
+            if(version>=24)try(Cursor ignored=db.rawQuery(
+                    "SELECT identity_id,real_name,first_seen,last_seen FROM identity_real_names LIMIT 0",null)) {
+                ignored.getColumnCount();
+            }
             if(version>=23) {
                 try(Cursor ignored=db.rawQuery("SELECT id,network,mapping,account,first_seen,last_seen FROM archived_account_anchors LIMIT 0",null)) {
                     ignored.getColumnCount();
@@ -155,10 +159,15 @@ public final class IdentityArchiveImport {
     private static void migrateV22(File file) throws IOException {
         try(SQLiteDatabase db=SQLiteDatabase.openDatabase(file.getPath(),null,
                 SQLiteDatabase.OPEN_READWRITE|SQLiteDatabase.NO_LOCALIZED_COLLATORS)) {
-            if(db.getVersion()!=22)return;
+            int version=db.getVersion();
+            if(version<22||version>=IdentityArchive.SCHEMA_VERSION)return;
             db.beginTransaction();
             try {
-                IdentityArchive.migrateAliasHistory(db);
+                if(version==22)IdentityArchive.migrateAliasHistory(db);
+                db.execSQL("CREATE TABLE IF NOT EXISTS identity_real_names(identity_id INTEGER NOT NULL REFERENCES identities(id) ON DELETE CASCADE,"
+                        +"real_name INTEGER NOT NULL REFERENCES atoms(id),first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,"
+                        +"PRIMARY KEY(identity_id,real_name)) WITHOUT ROWID");
+                db.execSQL("CREATE INDEX IF NOT EXISTS identity_real_name_expiry ON identity_real_names(last_seen)");
                 db.setVersion(IdentityArchive.SCHEMA_VERSION);
                 db.setTransactionSuccessful();
             } finally {db.endTransaction();}

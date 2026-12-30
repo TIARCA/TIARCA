@@ -72,6 +72,12 @@ public final class WhoSnapshotCollector {
         active = null;
     }
 
+    /** True only for the token belonging to the current explicit WHOX snapshot. */
+    public synchronized boolean acceptsWhox(List<String> params) {
+        return active!=null&&!active.token.isEmpty()&&params!=null&&params.size()>=2
+                &&active.token.equals(params.get(1));
+    }
+
     private static boolean atom(String text, int limit) {
         if (text == null || text.isEmpty() || text.length() > limit) return false;
         for (int i = 0; i < text.length(); i++) {

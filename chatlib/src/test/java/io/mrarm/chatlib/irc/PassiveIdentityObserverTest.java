@@ -7,6 +7,29 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 public class PassiveIdentityObserverTest {
+    @Test public void realNameFlowsOnlyFromObservedJoinWhoWhoxAndWhoisFields() throws Exception {
+        ServerConnectionData data=new ServerConnectionData();
+        List<String> names=new ArrayList<>();
+        data.setPassiveIdentityObserver(new PassiveIdentityObserver() {
+            @Override public void observe(IRCCaseMapping mapping,String nick,String ident,String host,String account,
+                    String newNick,String newIdent,String newHost,String newAccount,String event,long at) { }
+            @Override public void observe(IRCCaseMapping mapping,String nick,String ident,String host,String account,
+                    String newNick,String newIdent,String newHost,String newAccount,String event,long at,String realname) {
+                names.add(realname);
+            }
+        });
+        MessageHandler handler=new MessageHandler(data);
+        handler.handleLine(":Join!ident@host JOIN #room account :  Jöhn Δ  ");
+        handler.handleLine(":irc.example 352 me #room ident2 host2 irc.example Who H :0 Who Name");
+        data.getIdentityCache().expectWhox();
+        handler.handleLine(":irc.example 354 me 042 ident3 host3 Whox H account3 :Whox Name");
+        assertTrue(data.getWhoSnapshotCollector().begin("#room","642",ignored->{ }));
+        handler.handleLine(":irc.example 354 me 642 ident5 host5 Snapshot H account5 :Snapshot Name");
+        handler.handleLine(":irc.example 311 me Whois ident4 host4 * :Whois Name");
+        handler.handleLine(":irc.example 318 me Whois :End of WHOIS");
+        assertEquals(java.util.Arrays.asList("  Jöhn Δ  ","Who Name","Whox Name","Snapshot Name","Whois Name"),names);
+    }
+
     @Test public void parserDeliversLiveObservedFieldsNotMessageContent() throws Exception {
         ServerConnectionData data=new ServerConnectionData();
         data.setUserInfoApi(new io.mrarm.chatlib.user.SimpleUserInfoApi());

@@ -59,7 +59,7 @@ public final class IdentityRecognition {
     }
 
     public static final class Sample {
-        public final String network, nick, ident, host, account;
+        public final String network, nick, ident, host, account, realname;
         public final IRCCaseMapping mapping;
         public final long at;
         final String sessionScope;
@@ -77,15 +77,24 @@ public final class IdentityRecognition {
             this.ident = clean(ident,64);
             this.host = clean(host,192);
             this.account = "0".equals(account) ? "*" : clean(account,64);
+            this.realname = null;
             this.at = at;
             sessionScope=clean(scope,128);
         }
-        private Sample(Sample sample,String scope) {
+        private Sample(Sample sample,String scope,String realname) {
             network=sample.network;mapping=sample.mapping;nick=sample.nick;
             ident=sample.ident;host=sample.host;account=sample.account;at=sample.at;
+            sessionScope=clean(scope,128);this.realname=realname;
+            generatedKeys=sample.generatedKeys;
+        }
+        private Sample(Sample sample,String scope) {
+            network=sample.network;mapping=sample.mapping;nick=sample.nick;
+            ident=sample.ident;host=sample.host;account=sample.account;realname=sample.realname;at=sample.at;
             sessionScope=clean(scope,128);generatedKeys=sample.generatedKeys;
         }
         Sample withScope(String scope) {return new Sample(this,scope);}
+        Sample withRealname(String value) {return new Sample(this,sessionScope,validRealname(value)?value:null);}
+        String writerKey() {return tuple()+"/"+sessionScope+"/"+(realname==null?"-":pack(realname));}
         public boolean valid() {
             return !network.isEmpty() && !nick.isEmpty() && at > 0 &&
                     !ident.isEmpty() && !host.isEmpty();
@@ -122,6 +131,17 @@ public final class IdentityRecognition {
                     || c==',' || c==';') return "";
         }
         return s;
+    }
+    static boolean validRealname(String value) {
+        if(value==null||value.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>256)return false;
+        for(int i=0;i<value.length();i++) {
+            char c=value.charAt(i);
+            if(Character.isISOControl(c))return false;
+            if(Character.isHighSurrogate(c)) {
+                if(i+1>=value.length()||!Character.isLowSurrogate(value.charAt(++i)))return false;
+            } else if(Character.isLowSurrogate(c))return false;
+        }
+        return true;
     }
     static boolean authenticated(String a) { return a != null && !a.isEmpty() && !"*".equals(a) && !"0".equals(a); }
     static String fold(String s, IRCCaseMapping mapping) {

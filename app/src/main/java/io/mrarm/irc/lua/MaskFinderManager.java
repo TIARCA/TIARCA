@@ -173,7 +173,7 @@ public final class MaskFinderManager {
         main.postDelayed(session.timeout, TIMEOUT_MS);
         try {
             api.sendCommand("WHO", false, whox ?
-                    new String[]{channel, "%tnuhaf," + token} :
+                    new String[]{channel, "%tuhnfar," + token} :
                     new String[]{channel}, null, null);
             lastWho.put(server, now);
         } catch (RuntimeException error) {
