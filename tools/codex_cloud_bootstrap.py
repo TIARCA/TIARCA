@@ -26,6 +26,7 @@ from typing import Callable
 EXPECTED_REMOTE = "TIARCA/TIARCA"
 CMDLINE_TOOLS_REVISION = "11076708"
 CMDLINE_TOOLS_SHA1 = "d313adb7aedccf6cf0cfca51ec180f0059f5f8f8"
+CMDLINE_TOOLS_PACKAGE_REVISION = "11.0"
 ANDROID_API = "36"
 BUILD_TOOLS_VERSION = "36.0.0"
 NDK_VERSION = "28.2.13676358"
@@ -371,6 +372,16 @@ def check_environment(root: Path, *, require_robolectric: bool = False) -> list[
         manager = sdkmanager(sdk)
         if not manager or not os.access(manager, os.X_OK):
             errors.append("Android SDK Command-line Tools (sdkmanager) are unavailable")
+        properties = sdk / "cmdline-tools" / "latest" / "source.properties"
+        try:
+            property_text = properties.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            property_text = ""
+        revision_match = re.search(r"^\s*Pkg\.Revision\s*=\s*(.*?)\s*$", property_text, re.MULTILINE)
+        installed_revision = revision_match.group(1) if revision_match else "unavailable"
+        if installed_revision != CMDLINE_TOOLS_PACKAGE_REVISION:
+            errors.append("Android SDK Command-line Tools revision mismatch: "
+                          f"expected {CMDLINE_TOOLS_PACKAGE_REVISION}, found {installed_revision}")
         if f"platforms;android-{ANDROID_API}" in sdk_missing:
             errors.append(f"Android platform {ANDROID_API} is not installed")
         if f"build-tools;{BUILD_TOOLS_VERSION}" in sdk_missing:
