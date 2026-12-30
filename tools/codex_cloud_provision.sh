@@ -155,8 +155,8 @@ if [[ -n $p ]]; then export JAVA_OPTS="${JAVA_OPTS:-} $p"; fi
 m=$S/cmdline-tools/latest/bin/sdkmanager
 if [[ ! -x $m ]]; then
   $check && fail 'sdkmanager missing'
-  fetch https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o "$B/download-cache/cmdline.zip.part"
-  sha d313adb7aedccf6cf0cfca51ec180f0059f5f8f8 "$B/download-cache/cmdline.zip.part" || fail 'Android command-line tools checksum'
+  fetch https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip -o "$B/download-cache/cmdline.zip.part"
+  sha 004febf4fc1c08a429c3a8bb9811ce5b48c69652 "$B/download-cache/cmdline.zip.part" || fail 'Android command-line tools checksum'
   stage=$(mktemp -d "$S/cmdline-tools/.stage.XXXXXX")
   unzip -q "$B/download-cache/cmdline.zip.part" -d "$stage"
   [[ -x $stage/cmdline-tools/bin/sdkmanager && ! -e $S/cmdline-tools/latest ]] || fail 'Inspect command-line tools directory'
