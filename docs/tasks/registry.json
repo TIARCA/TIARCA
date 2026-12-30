@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 105,
-  "event_seq": 127,
-  "current_task_id": null,
+  "revision": 110,
+  "event_seq": 132,
+  "current_task_id": "IE-04",
   "tasks": [
     {
       "id": "DEV-0",
@@ -1724,6 +1724,83 @@
         "priority": "P1",
         "detail": "Incarico DEV-INFRA-MAIN; autorizzata modifica infrastrutturale di main e sincronizzazione feature/identity-engine-complete."
       }
+    },
+    {
+      "id": "IE-04",
+      "title": "IEv2 identità permanenti",
+      "objective": "Sostituire il grafo reversibile dell’Identity Engine con identità consolidate permanenti secondo docs/tasks/IEv2.md, mantenendo integrità dei messaggi PVT e dei consumatori esistenti.",
+      "context": "Implementazione autorizzata esplicitamente dall’utente il 2026-12-30 sul branch feature/identity-engine-complete. Benchmark informativi; non bloccanti.",
+      "dependencies": [],
+      "authorized_branch": "feature/identity-engine-complete",
+      "scope": [
+        "Inventariare consumatori e realizzare schema fisico IEv2.",
+        "Implementare riconoscimento indicizzato, merge transazionale, retention e test deterministici.",
+        "Adattare PVT, AutoMod/Lua, Harvester, UI, backup/import/reset e rimuovere strutture legacy.",
+        "Eseguire CI/audit pertinenti e distinguere test automatizzati da prove Android non disponibili."
+      ],
+      "prohibited": [
+        "Non modificare versionName o versionCode, non pubblicare tag o release.",
+        "Non integrare in main e non riaprire DEV-3.2.",
+        "Non introdurre infrastrutture o dipendenze sproporzionate e non implementare task sospesi incidentali."
+      ],
+      "acceptance": [
+        {
+          "id": "inventory-schema",
+          "description": "Inventario consumatori e schema fisico coerente con il contratto IEv2."
+        },
+        {
+          "id": "core",
+          "description": "Regole, transizioni, merge, integrità, retention e correzione manuale implementati e coperti da test deterministici."
+        },
+        {
+          "id": "pvt-consumers",
+          "description": "PVT, AutoMod/Lua, Harvester e UI usano un unico contratto di identità senza perdita o duplicazione di messaggi persistenti."
+        },
+        {
+          "id": "backup-maintenance",
+          "description": "Backup/import/reset e rimozione legacy preservano integrità e richiedono protezione per i dati installati."
+        },
+        {
+          "id": "validation",
+          "description": "Gate CI/audit pertinenti registrati sullo SHA esatto; benchmark informativi e collaudo Android riportati con limiti espliciti."
+        }
+      ],
+      "verification_required": [
+        "Test deterministici dei criteri IEv2 e casi di merge/retention/transizioni.",
+        "Test PVT, AutoMod/Lua/Harvester/UI e storage, inclusi crash recovery e integrità SQLite.",
+        "Workflow CI corrente Standard/F-Droid e audit pertinenti sullo SHA finale.",
+        "Dichiarare collaudo Android reale non verificato se non disponibile."
+      ],
+      "status": "IN_PROGRESS",
+      "authorization": {
+        "state": "GRANTED",
+        "authorized_by": "user",
+        "reference": "Richiesta utente del 2026-12-30: implementa IEv2 secondo docs/tasks/IEv2.md",
+        "at": "2026-12-30T17:56:40Z",
+        "branch": "feature/identity-engine-complete"
+      },
+      "checkpoint": {
+        "sequence": 3,
+        "created_at": "2026-12-30T18:33:34Z",
+        "head": "567281ccfcccf60599ef04dadb86ccefd27ba9dc",
+        "branch": "feature/identity-engine-complete",
+        "summary": "Modifiche IE-04 conservate e verificate prima della pubblicazione. git diff --check e test lifecycle PASS; IdentityRecognitionTest e test Gradle Android NON VERIFICATI per JDK senza javac, Gradle/SDK assenti nel percorso canonico.",
+        "next_action": "Riprendere implementazione IEv2 dopo aggiornamento manuale dello Snapshot Lab; nessun ulteriore cambiamento al codice in questo checkpoint.",
+        "changed_paths": [
+          {
+            "path": "app/src/main/java/io/mrarm/irc/identity/IdentityRecognition.java",
+            "git_status": " M",
+            "sha256": "3a4afeceb6d4aa81d0900b4aa2877770ced32c470a601ad0b1292cd39ba6c218"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/identity/IdentityRecognitionTest.java",
+            "git_status": " M",
+            "sha256": "5fa2c6e48a2e33ae29c8ed556b5caef1d23191f045f2464a4084f3016bd177ea"
+          }
+        ]
+      },
+      "evidence": [],
+      "impediments": []
     }
   ],
   "events": [
@@ -3539,6 +3616,70 @@
       "details": {
         "reason": "Implementazione già presente e verificata dalla CI esatta. Chiusura impedita solo da rendering/interazione UI, backup/restore, quota/retention reale, migrazione di un archivio installato e riconnessione PVT su Android non verificabili senza dispositivo.",
         "evidence": {}
+      }
+    },
+    {
+      "seq": 128,
+      "revision": 106,
+      "task_id": "IE-04",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "QUEUED",
+      "actor": "codex",
+      "at": "2026-12-30T00:00:00Z",
+      "details": {
+        "source": "docs/tasks/IEv2.md"
+      }
+    },
+    {
+      "seq": 129,
+      "revision": 107,
+      "task_id": "IE-04",
+      "operation": "READY",
+      "from_status": "QUEUED",
+      "to_status": "READY_FOR_CODEX",
+      "actor": "codex",
+      "at": "2026-12-30T17:56:39Z",
+      "details": {}
+    },
+    {
+      "seq": 130,
+      "revision": 108,
+      "task_id": "IE-04",
+      "operation": "ACQUIRE",
+      "from_status": "READY_FOR_CODEX",
+      "to_status": "IN_PROGRESS",
+      "actor": "user",
+      "at": "2026-12-30T17:56:40Z",
+      "details": {
+        "authorization_ref": "Richiesta utente del 2026-12-30: implementa IEv2 secondo docs/tasks/IEv2.md",
+        "branch": "feature/identity-engine-complete"
+      }
+    },
+    {
+      "seq": 131,
+      "revision": 109,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-30T17:57:46Z",
+      "details": {
+        "checkpoint_sequence": 2
+      }
+    },
+    {
+      "seq": 132,
+      "revision": 110,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-30T18:33:34Z",
+      "details": {
+        "checkpoint_sequence": 3
       }
     }
   ]

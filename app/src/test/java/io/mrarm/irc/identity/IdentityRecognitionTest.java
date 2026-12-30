@@ -39,7 +39,7 @@ public class IdentityRecognitionTest {
     @Test public void domainAndCloakCriteriaAreDistinct() {
         assertEquals(new HashSet<>(Arrays.asList(ACCOUNT,NICK_IDENT,NICK_PROVIDER,HOST_IDENT,IDENT_PROVIDER)),
                 kinds(sample("Alice","abcdef","SimosNap-aaa.retail.telecomitalia.it","Account")));
-        assertEquals(new HashSet<>(Arrays.asList(NICK_IDENT,NICK_IP1,NICK_IP2,HOST_IDENT,IDENT_IP1,IDENT_IP2)),
+        assertEquals(new HashSet<>(Arrays.asList(NICK_IDENT,NICK_IP1,HOST_IDENT,IDENT_IP1)),
                 kinds(sample("Alice","abcdef","SimosNap-aaa.bbb.ccc.IP","*")));
         assertEquals(new HashSet<>(Arrays.asList(NICK_IDENT,HOST_IDENT)),
                 kinds(sample("Alice","abcdef","ordinary.example.net","0")));
@@ -65,14 +65,10 @@ public class IdentityRecognitionTest {
         IdentityRecognition.Sample b=sample("Alice","abcdef","SimosNap-x.y.z.q.e.IP",null);
         IdentityRecognition.Sample c=sample("Alice","abcdef","SimosNap-x.y.z.d.e.IP",null);
         IdentityRecognition.Sample d=sample("Alice","abcdef","SimosNap-x.y.c.d.e.IP",null);
-        for(IdentityRecognition.Kind k:Arrays.asList(NICK_IP1,IDENT_IP1,NICK_IP2,IDENT_IP2))
+        for(IdentityRecognition.Kind k:Arrays.asList(NICK_IP1,IDENT_IP1))
             assertNotEquals(key(a,k),key(b,k));
         for(IdentityRecognition.Kind k:Arrays.asList(NICK_IP1,IDENT_IP1)){
             assertEquals(key(a,k),key(c,k));
-            assertEquals(key(a,k),key(d,k));
-        }
-        for(IdentityRecognition.Kind k:Arrays.asList(NICK_IP2,IDENT_IP2)){
-            assertNotEquals(key(a,k),key(c,k));
             assertEquals(key(a,k),key(d,k));
         }
         assertNotEquals(key(a,NICK_IP1),key(sample("Alice","abcdef","SimosNap-x.c.d.e.IP",null),NICK_IP1));
@@ -94,7 +90,7 @@ public class IdentityRecognitionTest {
         IdentityRecognition.Sample a=sample("Alice",null,null,"acct");
         assertFalse(a.valid());
         assertTrue(a.accountObservation());
-        assertTrue(kinds(a).isEmpty());
+        assertEquals(new HashSet<>(Arrays.asList(ACCOUNT)),kinds(a));
         assertFalse(sample("Alice","abcdef",null,"acct").valid());
         assertTrue(sample("Alice","abcdef","host",null).valid());
     }
@@ -124,5 +120,26 @@ public class IdentityRecognitionTest {
         assertEquals("a{b|~}",IRCCaseMapping.RFC1459.fold("A[B\\^]"));
         assertEquals("a[b\\^]",IRCCaseMapping.ASCII.fold("A[B\\^]"));
         assertEquals("a{b|^}",IRCCaseMapping.STRICT_RFC1459.fold("A[B\\^]"));
+    }
+
+    @Test public void approvedGenericNickAndIdentFiltersAreIndependent() {
+        assertTrue(kinds(sample("Nickname42","goodident","host.example",null)).isEmpty());
+        assertTrue(kinds(sample("Kiwi","android","host.example",null)).isEmpty());
+        assertTrue(kinds(sample("Alice","~android","host.example",null)).isEmpty());
+        assertTrue(kinds(sample("Guest123","goodident","SimosNap-a.b.c.IP",null)).contains(HOST_IDENT));
+        assertTrue(kinds(sample("Pincopalli","goodident","SimosNap-a.b.c.IP",null)).contains(HOST_IDENT));
+        assertEquals(key(sample("Guest123","goodident","SimosNap-a.b.c.IP",null),HOST_IDENT),
+                key(sample("Pincopalli","goodident","SimosNap-a.b.c.IP",null),HOST_IDENT));
+        assertTrue(kinds(sample("Guest123","guest","SimosNap-a.b.c.IP","account")).contains(ACCOUNT));
+        assertFalse(kinds(sample("Guest123","guest","SimosNap-a.b.c.IP",null)).contains(NICK_IP1));
+    }
+
+    @Test public void accountAloneIsSufficientAndCodesSixAndTenAreNotGenerated() {
+        IdentityRecognition.Sample account=new IdentityRecognition.Sample(IdentityRecognition.SIMOSNAP,
+                IRCCaseMapping.RFC1459,null,null,null,"Account",1000);
+        assertEquals(new HashSet<>(Arrays.asList(ACCOUNT)),kinds(account));
+        Set<IdentityRecognition.Kind> generated=kinds(sample("Alice","abcdef","SimosNap-a.b.c.IP",null));
+        assertFalse(generated.contains(NICK_IP2));
+        assertFalse(generated.contains(IDENT_IP2));
     }
 }

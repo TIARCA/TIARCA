@@ -14,11 +14,12 @@ import java.util.regex.Pattern;
 public final class IdentityRecognition {
     public static final String SIMOSNAP = "network:simosnap";
     private static final Set<String> GENERIC_IDENT = new HashSet<>(Arrays.asList(
-            "guest","webirc","android","user","ident","unknown","anonymous","irccloud","mibbit"));
+            "guest","webirc","android","user","ident","unknown","anonymous","irccloud","mibbit",
+            "androirc","kvirc","username","androidircx","androchat","usernick","ninjairc","userid","linux","jircii"));
     private static final Set<String> GENERIC_HOST = new HashSet<>(Arrays.asList(
             "localhost","services.simosnap.com","bot.simosnap.com","*","0","unknown",
             "0.0.0.0","127.0.0.1","::1"));
-    private static final Pattern GENERIC_NICK = Pattern.compile("(guest|utente|user|ospite)[0-9_-]*");
+    private static final Pattern GENERIC_NICK = Pattern.compile("^(guest|utente|user|ospite|nick|nickname|anon|anonimo|anonymous|visitor|visitatore|chatter|chat|webchat|webuser|webirc|qwebirc|unknown|test)[0-9_-]*$");
     private static final Pattern CLOAK = Pattern.compile("simosnap-[a-z0-9]+(?:\\.[a-z0-9-]+)*");
     public enum Kind {
         ACCOUNT(1,2), NICK_CHANGE(2,0), NICK_IDENT(3,3), NICK_PROVIDER(4,3), NICK_IP1(5,3), NICK_IP2(6,3),
@@ -101,7 +102,7 @@ public final class IdentityRecognition {
         }
         /** Account-only evidence is metadata, never a technical observation node. */
         public boolean accountObservation() {
-            return !network.isEmpty() && !nick.isEmpty() && at > 0 && authenticated(account);
+            return !network.isEmpty() && at > 0 && authenticated(account);
         }
         // Only a deduplication key for raw observations, never a recognition rule.
         String tuple() { return pack(network,mapping.name(),nick,ident,host,account); }
@@ -148,7 +149,19 @@ public final class IdentityRecognition {
         return mapping.fold(s);
     }
     private static boolean distinct(String i) {
-        return i.length() >= 5 && !GENERIC_IDENT.contains(i);
+        String check=i.startsWith("~")?i.substring(1):i;
+        return check.length() >= 5 && !GENERIC_IDENT.contains(check);
+    }
+    private static String asciiLower(String s) {
+        StringBuilder out=null;
+        for(int i=0;i<s.length();i++) {
+            char c=s.charAt(i);
+            if(c>='A'&&c<='Z') {
+                if(out==null)out=new StringBuilder(s);
+                out.setCharAt(i,(char)(c+('a'-'A')));
+            }
+        }
+        return out==null?s:out.toString();
     }
     // Length prefix makes combinations collision-free even with punctuation.
     static String pack(String... values) {
@@ -185,31 +198,31 @@ public final class IdentityRecognition {
     }
 
     private static List<Key> generateKeys(Sample s) {
-        if (!s.valid()) return Collections.emptyList();
-        List<Key> result=new ArrayList<>(9);
+        if (!s.valid()&&!s.accountObservation()) return Collections.emptyList();
+        List<Key> result=new ArrayList<>(7);
         String n=fold(s.nick,s.mapping), a=fold(s.account,s.mapping);
-        String i=s.ident.toLowerCase(Locale.ROOT), h=s.host.toLowerCase(Locale.ROOT);
+        String i=asciiLower(s.ident), h=asciiLower(s.host);
         boolean nick=!GENERIC_NICK.matcher(n).matches(), ident=distinct(i), host=!GENERIC_HOST.contains(h);
         // Keep separate namespace for different server CASEMAPPING settings.
         String m=s.mapping.name();
         if(authenticated(a)) add(result,Kind.ACCOUNT,m,a);
+        if(!s.valid())return Collections.unmodifiableList(result);
         if(nick&&ident) add(result,Kind.NICK_IDENT,m,n,i);
         if(host&&ident) add(result,Kind.HOST_IDENT,h,i);
         if(host&&SIMOSNAP.equals(s.network)&&CLOAK.matcher(h).matches()) {
             String[] labels=h.split("\\.",-1);
             if(labels.length>=4 && h.endsWith(".ip")) {
-                // Longer (IPv6-like) cloaks require two/three suffix labels.
+                // The historic SimosNap IP1 projection is the observed label count plus its final suffix.
                 int end=labels.length-1;
                 String count=Integer.toString(labels.length), last=labels[end-1], prev=labels[end-2];
                 String one=end>=5?pack(count,prev,last):pack(count,last);
-                String two=end>=5?pack(count,labels[end-3],prev,last):pack(count,prev,last);
-                if(nick) { add(result,Kind.NICK_IP1,m,n,one); add(result,Kind.NICK_IP2,m,n,two); }
-                if(ident) { add(result,Kind.IDENT_IP1,i,one); add(result,Kind.IDENT_IP2,i,two); }
+                if(nick) add(result,Kind.NICK_IP1,m,n,one);
+                if(ident) add(result,Kind.IDENT_IP1,i,one);
             } else if(labels.length>=3 && !h.endsWith(".ip")) {
-                int end=labels.length;
-                int count=h.endsWith(".co.uk")||h.endsWith(".com.au")?3:2;
-                if(end>count) {
-                    String provider=String.join(".",Arrays.copyOfRange(labels,end-count,end));
+                int labelCount=labels.length;
+                int suffixLabels=h.endsWith(".co.uk")||h.endsWith(".com.au")?3:2;
+                if(labelCount>suffixLabels) {
+                    String provider=String.join(".",Arrays.copyOfRange(labels,labelCount-suffixLabels,labelCount));
                     if(nick) add(result,Kind.NICK_PROVIDER,m,n,provider);
                     if(ident) add(result,Kind.IDENT_PROVIDER,i,provider);
                 }
