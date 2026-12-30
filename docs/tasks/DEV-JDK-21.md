@@ -64,8 +64,11 @@ push fast-forward. `main` resta `820a3451768e47ed4647acff700f1f7199cfd30d`.
   superati e 1 fallito; il solo fallimento è lo stesso NPE alla riga 22 di
   `PassiveIdentityObserverTest.realNameFlowsOnlyFromObservedJoinWhoWhoxAndWhoisFields`
   presente nella baseline JDK 17. Nessun errore nuovo attribuibile alla
-  migrazione. F-Droid test/build PASS. Native Lua/JNI/stress PASS. Il conteggio
-  dei test Android F-Droid e dei test saltati non è esposto dai log/artifact.
+  migrazione. F-Droid test/build PASS; `:app:testFdroidDebugUnitTest` completa
+  anche i test Robolectric. La suite app Standard (`:app:testStandardDebugUnitTest`,
+  inclusi i relativi test Robolectric) non è stata raggiunta perché
+  `:chatlib:test` fallisce prima. Native Lua/JNI/stress PASS. Il conteggio dei
+  test Android F-Droid e dei test saltati non è esposto dai log/artifact.
 - Repository audit #281 [PASS](https://github.com/TIARCA/TIARCA/actions/runs/52709975538),
   durata 3m56s: inventario immutabile, Android lint Standard e F-Droid PASS;
   controllo Maven OSV nella CI F-Droid ha 0 pacchetti affetti.
