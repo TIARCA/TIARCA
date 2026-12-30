@@ -5,6 +5,27 @@ _tjava=${1:-21}
 case $_tjava in 21) ;; *) echo 'TIARCA Cloud requires JDK 21' >&2; return 2;; esac
 _troot=$(git -C "${TIARCA_PROJECT_ROOT:-$PWD}" rev-parse --show-toplevel 2>/dev/null) || _troot=/workspace/TIARCA
 [[ -r $_troot/gradle/wrapper/gradle-wrapper.properties ]] || return 1
+
+# Snapshot Lab owns its installed paths. Keep this repository helper as the
+# single activation entry point and delegate environment variables to that
+# existing activation file when its snapshot is present.
+_tlab=/workspace/tiarca-lab
+if [[ -e $_tlab/.snapshot-6MUXHNAW || -e $_tlab/activate || -d $_tlab/jdk21 || -d $_tlab/sdk ]]; then
+  if [[ ! -r $_tlab/activate ]]; then
+    echo "Snapshot Lab toolchain is present but $_tlab/activate is unavailable" >&2
+    return 1
+  fi
+  if ! source "$_tlab/activate" "$_tjava"; then
+    echo "Snapshot Lab activation failed for JDK $_tjava" >&2
+    return 1
+  fi
+  export TIARCA_PROJECT_ROOT=$_troot TIARCA_JAVA_VERSION=$_tjava
+  _tproxy=$(python3 "$_troot/tools/codex_cloud_proxy_options.py" GRADLE_OPTS) || return 1
+  if [[ -n $_tproxy ]]; then export GRADLE_OPTS="${GRADLE_OPTS:-} $_tproxy"; fi
+  unset _tlab _tjava _troot _tproxy _tbase
+  return 0
+fi
+
 _tver=$(sed -nE 's@^distributionUrl=.*gradle-([0-9.]+)-bin\.zip$@\1@p' "$_troot/gradle/wrapper/gradle-wrapper.properties")
 [[ $_tver =~ ^[0-9.]+$ && -x $_tbase/jdk-$_tjava/bin/javac && -x $_tbase/gradle-dist/gradle-$_tver/bin/gradle ]] || { echo 'TIARCA Cloud JDK 21 or Gradle is not provisioned' >&2; return 1; }
 export TIARCA_PROJECT_ROOT=$_troot TIARCA_JAVA_VERSION=$_tjava TIARCA_BASE=$_tbase

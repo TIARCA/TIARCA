@@ -12,6 +12,14 @@ root=$(git -C "${TIARCA_PROJECT_ROOT:-$PWD}" rev-parse --show-toplevel 2>/dev/nu
 [[ -r $root/app/build.gradle && -r $root/gradle/wrapper/gradle-wrapper.properties ]] || root=/workspace/TIARCA
 cd "$root" || fail 'Checkout unavailable'
 [[ -r app/build.gradle && -r build.gradle && -r gradle/wrapper/gradle-wrapper.properties ]] || fail 'TIARCA checkout unavailable'
+
+# A Snapshot Lab marker means an existing toolchain owns this environment.
+# Check it in place and surface incompatibilities; never fall through to setup.
+LAB=/workspace/tiarca-lab
+if [[ -e $LAB/.snapshot-6MUXHNAW || -e $LAB/activate || -d $LAB/jdk21 || -d $LAB/sdk ]]; then
+  source "$root/tools/codex_cloud_activate.sh" 21 || fail 'Existing Snapshot Lab toolchain could not be activated'
+  exec python3 "$root/tools/codex_cloud_bootstrap.py" check --robolectric --root "$root"
+fi
 if $check; then
   exec python3 "$root/tools/codex_cloud_bootstrap.py" check --robolectric --root "$root"
 fi
@@ -147,8 +155,8 @@ if [[ -n $p ]]; then export JAVA_OPTS="${JAVA_OPTS:-} $p"; fi
 m=$S/cmdline-tools/latest/bin/sdkmanager
 if [[ ! -x $m ]]; then
   $check && fail 'sdkmanager missing'
-  fetch https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip -o "$B/download-cache/cmdline.zip.part"
-  sha 4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583 "$B/download-cache/cmdline.zip.part" || fail 'Android command-line tools checksum'
+  fetch https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o "$B/download-cache/cmdline.zip.part"
+  sha d313adb7aedccf6cf0cfca51ec180f0059f5f8f8 "$B/download-cache/cmdline.zip.part" || fail 'Android command-line tools checksum'
   stage=$(mktemp -d "$S/cmdline-tools/.stage.XXXXXX")
   unzip -q "$B/download-cache/cmdline.zip.part" -d "$stage"
   [[ -x $stage/cmdline-tools/bin/sdkmanager && ! -e $S/cmdline-tools/latest ]] || fail 'Inspect command-line tools directory'

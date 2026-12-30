@@ -12,7 +12,7 @@ root=$(git -C "$root" rev-parse --show-toplevel 2>/dev/null) || {
   echo 'TIARCA checkout is unavailable; select/attach the repository before setup.' >&2
   exit 2
 }
-[[ -x $root/tools/codex_cloud_provision.sh && -r $root/tools/codex_cloud_activate.sh ]] || {
+[[ -r $root/tools/codex_cloud_provision.sh && -r $root/tools/codex_cloud_activate.sh ]] || {
   echo 'Canonical TIARCA Cloud helpers are missing from the selected checkout.' >&2
   exit 2
 }
