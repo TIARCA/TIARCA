@@ -2,10 +2,11 @@
 
 ## Stato
 
-Incarico acquisito sul branch `feature/identity-engine-complete`. La migrazione
-locale è preparata; pubblicazione e gate CI completa sono ancora aperti. Non
-dichiarare DONE finché Standard e tutti i gate obbligatori non risultano verdi
-sullo SHA pubblicato.
+Incarico riacquisito sul branch `feature/identity-engine-complete` dopo la
+correzione autorizzata del fixture IE-01. Gate CI completati PASS; la chiusura
+lifecycle è registrata nel report finale sotto. La migrazione dei workflow è
+rimasta invariata dal commit
+`dc23a1440cf13b46adf0992efc19de3ae3306d08`.
 
 ## Baseline verificata
 
@@ -119,7 +120,58 @@ compresa né avviata da questo incarico.
 ## Compatibilità F-Droid
 
 Il job F-Droid passa su JDK 17 nella baseline e su JDK 21 nel workflow migrato;
-compatibilità della build F-Droid accertata. I requisiti Java esterni del
-metadata F-Droid non sono stati accertati. Raccomandazione Cloud: mantenere
-JDK 17 finché la CI completa non sarà verde e il gate DEV-JDK-21 non potrà essere
-chiuso; nessuna rimozione è stata fatta.
+compatibilità della build F-Droid GitHub accertata. I requisiti Java esterni
+del metadata/build server F-Droid non sono stati accertati. Raccomandazione
+Cloud aggiornata: la CI del repository usa JDK 21 e supporta una futura
+rimozione, ma mantenere JDK 17 finché un incarico separato non inventaria anche
+i consumatori esterni (incluso il server F-Droid) e gli altri task Cloud.
+Nessuna rimozione è stata fatta.
+
+## Verifica finale e chiusura (2026-12-30)
+
+Commit sorgente verificato: `14086f712b29865aedd9eba5f2ec170c073a6592` sul
+branch autorizzato; `main` resta `820a3451768e47ed4647acff700f1f7199cfd30d`.
+Il test IE-01 corretto e i gate completi erano PASS su questo esatto SHA.
+I report lifecycle/documentazione aggiunti successivamente non modificano
+workflow, build input o codice applicativo.
+
+| Criterio originale | Esito ed evidenza |
+|---|---|
+| `migration` | PASS. Nessuna differenza tra la configurazione Java/workflow del commit di migrazione `dc23a1440cf13b46adf0992efc19de3ae3306d08` e `14086f71`. setup-java, cache/preparazione Robolectric restano su JDK 21. App source/target resta Java 17; chatlib `options.release` resta 8. Gradle, AGP e dipendenze invariati. |
+| `tests_builds` | PASS. [CI #1795](https://github.com/TIARCA/TIARCA/actions/runs/52725644449), 5m58s: `:chatlib:test`, `:app:testStandardDebugUnitTest`, `:app:testFdroidDebugUnitTest`, assemble Standard/F-Droid release, verifica APK, OSV e Native Lua/JNI PASS; sei framework Robolectric checksum-verificati. Test disabilitati: 0. I log/artifact non espongono i conteggi JUnit aggiornati app/F-Droid e skipped; limite esplicito, non sostituito da conteggi inventati. |
+| `audits` | PASS. [Repository audit #286](https://github.com/TIARCA/TIARCA/actions/runs/52725644513), 3m38s: inventario immutabile e lint Standard/F-Droid PASS. CI #1795 OSV PASS. |
+| `reproducible` | PASS, doppia build effettivamente eseguita sullo SHA esatto. [Run manuale #968](https://github.com/TIARCA/TIARCA/actions/runs/52725682199), 5m08s: build isolate A/B, confronto APK byte-per-byte e confronto cataloghi PASS. Il [run automatico #967](https://github.com/TIARCA/TIARCA/actions/runs/52725644396), 13s, ha invece riusato fingerprint/prove precedenti; non viene presentato come doppia build. |
+| `baseline` | PASS sui dati disponibili; limiti espliciti. [CI #1789](https://github.com/TIARCA/TIARCA/actions/runs/52697805050), JDK 17: chatlib 85 test, 84 passati, 1 NPE preesistente alla riga 22. [CI #1795](https://github.com/TIARCA/TIARCA/actions/runs/52725644449), JDK 21: chatlib e suite complete PASS, nessun errore. I log correnti non pubblicano il numero test/skip, quindi il totale aggiornato e i conteggi Android/F-Droid restano NON VERIFICATI; suite e selezione dei task sono invariate. Nessuna regressione nuova osservata. |
+| `ci_green` | PASS sullo SHA esatto `14086f71`: CI #1795 completa verde, Repository audit #286 PASS, riproducibilità doppia #968 PASS. |
+| `lifecycle_report` | PASS. SHA, file, configurazioni prima/dopo, durate, link, F-Droid, limiti e raccomandazione JDK 17 sono documentati qui. Lifecycle acquisito e poi chiuso con evidenza per tutti gli acceptance ID; criteri originali invariati. |
+
+Il requisito Java della build F-Droid GitHub è verificato su JDK 21. La versione
+Java usata dal servizio/build server esterno F-Droid non è verificata dal
+repository e resta esplicitamente fuori dall'evidenza. Il tentativo Gradle
+locale JDK 21 precedente è stato bloccato prima dell'esecuzione dal DNS
+temporaneamente non disponibile per `dl.google.com`; non è stata modificata la
+policy di rete. I gate GitHub remoti sono PASS e nessun nuovo download locale è
+stato necessario.
+
+### Checkpoint DEV-JDK-21 prima della riacquisizione
+
+Il checkpoint seguente è stato copiato dal registro prima dell'acquisizione
+lifecycle, che ne crea uno nuovo. Il contenuto storico è conservato integralmente:
+
+```json
+{
+  "sequence": 3,
+  "created_at": "2026-12-30T08:45:36Z",
+  "head": "dc23a1440cf13b46adf0992efc19de3ae3306d08",
+  "branch": "feature/identity-engine-complete",
+  "summary": "Migrazione JDK 21 pubblicata su dc23a1440cf13b46adf0992efc19de3ae3306d08. CI #1790 usa JDK 21, Native Lua e F-Droid PASS; Standard riproduce solo il NPE preesistente PassiveIdentityObserverTest alla riga 22 (85 test, 1 failure). Repository audit #281, doppia riproducibilità #961 e benchmark #74/#52 PASS. Gate CI completa aperto.",
+  "next_action": "Attendere una successiva correzione IE-01 autorizzata; quindi riacquisire DEV-JDK-21 secondo lifecycle, verificare gli esiti JDK21 senza modificare il test preesistente nell’ambito DEV e chiudere solo dopo CI completa verde.",
+  "changed_paths": [
+    {
+      "path": "docs/tasks/DEV-JDK-21.md",
+      "git_status": " M",
+      "sha256": "6fd91c43e65bd5efa1f5a6efe8b157547e203fe694d02f8b39a255a0ab8345ac"
+    }
+  ]
+}
+```

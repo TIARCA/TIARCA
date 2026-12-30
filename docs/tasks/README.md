@@ -64,6 +64,14 @@ Il tool registra HEAD, branch, modifiche e passo successivo nel checkpoint inizi
 python tools/task_lifecycle.py checkpoint DEV-N --expected-revision REV --summary "..." --next-action "..."
 ```
 
+Per cancellare impedimenti diventati obsoleti, solo su task inattivi e con una
+motivazione registrata nel log eventi:
+
+```sh
+python tools/task_lifecycle.py resolve-impediments DEV-N --expected-revision REV \
+  --reason "Riferimento verificabile che risolve il blocco"
+```
+
 Per riprendere, eseguire `resume`: branch, HEAD e impronta delle modifiche devono corrispondere al checkpoint; in caso contrario ricostruire e registrare un checkpoint dopo aver esaminato la divergenza.
 
 ```sh

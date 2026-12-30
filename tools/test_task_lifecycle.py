@@ -131,6 +131,37 @@ class LifecycleTests(unittest.TestCase):
         with self.assertRaisesRegex(life.LifecycleError, "revision conflict"):
             life.mark_ready(self.path, "DEV-TEST", 0, "user")
 
+    def test_inactive_impediment_resolution_is_explicit_and_recorded(self):
+        suspended = task("DEV-TEST", "SUSPENDED")
+        suspended["impediments"] = ["old CI failure"]
+        self.write(state([suspended]))
+        with self.assertRaisesRegex(life.LifecycleError, "requires a reason"):
+            life.resolve_impediments(self.path, "DEV-TEST", 1, "user", "")
+        self.assertEqual(["old CI failure"], life.task_map(self.read())["DEV-TEST"]["impediments"])
+
+        updated = life.resolve_impediments(self.path, "DEV-TEST", 1, "user",
+                                           "CI #1795 and reproducibility #968 pass")
+        resolved = life.task_map(updated)["DEV-TEST"]
+        self.assertEqual([], resolved["impediments"])
+        self.assertEqual("SUSPENDED", resolved["status"])
+        self.assertEqual("RESOLVE_IMPEDIMENTS", updated["events"][-1]["operation"])
+        self.assertEqual(["old CI failure"], updated["events"][-1]["details"]["resolved"])
+
+    def test_active_task_cannot_clear_impediments(self):
+        active = task("DEV-TEST", "IN_PROGRESS")
+        active["authorized_branch"] = "task-fixture"
+        active["authorization"] = {"state": "GRANTED", "authorized_by": "user",
+                                    "reference": "test", "at": "now", "branch": "task-fixture"}
+        active["checkpoint"] = {"sequence": 1, "created_at": "now", "head": "a"*40,
+                                 "branch": "task-fixture", "summary": "active",
+                                 "next_action": "continue", "changed_paths": []}
+        active["impediments"] = ["must not clear during execution"]
+        self.write(state([active]))
+        with self.assertRaisesRegex(life.LifecycleError, "inactive tasks"):
+            life.resolve_impediments(self.path, "DEV-TEST", 1, "user", "not allowed")
+        self.assertEqual(["must not clear during execution"],
+                         life.task_map(self.read())["DEV-TEST"]["impediments"])
+
     def test_explicit_criteria_review_is_recorded_and_preserves_ids(self):
         blocked = task("DEV-TEST", "BLOCKED")
         blocked["impediments"] = ["external gate"]

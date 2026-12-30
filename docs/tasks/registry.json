@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 75,
-  "event_seq": 97,
-  "current_task_id": "IE-01",
+  "revision": 76,
+  "event_seq": 98,
+  "current_task_id": null,
   "tasks": [
     {
       "id": "DEV-0",
@@ -846,13 +846,9 @@
         "Eseguire test pertinenti senza indebolire asserzioni, preflight e gate CI necessari sullo SHA esatto; registrare esiti e limiti, inclusa verifica Android reale non disponibile.",
         "Aggiornare docs/tasks/IE-01.md, docs/SUSPENDED_WORK_REGISTER.md e lifecycle; lasciare PVT-01/02 nello stato previsto e non avviare IE-02 o altri incarichi."
       ],
-      "status": "IN_PROGRESS",
+      "status": "SUSPENDED",
       "authorization": {
-        "state": "GRANTED",
-        "authorized_by": "user",
-        "reference": "messaggio utente corrente: riprendere IE-01",
-        "at": "2026-12-30T09:42:58Z",
-        "branch": "feature/identity-engine-complete"
+        "state": "NOT_AUTHORIZED"
       },
       "checkpoint": {
         "sequence": 4,
@@ -2872,6 +2868,20 @@
       "at": "2026-12-30T09:55:18Z",
       "details": {
         "checkpoint_sequence": 4
+      }
+    },
+    {
+      "seq": 98,
+      "revision": 76,
+      "task_id": "IE-01",
+      "operation": "TRANSITION",
+      "from_status": "IN_PROGRESS",
+      "to_status": "SUSPENDED",
+      "actor": "Codex",
+      "at": "2026-12-30T10:08:17Z",
+      "details": {
+        "reason": "Sospensione temporanea autorizzata esplicitamente dall’utente per consentire la chiusura DEV-JDK-21. Conservare checkpoint sequence 4, evidence e acceptance invariati.",
+        "evidence": {}
       }
     }
   ]

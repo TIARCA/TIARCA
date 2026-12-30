@@ -194,7 +194,8 @@ def validate_state(state: dict) -> list[str]:
             errors.append("event refers to missing task or invalid status")
             continue
         if source is not None and destination not in ALLOWED.get(source, set()) and not (
-                event.get("operation") in {"CHECKPOINT", "CRITERIA_REVIEW", "CONTRACT_REVIEW"} and source == destination):
+                event.get("operation") in {"CHECKPOINT", "CRITERIA_REVIEW", "CONTRACT_REVIEW",
+                                            "RESOLVE_IMPEDIMENTS"} and source == destination):
             errors.append("illegal transition in event log for " + task_id)
         if source is not None and last_status.get(task_id) != source:
             errors.append("event history is discontinuous for " + task_id)
@@ -406,6 +407,24 @@ def checkpoint(path: Path, root: Path, task_id: str, expected_revision: int,
     return mutate(path, expected_revision, "CHECKPOINT", actor, change)
 
 
+def resolve_impediments(path: Path, task_id: str, expected_revision: int,
+                        actor: str, reason: str) -> dict:
+    if not _nonempty(reason):
+        raise LifecycleError("resolving impediments requires a reason")
+
+    def change(state: dict) -> None:
+        task = _task(state, task_id)
+        if task["status"] not in {"SUSPENDED", "QUEUED", "BLOCKED"}:
+            raise LifecycleError("impediments can be resolved only on inactive tasks")
+        previous = task.get("impediments", [])
+        if not previous:
+            raise LifecycleError("task has no impediments to resolve")
+        task["impediments"] = []
+        append_event(state, task, "RESOLVE_IMPEDIMENTS", task["status"], actor,
+                     {"reason": reason.strip(), "resolved": previous})
+    return mutate(path, expected_revision, "RESOLVE_IMPEDIMENTS", actor, change)
+
+
 def review_acceptance(path: Path, task_id: str, expected_revision: int, actor: str,
                       reason: str, criteria: list[dict] | None = None,
                       verification: list[str] | None = None,
@@ -555,7 +574,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--registry", type=Path, default=DEFAULT_REGISTRY)
     parser.add_argument("command", choices=("validate", "status", "branches", "ready",
-                                             "acquire", "checkpoint", "resume", "transition", "review"))
+                                             "acquire", "checkpoint", "resume", "transition",
+                                             "resolve-impediments", "review"))
     parser.add_argument("task_id", nargs="?")
     parser.add_argument("--expected-revision", type=int)
     parser.add_argument("--actor")
@@ -604,6 +624,9 @@ def main(argv: list[str] | None = None) -> int:
             ok, findings = resume(args.registry, root, args.task_id)
             print("RESUME PASS" if ok else "RESUME BLOCKED: " + "; ".join(findings))
             return 0 if ok else 2
+        elif args.command == "resolve-impediments":
+            updated = resolve_impediments(args.registry, args.task_id, args.expected_revision,
+                                          actor, args.reason or "")
         elif args.command == "transition":
             if not args.to:
                 raise LifecycleError("transition requires --to")
