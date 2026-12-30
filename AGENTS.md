@@ -73,3 +73,9 @@ For each implementation task, report:
 6. Any uncertainty explicitly marked **non verificato**.
 
 Do not claim work, tests, approval or deployment that did not actually happen.
+
+## Shared development infrastructure
+- GitHub Actions and Codex Cloud use JDK 21. Keep application Java source/target compatibility at the values declared by `app/build.gradle`.
+- Read `docs/DEV_INFRASTRUCTURE.md` before changing Cloud bootstrap, preflight, lifecycle, CI audit, or reproducibility helpers.
+- Select work branches explicitly. The Cloud bootstrap must fail closed when no branch is supplied; never bind shared infrastructure to a functional branch name.
+- Keep task registry state scoped to the task being executed. Do not copy functional-task status or checkpoints between branches as part of infrastructure changes.

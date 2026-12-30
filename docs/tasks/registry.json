@@ -1,0 +1,165 @@
+{
+  "schema_version": 1,
+  "revision": 6,
+  "current_task_id": "DEV-INFRA-MAIN",
+  "tasks": [
+    {
+      "id": "DEV-INFRA-MAIN",
+      "title": "Consolidamento infrastruttura generale su main",
+      "objective": "Trasferire e validare in modo indipendente da branch funzionali l’infrastruttura generale TIARCA, quindi sincronizzare il branch Identity Engine preservandone interamente codice e checkpoint.",
+      "context": "Branch di provenienza feature/identity-engine-complete; PR #346 resta aperta. Lavorare su branch temporaneo infra/dev-infra-main verso main. DEV-3.2 deve restare BLOCKED; IE-01 e IE-02 SUSPENDED.",
+      "dependencies": [],
+      "authorized_branch": "infra/dev-infra-main",
+      "scope": [
+        "Inventariare e trasferire solo infrastruttura generale pertinente e validata.",
+        "Validare main, integrare via PR con gate obbligatori PASS, poi sincronizzare il branch funzionale con merge senza riscrivere cronologia.",
+        "Documentare inclusioni, esclusioni, evidenze, commit, test, durate e SHA."
+      ],
+      "prohibited": [
+        "Non trasferire modifiche applicative o stato operativo degli incarichi funzionali in main.",
+        "Non cambiare Snapshot Lab effettivo o policy di rete; DEV-3.2 resta BLOCKED fino a configurazione pubblicata e due sessioni indipendenti.",
+        "Non avviare IE-01/IE-02; non alterare i loro checkpoint.",
+        "Non cambiare versionName/versionCode, tag o release.",
+        "Non usare force push, reset distruttivi o riscrivere cronologia pubblicata."
+      ],
+      "acceptance": [
+        {
+          "id": "inventory",
+          "description": "Inventario completo delle differenze classificato per file, provenienza, dipendenze e motivazione."
+        },
+        {
+          "id": "main",
+          "description": "Infrastruttura generale consolidata in main, senza modifiche applicative involontarie e con CI, audit e doppia build indipendente PASS."
+        },
+        {
+          "id": "sync",
+          "description": "Branch funzionale sincronizzato con main senza perdita o alterazione applicativa, con gate obbligatori PASS sullo SHA finale."
+        },
+        {
+          "id": "independence",
+          "description": "Provisioning e helper sono branch-indipendenti, supportano branch esplicito e non fanno checkout arbitrari."
+        },
+        {
+          "id": "lifecycle",
+          "description": "DEV-INFRA-MAIN concluso con evidenze; IE-01/IE-02 sospesi, checkpoint conservati; versioni/tag/release invariati."
+        }
+      ],
+      "verification_required": [
+        "Confrontare SHA, merge base, commit, PR, workflow, tag e release; classificare ogni percorso differente.",
+        "Verificare JDK 21 e compatibilità Java sorgente, bootstrap, preflight, lifecycle, CI Standard/F-Droid, Native Lua e repository audit.",
+        "Eseguire due build indipendenti e confrontare artefatti/checksum; verificare PR e stato CI dal vivo.",
+        "Conflitti branch feature risolti con merge normale e revisione puntuale dei delta applicativi.",
+        "Verificare branch esplicito e assenza di riferimenti rigidi al branch Identity Engine."
+      ],
+      "status": "IN_PROGRESS",
+      "authorization": {
+        "state": "GRANTED",
+        "authorized_by": "user",
+        "reference": "Richiesta esplicita: consolidare infrastruttura generale su main e sincronizzare feature/identity-engine-complete",
+        "at": "2026-12-30T11:48:44Z",
+        "branch": "infra/dev-infra-main"
+      },
+      "checkpoint": {
+        "sequence": 4,
+        "created_at": "2026-12-30T12:06:40Z",
+        "head": "a82cec9e4ac7132eae9618b823a7c5b4fcadf339",
+        "branch": "infra/dev-infra-main",
+        "summary": "Commit infrastrutturale a82cec9e sul branch infra/dev-infra-main: 24 file helper/documentazione, quattro workflow selettivi e due adattamenti mixed; nessun file app/chatlib; audit locale exit 0 con warning upstream non verificato per DNS. Gate helper/JDK21 preflight/Native Lua PASS; Standard/F-Droid locali bloccati da DNS.",
+        "next_action": "Pubblicare infra/dev-infra-main e aprire PR verso main; attendere CI Standard/F-Droid, Native Lua, repository audit e doppia build indipendente PASS prima del merge.",
+        "changed_paths": [
+          {
+            "path": "docs/tasks/.registry.json.lock",
+            "git_status": "??",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        ]
+      },
+      "evidence": [],
+      "impediments": [],
+      "source": {
+        "register": "Richiesta utente del 2026-12-30",
+        "status": "AUTORIZZATO",
+        "priority": "P1",
+        "detail": "Incarico DEV-INFRA-MAIN; autorizzata modifica infrastrutturale di main e sincronizzazione feature/identity-engine-complete."
+      }
+    }
+  ],
+  "events": [
+    {
+      "seq": 1,
+      "revision": 1,
+      "task_id": "DEV-INFRA-MAIN",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "QUEUED",
+      "actor": "user",
+      "at": "2026-12-30T12:00:00Z",
+      "details": {}
+    },
+    {
+      "seq": 2,
+      "revision": 2,
+      "task_id": "DEV-INFRA-MAIN",
+      "operation": "READY",
+      "from_status": "QUEUED",
+      "to_status": "READY_FOR_CODEX",
+      "actor": "user",
+      "at": "2026-12-30T11:48:44Z",
+      "details": {}
+    },
+    {
+      "seq": 3,
+      "revision": 3,
+      "task_id": "DEV-INFRA-MAIN",
+      "operation": "ACQUIRE",
+      "from_status": "READY_FOR_CODEX",
+      "to_status": "IN_PROGRESS",
+      "actor": "user",
+      "at": "2026-12-30T11:48:44Z",
+      "details": {
+        "authorization_ref": "Richiesta esplicita: consolidare infrastruttura generale su main e sincronizzare feature/identity-engine-complete",
+        "branch": "infra/dev-infra-main"
+      }
+    },
+    {
+      "seq": 4,
+      "revision": 4,
+      "task_id": "DEV-INFRA-MAIN",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-30T11:48:54Z",
+      "details": {
+        "checkpoint_sequence": 2
+      }
+    },
+    {
+      "seq": 5,
+      "revision": 5,
+      "task_id": "DEV-INFRA-MAIN",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-30T12:05:50Z",
+      "details": {
+        "checkpoint_sequence": 3
+      }
+    },
+    {
+      "seq": 6,
+      "revision": 6,
+      "task_id": "DEV-INFRA-MAIN",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-30T12:06:40Z",
+      "details": {
+        "checkpoint_sequence": 4
+      }
+    }
+  ],
+  "event_seq": 6
+}
