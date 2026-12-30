@@ -103,20 +103,6 @@ compresa né avviata da questo incarico.
   perché la risoluzione di `junit:junit:4.13.2` ha ricevuto errore DNS temporaneo
   da `dl.google.com`. Non è stata modificata la policy di rete.
 
-## Prossimi gate
-
-1. Verificare diff, configurazioni e lifecycle; checkpointare prima del commit.
-2. Pubblicare in fast-forward solo dopo verifica che l’HEAD remoto sia ancora
-   `f47fe6f69dbb5c9d41c1b3b5a91a42580f680469`.
-3. Attendere e ispezionare CI, Repository audit, riproducibilità e gli altri
-   workflow pertinenti sullo SHA esatto pubblicato.
-4. Confrontare i conteggi test disponibili. Se il solo fallimento Standard è
-   lo stesso NPE preesistente, registrare la migrazione implementata ma lasciare
-   aperto il gate CI completa e non dichiarare DONE.
-5. Se opportuno, checkpointare e sospendere DEV-JDK-21 per consentire una
-   successiva correzione di IE-01. Non avviare IE-01 automaticamente e non
-   rimuovere JDK 17 dal Cloud.
-
 ## Compatibilità F-Droid
 
 Il job F-Droid passa su JDK 17 nella baseline e su JDK 21 nel workflow migrato;
