@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "revision": 95,
-  "event_seq": 117,
+  "revision": 105,
+  "event_seq": 127,
   "current_task_id": null,
   "tasks": [
     {
@@ -846,21 +846,39 @@
         "Eseguire test pertinenti senza indebolire asserzioni, preflight e gate CI necessari sullo SHA esatto; registrare esiti e limiti, inclusa verifica Android reale non disponibile.",
         "Aggiornare docs/tasks/IE-01.md, docs/SUSPENDED_WORK_REGISTER.md e lifecycle; lasciare PVT-01/02 nello stato previsto e non avviare IE-02 o altri incarichi."
       ],
-      "status": "SUSPENDED",
+      "status": "BLOCKED",
       "authorization": {
         "state": "NOT_AUTHORIZED"
       },
       "checkpoint": {
-        "sequence": 4,
-        "created_at": "2026-12-30T09:55:18Z",
-        "head": "fcb59576a1a5ed76a8ae9eae42830054c2abf7b7",
+        "sequence": 2,
+        "created_at": "2026-12-30T14:39:29Z",
+        "head": "cb8848c1850ed8b283143b6543116c1e547046c1",
         "branch": "feature/identity-engine-complete",
-        "summary": "IE-01 fixture NPE corretto e report pubblicato. Test SHA sorgente 9ca8d1a: CI #1793, audit #284, riproducibilità doppia #965 PASS; CI #964 è solo riuso. Report e registry sono su HEAD fcb59576; DEV-JDK-21 sospeso con checkpoint invariato.",
-        "next_action": "Continuare gli acceptance originali IE-01 non coperti (dataset reale, workload e concorrenza, archivio/migrazioni, benchmark comparabili, Android reale). Non acquisire DEV-JDK-21 o IE-02 automaticamente.",
-        "changed_paths": []
+        "summary": "Audit funzionale sul branch aggiornato cb8848c: nessun gap app dimostrato; CI #1807, audit #295/#3 e riproducibilità #980 PASS esatti. Mancano solo verifiche reali (dataset/workload multi-connessione, server WHOX e Android); tentativo locale mirato bloccato prima dei test dalla cache JUnit offline. Docs IE-01 e registro aggiornati.",
+        "next_action": "Registrare BLOCKED per prove reali non disponibili; poi procedere a IE-02 per autorizzazione esplicita utente sequenziale.",
+        "changed_paths": [
+          {
+            "path": "docs/SUSPENDED_WORK_REGISTER.md",
+            "git_status": " M",
+            "sha256": "0c2fb838c1eceb5699978586677d7948f2e49cdcd17373cc8729bba53c6262c1"
+          },
+          {
+            "path": "docs/tasks/IE-01.md",
+            "git_status": " M",
+            "sha256": "3c8723a200ebdf816d41f05687316495b5729612b527303dc8ae4669654daf19"
+          },
+          {
+            "path": "docs/tasks/IE-02.md",
+            "git_status": "??",
+            "sha256": "75201f6f9102626abbdfccf769cbec5cafd79ffafad1f1a26a53c9abad04c739"
+          }
+        ]
       },
       "evidence": [],
-      "impediments": [],
+      "impediments": [
+        "Implementazione già presente e verificata dalla CI esatta. Chiusura impedita solo da prove non disponibili in questo ambiente: snapshot/journal reale comparabile, workload una/tre connessioni e validazione server WHOX/Android. Continuare IE-02 è autorizzato esplicitamente dall’utente in sequenza."
+      ],
       "source": {
         "register": "docs/SUSPENDED_WORK_REGISTER.md",
         "status": "DA VERIFICARE",
@@ -874,7 +892,7 @@
       "objective": "Riprendere e verificare il lavoro funzionale descritto nel registro sorgente, solo dopo autorizzazione esplicita.",
       "context": "`26b37926` wildcard/campi, `2655bf14` risultati raggruppati, `f1c42cae` dedup suggerimenti, `72ab6f71` opt-in e `8e4f1f54` uso disco. `78d2e0aa`, `d3f0122a`, `18ab9470`, `e555cd8b` quote/protezione/expiry. Verificare UI, correlazioni, limiti, reset/backup/migrazione, protezione proprietari PVT e storico.",
       "dependencies": [],
-      "authorized_branch": null,
+      "authorized_branch": "feature/identity-engine-complete",
       "scope": [
         "Seguire il perimetro e i gate della roadmap funzionale collegata.",
         "Conservare evidenze e limiti di verifica."
@@ -897,13 +915,39 @@
         "Rileggere la riga sorgente in docs/SUSPENDED_WORK_REGISTER.md e i documenti tecnici referenziati.",
         "Eseguire solo verifiche pertinenti autorizzate al momento della ripresa."
       ],
-      "status": "SUSPENDED",
+      "status": "BLOCKED",
       "authorization": {
         "state": "NOT_AUTHORIZED"
       },
-      "checkpoint": null,
+      "checkpoint": {
+        "sequence": 2,
+        "created_at": "2026-12-30T14:40:14Z",
+        "head": "cb8848c1850ed8b283143b6543116c1e547046c1",
+        "branch": "feature/identity-engine-complete",
+        "summary": "Audit IE-02 sul branch cb8848c: ricerca wildcard/all-fields, grouping, suggerimenti, retention, quote, expiry, usage e protezioni già implementati con test. CI #1807, audit #295/#3 e riproducibilità #980 PASS esatti; nessun gap funzionale dimostrato. Docs IE-02 e registro aggiornati; test lifecycle 16/16.",
+        "next_action": "Registrare BLOCKED per collaudo UI/storage/PVT Android non disponibile; pubblicare aggiornamento documentale in fast-forward e verificare CI sullo SHA finale mantenendo PR draft.",
+        "changed_paths": [
+          {
+            "path": "docs/SUSPENDED_WORK_REGISTER.md",
+            "git_status": " M",
+            "sha256": "ba6a170436656e26c061b1c7b078ab25ea05180bd5ef040df75c6f19f62e4e8f"
+          },
+          {
+            "path": "docs/tasks/IE-01.md",
+            "git_status": " M",
+            "sha256": "3c8723a200ebdf816d41f05687316495b5729612b527303dc8ae4669654daf19"
+          },
+          {
+            "path": "docs/tasks/IE-02.md",
+            "git_status": "??",
+            "sha256": "75201f6f9102626abbdfccf769cbec5cafd79ffafad1f1a26a53c9abad04c739"
+          }
+        ]
+      },
       "evidence": [],
-      "impediments": [],
+      "impediments": [
+        "Implementazione già presente e verificata dalla CI esatta. Chiusura impedita solo da rendering/interazione UI, backup/restore, quota/retention reale, migrazione di un archivio installato e riconnessione PVT su Android non verificabili senza dispositivo."
+      ],
       "source": {
         "register": "docs/SUSPENDED_WORK_REGISTER.md",
         "status": "DA VERIFICARE",
@@ -3363,6 +3407,138 @@
           "independence": "docs/DEV_INFRASTRUCTURE.md",
           "lifecycle": "https://github.com/TIARCA/TIARCA/actions/runs/52750222939"
         }
+      }
+    },
+    {
+      "seq": 118,
+      "revision": 96,
+      "task_id": "IE-01",
+      "operation": "TRANSITION",
+      "from_status": "SUSPENDED",
+      "to_status": "QUEUED",
+      "actor": "Codex",
+      "at": "2026-12-30T14:35:42Z",
+      "details": {
+        "reason": "Autorizzazione utente del 2026-12-30 a riprendere IE-01 sul branch feature/identity-engine-complete; DEV-3.2 non è prerequisito e IE-02 è autorizzato in sequenza dopo IE-01.",
+        "evidence": {}
+      }
+    },
+    {
+      "seq": 119,
+      "revision": 97,
+      "task_id": "IE-01",
+      "operation": "READY",
+      "from_status": "QUEUED",
+      "to_status": "READY_FOR_CODEX",
+      "actor": "codex",
+      "at": "2026-12-30T14:35:42Z",
+      "details": {}
+    },
+    {
+      "seq": 120,
+      "revision": 98,
+      "task_id": "IE-01",
+      "operation": "ACQUIRE",
+      "from_status": "READY_FOR_CODEX",
+      "to_status": "IN_PROGRESS",
+      "actor": "user",
+      "at": "2026-12-30T14:35:42Z",
+      "details": {
+        "authorization_ref": "Richiesta utente del 2026-12-30: riprendi IE-01 poi IE-02 sul branch feature/identity-engine-complete",
+        "branch": "feature/identity-engine-complete"
+      }
+    },
+    {
+      "seq": 121,
+      "revision": 99,
+      "task_id": "IE-01",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-30T14:39:29Z",
+      "details": {
+        "checkpoint_sequence": 2
+      }
+    },
+    {
+      "seq": 122,
+      "revision": 100,
+      "task_id": "IE-01",
+      "operation": "TRANSITION",
+      "from_status": "IN_PROGRESS",
+      "to_status": "BLOCKED",
+      "actor": "Codex",
+      "at": "2026-12-30T14:39:30Z",
+      "details": {
+        "reason": "Implementazione già presente e verificata dalla CI esatta. Chiusura impedita solo da prove non disponibili in questo ambiente: snapshot/journal reale comparabile, workload una/tre connessioni e validazione server WHOX/Android. Continuare IE-02 è autorizzato esplicitamente dall’utente in sequenza.",
+        "evidence": {}
+      }
+    },
+    {
+      "seq": 123,
+      "revision": 101,
+      "task_id": "IE-02",
+      "operation": "TRANSITION",
+      "from_status": "SUSPENDED",
+      "to_status": "QUEUED",
+      "actor": "Codex",
+      "at": "2026-12-30T14:39:35Z",
+      "details": {
+        "reason": "Autorizzazione utente del 2026-12-30 a riprendere IE-02 dopo IE-01, sul branch feature/identity-engine-complete; non è un avvio automatico.",
+        "evidence": {}
+      }
+    },
+    {
+      "seq": 124,
+      "revision": 102,
+      "task_id": "IE-02",
+      "operation": "READY",
+      "from_status": "QUEUED",
+      "to_status": "READY_FOR_CODEX",
+      "actor": "codex",
+      "at": "2026-12-30T14:39:35Z",
+      "details": {}
+    },
+    {
+      "seq": 125,
+      "revision": 103,
+      "task_id": "IE-02",
+      "operation": "ACQUIRE",
+      "from_status": "READY_FOR_CODEX",
+      "to_status": "IN_PROGRESS",
+      "actor": "user",
+      "at": "2026-12-30T14:39:36Z",
+      "details": {
+        "authorization_ref": "Richiesta utente del 2026-12-30: riprendi IE-01 e successivamente IE-02 sul branch feature/identity-engine-complete",
+        "branch": "feature/identity-engine-complete"
+      }
+    },
+    {
+      "seq": 126,
+      "revision": 104,
+      "task_id": "IE-02",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-30T14:40:14Z",
+      "details": {
+        "checkpoint_sequence": 2
+      }
+    },
+    {
+      "seq": 127,
+      "revision": 105,
+      "task_id": "IE-02",
+      "operation": "TRANSITION",
+      "from_status": "IN_PROGRESS",
+      "to_status": "BLOCKED",
+      "actor": "Codex",
+      "at": "2026-12-30T14:40:14Z",
+      "details": {
+        "reason": "Implementazione già presente e verificata dalla CI esatta. Chiusura impedita solo da rendering/interazione UI, backup/restore, quota/retention reale, migrazione di un archivio installato e riconnessione PVT su Android non verificabili senza dispositivo.",
+        "evidence": {}
       }
     }
   ]
