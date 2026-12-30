@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 82,
-  "event_seq": 104,
-  "current_task_id": null,
+  "revision": 86,
+  "event_seq": 108,
+  "current_task_id": "DEV-3.2",
   "tasks": [
     {
       "id": "DEV-0",
@@ -1493,6 +1493,139 @@
         }
       ],
       "impediments": []
+    },
+    {
+      "id": "DEV-3.2",
+      "title": "Consolidamento Cloud TIARCA esclusivamente JDK 21",
+      "objective": "Consolidare l’ambiente Codex Cloud TIARCA — Snapshot Lab su JDK 21, riutilizzando helper ed evidenze DEV-3.1 e senza alterarne lo storico.",
+      "context": "DEV-3.1 è DONE con limiti Cloud storici espliciti; DEV-JDK-21 è DONE. La configurazione dell’istanza attuale ha JDK/policy osservabili solo parzialmente e nessun endpoint per Install script/Start Skill. IE-01 resta SUSPENDED.",
+      "dependencies": [
+        "DEV-3.1",
+        "DEV-JDK-21"
+      ],
+      "authorized_branch": "feature/identity-engine-complete",
+      "scope": [
+        "Migrare l’ambiente Snapshot Lab a JDK 21 unico richiesto, conservando configurazione Cloud precedente per rollback.",
+        "Mantenere un helper canonico versionato; correggere exit code, derivare requisiti dal checkout, condividere logica Install/Start, configurare proxy JVM/truststore senza credenziali.",
+        "Verificare jitpack.io nella policy esistente; completare cache Gradle, JUnit, Hamcrest, Robolectric e JitPack con checksum e provisioning incrementale; le diagnosi offline restano read-only.",
+        "Verificare preflight, test/build offline Standard e F-Droid, idempotenza e per quanto accessibili due sessioni realmente indipendenti.",
+        "Documentare misure, limiti, evidenze, identificativi sessione/configurazione e passaggi residui."
+      ],
+      "prohibited": [
+        "Non modificare codice applicativo, routing PVT, workflow già validati, main, versionName/versionCode, tag o release.",
+        "Mantenere IE-01 sospeso; non acquisire IE-02 né altri incarichi.",
+        "Non ampliare la policy di rete, esporre credenziali o rimuovere/alterare cache valida senza motivo.",
+        "Non dichiarare DONE sulla sola preparazione di file; non promuovere prove mancanti a PASS."
+      ],
+      "acceptance": [
+        {
+          "id": "jdk21",
+          "description": "JDK 21 unico JDK richiesto dalla toolchain TIARCA."
+        },
+        {
+          "id": "preflight",
+          "description": "Preflight completo PASS."
+        },
+        {
+          "id": "chatlib",
+          "description": ":chatlib:test --offline PASS."
+        },
+        {
+          "id": "standard_tests",
+          "description": ":app:testStandardDebugUnitTest --offline PASS."
+        },
+        {
+          "id": "fdroid_tests",
+          "description": ":app:testFdroidDebugUnitTest --offline PASS."
+        },
+        {
+          "id": "offline_builds",
+          "description": "Compilazione offline Standard e F-Droid PASS."
+        },
+        {
+          "id": "incremental",
+          "description": "Secondo provisioning senza download o reinstallazioni superflue, con checksum verificati e componenti validi riusati."
+        },
+        {
+          "id": "sessions",
+          "description": "Due sessioni Cloud realmente indipendenti funzionano senza riparazioni manuali."
+        },
+        {
+          "id": "consistency",
+          "description": "Helper, Install script e Start Skill coerenti e verificati."
+        },
+        {
+          "id": "network",
+          "description": "Nessun errore DNS o proxy nel normale uso della toolchain; jitpack.io verificato entro la policy corrente."
+        }
+      ],
+      "verification_required": [
+        "Misurare spazio occupato prima/dopo, durata provisioning, download e cache riutilizzata.",
+        "Registrare identificativi delle sessioni e revisione effettiva della configurazione Cloud.",
+        "Riutilizzare prove precedenti solo se SHA e fingerprint pertinenti coincidono; distinguere runtime storico e istanza corrente.",
+        "Mantenere separati PASS, FAIL, BLOCKED e NON VERIFICATO; gate Cloud non osservabile impedisce DONE."
+      ],
+      "status": "IN_PROGRESS",
+      "authorization": {
+        "state": "GRANTED",
+        "authorized_by": "user",
+        "reference": "Richiesta utente: consolidare Codex Cloud Snapshot Lab esclusivamente JDK 21; collegamento a DEV-3.1 DONE e DEV-JDK-21 DONE",
+        "at": "2026-12-30T10:40:06Z",
+        "branch": "feature/identity-engine-complete"
+      },
+      "checkpoint": {
+        "sequence": 2,
+        "created_at": "2026-12-30T11:06:08Z",
+        "head": "0b290fbf669ad1010958bea43661dfae1c5ed2f3",
+        "branch": "feature/identity-engine-complete",
+        "summary": "JDK21 toolchain provisioned and preflight PASS; chatlib/Standard/F-Droid offline tests and builds PASS; second provisioning reuses caches; Cloud Install/Start fields and second independent session are inaccessible, so full task gate remains blocked.",
+        "next_action": "Commit and push infrastructure helpers plus evidence to the authorized feature branch; verify Actions on the exact SHA; keep DEV-3.2 BLOCKED until owner applies Cloud config and two independent sessions pass.",
+        "changed_paths": [
+          {
+            "path": "docs/DEV1_CODEX_STARTUP.md",
+            "git_status": " M",
+            "sha256": "728634b76527a13063d2cf7d52f5e8f7f7b7b786bf25c93ad8f6648501d7e52a"
+          },
+          {
+            "path": "docs/tasks/DEV-3.2.md",
+            "git_status": "??",
+            "sha256": "b7e21537ec60e55c1b2c68cbce0038922a0e0865e7b0fc3369e43b98901b4e79"
+          },
+          {
+            "path": "tools/codex_cloud_activate.sh",
+            "git_status": " M",
+            "sha256": "cdf1cea6d743bcf8e1b9c506dc058a3dea507fc81e076c8f5e06519112b4598c"
+          },
+          {
+            "path": "tools/codex_cloud_bootstrap.py",
+            "git_status": " M",
+            "sha256": "caf5e0daefac8284f62f415e147a5d562c8a3c2efbb3b39e19a8fc6d6b413fd5"
+          },
+          {
+            "path": "tools/codex_cloud_install_config.sh",
+            "git_status": " M",
+            "sha256": "2e729d81a906af38b5b7bc88ff45408103574f972c086c95fabdb84d4592a97c"
+          },
+          {
+            "path": "tools/codex_cloud_provision.sh",
+            "git_status": " M",
+            "sha256": "b29359dedfe0338756f31d559b1808dfd852e6f61ce837789e481fe447d2c0af"
+          },
+          {
+            "path": "tools/codex_cloud_start_skill.md",
+            "git_status": "??",
+            "sha256": "6bebb221544ad328a9911f9425a1edff056dad2b6d73fb93150662998c78ef40"
+          },
+          {
+            "path": "tools/test_codex_cloud_bootstrap.py",
+            "git_status": " M",
+            "sha256": "1f93c22ef57a8bac0aafc8ec065bb81721487d9ac9c872ed7cedb526c6784890"
+          }
+        ]
+      },
+      "evidence": [],
+      "impediments": [],
+      "source": "DEV-3.1 (storico preservato); DEV-JDK-21 (DONE)"
     }
   ],
   "events": [
@@ -2999,6 +3132,61 @@
           "ci_green": "CI #1795 sullo SHA esatto 14086f71; follow-up CI #1796 PASS",
           "lifecycle_report": "docs/tasks/DEV-JDK-21.md; checkpoint sospeso pre-acquisizione conservato; acceptance invariati"
         }
+      }
+    },
+    {
+      "seq": 105,
+      "revision": 83,
+      "task_id": "DEV-3.2",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "QUEUED",
+      "actor": "Codex",
+      "at": "2026-12-30T10:40:05Z",
+      "details": {
+        "linked_to": [
+          "DEV-3.1",
+          "DEV-JDK-21"
+        ],
+        "reason": "Incarico infrastrutturale collegato richiesto dall’utente; record DONE DEV-3.1 preservato."
+      }
+    },
+    {
+      "seq": 106,
+      "revision": 84,
+      "task_id": "DEV-3.2",
+      "operation": "READY",
+      "from_status": "QUEUED",
+      "to_status": "READY_FOR_CODEX",
+      "actor": "user",
+      "at": "2026-12-30T10:40:05Z",
+      "details": {}
+    },
+    {
+      "seq": 107,
+      "revision": 85,
+      "task_id": "DEV-3.2",
+      "operation": "ACQUIRE",
+      "from_status": "READY_FOR_CODEX",
+      "to_status": "IN_PROGRESS",
+      "actor": "user",
+      "at": "2026-12-30T10:40:06Z",
+      "details": {
+        "authorization_ref": "Richiesta utente: consolidare Codex Cloud Snapshot Lab esclusivamente JDK 21; collegamento a DEV-3.1 DONE e DEV-JDK-21 DONE",
+        "branch": "feature/identity-engine-complete"
+      }
+    },
+    {
+      "seq": 108,
+      "revision": 86,
+      "task_id": "DEV-3.2",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-30T11:06:08Z",
+      "details": {
+        "checkpoint_sequence": 2
       }
     }
   ]

@@ -1,10 +1,10 @@
-# DEV-1 / DEV-1.1 — avvio Codex e ambiente Cloud
+# Codex Cloud TIARCA — avvio e toolchain JDK 21
 
-DEV-1 è `DONE`. DEV-1.1 è `DONE` dopo un collaudo isolato in una root temporanea dello stesso ambiente TIARCA Cloud. La persistenza tra sessioni resta `NON VERIFICATO` e va controllata durante DEV-2, senza avviare sessioni dedicate.
+DEV-1, DEV-1.1 e DEV-JDK-21 sono `DONE`. La configurazione Cloud pubblicata non è modificabile con gli strumenti disponibili in questo task; il checkout contiene ora la configurazione proposta, mentre l'applicazione agli script Cloud e la persistenza cross-sessione richiedono ancora i passaggi espliciti in fondo a questo documento.
 
 ## Start Skill: selezione branch e ripristino runtime
 
-La selezione avviene prima di qualsiasi modifica: usare prima un branch esplicitamente autorizzato nel task o indicato dall'utente. Se manca, eseguire il comando `checkout` senza `--branch`: il bootstrap mostra i branch remoti attivi e Codex chiede quale usare. Non scegliere automaticamente `main`, `work` o un branch precedente. Il contenuto completo e branch-indipendente da inserire nel campo Cloud **Install script** è [tools/codex_cloud_install_config.sh](../tools/codex_cloud_install_config.sh); incollare il file intero, non il suo percorso come comando.
+La selezione avviene prima di ogni modifica: usare il branch esplicitamente autorizzato nel task o indicato dall'utente. Se manca, eseguire `checkout` senza `--branch`, mostrare i branch remoti e chiedere la scelta. Non scegliere automaticamente `main`, `work` o un branch precedente. Il testo completo proposto per Cloud **Start Skill** è [tools/codex_cloud_start_skill.md](../tools/codex_cloud_start_skill.md); il file completo per **Install script** è [tools/codex_cloud_install_config.sh](../tools/codex_cloud_install_config.sh).
 
 ```sh
 python3 tools/codex_cloud_bootstrap.py checkout --branch <branch-selezionato>
@@ -13,21 +13,27 @@ python3 tools/codex_cloud_bootstrap.py checkout --branch <branch-selezionato>
 
 Il comando controlla `origin`, worktree pulito, branch remoto esistente, HEAD/antenati e aggiorna solo con fast-forward. Se non è possibile recuperare lo script dal checkout iniziale, verificare `origin` e worktree, elencare i ref remoti, poi recuperare il branch scelto con `git fetch` e `git switch`; non eseguire reset o stash automatici. Un worktree sporco, un branch locale avanti/divergente, un branch già usato da un worktree concorrente o una divergenza HEAD fermano l'operazione senza rimuovere modifiche.
 
-Ogni avvio deve riapplicare le variabili shell: le variabili del processo di Install script non sono ereditate automaticamente da una nuova shell. In questa istanza l'attivatore fornito dal provisioning è `/workspace/scratch/tiarca/activate.sh`; usare JDK 17 perché CI e il source/target Java del progetto sono 17. JDK 21 è supportato per uso esplicito, non è il default.
+Ogni avvio riapplica le variabili nella nuova shell tramite l'unico helper versionato. I sorgenti app restano compatibili con Java 17, ma la toolchain Codex Cloud usa esclusivamente JDK 21:
 
 ```sh
 set -euo pipefail
-source /workspace/scratch/tiarca/activate.sh 17
+source tools/codex_cloud_activate.sh 21
 python3 tools/codex_cloud_bootstrap.py check --robolectric
 ```
 
-L'attivatore ripristina `JAVA_HOME`, `PATH`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `ANDROID_USER_HOME`, `GRADLE_HOME`, `GRADLE_USER_HOME`, il percorso Robolectric derivato dall'hash dello script e proxy Java. La cache Robolectric usa gli stessi JAR e checksum di `tools/prepare_robolectric_jars.sh`. Se il file di attivazione manca in un nuovo ambiente, fermarsi: ciò prova che lo script/asset Install non è stato ripristinato. Non scaricare né clonare un branch predefinito per sostituirlo.
+L'helper ripristina `JAVA_HOME`, `PATH`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `ANDROID_USER_HOME`, `GRADLE_HOME`, `GRADLE_USER_HOME`, il percorso Robolectric derivato dall'hash dello script e proxy/truststore JVM senza credenziali. Il preflight è read-only: non installa né scarica nulla. Se fallisce, registrare l'errore e lanciare il provisioning solo come passaggio esplicito dopo avere selezionato il branch.
 
 ## Install script: provisioning branch-indipendente
 
-Il provisioning non seleziona o cambia branch. `tools/codex_cloud_install_config.sh` contiene integralmente il provisioning recuperato e gli helper attuali; crea gli helper solo se assenti, confronta e preserva quelli già presenti, poi richiama `provision.sh`. Il provisioning prepara i runtime/cache in `/workspace/scratch/tiarca` e legge i requisiti dal checkout corrente. Questi file non appartengono al checkout Git; la loro presenza qui non prova la persistenza in un nuovo ambiente.
+Il provisioning non seleziona né cambia branch. `tools/codex_cloud_install_config.sh` è un entry point sottile che richiama il provisioner canonico nel checkout selezionato. `tools/codex_cloud_provision.sh` legge le versioni dal checkout, prepara esclusivamente JDK 21 e cache, verifica checksum, prova jitpack.io nella policy esistente e riscalda dipendenze/target Standard e F-Droid. L'attivatore canonico è `tools/codex_cloud_activate.sh`; non viene copiato in uno script concorrente sotto scratch.
 
-La configurazione Install deve contenere il file integrale sopra, non `python tools/codex_cloud_bootstrap.py setup` da un branch iniziale potenzialmente privo dello script. La versione: verifica i requisiti live da `app/build.gradle`, `build.gradle` e `gradle/wrapper/gradle-wrapper.properties`; predispone JDK 17 e 21; verifica e riusa Gradle 9.9.0 per SHA-256; installa solo componenti Android mancanti/incompatibili/danneggiati (Command-line Tools, platform 36, Build Tools 36.0.0, NDK 28.2.13676358, CMake 3.22.1); accetta le licenze ufficiali con `sdkmanager --licenses`; non pulisce cache valide. La risoluzione Maven/Gradle e la cache Robolectric checksum-verificata si eseguono dopo checkout con gli strumenti repository esistenti.
+Il file Install richiama il provisioner dal checkout montato e non contiene una seconda copia della logica. Il provisioner verifica e riusa Gradle per SHA-256; installa solo componenti Android mancanti/incompatibili/danneggiati e mantiene l'accettazione licenze nell'ambito del setup autorizzato; non cancella cache valide. Dopo il provisioning esegue i target online per popolare Gradle/Maven/JUnit/Hamcrest/Robolectric/JitPack e poi gli stessi target offline. Le versioni Android/Gradle sono lette da `app/build.gradle` e dal wrapper del checkout.
+
+## Configurazione Cloud e rollback
+
+La revisione effettiva dell'istanza corrente osservata durante DEV-3.2 è `spec_revision=1`, con source version `cecfgver_ddbe84a880a88196bc8db5026657dca3`; la policy è restricted, enforcement attivo, `jitpack.io` già consentito. L'API non mostra né modifica Install script/Start Skill e il desktop Cloud non è disponibile in questa chat. Quindi la configurazione precedente è ancora quella attiva e costituisce il rollback: non sovrascriverla finché il proprietario non salva una copia esportata dei due campi. Per applicare la proposta, conservare prima i campi precedenti, poi sostituire Install script con il file linkato sopra e impostare Start Skill sui comandi di selezione branch, `source tools/codex_cloud_activate.sh 21` e preflight read-only. Non cambiare network policy.
+
+La prova di due sessioni realmente indipendenti non è disponibile in questa istanza. Per chiudere DEV-3.2 servono due sessioni Cloud nuove con la configurazione aggiornata, i rispettivi identificativi, check/preflight e test offline; in una seconda esecuzione del provisioning vanno registrati zero download/reinstallazioni. Non dichiarare questi punti PASS sulla sola base dei file preparati.
 
 Per il runtime attuale le directory osservate sono `/workspace/scratch/tiarca/android-sdk`, `/workspace/scratch/tiarca/gradle`, `/workspace/scratch/tiarca/gradle-dist`, `/workspace/scratch/tiarca/android-user` e `/workspace/scratch/tiarca/robolectric` (quest'ultima sotto `GRADLE_USER_HOME`). L'API di stato Cloud non espone il tipo di mount o la persistenza cross-sessione: non dichiarare queste directory persistenti fino al test in un nuovo ambiente.
 

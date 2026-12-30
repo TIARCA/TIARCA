@@ -12,6 +12,9 @@ root=$(git -C "${TIARCA_PROJECT_ROOT:-$PWD}" rev-parse --show-toplevel 2>/dev/nu
 [[ -r $root/app/build.gradle && -r $root/gradle/wrapper/gradle-wrapper.properties ]] || root=/workspace/TIARCA
 cd "$root" || fail 'Checkout unavailable'
 [[ -r app/build.gradle && -r build.gradle && -r gradle/wrapper/gradle-wrapper.properties ]] || fail 'TIARCA checkout unavailable'
+if $check; then
+  exec python3 "$root/tools/codex_cloud_bootstrap.py" check --robolectric --root "$root"
+fi
 printf 'TIARCA_CHECKOUT=%s HEAD=%s BRANCH=%s\n' "$root" "$(git rev-parse HEAD)" "$(git branch --show-current)"
 [[ $(uname -m) == x86_64 ]] || fail 'Unsupported architecture'
 missing=0
@@ -38,7 +41,7 @@ sdk=${req[0]}; bt=${req[1]}; ndk=${req[2]}; cm=${req[3]}; agp=${req[4]}
 if [[ -z $bt ]]; then case $agp in 9.5.0) bt=36.0.0;; *) fail "Unknown AGP default: $agp";; esac; fi
 if ! $check; then mkdir -p "$B"/{jdks,download-cache,gradle-dist,gradle,android-user} "$S/cmdline-tools"; fi
 validjdk(){ [[ -x $1/bin/java && -x $1/bin/javac ]] && [[ $("$1/bin/javac" -version 2>&1 | sed -nE 's/^javac ([0-9]+).*/\1/p') == "$2" ]]; }
-for j in 17 21; do
+for j in 21; do
   if validjdk "$B/jdk-$j" "$j"; then echo "REUSE JDK $j"; continue; fi
   $check && fail "JDK $j missing or invalid"
   found=false
@@ -51,15 +54,30 @@ for j in 17 21; do
   $found && continue
   [[ ! -e $B/jdk-$j || -L $B/jdk-$j ]] || fail "Inspect invalid JDK directory $j"
   echo "INSTALL JDK $j"
-  fetch "https://api.adoptium.net/v3/assets/latest/$j/hotspot?architecture=x64&image_type=jdk&os=linux&vendor=eclipse" -o "$B/download-cache/jdk-$j.json"
-  mapfile -t a < <(python3 - "$B/download-cache/jdk-$j.json" <<'PY'
+  if fetch "https://api.adoptium.net/v3/assets/latest/$j/hotspot?architecture=x64&image_type=jdk&os=linux&vendor=eclipse" -o "$B/download-cache/jdk-$j.json"; then
+    mapfile -t a < <(python3 - "$B/download-cache/jdk-$j.json" <<'PY'
 import json,sys,re
 p=json.load(open(sys.argv[1]))[0]['binary']['package']
 assert p['link'].startswith('https://github.com/adoptium/')
 assert re.fullmatch(r'[a-fA-F0-9]{64}',p['checksum'])
 print(p['link']); print(p['checksum'])
 PY
-)
+    )
+  else
+    echo 'Adoptium metadata endpoint unavailable; resolving the signed GitHub release asset and its published SHA-256.' >&2
+    effective=$(curl -fLsS --retry 2 --connect-timeout 20 -o /dev/null -w '%{url_effective}' \
+      https://github.com/adoptium/temurin21-binaries/releases/latest) || fail 'Cannot resolve the allowed Temurin JDK 21 release'
+    tag=${effective##*/}
+    [[ $tag =~ ^jdk-21\.[0-9.]+\+[0-9]+$ ]] || fail 'Unexpected Temurin JDK 21 release tag'
+    encoded_tag=${tag/+/%2B}; asset_version=${tag#jdk-}; asset_version=${asset_version/+/_}
+    asset="OpenJDK21U-jdk_x64_linux_hotspot_${asset_version}.tar.gz"
+    base="https://github.com/adoptium/temurin21-binaries/releases/download/$encoded_tag"
+    checksum_text="$B/download-cache/jdk-$j.sha256.txt"
+    fetch "$base/$asset.sha256.txt" -o "$checksum_text" || fail 'Published Temurin JDK checksum unavailable'
+    digest=$(sed -nE 's/^([a-fA-F0-9]{64})[[:space:]].*/\1/p' "$checksum_text")
+    [[ $digest =~ ^[a-fA-F0-9]{64}$ ]] || fail 'Invalid published Temurin JDK checksum'
+    a=("$base/$asset" "$digest")
+  fi
   [[ ${#a[@]} == 2 ]] || fail 'Invalid JDK metadata'
   z=$B/download-cache/jdk-$j.tar.gz
   if ! sha "${a[1]}" "$z"; then fetch "${a[0]}" -o "$z.part"; sha "${a[1]}" "$z.part" || fail 'JDK checksum'; mv "$z.part" "$z"; fi
@@ -123,8 +141,8 @@ if ! $check; then
   ln -sfnT "$d" "$B/gradle-$v"
   echo "REUSE/VERIFIED Gradle wrapper cache via GRADLE_HOME (no duplicate distribution)"
 fi
-source "$B/activate.sh" 21
-p=$(python3 "$B/proxy-options.py" JAVA_OPTS)
+source "$root/tools/codex_cloud_activate.sh" 21
+p=$(python3 "$root/tools/codex_cloud_proxy_options.py" JAVA_OPTS)
 if [[ -n $p ]]; then export JAVA_OPTS="${JAVA_OPTS:-} $p"; fi
 m=$S/cmdline-tools/latest/bin/sdkmanager
 if [[ ! -x $m ]]; then
@@ -160,7 +178,11 @@ if [[ ! -s $S/licenses/android-sdk-license || ${#packages[@]} -gt 0 ]]; then
   fi
   if ((${#packages[@]})); then "$m" --sdk_root="$S" --install "${packages[@]}" </dev/null; fi
 fi
-for j in 17 21 17; do source "$B/activate.sh" "$j"; validjdk "$JAVA_HOME" "$j" || fail 'Activation'; [[ $(command -v javac) == "$JAVA_HOME/bin/javac" ]] || fail 'PATH activation'; done
+source "$root/tools/codex_cloud_activate.sh" 21 || fail 'JDK 21 activation'
+validjdk "$JAVA_HOME" 21 || fail 'JDK 21 activation'
+[[ $(command -v javac) == "$JAVA_HOME/bin/javac" ]] || fail 'PATH activation'
+echo 'CHECK jitpack.io using the active Cloud proxy policy'
+fetch --output /dev/null https://jitpack.io/ || fail 'jitpack.io is not reachable through the configured network/proxy'
 [[ -x $S/platform-tools/adb ]] && valid_platform && valid_build || fail 'SDK incomplete'
 { [[ -z $ndk ]] || valid_ndk; } || fail 'NDK incomplete'
 { [[ -z $cm ]] || valid_cmake; } || fail 'CMake incomplete'
@@ -169,3 +191,19 @@ if ! $check; then [[ $(gradle --version | sed -nE 's/^Gradle ([0-9.]+)$/\1/p') =
 printf 'SDK=%s NDK=%s CMake=%s BuildTools=%s Gradle=%s\n' "$sdk" "$ndk" "$cm" "$bt" "$v"
 echo ROBOLECTRIC_CACHE_NON_VERIFICATO
 echo TOOLCHAIN_CORE_READY
+if ! $check; then
+  python3 tools/codex_cloud_bootstrap.py setup --robolectric
+  warm_fingerprint=$(git ls-files -z -- '*.gradle' '*.gradle.kts' \
+      'gradle/wrapper/gradle-wrapper.properties' 'tools/prepare_robolectric_jars.sh' |
+    sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+  warm_marker="$B/gradle-warmup-fingerprint"
+  if [[ -s $warm_marker && $(cat "$warm_marker") == "$warm_fingerprint" ]]; then
+    echo "REUSE offline dependency warm-up fingerprint=$warm_fingerprint"
+  else
+    echo "CACHE Gradle/Maven/JUnit/Hamcrest/Robolectric/JitPack warm-up fingerprint=$warm_fingerprint"
+    ./gradlew --no-daemon :chatlib:test :app:testStandardDebugUnitTest :app:testFdroidDebugUnitTest :app:assembleStandardDebug :app:assembleFdroidDebug
+    ./gradlew --offline --no-daemon :chatlib:test :app:testStandardDebugUnitTest :app:testFdroidDebugUnitTest :app:assembleStandardDebug :app:assembleFdroidDebug
+    printf '%s\n' "$warm_fingerprint" > "$warm_marker.tmp"
+    mv "$warm_marker.tmp" "$warm_marker"
+  fi
+fi

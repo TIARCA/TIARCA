@@ -53,7 +53,7 @@ class BootstrapTests(unittest.TestCase):
         gradle.write_text("#!/bin/sh\necho 'Gradle 9.9.0'\n", encoding="utf-8")
         gradle.chmod(0o755)
 
-    def run_environment_check(self, java_major=17):
+    def run_environment_check(self, java_major=21):
         def fake_command(args, cwd, check=True):
             if args[0] == "/usr/bin/java":
                 output = f'openjdk version "{java_major}.0.1"\n'
@@ -103,10 +103,40 @@ class BootstrapTests(unittest.TestCase):
 
     def test_incompatible_java_version_fails_preflight(self):
         errors = self.run_environment_check(java_major=8)
-        self.assertTrue(any("JDK 17 or 21 required" in error for error in errors))
+        self.assertTrue(any("JDK 21 required" in error for error in errors))
 
     def test_java_21_is_supported(self):
         self.assertEqual([], self.run_environment_check(java_major=21))
+
+    def test_java_17_is_rejected_by_cloud_preflight(self):
+        errors = self.run_environment_check(java_major=17)
+        self.assertTrue(any("JDK 21 required" in error for error in errors))
+
+    def test_checkout_requirements_are_read_dynamically(self):
+        original = (bootstrap.ANDROID_API, bootstrap.BUILD_TOOLS_VERSION, bootstrap.NDK_VERSION,
+                    bootstrap.CMAKE_VERSION, bootstrap.GRADLE_VERSION)
+        self.addCleanup(lambda: (
+            setattr(bootstrap, "ANDROID_API", original[0]),
+            setattr(bootstrap, "BUILD_TOOLS_VERSION", original[1]),
+            setattr(bootstrap, "NDK_VERSION", original[2]),
+            setattr(bootstrap, "CMAKE_VERSION", original[3]),
+            setattr(bootstrap, "GRADLE_VERSION", original[4])))
+        app = self.root / "app"
+        wrapper = self.root / "gradle/wrapper"
+        app.mkdir()
+        wrapper.mkdir(parents=True)
+        (app / "build.gradle").write_text(
+            "compileSdk 35\nbuildToolsVersion '35.0.1'\nndkVersion '27.0.12077973'\n"
+            "cmake { version '3.25.0' }\n", encoding="utf-8")
+        (self.root / "build.gradle").write_text(
+            "classpath 'com.android.tools.build:gradle:8.12.0'\n", encoding="utf-8")
+        (wrapper / "gradle-wrapper.properties").write_text(
+            "distributionUrl=https\\://services.gradle.org/distributions/gradle-8.12-bin.zip\n",
+            encoding="utf-8")
+        bootstrap.load_checkout_requirements(self.root)
+        self.assertEqual(("35", "35.0.1", "27.0.12077973", "3.25.0", "8.12"),
+                         (bootstrap.ANDROID_API, bootstrap.BUILD_TOOLS_VERSION,
+                          bootstrap.NDK_VERSION, bootstrap.CMAKE_VERSION, bootstrap.GRADLE_VERSION))
 
     def test_valid_cache_is_reused_and_second_setup_does_not_install(self):
         valid = False

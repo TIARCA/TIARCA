@@ -32,7 +32,42 @@ NDK_VERSION = "28.2.13676358"
 CMAKE_VERSION = "3.22.1"
 GRADLE_VERSION = "9.9.0"
 MIN_PYTHON = (3, 9)
-SUPPORTED_JAVA = {17, 21}
+REQUIRED_JAVA = 21
+SUPPORTED_JAVA = {REQUIRED_JAVA}
+
+
+def load_checkout_requirements(root: Path) -> None:
+    """Set Android and Gradle requirements from the selected checkout."""
+    global ANDROID_API, BUILD_TOOLS_VERSION, NDK_VERSION, CMAKE_VERSION, GRADLE_VERSION
+    app = (root / "app" / "build.gradle").read_text(encoding="utf-8")
+    build = (root / "build.gradle").read_text(encoding="utf-8")
+    wrapper = (root / "gradle" / "wrapper" / "gradle-wrapper.properties").read_text(encoding="utf-8")
+
+    def one(pattern: str, text: str, label: str) -> str:
+        matches = re.findall(pattern, text, re.MULTILINE | re.DOTALL)
+        if len(matches) != 1 or not matches[0]:
+            raise BootstrapError(f"cannot determine exactly one {label} from selected checkout")
+        return matches[0]
+
+    ANDROID_API = one(r"^\s*compileSdk\s+(\d+)", app, "compileSdk")
+    build_tools = re.findall(r"^\s*buildToolsVersion\s+['\"]([^'\"]+)", app,
+                             re.MULTILINE)
+    if build_tools:
+        if len(build_tools) != 1:
+            raise BootstrapError("cannot determine exactly one Build Tools version from selected checkout")
+        BUILD_TOOLS_VERSION = build_tools[0]
+    else:
+        agp = one(r"com\.android\.tools\.build:gradle:([^'\"\s]+)", build, "AGP version")
+        # AGP 9.5 currently supplies Build Tools 36.0.0 by default. Fail closed
+        # for a future default that has not been reviewed in this helper.
+        defaults = {"9.5.0": "36.0.0"}
+        if agp not in defaults:
+            raise BootstrapError(f"Build Tools default for AGP {agp} is not recorded; set buildToolsVersion explicitly")
+        BUILD_TOOLS_VERSION = defaults[agp]
+    NDK_VERSION = one(r"^\s*ndkVersion\s+['\"]([^'\"]+)", app, "NDK version")
+    CMAKE_VERSION = one(r"cmake\s*\{[^}]*?\bversion\s+['\"]([^'\"]+)", app, "CMake version")
+    GRADLE_VERSION = one(r"^distributionUrl=.*?gradle-([0-9.]+)-bin\.zip$", wrapper,
+                         "Gradle wrapper version")
 
 
 class BootstrapError(RuntimeError):
@@ -251,7 +286,7 @@ def robolectric_artifacts(root: Path, java_major: int) -> list[tuple[str, str]]:
     elif java_major == 21:
         artifacts = artifacts[:6]
     else:
-        raise BootstrapError(f"Robolectric cache supports Java 17 or 21, not Java {java_major}")
+        raise BootstrapError(f"Robolectric cache in TIARCA Cloud requires Java {REQUIRED_JAVA}, not Java {java_major}")
     return artifacts
 
 
@@ -318,7 +353,7 @@ def check_environment(root: Path, *, require_robolectric: bool = False) -> list[
         result = command([java, "-version"], root, check=False)
         java_major = major_version(result.stdout, r'version\s+"?(?:1\.)?(\d+)')
     if java_major not in SUPPORTED_JAVA:
-        errors.append(f"JDK 17 or 21 required; found {java_major or 'unavailable'}")
+        errors.append(f"JDK {REQUIRED_JAVA} required; found {java_major or 'unavailable'}")
 
     gradle_home = Path(os.environ.get("GRADLE_USER_HOME", Path.home() / ".gradle")).expanduser()
     if gradle_binary(root, gradle_home) is None:
@@ -467,7 +502,7 @@ def setup(root: Path, *, require_robolectric: bool = False) -> None:
         result = command([java, "-version"], root, check=False)
         java_major = major_version(result.stdout, r'version\s+"?(?:1\.)?(\d+)')
     if sys.version_info[:2] < MIN_PYTHON or java_major not in SUPPORTED_JAVA:
-        raise BootstrapError("setup requires Python 3.9+ and an existing JDK 17 or 21; "
+        raise BootstrapError(f"setup requires Python 3.9+ and an existing JDK {REQUIRED_JAVA}; "
                              "host runtimes are never replaced automatically")
 
     sdk = android_sdk()
@@ -516,6 +551,8 @@ def main(argv: list[str] | None = None) -> int:
             print("Select a branch explicitly, then rerun: python tools/codex_cloud_bootstrap.py checkout --branch <name>")
             return 2
         root = repo_root(args.root)
+        if args.mode in {"check", "setup"}:
+            load_checkout_requirements(root)
         if args.mode == "checkout":
             ensure_checkout(args.branch, root)
             return 0
