@@ -33,7 +33,7 @@ class BootstrapTests(unittest.TestCase):
         manager.write_text("#!/bin/sh\necho '22.0'\n", encoding="utf-8")
         manager.chmod(0o755)
         (self.sdk / "cmdline-tools/latest/source.properties").write_text(
-            "Pkg.Revision=11.0\n", encoding="utf-8")
+            "Pkg.Revision=24.0\n", encoding="utf-8")
         cmake = self.sdk / "cmake/3.22.1/bin/cmake"
         cmake.parent.mkdir(parents=True)
         cmake.write_text("#!/bin/sh\necho 'cmake version 3.22.1'\n", encoding="utf-8")
@@ -101,10 +101,18 @@ class BootstrapTests(unittest.TestCase):
 
     def test_incompatible_command_line_tools_revision_fails_preflight(self):
         properties = self.sdk / "cmdline-tools/latest/source.properties"
-        properties.write_text("Pkg.Revision=24.0\n", encoding="utf-8")
+        properties.write_text("Pkg.Revision=11.0\n", encoding="utf-8")
         errors = self.run_environment_check()
-        self.assertTrue(any("Command-line Tools revision mismatch: expected 11.0, found 24.0" in error
+        self.assertTrue(any("Command-line Tools revision mismatch: expected 24.0, found 11.0" in error
                             for error in errors))
+
+    def test_command_line_tools_archive_pin_is_exact_and_integrity_checked(self):
+        self.assertEqual("17093898", bootstrap.CMDLINE_TOOLS_REVISION)
+        self.assertEqual("24.0", bootstrap.CMDLINE_TOOLS_PACKAGE_REVISION)
+        self.assertEqual("004febf4fc1c08a429c3a8bb9811ce5b48c69652", bootstrap.CMDLINE_TOOLS_SHA1)
+        provisioner = (Path(__file__).with_name("codex_cloud_provision.sh")).read_text(encoding="utf-8")
+        self.assertIn("commandlinetools-linux-17093898_latest.zip", provisioner)
+        self.assertIn("sha 004febf4fc1c08a429c3a8bb9811ce5b48c69652", provisioner)
 
     def test_missing_build_tools_are_detected_selectively(self):
         (self.sdk / "build-tools/36.0.0/aapt2").unlink()

@@ -13,7 +13,7 @@ Checkout is fail-closed: it verifies the TIARCA remote, worktree cleanliness, re
 
 ## Cloud setup and preflight
 
-The Cloud Install entry point delegates to the canonical provisioner in the selected checkout. The Start Skill activates the same checked-in helper. Provisioning prepares JDK 21, derives Android/Gradle requirements from the checkout, verifies checksums, and incrementally reuses valid Gradle, Android and Robolectric components. JVM proxy/truststore settings use the environment's existing configuration without embedding credentials. The read-only bootstrap check does not install or download components.
+The Cloud Install entry point delegates to the canonical provisioner in the selected checkout. The Start Skill activates the same checked-in helper. Provisioning prepares JDK 21, derives Android/Gradle requirements from the checkout, verifies checksums, and incrementally reuses valid Gradle, Android and Robolectric components. Android SDK Command-line Tools are pinned to package revision 24.0 and archive 17093898; setup verifies the Google-published SHA-1 before extraction, and preflight requires the exact package revision from `source.properties`. JVM proxy/truststore settings use the environment's existing configuration without embedding credentials. The read-only bootstrap check does not install or download components.
 
 ```sh
 source tools/codex_cloud_activate.sh 21
