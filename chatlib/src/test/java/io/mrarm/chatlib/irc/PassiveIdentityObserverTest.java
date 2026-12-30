@@ -9,6 +9,9 @@ import static org.junit.Assert.*;
 public class PassiveIdentityObserverTest {
     @Test public void realNameFlowsOnlyFromObservedJoinWhoWhoxAndWhoisFields() throws Exception {
         ServerConnectionData data=new ServerConnectionData();
+        data.setUserInfoApi(new io.mrarm.chatlib.user.SimpleUserInfoApi());
+        data.setMessageStorageApi(new io.mrarm.chatlib.message.SimpleMessageStorageApi());
+        data.onChannelJoined("#room");
         List<String> names=new ArrayList<>();
         data.setPassiveIdentityObserver(new PassiveIdentityObserver() {
             @Override public void observe(IRCCaseMapping mapping,String nick,String ident,String host,String account,
