@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "revision": 5,
+  "revision": 6,
   "current_task_id": "DEV-INFRA-MAIN",
   "tasks": [
     {
@@ -60,177 +60,17 @@
         "branch": "infra/dev-infra-main"
       },
       "checkpoint": {
-        "sequence": 3,
-        "created_at": "2026-12-30T12:05:50Z",
-        "head": "c4fb7fada6f39789ce76b7eb79fe26ee4449643f",
+        "sequence": 4,
+        "created_at": "2026-12-30T12:06:40Z",
+        "head": "a82cec9e4ac7132eae9618b823a7c5b4fcadf339",
         "branch": "infra/dev-infra-main",
-        "summary": "Ricognizione completa di 769 record e porting selettivo dei soli helper/workflow infrastrutturali; test lifecycle, bootstrap, context, diagnose, preflight, audit parsers, riproducibilità e Gradle PASS; preflight reale JDK21 PASS; Native Lua/JNI e stress 5/10/25/50 PASS. Android Standard/F-Droid locale BLOCKED da DNS dl.google.com; gate CI remoti pending.",
-        "next_action": "Eseguire preflight sul diff, commit e push del branch infra; creare PR verso main, attendere tutti i gate obbligatori PASS e una doppia build indipendente prima di integrare.",
+        "summary": "Commit infrastrutturale a82cec9e sul branch infra/dev-infra-main: 24 file helper/documentazione, quattro workflow selettivi e due adattamenti mixed; nessun file app/chatlib; audit locale exit 0 con warning upstream non verificato per DNS. Gate helper/JDK21 preflight/Native Lua PASS; Standard/F-Droid locali bloccati da DNS.",
+        "next_action": "Pubblicare infra/dev-infra-main e aprire PR verso main; attendere CI Standard/F-Droid, Native Lua, repository audit e doppia build indipendente PASS prima del merge.",
         "changed_paths": [
-          {
-            "path": ".github/workflows/ci.yml",
-            "git_status": " M",
-            "sha256": "eb284713e34cb18d710924023c7ac07db1bb470a561f31b99bc89dc78497552d"
-          },
-          {
-            "path": ".github/workflows/repository-audit.yml",
-            "git_status": "??",
-            "sha256": "e1f8cf6208af16b32692206f63eeeec358de7390d0186d857fb0190951e3529e"
-          },
-          {
-            "path": ".github/workflows/reproducible-audit.yml",
-            "git_status": " M",
-            "sha256": "6bc6465676b83891185a268069684afc5aa315a816abc68cfd7615f163e38889"
-          },
-          {
-            "path": ".github/workflows/reproducible-builds.yml",
-            "git_status": "??",
-            "sha256": "fd232909a67aa9cddcf3f97df6bde2b63e3e6a634eaba9dff0344bad24c4bdce"
-          },
-          {
-            "path": "AGENTS.md",
-            "git_status": " M",
-            "sha256": "740c14e1b7e15547b906f2af7ffc9f09c27de544dad4ffeb41bc8405a2608486"
-          },
-          {
-            "path": "docs/DEV_INFRASTRUCTURE.md",
-            "git_status": "??",
-            "sha256": "fa5163700980bb7060e89b5bcb243819eb510a1689a216291e256467b610a413"
-          },
-          {
-            "path": "docs/DEV_INFRA_MAIN_INVENTORY.md",
-            "git_status": "??",
-            "sha256": "fc630b1178cb9036dcc7ced72f1b708cef6e55b23e1b1b3b958c973a741b722b"
-          },
-          {
-            "path": "docs/DEV_INFRA_MAIN_inventory.tsv",
-            "git_status": "??",
-            "sha256": "7c698c5baf9fa22e913f3b69a61235dc0e894ab83cecfbe3c633841c14dcb829"
-          },
-          {
-            "path": "docs/audit/main-baseline.tsv",
-            "git_status": "??",
-            "sha256": "0fd9a2fbf95e9cb9a1dc32605196beac64b91430cfa96044c70c2d6ff2b78bd0"
-          },
           {
             "path": "docs/tasks/.registry.json.lock",
             "git_status": "??",
             "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-          },
-          {
-            "path": "docs/tasks/README.md",
-            "git_status": "??",
-            "sha256": "43e77a6bdba2e1041ee62c7fa5c6f2c5f8bb647c416486c062ed8b46d35b5d26"
-          },
-          {
-            "path": "docs/tasks/test_inventory.json",
-            "git_status": "??",
-            "sha256": "4c56843f5a06c2828328fe73f9c98c01be2dc7fec348a01811e29a0d7ca721e1"
-          },
-          {
-            "path": "tools/ci_gradle.py",
-            "git_status": "??",
-            "sha256": "df50d961027fb4a9ef2f1a0c5edb89e5a38599430f12ae5600d70464856eaddd"
-          },
-          {
-            "path": "tools/ci_maven_mirror.init.gradle",
-            "git_status": "??",
-            "sha256": "7a219908b4197f809f94cb156489cbfbd49b3bb7b182a8b2fd62a91c40786078"
-          },
-          {
-            "path": "tools/ci_reproducibility.py",
-            "git_status": "??",
-            "sha256": "65b9e242fe196611aafff9372bf49641ac73a4e72000dbe97c7966747dd935dd"
-          },
-          {
-            "path": "tools/codex_cloud_activate.sh",
-            "git_status": "??",
-            "sha256": "cdf1cea6d743bcf8e1b9c506dc058a3dea507fc81e076c8f5e06519112b4598c"
-          },
-          {
-            "path": "tools/codex_cloud_bootstrap.py",
-            "git_status": "??",
-            "sha256": "caf5e0daefac8284f62f415e147a5d562c8a3c2efbb3b39e19a8fc6d6b413fd5"
-          },
-          {
-            "path": "tools/codex_cloud_install_config.sh",
-            "git_status": "??",
-            "sha256": "2e729d81a906af38b5b7bc88ff45408103574f972c086c95fabdb84d4592a97c"
-          },
-          {
-            "path": "tools/codex_cloud_provision.sh",
-            "git_status": "??",
-            "sha256": "b29359dedfe0338756f31d559b1808dfd852e6f61ce837789e481fe447d2c0af"
-          },
-          {
-            "path": "tools/codex_cloud_proxy_options.py",
-            "git_status": "??",
-            "sha256": "ff71a26200c8fed8ec71f52f1675dd14f798c02206cef62e07378a6d900ad463"
-          },
-          {
-            "path": "tools/codex_cloud_start_skill.md",
-            "git_status": "??",
-            "sha256": "6bebb221544ad328a9911f9425a1edff056dad2b6d73fb93150662998c78ef40"
-          },
-          {
-            "path": "tools/context_pack.py",
-            "git_status": "??",
-            "sha256": "bfaab0cd644a74c416c973580990995d352fef9be957eee9bd31c56b0fb0b17e"
-          },
-          {
-            "path": "tools/diagnose_failure.py",
-            "git_status": "??",
-            "sha256": "92e4dfcac45579878507e1f66425bc6299c2f9270f83bff688baeadb566b6bc1"
-          },
-          {
-            "path": "tools/preflight.py",
-            "git_status": "??",
-            "sha256": "4bb50cf1364e0adb22316cb0d1a0ee35948e6cda750101bd03dfcf894d30d937"
-          },
-          {
-            "path": "tools/repository_audit.py",
-            "git_status": "??",
-            "sha256": "495feb3d2b16bfb9d8a4fb6bc3460bba9c2c3d7e7c3493c6af0347a9ed80d371"
-          },
-          {
-            "path": "tools/test_ci_gradle.py",
-            "git_status": "??",
-            "sha256": "209e879ff4b461c300b51d18ad069fed74754b6fe6aac9b2ed1026b4ebc51ee8"
-          },
-          {
-            "path": "tools/test_ci_reproducibility.py",
-            "git_status": "??",
-            "sha256": "b0bee6434b9fb75467fafcf875801f4ce26ed924929bdc1c55953b37536652ce"
-          },
-          {
-            "path": "tools/test_codex_cloud_bootstrap.py",
-            "git_status": "??",
-            "sha256": "8e473dcdad24fccfb6fad16648edcc554dd93cd45af3de38526547f44184a01b"
-          },
-          {
-            "path": "tools/test_context_pack.py",
-            "git_status": "??",
-            "sha256": "bd589101e5b98c1ffe7a1012dbf196658b2db09eb44ea657ff5ff52986120659"
-          },
-          {
-            "path": "tools/test_diagnose_failure.py",
-            "git_status": "??",
-            "sha256": "44cd78b4e28f9301ff8054cd06856bb154cd75e588eaf5896547b01445e721d7"
-          },
-          {
-            "path": "tools/test_preflight.py",
-            "git_status": "??",
-            "sha256": "f81ce9826a1dc5f124ef033e9cbea119f2f7930a3ed79c9fc2e04e5c489d1a52"
-          },
-          {
-            "path": "tools/test_repository_audit.py",
-            "git_status": "??",
-            "sha256": "190c0f6742e5a635f498ddb275ff1b9622111591d8e1c94243dfa67e68377908"
-          },
-          {
-            "path": "tools/test_task_lifecycle.py",
-            "git_status": " M",
-            "sha256": "455b27aa254a7a5d4f0f529d44e8de93d5c88f2cf75659356907f2d2fbec6689"
           }
         ]
       },
@@ -306,7 +146,20 @@
       "details": {
         "checkpoint_sequence": 3
       }
+    },
+    {
+      "seq": 6,
+      "revision": 6,
+      "task_id": "DEV-INFRA-MAIN",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-30T12:06:40Z",
+      "details": {
+        "checkpoint_sequence": 4
+      }
     }
   ],
-  "event_seq": 5
+  "event_seq": 6
 }
