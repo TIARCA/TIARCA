@@ -1,0 +1,25 @@
+// Opt-in CI fallback. Applied only on a retry; never changes the default
+// repositories of local, Candidate, F-Droid or release builds.
+import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+
+def mirrors = [
+    'google-us': 'https://maven-central.storage-download.googleapis.com/maven2/',
+    'google-eu': 'https://maven-central-eu.storage-download.googleapis.com/maven2/'
+]
+def endpoint = System.getProperty('tiarca.ci.maven.mirror')
+if (!mirrors.containsKey(endpoint)) {
+    throw new GradleException('Unknown CI Maven mirror: ' + endpoint)
+}
+def central = ['https://repo.maven.apache.org/maven2', 'https://repo1.maven.org/maven2']
+gradle.beforeProject { project ->
+    // Register before evaluating buildscript or ordinary project repositories.
+    // The init script is passed to the included plugin build too.
+    [project.buildscript.repositories, project.repositories].each { repositories ->
+        repositories.withType(MavenArtifactRepository).all { repository ->
+            if (repository.url != null && central.contains(repository.url.toString().replaceAll('/+$', ''))) {
+                repository.setUrl(mirrors[endpoint])
+                System.err.println("CI Maven mirror: " + project.path + " " + repository.name + " -> " + repository.url)
+            }
+        }
+    }
+}
