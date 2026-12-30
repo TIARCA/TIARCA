@@ -22,7 +22,7 @@ Rispettare [AGENTS.md](../AGENTS.md): un writer, controllare HEAD e parent attes
 
 Fonte: ricognizione dei repository GitHub TIARCA/TIARCA e tuxnowar/Federica precedente a DEV-0. Federica DEV-4 ha riportato riduzione del volume delle letture di orientamento 89,9–99,8% in tre scenari (3/3, nessuna omissione rilevata nei casi provati); non è una misura di quota, non è un risultato TIARCA e non è una promessa. Federica usa gpt-6-luna/medium come configurazione di riferimento, da verificare prima di un eventuale adattamento.
 
-TIARCA già possiede `tools/ci_gradle.py`, `install_pinned_gradle.sh`, `prepare_robolectric_jars.sh`, `repository_audit.py`, `ci_lua_stress.py`, `ci_reproducibility.py`, `identity_replay.py`, `perf_irc_fixture.py`, `run_android_benchmark.py`, `summarize_automod_v2.py` e workflow dedicati. CI riusa Gradle/Robolectric verificati, raggruppa invocazioni Gradle e può riusare prova Lua stress per PR con fingerprint esatto. Non sostituire strumenti funzionanti con duplicati. Gradle CI 9.9.0, JDK 17, SDK 36/min 28, NDK 28.2.13676358, CMake 3.22.1, Robolectric 4.17 nella ricognizione; sempre verificare live se rilevanti.
+TIARCA già possiede `tools/ci_gradle.py`, `install_pinned_gradle.sh`, `prepare_robolectric_jars.sh`, `repository_audit.py`, `ci_lua_stress.py`, `ci_reproducibility.py`, `identity_replay.py`, `perf_irc_fixture.py`, `run_android_benchmark.py`, `summarize_automod_v2.py` e workflow dedicati. CI riusa Gradle/Robolectric verificati, raggruppa invocazioni Gradle e può riusare prova Lua stress per PR con fingerprint esatto. Non sostituire strumenti funzionanti con duplicati. Gradle CI 9.9.0, JDK CI 21, sorgenti app Java 17 e chatlib Java 8, SDK 36/min 28, NDK 28.2.13676358, CMake 3.22.1, Robolectric 4.17 nella ricognizione; sempre verificare live se rilevanti.
 
 ## Fasi DEV
 
@@ -34,6 +34,8 @@ TIARCA già possiede `tools/ci_gradle.py`, `install_pinned_gradle.sh`, `prepare_
 | DEV-2 | DONE | Contratto, registro autorevole, lifecycle deterministico e validatore verificati; chiusura ed evidenze nel registro `docs/tasks/registry.json`, istruzioni in `docs/tasks/README.md`. DEV-3 e le attività funzionali restano non autorizzati/sospesi. |
 | DEV-3 | DONE | Inventario test/invarianti, selezione d'impatto fail-closed, riuso prove per SHA/fingerprint esatti e test sintetici integrati in CI. |
 | DEV-3.1 | DONE con criteri residui riesaminati | Revisione autorizzata ed evidenze disponibili documentate; recepimento automatico Start Skill, esecuzione integrale del nuovo Install script e persistenza cache fra sessioni restano NON VERIFICATI. |
+| DEV-JDK-21 | DONE | Workflow Standard/F-Droid/audit/reproducibility validati con JDK 21; sorgenti app Java 17 e chatlib Java 8 invariati. |
+| DEV-3.2 | BLOCKED | Provisioning JDK 21, preflight, test/build offline e idempotenza PASS nel runtime corrente; configurazione Install/Start Cloud non accessibile e due sessioni indipendenti NON VERIFICATE. Dettagli e passaggi residui in `docs/tasks/DEV-3.2.md`. |
 | DEV-4 | DONE | Context pack TIARCA e tre confronti misurati documentati; test mirati e CI completa PASS sul commit pubblicato. |
 | DEV-5 | DONE | Diagnostica compatta deterministica, test sintetici e casi CI reali; log/artifact referenziati, misure e limiti documentati; CI completa PASS sullo SHA pubblicato. |
 | DEV-6 | DONE | Collaudo integrato simulato su Identity/PVT, AutoMod/Lua e preset; confronto misurabile limitato ai dati DEV-4/5; residui, procedura operativa e proposta di ripresa registrati qui e nel registro autorevole. |

@@ -55,3 +55,13 @@ Runtime ID esposto: `ccarenv_b64_Y2NhcmVudl82NTZkZTNlMTAzZWM4MTkxYmJjMDE5Njg3ZjM
 4. Confermare che la normale toolchain non produca errori DNS/proxy e solo allora chiudere il gate `sessions` e rivalutare lo stato lifecycle.
 
 Fino a tali passaggi DEV-3.2 resta **BLOCKED**; i PASS locali sopra non certificano la configurazione effettiva di nuove sessioni Cloud.
+
+## GitHub Actions sullo SHA implementazione
+
+Gli esiti osservati sullo SHA `6b33073221d27835410125df51ef51c5ebefe118`:
+
+- [CI #1799](https://github.com/TIARCA/TIARCA/actions/runs/52737059519) — SUCCESS; Android Standard, test F-Droid, test Standard e Native Lua PASS.
+- [Repository audit #290](https://github.com/TIARCA/TIARCA/actions/runs/52737059525) — SUCCESS; lint Standard/F-Droid e audit immutable source inventory PASS.
+- [Riproducibilità #972](https://github.com/TIARCA/TIARCA/actions/runs/52737059531) — SUCCESS; `classify` PASS e `audit` SKIPPED per riuso della prova classificata. Non è registrata come una nuova doppia build APK effettivamente eseguita.
+
+Il report e la transizione lifecycle BLOCKED successivi sono soltanto documentazione/registro e non cambiano gli helper verificati sullo SHA sopra.

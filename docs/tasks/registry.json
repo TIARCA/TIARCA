@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 86,
-  "event_seq": 108,
-  "current_task_id": "DEV-3.2",
+  "revision": 88,
+  "event_seq": 110,
+  "current_task_id": null,
   "tasks": [
     {
       "id": "DEV-0",
@@ -1565,66 +1565,23 @@
         "Riutilizzare prove precedenti solo se SHA e fingerprint pertinenti coincidono; distinguere runtime storico e istanza corrente.",
         "Mantenere separati PASS, FAIL, BLOCKED e NON VERIFICATO; gate Cloud non osservabile impedisce DONE."
       ],
-      "status": "IN_PROGRESS",
+      "status": "BLOCKED",
       "authorization": {
-        "state": "GRANTED",
-        "authorized_by": "user",
-        "reference": "Richiesta utente: consolidare Codex Cloud Snapshot Lab esclusivamente JDK 21; collegamento a DEV-3.1 DONE e DEV-JDK-21 DONE",
-        "at": "2026-12-30T10:40:06Z",
-        "branch": "feature/identity-engine-complete"
+        "state": "NOT_AUTHORIZED"
       },
       "checkpoint": {
-        "sequence": 2,
-        "created_at": "2026-12-30T11:06:08Z",
-        "head": "0b290fbf669ad1010958bea43661dfae1c5ed2f3",
+        "sequence": 3,
+        "created_at": "2026-12-30T11:08:00Z",
+        "head": "6b33073221d27835410125df51ef51c5ebefe118",
         "branch": "feature/identity-engine-complete",
-        "summary": "JDK21 toolchain provisioned and preflight PASS; chatlib/Standard/F-Droid offline tests and builds PASS; second provisioning reuses caches; Cloud Install/Start fields and second independent session are inaccessible, so full task gate remains blocked.",
-        "next_action": "Commit and push infrastructure helpers plus evidence to the authorized feature branch; verify Actions on the exact SHA; keep DEV-3.2 BLOCKED until owner applies Cloud config and two independent sessions pass.",
-        "changed_paths": [
-          {
-            "path": "docs/DEV1_CODEX_STARTUP.md",
-            "git_status": " M",
-            "sha256": "728634b76527a13063d2cf7d52f5e8f7f7b7b786bf25c93ad8f6648501d7e52a"
-          },
-          {
-            "path": "docs/tasks/DEV-3.2.md",
-            "git_status": "??",
-            "sha256": "b7e21537ec60e55c1b2c68cbce0038922a0e0865e7b0fc3369e43b98901b4e79"
-          },
-          {
-            "path": "tools/codex_cloud_activate.sh",
-            "git_status": " M",
-            "sha256": "cdf1cea6d743bcf8e1b9c506dc058a3dea507fc81e076c8f5e06519112b4598c"
-          },
-          {
-            "path": "tools/codex_cloud_bootstrap.py",
-            "git_status": " M",
-            "sha256": "caf5e0daefac8284f62f415e147a5d562c8a3c2efbb3b39e19a8fc6d6b413fd5"
-          },
-          {
-            "path": "tools/codex_cloud_install_config.sh",
-            "git_status": " M",
-            "sha256": "2e729d81a906af38b5b7bc88ff45408103574f972c086c95fabdb84d4592a97c"
-          },
-          {
-            "path": "tools/codex_cloud_provision.sh",
-            "git_status": " M",
-            "sha256": "b29359dedfe0338756f31d559b1808dfd852e6f61ce837789e481fe447d2c0af"
-          },
-          {
-            "path": "tools/codex_cloud_start_skill.md",
-            "git_status": "??",
-            "sha256": "6bebb221544ad328a9911f9425a1edff056dad2b6d73fb93150662998c78ef40"
-          },
-          {
-            "path": "tools/test_codex_cloud_bootstrap.py",
-            "git_status": " M",
-            "sha256": "1f93c22ef57a8bac0aafc8ec065bb81721487d9ac9c872ed7cedb526c6784890"
-          }
-        ]
+        "summary": "Helpers and report published fast-forward at 6b330732; local offline gates, toolchain preflight and lifecycle/bootstrap suites PASS. CI #1799, audit #290 and reproducibility #972 are attached to that exact SHA; Cloud config remains unmodified and two independent sessions remain unavailable.",
+        "next_action": "Wait for CI #1799 and repository audit #290 on 6b330732; record workflow URLs/results, then keep DEV-3.2 BLOCKED for Cloud Install/Start application and two independent session evidence.",
+        "changed_paths": []
       },
       "evidence": [],
-      "impediments": [],
+      "impediments": [
+        "All local JDK 21 preflight, offline tests/builds, idempotency, CI #1799, audit #290 and reproducibility #972 on 6b330732 PASS. Full acceptance remains blocked because this chat cannot read/apply Cloud Install script or Start Skill fields, configuration revision remains 1, and no second independent Cloud session is available; preserve the prior Cloud config and do not claim DONE."
+      ],
       "source": "DEV-3.1 (storico preservato); DEV-JDK-21 (DONE)"
     }
   ],
@@ -3187,6 +3144,33 @@
       "at": "2026-12-30T11:06:08Z",
       "details": {
         "checkpoint_sequence": 2
+      }
+    },
+    {
+      "seq": 109,
+      "revision": 87,
+      "task_id": "DEV-3.2",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-30T11:08:00Z",
+      "details": {
+        "checkpoint_sequence": 3
+      }
+    },
+    {
+      "seq": 110,
+      "revision": 88,
+      "task_id": "DEV-3.2",
+      "operation": "TRANSITION",
+      "from_status": "IN_PROGRESS",
+      "to_status": "BLOCKED",
+      "actor": "Codex",
+      "at": "2026-12-30T11:13:53Z",
+      "details": {
+        "reason": "All local JDK 21 preflight, offline tests/builds, idempotency, CI #1799, audit #290 and reproducibility #972 on 6b330732 PASS. Full acceptance remains blocked because this chat cannot read/apply Cloud Install script or Start Skill fields, configuration revision remains 1, and no second independent Cloud session is available; preserve the prior Cloud config and do not claim DONE.",
+        "evidence": {}
       }
     }
   ]
