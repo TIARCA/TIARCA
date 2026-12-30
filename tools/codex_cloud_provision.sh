@@ -10,24 +10,6 @@ case ${1:-} in '') ;; --check-only) check=true;; *) exit 2;; esac
 fail(){ echo "TIARCA SETUP FAIL: $*" >&2; exit 1; }
 fetch(){ curl -fLsS --retry 2 --connect-timeout 20 "$@"; }
 sha(){ [[ -s $2 ]] && printf '%s  %s\n' "$1" "$2" | sha256sum -c --status; }
-warm_dependencies(){
-  local warm_fingerprint warm_marker
-  warm_fingerprint=$({
-    git ls-files -z -- '*.gradle' '*.gradle.kts' 'gradle/wrapper/gradle-wrapper.properties' \
-      'tools/prepare_robolectric_jars.sh' | sort -z | xargs -0 sha256sum
-    sha256sum tools/gradle_dependency_prefetch.init.gradle tools/prepare_gradle_dependencies.sh
-  } | sha256sum | cut -d' ' -f1)
-  warm_marker="$GRADLE_USER_HOME/tiarca/dependency-prefetch-fingerprint"
-  if [[ -s $warm_marker && $(cat "$warm_marker") == "$warm_fingerprint" ]]; then
-    echo "Dependency prefetch fingerprint matches; verifying the actual offline cache."
-  else
-    echo "Dependency prefetch fingerprint changed; verifying the actual offline cache."
-  fi
-  bash "$root/tools/prepare_gradle_dependencies.sh"
-  mkdir -p "$(dirname "$warm_marker")"
-  printf '%s\n' "$warm_fingerprint" > "$warm_marker.tmp"
-  mv "$warm_marker.tmp" "$warm_marker"
-}
 root=$(git -C "${TIARCA_PROJECT_ROOT:-$PWD}" rev-parse --show-toplevel 2>/dev/null) || root=/workspace/TIARCA
 [[ -r $root/app/build.gradle && -r $root/gradle/wrapper/gradle-wrapper.properties ]] || root=/workspace/TIARCA
 cd "$root" || fail 'Checkout unavailable'
@@ -42,7 +24,7 @@ if [[ -e $LAB/.snapshot-6MUXHNAW || -e $LAB/activate || -d $LAB/jdk21 || -d $LAB
     exec python3 "$root/tools/codex_cloud_bootstrap.py" check --robolectric --root "$root"
   fi
   python3 "$root/tools/codex_cloud_bootstrap.py" check --robolectric --root "$root"
-  warm_dependencies
+  echo 'SKIP full Gradle dependency prefetch; requested tasks provision missing dependencies on demand'
   exit 0
 fi
 if $check; then
@@ -220,5 +202,5 @@ echo ROBOLECTRIC_CACHE_NON_VERIFICATO
 echo TOOLCHAIN_CORE_READY
 if ! $check; then
   python3 tools/codex_cloud_bootstrap.py setup --robolectric
-  warm_dependencies
+  echo 'SKIP full Gradle dependency prefetch; requested tasks provision missing dependencies on demand'
 fi

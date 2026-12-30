@@ -94,11 +94,12 @@ class BootstrapTests(unittest.TestCase):
                               "/usr/bin/java" if name == "java" else None):
                 self.assertIsNotNone(bootstrap.gradle_binary(self.root, self.root / "empty-gradle-home"))
 
-    def test_dependency_prefetch_resolves_artifacts_offline_first_for_both_builds(self):
+    def test_full_dependency_prefetch_is_explicit_not_part_of_provisioning(self):
         root = Path(__file__).resolve().parents[1]
         resolver = (root / "tools/gradle_dependency_prefetch.init.gradle").read_text(encoding="utf-8")
         runner = (root / "tools/prepare_gradle_dependencies.sh").read_text(encoding="utf-8")
         provisioner = (root / "tools/codex_cloud_provision.sh").read_text(encoding="utf-8")
+        gradle_wrapper = (root / "tools/codex_cloud_gradle.sh").read_text(encoding="utf-8")
         self.assertIn("configuration.canBeResolved", resolver)
         self.assertIn("configuration.incoming.artifactView", resolver)
         self.assertIn("ProjectComponentIdentifier", resolver)
@@ -110,9 +111,10 @@ class BootstrapTests(unittest.TestCase):
         self.assertIn("resolve_build true app/ircSettingsPlugin", runner)
         self.assertIn("resolve_build false ''", runner)
         self.assertIn("resolve_build false app/ircSettingsPlugin", runner)
-        self.assertIn("prepare_gradle_dependencies.sh", provisioner)
-        self.assertNotIn(":app:testStandardDebugUnitTest", provisioner)
-        self.assertNotIn(":app:testFdroidDebugUnitTest", provisioner)
+        self.assertNotIn("prepare_gradle_dependencies.sh", provisioner)
+        self.assertIn("SKIP full Gradle dependency prefetch", provisioner)
+        self.assertIn("--preload-all", gradle_wrapper)
+        self.assertIn("exec bash tools/prepare_gradle_dependencies.sh", gradle_wrapper)
 
     def test_activation_and_provisioner_share_wrapper_distribution_home(self):
         root = Path(__file__).resolve().parents[1]

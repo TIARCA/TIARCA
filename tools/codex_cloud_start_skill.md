@@ -12,3 +12,20 @@
 
 4. The preflight never installs or downloads. If it fails, report the exact missing component and stop. Environment provisioning belongs to the Cloud Install script, which delegates to `tools/codex_cloud_provision.sh`; do not recreate or duplicate its logic in Start Skill.
 5. Continue only on JDK 21. Keep application Java source/target compatibility as declared by the selected checkout.
+
+## Gradle su richiesta
+
+Use the Cloud Gradle wrapper for requested build and test tasks. It runs the exact invocation offline first, then retries it online once only when Gradle reports an uncached dependency. Other failures are returned immediately without automatic recompilation or retesting.
+
+```sh
+tools/codex_cloud_gradle.sh :app:assembleStandardDebug
+tools/codex_cloud_gradle.sh :app:testStandardDebugUnitTest
+```
+
+The initial Cloud preflight stays lightweight and does not populate the full dependency cache. Full dependency preload remains an explicit option and uses the existing dependency graph resolver:
+
+```sh
+tools/codex_cloud_gradle.sh --preload-all
+```
+
+Do not make development progress depend on the Gradle dependency cache persisting between independent Cloud activities. The on-demand wrapper handles missing dependencies for each requested task.
