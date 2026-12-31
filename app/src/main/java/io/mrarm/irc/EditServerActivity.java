@@ -48,6 +48,7 @@ import java.util.List;
 import java.util.UUID;
 
 import io.mrarm.chatlib.dto.ChannelList;
+import io.mrarm.irc.config.AppSettings;
 import io.mrarm.irc.config.ClientCertificateManager;
 import io.mrarm.irc.config.IdentitySettings;
 import io.mrarm.irc.config.ServerCertificateManager;
@@ -419,6 +420,9 @@ public class EditServerActivity extends ThemedActivity {
             getSupportActionBar().setTitle(R.string.add_server);
             mServerSSLCertsButton.setVisibility(View.GONE);
             mServerHideJoinPartMessages.setChecked(true);
+            String[] defaultNicks = AppSettings.getDefaultNicks();
+            if (IdentitySettings.hasNickname(defaultNicks))
+                mServerNick.setItems(Arrays.asList(defaultNicks));
 
             String prefillName = getIntent().getStringExtra(ARG_NAME);
             if (prefillName != null)
@@ -510,6 +514,10 @@ public class EditServerActivity extends ThemedActivity {
                 !mSimpleAuthCheckbox.isChecked() || mSimpleAuthUserTouched)
             return;
         String[] nicks = mServerNick.getItems();
+        if (!IdentitySettings.hasNickname(nicks) &&
+                !IdentitySettings.hasNickname(AppSettings.getDefaultNicks()))
+            return;
+        nicks = IdentitySettings.resolveNewServerNicknames(nicks, AppSettings.getDefaultNicks());
         String nick = nicks.length > 0 ? nicks[0].trim() : "";
         if (nick.isEmpty())
             return;
@@ -753,7 +761,10 @@ public class EditServerActivity extends ThemedActivity {
         mEditServer.port = Integer.parseInt(mServerPort.getText().toString());
         mEditServer.ssl = mServerSSL.isChecked();
         String[] nicks = mServerNick.getItems();
-        if (IdentitySettings.hasNickname(nicks))
+        if (mIsNewServer)
+            mEditServer.nicks = Arrays.asList(IdentitySettings.resolveNewServerNicknames(
+                    nicks, AppSettings.getDefaultNicks()));
+        else if (IdentitySettings.hasNickname(nicks))
             mEditServer.nicks = Arrays.asList(nicks);
         else
             mEditServer.nicks = Arrays.asList(IdentitySettings.createAutomaticIdentity());
