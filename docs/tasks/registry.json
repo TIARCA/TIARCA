@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "revision": 134,
-  "event_seq": 156,
+  "revision": 135,
+  "event_seq": 157,
   "current_task_id": "IE-04",
   "tasks": [
     {
@@ -1780,52 +1780,22 @@
         "branch": "feature/identity-engine-complete"
       },
       "checkpoint": {
-        "sequence": 27,
-        "created_at": "2026-12-31T10:27:37Z",
-        "head": "3d2adcaa969eb75a5555227b0f0b3ad9656a32eb",
+        "sequence": 28,
+        "created_at": "2026-12-31T10:39:36Z",
+        "head": "7cea7823f1649e36195dded8ca9cfb66f584bb0e",
         "branch": "feature/identity-engine-complete",
-        "summary": "Commit 3d2adcaa: suite Standard/F-Droid PASS 1077/1077 each, ma CI Standard falliva nello step translation_structure_audit per sei stringhe browser mancanti nei file localizzati. Ripristinate/aggiunte sei traduzioni per otto locale; audit traduzioni PASS. Suite complete rieseguite dopo le modifiche: Standard e F-Droid PASS; CI del commit di fix da pubblicare.",
-        "next_action": "Committare e pubblicare fix localizzazioni con checkpoint, verificare tutti i gate CI sul nuovo SHA e aggiornare lo stato.",
+        "summary": "CI del 7cea7823: audit traduzioni PASS, lint F-Droid PASS; lint Standard segnalava il job di misura che invocava il test cache legacy eliminato. Aggiornato il job al workload IEv2 auditConsolidatedIdentityWorkload, verificato marker metrico localmente. Suite mirate e suite complete Standard/F-Droid rieseguite sul worktree aggiornato: 1077/1077 PASS per variante. Nuovo CI atteso sul commit di allineamento.",
+        "next_action": "Pubblicare l’aggiornamento del job di audit IEv2 e verificare tutti i gate CI sul nuovo SHA.",
         "changed_paths": [
           {
-            "path": "app/src/main/res/values-de/identity_browser.xml",
+            "path": ".github/workflows/repository-audit.yml",
             "git_status": " M",
-            "sha256": "e2ac6de7d9eaf79868fc83f58dec61901c2812ba2247e0356ccfeae6e9f23cbe"
+            "sha256": "de8e37bce2e1557e00913f83f1e7240a9bd9002879eb0637c1bb1ba3ccd9e5f2"
           },
           {
-            "path": "app/src/main/res/values-es/identity_browser.xml",
+            "path": "app/src/test/java/io/mrarm/irc/lua/LuaArchiveIdentityTest.java",
             "git_status": " M",
-            "sha256": "251bbbb54ea250585e7b4fb5709938f9421c08eb249f3edc68638022aa6b0da3"
-          },
-          {
-            "path": "app/src/main/res/values-fi/identity_browser.xml",
-            "git_status": " M",
-            "sha256": "4f706ea18e846a3d8b3c9383ace54bb080a7b72d066e44037525388fed429bdb"
-          },
-          {
-            "path": "app/src/main/res/values-fr/identity_browser.xml",
-            "git_status": " M",
-            "sha256": "865b72fe4c29d4e40c57c44b1405862a123ad4ab954de8c533a841ca1df0adac"
-          },
-          {
-            "path": "app/src/main/res/values-it/identity_browser.xml",
-            "git_status": " M",
-            "sha256": "6d83a459352b919c396329174634f161fe6323029e0b2d893dd1e96b6620dcef"
-          },
-          {
-            "path": "app/src/main/res/values-pl/identity_browser.xml",
-            "git_status": " M",
-            "sha256": "0ad515ee84c4dcace42b7da6abad1da0d52c6596fe2bb36de9adf5a84b1b9a41"
-          },
-          {
-            "path": "app/src/main/res/values-pt-rBR/identity_browser.xml",
-            "git_status": " M",
-            "sha256": "281fd7852613083ceb82ab3c468d09a09d6fa21324424cbaaed692ee218709d8"
-          },
-          {
-            "path": "app/src/main/res/values-ro/identity_browser.xml",
-            "git_status": " M",
-            "sha256": "c96ec6b2ba35bf2b607fe6accaedf63667cf2ec332e4d347759dbac0e8cf1a03"
+            "sha256": "456722a5f02274532810a71eae70ba6881bc51e90c73a1a3610414bfa8a53d2f"
           }
         ]
       },
@@ -4022,6 +3992,19 @@
       "at": "2026-12-31T10:27:37Z",
       "details": {
         "checkpoint_sequence": 27
+      }
+    },
+    {
+      "seq": 157,
+      "revision": 135,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T10:39:36Z",
+      "details": {
+        "checkpoint_sequence": 28
       }
     }
   ]

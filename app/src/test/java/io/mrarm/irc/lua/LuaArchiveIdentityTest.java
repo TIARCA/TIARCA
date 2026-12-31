@@ -220,13 +220,21 @@ public class LuaArchiveIdentityTest {
         java.util.List<IdentityRecognition.Event> events=new java.util.ArrayList<>();
         java.util.List<IdentityRecognition.Sample> samples=new java.util.ArrayList<>();
         for(int i=0;i<32;i++) {IdentityRecognition.Sample sample=observation(NET,"AuditNick"+i,"guest","host"+i,"auditAccount");samples.add(sample);events.add(new IdentityRecognition.Event(sample));}
-        assertTrue(archive.recordRecognitionBatch(events,IdentityArchive.generation()));
+        long observationStart=System.nanoTime();
+        boolean recorded=archive.recordRecognitionBatch(events,IdentityArchive.generation());
+        long observationNanos=System.nanoTime()-observationStart;
+        assertTrue(recorded);
+        long resolutionStart=System.nanoTime();
         long canonical=archive.findConsolidatedIdentity(samples.get(0),now);assertTrue(canonical>0);
         for(IdentityRecognition.Sample sample:samples)assertEquals(canonical,archive.findConsolidatedIdentity(sample,now));
+        long resolutionNanos=System.nanoTime()-resolutionStart;
         java.util.Set<String> nicks=new java.util.HashSet<>();
         for(IdentityArchive.ConsolidatedValue value:archive.consolidatedValues(canonical))
             if(value.type==io.mrarm.irc.identity.IdentityArchiveV2Schema.VALUE_NICK)nicks.add(value.value);
         assertEquals(32,nicks.size());
+        System.out.println("IDENTITY_IEV2_AUDIT samples="+samples.size()+" canonical_identities=1 nick_values="+nicks.size()+
+                " observation_batch_ns="+observationNanos+" resolution_batch_ns="+resolutionNanos+
+                " engine=IEv2 environment=robolectric_host");
     }
     @Test public void diagnosticAliasesComeFromCurrentConsolidatedIdentityValues() {
         IdentityRecognition.Sample current=observation(NET,"Current", "abcde","current.example","acct");

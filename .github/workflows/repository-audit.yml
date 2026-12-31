@@ -145,16 +145,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          printf 'Identity cache test tree: '
+          printf 'IEv2 identity workload test tree: '
           git rev-parse HEAD
-          python tools/ci_gradle.py :app:testStandardDebugUnitTest --tests 'io.mrarm.irc.lua.LuaArchiveIdentityTest.auditComponentCacheWorkload'
+          python tools/ci_gradle.py :app:testStandardDebugUnitTest --tests 'io.mrarm.irc.lua.LuaArchiveIdentityTest.auditConsolidatedIdentityWorkload'
           python - <<'PY'
           import pathlib, xml.etree.ElementTree as ET
           rows=[]
           for p in pathlib.Path("app/build/test-results/testStandardDebugUnitTest").glob("TEST-*.xml"):
               for node in ET.parse(p).getroot().iter("system-out"):
-                  rows.extend(line for line in (node.text or "").splitlines() if "IDENTITY_CACHE_AUDIT " in line)
-          if not rows: raise SystemExit("Identity cache audit measurement missing")
+                  rows.extend(line for line in (node.text or "").splitlines() if "IDENTITY_IEV2_AUDIT " in line)
+          if not rows: raise SystemExit("IEv2 identity workload measurement missing")
           print("\n".join(rows))
           PY
       - name: Analyze current Android application
