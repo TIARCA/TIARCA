@@ -40,6 +40,7 @@ import io.mrarm.irc.ThemedActivity;
 import io.mrarm.irc.util.AppFontManager;
 import io.mrarm.irc.R;
 import io.mrarm.irc.identity.IdentityArchive;
+import io.mrarm.irc.identity.IdentityArchiveV2Schema;
 import io.mrarm.irc.identity.IdentityArchiveSettings;
 import io.mrarm.irc.util.AppExecutors;
 import java.text.DateFormat;
@@ -55,7 +56,7 @@ import java.util.function.Function;
  * Never sends an IRC command, opens a PVT or changes moderation history.
  */
 public final class IdentityArchiveBrowser extends ThemedActivity {
-    private static final int PAGE=50, DETAIL_LIMIT=128;
+    private static final int PAGE=50;
     private static final long DAY_MS=86_400_000L;
     private static final String EXTRA_NETWORK="archive_network", EXTRA_NICK="archive_nick";
     private Context context;
@@ -82,33 +83,12 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
         final String text,nick,ident,host,account,details;
         final Runnable action;
         boolean expanded;
-        List<IdentityArchive.Mask> observations;
-        String archiveNetwork;
         Row(String text,Runnable action) {this(text,null,null,null,null,null,action);}
         Row(String text,String nick,String ident,String host,String account,String details,Runnable action) {
             this.text=text;this.nick=nick;this.ident=ident;this.host=host;
             this.account=account;this.details=details;this.action=action;
         }
         boolean identity() {return nick!=null||account!=null;}
-    }
-    private static final class NodeData {
-        final IdentityArchive.Snapshot snapshot;
-        final IdentityArchive.MembershipPage memberships;
-        final List<IdentityArchive.Mask> masks;
-        final java.util.Map<Long,IdentityArchive.Mask> linkedMasks;
-        NodeData(IdentityArchive.Snapshot snapshot,IdentityArchive.MembershipPage memberships,
-                 List<IdentityArchive.Mask> masks,java.util.Map<Long,IdentityArchive.Mask> linkedMasks) {
-            this.snapshot=snapshot;this.memberships=memberships;this.masks=masks;
-            this.linkedMasks=linkedMasks;
-        }
-    }
-    private static final class RelatedData {
-        final IdentityArchive.Candidates candidates;
-        final List<IdentityArchive.Snapshot> nodes;
-        final int total;
-        RelatedData(IdentityArchive.Candidates candidates,List<IdentityArchive.Snapshot> nodes,int total) {
-            this.candidates=candidates;this.nodes=nodes;this.total=total;
-        }
     }
     private static final class StaleArchive extends RuntimeException {}
 
@@ -367,19 +347,7 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
         // Only cross-network searches need a network label to disambiguate results.
         return network==null?scope(value)+"\n":"";
     }
-    private Row maskRow(IdentityArchive.Mask m,String scope,String extra,Runnable action) {
-        return new Row(shown(m.nick),m.nick,m.ident,m.host,m.account==null?"":m.account,
-                networkDetails(scope)+dates(m.firstSeen,m.lastSeen)
-                        +(extra==null||extra.isEmpty()?"":"\n"+extra),action);
-    }
-    private Row accountRow(IdentityArchive.AccountAnchor a,Runnable action) {
-        return new Row(a.account,null,null,null,a.account,networkDetails(a.network)
-                +dates(a.firstSeen,a.lastSeen),action);
-    }
     static boolean hasValue(String value) {return value!=null&&!value.isEmpty();}
-    static String fullMask(String nick,String ident,String host) {
-        return hasValue(nick)&&hasValue(ident)&&hasValue(host)?nick+"!"+ident+"@"+host:null;
-    }
     private TextView text(String value,int size,int color,boolean bold) {
         TextView v=new TextView(this);
         v.setText(value);v.setTextSize(size);v.setTextColor(color);
@@ -399,13 +367,10 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
             TextView label=text(row.text,15,primary,false);
             label.setPadding(dp(2),dp(10),dp(6),dp(10));
             card.addView(label);
-            if(row.action!=null) {
-                selectable(label);label.setOnClickListener(v->row.action.run());
-            }
+            if(row.action!=null) {selectable(label);label.setOnClickListener(v->row.action.run());}
             AppFontManager.applyToHierarchy(card);
             return card;
         }
-
         LinearLayout heading=new LinearLayout(this);
         heading.setGravity(Gravity.CENTER_VERTICAL);
         TextView title=text(row.text,17,primary,true);
@@ -418,153 +383,36 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
         if(hasValue(row.nick))copyOnHold(title,row.nick);
         else if(authenticated(row.account))copyOnHold(title,row.account);
 
-        LinearLayout fields=new LinearLayout(this);
-        fields.setOrientation(LinearLayout.VERTICAL);
-        if(row.observations!=null) {
-            groupField(row,fields,R.string.identity_browser_field_nick,row.observations,0);
-            groupField(row,fields,R.string.identity_browser_field_ident,row.observations,1);
-            groupField(row,fields,R.string.identity_browser_field_host,row.observations,2);
-            groupField(row,fields,R.string.identity_browser_field_account,row.observations,3);
-            groupField(row,fields,R.string.identity_browser_field_mask,row.observations,4);
-        } else {
-            if(row.nick!=null) {
-                line(fields);
-                copyField(fields,R.string.identity_browser_field_nick,shown(row.nick),row.nick,false);
-                line(fields);
-                copyField(fields,R.string.identity_browser_field_ident,shown(row.ident),row.ident,false);
-                line(fields);
-                copyField(fields,R.string.identity_browser_field_host,shown(row.host),row.host,false);
-            }
-            line(fields);
-            copyField(fields,R.string.identity_browser_field_account,accountLabel(row.account),
-                    authenticated(row.account)?row.account:null,false);
-            if(row.nick!=null) {
-                String mask=fullMask(row.nick,row.ident,row.host);
-                line(fields);
-                copyField(fields,R.string.identity_browser_field_mask,
-                        mask==null?tr(R.string.identity_browser_mask_unavailable):mask,mask,true);
-            }
+        LinearLayout fields=new LinearLayout(this);fields.setOrientation(LinearLayout.VERTICAL);
+        if(row.nick!=null) {
+            line(fields);copyField(fields,R.string.identity_browser_field_nick,shown(row.nick),row.nick);
+            line(fields);copyField(fields,R.string.identity_browser_field_ident,shown(row.ident),row.ident);
+            line(fields);copyField(fields,R.string.identity_browser_field_host,shown(row.host),row.host);
         }
+        line(fields);copyField(fields,R.string.identity_browser_field_account,accountLabel(row.account),
+                authenticated(row.account)?row.account:null);
         if(row.action!=null) {
-            Button related=new Button(this);
-            related.setAllCaps(false);
-            related.setText(row.nick!=null?R.string.identity_browser_details_action:
-                    R.string.identity_browser_find_account_observations);
-            related.setOnClickListener(v->row.action.run());
-            fields.addView(related);
+            Button details=new Button(this);details.setAllCaps(false);
+            details.setText(R.string.identity_browser_details_action);
+            details.setOnClickListener(v->row.action.run());fields.addView(details);
         }
         card.addView(fields);
         if(row.details!=null&&!row.details.isEmpty()) {
-            line(card);
-            TextView dates=text(row.details,12,secondary,false);
+            line(card);TextView dates=text(row.details,12,secondary,false);
             dates.setPadding(0,dp(8),dp(4),dp(2));card.addView(dates);
         }
         Runnable refresh=()->{
             fields.setVisibility(row.expanded?View.VISIBLE:View.GONE);
             expand.setRotation(row.expanded?180f:0f);
-            expand.setContentDescription(tr(row.expanded?R.string.identity_browser_collapse_card:
-                    R.string.identity_browser_expand_card));
+            expand.setContentDescription(tr(row.expanded?R.string.identity_browser_collapse_card:R.string.identity_browser_expand_card));
         };
         View.OnClickListener toggle=v->{row.expanded=!row.expanded;refresh.run();};
         heading.setOnClickListener(toggle);title.setOnClickListener(toggle);expand.setOnClickListener(toggle);
-        refresh.run();
-        AppFontManager.applyToHierarchy(card);
-        return card;
+        refresh.run();AppFontManager.applyToHierarchy(card);return card;
     }
-    private void groupField(Row owner,LinearLayout parent,int labelId,List<IdentityArchive.Mask> masks,int field) {
-        java.util.LinkedHashMap<String,Long> values=new java.util.LinkedHashMap<>();
-        for(IdentityArchive.Mask mask:masks) {
-            String value=field==0?mask.nick:field==1?mask.ident:field==2?mask.host:
-                    field==3?(authenticated(mask.account)?mask.account:null):fullMask(mask.nick,mask.ident,mask.host);
-            if(!hasValue(value))continue;
-            Long previous=values.get(value);
-            if(previous==null||mask.lastSeen>previous)values.put(value,mask.lastSeen);
-        }
-        line(parent);
-        if(values.isEmpty()) {copyField(parent,labelId,tr(R.string.identity_browser_unknown),null,field==4);return;}
-        LinearLayout group=new LinearLayout(this);group.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout heading=new LinearLayout(this);heading.setGravity(Gravity.CENTER_VERTICAL);
-        TextView label=text(tr(labelId),13,secondary,true);
-        label.setPadding(dp(3),dp(5),dp(5),dp(5));
-        heading.addView(label,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
-        LinearLayout entries=new LinearLayout(this);entries.setOrientation(LinearLayout.VERTICAL);
-        int index=0;
-        for(java.util.Map.Entry<String,Long> entry:values.entrySet()) {
-            LinearLayout item=new LinearLayout(this);item.setGravity(Gravity.CENTER_VERTICAL);
-            LinearLayout description=new LinearLayout(this);description.setOrientation(LinearLayout.VERTICAL);
-            TextView value=text(entry.getKey(),15,primary,false);
-            value.setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE);
-            description.addView(value);
-            if(entry.getValue()>0)description.addView(text(date(entry.getValue()),12,secondary,false));
-            item.addView(description,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
-            ImageButton copy=iconButton(R.drawable.ic_content_copy,tr(R.string.identity_browser_copy_field,tr(labelId)));
-            copy.setOnClickListener(v->copyValue(entry.getKey()));
-            item.addView(copy,new LinearLayout.LayoutParams(dp(48),dp(48)));
-            ImageButton moderate=iconButton(R.drawable.ic_operator_actions,tr(R.string.operator_actions));
-            boolean usable=field==3?OperatorCommandComposer.observedAccount(entry.getKey())
-                    :OperatorCommandComposer.archiveMask(field,entry.getKey())!=null;
-            moderate.setEnabled(usable);moderate.setAlpha(usable?1f:.3f);
-            if(usable)moderate.setOnClickListener(v->openArchiveModeration(owner,field,entry.getKey()));
-            item.addView(moderate,new LinearLayout.LayoutParams(dp(48),dp(48)));
-            if(index++==0)group.addView(item);else entries.addView(item);
-        }
-        if(values.size()>1) {
-            ImageButton expand=iconButton(R.drawable.ic_expand,tr(R.string.identity_browser_expand_card));
-            heading.addView(expand,new LinearLayout.LayoutParams(dp(48),dp(48)));
-            entries.setVisibility(View.GONE);
-            expand.setOnClickListener(v->{boolean open=entries.getVisibility()!=View.VISIBLE;
-                entries.setVisibility(open?View.VISIBLE:View.GONE);expand.setRotation(open?180f:0f);
-                expand.setContentDescription(tr(open?R.string.identity_browser_collapse_card:R.string.identity_browser_expand_card));});
-        }
-        group.addView(entries);
-        group.addView(heading,0);
-        parent.addView(group);
-    }
-
-    private void openArchiveModeration(Row row,int field,String value) {
-        final boolean account=field==3;
-        String mask=account?null:OperatorCommandComposer.archiveMask(field,value);
-        String nick=field==0?value:field==4?value.substring(0,value.indexOf('!')):row.nick;
-        if(!hasValue(row.archiveNetwork)||OperatorCommandComposer.archiveMask(0,nick)==null
-                ||(account?!OperatorCommandComposer.observedAccount(value):mask==null))return;
-        List<io.mrarm.irc.ServerConnectionInfo> servers=new ArrayList<>();
-        List<String> channels=new ArrayList<>(),labels=new ArrayList<>();
-        for(io.mrarm.irc.ServerConnectionInfo server:io.mrarm.irc.ServerConnectionManager.getInstance(context).getConnections()) {
-            if(!server.isConnected()||!row.archiveNetwork.equals(server.getIdentityArchiveNetwork())
-                    ||!(server.getApiInstance() instanceof io.mrarm.chatlib.irc.IRCConnection))continue;
-            io.mrarm.chatlib.irc.IRCConnection api=(io.mrarm.chatlib.irc.IRCConnection)server.getApiInstance();
-            if(account) {
-                io.mrarm.chatlib.irc.ServerSupportList support=api.getServerConnectionData().getSupportList();
-                OperatorCommandComposer.Dialect dialect=new OperatorCommandComposer.Dialect(support.getExtban(),support.getAccountExtban());
-                if(!dialect.supportsMatching('R'))continue;
-            }
-            for(String channel:api.getServerConnectionData().getJoinedChannelList()) {
-                if(!UserBottomSheetDialog.hasOperatorPrivileges(server,channel))continue;
-                servers.add(server);channels.add(channel);labels.add(server.getName()+" · "+channel);
-            }
-        }
-        if(labels.isEmpty()) {Toast.makeText(context,R.string.operator_no_eligible_channels,Toast.LENGTH_LONG).show();return;}
-        java.util.function.IntConsumer open=position->{
-            io.mrarm.irc.ServerConnectionInfo server=servers.get(position);
-            String channel=channels.get(position);
-            if(!server.isConnected()||!row.archiveNetwork.equals(server.getIdentityArchiveNetwork())
-                    ||!(server.getApiInstance() instanceof io.mrarm.chatlib.irc.IRCConnection)
-                    ||!UserBottomSheetDialog.hasOperatorPrivileges(server,channel)) {
-                Toast.makeText(context,R.string.operator_seq_stale,Toast.LENGTH_LONG).show();return;
-            }
-            new OperatorActionsComposerDialog(context,server,channel,nick,null,null,null,
-                    account?value:null,null,false).showArchiveDraft(mask,account);
-        };
-        if(labels.size()==1)open.accept(0);
-        else new AlertDialog.Builder(context).setTitle(R.string.operator_choose_channel)
-                .setItems(labels.toArray(new String[0]),(dialog,index)->open.accept(index))
-                .setNegativeButton(R.string.action_cancel,null).show();
-    }
-
-    private void copyField(LinearLayout parent,int labelId,String display,String raw,boolean mask) {
+    private void copyField(LinearLayout parent,int labelId,String display,String raw) {
         LinearLayout row=new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        if(mask)row.setBackground(rounded(highlight,outline,8));
         TextView label=text(tr(labelId),13,secondary,true);
         label.setPadding(dp(3),dp(5),dp(5),dp(5));
         // Vertical label + value uses the available width even in narrow
@@ -600,37 +448,6 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
     }
     private void copyOnHold(View view,String value) {
         if(hasValue(value))view.setOnLongClickListener(v->copyValue(value));
-    }
-    private String kind(String kind) {
-        switch(kind) {
-            case "ACCOUNT":return tr(R.string.identity_kind_account);
-            case "NICK_CHANGE":return tr(R.string.identity_kind_nick_change);
-            case "NICK_IDENT":return tr(R.string.identity_kind_nick_ident);
-            case "NICK_PROVIDER":return tr(R.string.identity_kind_nick_provider);
-            case "NICK_IP1":return tr(R.string.identity_kind_nick_ip1);
-            case "NICK_IP2":return tr(R.string.identity_kind_nick_ip2);
-            case "HOST_IDENT":return tr(R.string.identity_kind_host_ident);
-            case "IDENT_PROVIDER":return tr(R.string.identity_kind_ident_provider);
-            case "IDENT_IP1":return tr(R.string.identity_kind_ident_ip1);
-            case "IDENT_IP2":return tr(R.string.identity_kind_ident_ip2);
-            case "ACCOUNT_CHANGE":return tr(R.string.identity_kind_account_change);
-            case "CHGHOST":return tr(R.string.identity_kind_chghost);
-            default:return kind;
-        }
-    }
-    private String membershipText(IdentityArchive.Membership m,IdentityArchive.Mask linked) {
-        String detail;
-        if(m.other==0) detail=IdentityArchive.describeKey(m.kind,m.key);
-        else if(linked==null) detail=tr(R.string.identity_browser_link_unavailable);
-        else {
-            String mask=fullMask(linked.nick,linked.ident,linked.host);
-            detail=tr(R.string.identity_browser_linked_mask,mask==null?shown(linked.nick):mask)
-                    +"\n"+tr(R.string.identity_browser_account_value,accountLabel(linked.account));
-        }
-        // Links are undirected. Never label the other observation as the
-        // previous account or infer a login/logout direction from its ID.
-        return (m.blocked?tr(R.string.identity_browser_blocked):tr(R.string.identity_browser_active))
-                +" · "+kind(m.kind)+"\n"+detail+"\n"+tr(R.string.identity_browser_last,date(m.lastSeen));
     }
     private void showSearchControls() {
         searchControls.setVisibility(View.VISIBLE);
@@ -715,191 +532,64 @@ public final class IdentityArchiveBrowser extends ThemedActivity {
         IdentityArchive.SearchField f=lastField;
         int from=offset;
         boolean exact=lastExact;
-        load(g,a->a.searchGrouped(network,f,q,System.currentTimeMillis(),from,PAGE,exact),result->{
+        load(g,a->a.searchConsolidated(network,f,q,exact,from,PAGE),result->{
             List<Row> data=new ArrayList<>();
-            for(IdentityArchive.IdentityGroup group:result.groups) {
-                if(group.node==0) {
-                    IdentityArchive.AccountAnchor account=group.account;
-                    data.add(accountRow(account,()->showAccount(account.id,g)));
-                } else {
-                    IdentityArchive.Mask mask=group.observations.get(0);
-                    long first=Long.MAX_VALUE,last=0;
-                    for(IdentityArchive.Mask observation:group.observations) {
-                        first=Math.min(first,observation.firstSeen);last=Math.max(last,observation.lastSeen);
-                    }
-                    Row row=new Row(shown(mask.nick),mask.nick,mask.ident,mask.host,
-                            mask.account==null?"":mask.account,networkDetails(group.network)+dates(first,last),
-                            ()->showNode(group.node,g,this::returnToSearch));
-                    row.observations=group.observations;row.archiveNetwork=group.network;data.add(row);
-                }
+            for(IdentityArchive.ConsolidatedSnapshot identity:result.identities) {
+                String nick=identity.value(IdentityArchiveV2Schema.VALUE_NICK);
+                String ident=identity.value(IdentityArchiveV2Schema.VALUE_IDENT);
+                String host=identity.value(IdentityArchiveV2Schema.VALUE_HOST);
+                String account=identity.value(IdentityArchiveV2Schema.VALUE_ACCOUNT);
+                String title=!nick.isEmpty()?nick:!account.isEmpty()?account:!ident.isEmpty()?ident:host;
+                data.add(new Row(shown(title),nick,ident,host,account,
+                        networkDetails(identity.network)+dates(identity.lastSeen*1000L,identity.lastSeen*1000L),
+                        ()->showConsolidatedIdentity(identity.id,g,this::returnToSearch)));
             }
             if(from>0)data.add(new Row(tr(R.string.identity_browser_previous),()->searchPage(from-PAGE)));
             if(result.more)data.add(new Row(tr(R.string.identity_browser_next),()->searchPage(from+PAGE)));
-            int count=result.groups.size();
+            int count=result.identities.size();
             String summary=count==0?tr(R.string.identity_browser_no_results)
                     :tr(R.string.identity_browser_results,count);
             if(from>0||result.more)summary+=" · "+tr(R.string.identity_browser_page_short,from/PAGE+1);
             render(summary,data);
         });
     }
-    private void showAccount(long id,long g) {
-        showDetails(this::returnToSearch);
-        load(g,a->a.readAccountAnchor(id),account->{
-            if(account==null) {
-                render(tr(R.string.identity_browser_changed),Collections.emptyList());return;
-            }
+
+    private void showConsolidatedIdentity(long id,long g,Runnable back) {
+        showDetails(back);
+        load(g,a->a.readConsolidatedIdentity(id),identity->{
+            if(identity==null) {render(tr(R.string.identity_browser_changed),Collections.emptyList());return;}
             List<Row> data=new ArrayList<>();
-            data.add(accountRow(account,null));
-            data.add(new Row(tr(R.string.identity_browser_find_account_observations),()->{
-                selectField(IdentityArchive.SearchField.ACCOUNT.ordinal());
-                query.setText(account.account);submit();
-            }));
+            data.add(new Row(networkDetails(identity.network)+dates(identity.lastSeen*1000L,identity.lastSeen*1000L),null));
+            for(IdentityArchive.ConsolidatedValue value:identity.values) {
+                String label=valueLabel(value.type);
+                data.add(new Row(label+": "+shown(value.value),
+                        ()->confirmRemoveValue(id,value,g,back)));
+            }
             render("",data);
         });
     }
-    private void showNode(long id,long g,Runnable onBack) {
-        showNode(id,g,onBack,0);
+
+    private String valueLabel(int type) {
+        switch(type) {
+            case IdentityArchiveV2Schema.VALUE_NICK:return tr(R.string.identity_browser_field_nick);
+            case IdentityArchiveV2Schema.VALUE_IDENT:return tr(R.string.identity_browser_field_ident);
+            case IdentityArchiveV2Schema.VALUE_HOST:return tr(R.string.identity_browser_field_host);
+            case IdentityArchiveV2Schema.VALUE_ACCOUNT:return tr(R.string.identity_browser_field_account);
+            case IdentityArchiveV2Schema.VALUE_PROVIDER:return tr(R.string.identity_browser_value_provider);
+            case IdentityArchiveV2Schema.VALUE_IP1:return tr(R.string.identity_browser_value_ip1);
+            default:return tr(R.string.identity_browser_value_realname);
+        }
     }
 
-    private void showNode(long id,long g,Runnable onBack,int offset) {
-        showDetails(onBack);
-        load(g,a->{
-            long now=System.currentTimeMillis();
-            IdentityArchive.Snapshot s=a.readIdentity(id);
-            if(s==null)return null;
-            long cutoff=now-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
-            List<IdentityArchive.Mask> masks=new ArrayList<>();
-            if(a.retained(id))masks.addAll(s.masks);
-            else for(IdentityArchive.Mask m:s.masks)if(m.lastSeen>=cutoff)masks.add(m);
-            if(masks.isEmpty())return null;
-            IdentityArchive.MembershipPage memberships=a.inspectMemberships(id,now,offset,DETAIL_LIMIT);
-            java.util.Map<Long,IdentityArchive.Mask> linked=new java.util.HashMap<>();
-            // Bounded by the existing membership page, entirely on the I/O
-            // worker. The UI never exposes database IDs as identity values.
-            for(IdentityArchive.Membership m:memberships.rows) {
-                if(m.other==0||linked.containsKey(m.other))continue;
-                IdentityArchive.Snapshot other=a.readIdentity(m.other);
-                IdentityArchive.Mask newest=null;
-                if(other!=null&&s.network.equals(other.network)) {
-                    for(IdentityArchive.Mask mask:other.masks)
-                        if((mask.lastSeen>=cutoff||a.retained(m.other))&&(newest==null||mask.lastSeen>newest.lastSeen))newest=mask;
-                }
-                linked.put(m.other,newest);
-            }
-            return new NodeData(s,memberships,masks,linked);
-        },result->{
-            if(result==null) {render(tr(R.string.identity_browser_changed),Collections.emptyList());return;}
-            List<Row> data=new ArrayList<>();
-            data.add(new Row(tr(R.string.identity_browser_related),()->showRelated(id,g,0)));
-            for(IdentityArchive.Mask m:result.masks)data.add(maskRow(m,result.snapshot.network,null,null));
-            data.add(new Row(tr(R.string.identity_browser_exclude)+" / "+tr(R.string.identity_browser_restore),
-                    ()->showParameters(id,g,onBack,0)));
-            if(!result.snapshot.complete)data.add(new Row(tr(R.string.identity_browser_masks_limited),null));
-            if(result.memberships.rows.isEmpty())
-                data.add(new Row(tr(R.string.identity_browser_no_evidence),null));
-            else data.add(new Row(tr(R.string.identity_browser_evidence_help),null));
-            for(IdentityArchive.Membership m:result.memberships.rows) {
-                String description=membershipText(m,result.linkedMasks.get(m.other));
-                data.add(new Row(description,m.parameterBlocked?null:()->confirmEdit(m,g,onBack,description)));
-            }
-            if(offset>0)data.add(new Row(tr(R.string.identity_browser_previous),()->showNode(id,g,onBack,offset-DETAIL_LIMIT)));
-            if(!result.memberships.complete)
-                data.add(new Row(tr(R.string.identity_browser_next),()->showNode(id,g,onBack,offset+DETAIL_LIMIT)));
-            render(offset>0?tr(R.string.identity_browser_page_short,offset/DETAIL_LIMIT+1):"",data);
-        });
-    }
-    private void showRelated(long id,long g,int offset) {
-        showDetails(()->showNode(id,g,this::returnToSearch));
-        load(g,a->{
-            long now=System.currentTimeMillis();
-            IdentityArchive.Candidates candidates=a.relatedComplete(id,now);
-            List<IdentityArchive.Snapshot> nodes=new ArrayList<>();
-            long cutoff=now-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
-            int total=0;
-            for(long node:candidates.ids) {
-                IdentityArchive.Snapshot s=a.readIdentity(node);
-                if(s!=null&&!s.masks.isEmpty()&&(s.masks.get(0).lastSeen>=cutoff||a.retained(node))) {
-                    if(total>=offset&&nodes.size()<PAGE)nodes.add(s);
-                    total++;
-                }
-            }
-            return new RelatedData(candidates,nodes,total);
-        },result->{
-            List<Row> data=new ArrayList<>();
-            java.util.Set<String> nicks=new java.util.LinkedHashSet<>();
-            long cutoff=System.currentTimeMillis()-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
-            for(IdentityArchive.Snapshot s:result.nodes)
-                for(IdentityArchive.Mask m:s.masks)if(m.lastSeen>=cutoff)nicks.add(m.nick);
-            if(!nicks.isEmpty()) {
-                List<String> sample=new ArrayList<>(nicks);
-                int max=Math.min(32,sample.size());
-                data.add(new Row(tr(R.string.identity_browser_nicks,nicks.size(),
-                        android.text.TextUtils.join(", ",sample.subList(0,max)))
-                        +(sample.size()>max?" …":""),null));
-            }
-            for(IdentityArchive.Snapshot s:result.nodes) {
-                StringBuilder label=new StringBuilder();
-                if(s.id==id)label.append(tr(R.string.identity_browser_selected));
-                if(s.id!=id) {
-                    List<String> reasons=new ArrayList<>();
-                    for(IdentityArchive.Evidence edge:result.candidates.evidence)
-                        if(edge.to==s.id) {
-                            String reason=kind(edge.kind);
-                            if(!edge.key.isEmpty())reason+=" ("+IdentityArchive.describeKey(edge.kind,edge.key)+")";
-                            if(!reasons.contains(reason))reasons.add(reason);
-                        }
-                    if(!reasons.isEmpty())label.append(tr(R.string.identity_browser_path,
-                            android.text.TextUtils.join("; ",reasons.subList(0,Math.min(3,reasons.size()))))
-                            + (reasons.size()>3?" …":""));
-                }
-                data.add(maskRow(s.masks.get(0),s.network,label.toString(),
-                        ()->showNode(s.id,g,()->showRelated(id,g,offset))));
-            }
-            if(offset>0)data.add(new Row(tr(R.string.identity_browser_previous),()->showRelated(id,g,offset-PAGE)));
-            if(offset+PAGE<result.total)data.add(new Row(tr(R.string.identity_browser_next),()->showRelated(id,g,offset+PAGE)));
-            String summary=tr(R.string.identity_browser_related_count,result.total);
-            if(offset>0||offset+PAGE<result.total)summary+=" · "+tr(R.string.identity_browser_page_short,offset/PAGE+1);
-            render(summary,data);
-        });
-    }
-    private void showParameters(long id,long g,Runnable back,int offset){
-        load(g,a->a.parameters(id,System.currentTimeMillis(),offset,PAGE+1),page->{
-            boolean more=page.size()>PAGE;
-            if(more)page.remove(PAGE);
-            String[] labels=new String[page.size()];
-            boolean[] excluded=new boolean[page.size()];
-            String[] fields={tr(R.string.identity_browser_field_nick),tr(R.string.identity_browser_field_ident),
-                    tr(R.string.identity_browser_field_host),tr(R.string.identity_kind_account),"Provider","IP1","IP2"};
-            for(int i=0;i<page.size();i++){
-                IdentityArchive.Parameter p=page.get(i);
-                labels[i]=fields[p.field]+": "+p.value;excluded[i]=p.blocked;
-            }
-            AlertDialog.Builder dialog=new AlertDialog.Builder(context).setTitle(R.string.identity_browser_exclude)
-                    .setMultiChoiceItems(labels,excluded,(d,i,value)->excluded[i]=value)
-                    .setNegativeButton(android.R.string.cancel,null)
-                    .setPositiveButton(android.R.string.ok,(d,w)->load(g,a->a.setParameters(id,g,page,excluded),
-                            ok->{if(!ok)Toast.makeText(context,R.string.identity_browser_changed,Toast.LENGTH_SHORT).show();
-                                showNode(id,g,back);}));
-            if(more)dialog.setNeutralButton(R.string.identity_browser_next,(d,w)->showParameters(id,g,back,offset+PAGE));
-            else if(offset>0)dialog.setNeutralButton(R.string.identity_browser_previous,(d,w)->showParameters(id,g,back,0));
-            dialog.show();
-        });
-    }
-
-    private void confirmEdit(IdentityArchive.Membership m,long g,Runnable onBack,String description) {
-        new AlertDialog.Builder(context)
-                .setTitle(m.blocked?R.string.identity_browser_restore:R.string.identity_browser_exclude)
-                .setMessage(description+"\n\n"+tr(m.blocked?R.string.identity_browser_restore_confirm:
-                        R.string.identity_browser_exclude_confirm))
+    private void confirmRemoveValue(long id,IdentityArchive.ConsolidatedValue value,long g,Runnable back) {
+        new AlertDialog.Builder(context).setTitle(R.string.identity_browser_remove_value)
+                .setMessage(tr(R.string.identity_browser_remove_value_confirm)+"\n\n"+shown(value.value))
                 .setNegativeButton(android.R.string.cancel,null)
-                .setPositiveButton(android.R.string.ok,(d,w)->{
-                    if(!alive())return;
-                    load(g,a->a.setMembershipBlocked(m,g,System.currentTimeMillis(),!m.blocked),ok->{
-                        if(!ok) {
-                            render(tr(R.string.identity_browser_changed),Collections.singletonList(
-                                    new Row(tr(R.string.identity_browser_back),()->showNode(m.node,g,onBack))));
-                        } else showNode(m.node,g,onBack);
-                    });
-                }).show();
+                .setPositiveButton(R.string.identity_browser_remove_value,(d,w)->load(g,
+                        a->a.removeConsolidatedValue(id,value.type,value.value),removed->{
+                            if(removed)showConsolidatedIdentity(id,g,back);
+                            else render(tr(R.string.identity_browser_changed),Collections.emptyList());
+                        })).show();
     }
+
 }

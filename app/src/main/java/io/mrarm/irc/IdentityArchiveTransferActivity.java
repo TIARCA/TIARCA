@@ -154,7 +154,7 @@ public abstract class IdentityArchiveTransferActivity extends ThemedActivity {
                 if(destination==null)throw new IOException("No export stream");
                 try(ZipOutputStream zip=new ZipOutputStream(destination);
                     FileInputStream input=new FileInputStream(snapshot)) {
-                    zip.putNextEntry(new ZipEntry("identity.sqlite"));
+                    zip.putNextEntry(new ZipEntry("identity-v2.sqlite"));
                     byte[] buffer=new byte[32768];int count;
                     while((count=input.read(buffer))!=-1)zip.write(buffer,0,count);
                     zip.closeEntry();

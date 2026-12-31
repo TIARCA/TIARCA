@@ -33,7 +33,8 @@ public final class IdentityCollector implements PassiveIdentityObserver {
     private final String transport = java.util.UUID.randomUUID().toString();
     private long serial, scopeGeneration=-1;
     private static final class Session {
-        final String scope,ident,host;
+        final String scope;
+        String ident,host;
         final IRCCaseMapping mapping;
         String nick,authenticated="";
         Session(String scope,IRCCaseMapping mapping,String nick,String ident,String host) {
@@ -130,11 +131,12 @@ public final class IdentityCollector implements PassiveIdentityObserver {
                 scopes.remove(key);
                 return;
             }
+            // The protocol transition itself is the evidence of continuity. Reusing the
+            // existing session token allows the archive transaction to join both sides;
+            // account/host changes alone outside this event never receive that privilege.
             Session afterSession=session;
-            if(!session.matches(mapping,next.ident,next.host)||conflict(session,next.account)) {
-                afterSession=fresh(mapping,next.nick,next.ident,next.host);
-            }
             noteAccount(afterSession,next.account);
+            afterSession.ident=next.ident;afterSession.host=next.host;
             afterSession.nick=next.nick;
             scopes.remove(key);
             scopes.put(nickKey(mapping,newNick),afterSession);

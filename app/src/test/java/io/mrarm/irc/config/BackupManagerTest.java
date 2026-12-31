@@ -93,7 +93,7 @@ public class BackupManagerTest {
     @Test
     public void identityArchivePreferencesRoundTripButDerivedDataIsCleared() throws Exception {
         io.mrarm.irc.identity.IdentityArchiveSettings.setEnabled(context, true);
-        io.mrarm.irc.identity.IdentityArchiveSettings.setRetentionDays(context, 14);
+        io.mrarm.irc.identity.IdentityArchiveSettings.setRetentionDays(context, 15);
         io.mrarm.irc.identity.IdentityArchiveSettings.setSizeLimitMb(context, 128);
         io.mrarm.irc.identity.IdentityArchiveSettings.setExpiryDays(context, 90);
         io.mrarm.irc.identity.IdentityArchive archive =
@@ -108,9 +108,9 @@ public class BackupManagerTest {
         assertTrue(archive.recordRecognitionBatch(java.util.Collections.singletonList(
                 new io.mrarm.irc.identity.IdentityRecognition.Event(sample)),
                 io.mrarm.irc.identity.IdentityArchive.generation()));
-        long id=archive.findObservationNode(sample);
-        assertTrue("Enabled archive must create a positive identity ID",id>0);
-        assertNotNull(archive.readIdentity(id));
+        long id=archive.findConsolidatedIdentity(sample,now);
+        assertTrue("Enabled archive must create a positive IEv2 identity ID",id>0);
+        assertTrue(archive.hasConsolidatedIdentity(id));
         File backup = temporaryFolder.newFile("identity-settings.zip");
         backup.delete();
         BackupManager.createBackup(context, backup, null);
@@ -120,10 +120,10 @@ public class BackupManagerTest {
         io.mrarm.irc.identity.IdentityArchiveSettings.setExpiryDays(context, 0);
         BackupManager.restoreBackup(context, backup, null);
         assertTrue(io.mrarm.irc.identity.IdentityArchiveSettings.isEnabled(context));
-        assertEquals(14, io.mrarm.irc.identity.IdentityArchiveSettings.retentionDays(context));
+        assertEquals(15, io.mrarm.irc.identity.IdentityArchiveSettings.retentionDays(context));
         assertEquals(128, io.mrarm.irc.identity.IdentityArchiveSettings.sizeLimitMb(context));
         assertEquals(90, io.mrarm.irc.identity.IdentityArchiveSettings.expiryDays(context));
-        assertNull(archive.readIdentity(id));
+        assertFalse(archive.hasConsolidatedIdentity(id));
         archive.clear();
         DefaultPreferences.get(context).edit()
                 .remove(io.mrarm.irc.identity.IdentityArchiveSettings.ENABLED)

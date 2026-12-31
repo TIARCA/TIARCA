@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "revision": 110,
-  "event_seq": 132,
+  "revision": 132,
+  "event_seq": 154,
   "current_task_id": "IE-04",
   "tasks": [
     {
@@ -1780,22 +1780,227 @@
         "branch": "feature/identity-engine-complete"
       },
       "checkpoint": {
-        "sequence": 3,
-        "created_at": "2026-12-30T18:33:34Z",
-        "head": "567281ccfcccf60599ef04dadb86ccefd27ba9dc",
+        "sequence": 25,
+        "created_at": "2026-12-31T10:12:06Z",
+        "head": "b49868af24b9a39f0b16204886ea079e094dc2d2",
         "branch": "feature/identity-engine-complete",
-        "summary": "Modifiche IE-04 conservate e verificate prima della pubblicazione. git diff --check e test lifecycle PASS; IdentityRecognitionTest e test Gradle Android NON VERIFICATI per JDK senza javac, Gradle/SDK assenti nel percorso canonico.",
-        "next_action": "Riprendere implementazione IEv2 dopo aggiornamento manuale dello Snapshot Lab; nessun ulteriore cambiamento al codice in questo checkpoint.",
+        "summary": "Cutover IEv2: browser, export/import, reset selettivo e facade nativa implementati; benchmark comparativo registrato. Due aspettative V2 su owner PVT namespace obsolete aggiornate; suite mirata IdentityArchive/V2Schema/Browser/CutoverReset PASS. Full Standard iniziale rilevava 2 FAIL solo su tali aspettative; fix verificato.",
+        "next_action": "Eseguire suite complete Standard e F-Droid, correggere regressioni reali, poi audit finale e gate CI.",
         "changed_paths": [
+          {
+            "path": "app/src/main/java/io/mrarm/chatlib/android/storage/PrivateHistoryScope.java",
+            "git_status": " M",
+            "sha256": "33f4b35509fa1a25bf06feceac7d17e8ae0e0d66822b6d820b7ab2fbabf7cef7"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/chatlib/android/storage/SQLiteMessageStorageApi.java",
+            "git_status": " M",
+            "sha256": "da77b70fbac119034133e6505026f8b78a1fcbe76f7f95a9943589cd9d391d50"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/ChatLogStorageManager.java",
+            "git_status": " M",
+            "sha256": "8d2e30ad2eba989fe4a997b8deae866aaab1fb5625d646c15d34db27b1eec20e"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/IRCApplication.java",
+            "git_status": " M",
+            "sha256": "a7bd88794161c91b9a278f097ce918bc3f18080e4c637efde6e183cbf653c2f9"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/IdentityArchiveTransferActivity.java",
+            "git_status": " M",
+            "sha256": "4db592226665912ee1f1ea38fba8b36fcb21bb5679e8c30dfb7d0083c99d7520"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/ServerConnectionInfo.java",
+            "git_status": " M",
+            "sha256": "86b0bec6c0cd8112142ed6022418ad666cf7e5a8c45975fae4b2bcd91b78ae20"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/StorageSettingsAdapter.java",
+            "git_status": " M",
+            "sha256": "18e1d8c5d23e9fb070f9ca834fbf9c044c35c524d41b585f6f48a1dca100bba9"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/dialog/IdentityArchiveBrowser.java",
+            "git_status": " M",
+            "sha256": "18a5a8cd7e535c32f8d74f9bc882264450f25f7123e0ec40dab1a69e4b64c2f9"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/identity/IdentityArchive.java",
+            "git_status": " M",
+            "sha256": "1e44e8b3254dcfee27dad5dcebf8217844a1409c7a652004a077af06843b13d8"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/identity/IdentityArchiveImport.java",
+            "git_status": " M",
+            "sha256": "3db2fd39f9287e66d4a37f181024e89c1b28f17031b8f0aec5a0dd1bf67eb04a"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/identity/IdentityArchiveSettings.java",
+            "git_status": " M",
+            "sha256": "4dba99c3fabef4b99f1b8ae2f63f709518c4c4ef20ceac6f15ab619b3f39b16f"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/identity/IdentityArchiveV2Schema.java",
+            "git_status": "??",
+            "sha256": "8e9e5568c5d58c6da19d9220924eee3886fa033efe2944c4701edbf6cfba96e6"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/identity/IdentityArchiveV2Store.java",
+            "git_status": "??",
+            "sha256": "b22fd0fe712052e079781a37a5560eaf6e2e651450ca3119ba298ca1503ee72e"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/identity/IdentityCollector.java",
+            "git_status": " M",
+            "sha256": "bebcab51b9802d57284ad04de5dc1c0cb371d2b4e0f264efa8f2561f58ab5964"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/identity/IdentityCutoverReset.java",
+            "git_status": "??",
+            "sha256": "e70e7eeb126987a4a08bb7e5fadc062604de256f9dd0dcc6f97f2da0e11cda21"
+          },
           {
             "path": "app/src/main/java/io/mrarm/irc/identity/IdentityRecognition.java",
             "git_status": " M",
-            "sha256": "3a4afeceb6d4aa81d0900b4aa2877770ced32c470a601ad0b1292cd39ba6c218"
+            "sha256": "d015fcea7faa67deb13133f8c82778e546c102d27ca227e39a4dd1b920403d53"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/identity/PrivateHistoryManager.java",
+            "git_status": " M",
+            "sha256": "515079f34d7097d95d31bd1472206cf866a66755145cd969e1cf0e9fcafd3555"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/identity/PrivateHistoryRouter.java",
+            "git_status": " M",
+            "sha256": "0229d43b6fa61749f6da0b1abc4c4eb04c670a0f96ca7341318a40e9c7f186c7"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/lua/LuaArchiveIdentity.java",
+            "git_status": " M",
+            "sha256": "ff5df5cce4d096b4fe3827537894784b0bcdf7344e05a4f53eeebd8afec81a8f"
+          },
+          {
+            "path": "app/src/main/res/values-de/identity_browser.xml",
+            "git_status": " M",
+            "sha256": "f17c8d2ca31fa4e9f36c00f8a433069b6909266370e05ed931add5e751607239"
+          },
+          {
+            "path": "app/src/main/res/values-es/identity_browser.xml",
+            "git_status": " M",
+            "sha256": "ce6bba5a6cf09d9f8825753378362f0376c35fc8dd49d44aaae347a2d17d1224"
+          },
+          {
+            "path": "app/src/main/res/values-fi/identity_browser.xml",
+            "git_status": " M",
+            "sha256": "e1cfd3c55f7d20dadbe97c0b7e12dbe46c7de36905c54ae16e07fad4b1bdf9d0"
+          },
+          {
+            "path": "app/src/main/res/values-fr/identity_browser.xml",
+            "git_status": " M",
+            "sha256": "82ba148b9face6e6350672d07a3b898d9d4ea2721b556157eb0b314af8515562"
+          },
+          {
+            "path": "app/src/main/res/values-it/identity_browser.xml",
+            "git_status": " M",
+            "sha256": "741261de98b7b42a17e2ac85d20b66057b1f57c52b8920fb3c8d5a72132df563"
+          },
+          {
+            "path": "app/src/main/res/values-pl/identity_browser.xml",
+            "git_status": " M",
+            "sha256": "4a6ac519f1dfc24a5a60aed8147cdc7f7e94860c4c394f8604b2f8eea6b1206a"
+          },
+          {
+            "path": "app/src/main/res/values-pt-rBR/identity_browser.xml",
+            "git_status": " M",
+            "sha256": "5065e6faebbff80207c0ff6e1205b921f983e45f4a73da5e616cae05d251b704"
+          },
+          {
+            "path": "app/src/main/res/values-ro/identity_browser.xml",
+            "git_status": " M",
+            "sha256": "3e33aed7367b707b7d4d49144ba4837c73a6c58545eac2698a9d20c8035e45f3"
+          },
+          {
+            "path": "app/src/main/res/values/identity_browser.xml",
+            "git_status": " M",
+            "sha256": "6ea0946c8714051b581b82f4b4d347b0fc15baa7400c1fd16af17d6650cad8b9"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/IdentityArchiveBrowserStructureTest.java",
+            "git_status": " M",
+            "sha256": "dd9edf24cbf233086df47885bdfded1f35d6d2d36b99299770bd57800a92107e"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/config/BackupManagerTest.java",
+            "git_status": " M",
+            "sha256": "c239942d8427fb6653b419342e04e7c687758767039a3d101bd19625273719b0"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/dialog/IdentityArchiveCopyTest.java",
+            "git_status": " M",
+            "sha256": "8df74b87c4611675974f5c33abf4c0fb746ca2fd960130f1afde716274a5c5a3"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/identity/IE04FinalBenchmarkTest.java",
+            "git_status": "??",
+            "sha256": "591dc36b174910311a9548fc7fc7cee91c557c0fd6dfe8211cff4d204a807dc3"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/identity/IdentityArchiveBrowserTest.java",
+            "git_status": " M",
+            "sha256": "2b9ca4ab8312bbea51c690f1bd5dc8d907db7ea02fe033daa0bd66a82c36c57b"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/identity/IdentityArchiveTest.java",
+            "git_status": " M",
+            "sha256": "eba216f01439c1fbfd23a3bbcf06c78e202237ce8a98ced8e1078e4abcf7f48e"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/identity/IdentityArchiveV2SchemaTest.java",
+            "git_status": "??",
+            "sha256": "7db21caacccfafc70bb2a683b6dab4db10e4573b715a83b806a5f73751cc658b"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/identity/IdentityCollectorWriterTest.java",
+            "git_status": " M",
+            "sha256": "b3012243a64277da59e4fa37d7e8c2d4f9e60d07be3b44a7b206d4a414ab9370"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/identity/IdentityComponentCacheTest.java",
+            "git_status": " D",
+            "sha256": null
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/identity/IdentityCutoverResetTest.java",
+            "git_status": "??",
+            "sha256": "766692ad8df4e4437b044ade09823ccf585325849d23ca893c66043cc1cbd757"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/identity/IdentityRecognitionArchiveTest.java",
+            "git_status": " M",
+            "sha256": "d4f148f0fa0990806a2ab6a47111ab1017ff8a737813c44af4f1aa0573374a75"
           },
           {
             "path": "app/src/test/java/io/mrarm/irc/identity/IdentityRecognitionTest.java",
             "git_status": " M",
-            "sha256": "5fa2c6e48a2e33ae29c8ed556b5caef1d23191f045f2464a4084f3016bd177ea"
+            "sha256": "a832c1658895dc9311fc8b1fc4484af1b7bc23bfa6d24691464c85b3aa7e7fa8"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/identity/PrivateHistoryRouterTest.java",
+            "git_status": " M",
+            "sha256": "624d06a57f345fc20652bbb9cd91e9757d048cba547e5f92c9b616df92c295de"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/lua/LuaArchiveIdentityTest.java",
+            "git_status": " M",
+            "sha256": "17b9aefb7457b7aac10d038345f41483af5b15695d5ea980151e85cc4095e900"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/lua/LuaAutoModStorageTest.java",
+            "git_status": " M",
+            "sha256": "8199dd008a0c64f20b48bd3c1ed6628628d64ee8b572f1bf42e3d9c241341efe"
           }
         ]
       },
@@ -3680,6 +3885,292 @@
       "at": "2026-12-30T18:33:34Z",
       "details": {
         "checkpoint_sequence": 3
+      }
+    },
+    {
+      "seq": 133,
+      "revision": 111,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T05:09:15Z",
+      "details": {
+        "checkpoint_sequence": 4
+      }
+    },
+    {
+      "seq": 134,
+      "revision": 112,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T05:18:43Z",
+      "details": {
+        "checkpoint_sequence": 5
+      }
+    },
+    {
+      "seq": 135,
+      "revision": 113,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T05:24:22Z",
+      "details": {
+        "checkpoint_sequence": 6
+      }
+    },
+    {
+      "seq": 136,
+      "revision": 114,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T05:31:49Z",
+      "details": {
+        "checkpoint_sequence": 7
+      }
+    },
+    {
+      "seq": 137,
+      "revision": 115,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T05:38:06Z",
+      "details": {
+        "checkpoint_sequence": 8
+      }
+    },
+    {
+      "seq": 138,
+      "revision": 116,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T05:42:14Z",
+      "details": {
+        "checkpoint_sequence": 9
+      }
+    },
+    {
+      "seq": 139,
+      "revision": 117,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T05:44:02Z",
+      "details": {
+        "checkpoint_sequence": 10
+      }
+    },
+    {
+      "seq": 140,
+      "revision": 118,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T05:55:48Z",
+      "details": {
+        "checkpoint_sequence": 11
+      }
+    },
+    {
+      "seq": 141,
+      "revision": 119,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T06:07:42Z",
+      "details": {
+        "checkpoint_sequence": 12
+      }
+    },
+    {
+      "seq": 142,
+      "revision": 120,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T06:13:40Z",
+      "details": {
+        "checkpoint_sequence": 13
+      }
+    },
+    {
+      "seq": 143,
+      "revision": 121,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T06:39:37Z",
+      "details": {
+        "checkpoint_sequence": 14
+      }
+    },
+    {
+      "seq": 144,
+      "revision": 122,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T07:13:01Z",
+      "details": {
+        "checkpoint_sequence": 15
+      }
+    },
+    {
+      "seq": 145,
+      "revision": 123,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T08:01:22Z",
+      "details": {
+        "checkpoint_sequence": 16
+      }
+    },
+    {
+      "seq": 146,
+      "revision": 124,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T08:09:51Z",
+      "details": {
+        "checkpoint_sequence": 17
+      }
+    },
+    {
+      "seq": 147,
+      "revision": 125,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T08:13:02Z",
+      "details": {
+        "checkpoint_sequence": 18
+      }
+    },
+    {
+      "seq": 148,
+      "revision": 126,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T08:21:22Z",
+      "details": {
+        "checkpoint_sequence": 19
+      }
+    },
+    {
+      "seq": 149,
+      "revision": 127,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T08:28:08Z",
+      "details": {
+        "checkpoint_sequence": 20
+      }
+    },
+    {
+      "seq": 150,
+      "revision": 128,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T08:35:19Z",
+      "details": {
+        "checkpoint_sequence": 21
+      }
+    },
+    {
+      "seq": 151,
+      "revision": 129,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T09:26:54Z",
+      "details": {
+        "checkpoint_sequence": 22
+      }
+    },
+    {
+      "seq": 152,
+      "revision": 130,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T09:35:52Z",
+      "details": {
+        "checkpoint_sequence": 23
+      }
+    },
+    {
+      "seq": 153,
+      "revision": 131,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T10:07:32Z",
+      "details": {
+        "checkpoint_sequence": 24
+      }
+    },
+    {
+      "seq": 154,
+      "revision": 132,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T10:12:06Z",
+      "details": {
+        "checkpoint_sequence": 25
       }
     }
   ]

@@ -8,6 +8,7 @@ import java.util.List;
 import io.mrarm.chatlib.irc.IRCCaseMapping;
 import io.mrarm.irc.identity.IdentityArchive;
 import io.mrarm.irc.identity.IdentityRecognition;
+import io.mrarm.irc.identity.IdentityArchiveV2Schema;
 
 /** Single native moderation bridge. Passive collection is optional; live moderation is not a second recognition engine. */
 final class LuaArchiveIdentity {
@@ -51,7 +52,7 @@ final class LuaArchiveIdentity {
             synchronized(archive) {
                 if(generation!=IdentityArchive.generation()||revision!=IdentityArchive.moderationRevision())
                     return missing;
-                long node=archive.ensureModerationObservation(observation,generation);
+                long node=archive.ensureConsolidatedObservation(observation,generation);
                 String instance=archive.archiveInstance();
                 if(node<=0||instance==null||generation!=IdentityArchive.generation()||
                         revision!=IdentityArchive.moderationRevision())return missing;
@@ -68,6 +69,7 @@ final class LuaArchiveIdentity {
         if(anchor==null)return missing;
         String[] f=anchor.split("\\|",-1);
         if(f.length!=7||!"native".equals(f[0])||!Long.toString(generation).equals(f[1])||
+                !Long.toString(revision).equals(f[2])||
                 !"4".equals(f[5])||!f[4].equals(f[6]))return missing;
         try {
             long node=Long.parseLong(f[4]);
@@ -76,11 +78,9 @@ final class LuaArchiveIdentity {
             synchronized(archive) {
                 if(!f[3].equals(archive.archiveInstance())||generation!=IdentityArchive.generation()||
                         revision!=IdentityArchive.moderationRevision())return missing;
-                List<Long> component=archive.moderationProjectionIds(node,System.currentTimeMillis(),LIMIT);
-                if(component!=null&&!component.contains(node))return missing;
-                String ids=component==null?null:componentIds(node,component);
-                int flags=ids==null?DIRECT_ONLY:0;
-                if(ids==null)ids=Long.toString(node);
+                if(!archive.hasConsolidatedIdentity(node))return missing;
+                String ids=Long.toString(node);
+                int flags=DIRECT_ONLY;
                 if(generation!=IdentityArchive.generation()||revision!=IdentityArchive.moderationRevision())
                     return missing;
                 return "native|"+generation+"|"+revision+"|"+f[3]+"|"+node+"|"+flags+"|"+ids;
@@ -112,10 +112,9 @@ final class LuaArchiveIdentity {
             synchronized(archive) {
                 if(!currentNative(context,wire)||!f[3].equals(archive.archiveInstance()))
                     return Collections.emptyList();
-                List<Long> component=archive.moderationComponentIds(node,System.currentTimeMillis());
-                if(!component.contains(node)||!currentNative(context,wire))
+                if(!archive.hasConsolidatedIdentity(node)||!currentNative(context,wire))
                     return Collections.emptyList();
-                return component;
+                return Collections.singletonList(archive.canonicalConsolidatedIdentity(node));
             }
         } catch(RuntimeException failure) {
             return Collections.emptyList();
@@ -143,7 +142,12 @@ final class LuaArchiveIdentity {
                     for (String id:f[6].split(",")) nodes.add(Long.parseLong(id));
                 }
                 if (!nodes.contains(node)) return Collections.emptyList();
-                List<String> aliases=archive.recentModerationAliases(nodes,nick,System.currentTimeMillis(),budget);
+                List<String> aliases=new ArrayList<>();
+                for(IdentityArchive.ConsolidatedValue value:archive.consolidatedValues(node)) {
+                    if(value.type!=IdentityArchiveV2Schema.VALUE_NICK)continue;
+                    if(!value.value.equalsIgnoreCase(nick)&&!aliases.contains(value.value))aliases.add(value.value);
+                    if(aliases.size()>=budget)break;
+                }
                 return currentNative(context,wire)?aliases:Collections.emptyList();
             }
         } catch (RuntimeException unavailable) {

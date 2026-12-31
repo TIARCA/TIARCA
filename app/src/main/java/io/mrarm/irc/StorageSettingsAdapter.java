@@ -310,7 +310,7 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
                             io.mrarm.irc.identity.IdentityArchiveSettings.setEnabled(ctx, !enabled);
                             showArchiveOptions(ctx);
                         } else if (which == 1) {
-                            int[] periods = {7, 14, 30};
+                            int[] periods = {7, 15, 30};
                             String[] labels = new String[periods.length];
                             int selected = 2;
                             for (int i = 0; i < periods.length; i++) {
@@ -420,9 +420,6 @@ public class StorageSettingsAdapter extends RecyclerView.Adapter {
             AppExecutors.IO.execute(() -> {
                 boolean success = true;
                 try {
-                    if(!clear&&(io.mrarm.irc.identity.IdentityArchiveSettings.sizeLimitMb(ctx)>0
-                            ||io.mrarm.irc.identity.IdentityArchiveSettings.expiryDays(ctx)>0))
-                        io.mrarm.irc.identity.PrivateHistoryManager.initializeAccountPins(ctx);
                     io.mrarm.irc.identity.IdentityArchive archive =
                             io.mrarm.irc.identity.IdentityArchive.get(ctx);
                     if (clear) success = archive.clear();

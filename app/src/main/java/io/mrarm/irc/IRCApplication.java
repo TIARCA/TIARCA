@@ -47,6 +47,12 @@ public class IRCApplication extends Application implements Application.ActivityL
         // normal application initialization (settings, files, notifications) there.
         if (android.os.Process.isIsolated())
             return;
+        try {
+            io.mrarm.irc.identity.IdentityCutoverReset.run(this);
+        } catch (java.io.IOException error) {
+            // Do not open stores while the interrupted selective reset is incomplete.
+            throw new IllegalStateException("Identity cutover reset could not complete", error);
+        }
         SettingsHelper.getInstance(this);
         SettingsHelper.registerCallbacks(this);
         scheduleIdentityMaintenance();
@@ -93,8 +99,6 @@ public class IRCApplication extends Application implements Application.ActivityL
     private void maintainIdentityArchive() {
         try {
             io.mrarm.irc.identity.IdentityArchive archive=io.mrarm.irc.identity.IdentityArchive.get(this);
-            if(archive.needsAccountPinInventory()||archive.needsQuotaPinInventory())
-                io.mrarm.irc.identity.PrivateHistoryManager.initializeAccountPins(this);
             archive.maintain(System.currentTimeMillis(),false);
         } catch(Exception e) {
             android.util.Log.w("IdentityArchive","Archive maintenance failed",e);

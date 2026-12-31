@@ -145,7 +145,6 @@ public final class PrivateHistoryManager {
         try (RestoreSafety.Maintenance lease = RestoreSafety.tryMaintenance(ctx)) {
             if (lease == null) return;
             if (historyInventoryIncomplete(ctx, server)) return;
-            IdentityArchive.get(ctx).reconcilePrivateOwners(server.toString(),owners);
             reconcileProtections(ctx,server,owners);
         }
     }
@@ -161,7 +160,8 @@ public final class PrivateHistoryManager {
         synchronized(archive){
             while(!remaining.isEmpty()){
                 String owner=remaining.iterator().next();
-                Set<String> group=new LinkedHashSet<>(PrivateHistoryRouter.storedScope(archive,owner,now).visibleOwners);
+                PrivateHistoryScope scope=PrivateHistoryRouter.storedScope(archive,owner,now);
+                Set<String> group=new LinkedHashSet<>(scope==null?Collections.singleton(owner):scope.visibleOwners);
                 group.retainAll(remaining);group.add(owner);
                 remaining.removeAll(group);result.add(group);
             }
@@ -188,20 +188,12 @@ public final class PrivateHistoryManager {
                 if(entry.lastMessage>=last&&!entry.nick.isEmpty())name=entry.nick;
                 last=Math.max(last,entry.lastMessage);messages+=entry.messages;size+=entry.bytes;
                 if(instance==null||!owner.startsWith(instance+"/"))continue;
-                try {
-                    if(owner.startsWith(instance+"/account/")) {
-                        IdentityArchive.AccountAnchor anchor=archive.readAccountAnchor(
-                                Long.parseLong(owner.substring((instance+"/account/").length())));
-                        if(anchor!=null)acct=anchor.account;
-                    } else if(owner.startsWith(instance+"/node/")) {
-                        IdentityArchive.Snapshot snap=archive.readIdentity(Long.parseLong(owner.substring((instance+"/node/").length())));
-                        if(snap!=null)for(IdentityArchive.Mask mask:snap.masks) {
-                            names.add(mask.nick);
-                            if(name.isEmpty())name=mask.nick;
-                            if(acct.isEmpty()&&IdentityRecognition.authenticated(mask.account))acct=mask.account;
-                        }
-                    }
-                } catch(NumberFormatException ignored) {}
+                long identity=archive.consolidatedIdentityForOwner(owner);
+                if(identity>0)for(IdentityArchive.ConsolidatedValue value:archive.consolidatedValues(identity)) {
+                    if(value.type==IdentityArchiveV2Schema.VALUE_NICK) {
+                        names.add(value.value);if(name.isEmpty())name=value.value;
+                    } else if(value.type==IdentityArchiveV2Schema.VALUE_ACCOUNT&&acct.isEmpty())acct=value.value;
+                }
             }
             if(name.isEmpty())name=acct;
             nick=name;account=acct;aliases=Collections.unmodifiableSet(names);
@@ -232,9 +224,6 @@ public final class PrivateHistoryManager {
         if(dirs!=null)for(File dir:dirs)if(dir.isDirectory())try {
             UUID id=UUID.fromString(dir.getName());result.putIfAbsent(id,id.toString());
         } catch(IllegalArgumentException ignored) {}
-        for(String server:IdentityArchive.get(ctx).privateOwnerServers())try {
-            UUID id=UUID.fromString(server);result.putIfAbsent(id,id.toString());
-        } catch(IllegalArgumentException ignored) {}
         for(String key:DefaultPreferences.get(ctx).getAll().keySet()) {
             String prefix=key.startsWith(PROTECTED_PREFIX)?PROTECTED_PREFIX:
                     key.startsWith(CHANNEL_PROTECTED_PREFIX)?CHANNEL_PROTECTED_PREFIX:null;
@@ -244,35 +233,6 @@ public final class PrivateHistoryManager {
         }
         return result;
     }
-    /** Run only on a maintenance worker, never while holding the archive lock.
-     * Bootstrap existing account IDs from real daily inventories, including
-     * closed/deleted configurations with retained logs. Failed scans retry. */
-    public static void initializeAccountPins(Context ctx) throws Exception {
-        try (RestoreSafety.Maintenance lease = RestoreSafety.tryMaintenance(ctx)) {
-            if (lease == null) return;
-            IdentityArchive archive=IdentityArchive.get(ctx);
-            if(!archive.needsAccountPinInventory()&&!archive.needsQuotaPinInventory())return;
-            String namespace=archive.archiveInstance();
-            long generation=IdentityArchive.generation();
-            File root=ServerConfigManager.getInstance(ctx).getChatLogDir();
-            // An unavailable external volume is not proof that histories are absent.
-            if(ctx.getExternalFilesDir(null)==null||root.listFiles()==null)
-                throw new java.io.IOException("Chat log directory unavailable");
-            File fallback=new File(ctx.getFilesDir(),"chat-logs");
-            if(!root.equals(fallback)&&fallback.exists()) {
-                File[] remaining=fallback.listFiles();
-                if(remaining==null||remaining.length>0)
-                    throw new java.io.IOException("Chat log migration incomplete");
-            }
-            for(UUID server:servers(ctx).keySet()) {
-                Map<String,PrivateHistoryEntry> entries=withStorage(ctx,server,s->s.listPrivateHistories().get());
-                if(entries==null)reconcile(ctx,server,Collections.emptySet());
-            }
-            if(archive.finishPrivateInventory(namespace,generation))
-                archive.maintain(System.currentTimeMillis(),false);
-        }
-    }
-
     /** Complete on-device PVT owner inventory for offline archive replacement. */
     public static Set<String> importOwnerInventory(Context ctx) throws Exception {
         File root=ServerConfigManager.getInstance(ctx).getChatLogDir();
@@ -287,6 +247,18 @@ public final class PrivateHistoryManager {
         Set<String> owners=new HashSet<>();
         for(Row row:list(ctx,false))owners.addAll(row.owners);
         return owners;
+    }
+
+    /** Idempotent cross-database cleanup for IEv2 identities whose last evidence expired or was removed. */
+    public static void cleanupExpiredIdentityOwners(Context ctx) throws Exception {
+        IdentityArchive archive=IdentityArchive.get(ctx);
+        Set<String> pending=archive.pendingPvtCleanupOwners();
+        if(pending.isEmpty())return;
+        Map<UUID,String> allServers=servers(ctx);
+        for(UUID server:allServers.keySet()) {
+            withStorage(ctx,server,storage->storage.deletePrivateHistories(pending,0,Collections.emptySet()).get());
+        }
+        archive.completePvtCleanup(pending);
     }
 
     public static List<Row> list(Context ctx,boolean channel) throws Exception {

@@ -23,17 +23,22 @@ public class IdentityRecognitionTest {
         return null;
     }
     @Test public void durableCriterionCodesAndAritiesRemainStable() {
-        IdentityRecognition.Kind[] expected={ACCOUNT,NICK_CHANGE,NICK_IDENT,NICK_PROVIDER,NICK_IP1,NICK_IP2,
-                HOST_IDENT,IDENT_PROVIDER,IDENT_IP1,IDENT_IP2,ACCOUNT_CHANGE,CHGHOST};
-        int[] arities={2,0,3,3,3,3,2,2,2,2,0,0};
+        IdentityRecognition.Kind[] expected={ACCOUNT,NICK_CHANGE,NICK_IDENT,NICK_PROVIDER,NICK_IP1,
+                HOST_IDENT,IDENT_PROVIDER,IDENT_IP1,ACCOUNT_CHANGE,CHGHOST};
+        int[] codes={1,2,3,4,5,7,8,9,11,12};
+        int[] arities={2,0,3,3,3,2,2,2,0,0};
         for(int i=0;i<expected.length;i++) {
             IdentityRecognition.Kind kind=expected[i];
-            assertEquals(i+1,kind.code);
-            assertSame(kind,IdentityRecognition.Kind.fromCode(i+1));
+            assertEquals(codes[i],kind.code);
+            assertSame(kind,IdentityRecognition.Kind.fromCode(codes[i]));
             if(arities[i]>0)assertEquals(arities[i],kind.keyArity());
             else try {kind.keyArity();fail("Transition accepted as key");}
                 catch(IllegalArgumentException expectedError) {}
         }
+        for(int removed:new int[]{6,10})try {
+            IdentityRecognition.Kind.fromCode(removed);
+            fail("Removed recognition code accepted: "+removed);
+        } catch(IllegalArgumentException expectedError) {}
     }
 
     @Test public void domainAndCloakCriteriaAreDistinct() {
@@ -50,14 +55,13 @@ public class IdentityRecognitionTest {
         assertFalse(kinds(sample("Alice","abcdef","SimosNap-a..ccc.IP",null)).contains(NICK_IP1));
         assertNull(key(sample("Alice","abcdef","SimosNap-a.b.c.IP",null),NICK_PROVIDER));
     }
-    @Test public void providerAndIpSuffixKeysFollowObservedLabels() {
+    @Test public void providerAndIp1SuffixKeysFollowObservedLabels() {
         IdentityRecognition.Sample a=sample("Alice","abcdef","SimosNap-a.foo.example.co.uk",null);
         IdentityRecognition.Sample b=sample("Alice","abcdef","SimosNap-b.bar.example.co.uk",null);
         assertEquals(key(a,NICK_PROVIDER),key(b,NICK_PROVIDER));
         IdentityRecognition.Sample x=sample("Alice","abcdef","SimosNap-a.x.y.IP",null);
         IdentityRecognition.Sample y=sample("Alice","abcdef","SimosNap-b.z.y.IP",null);
         assertEquals(key(x,NICK_IP1),key(y,NICK_IP1));
-        assertNotEquals(key(x,NICK_IP2),key(y,NICK_IP2));
         assertNotEquals(key(x,NICK_IP1),key(sample("Alice","abcdef","SimosNap-b.z.w.y.IP",null),NICK_IP1));
     }
     @Test public void longCloaksRequireTwoOrThreeMatchingSuffixLabels() {
@@ -123,7 +127,8 @@ public class IdentityRecognitionTest {
     }
 
     @Test public void approvedGenericNickAndIdentFiltersAreIndependent() {
-        assertTrue(kinds(sample("Nickname42","goodident","host.example",null)).isEmpty());
+        assertEquals(new HashSet<>(Arrays.asList(HOST_IDENT)),
+                kinds(sample("Nickname42","goodident","host.example",null)));
         assertTrue(kinds(sample("Kiwi","android","host.example",null)).isEmpty());
         assertTrue(kinds(sample("Alice","~android","host.example",null)).isEmpty());
         assertTrue(kinds(sample("Guest123","goodident","SimosNap-a.b.c.IP",null)).contains(HOST_IDENT));
@@ -139,7 +144,7 @@ public class IdentityRecognitionTest {
                 IRCCaseMapping.RFC1459,null,null,null,"Account",1000);
         assertEquals(new HashSet<>(Arrays.asList(ACCOUNT)),kinds(account));
         Set<IdentityRecognition.Kind> generated=kinds(sample("Alice","abcdef","SimosNap-a.b.c.IP",null));
-        assertFalse(generated.contains(NICK_IP2));
-        assertFalse(generated.contains(IDENT_IP2));
+        assertTrue(generated.contains(NICK_IP1));
+        assertTrue(generated.contains(IDENT_IP1));
     }
 }

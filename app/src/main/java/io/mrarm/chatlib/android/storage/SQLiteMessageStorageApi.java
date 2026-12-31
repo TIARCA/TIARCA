@@ -48,6 +48,15 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     private final Map<String, List<MessageListener>> listeners = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private final File directory;
     private final SQLiteMessageStorageFile store;
+    private static final int VOLATILE_MESSAGE_LIMIT=1000;
+    private final List<VolatilePrivateRow> volatilePrivateRows=new ArrayList<>();
+    private static final class VolatilePrivateRow {
+        final String owner,channel;final long day,order;final MessageInfo message;
+        VolatilePrivateRow(String owner,String channel,long day,long order,MessageInfo message) {
+            this.owner=owner;this.channel=channel;this.day=day;this.order=order;this.message=message;
+        }
+    }
+    private long volatileOrder;
     private boolean imported;
     private static final java.util.concurrent.atomic.AtomicLong historyTransactions=new java.util.concurrent.atomic.AtomicLong(),
             historyRows=new java.util.concurrent.atomic.AtomicLong(),historyBatches=new java.util.concurrent.atomic.AtomicLong(),
@@ -146,6 +155,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         final Supplier<PrivateHistoryScope> history;
         final ResponseCallback<Void> callback;final ResponseErrorCallback error;
         final CompletableFuture<Void> future=new CompletableFuture<>();
+        PrivateHistoryScope resolvedScope;
         SQLiteMessageStorageFile.Write row;
         PendingWrite(long day,String channel,MessageInfo message,Supplier<PrivateHistoryScope> history,
                      ResponseCallback<Void> callback,ResponseErrorCallback error){
@@ -252,6 +262,13 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             if(item.future.isCancelled())continue;
             try{
                 PrivateHistoryScope scope=item.history.get();
+                item.resolvedScope=scope;
+                if(scope!=null&&!scope.persistent) {
+                    retainVolatile(scope,item);
+                    completeVolatile(item);
+                    continue;
+                }
+                if(scope!=null)transferVolatile(scope);
                 item.row=new SQLiteMessageStorageFile.Write(item.day,item.channel,item.message,scope);
                 // Private ownership transitions and notifications remain individually ordered.
                 if(scope!=null){
@@ -263,6 +280,48 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             }catch(RuntimeException e){flushPublic(publicRows);failWrite(item,e);}
         }
         flushPublic(publicRows);
+    }
+
+    private void retainVolatile(PrivateHistoryScope scope,PendingWrite item) {
+        volatilePrivateRows.add(new VolatilePrivateRow(scope.owner,item.channel,item.day,++volatileOrder,item.message));
+        while(volatilePrivateRows.size()>VOLATILE_MESSAGE_LIMIT)volatilePrivateRows.remove(0);
+    }
+
+    private void completeVolatile(PendingWrite item) {
+        try {
+            if(item.history instanceof CommittedHistory)
+                try {((CommittedHistory)item.history).onCommitted();}
+                catch(RuntimeException e){android.util.Log.w("TiarcaStorage","Cannot retain volatile PVT view",e);}
+            List<MessageListener> notify;
+            synchronized(listeners) {
+                notify=new ArrayList<>(globalListeners);
+                if(listeners.containsKey(item.channel))notify.addAll(listeners.get(item.channel));
+            }
+            MessageId id=MyMessageId.volatileId(item.day,(int)volatileOrder,item.resolvedScope);
+            if(item.message.getOutgoingId()!=null)item.message.setStorageId(id);
+            for(MessageListener listener:notify)listener.onMessage(item.channel,item.message,id);
+            if(item.callback!=null)item.callback.onResponse(null);
+            item.future.complete(null);
+        } catch(RuntimeException e) {failWrite(item,e);}
+    }
+
+    /** Move RAM-only session rows in one storage transaction after IEv2 confirms the peer. */
+    private void transferVolatile(PrivateHistoryScope scope) {
+        if(scope==null||!scope.persistent)return;
+        List<VolatilePrivateRow> moving=new ArrayList<>();
+        for(VolatilePrivateRow row:volatilePrivateRows)
+            if(scope.visibleOwners.contains(row.owner))moving.add(row);
+        if(moving.isEmpty())return;
+        List<SQLiteMessageStorageFile.Write> writes=new ArrayList<>(moving.size());
+        for(VolatilePrivateRow row:moving)
+            writes.add(new SQLiteMessageStorageFile.Write(row.day,row.channel,row.message,scope));
+        long[] ids=store().addBatch(writes);
+        for(int i=0;i<Math.min(ids.length,moving.size());i++) {
+            VolatilePrivateRow row=moving.get(i);
+            if(row.message.getOutgoingId()!=null)
+                row.message.setStorageId(new MyMessageId(row.day,(int)ids[i],scope));
+        }
+        volatilePrivateRows.removeAll(moving);
     }
 
     private void flushPublic(List<PendingWrite> pending){
@@ -320,8 +379,33 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     @Override
     public Future<Boolean> updateOutgoingMessage(String channel, MessageInfo previous, MessageInfo replacement) {
         return executor.queue(() -> {
-            if (!(previous.getStorageId() instanceof MyMessageId)) return false;
+            if (!(previous.getStorageId() instanceof MyMessageId)) {
+                for(int i=volatilePrivateRows.size()-1;i>=0;i--) {
+                    VolatilePrivateRow row=volatilePrivateRows.get(i);
+                    if(row.message==previous) {
+                        if(replacement.getOutgoingId()!=null)replacement.setStorageId(null);
+                        volatilePrivateRows.set(i,new VolatilePrivateRow(row.owner,row.channel,row.day,row.order,replacement));
+                        synchronized(listeners) {
+                            for(MessageListener listener:globalListeners)listener.onMessageUpdated(channel,replacement,null);
+                            if(listeners.containsKey(channel))for(MessageListener listener:listeners.get(channel))
+                                listener.onMessageUpdated(channel,replacement,null);
+                        }
+                        return true;
+                    }
+                }
+                return false;
+            }
             MyMessageId id = (MyMessageId) previous.getStorageId();
+            if(id.volatileHistory) {
+                for(int i=volatilePrivateRows.size()-1;i>=0;i--) {
+                    VolatilePrivateRow row=volatilePrivateRows.get(i);
+                    if(row.day==id.fileDateId&&row.order==id.id) {
+                        volatilePrivateRows.set(i,new VolatilePrivateRow(row.owner,row.channel,row.day,row.order,replacement));
+                        replacement.setStorageId(id);return true;
+                    }
+                }
+                return false;
+            }
             // Use the originally assigned owner, not a new identity lookup.
             if(id.privateHistory&&id.scope==null)return false;
             boolean updated=store().updateOutgoingMessage(channel,id.fileDateId,id.id,previous,replacement,id.scope);
@@ -339,6 +423,19 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     }
 
     private MessageList getMessagesImpl(String channel,int count,MessageFilterOptions options,MessageListAfterIdentifier after,PrivateHistoryScope scope){
+        if(scope!=null&&!scope.persistent) {
+            List<VolatilePrivateRow> rows=new ArrayList<>();
+            for(VolatilePrivateRow row:volatilePrivateRows)if(scope.visibleOwners.contains(row.owner))rows.add(row);
+            rows.sort((a,b)->{int date=a.message.getDate().compareTo(b.message.getDate());return date!=0?date:Long.compare(a.order,b.order);});
+            int start=Math.max(0,rows.size()-Math.max(0,count));
+            List<MessageInfo> messages=new ArrayList<>();List<MessageId> ids=new ArrayList<>();
+            for(int i=start;i<rows.size();i++) {
+                VolatilePrivateRow row=rows.get(i);messages.add(row.message);
+                ids.add(MyMessageId.volatileId(row.day,(int)row.order,scope));
+            }
+            return new MessageList(messages,ids,null,null);
+        }
+        transferVolatile(scope);
         MyMessageListOlderIdentifier a=(MyMessageListOlderIdentifier)after;
         boolean newer=a instanceof MyMessageListNewerIdentifier;
         MessageQueryResult result=store().page(channel,a==null?-1:a.fileDateId,a==null?-1:a.afterId,count,newer,options,scope);
@@ -373,6 +470,7 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
             if (!(messageId instanceof MyMessageId))
                 throw new RuntimeException("Invalid message id type");
             MyMessageId m = (MyMessageId) messageId;
+            if(m.volatileHistory)return bindHistoryView(getMessagesImpl(s,100,filter,null,scope),scope);
             if(m.privateHistory!=(scope!=null))
                 return bindHistoryView(getMessagesImpl(s,100,filter,null,scope),scope);
             MessageList older = getMessagesImpl(s, 50, filter, new MyMessageListOlderIdentifier(m.fileDateId, m.id, 0),scope);
@@ -983,34 +1081,41 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         int id;
         final boolean privateHistory;
         final PrivateHistoryScope scope;
+        final boolean volatileHistory;
 
         MyMessageId(long fileDateId, int id) {
-            this(fileDateId,id,false,null);
+            this(fileDateId,id,false,null,false);
         }
         MyMessageId(long fileDateId,int id,PrivateHistoryScope scope) {
-            this(fileDateId,id,scope!=null,scope);
+            this(fileDateId,id,scope!=null,scope,false);
         }
-        private MyMessageId(long fileDateId,int id,boolean privateHistory,PrivateHistoryScope scope) {
+        static MyMessageId volatileId(long fileDateId,int id,PrivateHistoryScope scope) {
+            return new MyMessageId(fileDateId,id,true,scope,true);
+        }
+        private MyMessageId(long fileDateId,int id,boolean privateHistory,PrivateHistoryScope scope,boolean volatileHistory) {
             this.fileDateId=fileDateId;this.id=id;this.privateHistory=privateHistory;this.scope=scope;
+            this.volatileHistory=volatileHistory;
         }
 
         @Override
         public String toString() {
-            return (privateHistory?"p:":"") + fileDateId + ":" + id;
+            return (volatileHistory?"v:":privateHistory?"p:":"") + fileDateId + ":" + id;
         }
 
         @Override
         public boolean equals(Object obj) {
             if (obj instanceof MyMessageId)
                 return fileDateId == ((MyMessageId) obj).fileDateId && id == ((MyMessageId) obj).id
-                        && privateHistory==((MyMessageId)obj).privateHistory;
+                        && privateHistory==((MyMessageId)obj).privateHistory
+                        && volatileHistory==((MyMessageId)obj).volatileHistory;
             return false;
         }
 
         @Override public int hashCode() {
             int hash=Long.hashCode(fileDateId);
             hash=31*hash+id;
-            return 31*hash+Boolean.hashCode(privateHistory);
+            hash=31*hash+Boolean.hashCode(privateHistory);
+            return 31*hash+Boolean.hashCode(volatileHistory);
         }
     }
 
@@ -1018,12 +1123,13 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
         @Override
         public MessageId parse(String str) {
-            boolean privateHistory=str.startsWith("p:");
+            boolean volatileHistory=str.startsWith("v:");
+            boolean privateHistory=volatileHistory||str.startsWith("p:");
             int start=privateHistory?2:0;
             int i = str.indexOf(':',start);
             long fileDateId = Long.parseLong(str.substring(start, i));
             long id = Long.parseLong(str.substring(i + 1));
-            return new MyMessageId(fileDateId, (int) id,privateHistory,null);
+            return new MyMessageId(fileDateId,(int)id,privateHistory,null,volatileHistory);
         }
 
     }

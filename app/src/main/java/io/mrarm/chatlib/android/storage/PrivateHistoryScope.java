@@ -13,11 +13,16 @@ public final class PrivateHistoryScope {
     public final List<String> visibleOwners;
     public final String viewToken;
     public final long colorId;
+    public final boolean persistent;
     public PrivateHistoryScope(String owner, Collection<String> related) {
         this(owner,related,0);
     }
     public PrivateHistoryScope(String owner, Collection<String> related,long colorId) {
+        this(owner,related,colorId,true);
+    }
+    public PrivateHistoryScope(String owner,Collection<String> related,long colorId,boolean persistent) {
         this.colorId=colorId;
+        this.persistent=persistent;
         if (owner == null || owner.isEmpty()) throw new IllegalArgumentException("Missing private history owner");
         this.owner = owner;
         LinkedHashSet<String> keys = new LinkedHashSet<>();
@@ -29,4 +34,7 @@ public final class PrivateHistoryScope {
         viewToken=String.join("|",sorted);
     }
     public PrivateHistoryScope(String owner) { this(owner, Collections.emptyList()); }
+    public static PrivateHistoryScope volatileSession(String owner) {
+        return new PrivateHistoryScope(owner,Collections.emptyList(),0,false);
+    }
 }

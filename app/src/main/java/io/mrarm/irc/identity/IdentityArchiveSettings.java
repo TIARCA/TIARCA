@@ -11,7 +11,7 @@ public final class IdentityArchiveSettings {
     public static final String RETENTION = "identity_archive_retention_days";
     public static final String SIZE_LIMIT_MB = "identity_archive_size_limit_mb";
     public static final String EXPIRY_DAYS = "identity_archive_expiry_days";
-    public static final int DEFAULT_DAYS = 30;
+    public static final int DEFAULT_DAYS = 15;
 
     private IdentityArchiveSettings() {}
 
@@ -33,7 +33,7 @@ public final class IdentityArchiveSettings {
     }
 
     public static boolean validDays(int days) {
-        return days == 7 || days == 14 || days == 30;
+        return days == 7 || days == 15 || days == 30;
     }
 
     public static int sizeLimitMb(Context context) {

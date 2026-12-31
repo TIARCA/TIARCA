@@ -33,6 +33,11 @@ public final class PrivateHistoryRouter {
     }
     private final Map<Object,PendingSession> pendingSessions = new java.util.WeakHashMap<>();
     private final Map<String,String> unresolved = new LinkedHashMap<>();
+    private final Set<String> volatileOwners = new LinkedHashSet<>();
+    private synchronized void markVolatileOwner(String owner) {
+        volatileOwners.add(owner);
+        while(volatileOwners.size()>128)volatileOwners.remove(volatileOwners.iterator().next());
+    }
 
     public PrivateHistoryRouter(Context context, ServerConnectionData data, Supplier<String> network, String server) {
         this.context=context.getApplicationContext();this.data=data;this.network=network;this.server=server;
@@ -55,11 +60,11 @@ public final class PrivateHistoryRouter {
         // Never use them to assign messages to a nickname on the new transport.
         priorVerified.values().removeIf(old -> !current(old));
         priorVerified.putAll(lastVerified);
-        unresolved.clear();pendingSessions.clear();lastVerified.clear();transport++;
+        unresolved.clear();pendingSessions.clear();volatileOwners.clear();lastVerified.clear();transport++;
     }
     public synchronized String priorAccountOwner(String nick,IRCCaseMapping mapping) {
         Remembered old=priorVerified.get(historyKey(nick,mapping));
-        if(!current(old)||!old.scope.owner.contains("/account/"))return null;
+        if(!current(old)||(!old.scope.owner.contains("/account/")&&!old.scope.owner.contains("/identity/")))return null;
         return old.scope.owner;
     }
     private static boolean current(Remembered old) {
@@ -75,8 +80,7 @@ public final class PrivateHistoryRouter {
         String key=historyKey(nick,data.getSupportList().getCaseMapping());
         Remembered old=priorVerified.get(key);
         if(old==null && data.getIdentityCache().privateSessionToken(nick)==null) {
-            String owner=views.getString(key,null);
-            return owner!=null && owner.startsWith("session/");
+            return false;
         }
         if(!current(old)||lastVerified.containsKey(key)||data.getIdentityCache().privateSessionToken(nick)!=null)return false;
         lastVerified.put(key,old);
@@ -260,13 +264,13 @@ public final class PrivateHistoryRouter {
                             message.setColorIdentityId(result.colorId);
                         if(pending!=null&&pending.written&&epoch==transport()&&generation==IdentityArchive.generation()
                                 &&token==data.getIdentityCache().privateSessionToken(nick)) {
-                            synchronized(archive) {
-                                if(generation==IdentityArchive.generation()
-                                        &&archive.linkPrivateSession(server,pending.owner,result.owner)) {
-                                    result=archive.withPrivateSessions(result);
-                                    pending.written=false;
-                                }
-                            }
+                            Set<String> owners=new LinkedHashSet<>(result.visibleOwners);
+                            owners.add(pending.owner);
+                            result=new PrivateHistoryScope(result.owner,owners,result.colorId);
+                        } else if(volatileOwners.contains(fallback)) {
+                            Set<String> owners=new LinkedHashSet<>(result.visibleOwners);
+                            owners.add(fallback);
+                            result=new PrivateHistoryScope(result.owner,owners,result.colorId);
                         }
                         if(!replay)remember(key,result,generation,revision,epoch,token);
                         return result;
@@ -287,15 +291,12 @@ public final class PrivateHistoryRouter {
                     String owner=views.getString(key,null);
                     IdentityArchive archive=IdentityArchive.get(context);
                     String instance=archive.archiveInstance();
-                    if(owner!=null&&(owner.startsWith("session/") ||
-                            (instance!=null&&owner.startsWith(instance+"/"))))
+                    if(owner!=null&&!owner.startsWith("session/")
+                            &&instance!=null&&owner.startsWith(instance+"/"))
                         return storedScope(archive,owner,System.currentTimeMillis());
                 } catch(RuntimeException e) {Log.w("PrivateHistory","Could not restore private view",e);}
             }
-            if(!replay&&message!=null&&pending!=null&&epoch==transport()
-                    &&generation==IdentityArchive.generation())
-                pending.written=true;
-            return new PrivateHistoryScope(fallback);
+            return PrivateHistoryScope.volatileSession(fallback);
         };
         if(message==null || replay)return resolve;
         return new SQLiteMessageStorageApi.CommittedHistory() {
@@ -307,10 +308,9 @@ public final class PrivateHistoryRouter {
                     boolean active=pending!=null ? pendingSessions.get(token)==pending :
                             unresolved.containsValue(fallback);
                     if(!active || epoch!=transport || generation!=IdentityArchive.generation())return;
-                    String saved=views.getString(key,null);
-                    // Never replace an already confirmed history with an unresolved session.
-                    if(saved==null || saved.startsWith("session/"))
-                        views.edit().putString(key,fallback).apply();
+                    // The unresolved owner and its buffered rows remain in RAM only.
+                    if(pending!=null)pending.written=true;
+                    markVolatileOwner(fallback);
                 }
             }
         };
@@ -322,12 +322,7 @@ public final class PrivateHistoryRouter {
 
     static PrivateHistoryScope resolveForWrite(IdentityArchive archive,IdentityRecognition.Sample sample,
             long generation,boolean recordIfMissing,boolean refreshExisting,String server) {
-        // Maintenance cannot discard an owner between selection and message admission.
-        synchronized(archive) {
-            PrivateHistoryScope scope=resolve(archive,sample,generation,recordIfMissing,refreshExisting);
-            if(scope!=null)archive.pinPrivateOwner(server,scope.owner);
-            return scope;
-        }
+        return resolve(archive,sample,generation,recordIfMissing,refreshExisting);
     }
     static PrivateHistoryScope resolve(IdentityArchive archive,IdentityRecognition.Sample sample,long generation,
                                        boolean recordIfMissing) {
@@ -338,55 +333,44 @@ public final class PrivateHistoryRouter {
         long cpu=IdentityArchive.beginCpu();
         try{synchronized(archive) {
             if(generation!=IdentityArchive.generation()||!sample.valid())return null;
-            long node=archive.findObservationNode(sample);
-            if(node==0&&!recordIfMissing)return null;
-            if(node==0||refreshExisting) {
+            long identity=archive.findConsolidatedIdentity(sample,sample.at);
+            if(identity==0&&!recordIfMissing)return null;
+            if(identity==0||refreshExisting) {
                 if(!archive.recordLiveRecognition(new IdentityRecognition.Event(sample),generation))return null;
-                node=archive.findObservationNode(sample);
-                if(node==0)return null;
+                identity=archive.findConsolidatedIdentity(sample,sample.at);
+                if(identity==0)return null;
             }
-            return scopeForNode(archive,node,sample,generation);
+            return scopeForIdentity(archive,identity,generation);
         }}finally{IdentityArchive.endCpu(cpu);}
     }
 
     /** Reuse the exact same projection for closed histories. No WHOIS, no new observation. */
     public static PrivateHistoryScope storedScope(IdentityArchive archive,String owner,long now) {
         synchronized(archive) {
-            String instance=archive.archiveInstance();
-            if(owner!=null&&owner.startsWith("session/")) {
-                String linked=archive.privateSessionTarget(owner);
-                if(linked!=null)return storedScope(archive,linked,now);
-            }
-            if(instance!=null&&owner!=null&&owner.startsWith(instance+"/account/")) {
-                try {
-                    long node=archive.accountNode(Long.parseLong(owner.substring((instance+"/account/").length())),now);
-                    if(node>0)return componentScope(archive,instance,owner,node,now);
-                } catch(NumberFormatException ignored) {}
-            }
-            if(instance!=null&&owner!=null&&owner.startsWith(instance+"/node/"))try {
-                return componentScope(archive,instance,owner,Long.parseLong(owner.substring((instance+"/node/").length())),now);
-            } catch(NumberFormatException ignored) {}
-            return archive.withPrivateSessions(new PrivateHistoryScope(owner));
+            long identity=archive.consolidatedIdentityForOwner(owner);
+            if(identity>0)return scopeForIdentity(archive,identity,IdentityArchive.generation());
+            if(owner!=null&&owner.startsWith("session/")&&owner.length()>8)
+                return archive.withPrivateSessions(PrivateHistoryScope.volatileSession(owner));
+            return null;
         }
+    }
+
+    private static PrivateHistoryScope scopeForIdentity(IdentityArchive archive,long identity,long generation) {
+        String instance=archive.archiveInstance();
+        if(instance==null||identity<=0||generation!=IdentityArchive.generation())return null;
+        identity=archive.canonicalConsolidatedIdentity(identity);
+        if(identity<=0||!archive.hasConsolidatedIdentity(identity))return null;
+        String owner=instance+"/identity/"+identity;
+        Set<String> read=archive.consolidatedOwnerAliases(identity);
+        read.add(owner);
+        long canonical=identity;
+        return new PrivateHistoryScope(owner,read,canonical);
     }
 
     private static PrivateHistoryScope scopeForNode(IdentityArchive archive,long node,
             IdentityRecognition.Sample sample,long generation) {
-        String instance=archive.archiveInstance();
-        if(instance==null)return null;
-        String nodeOwner=instance+"/node/"+node;
-        IdentityArchive.AccountAnchor anchor=archive.privateAccountAnchor(node,sample);
-        String owner=anchor==null?nodeOwner:instance+"/account/"+anchor.id;
         if(generation!=IdentityArchive.generation())return null;
-        return componentScope(archive,instance,owner,node,sample.at);
-    }
-
-    private static PrivateHistoryScope componentScope(IdentityArchive archive,String instance,String owner,long node,long now) {
-        Set<String> read=new LinkedHashSet<>();
-        java.util.List<Long> nodes=archive.moderationComponentIds(node,now);
-        for(long id:nodes)read.add(instance+"/node/"+id);
-        archive.addAccountOwners(read,instance,nodes,now);
-        return archive.withPrivateSessions(new PrivateHistoryScope(owner,read,IdentityArchive.canonicalColorId(nodes)));
+        return scopeForIdentity(archive,node,generation);
     }
 
 }

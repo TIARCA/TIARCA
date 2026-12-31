@@ -83,8 +83,6 @@ public final class ChatLogStorageManager implements ServerConfigManager.Connecti
     }
 
     private void performUpdateLocked(UUID only) throws Exception {
-        try {PrivateHistoryManager.initializeAccountPins(context);}
-        catch(Exception e) {Log.w("ChatLogStorage","Account inventory incomplete",e);}
         Map<UUID,String> servers=PrivateHistoryManager.servers(context);
         long now=System.currentTimeMillis();
         for(UUID server:servers.keySet()) {
@@ -105,6 +103,8 @@ public final class ChatLogStorageManager implements ServerConfigManager.Connecti
         lastQuotaCheck.keySet().retainAll(servers.keySet());
         // Also runs when the app is active but no new identities arrive.
         IdentityArchive.get(context).maintain(now,false,connections.getConnections().isEmpty());
+        try {PrivateHistoryManager.cleanupExpiredIdentityOwners(context);}
+        catch(Exception e) {Log.w("ChatLogStorage","Expired identity PVT cleanup deferred",e);}
     }
 
     public synchronized void onMessage(ServerConnectionInfo connection) {

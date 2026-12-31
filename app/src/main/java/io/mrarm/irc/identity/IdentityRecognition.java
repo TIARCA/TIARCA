@@ -22,8 +22,8 @@ public final class IdentityRecognition {
     private static final Pattern GENERIC_NICK = Pattern.compile("^(guest|utente|user|ospite|nick|nickname|anon|anonimo|anonymous|visitor|visitatore|chatter|chat|webchat|webuser|webirc|qwebirc|unknown|test)[0-9_-]*$");
     private static final Pattern CLOAK = Pattern.compile("simosnap-[a-z0-9]+(?:\\.[a-z0-9-]+)*");
     public enum Kind {
-        ACCOUNT(1,2), NICK_CHANGE(2,0), NICK_IDENT(3,3), NICK_PROVIDER(4,3), NICK_IP1(5,3), NICK_IP2(6,3),
-        HOST_IDENT(7,2), IDENT_PROVIDER(8,2), IDENT_IP1(9,2), IDENT_IP2(10,2), ACCOUNT_CHANGE(11,0), CHGHOST(12,0);
+        ACCOUNT(1,2), NICK_CHANGE(2,0), NICK_IDENT(3,3), NICK_PROVIDER(4,3), NICK_IP1(5,3),
+        HOST_IDENT(7,2), IDENT_PROVIDER(8,2), IDENT_IP1(9,2), ACCOUNT_CHANGE(11,0), CHGHOST(12,0);
 
         // Database codes are explicit, independent of enum declaration order.
         final int code;

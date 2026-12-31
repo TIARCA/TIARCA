@@ -24,9 +24,14 @@ public class IdentityArchiveBrowserStructureTest {
         String browser=read("src/main/java/io/mrarm/irc/dialog/IdentityArchiveBrowser.java");
         assertTrue(browser.contains("AppExecutors.IO.execute"));
         assertTrue(browser.contains("expected!=IdentityArchive.generation()"));
-        assertTrue(browser.contains("setMembershipBlocked"));
-        assertTrue(browser.contains("a.readIdentity(m.other)"));
-        assertTrue(browser.contains("membershipText(m,result.linkedMasks.get(m.other))"));
+        assertTrue(browser.contains("a.readConsolidatedIdentity(id)"));
+        assertTrue(browser.contains("a.removeConsolidatedValue(id,value.type,value.value)"));
+        assertTrue(browser.contains("a.searchConsolidated(network,f,q,exact,from,PAGE)"));
+        assertFalse(browser.contains("readIdentity("));
+        assertFalse(browser.contains("readAccountAnchor("));
+        assertFalse(browser.contains("relatedComplete("));
+        assertFalse(browser.contains("inspectMemberships("));
+        assertFalse(browser.contains("setMembershipBlocked("));
         assertFalse(browser.contains("identity_browser_node_title,m.other"));
         assertFalse(menu.contains("confirmPrivateHistoryAccount"));
         assertFalse(menu.contains("private_identity_bind_"));
@@ -42,11 +47,11 @@ public class IdentityArchiveBrowserStructureTest {
         assertTrue(browser.contains("HorizontalScrollView"));
         assertTrue(browser.contains("row.expanded=!row.expanded"));
         assertTrue(browser.contains("R.drawable.ic_content_copy"));
-        for(String field:new String[]{"nick","ident","host","account","mask"})
+        for(String field:new String[]{"nick","ident","host","account"})
             assertTrue(browser.contains("R.string.identity_browser_field_"+field));
         assertTrue(browser.contains("copyOnHold(value,raw)"));
         assertTrue(browser.contains("button.setOnClickListener(v->copyValue(raw))"));
-        assertTrue(browser.contains("fullMask(row.nick,row.ident,row.host)"));
+        assertFalse(browser.contains("fullMask("));
         assertFalse(browser.contains("SOFT_INPUT_ADJUST_RESIZE"));
         String manifest=read("src/main/AndroidManifest.xml");
         assertTrue(manifest.contains("android:name=\".dialog.IdentityArchiveBrowser\"\n            android:exported=\"false\""));

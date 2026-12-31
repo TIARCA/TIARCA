@@ -75,6 +75,42 @@ public class IdentityCollectorWriterTest {
         } finally {IdentityArchiveSettings.setEnabled(context,false);}
     }
 
+    @Test public void explicitNickAndAccountChangesKeepTheTransportSessionToken() {
+        Context context=ApplicationProvider.getApplicationContext();
+        IdentityArchiveSettings.setEnabled(context,true);
+        try {
+            ArrayDeque<Runnable> jobs=new ArrayDeque<>();
+            List<IdentityRecognition.Event> saved=new ArrayList<>();
+            IdentityCollector.Writer writer=new IdentityCollector.Writer(context,(job,delay)->jobs.add(job),
+                    (events,g)->{saved.addAll(events);return true;});
+            IdentityCollector collector=new IdentityCollector(context,"one",writer,null);
+            long now=System.currentTimeMillis();
+            IRCCaseMapping m=IRCCaseMapping.RFC1459;
+            collector.observe(m,"OldNick","oldIdent","old.host",null,null,null,null,null,null,now);
+            jobs.remove().run();
+            String session=saved.get(0).before.sessionScope;
+            assertFalse(session.isEmpty());
+
+            collector.observe(m,"OldNick","oldIdent","old.host",null,"NewNick","newIdent","new.host",
+                    "firstAccount","NICK_CHANGE",now+1);
+            jobs.remove().run();
+            IdentityRecognition.Event nick=saved.get(1);
+            assertEquals(IdentityRecognition.Kind.NICK_CHANGE,nick.transition);
+            assertEquals(session,nick.before.sessionScope);
+            assertEquals(session,nick.after.sessionScope);
+            assertEquals(session,collector.liveScope(m,"NewNick","newIdent","new.host","firstAccount"));
+
+            collector.observe(m,"NewNick","newIdent","new.host",null,"NewNick","newIdent","new.host",
+                    "secondAccount","ACCOUNT_CHANGE",now+2);
+            jobs.remove().run();
+            IdentityRecognition.Event account=saved.get(2);
+            assertEquals(IdentityRecognition.Kind.ACCOUNT_CHANGE,account.transition);
+            assertEquals(session,account.before.sessionScope);
+            assertEquals(session,account.after.sessionScope);
+            assertEquals(session,collector.liveScope(m,"NewNick","newIdent","new.host","secondAccount"));
+        } finally {IdentityArchiveSettings.setEnabled(context,false);}
+    }
+
     @Test public void scopedSamplePreservesNormalizedFieldsAndKeys() {
         IdentityRecognition.Sample raw=new IdentityRecognition.Sample("one",null,"Alice","abcdef","host","0",1234);
         IdentityRecognition.Sample scoped=raw.withScope("session");

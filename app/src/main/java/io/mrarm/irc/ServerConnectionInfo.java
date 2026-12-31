@@ -219,7 +219,6 @@ public class ServerConnectionInfo {
             storage.setPrivateHistoryRouter(router::capture);
             storage.setPrivateHistoryListeners(scope->{
                 try {
-                    IdentityArchive.get(mManager.getContext()).pinPrivateOwner(getUUID().toString(),scope.owner);
                     io.mrarm.irc.identity.PrivateHistoryManager.propagateProtection(mManager.getContext(),getUUID(),scope);
                 }
                 catch(RuntimeException e) {Log.w("ServerConnectionInfo","Unable to retain private identity",e);}
@@ -1038,14 +1037,16 @@ public class ServerConnectionInfo {
             try {
                 if(!privateRouteCurrent(connection,network,mapping,epoch,g))return;
                 IdentityArchive archive=IdentityArchive.get(mManager.getContext());
-                String prefix=archive.archiveInstance()+"/account/";
+                String identityPrefix=archive.archiveInstance()+"/identity/";
                 Map<String,String> accounts=new LinkedHashMap<>();
                 for(String nick:queries) {
                     String owner=owners.get(nick);
-                    if(!owner.startsWith(prefix))continue;
-                    IdentityArchive.AccountAnchor anchor=archive.readAccountAnchor(Long.parseLong(owner.substring(prefix.length())));
-                    if(anchor!=null&&network.equals(anchor.network)&&anchor.mapping==mapping)
-                        accounts.put(nick,anchor.account);
+                    long identity=archive.consolidatedIdentityForOwner(owner);
+                    if(identity<=0||!owner.startsWith(identityPrefix)
+                            ||!network.equals(archive.consolidatedNetworkName(identity)))continue;
+                    for(IdentityArchive.ConsolidatedValue value:archive.consolidatedValues(identity))
+                        if(value.type==io.mrarm.irc.identity.IdentityArchiveV2Schema.VALUE_ACCOUNT)
+                            accounts.put(nick,value.value);
                 }
                 if(accounts.isEmpty())return;
                 Map<String,String> observed=new LinkedHashMap<>();

@@ -42,41 +42,63 @@ public class PrivateHistoryRouterTest {
         return new IdentityRecognition.Sample(network,mapping,nick,"distinctIdent","host",account,at);
     }
 
-    private void markInventoryReady() {
-        archive.finishQuotaPinInventory(archive.archiveInstance(),IdentityArchive.generation());
+    @Test public void ie2PvtMergeKeepsBothStoredPartitionsVisibleAfterReopen() throws Exception {
+        IdentityRecognition.Sample a=new IdentityRecognition.Sample("one",RFC,"Alice","sameIdent","host-a",null,now);
+        IdentityRecognition.Sample b=new IdentityRecognition.Sample("one",RFC,"Bob","sameIdent","host-b",null,now+1);
+        io.mrarm.chatlib.android.storage.PrivateHistoryScope scopeA=PrivateHistoryRouter.resolve(archive,a,IdentityArchive.generation());
+        io.mrarm.chatlib.android.storage.PrivateHistoryScope scopeB=PrivateHistoryRouter.resolve(archive,b,IdentityArchive.generation());
+        assertNotEquals(scopeA.owner,scopeB.owner);
+        File dir=new File(context.getCacheDir(),"ie2-pvt-"+java.util.UUID.randomUUID());
+        assertTrue(dir.mkdirs());
+        io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi storage=
+                new io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi(dir);
+        try {
+            storage.setPrivateHistoryRouter((nick,message)->nick.equals("Alice")?()->scopeA:()->scopeB);
+            storage.addMessage("Alice",new io.mrarm.chatlib.dto.MessageInfo(null,new java.util.Date(),"from-a",
+                    io.mrarm.chatlib.dto.MessageInfo.MessageType.NORMAL),null,null).get();
+            storage.addMessage("Bob",new io.mrarm.chatlib.dto.MessageInfo(null,new java.util.Date(),"from-b",
+                    io.mrarm.chatlib.dto.MessageInfo.MessageType.NORMAL),null,null).get();
+            IdentityRecognition.Sample bridge=new IdentityRecognition.Sample("one",RFC,"Alice","sameIdent","host-b",null,now+2);
+            io.mrarm.chatlib.android.storage.PrivateHistoryScope merged=PrivateHistoryRouter.resolve(archive,bridge,
+                    IdentityArchive.generation());
+            assertTrue(merged.visibleOwners.contains(scopeA.owner));
+            assertTrue(merged.visibleOwners.contains(scopeB.owner));
+            archive.close();
+            merged=PrivateHistoryRouter.storedScope(archive,scopeA.owner,now+2);
+            assertTrue(merged.visibleOwners.contains(scopeB.owner));
+            io.mrarm.chatlib.android.storage.PrivateHistoryScope reopened=merged;
+            storage.setPrivateHistoryRouter((nick,message)->()->reopened);
+            assertEquals(2,storage.getMessages("Alice",20,null,null,null,null).get().getMessages().size());
+        } finally {
+            storage.dispose();
+            File[] files=dir.listFiles();if(files!=null)for(File file:files)file.delete();dir.delete();
+        }
     }
 
-    @Test public void writingPinsAnUnkeyedOwnerBeforeMaintenanceCanExpireIt() {
+    @Test public void unkeyedObservationDoesNotCreatePermanentIdentityOrPin() {
         IdentityRecognition.Sample peer=new IdentityRecognition.Sample("other",RFC,
                 "Guest1","guest","localhost","*",now-31L*86400000L);
         assertTrue(IdentityRecognition.keys(peer).isEmpty());
         io.mrarm.chatlib.android.storage.PrivateHistoryScope scope=PrivateHistoryRouter.resolveForWrite(
                 archive,peer,IdentityArchive.generation(),true,true,"server");
-        assertNotNull(scope);
-        long id=archive.findObservationNode(peer);
-        assertTrue(id>0);
-        assertTrue(archive.retained(id));
-        markInventoryReady(); archive.maintain(now,true,false);
-        assertNotNull(archive.readIdentity(id));
-        assertTrue(PrivateHistoryRouter.storedScope(archive,scope.owner,now).visibleOwners.contains(scope.owner));
+        assertNull(scope);
+        assertEquals(0,archive.findConsolidatedIdentity(peer,peer.at));
     }
     @Test public void privateHistoryUsesAccountAnchorAcrossNicknameChangesAndExpiry() {
         io.mrarm.chatlib.android.storage.PrivateHistoryScope first=PrivateHistoryRouter.resolve(archive,
                 sample("one",RFC,"Marylean","Marylean",now),IdentityArchive.generation());
         assertNotNull(first);
-        assertTrue(first.owner.contains("/account/"));
-        // Simulate the storage before-write callback for a real retained PVT.
-        archive.pinPrivateOwner("server1",first.owner);
+        assertTrue(first.owner.contains("/identity/"));
         io.mrarm.chatlib.android.storage.PrivateHistoryScope second=PrivateHistoryRouter.resolve(archive,
                 sample("one",RFC,"Marylean_away","Marylean",now+1000),IdentityArchive.generation());
         assertEquals(first.owner,second.owner);
         io.mrarm.chatlib.android.storage.PrivateHistoryScope reused=PrivateHistoryRouter.resolve(archive,
                 sample("one",RFC,"Marylean","someoneElse",now+2000),IdentityArchive.generation());
-        assertTrue(reused.visibleOwners.contains(first.owner));
-        markInventoryReady(); archive.maintain(now+60L*86400000L,true);
+        assertEquals(first.owner,reused.owner);
+        archive.maintain(now+60L*86400000L,true);
         io.mrarm.chatlib.android.storage.PrivateHistoryScope later=PrivateHistoryRouter.resolve(archive,
                 sample("one",RFC,"Marylean_again","Marylean",now+60L*86400000L+1000),IdentityArchive.generation());
-        assertEquals(first.owner,later.owner);
+        assertNotEquals(first.owner,later.owner);
     }
 
     @Test public void differentAccountsAndProviderMatchShareAllStoredOwners() {
@@ -87,7 +109,7 @@ public class PrivateHistoryRouterTest {
                 "Clarice","secondIdent","SimosNap-b.example.net","account_b",now+1);
         io.mrarm.chatlib.android.storage.PrivateHistoryScope first=PrivateHistoryRouter.resolve(archive,a,g);
         io.mrarm.chatlib.android.storage.PrivateHistoryScope second=PrivateHistoryRouter.resolve(archive,b,g);
-        assertNotEquals(first.owner,second.owner);
+        assertEquals(first.owner,second.owner);
         assertTrue(second.visibleOwners.contains(first.owner));
         assertEquals(second.visibleOwners,PrivateHistoryRouter.resolve(archive,a,g).visibleOwners);
         archive.close();
@@ -95,7 +117,7 @@ public class PrivateHistoryRouterTest {
         assertEquals(second.visibleOwners,PrivateHistoryRouter.storedScope(archive,second.owner,now+2).visibleOwners);
         IdentityRecognition.Sample other=new IdentityRecognition.Sample(IdentityRecognition.SIMOSNAP,RFC,
                 "Clarice","thirdIdent","SimosNap-c.other.net","account_c",now+3);
-        assertFalse(PrivateHistoryRouter.resolve(archive,other,g).visibleOwners.contains(first.owner));
+        assertNotEquals(first.owner,PrivateHistoryRouter.resolve(archive,other,g).owner);
     }
 
     @Test public void neutralMessagesAndMoreThanOneBatchOfSessionsRemainVisible() {
@@ -106,19 +128,14 @@ public class PrivateHistoryRouterTest {
         io.mrarm.chatlib.android.storage.PrivateHistoryScope first=PrivateHistoryRouter.resolve(archive,a,g);
         io.mrarm.chatlib.android.storage.PrivateHistoryScope second=PrivateHistoryRouter.resolve(archive,b,g);
         io.mrarm.chatlib.android.storage.PrivateHistoryScope neutral=PrivateHistoryRouter.resolve(archive,unknown,g);
-        assertNotNull(neutral);assertTrue(neutral.owner.contains("/node/"));
-        assertTrue(neutral.visibleOwners.contains(first.owner));
-        assertTrue(neutral.visibleOwners.contains(second.owner));
-        java.util.Set<String> sessions=new java.util.HashSet<>();
+        assertNotNull(neutral);assertTrue(neutral.owner.contains("/identity/"));
+        assertEquals(first.owner,neutral.owner);assertEquals(second.owner,neutral.owner);
         for(int i=0;i<130;i++){
             IdentityRecognition.Sample peer=sample("one",RFC,"Other"+i,"*",now+3);
             io.mrarm.chatlib.android.storage.PrivateHistoryScope scope=PrivateHistoryRouter.resolve(archive,peer,g);
-            String session="session/"+i;
-            assertTrue(archive.linkPrivateSession("server",session,scope.owner));
-            sessions.add(session);
+            assertEquals(first.owner,scope.owner);
         }
         archive.close();
-        assertTrue(PrivateHistoryRouter.resolve(archive,unknown,g).visibleOwners.containsAll(sessions));
         assertEquals(PrivateHistoryRouter.resolve(archive,a,g).visibleOwners,
                 PrivateHistoryRouter.resolve(archive,b,g).visibleOwners);
     }
@@ -131,74 +148,76 @@ public class PrivateHistoryRouterTest {
                 "Clarice","secondIdent","SimosNap-b.example.net","account_b",now+1);
         io.mrarm.chatlib.android.storage.PrivateHistoryScope first=PrivateHistoryRouter.resolve(archive,a,g);
         io.mrarm.chatlib.android.storage.PrivateHistoryScope second=PrivateHistoryRouter.resolve(archive,b,g);
-        archive.pinPrivateOwner("server",first.owner);
-        archive.pinPrivateOwner("server",second.owner);
-        markInventoryReady(); archive.maintain(later,true);
+        archive.maintain(later,true);
         archive.close();
-        assertTrue(PrivateHistoryRouter.storedScope(archive,first.owner,later).visibleOwners.contains(second.owner));
-        archive.reconcilePrivateOwners("server",Collections.singleton(first.owner));
-        markInventoryReady(); archive.maintain(later,true);
-        assertFalse(PrivateHistoryRouter.storedScope(archive,first.owner,later).visibleOwners.contains(second.owner));
+        assertNull(PrivateHistoryRouter.storedScope(archive,first.owner,later));
     }
 
     @Test public void merelyResolvingPrivateScopeDoesNotKeepUnusedAccountForever() {
         io.mrarm.chatlib.android.storage.PrivateHistoryScope first=PrivateHistoryRouter.resolve(archive,
                 sample("one",RFC,"Marylean","Marylean",now),IdentityArchive.generation());
         assertNotNull(first);
-        assertTrue(first.owner.contains("/account/"));
+        assertTrue(first.owner.contains("/identity/"));
+        long identity=archive.consolidatedIdentityForOwner(first.owner);assertTrue(identity>0);
         long future=now+31L*86400000L;
-        markInventoryReady(); archive.maintain(future,true);
-        assertNull(archive.findAccountAnchor("one",RFC,"Marylean"));
+        archive.maintain(future,true);
+        assertFalse(archive.hasConsolidatedIdentity(identity));
         io.mrarm.chatlib.android.storage.PrivateHistoryScope later=PrivateHistoryRouter.resolve(archive,
                 sample("one",RFC,"Marylean_again","Marylean",future),IdentityArchive.generation());
         assertNotNull(later);
-        assertTrue(later.owner.contains("/account/"));
+        assertTrue(later.owner.contains("/identity/"));
         assertNotEquals(first.owner,later.owner);
     }
 
-    @Test public void privateHistoryProjectsStrongRelatedNodesAndHonorsBlockedEvidence() {
-        IdentityRecognition.Sample first=sample("one",RFC,"First","*",now);
-        IdentityRecognition.Sample next=sample("one",RFC,"Second","*",now+1000);
+    @Test public void privateHistorySharesAuthenticatedIe2IdentityAndSeparatesUnrelatedInterlocutor() {
+        IdentityRecognition.Sample first=new IdentityRecognition.Sample("one",RFC,"First","firstIdent","host-a","sharedAccount",now);
+        IdentityRecognition.Sample next=new IdentityRecognition.Sample("one",RFC,"Second","secondIdent","host-b","sharedAccount",now+1000);
         io.mrarm.chatlib.android.storage.PrivateHistoryScope a=PrivateHistoryRouter.resolve(archive,first,IdentityArchive.generation());
         io.mrarm.chatlib.android.storage.PrivateHistoryScope b=PrivateHistoryRouter.resolve(archive,next,IdentityArchive.generation());
-        assertNotEquals(a.owner,b.owner);
+        assertEquals(a.owner,b.owner);
         assertTrue(b.visibleOwners.contains(a.owner));
-        long node=archive.findObservationNode(next);
-        for(IdentityRecognition.Key k:IdentityRecognition.keys(next))
-            if(k.kind==IdentityRecognition.Kind.HOST_IDENT)archive.suppressKey(node,k.kind.name(),k.value(),true);
-        b=PrivateHistoryRouter.resolve(archive,next,IdentityArchive.generation());
-        assertFalse(b.visibleOwners.contains(a.owner));
+        IdentityRecognition.Sample unrelated=new IdentityRecognition.Sample("one",RFC,"First","foreignIdent","foreign.host","otherAccount",now+2000);
+        io.mrarm.chatlib.android.storage.PrivateHistoryScope c=PrivateHistoryRouter.resolve(archive,unrelated,IdentityArchive.generation());
+        assertNotEquals(a.owner,c.owner);
+        assertFalse(c.visibleOwners.contains(a.owner));
     }
 
-    @Test public void largeStrongComponentDoesNotHideVerifiedPrivateHistory() {
+    @Test public void largeConsolidatedIdentityKeepsVerifiedPrivateHistoryIsolated() {
         long g=IdentityArchive.generation();
         java.util.List<IdentityRecognition.Event> events=new java.util.ArrayList<>();
         for(int i=0;i<80;i++)
-            events.add(new IdentityRecognition.Event(sample("one",RFC,"Nick"+i,"*",now+i)));
-        IdentityRecognition.Sample foreign=sample("one",RFC,"Other","differentAccount",now+100);
+            events.add(new IdentityRecognition.Event(sample("one",RFC,"Nick"+i,"verifiedAccount",now+i)));
+        // A reused nickname with a different account and technical identity must stay separate.
+        IdentityRecognition.Sample foreign=new IdentityRecognition.Sample("one",RFC,"Nick0",
+                "foreignIdent","foreign.host","differentAccount",now+100);
         events.add(new IdentityRecognition.Event(foreign));
         assertTrue(archive.recordRecognitionBatch(events,g));
-        IdentityRecognition.Sample first=sample("one",RFC,"Nick0","*",now+200);
-        long foreignId=archive.findObservationNode(foreign);
+
+        IdentityRecognition.Sample first=sample("one",RFC,"Nick0","verifiedAccount",now+200);
+        long verifiedId=archive.findConsolidatedIdentity(first,first.at);
+        long foreignId=archive.findConsolidatedIdentity(foreign,foreign.at);
+        assertTrue(verifiedId>0);
+        assertTrue(foreignId>0);
+        assertNotEquals(archive.canonicalConsolidatedIdentity(verifiedId),
+                archive.canonicalConsolidatedIdentity(foreignId));
         io.mrarm.chatlib.android.storage.PrivateHistoryScope scope=PrivateHistoryRouter.resolve(archive,first,g);
+        io.mrarm.chatlib.android.storage.PrivateHistoryScope reused=PrivateHistoryRouter.resolve(archive,foreign,g);
         assertNotNull(scope);
-        assertEquals(82,scope.visibleOwners.size());
-        assertTrue(scope.visibleOwners.contains(archive.archiveInstance()+"/node/"+foreignId));
-        long firstId=archive.findObservationNode(first);
-        for(IdentityRecognition.Key k:IdentityRecognition.keys(first))
-            if(k.kind==IdentityRecognition.Kind.HOST_IDENT)archive.suppressKey(firstId,k.kind.name(),k.value(),true);
-        assertEquals(1,PrivateHistoryRouter.resolve(archive,first,g).visibleOwners.size());
+        assertEquals(archive.archiveInstance()+"/identity/"+archive.canonicalConsolidatedIdentity(verifiedId),scope.owner);
+        assertNotEquals(scope.owner,reused.owner);
+        assertFalse(scope.visibleOwners.contains(reused.owner));
+        assertTrue(reused.visibleOwners.contains(reused.owner));
     }
 
-    @Test public void batchedPrivateGraphUsesSameOrComponentAsModeration() {
+    @Test public void batchedConsolidatedPrivateHistoryHonorsIdentityAndNetworkBoundaries() {
         long generation=IdentityArchive.generation();
         java.util.List<IdentityRecognition.Event> events=new java.util.ArrayList<>();
         IdentityRecognition.Sample[] peers=new IdentityRecognition.Sample[140];
         for(int i=0;i<peers.length;i++) {
-            peers[i]=sample("one",RFC,"Nick"+i,"*",now);
+            peers[i]=sample("one",RFC,"Peer"+i,"*",now);
             events.add(new IdentityRecognition.Event(peers[i]));
         }
-        IdentityRecognition.Sample linked=new IdentityRecognition.Sample("one",RFC,"Nick139",
+        IdentityRecognition.Sample linked=new IdentityRecognition.Sample("one",RFC,"Peer139",
                 "distinctIdent","newhost","*",now);
         IdentityRecognition.Sample foreign=sample("one",RFC,"Foreign","otheraccount",now);
         IdentityRecognition.Sample behindForeign=new IdentityRecognition.Sample("one",RFC,"Foreign",
@@ -208,26 +227,23 @@ public class PrivateHistoryRouterTest {
         events.add(new IdentityRecognition.Event(foreign,behindForeign,IdentityRecognition.Kind.CHGHOST));
         events.add(new IdentityRecognition.Event(anotherNetwork));
         assertTrue(archive.recordRecognitionBatch(events,generation));
-        long root=archive.findObservationNode(peers[0]);
-        long linkedId=archive.findObservationNode(linked),foreignId=archive.findObservationNode(foreign);
-        long behindId=archive.findObservationNode(behindForeign);
-        assertTrue(root>0&&linkedId>0&&foreignId>0&&behindId>0);
-        java.util.List<Long> pvt=archive.moderationComponentIds(root,now);
-        assertEquals(143,pvt.size());
-        assertTrue(pvt.contains(linkedId));
-        assertTrue(pvt.contains(foreignId));
-        assertTrue(pvt.contains(behindId));
-        assertFalse(pvt.contains(archive.findObservationNode(anotherNetwork)));
-        java.util.List<Long> moderation=archive.moderationComponentIds(root,now);
-        assertTrue(moderation.contains(foreignId));
-        assertTrue(moderation.contains(behindId));
-        archive.suppressTransition(archive.findObservationNode(peers[139]),linkedId,"CHGHOST",true);
-        // Another valid criterion (NICK_IDENT) keeps the component connected.
-        assertTrue(archive.moderationComponentIds(root,now).contains(linkedId));
-        for(IdentityRecognition.Key key:IdentityRecognition.keys(linked))
-            if(key.kind==IdentityRecognition.Kind.NICK_IDENT)
-                archive.suppressKey(linkedId,key.kind.name(),key.value(),true);
-        assertFalse(archive.moderationComponentIds(root,now).contains(linkedId));
+        long root=archive.findConsolidatedIdentity(peers[0],now);
+        long linkedId=archive.findConsolidatedIdentity(linked,now);
+        long foreignId=archive.findConsolidatedIdentity(foreign,now);
+        long behindId=archive.findConsolidatedIdentity(behindForeign,now);
+        long otherNetworkId=archive.findConsolidatedIdentity(anotherNetwork,now);
+        assertTrue(root>0&&linkedId>0&&foreignId>0&&behindId>0&&otherNetworkId>0);
+        long canonical=archive.canonicalConsolidatedIdentity(root);
+        assertEquals(canonical,archive.canonicalConsolidatedIdentity(linkedId));
+        assertEquals(canonical,archive.canonicalConsolidatedIdentity(foreignId));
+        assertEquals(canonical,archive.canonicalConsolidatedIdentity(behindId));
+        assertNotEquals(canonical,archive.canonicalConsolidatedIdentity(otherNetworkId));
+        io.mrarm.chatlib.android.storage.PrivateHistoryScope pvt=PrivateHistoryRouter.resolve(archive,peers[0],generation);
+        assertEquals(archive.archiveInstance()+"/identity/"+canonical,pvt.owner);
+        assertEquals(pvt.owner,PrivateHistoryRouter.resolve(archive,linked,generation).owner);
+        assertEquals(pvt.owner,PrivateHistoryRouter.resolve(archive,foreign,generation).owner);
+        assertEquals(pvt.owner,PrivateHistoryRouter.resolve(archive,behindForeign,generation).owner);
+        assertNotEquals(pvt.owner,PrivateHistoryRouter.resolve(archive,anotherNetwork,generation).owner);
     }
 
     @Test public void manyOpenUnresolvedConversationsKeepTheirOwnScopeUntilClosed() {
@@ -311,7 +327,7 @@ public class PrivateHistoryRouterTest {
         } finally {shared.clear();}
     }
 
-    @Test public void committedTemporaryHistorySurvivesReconnectWithoutAuthorizingNickReuse() throws Exception {
+    @Test public void unverifiedPvtLivesOnlyInRamAndMovesOnceAfterIdentityVerification() throws Exception {
         IdentityArchive shared=IdentityArchive.get(context);
         shared.clear();
         File dir=new File(context.getCacheDir(),"pvt-pending-"+java.util.UUID.randomUUID());
@@ -325,20 +341,20 @@ public class PrivateHistoryRouterTest {
             data.getIdentityCache().memberJoined("#room","Peer");
             storage.addMessage("Peer",new io.mrarm.chatlib.dto.MessageInfo(null,
                     new java.util.Date(),"pending",io.mrarm.chatlib.dto.MessageInfo.MessageType.NORMAL),null,null).get();
-            router.forget("Peer");
-            data.getIdentityCache().clear();
             assertEquals("pending",storage.getMessages("Peer",20,null,null,null,null).get()
                     .getMessages().get(0).getMessage());
-            router.reset();
-            assertTrue(router.restoreOfflineView("Peer"));
+            assertTrue(storage.listPrivateHistories().get().isEmpty());
+            data.getIdentityCache().note("Peer","distinctIdent","host","acct");
+            io.mrarm.chatlib.android.storage.PrivateHistoryScope verified=router.captureVerifiedPeer("Peer").get();
+            assertTrue(verified.owner.contains("/identity/"));
+            assertTrue(verified.visibleOwners.stream().anyMatch(owner->owner.startsWith("session/")));
             assertEquals("pending",storage.getMessages("Peer",20,null,null,null,null).get()
                     .getMessages().get(0).getMessage());
-            PrivateHistoryRouter reopened=new PrivateHistoryRouter(context,data,()->"one","server");
-            storage.setPrivateHistoryRouter(reopened::capture);
-            assertEquals(1,storage.getMessages("Peer",20,null,null,null,null).get().getMessages().size());
+            assertEquals(1,storage.listPrivateHistories().get().size());
+            data.getIdentityCache().memberLeft("#room","Peer");
             data.getIdentityCache().memberJoined("#room","Peer");
             data.getIdentityCache().note("Peer","other","other.invalid","otherAccount");
-            reopened.captureVerifiedPeer("Peer").get();
+            router.captureVerifiedPeer("Peer").get();
             assertTrue(storage.getMessages("Peer",20,null,null,null,null).get().getMessages().isEmpty());
         } finally {
             storage.dispose();
@@ -366,13 +382,13 @@ public class PrivateHistoryRouterTest {
             assertNotEquals(old,current);
             cache.note("Nick","distinctIdent","host","acct");
             io.mrarm.chatlib.android.storage.PrivateHistoryScope resolved=router.captureVerifiedPeer("Nick").get();
-            assertTrue(resolved.owner.contains("/account/"));
-            assertTrue(resolved.visibleOwners.contains(current));
+            assertTrue(resolved.owner.contains("/identity/"));
+            assertFalse(resolved.visibleOwners.contains(current));
             assertFalse(resolved.visibleOwners.contains(old));
         } finally {shared.clear();}
     }
 
-    @Test public void privateRenamePreservesPendingOwnerAndQueuesRecognitionBeforeRead() {
+    @Test public void uncommittedSessionDoesNotPersistAcrossRenameOrReuse() {
         IdentityArchive shared=IdentityArchive.get(context);
         shared.clear();
         try {
@@ -393,12 +409,12 @@ public class PrivateHistoryRouterTest {
             router.forget("resilienza");
             io.mrarm.chatlib.android.storage.PrivateHistoryScope renamed=
                     router.capture("resilienza_out",null).get();
-            assertTrue(renamed.visibleOwners.contains(owner));
+            assertFalse(renamed.visibleOwners.contains(owner));
             cache.memberJoined("#room","resilienza");
             assertFalse(router.capture("resilienza",null).get().visibleOwners.contains(owner));
             cache.rename("resilienza_out","resilienza_again");
             router.capturePrivateNickChange("resilienza_out","resilienza_again").run();
-            assertTrue(router.capture("resilienza_again",null).get().visibleOwners.contains(owner));
+            assertFalse(router.capture("resilienza_again",null).get().visibleOwners.contains(owner));
         } finally {shared.clear();}
     }
 
@@ -436,22 +452,13 @@ public class PrivateHistoryRouterTest {
         }
     }
 
-    @Test public void linkedTemporaryHistorySurvivesReopenAndIsRemovedWithItsLastReference() {
+    @Test public void temporarySessionOwnersAreNotPartOfPersistentIe2Scope() {
         long g=IdentityArchive.generation();
         IdentityRecognition.Sample first=sample("one",RFC,"First","acct",now);
         io.mrarm.chatlib.android.storage.PrivateHistoryScope scope=PrivateHistoryRouter.resolve(archive,first,g);
         String session="session/"+java.util.UUID.randomUUID();
-        assertTrue(archive.linkPrivateSession("server",session,scope.owner));
         archive.close();
-        assertTrue(PrivateHistoryRouter.resolve(archive,first,g).visibleOwners.contains(session));
-        assertEquals(scope.owner,PrivateHistoryRouter.storedScope(archive,session,now).owner);
-        archive.reconcilePrivateOwners("server",Collections.singleton(session));
-        markInventoryReady(); archive.maintain(now+60L*86400000L,true);
-        assertNotNull(archive.findAccountAnchor("one",RFC,"acct"));
-        archive.reconcilePrivateOwners("server",Collections.emptySet());
-        assertNull(archive.privateSessionTarget(session));
-        markInventoryReady(); archive.maintain(now+60L*86400000L,true);
-        assertNull(archive.findAccountAnchor("one",RFC,"acct"));
+        assertFalse(PrivateHistoryRouter.resolve(archive,first,g).visibleOwners.contains(session));
     }
 
     @Test public void channelAndPrivateMessagesShareCanonicalColorBeforeRendering() {
@@ -498,66 +505,116 @@ public class PrivateHistoryRouterTest {
         long g=IdentityArchive.generation();
         IdentityRecognition.Sample first=sample("one",RFC,"First","acct",now);
         assertNotNull(PrivateHistoryRouter.resolve(archive,first,g));
-        long node=archive.findObservationNode(first);
-        assertEquals(now,archive.readIdentity(node).lastSeen);
+        long identity=archive.findConsolidatedIdentity(first,now);
+        assertTrue(identity>0);
+        assertEquals(now/1000L,archive.readConsolidatedIdentity(identity).lastSeen);
         IdentityRecognition.Sample later=sample("one",RFC,"First","acct",now+1000);
         assertNotNull(PrivateHistoryRouter.resolve(archive,later,g,false));
-        assertEquals(now,archive.readIdentity(node).lastSeen);
+        assertEquals(now/1000L,archive.readConsolidatedIdentity(identity).lastSeen);
         assertNotNull(PrivateHistoryRouter.resolve(archive,later,g,true,false));
-        assertEquals(now,archive.readIdentity(node).lastSeen);
+        assertEquals(now/1000L,archive.readConsolidatedIdentity(identity).lastSeen);
         assertNotNull(PrivateHistoryRouter.resolve(archive,later,g));
-        assertEquals(node,archive.findObservationNode(later));
-        assertEquals(now+1000,archive.readIdentity(node).lastSeen);
-        assertEquals(now+1000,archive.findAccountAnchor("one",RFC,"acct").lastSeen);
+        assertEquals(archive.canonicalConsolidatedIdentity(identity),archive.findConsolidatedIdentity(later,later.at));
+        assertEquals((now+1000)/1000L,archive.readConsolidatedIdentity(identity).lastSeen);
+        assertTrue(archive.consolidatedValues(identity).stream().anyMatch(value->
+                value.type==IdentityArchiveV2Schema.VALUE_ACCOUNT&&value.value.equals("acct")
+                        &&value.lastSeen==(now+1000)/1000L));
+    }
+
+    @Test public void nickTransitionMergesOnlyTheSameTrustedLiveSession() {
+        long g=IdentityArchive.generation();
+        IdentityRecognition.Sample before=new IdentityRecognition.Sample("one",RFC,"OldNick",
+                "oldIdent","old.host","*",now,"transport:session-1");
+        IdentityRecognition.Sample after=new IdentityRecognition.Sample("one",RFC,"NewNick",
+                "newIdent","new.host","*",now,"transport:session-1");
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(
+                before,after,IdentityRecognition.Kind.NICK_CHANGE)),g));
+        long beforeId=archive.findConsolidatedIdentity(before,before.at);
+        long afterId=archive.findConsolidatedIdentity(after,after.at);
+        assertTrue(beforeId>0&&afterId>0);
+        assertEquals(archive.canonicalConsolidatedIdentity(beforeId),archive.canonicalConsolidatedIdentity(afterId));
+        assertEquals(PrivateHistoryRouter.resolve(archive,before,g).owner,
+                PrivateHistoryRouter.resolve(archive,after,g).owner);
+
+        IdentityRecognition.Sample unrelated=new IdentityRecognition.Sample("one",RFC,"OldNick",
+                "otherIdent","other.host","otherAccount",now+2,"transport:session-2");
+        archive.recordLiveRecognition(new IdentityRecognition.Event(unrelated),g);
+        long unrelatedId=archive.findConsolidatedIdentity(unrelated,unrelated.at);
+        assertTrue(unrelatedId>0);
+        assertNotEquals(archive.canonicalConsolidatedIdentity(beforeId),
+                archive.canonicalConsolidatedIdentity(unrelatedId));
+        assertNotEquals(PrivateHistoryRouter.resolve(archive,after,g).owner,
+                PrivateHistoryRouter.resolve(archive,unrelated,g).owner);
+
+        IdentityRecognition.Sample wrongSessionBefore=new IdentityRecognition.Sample("one",RFC,"ScopedOld",
+                "scopeOldIdent","scope-old.host","*",now+3,"transport:claimed-a");
+        IdentityRecognition.Sample wrongSessionAfter=new IdentityRecognition.Sample("one",RFC,"ScopedNew",
+                "scopeNewIdent","scope-new.host","*",now+3,"transport:claimed-b");
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(
+                wrongSessionBefore,wrongSessionAfter,IdentityRecognition.Kind.NICK_CHANGE)),g));
+        long wrongBeforeId=archive.findConsolidatedIdentity(wrongSessionBefore,wrongSessionBefore.at);
+        long wrongAfterId=archive.findConsolidatedIdentity(wrongSessionAfter,wrongSessionAfter.at);
+        assertTrue(wrongBeforeId>0&&wrongAfterId>0);
+        assertNotEquals(archive.canonicalConsolidatedIdentity(wrongBeforeId),
+                archive.canonicalConsolidatedIdentity(wrongAfterId));
+    }
+
+    @Test public void accountChangeRetainsIdentityAndDoesNotJoinNicknameReuse() {
+        long g=IdentityArchive.generation();
+        IdentityRecognition.Sample before=new IdentityRecognition.Sample("one",RFC,"AccountNick",
+                "stableIdent","stable.host","oldAccount",now,"transport:account-session");
+        IdentityRecognition.Sample after=new IdentityRecognition.Sample("one",RFC,"AccountNick",
+                "stableIdent","stable.host","newAccount",now,"transport:account-session");
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(
+                before,after,IdentityRecognition.Kind.ACCOUNT_CHANGE)),g));
+        long beforeId=archive.findConsolidatedIdentity(before,before.at);
+        long afterId=archive.findConsolidatedIdentity(after,after.at);
+        assertTrue(beforeId>0&&afterId>0);
+        assertEquals(archive.canonicalConsolidatedIdentity(beforeId),archive.canonicalConsolidatedIdentity(afterId));
+        assertTrue(archive.consolidatedValues(afterId).stream().anyMatch(value->
+                value.type==IdentityArchiveV2Schema.VALUE_ACCOUNT&&value.value.equals("oldaccount")));
+        assertTrue(archive.consolidatedValues(afterId).stream().anyMatch(value->
+                value.type==IdentityArchiveV2Schema.VALUE_ACCOUNT&&value.value.equals("newaccount")));
+
+        IdentityRecognition.Sample reused=new IdentityRecognition.Sample("one",RFC,"AccountNick",
+                "differentIdent","different.host","thirdAccount",now+2,"transport:other-session");
+        archive.recordLiveRecognition(new IdentityRecognition.Event(reused),g);
+        long reusedId=archive.findConsolidatedIdentity(reused,reused.at);
+        assertTrue(reusedId>0);
+        assertNotEquals(archive.canonicalConsolidatedIdentity(afterId),
+                archive.canonicalConsolidatedIdentity(reusedId));
     }
 
     @Test public void replayCannotCreateLiveIdentityOwnership() {
         IdentityRecognition.Sample replay=sample("one",RFC,"OldReplay","acct",now);
         assertNull(PrivateHistoryRouter.resolve(archive,replay,IdentityArchive.generation(),false));
-        assertEquals(0,archive.findObservationNode(replay));
+        assertEquals(0,archive.findConsolidatedIdentity(replay,replay.at));
         io.mrarm.chatlib.android.storage.PrivateHistoryScope known=PrivateHistoryRouter.resolve(archive,replay,IdentityArchive.generation());
         assertNotNull(known);
         assertEquals(known.owner,PrivateHistoryRouter.resolve(archive,replay,IdentityArchive.generation(),false).owner);
     }
 
-    @Test public void allCriteriaOfReferencedNodeSurviveExpiryAndRelease() {
+    @Test public void expiredIdentityIsNotKeptAliveByLegacyOwnerReferences() {
         long g=IdentityArchive.generation(),later=now+31L*86400000L;
         IdentityRecognition.Sample first=new IdentityRecognition.Sample(IdentityRecognition.SIMOSNAP,RFC,
                 "Clarice","guest","SimosNap-a.example.net",null,now);
         io.mrarm.chatlib.android.storage.PrivateHistoryScope a=PrivateHistoryRouter.resolve(archive,first,g);
-        assertTrue(a.owner.contains("/node/"));
-        archive.pinPrivateOwner("server1",a.owner);
-        archive.pinPrivateOwner("server2",a.owner);
-        markInventoryReady(); archive.maintain(later,true);
+        assertTrue(a.owner.contains("/identity/"));
+        archive.maintain(later,true);
         IdentityRecognition.Sample second=new IdentityRecognition.Sample(IdentityRecognition.SIMOSNAP,RFC,
                 "Clarice","android","SimosNap-b.example.net",null,later);
-        assertTrue(PrivateHistoryRouter.resolve(archive,second,g).visibleOwners.contains(a.owner));
+        assertFalse(PrivateHistoryRouter.resolve(archive,second,g).visibleOwners.contains(a.owner));
         archive.close();
-        assertTrue(PrivateHistoryRouter.resolve(archive,second,g).visibleOwners.contains(a.owner));
-        archive.reconcilePrivateOwners("server1",Collections.emptySet());
-        markInventoryReady(); archive.maintain(later,true);
-        assertTrue(PrivateHistoryRouter.resolve(archive,second,g).visibleOwners.contains(a.owner));
-        archive.reconcilePrivateOwners("server2",Collections.emptySet());
-        markInventoryReady(); archive.maintain(later,true);
         assertFalse(PrivateHistoryRouter.resolve(archive,second,g).visibleOwners.contains(a.owner));
     }
 
-    @Test public void privateOwnerSurvivesExpiryUntilLastHistoryReferenceIsReleased() {
+    @Test public void privateIdentityExpiresWithoutPvtPin() {
         IdentityRecognition.Sample first=sample("one",RFC,"First","*",now);
         io.mrarm.chatlib.android.storage.PrivateHistoryScope a=PrivateHistoryRouter.resolve(archive,first,IdentityArchive.generation());
-        archive.pinPrivateOwner("server1",a.owner);
-        archive.pinPrivateOwner("server2",a.owner);
         long later=now+31L*86400000L;
-        markInventoryReady(); archive.maintain(later,true);
+        archive.maintain(later,true);
         io.mrarm.chatlib.android.storage.PrivateHistoryScope b=PrivateHistoryRouter.resolve(archive,
                 sample("one",RFC,"Second","*",later),IdentityArchive.generation());
-        assertTrue(b.visibleOwners.contains(a.owner));
-        archive.reconcilePrivateOwners("server1",Collections.emptySet());
-        markInventoryReady(); archive.maintain(later,true);
-        assertTrue(PrivateHistoryRouter.resolve(archive,sample("one",RFC,"Second","*",later),IdentityArchive.generation())
-                .visibleOwners.contains(a.owner));
-        archive.reconcilePrivateOwners("server2",Collections.emptySet());
-        markInventoryReady(); archive.maintain(later,true);
         assertFalse(PrivateHistoryRouter.resolve(archive,sample("one",RFC,"Second","*",later),IdentityArchive.generation())
                 .visibleOwners.contains(a.owner));
     }

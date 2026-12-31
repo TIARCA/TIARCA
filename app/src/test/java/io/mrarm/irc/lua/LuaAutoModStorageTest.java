@@ -665,7 +665,7 @@ public class LuaAutoModStorageTest {
         assertEquals(inf(5,NOW+3),value(snap(1,"1",NOW+4),INF));
     }
 
-    @Test public void oversizedRealComponentProjectsOnlyVerifiedSenderAndHonorsSplit() throws Exception {
+    @Test public void ie2ConsolidatedIdentityIsSingleModerationOwnerBeyondLegacyComponentLimit() throws Exception {
         io.mrarm.irc.identity.IdentityArchive archive=io.mrarm.irc.identity.IdentityArchive.get(context);
         archive.clear();
         try {
@@ -676,40 +676,24 @@ public class LuaAutoModStorageTest {
                 io.mrarm.irc.identity.IdentityRecognition.Sample sample=new io.mrarm.irc.identity.IdentityRecognition.Sample(
                         io.mrarm.irc.identity.IdentityRecognition.SIMOSNAP,
                         io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,"Large"+i,"guest","host"+i,"largeAccount",now);
-                samples.add(sample);
-                events.add(new io.mrarm.irc.identity.IdentityRecognition.Event(sample));
+                samples.add(sample);events.add(new io.mrarm.irc.identity.IdentityRecognition.Event(sample));
             }
-            // AutoMod must resolve live evidence even when passive collection is disabled.
             long generation=io.mrarm.irc.identity.IdentityArchive.generation();
             for(io.mrarm.irc.identity.IdentityRecognition.Event event:events)
                 assertTrue(archive.recordLiveRecognition(event,generation));
-            long first=archive.findObservationNode(samples.get(0));
-            long last=archive.findObservationNode(samples.get(69));
-            assertTrue(first>0&&last>0&&first!=last);
-            String instance=archive.archiveInstance();
-            long seconds=now/1000;
-            String seed="native|1|0|"+instance+"|"+last+"|0|"+last;
-            LuaScriptStorage.Snapshot initial=db.snapshot(SCRIPT,SERVER,seed,seconds,false,null,null,null);
-            assertTrue(db.commit(SCRIPT,initial.version,Arrays.asList("store",RECORD,"4"),null));
+            long owner=archive.findConsolidatedIdentity(samples.get(0),now);
+            assertTrue(owner>0);
+            for(io.mrarm.irc.identity.IdentityRecognition.Sample sample:samples)
+                assertEquals(owner,archive.findConsolidatedIdentity(sample,now));
             String[] capture=LuaArchiveIdentity.capture(context,new String[]{"guest","host0","","largeAccount",""},
                     io.mrarm.irc.identity.IdentityRecognition.SIMOSNAP,io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459);
             LuaArchiveIdentity bridge=new LuaArchiveIdentity();
-            String wire=bridge.resolveQueued(context,bridge.anchor(context,capture,"Large0",seconds*1000,seconds));
-            assertEquals("4",wire.split("\\|",-1)[5]);
-            LuaScriptStorage.Snapshot projected=db.snapshot(SCRIPT,SERVER,wire,seconds+1,false,null,null,null);
-            assertEquals(inf(4,seconds),value(projected,INF));
-            LuaScriptStorage.Snapshot lastState=db.snapshot(SCRIPT,SERVER,seed,seconds+1,false,"#room",null,null);
-            LuaScriptStorage.Snapshot lastSample=db.prepareSamples(SCRIPT,lastState.version,"#room",AD);
-            sampleCommit(lastSample,"0,0");
-            LuaScriptStorage.Snapshot component=db.snapshot(SCRIPT,SERVER,wire,seconds+2,false,"#room",null,null);
-            assertEquals(2,statistics(db.prepareSamples(SCRIPT,component.version,"#room",AD))[0]);
-            io.mrarm.irc.identity.IdentityArchive.Evidence edge=archive.related(first,now,64).evidence.get(0);
-            archive.suppressKey(first,edge.kind,edge.key,true);
-            String separated=bridge.resolveQueued(context,bridge.anchor(context,capture,"Large0",seconds*1000,seconds));
-            assertEquals("0,0",value(db.snapshot(SCRIPT,SERVER,separated,seconds+2,false,null,null,null),INF));
-            LuaScriptStorage.Snapshot split=db.snapshot(SCRIPT,SERVER,separated,seconds+3,false,"#room",null,null);
-            assertEquals(1,statistics(db.prepareSamples(SCRIPT,split.version,"#room",AD))[0]);
-            assertEquals(inf(4,seconds),value(db.snapshot(SCRIPT,SERVER,seed,seconds+2,false,null,null,null),INF));
+            long seconds=now/1000;
+            String wire=bridge.resolveQueued(context,bridge.anchor(context,capture,"Large0",now,seconds));
+            assertEquals(java.util.Collections.singletonList(owner),LuaArchiveIdentity.fullInfractionNodes(context,wire));
+            LuaScriptStorage.Snapshot initial=db.snapshot(SCRIPT,SERVER,wire,seconds,false,null,null,null);
+            assertTrue(db.commit(SCRIPT,initial.version,Arrays.asList("store",RECORD,"4"),null));
+            assertEquals(inf(4,seconds),value(db.snapshot(SCRIPT,SERVER,wire,seconds+1,false,null,null,null),INF));
         } finally { archive.clear(); }
     }
 
