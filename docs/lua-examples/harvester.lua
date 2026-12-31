@@ -227,7 +227,6 @@ local function lifecycle(e,name)
 end
 tiarca.on("connected",function(e) lifecycle(e,"reconnect") end)
 tiarca.on("disconnected",function(e)
- pending[e.server]=nil
  lifecycle(e,"disconnect")
 end)
 

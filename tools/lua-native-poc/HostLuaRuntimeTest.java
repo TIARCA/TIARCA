@@ -661,6 +661,9 @@ public final class HostLuaRuntimeTest {
                 "automod_v4.lua",t+4,empty,empty,empty,null,source));
         check(slowLiveDecision.contains("\"engine\":\"C\"") && slowLiveDecision.contains("\"level\":2")
                 && slowLiveDecision.contains("\"action\":\"tmute\""), "Harvester retains slow live reports");
+        String disconnected = harvesterLine(v4Event("disconnected","me","",t+4,null,""));
+        check(disconnected.contains("\"type\":\"disconnect\""),
+                "Passive Harvester records disconnect without snapshot state");
         String[] fullExport = v4Event("command","me","harvester export",t+4,null,"");
         check(java.util.Arrays.asList(fullExport).contains("export") && java.util.Arrays.asList(fullExport).contains("1"), "Legacy full export action");
         String[] partialExport = v4Event("command","me","harvester export 6",t+4,null,"");
