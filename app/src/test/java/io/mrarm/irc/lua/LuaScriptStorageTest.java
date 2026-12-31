@@ -242,7 +242,8 @@ public class LuaScriptStorageTest {
             assertFalse(script.allowSend);
             assertFalse(script.allowUserInfo);
             assertFalse(script.allowModeration);
-            assertTrue(script.serverIds.isEmpty());
+            assertEquals(java.util.Collections.singletonList(
+                    "ef05b1d1-4fb3-4c13-ad82-2f0d3baaa898"), script.serverIds);
             assertEquals("17", store.storageSnapshot(ID).get(1));
             // A malformed state in an archive must not erase valid scripts
             // before its integrity has been checked.

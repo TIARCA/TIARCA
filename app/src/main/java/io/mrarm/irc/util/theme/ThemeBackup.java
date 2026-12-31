@@ -254,10 +254,32 @@ public final class ThemeBackup implements AutoCloseable {
     public void install(ThemeManager manager, Set<String> presetIds) throws IOException {
         synchronized (ThemeBackup.class) {
             recoverPending(context, manager.getThemesDir());
-            publishPending(presetIds);
+            // Merge by theme UUID and asset path. Incoming entries replace
+            // matching entries; local entries absent from the archive survive.
+            mergeMissing(manager.getThemesDir(), themes);
+            Set<String> mergedIds = new HashSet<>(UserPresetStore.snapshotMarkedPresetIds(context));
+            mergedIds.addAll(presetIds);
+            publishPending(mergedIds);
             recoverPending(context, manager.getThemesDir());
         }
         manager.reloadThemes();
+    }
+
+    private static void mergeMissing(File source, File destination) throws IOException {
+        if (!source.exists()) return;
+        if (Files.isSymbolicLink(source.toPath())) throw new IOException("Invalid local theme asset");
+        if (source.isDirectory()) {
+            if (!destination.exists() && !destination.mkdirs())
+                throw new IOException("Unable to stage local themes");
+            File[] files = source.listFiles();
+            if (files == null) throw new IOException("Unable to read local themes");
+            for (File child : files) mergeMissing(child, new File(destination, child.getName()));
+        } else if (source.isFile() && !destination.exists()) {
+            FilePersistence.ensureParent(destination);
+            Files.copy(source.toPath(), destination.toPath());
+        } else if (!source.isFile() && !source.isDirectory()) {
+            throw new IOException("Invalid local theme asset");
+        }
     }
 
     @Override public void close() {

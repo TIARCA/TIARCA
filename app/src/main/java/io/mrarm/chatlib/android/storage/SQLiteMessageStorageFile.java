@@ -66,6 +66,141 @@ public final class SQLiteMessageStorageFile {
         if(db!=null){db.close();db=null;}
     }
 
+    synchronized void snapshotStreams(File destination,boolean privateStream,boolean publicStream)
+            throws java.io.IOException {
+        if(!privateStream&&!publicStream)throw new java.io.IOException("No history stream selected");
+        open();
+        if(db.inTransaction())throw new java.io.IOException("History transaction is active");
+        if(db.isWriteAheadLoggingEnabled())try(Cursor c=db.rawQuery("PRAGMA wal_checkpoint(FULL)",null)) {
+            if(!c.moveToFirst()||c.getInt(0)!=0||c.getInt(1)!=c.getInt(2))
+                throw new java.io.IOException("History checkpoint is incomplete");
+        }
+        if(destination.exists()&&!destination.delete())throw new java.io.IOException("Cannot replace staged history");
+        SQLiteDatabase staged=null;
+        try {
+            staged=SQLiteDatabase.openOrCreateDatabase(destination,null);
+            staged.execSQL("CREATE TABLE tiarca_history (stream TEXT COLLATE NOCASE NOT NULL,day INTEGER NOT NULL,_id INTEGER NOT NULL,sender_data TEXT,sender_uuid BLOB,date INTEGER,text TEXT,type INTEGER,extra TEXT,private_owner TEXT NOT NULL,PRIMARY KEY(stream,day,_id)) WITHOUT ROWID");
+            staged.execSQL("CREATE INDEX tiarca_history_private ON tiarca_history(private_owner,day,_id) WHERE stream='p' AND type<>-1");
+            staged.execSQL("CREATE TABLE tiarca_private_peers(day INTEGER NOT NULL,owner TEXT NOT NULL,nick TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(day,owner)) WITHOUT ROWID");
+            staged.execSQL("CREATE TABLE history_imports(day INTEGER PRIMARY KEY,fingerprint TEXT NOT NULL)");
+            staged.setVersion(VERSION);
+            staged.close();staged=null;
+            db.execSQL("ATTACH DATABASE ? AS backup_stage",new Object[]{destination.getAbsolutePath()});
+            try {
+                db.beginTransaction();
+                try {
+                    if(privateStream) {
+                        db.execSQL("INSERT INTO backup_stage.tiarca_history SELECT * FROM main.tiarca_history WHERE stream='p'");
+                        db.execSQL("INSERT INTO backup_stage.tiarca_private_peers SELECT * FROM main.tiarca_private_peers");
+                    }
+                    if(publicStream)
+                        db.execSQL("INSERT INTO backup_stage.tiarca_history SELECT * FROM main.tiarca_history WHERE stream LIKE 'c:%'");
+                    db.setTransactionSuccessful();
+                } finally {db.endTransaction();}
+            } finally {db.execSQL("DETACH DATABASE backup_stage");}
+        } catch(android.database.SQLException error) {
+            throw new java.io.IOException("Unable to snapshot history streams",error);
+        } finally {if(staged!=null)staged.close();}
+    }
+
+    synchronized void mergeStreams(File source,boolean privateStream,boolean publicStream,boolean replace)
+            throws java.io.IOException {
+        if(!privateStream&&!publicStream)throw new java.io.IOException("No history stream selected");
+        open();
+        db.execSQL("ATTACH DATABASE ? AS backup_stage",new Object[]{source.getAbsolutePath()});
+        try {
+            db.beginTransaction();
+            try {
+                if(privateStream&&replace) {
+                    db.delete(HISTORY,"stream='p'",null);
+                    db.delete("tiarca_private_peers",null,null);
+                }
+                if(publicStream&&replace)db.delete(HISTORY,"stream LIKE 'c:%'",null);
+                try(Cursor conflict=db.rawQuery("SELECT 1 FROM main.history_imports local JOIN backup_stage.history_imports incoming USING(day) WHERE local.fingerprint<>incoming.fingerprint LIMIT 1",null)) {
+                    if(conflict.moveToFirst()&&!replace)
+                        throw new java.io.IOException("History import fingerprint conflicts with local state");
+                }
+                if(replace)db.delete("history_imports",null,null);
+                db.execSQL((replace?"INSERT OR REPLACE":"INSERT OR IGNORE")+
+                        " INTO main.history_imports SELECT * FROM backup_stage.history_imports");
+                String mode=replace?"INSERT OR REPLACE":"INSERT OR IGNORE";
+                if(privateStream) {
+                    db.execSQL(mode+" INTO main.tiarca_history SELECT * FROM backup_stage.tiarca_history WHERE stream='p'");
+                    db.execSQL(mode+" INTO main.tiarca_private_peers SELECT * FROM backup_stage.tiarca_private_peers");
+                }
+                if(publicStream)
+                    db.execSQL(mode+" INTO main.tiarca_history SELECT * FROM backup_stage.tiarca_history WHERE stream LIKE 'c:%'");
+                db.setTransactionSuccessful();
+            } finally {db.endTransaction();}
+        } catch(android.database.SQLException error) {
+            throw new java.io.IOException("Unable to restore history streams",error);
+        } finally {db.execSQL("DETACH DATABASE backup_stage");}
+    }
+
+    synchronized void clearStreams(boolean privateStream,boolean publicStream) throws java.io.IOException {
+        open();db.beginTransaction();
+        try {
+            if(privateStream){db.delete(HISTORY,"stream='p'",null);db.delete("tiarca_private_peers",null,null);}
+            if(publicStream)db.delete(HISTORY,"stream LIKE 'c:%'",null);
+            db.setTransactionSuccessful();
+        } catch(SQLiteException error){throw new java.io.IOException("Unable to clear selected history streams",error);}
+        finally {db.endTransaction();}
+    }
+
+    public static void validateSnapshot(File source) throws java.io.IOException {
+        if(source==null||!source.isFile()||source.length()==0)throw new java.io.IOException("History snapshot is missing");
+        try(SQLiteDatabase db=SQLiteDatabase.openDatabase(source.getPath(),null,SQLiteDatabase.OPEN_READONLY)) {
+            if(db.getVersion()!=VERSION)throw new java.io.IOException("Unsupported history snapshot version");
+            try(Cursor c=db.rawQuery("PRAGMA quick_check",null)) {
+                if(!c.moveToFirst()||!"ok".equalsIgnoreCase(c.getString(0))||c.moveToNext())
+                    throw new java.io.IOException("History snapshot integrity check failed");
+            }
+            java.util.Set<String> tables=new java.util.HashSet<>();
+            try(Cursor c=db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",null)) {
+                while(c.moveToNext())tables.add(c.getString(0));
+            }
+            tables.remove("android_metadata");
+            tables.remove("android_metadata");
+            if(!tables.equals(new java.util.HashSet<>(java.util.Arrays.asList("tiarca_history","tiarca_private_peers","history_imports"))))
+                throw new java.io.IOException("Unexpected history snapshot schema");
+            try(Cursor c=db.rawQuery("SELECT 1 FROM tiarca_history WHERE (stream='p' AND private_owner='') OR (stream<>'p' AND private_owner<>'') LIMIT 1",null)) {
+                if(c.moveToFirst())throw new java.io.IOException("Invalid history stream owner");
+            }
+        } catch(SQLiteException error){throw new java.io.IOException("Cannot validate history snapshot",error);}
+    }
+
+    public static java.util.Set<String> privateOwners(File source) throws java.io.IOException {
+        validateSnapshot(source);
+        java.util.Set<String> result=new java.util.HashSet<>();
+        try(SQLiteDatabase db=SQLiteDatabase.openDatabase(source.getPath(),null,SQLiteDatabase.OPEN_READONLY);
+            Cursor c=db.rawQuery("SELECT DISTINCT private_owner FROM tiarca_history WHERE stream='p'",null)) {
+            while(c.moveToNext())result.add(c.getString(0));
+            return result;
+        } catch(android.database.SQLException error){throw new java.io.IOException("Cannot inspect staged PVT owners",error);}
+    }
+
+    static java.util.Set<String> livePrivateOwners(File source) throws java.io.IOException {
+        if(source==null||!source.isFile())throw new java.io.IOException("Live history database unavailable");
+        java.util.Set<String> result=new java.util.HashSet<>();
+        try(SQLiteDatabase db=SQLiteDatabase.openDatabase(source.getPath(),null,SQLiteDatabase.OPEN_READONLY);
+            Cursor integrity=db.rawQuery("PRAGMA quick_check",null)) {
+            if(!integrity.moveToFirst()||!"ok".equalsIgnoreCase(integrity.getString(0)))
+                throw new java.io.IOException("Live history database integrity check failed");
+            if(!tableExists(db,HISTORY)||!tableExists(db,"tiarca_private_peers"))
+                throw new java.io.IOException("Live history schema is incomplete");
+            try(Cursor c=db.rawQuery("SELECT DISTINCT private_owner FROM "+HISTORY+" WHERE stream='p'",null)) {
+                while(c.moveToNext())result.add(c.getString(0));
+            }
+            return result;
+        } catch(SQLiteException error){throw new java.io.IOException("Cannot inspect live private history",error);}
+    }
+
+    private static boolean tableExists(SQLiteDatabase db,String table) {
+        try(Cursor c=db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",new String[]{table})) {
+            return c.moveToFirst();
+        }
+    }
+
     private static String quote(String s){return DatabaseUtils.sqlEscapeString(s);}
     private static String stream(String channel,PrivateHistoryScope scope){return scope==null?"c:"+channel:"p";}
     private static String selection(String channel,PrivateHistoryScope scope){

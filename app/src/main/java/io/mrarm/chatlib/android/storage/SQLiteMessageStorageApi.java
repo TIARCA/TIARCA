@@ -147,6 +147,38 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     public synchronized void close(){store.close();imported=false;}
 
+    /** Queue a checkpointed portable snapshot behind every pending message write. */
+    public Future<Void> snapshotHistoryStreams(File destination,boolean privateStream,boolean publicStream) {
+        return executor.queue(()->{store().snapshotStreams(destination,privateStream,publicStream);return null;},null,null);
+    }
+
+    /** Apply selected streams transactionally after all earlier storage work. */
+    public Future<Void> restoreHistoryStreams(File source,boolean privateStream,boolean publicStream,
+                                              boolean replace) {
+        return executor.queue(()->{store().mergeStreams(source,privateStream,publicStream,replace);return null;},null,null);
+    }
+
+    public Future<Void> clearHistoryStreams(boolean privateStream,boolean publicStream) {
+        return executor.queue(()->{store().clearStreams(privateStream,publicStream);return null;},null,null);
+    }
+
+    public Future<Set<String>> stagedPrivateOwners(File source) {
+        return executor.queue(()->SQLiteMessageStorageFile.privateOwners(source),null,null);
+    }
+
+    public static void validateHistorySnapshot(File source) throws java.io.IOException {
+        SQLiteMessageStorageFile.validateSnapshot(source);
+    }
+
+    public static Set<String> historyOwners(File source) throws java.io.IOException {
+        return SQLiteMessageStorageFile.privateOwners(source);
+    }
+
+    /** Read live owner keys without imposing the reduced portable-snapshot schema. */
+    public static Set<String> liveHistoryOwners(File source) throws java.io.IOException {
+        return SQLiteMessageStorageFile.livePrivateOwners(source);
+    }
+
     /** Only for a temporary offline inventory/storage session, not a reconnect. */
     public void dispose() { close(); executor.dispose(); }
 

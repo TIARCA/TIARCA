@@ -370,6 +370,23 @@ public class LuaAutoModInboxTest {
         }finally{inbox.close();deleteDatabase(file);}
     }
 
+    @Test public void purgeJournalOutboxRemovesOnlyTheSelectedScriptNetworkScope() {
+        File file=file();LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
+        try {
+            long first=add(inbox,"","reader","hash","net1","one","s:1",1,1,1,SENDER,"",0,0);
+            long second=add(inbox,"","reader","hash","net2","two","s:2",2,1,1,SENDER,"",0,0);
+            long other=add(inbox,"","other","hash","net1","other","s:3",3,1,1,SENDER,"",0,0);
+            inbox.plan(first,"J:[0,\"net1\"]");inbox.plan(second,"J:[0,\"net2\"]");
+            inbox.plan(other,"J:[0,\"other\"]");
+            assertEquals(1,inbox.removeJournalRows("reader","net1"));
+            assertEquals(1,inbox.journalRows("reader").size());
+            assertEquals(second,inbox.journalRows("reader").get(0).id);
+            assertEquals(1,inbox.removeJournalRows("reader",null));
+            assertTrue(inbox.journalRows("reader").isEmpty());
+            assertEquals(other,inbox.journalRows("other").get(0).id);
+        } finally {inbox.close();deleteDatabase(file);}
+    }
+
     @Test public void passiveRowsSurviveAndReapprovalCannotResurrectOldObservations() throws Exception {
         File file=file();LuaAutoModInbox inbox=new LuaAutoModInbox(context,file);
         LuaScriptStore.Script reader=script("reader","hash","reader.lua",true);

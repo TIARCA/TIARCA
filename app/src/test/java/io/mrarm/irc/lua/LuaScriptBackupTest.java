@@ -29,7 +29,7 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 33, application = Application.class)
 public class LuaScriptBackupTest {
-    @Test public void restoresUserSourceButRevokesEveryPermission() throws Exception {
+    @Test public void restoresUserSourceAndServerAssociationsButRequiresFreshConsent() throws Exception {
         Application app = ApplicationProvider.getApplicationContext();
         LuaScriptStore store = LuaScriptStore.get(app);
         store.clearAll();
@@ -73,7 +73,8 @@ public class LuaScriptBackupTest {
             assertEquals("backup-example.lua", restored.name);
             assertFalse(restored.enabled);
             assertFalse(restored.allowSend);
-            assertTrue("ZIP restore must revoke every network", restored.serverIds.isEmpty());
+            assertEquals(java.util.Arrays.asList("ad9dfd3d-9d7d-4aeb-b047-a8d3cc673267",
+                    "2598f719-dfb6-4bad-a69c-ff78cecb9315"), restored.serverIds);
             assertArrayEquals(source, store.sourceBytes(restored));
         } finally {
             store.clearAll();
@@ -202,8 +203,10 @@ public class LuaScriptBackupTest {
             assertFalse(script.allowUserInfo);
             assertFalse(script.allowModeration);
             assertFalse(script.allowStorage);
-            assertTrue(script.serverIds.isEmpty());
-            assertTrue("Device transfer must revoke every network", script.serverIds.isEmpty());
+            assertEquals(2, script.serverIds.size());
+            assertTrue(script.serverIds.contains("ad9dfd3d-9d7d-4aeb-b047-a8d3cc673267"));
+            assertTrue(script.serverIds.contains("2598f719-dfb6-4bad-a69c-ff78cecb9315"));
+            assertFalse("Device transfer must not grant execution consent", script.enabled);
             assertEquals("23", restored.storageSnapshot(id).get(1));
             assertTrue(marker.isFile());
         } finally {

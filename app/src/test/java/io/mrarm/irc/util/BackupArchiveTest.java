@@ -13,6 +13,28 @@ import java.util.zip.ZipEntry;
 import static org.junit.Assert.*;
 
 public class BackupArchiveTest {
+    @Test public void categorySelectionRequiresEveryParentAndDropsDependents() {
+        java.util.Set<String> all = io.mrarm.irc.util.BackupManifest.CATEGORIES;
+        java.util.Set<String> requested = new java.util.LinkedHashSet<>(all);
+        java.util.Set<String> normalized = io.mrarm.irc.util.BackupManifest.normalizeSelection(
+                requested, all);
+        assertEquals(all, normalized);
+        normalized = io.mrarm.irc.util.BackupManifest.toggleSelection(normalized,
+                "identity", false, all);
+        assertFalse(normalized.contains("identity"));
+        assertFalse(normalized.contains("pvt"));
+        assertTrue(normalized.contains("public"));
+        assertTrue(normalized.contains("automation"));
+        normalized = io.mrarm.irc.util.BackupManifest.toggleSelection(normalized,
+                "servers", false, all);
+        assertFalse(normalized.contains("servers"));
+        assertFalse(normalized.contains("public"));
+        assertFalse(normalized.contains("automation"));
+        normalized = io.mrarm.irc.util.BackupManifest.toggleSelection(normalized,
+                "pvt", true, all);
+        assertFalse(normalized.contains("pvt"));
+    }
+
     @Rule public TemporaryFolder folder=new TemporaryFolder();
 
     @Test public void sequentialPlainAndEncryptedEntriesRoundTrip() throws Exception {
@@ -21,14 +43,20 @@ public class BackupArchiveTest {
             byte[] binary=new byte[50001];
             new java.util.Random(42).nextBytes(binary);
             try(OutputStream output=new FileOutputStream(file);
-                BackupArchive.Writer archive=new BackupArchive.Writer(output,password)){
+                BackupArchive.Writer archive=new BackupArchive.Writer(output,password,true)){
                 archive.put("preferences.json","{}".getBytes(StandardCharsets.UTF_8));
                 archive.write("lua_scripts/stats.bin",out->out.write(binary));
                 archive.put("empty",new byte[0]);
+                archive.markCategoryPresent("servers");
+                archive.markCategoryPresent("identity");
             }
             try(ZipFile zip=new ZipFile(file,password==null?null:password.toCharArray())){
                 BackupArchive archive=new BackupArchive(zip);
-                assertEquals(Arrays.asList("preferences.json","lua_scripts/stats.bin","empty"),new ArrayList<>(archive.names()));
+                assertEquals(Arrays.asList("preferences.json","lua_scripts/stats.bin","empty",BackupManifest.PATH),new ArrayList<>(archive.names()));
+                archive.validateIntegrity();
+                assertNotNull(archive.manifest());
+                assertTrue(archive.manifest().present("identity")); // Present but empty.
+                assertTrue(archive.manifest().present("servers"));
                 assertEquals(password!=null,archive.encrypted("preferences.json"));
                 assertArrayEquals("{}".getBytes(StandardCharsets.UTF_8),archive.bytes("preferences.json",2));
                 assertEquals(0,archive.bytes("empty",1).length);
@@ -40,6 +68,14 @@ public class BackupArchiveTest {
                 assertFalse(archive.has("PREFERENCES.JSON"));
             }
         }
+    }
+
+    @Test public void manifestRejectsMissingCategoryDependencies() throws Exception {
+        try {
+            BackupManifest.parse(BackupManifest.create("test",new java.util.LinkedHashMap<>(),
+                    java.util.Collections.singleton("automation")).encode());
+            fail("Missing server category accepted");
+        } catch(IOException expected) { assertTrue(expected.getMessage().contains("dependency")); }
     }
 
     @Test public void duplicateNamesAreRejectedBeforeAnySectionIsOpened() throws Exception {

@@ -18,6 +18,7 @@ import java.io.File;
 import java.io.IOException;
 import io.mrarm.irc.util.FilePersistence;
 import io.mrarm.irc.util.BackupArchive;
+import io.mrarm.irc.util.BackupManifest;
 import java.io.FileOutputStream;
 import java.io.FileInputStream;
 import java.nio.charset.StandardCharsets;
@@ -27,8 +28,6 @@ import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.Collections;
 import android.util.AtomicFile;
-import android.database.sqlite.SQLiteDatabase;
-import android.database.Cursor;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
@@ -42,6 +41,13 @@ import java.util.Set;
 import java.util.UUID;
 
 import io.mrarm.irc.ServerConnectionManager;
+import io.mrarm.irc.ServerConnectionInfo;
+import io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi;
+import io.mrarm.chatlib.android.storage.SQLiteMiscStorage;
+import io.mrarm.irc.identity.IdentityArchive;
+import io.mrarm.irc.identity.IdentityArchiveSettings;
+import io.mrarm.irc.identity.IdentityArchiveImport;
+import io.mrarm.irc.identity.PrivateHistoryManager;
 import io.mrarm.irc.lua.LuaScriptStore;
 import io.mrarm.irc.lua.LuaScriptDispatcher;
 import io.mrarm.irc.setting.ListWithCustomSetting;
@@ -50,6 +56,7 @@ import io.mrarm.irc.util.theme.ThemeManager;
 import io.mrarm.irc.util.theme.UserPresetStore;
 
 public class BackupManager {
+    private static final ThreadLocal<Boolean> RECOVERING=ThreadLocal.withInitial(()->false);
 
     private static final String BACKUP_PREFERENCES_PATH = "preferences.json";
     private static final String BACKUP_PREF_NUMBER_TYPES = "preference_number_types.json";
@@ -61,17 +68,25 @@ public class BackupManager {
     private static final String BACKUP_SERVER_CERTS_SUFFIX = ".jks";
     private static final String BACKUP_NOTIFICATION_RULES_PATH = "notification_rules.json";
     private static final String BACKUP_COMMAND_ALIASES_PATH = "command_aliases.json";
-    private static final String NOTIFICATION_COUNT_DB_PATH = "notification-count.db";
     private static final String BACKUP_USER_PRESETS_PATH = "user_presets.json";
+    private static final String BACKUP_PREFERENCE_CATEGORY_PREFIX = "preferences/";
 
     public static synchronized void createBackup(Context context, File file, String password) throws IOException {
+        createBackup(context,file,password,BackupManifest.CATEGORIES);
+    }
+
+    public static synchronized void createBackup(Context context, File file, String password,
+                                                 Set<String> requestedCategories) throws IOException {
+        Set<String> selected=BackupManifest.normalizeSelection(requestedCategories,null);
+        if(requestedCategories==null||!selected.equals(requestedCategories))
+            throw new IOException("Backup category selection is invalid or missing a dependency");
         // Stage in the destination directory: a failed export must not replace
         // a previously valid backup, and the final rename stays on one filesystem.
         File staging = Files.createTempDirectory(file.getAbsoluteFile().getParentFile().toPath(),
                 ".tiarca-backup-").toFile();
         File candidate = new File(staging, "backup.zip");
         try {
-            writeBackup(context, candidate, password);
+            writeBackup(context, candidate, password, selected);
             try (FileOutputStream output = new FileOutputStream(candidate, true)) {
                 output.getFD().sync();
             }
@@ -82,132 +97,370 @@ public class BackupManager {
         }
     }
 
-    private static void writeBackup(Context context, File file, String password) throws IOException {
+    private static void writeBackup(Context context, File file, String password,
+                                    Set<String> selected) throws IOException {
         try (java.io.OutputStream output=new java.io.BufferedOutputStream(new FileOutputStream(file));
-             BackupArchive.Writer archive=new BackupArchive.Writer(output,password)) {
-            Map<String, Object> values = exportPreferences(context);
-            archive.put(BACKUP_PREFERENCES_PATH,jsonStream(values));
-            // JSON numbers alone cannot distinguish a small long from an int
-            // or an integral float. The optional sidecar is ignored by old readers.
-            Map<String, String> numberTypes = new HashMap<>();
-            for (Map.Entry<String, Object> entry : values.entrySet()) {
-                Object value = entry.getValue();
-                if (value instanceof Long) numberTypes.put(entry.getKey(), "long");
-                else if (value instanceof Float) numberTypes.put(entry.getKey(), "float");
-                else if (value instanceof Integer) numberTypes.put(entry.getKey(), "int");
+             BackupArchive.Writer archive=new BackupArchive.Writer(output,password,true)) {
+            BackupPersistenceCatalog catalog=BackupPersistenceCatalog.get(context);
+            Map<String,Map<String,Object>> preferences=exportPreferences(context,catalog,selected);
+            for(String category:selected) {
+                archive.markCategoryPresent(category);
+                Map<String,Object> values=preferences.get(category);
+                if(values!=null&&!values.isEmpty()) {
+                    archive.put(BACKUP_PREFERENCE_CATEGORY_PREFIX+category+"/values.json",jsonStream(values));
+                    archive.put(BACKUP_PREFERENCE_CATEGORY_PREFIX+category+"/number-types.json",
+                            jsonStream(numberTypes(values)));
+                }
             }
-            archive.put(BACKUP_PREF_NUMBER_TYPES,jsonStream(numberTypes));
-
-            for (File f : SettingsHelper.getInstance(context).getCustomFiles()) {
-                archive.put(BACKUP_PREF_VALUES_PREFIX + f.getName(),f);
+            // Preserve the established full-archive entry for older TIARCA readers.
+            // It is emitted only when every category is selected, so it cannot
+            // smuggle an omitted category into a selective archive.
+            if(selected.containsAll(BackupManifest.CATEGORIES)) {
+                Map<String,Object> values=new LinkedHashMap<>();
+                for(Map<String,Object> category:preferences.values())values.putAll(category);
+                archive.put(BACKUP_PREFERENCES_PATH,jsonStream(values));
+                archive.put(BACKUP_PREF_NUMBER_TYPES,jsonStream(numberTypes(values)));
             }
 
             ServerConfigManager configManager = ServerConfigManager.getInstance(context);
-            List<ServerConfigData> servers = configManager.getServers();
-            List<String> serverOrder = new ArrayList<>();
-            for (ServerConfigData data : servers) {
-                serverOrder.add(data.uuid.toString());
-                archive.put(BACKUP_SERVER_PREFIX + data.uuid + BACKUP_SERVER_SUFFIX,jsonStream(data));
-                File sslCertsFile = configManager.getServerSSLCertsFile(data.uuid);
-                synchronized (ServerCertificateManager.get(sslCertsFile)) {
-                    if (hasCommittedFile(sslCertsFile)) {
-                        try (InputStream input = new AtomicFile(sslCertsFile).openRead()) {
-                            archive.put(BACKUP_SERVER_CERTS_PREFIX + data.uuid + BACKUP_SERVER_CERTS_SUFFIX,input);
+            if(selected.contains("servers")) {
+                List<ServerConfigData> servers = configManager.getServers();
+                List<String> serverOrder = new ArrayList<>();
+                for (ServerConfigData data : servers) {
+                    serverOrder.add(data.uuid.toString());
+                    archive.put(BACKUP_SERVER_PREFIX + data.uuid + BACKUP_SERVER_SUFFIX,jsonStream(data));
+                    File sslCertsFile = configManager.getServerSSLCertsFile(data.uuid);
+                    synchronized (ServerCertificateManager.get(sslCertsFile)) {
+                        if (hasCommittedFile(sslCertsFile)) {
+                            try (InputStream input = new AtomicFile(sslCertsFile).openRead()) {
+                                archive.put(BACKUP_SERVER_CERTS_PREFIX + data.uuid + BACKUP_SERVER_CERTS_SUFFIX,input);
+                            }
                         }
                     }
                 }
+                archive.put(BACKUP_SERVER_ORDER_PATH,jsonStream(serverOrder));
             }
 
-            archive.put(BACKUP_SERVER_ORDER_PATH,jsonStream(serverOrder));
+            if(selected.contains("general"))
+                archive.put(BACKUP_NOTIFICATION_RULES_PATH,NotificationRuleManager.exportSettings(context));
+            if(selected.contains("automation"))
+                archive.put(BACKUP_COMMAND_ALIASES_PATH,CommandAliasManager.getInstance(context).exportSettings());
 
-            archive.put(BACKUP_NOTIFICATION_RULES_PATH,NotificationRuleManager.exportSettings(context));
-            archive.put(BACKUP_COMMAND_ALIASES_PATH,CommandAliasManager.getInstance(context).exportSettings());
-
-            NotificationCountStorage countStorage = NotificationCountStorage.getInstance(context);
-            countStorage.open();
-            countStorage.close();
-            try {
-                File countDbFile = NotificationCountStorage.getFile(context);
-                if (countDbFile.exists()) {
-                    archive.put(NOTIFICATION_COUNT_DB_PATH,countDbFile);
+            if(selected.contains("interface")) {
+                ThemeManager themeManager = ThemeManager.getInstance(context);
+                ThemeBackup.export(context,themeManager,archive);
+                archive.put(BACKUP_USER_PRESETS_PATH,jsonStream(
+                        UserPresetStore.snapshotMarkedPresetIds(context).toArray(new String[0])));
+                for (File f : SettingsHelper.getInstance(context).getCustomFiles())
+                    archive.put(BACKUP_PREF_VALUES_PREFIX + f.getName(),f);
+            }
+            if(selected.contains("automation")) {
+                // User-imported Lua sources are portable; activation and
+                // privileged capabilities are destination-local consent.
+                LuaScriptStore.get(context).exportToBackup(archive);
+            }
+            if(selected.contains("identity")) {
+                IdentityArchive identities=IdentityArchive.get(context);
+                if(identities.archiveInstance()!=null) {
+                    File snapshot=File.createTempFile("identity-backup-", ".sqlite",context.getNoBackupFilesDir());
+                    try {identities.snapshotTo(snapshot);archive.put("identity/identity-v2.sqlite",snapshot);}
+                    finally {snapshot.delete();}
                 }
-            } finally {
-                countStorage.open();
             }
-
-            ThemeManager themeManager = ThemeManager.getInstance(context);
-            ThemeBackup.export(context,themeManager,archive);
-
-            archive.put(BACKUP_USER_PRESETS_PATH,jsonStream(UserPresetStore.snapshotMarkedPresetIds(context).toArray(new String[0])));
-            // User-imported Lua sources are backed up, but activation and
-            // send permissions are ALWAYS excluded and must be granted again.
-            LuaScriptStore.get(context).exportToBackup(archive);
+            if(selected.contains("pvt")||selected.contains("public"))
+                writeHistoryBackup(context,archive,configManager.getServers(),
+                        selected.contains("pvt"),selected.contains("public"));
         }
+    }
+
+    private static void writeHistoryBackup(Context context,BackupArchive.Writer archive,
+            List<ServerConfigData> servers,boolean privateHistory,boolean publicHistory) throws IOException {
+        ServerConfigManager configs=ServerConfigManager.getInstance(context);
+        ServerConnectionManager connections=ServerConnectionManager.getInstance(context);
+        for(ServerConfigData server:servers) {
+            File dir=configs.getServerChatLogDir(server.uuid);
+            if(privateHistory) {
+                    File snapshot=File.createTempFile("pvt-backup-", ".db",context.getNoBackupFilesDir());
+                    try {snapshotHistory(context,server.uuid,snapshot,true,false);
+                        archive.put("history/private/server-"+server.uuid+".db",snapshot);
+                    } finally {snapshot.delete();}
+            }
+            if(publicHistory) {
+                    File snapshot=File.createTempFile("public-backup-", ".db",context.getNoBackupFilesDir());
+                    try {snapshotHistory(context,server.uuid,snapshot,false,true);
+                        archive.put("history/public/server-"+server.uuid+".db",snapshot);
+                    } finally {snapshot.delete();}
+            }
+            if(publicHistory) {
+                File misc=configs.getServerMiscDataFile(server.uuid);
+                {
+                    File snapshot=File.createTempFile("topic-backup-", ".db",context.getNoBackupFilesDir());
+                    try {
+                        ServerConnectionInfo live=connections.getConnection(server.uuid);
+                        SQLiteMiscStorage storage=live==null?null:live.getSQLiteMiscStorage();
+                        boolean temporary=storage==null;
+                        if(temporary)storage=new SQLiteMiscStorage(misc);
+                        try {await(storage.snapshotTo(snapshot));}
+                        finally {if(temporary)storage.close();}
+                        archive.put("history/public-metadata/server-"+server.uuid+".db",snapshot);
+                    } finally {snapshot.delete();}
+                }
+            }
+        }
+    }
+
+    private static boolean hasLegacyDailyHistory(File dir) {
+        File[] files=dir.listFiles();
+        if(files==null)return false;
+        for(File file:files)if(file.isFile()&&file.getName().matches("messages-[0-9]{4}-[0-9]{2}-[0-9]{2}\\.db"))return true;
+        return false;
+    }
+
+    private static void snapshotHistory(Context context,UUID server,File destination,
+                                        boolean privateHistory,boolean publicHistory) throws IOException {
+        ServerConnectionInfo live=ServerConnectionManager.getInstance(context).getConnection(server);
+        SQLiteMessageStorageApi storage=live!=null&&live.getApiInstance()!=null
+                &&live.getApiInstance().getMessageStorageApi() instanceof SQLiteMessageStorageApi
+                ?(SQLiteMessageStorageApi)live.getApiInstance().getMessageStorageApi():null;
+        boolean temporary=storage==null;
+        if(temporary)storage=new SQLiteMessageStorageApi(ServerConfigManager.getInstance(context).getServerChatLogDir(server));
+        try {await(storage.snapshotHistoryStreams(destination,privateHistory,publicHistory));}
+        finally {if(temporary)storage.close();}
+    }
+
+    private static void await(java.util.concurrent.Future<?> future) throws IOException {
+        try {future.get();}
+        catch(InterruptedException error){Thread.currentThread().interrupt();throw new IOException("Backup interrupted",error);}
+        catch(java.util.concurrent.ExecutionException error){throw new IOException("Storage backup failed",error.getCause());}
+    }
+
+    private static Map<String,String> numberTypes(Map<String,Object> values) {
+        Map<String,String> result=new LinkedHashMap<>();
+        for(Map.Entry<String,Object> entry:values.entrySet()) {
+            Object value=entry.getValue();
+            if(value instanceof Long)result.put(entry.getKey(),"long");
+            else if(value instanceof Float)result.put(entry.getKey(),"float");
+            else if(value instanceof Integer)result.put(entry.getKey(),"int");
+        }
+        return result;
     }
 
     public static boolean verifyBackupFile(File file) {
         try (ZipFile zipFile = new ZipFile(file)) {
             BackupArchive archive=new BackupArchive(zipFile);
-            return archive.has(BACKUP_PREFERENCES_PATH)&&archive.has(BACKUP_NOTIFICATION_RULES_PATH)
-                    &&archive.has(BACKUP_COMMAND_ALIASES_PATH);
-        } catch (IOException e) {
+            if (archive.has(BackupManifest.PATH)) {
+                if (!archive.encrypted(BackupManifest.PATH)) archive.validateIntegrity();
+                return true;
+            }
+            return archive.has(BACKUP_PREFERENCES_PATH) || hasPortableSection(archive);
+        } catch (IOException | RuntimeException e) {
             e.printStackTrace();
             return false;
         }
+    }
+
+    private static boolean hasPortableSection(BackupArchive archive) {
+        for (String name : archive.names())
+            if (name.startsWith(BACKUP_SERVER_PREFIX) || name.startsWith("themes/")
+                    || name.startsWith("lua_scripts/") || name.startsWith(BACKUP_PREF_VALUES_PREFIX)
+                    || name.equals(BACKUP_NOTIFICATION_RULES_PATH)
+                    || name.equals(BACKUP_COMMAND_ALIASES_PATH)) return true;
+        return false;
     }
 
     public static boolean isBackupPasswordProtected(File file) {
         try (ZipFile zipFile = new ZipFile(file)) {
             BackupArchive archive=new BackupArchive(zipFile);
-            return archive.has(BACKUP_PREFERENCES_PATH)&&archive.encrypted(BACKUP_PREFERENCES_PATH);
-        } catch (IOException e) {
+            for(String name:archive.names())if(archive.encrypted(name))return true;
+            return false;
+        } catch (IOException | RuntimeException e) {
             e.printStackTrace();
             return false;
         }
     }
 
-    /** Parse/stage portable sections before disconnecting or changing live data.
-     * Individual file commits are atomic, not a transaction over the entire app. */
+    /** Validate and stage portable sections, then retain a complete pre-restore
+     * snapshot for process-crash recovery before changing live data. */
     public static synchronized void restoreBackup(Context context, File file, String password) throws IOException {
+        restoreBackup(context,file,password,null);
+    }
+
+    public static synchronized Set<String> availableCategories(File file,String password) throws IOException {
         try (ZipFile zipFile = new ZipFile(file, password == null ? null : password.toCharArray())) {
-            restoreArchive(context,new BackupArchive(zipFile));
+            BackupArchive archive=new BackupArchive(zipFile);
+            archive.validateIntegrity();
+            BackupManifest manifest=archive.manifest();
+            if(manifest!=null) {
+                Set<String> present=new HashSet<>();
+                for(String id:BackupManifest.CATEGORIES)if(manifest.present(id))present.add(id);
+                return present;
+            }
+            Set<String> result=new HashSet<>();
+            if(archive.has(BACKUP_PREFERENCES_PATH))result.addAll(BackupManifest.CATEGORIES);
+            for(String name:archive.names()) {
+                if(name.startsWith(BACKUP_SERVER_PREFIX)||name.startsWith(BACKUP_SERVER_CERTS_PREFIX)
+                        ||name.equals(BACKUP_SERVER_ORDER_PATH))result.add("servers");
+                else if(name.startsWith("themes/")||name.startsWith("interface/")
+                        ||name.equals(BACKUP_USER_PRESETS_PATH)||name.startsWith(BACKUP_PREF_VALUES_PREFIX))result.add("interface");
+                else if(name.startsWith("lua_scripts/"))result.add("automation");
+                else if(name.equals(BACKUP_COMMAND_ALIASES_PATH))result.add("automation");
+                else if(name.equals(BACKUP_NOTIFICATION_RULES_PATH))result.add("general");
+                else if(name.startsWith("identity/"))result.add("identity");
+                else if(name.startsWith("history/private/"))result.add("pvt");
+                else if(name.startsWith("history/public/"))result.add("public");
+            }
+            return BackupManifest.normalizeSelection(result,null);
         } catch (RuntimeException error) {
             throw new IOException("Unable to restore backup",error);
         }
     }
 
-    private static void restoreArchive(Context context,BackupArchive archive) throws IOException {
-        try (PreparedBackup prepared = PreparedBackup.read(context, archive);
-             ThemeBackup presetRestore = ThemeBackup.prepare(context, archive);
-             LuaScriptStore.PreparedRestore luaRestore = LuaScriptStore.get(context).prepareRestore(archive)) {
-            LuaScriptStore luaStore = LuaScriptStore.get(context);
+    /** Changes that can cause later history/identity maintenance to delete local data. */
+    public static synchronized List<String> restrictiveRetentionChanges(Context context,File file,String password,
+                                                                         Set<String> requested) throws IOException {
+        try(ZipFile zip=new ZipFile(file,password==null?null:password.toCharArray())) {
+            BackupArchive archive=new BackupArchive(zip);archive.validateIntegrity();
+            Set<String> available=availableCategories(archive);
+            Set<String> selected=BackupManifest.normalizeSelection(requested,available);
+            if(!selected.equals(requested))throw new IOException("Restore category selection is invalid or missing a dependency");
+            Map<String,Object> incoming=new LinkedHashMap<>();
+            BackupPersistenceCatalog catalog=BackupPersistenceCatalog.get(context);
+            boolean categorized=false;
+            for(String category:selected) {
+                String path=BACKUP_PREFERENCE_CATEGORY_PREFIX+category+"/values.json";
+                if(!archive.has(path))continue;
+                categorized=true;
+                Map<String,Object> values;
+                try(Reader reader=archive.reader(path)) {
+                    values=preparePreferences(context,reader,PreparedBackup.readNumberTypes(archive,
+                            BACKUP_PREFERENCE_CATEGORY_PREFIX+category+"/number-types.json"));
+                }
+                for(Map.Entry<String,Object> entry:values.entrySet())
+                    if(category.equals(catalog.category(entry.getKey())))incoming.put(entry.getKey(),entry.getValue());
+            }
+            if(!categorized&&archive.has(BACKUP_PREFERENCES_PATH))try(Reader reader=archive.reader(BACKUP_PREFERENCES_PATH)) {
+                Map<String,Object> legacy=preparePreferences(context,reader,
+                        PreparedBackup.readNumberTypes(archive,BACKUP_PREF_NUMBER_TYPES));
+                for(Map.Entry<String,Object> entry:legacy.entrySet()) {
+                    String category=catalog.category(entry.getKey());
+                    if(category!=null&&selected.contains(category))incoming.put(entry.getKey(),entry.getValue());
+                }
+            }
+            List<String> result=new ArrayList<>();
+            addRestrictiveChange(context,incoming,result,io.mrarm.irc.identity.PrivateHistoryManager.RETENTION,"PVT: retention",false,false);
+            addRestrictiveChange(context,incoming,result,io.mrarm.irc.identity.PrivateHistoryManager.CHANNEL_RETENTION,"Chat pubbliche: retention",false,false);
+            addRestrictiveChange(context,incoming,result,io.mrarm.irc.identity.PrivateHistoryManager.PRIVATE_LIMIT_MB,"PVT: limite dimensione",true,false);
+            addRestrictiveChange(context,incoming,result,io.mrarm.irc.identity.PrivateHistoryManager.CHANNEL_LIMIT_MB,"Chat pubbliche: limite dimensione",true,false);
+            addRestrictiveChange(context,incoming,result,IdentityArchiveSettings.RETENTION,"Archivio identità: retention",false,true);
+            addRestrictiveChange(context,incoming,result,IdentityArchiveSettings.SIZE_LIMIT_MB,"Archivio identità: limite dimensione",true,true);
+            addRestrictiveChange(context,incoming,result,IdentityArchiveSettings.EXPIRY_DAYS,"Archivio identità: scadenza evidenze",true,true);
+            return result;
+        } catch(RuntimeException error) {throw new IOException("Unable to inspect restore retention",error);}
+    }
 
-            try (RestoreSafety.Session session = RestoreSafety.begin(context)) {
+    private static void addRestrictiveChange(Context context,Map<String,Object> incoming,List<String> result,
+                                             String key,String label,boolean zeroDisables,boolean identity) {
+        Object raw=incoming.get(key);if(!(raw instanceof Number))return;
+        int next=((Number)raw).intValue();SharedPreferences prefs=DefaultPreferences.get(context);
+        int current;
+        if(identity&&key.equals(IdentityArchiveSettings.RETENTION))current=IdentityArchiveSettings.retentionDays(context);
+        else if(identity&&key.equals(IdentityArchiveSettings.SIZE_LIMIT_MB))current=IdentityArchiveSettings.sizeLimitMb(context);
+        else if(identity&&key.equals(IdentityArchiveSettings.EXPIRY_DAYS))current=IdentityArchiveSettings.expiryDays(context);
+        else current=prefs.getInt(key,0);
+        boolean stricter=zeroDisables?next>0&&(current==0||next<current):next>0&&(current==0||next<current);
+        if(stricter)result.add(label+" ("+current+" → "+next+")");
+    }
+
+    public static synchronized void restoreBackup(Context context, File file, String password,
+                                                   Set<String> requestedCategories) throws IOException {
+        if(!RECOVERING.get()&&RestoreSafety.isIncomplete(context))recoverInterrupted(context);
+        try (ZipFile zipFile = new ZipFile(file, password == null ? null : password.toCharArray())) {
+            BackupArchive archive=new BackupArchive(zipFile);
+            archive.validateIntegrity();
+            Set<String> available=availableCategories(archive);
+            Set<String> selected=requestedCategories==null?available:
+                    BackupManifest.normalizeSelection(requestedCategories,available);
+            if(requestedCategories!=null&&!selected.equals(requestedCategories))
+                throw new IOException("Restore category selection is invalid or missing a dependency");
+            restoreArchive(context,archive,selected);
+        } catch (RuntimeException error) {
+            throw new IOException("Unable to restore backup",error);
+        }
+    }
+
+    private static Set<String> availableCategories(BackupArchive archive) throws IOException {
+        BackupManifest manifest=archive.manifest();
+        if(manifest!=null) {
+            Set<String> present=new HashSet<>();
+            for(String id:BackupManifest.CATEGORIES)if(manifest.present(id))present.add(id);
+            return present;
+        }
+        Set<String> result=new HashSet<>();
+        if(archive.has(BACKUP_PREFERENCES_PATH))result.addAll(BackupManifest.CATEGORIES);
+        for(String name:archive.names()) {
+            if(name.startsWith(BACKUP_SERVER_PREFIX)||name.startsWith(BACKUP_SERVER_CERTS_PREFIX)
+                    ||name.equals(BACKUP_SERVER_ORDER_PATH))result.add("servers");
+            else if(name.startsWith("themes/")||name.startsWith("interface/")
+                    ||name.equals(BACKUP_USER_PRESETS_PATH)||name.startsWith(BACKUP_PREF_VALUES_PREFIX))result.add("interface");
+            else if(name.startsWith("lua_scripts/")||name.equals(BACKUP_COMMAND_ALIASES_PATH))result.add("automation");
+            else if(name.equals(BACKUP_NOTIFICATION_RULES_PATH))result.add("general");
+            else if(name.startsWith("identity/"))result.add("identity");
+            else if(name.startsWith("history/private/"))result.add("pvt");
+            else if(name.startsWith("history/public/"))result.add("public");
+        }
+        return BackupManifest.normalizeSelection(result,null);
+    }
+
+    private static void restoreArchive(Context context,BackupArchive archive,Set<String> selected) throws IOException {
+        archive.validateIntegrity();
+        BackupManifest manifest=archive.manifest();
+        if (manifest == null && !archive.has(BACKUP_PREFERENCES_PATH) && !hasPortableSection(archive))
+            throw new IOException("Backup archive contains no supported sections");
+        try (PreparedBackup prepared = PreparedBackup.read(context, archive,selected);
+             ThemeBackup presetRestore = prepared.hasThemes ? ThemeBackup.prepare(context, archive) : null;
+             LuaScriptStore.PreparedRestore luaRestore = prepared.hasLua
+                     ? LuaScriptStore.get(context).prepareRestore(archive) : null) {
+            validateHistoryAndIdentity(context,prepared);
+            File recovery=RECOVERING.get()?null:new File(context.getNoBackupFilesDir(),"backup-restore-recovery.zip");
+            if(!RECOVERING.get()) {
+                try {createBackup(context,recovery,null,BackupManifest.CATEGORIES);}
+                catch(IOException error){throw new IOException("Unable to create pre-restore recovery snapshot",error);}
+            }
+            ensureRestoreSpace(context,prepared);
+            try (RestoreSafety.Session session = RECOVERING.get()?RestoreSafety.beginRecovery(context):RestoreSafety.begin(context,recovery)) {
+                Map<String,Object> untouchedPreferences=preferencesNotBeingImported(context,prepared.preferences);
                 ThemeManager themeManager = ThemeManager.getInstance(context);
                 themeManager.beginBackupRestore();
                 try {
                     // Finish any previously published local appearance operation
                     // before replacing preferences with a different backup.
                     ThemeBackup.recoverPending(context, themeManager.getThemesDir());
-                    ServerConnectionManager.getInstance(context).disconnectAndRemoveAllConnections(true);
+                    if (!prepared.servers.isEmpty())
+                        ServerConnectionManager.getInstance(context).disconnectAndRemoveAllConnections(true);
                     ServerConfigManager manager = ServerConfigManager.getInstance(context);
-                    List<ServerConfigData> oldServers = manager.getServers();
-                    List<File> oldAssets = SettingsHelper.getInstance(context).getCustomFiles();
+                    if(RECOVERING.get()) {
+                        Set<UUID> snapshotServers=new HashSet<>(prepared.servers.keySet());
+                        for(ServerConfigData local:new ArrayList<>(manager.getServers()))
+                            if(!snapshotServers.contains(local.uuid))manager.deleteServer(local,true);
+                    }
+                    // This is a general settings restore. A section omitted by
+                    // an older archive cannot be interpreted as a delete request.
 
                     for (Map.Entry<String, File> entry : prepared.assets.entrySet()) {
                         File directory = ListWithCustomSetting.getCustomFilesDir(context);
                         if (!directory.isDirectory()) throw new IOException("Custom preferences directory unavailable");
                         replaceFile(entry.getValue(), new File(directory, entry.getKey()));
                     }
-                    applyPreferences(context, prepared.preferences);
+                    if (prepared.preferencesPresent) applyPreferences(context, prepared.preferences);
+
+                    applyIdentityAndHistories(context,prepared);
 
                     for (ServerConfigData data : prepared.servers.values()) {
                         data.migrateLegacyProperties(ChatSettings.shouldHideJoinPartMessages());
                         manager.saveServerForRestore(data);
                         ServerCertificateManager helper = ServerCertificateManager.get(context, data.uuid);
                         File cert = prepared.certificates.get(data.uuid);
-                        if (cert == null) helper.resetForRestore();
-                        else {
+                        if (cert != null) {
                             try (InputStream input = new FileInputStream(cert)) {
                                 helper.restoreKeyStore(input);
                             } catch (GeneralSecurityException error) {
@@ -216,55 +469,30 @@ public class BackupManager {
                         }
                     }
 
-                    if (!NotificationRuleManager.restoreUserRuleSettings(context, prepared.rules))
+                    if (prepared.rules != null && !NotificationRuleManager.mergeUserRuleSettings(context, prepared.rules))
                         throw new IOException("Unable to save restored notification rules");
                     CommandAliasManager aliasManager = CommandAliasManager.getInstance(context);
-                    if (!aliasManager.restoreUserSettings(prepared.aliases))
+                    if (prepared.aliases != null && !aliasManager.mergeUserSettings(prepared.aliases))
                         throw new IOException("Unable to save restored command aliases");
 
-                    luaStore.restorePrepared(luaRestore);
-                    LuaScriptDispatcher.get(context).reload();
-                    presetRestore.install(themeManager, prepared.presetIds);
-
-                    // Keep omitted servers and their histories until replacements
-                    // have been saved. Removing a server also queues counter removal.
-                    for (ServerConfigData old : oldServers)
-                        if (!prepared.servers.containsKey(old.uuid)) manager.deleteServerForRestore(old);
-                    manager.applyAndPersistServerOrder(prepared.serverOrder);
-
-                    NotificationCountStorage storage = NotificationCountStorage.getInstance(context);
-                    storage.close();
-                    try {
-                        File target = NotificationCountStorage.getFile(context);
-                        for (String suffix : new String[]{"-wal", "-shm", "-journal"}) {
-                            File sidecar = new File(target.getPath() + suffix);
-                            if (sidecar.exists() && !sidecar.delete())
-                                throw new IOException("Unable to clear old notification database sidecar");
-                        }
-                        // Replace the closed database without unlinking the old main file.
-                        replaceFile(prepared.counts, target);
-                    } finally {
-                        storage.open();
+                    if (luaRestore != null) {
+                        LuaScriptStore.get(context).restorePrepared(luaRestore);
+                        LuaScriptDispatcher.get(context).reload();
                     }
+                    if (presetRestore != null) presetRestore.install(themeManager, prepared.presetIds);
 
-                    // Derived data is intentionally local-only. Clear it last.
-                    if (!io.mrarm.irc.identity.IdentityArchive.get(context).clear())
-                        throw new IOException("Unable to clear local identity archive");
-                    clearLocalProtections(context);
-                    for (ServerConfigData old : oldServers) {
-                        if (prepared.servers.containsKey(old.uuid)) continue;
-                        File directory = manager.getServerChatLogDir(old.uuid);
-                        File[] files = directory.listFiles();
-                        if (files != null) {
-                            for (File child : files)
-                                if (child.exists() && !child.delete())
-                                    Log.w("BackupManager", "Unable to remove obsolete chat log");
-                            if (!directory.delete()) Log.w("BackupManager", "Unable to remove obsolete chat log directory");
-                        }
-                    }
-                    for (File old : oldAssets)
-                        if (old != null && !prepared.assets.containsKey(old.getName()) && old.exists() && !old.delete())
-                            Log.w("BackupManager", "Unable to remove obsolete custom preference file");
+                    // Merge by stable server UUID. Servers absent from the source
+                    // remain installed with their connection settings and history.
+                    if (prepared.serverSectionPresent)
+                        manager.applyAndPersistServerOrder(prepared.serverOrder);
+                    // The default policy is merge. Preserve every local key that
+                    // the payload did not explicitly supply, including keys whose
+                    // owner server is absent from the source archive.
+                    applyPreferences(context,untouchedPreferences);
+                    // Identity, PVT/public history, notification counters,
+                    // local protections, and omitted custom assets are not
+                    // part of this legacy general-settings restore. In
+                    // particular, never clear IEv2 as a side effect here.
 
                 } finally {
                     try {
@@ -276,6 +504,144 @@ public class BackupManager {
                 session.complete();
             }
         }
+    }
+
+    private static void ensureRestoreSpace(Context context,PreparedBackup prepared) throws IOException {
+        long changed=0;
+        List<File> files=new ArrayList<>();
+        if(prepared.identityArchive!=null)files.add(prepared.identityArchive);
+        files.addAll(prepared.privateHistories.values());files.addAll(prepared.publicHistories.values());
+        files.addAll(prepared.publicMetadata.values());files.addAll(prepared.certificates.values());
+        for(File file:files) {
+            long size=file.length();
+            if(Long.MAX_VALUE-changed<size)throw new IOException("Restore payload size overflow");
+            changed+=size;
+        }
+        long reserve=changed>(Long.MAX_VALUE-8L*1024*1024)/2L?Long.MAX_VALUE:
+                Math.max(16L*1024*1024,changed*2L+8L*1024*1024);
+        long available=context.getNoBackupFilesDir().getUsableSpace();
+        if(available<reserve)throw new IOException("Insufficient free space for a recoverable restore");
+    }
+
+    private static Map<String,Object> preferencesNotBeingImported(Context context,Map<String,Object> imported) {
+        Map<String,Object> result=new LinkedHashMap<>();
+        for(Map.Entry<String,?> entry:DefaultPreferences.get(context).getAll().entrySet())
+            if(!imported.containsKey(entry.getKey()))result.put(entry.getKey(),entry.getValue());
+        return result;
+    }
+
+    /** Restore the durable pre-operation snapshot before any app store is opened. */
+    public static void recoverInterrupted(Context context) throws IOException {
+        if(!RestoreSafety.isIncomplete(context))return;
+        File recovery=RestoreSafety.recoveryArchive(context);
+        // Historical versions had a warning-only marker without rollback data.
+        // Leave maintenance suspended and let an explicit restore replace it
+        // with a recoverable session instead of making startup impossible.
+        if(recovery==null)return;
+        RECOVERING.set(true);
+        try {restoreBackup(context,recovery,null,BackupManifest.CATEGORIES);}
+        finally {RECOVERING.remove();}
+    }
+
+    private static void validateHistoryAndIdentity(Context context,PreparedBackup prepared) throws IOException {
+        try {
+            Set<String> owners=RECOVERING.get()?new HashSet<>():new HashSet<>(PrivateHistoryManager.importOwnerInventory(context));
+            for(File history:prepared.privateHistories.values())
+                owners.addAll(SQLiteMessageStorageApi.historyOwners(history));
+            addEffectiveProtectedOwners(context,prepared.preferences,owners);
+            if(prepared.identityArchive!=null)
+                IdentityArchive.get(context).validateReplacement(prepared.identityArchive,owners);
+            else if(!prepared.privateHistories.isEmpty()||containsProtectedOwnerPreferences(prepared.preferences))
+                IdentityArchive.get(context).validateCurrentHistoryOwners(owners);
+            Set<UUID> localServers=new HashSet<>();
+            for(ServerConfigData server:ServerConfigManager.getInstance(context).getServers())localServers.add(server.uuid);
+            localServers.addAll(prepared.servers.keySet());
+            Set<UUID> historyServers=new HashSet<>();
+            historyServers.addAll(prepared.privateHistories.keySet());
+            historyServers.addAll(prepared.publicHistories.keySet());
+            historyServers.addAll(prepared.publicMetadata.keySet());
+            if(!localServers.containsAll(historyServers))throw new IOException("History references a missing server UUID");
+        } catch(IOException error){throw error;}
+        catch(Exception error){throw new IOException("Unable to validate restored history owners",error);}
+    }
+
+    private static void addEffectiveProtectedOwners(Context context,Map<String,Object> imported,Set<String> owners) {
+        Map<String,?> local=DefaultPreferences.get(context).getAll();
+        for(Map.Entry<String,?> entry:local.entrySet()) {
+            String key=entry.getKey();
+            if(!key.startsWith(PrivateHistoryManager.PROTECTED_PREFIX)
+                    ||key.startsWith(PrivateHistoryManager.CHANNEL_PROTECTED_PREFIX))continue;
+            Object value=imported.containsKey(key)?imported.get(key):entry.getValue();
+            if(value instanceof Set)for(Object owner:(Set<?>)value)if(owner instanceof String)owners.add((String)owner);
+        }
+        for(Map.Entry<String,Object> entry:imported.entrySet()) {
+            String key=entry.getKey();
+            if(!local.containsKey(key)&&key.startsWith(PrivateHistoryManager.PROTECTED_PREFIX)
+                    &&!key.startsWith(PrivateHistoryManager.CHANNEL_PROTECTED_PREFIX)&&entry.getValue() instanceof Set)
+                for(Object owner:(Set<?>)entry.getValue())if(owner instanceof String)owners.add((String)owner);
+        }
+    }
+
+    private static boolean containsProtectedOwnerPreferences(Map<String,Object> values) {
+        for(String key:values.keySet())if(key.startsWith(PrivateHistoryManager.PROTECTED_PREFIX)
+                &&!key.startsWith(PrivateHistoryManager.CHANNEL_PROTECTED_PREFIX))return true;
+        return false;
+    }
+
+    private static void applyIdentityAndHistories(Context context,PreparedBackup prepared) throws IOException {
+        try {
+            if(prepared.identityArchive!=null) {
+                if(!IdentityArchiveImport.begin())throw new IOException("Another identity import is active");
+                try {IdentityArchive.get(context).replaceFrom(prepared.identityArchive,
+                        RECOVERING.get()?stagedOwners(prepared.privateHistories):unionOwners(context,prepared.privateHistories));}
+                finally {IdentityArchiveImport.end();}
+            }
+            ServerConnectionManager connections=ServerConnectionManager.getInstance(context);
+            Set<UUID> ids=new HashSet<>();ids.addAll(prepared.privateHistories.keySet());
+            ids.addAll(prepared.publicHistories.keySet());
+            if(RECOVERING.get())for(ServerConfigData server:ServerConfigManager.getInstance(context).getServers())ids.add(server.uuid);
+            for(UUID id:ids) {
+                ServerConnectionInfo live=connections.getConnection(id);
+                SQLiteMessageStorageApi storage=live!=null&&live.getApiInstance()!=null
+                        &&live.getApiInstance().getMessageStorageApi() instanceof SQLiteMessageStorageApi
+                        ?(SQLiteMessageStorageApi)live.getApiInstance().getMessageStorageApi():null;
+                boolean temporary=storage==null;
+                if(temporary)storage=new SQLiteMessageStorageApi(ServerConfigManager.getInstance(context).getServerChatLogDir(id));
+                try {
+                    File pvt=prepared.privateHistories.get(id),pub=prepared.publicHistories.get(id);
+                    if(RECOVERING.get()) {
+                        if(pvt==null)await(storage.clearHistoryStreams(true,false));
+                        else await(storage.restoreHistoryStreams(pvt,true,false,true));
+                        if(pub==null)await(storage.clearHistoryStreams(false,true));
+                        else await(storage.restoreHistoryStreams(pub,false,true,true));
+                    } else {
+                        if(pvt!=null)await(storage.restoreHistoryStreams(pvt,true,false,false));
+                        if(pub!=null)await(storage.restoreHistoryStreams(pub,false,true,false));
+                    }
+                } finally {if(temporary)storage.close();}
+            }
+            Set<UUID> metadataIds=new HashSet<>(prepared.publicMetadata.keySet());
+            if(RECOVERING.get())for(ServerConfigData server:ServerConfigManager.getInstance(context).getServers())metadataIds.add(server.uuid);
+            for(UUID id:metadataIds) {
+                File source=prepared.publicMetadata.get(id);
+                File target=ServerConfigManager.getInstance(context).getServerMiscDataFile(id);
+                SQLiteMiscStorage storage=new SQLiteMiscStorage(target);
+                try {
+                    if(source==null)await(storage.clearChannelMetadata());
+                    else await(storage.mergeFrom(source,RECOVERING.get()));
+                }finally{storage.close();}
+            }
+        } catch(IOException error){throw error;}
+        catch(Exception error){throw new IOException("Unable to apply restored identity/history",error);}
+    }
+
+    private static Set<String> unionOwners(Context context,Map<UUID,File> staged) throws Exception {
+        Set<String> owners=new HashSet<>(PrivateHistoryManager.importOwnerInventory(context));
+        for(File file:staged.values())owners.addAll(SQLiteMessageStorageApi.historyOwners(file));
+        return owners;
+    }
+    private static Set<String> stagedOwners(Map<UUID,File> staged) throws IOException {
+        Set<String> owners=new HashSet<>();for(File file:staged.values())owners.addAll(SQLiteMessageStorageApi.historyOwners(file));return owners;
     }
 
     private static void replaceFile(File staged, File target) throws IOException {
@@ -308,17 +674,25 @@ public class BackupManager {
         final Map<UUID, ServerConfigData> servers = new LinkedHashMap<>();
         List<UUID> serverOrder;
         final Map<UUID, File> certificates = new LinkedHashMap<>();
+        final Map<UUID, File> privateHistories = new LinkedHashMap<>();
+        final Map<UUID, File> publicHistories = new LinkedHashMap<>();
+        final Map<UUID, File> publicMetadata = new LinkedHashMap<>();
         final Map<String, File> assets = new LinkedHashMap<>();
+        File identityArchive;
         Set<String> presetIds = Collections.emptySet();
-        final File counts;
+        final Set<String> selected;
+        boolean preferencesPresent;
+        boolean serverSectionPresent;
+        boolean hasThemes;
+        boolean hasLua;
 
-        private PreparedBackup(Context context) throws IOException {
+        private PreparedBackup(Context context,Set<String> selected) throws IOException {
+            this.selected=new HashSet<>(selected);
             staging = Files.createTempDirectory(context.getNoBackupFilesDir().toPath(), "backup-restore-").toFile();
-            counts = new File(staging, "counts.db");
         }
 
-        static PreparedBackup read(Context context, BackupArchive zip) throws IOException {
-            PreparedBackup result = new PreparedBackup(context);
+        static PreparedBackup read(Context context, BackupArchive zip,Set<String> selected) throws IOException {
+            PreparedBackup result = new PreparedBackup(context,selected);
             try {
                 result.prepare(context, zip);
                 return result;
@@ -329,23 +703,49 @@ public class BackupManager {
         }
 
         private void prepare(Context context, BackupArchive zip) throws IOException {
-            JsonObject numberTypes = new JsonObject();
-            if (zip.has(BACKUP_PREF_NUMBER_TYPES)) {
-                try (Reader reader = zip.reader(BACKUP_PREF_NUMBER_TYPES)) {
-                    numberTypes = SettingsHelper.getGson().fromJson(reader, JsonObject.class);
-                    if (numberTypes == null) throw new IOException("Invalid preference number types");
+            boolean anyLuaPayload=false;
+            for(String name:zip.names())if(name.startsWith("lua_scripts/"))anyLuaPayload=true;
+            if(anyLuaPayload&&!zip.has("lua_scripts/index.json"))
+                throw new IOException("Lua backup payload is missing its script index");
+            preferences = new LinkedHashMap<>();
+            BackupPersistenceCatalog catalog=BackupPersistenceCatalog.get(context);
+            boolean categorized=false;
+            for(String category:selected) {
+                String path=BACKUP_PREFERENCE_CATEGORY_PREFIX+category+"/values.json";
+                if(!zip.has(path))continue;
+                categorized=true;
+                JsonObject types=readNumberTypes(zip,BACKUP_PREFERENCE_CATEGORY_PREFIX+category+"/number-types.json");
+                try(Reader reader=zip.reader(path)) {
+                    Map<String,Object> values=preparePreferences(context,reader,types);
+                    for(Map.Entry<String,Object> entry:values.entrySet()) {
+                        if(!category.equals(catalog.category(entry.getKey())))
+                            throw new IOException("Preference is in the wrong backup category");
+                        if(preferences.put(entry.getKey(),entry.getValue())!=null)
+                            throw new IOException("Duplicate preference in backup");
+                    }
                 }
             }
-            try (Reader reader = zip.reader(BACKUP_PREFERENCES_PATH)) {
-                preferences = preparePreferences(context, reader, numberTypes);
+            preferencesPresent=categorized;
+            // Legacy full archives have no category-specific preference files.
+            // Route only classified keys to categories selected by the user.
+            if(!categorized&&zip.has(BACKUP_PREFERENCES_PATH)) {
+                preferencesPresent=true;
+                Map<String,Object> legacy;
+                try(Reader reader=zip.reader(BACKUP_PREFERENCES_PATH)) {
+                    legacy=preparePreferences(context,reader,readNumberTypes(zip,BACKUP_PREF_NUMBER_TYPES));
+                }
+                for(Map.Entry<String,Object> entry:legacy.entrySet()) {
+                    String category=catalog.category(entry.getKey());
+                    if(category!=null&&selected.contains(category))preferences.put(entry.getKey(),entry.getValue());
+                }
             }
-            try (Reader reader = zip.reader(BACKUP_NOTIFICATION_RULES_PATH)) {
+            if (selected.contains("general")&&zip.has(BACKUP_NOTIFICATION_RULES_PATH)) try (Reader reader = zip.reader(BACKUP_NOTIFICATION_RULES_PATH)) {
                 rules = NotificationRuleManager.prepareUserRuleSettings(reader);
             }
-            try (Reader reader = zip.reader(BACKUP_COMMAND_ALIASES_PATH)) {
+            if (selected.contains("automation")&&zip.has(BACKUP_COMMAND_ALIASES_PATH)) try (Reader reader = zip.reader(BACKUP_COMMAND_ALIASES_PATH)) {
                 aliases = CommandAliasManager.prepareUserSettings(reader);
             }
-            if (zip.has(BACKUP_USER_PRESETS_PATH)) {
+            if (selected.contains("interface")&&zip.has(BACKUP_USER_PRESETS_PATH)) {
                 try (Reader reader = zip.reader(BACKUP_USER_PRESETS_PATH)) {
                     String[] ids = SettingsHelper.getGson().fromJson(reader, String[].class);
                     if (ids == null) throw new IOException("Invalid preset registry");
@@ -362,9 +762,13 @@ public class BackupManager {
                     throw new IOException("Invalid custom font reference");
                 fontLeaf = expected.getName();
             }
-            File incomingCounts = new File(staging, "incoming-counts.db");
             for (String name : zip.names()) {
-                if (name.startsWith(BACKUP_SERVER_CERTS_PREFIX) && name.endsWith(BACKUP_SERVER_CERTS_SUFFIX)) {
+                if (selected.contains("interface")&&(name.startsWith("themes/") || name.equals("interface/chat-background")
+                        || name.equals(BACKUP_USER_PRESETS_PATH))) hasThemes = true;
+                if (selected.contains("automation")&&name.equals("lua_scripts/index.json")) hasLua = true;
+                if (selected.contains("servers")&&(name.startsWith(BACKUP_SERVER_PREFIX) || name.startsWith(BACKUP_SERVER_CERTS_PREFIX)
+                        || name.equals(BACKUP_SERVER_ORDER_PATH))) serverSectionPresent = true;
+                if (selected.contains("servers")&&name.startsWith(BACKUP_SERVER_CERTS_PREFIX) && name.endsWith(BACKUP_SERVER_CERTS_SUFFIX)) {
                     UUID id = parseUuid(name.substring(BACKUP_SERVER_CERTS_PREFIX.length(),
                             name.length() - BACKUP_SERVER_CERTS_SUFFIX.length()));
                     File staged = new File(staging, "cert-" + id);
@@ -376,7 +780,7 @@ public class BackupManager {
                         throw new IOException("Invalid certificate exception store", error);
                     }
                     certificates.put(id, staged);
-                } else if (name.startsWith(BACKUP_SERVER_PREFIX) && name.endsWith(BACKUP_SERVER_SUFFIX)) {
+                } else if (selected.contains("servers")&&name.startsWith(BACKUP_SERVER_PREFIX) && name.endsWith(BACKUP_SERVER_SUFFIX)) {
                     UUID id = parseUuid(name.substring(BACKUP_SERVER_PREFIX.length(),
                             name.length() - BACKUP_SERVER_SUFFIX.length()));
                     try (Reader reader = zip.reader(name)) {
@@ -387,22 +791,43 @@ public class BackupManager {
                         data.getConnectionAddresses();
                         servers.put(id, data);
                     }
-                } else if (name.startsWith(BACKUP_PREF_VALUES_PREFIX)) {
+                } else if (selected.contains("interface")&&name.startsWith(BACKUP_PREF_VALUES_PREFIX)) {
                     String leaf = name.substring(BACKUP_PREF_VALUES_PREFIX.length());
                     if (!safeLeaf(leaf) || !leaf.startsWith(ListWithCustomSetting.FILENAME_PREFIX))
                         throw new IOException("Invalid custom preference filename");
                     File staged = new File(staging, "asset-" + leaf);
                     zip.copy(name, staged, Long.MAX_VALUE);
                     assets.put(leaf, staged);
-                } else if (NOTIFICATION_COUNT_DB_PATH.equals(name)) {
-                    zip.copy(name, incomingCounts, Long.MAX_VALUE);
+                } else if(selected.contains("identity")&&"identity/identity-v2.sqlite".equals(name)) {
+                    if(identityArchive!=null)throw new IOException("Duplicate identity archive payload");
+                    identityArchive=new File(staging,"identity-v2.sqlite");
+                    zip.copy(name,identityArchive,2L*1024*1024*1024);
+                    IdentityArchiveImport.validate(identityArchive);
+                } else if((selected.contains("pvt")&&name.startsWith("history/private/server-"))
+                        ||(selected.contains("public")&&(name.startsWith("history/public/server-")
+                        ||name.startsWith("history/public-metadata/server-")))) {
+                    String kind=name.startsWith("history/private/")?"private":
+                            name.startsWith("history/public-metadata/")?"metadata":"public";
+                    String prefix=kind.equals("private")?"history/private/server-":
+                            kind.equals("metadata")?"history/public-metadata/server-":"history/public/server-";
+                    String leaf=name.substring(prefix.length());
+                    if(!leaf.endsWith(".db"))throw new IOException("Invalid history payload path");
+                    UUID id=parseUuid(leaf.substring(0,leaf.length()-3));
+                    Map<UUID,File> target=kind.equals("private")?privateHistories:
+                            kind.equals("metadata")?publicMetadata:publicHistories;
+                    if(target.containsKey(id))throw new IOException("Duplicate server history payload");
+                    File staged=new File(staging,"history-"+kind+"-"+id+".db");
+                    zip.copy(name,staged,Long.MAX_VALUE);
+                    if(!kind.equals("metadata"))SQLiteMessageStorageApi.validateHistorySnapshot(staged);
+                    else validatePublicMetadataSnapshot(staged);
+                    target.put(id,staged);
                 }
             }
             if (!servers.keySet().containsAll(certificates.keySet()))
                 throw new IOException("Certificate exception store without corresponding server");
             // New archives store the order explicitly; older exports wrote server
             // entries in display order. Validate before changing live settings.
-            if (zip.has(BACKUP_SERVER_ORDER_PATH)) {
+            if (selected.contains("servers")&&zip.has(BACKUP_SERVER_ORDER_PATH)) {
                 try (Reader reader = zip.reader(BACKUP_SERVER_ORDER_PATH)) {
                     String[] ids = SettingsHelper.getGson().fromJson(reader, String[].class);
                     if (ids == null) throw new IOException("Invalid backup server order");
@@ -424,7 +849,37 @@ public class BackupManager {
             // installation's local bytes for the incoming font reference.
             if (fontLeaf != null && !assets.containsKey(fontLeaf))
                 preferences.remove(ChatSettings.PREF_FONT);
-            prepareCounts(incomingCounts, counts);
+            Set<UUID> historyServers=new HashSet<>();
+            historyServers.addAll(privateHistories.keySet());historyServers.addAll(publicHistories.keySet());
+            historyServers.addAll(publicMetadata.keySet());
+            if(selected.contains("servers")) {
+                Set<UUID> known=new HashSet<>(servers.keySet());
+                for(ServerConfigData local:ServerConfigManager.getInstance(context).getServers())known.add(local.uuid);
+                if(!known.containsAll(historyServers))throw new IOException("History references a missing server UUID");
+            }
+        }
+
+        private static void validatePublicMetadataSnapshot(File file) throws IOException {
+            try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                    file.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
+                android.database.Cursor version=db.rawQuery("PRAGMA user_version",null);
+                android.database.Cursor integrity=db.rawQuery("PRAGMA quick_check",null)) {
+                if(!version.moveToFirst()||version.getInt(0)!=2||!integrity.moveToFirst()
+                        ||!"ok".equalsIgnoreCase(integrity.getString(0))||integrity.moveToNext())
+                    throw new IOException("Invalid channel metadata snapshot");
+                try(android.database.Cursor table=db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='channel_data'",null)) {
+                    if(!table.moveToFirst())throw new IOException("Missing channel metadata table");
+                }
+            } catch(android.database.SQLException error){throw new IOException("Cannot validate channel metadata snapshot",error);}
+        }
+
+        private static JsonObject readNumberTypes(BackupArchive zip,String path) throws IOException {
+            if(!zip.has(path))return new JsonObject();
+            try(Reader reader=zip.reader(path)) {
+                JsonObject result=SettingsHelper.getGson().fromJson(reader,JsonObject.class);
+                if(result==null)throw new IOException("Invalid preference number types");
+                return result;
+            }
         }
 
         @Override public void close() {
@@ -446,46 +901,6 @@ public class BackupManager {
         return !value.isEmpty() && !value.equals(".") && !value.equals("..")
                 && value.indexOf('/') < 0 && value.indexOf((char) 92) < 0
                 && value.indexOf((char) 0) < 0;
-    }
-
-    static void prepareCounts(File incoming, File counts) throws IOException {
-        // Copy data into a fresh known schema, never publish imported triggers,
-        // views or extra tables. Missing legacy counters intentionally reset.
-        try (SQLiteDatabase db = SQLiteDatabase.openOrCreateDatabase(counts, null)) {
-            db.disableWriteAheadLogging();
-            try (Cursor mode = db.rawQuery("PRAGMA journal_mode=DELETE", null)) { mode.moveToFirst(); }
-            NotificationCountStorage.initializeSchema(db);
-            if (!incoming.exists()) return;
-            try (SQLiteDatabase source = SQLiteDatabase.openDatabase(incoming.getPath(), null,
-                    SQLiteDatabase.OPEN_READONLY)) {
-                try (Cursor check = source.rawQuery("PRAGMA quick_check", null)) {
-                    if (!check.moveToFirst() || !"ok".equalsIgnoreCase(check.getString(0)) || check.moveToNext())
-                        throw new IOException("Corrupt notification database");
-                }
-                if (source.getVersion() > 2) throw new IOException("Unsupported notification database version");
-                if (source.getVersion() < 2) return;
-                db.beginTransaction();
-                // Retain the first historical row for each conversation, as the
-                // live schema migration does. Never add duplicate counters together.
-                try (Cursor rows = source.rawQuery("SELECT server, channel, count, firstMessageId FROM notification_count ORDER BY rowid", null)) {
-                    while (rows.moveToNext()) {
-                        if (rows.getType(0) != Cursor.FIELD_TYPE_STRING
-                                || rows.getType(1) != Cursor.FIELD_TYPE_STRING
-                                || rows.getType(2) != Cursor.FIELD_TYPE_INTEGER
-                                || rows.getLong(2) < 0
-                                || (rows.getType(3) != Cursor.FIELD_TYPE_NULL
-                                && rows.getType(3) != Cursor.FIELD_TYPE_STRING))
-                            throw new IOException("Invalid notification counter row");
-                        parseUuid(rows.getString(0));
-                        db.execSQL(NotificationCountStorage.INSERT_COUNTER,
-                                new Object[]{rows.getString(0), rows.getString(1), rows.getLong(2), rows.getString(3)});
-                    }
-                    db.setTransactionSuccessful();
-                } finally { db.endTransaction(); }
-            }
-        } catch (android.database.sqlite.SQLiteException error) {
-            throw new IOException("Invalid notification database", error);
-        }
     }
 
     private static byte[] jsonBytes(Object value) {
@@ -514,15 +929,27 @@ public class BackupManager {
         writeAtomic(target, jsonBytes(value));
     }
 
-    private static boolean localPreference(String key) {
-        return key.startsWith(io.mrarm.irc.identity.PrivateHistoryManager.PROTECTED_PREFIX)
-                || key.startsWith(io.mrarm.irc.identity.PrivateHistoryManager.CHANNEL_PROTECTED_PREFIX);
-    }
-
-    private static Map<String,Object> exportPreferences(Context context) {
-        Map<String,Object> values = new HashMap<>(DefaultPreferences.get(context).getAll());
-        values.keySet().removeIf(BackupManager::localPreference);
-        return values;
+    private static Map<String,Map<String,Object>> exportPreferences(Context context,
+            BackupPersistenceCatalog catalog,Set<String> selected) throws IOException {
+        Map<String,Map<String,Object>> result=new LinkedHashMap<>();
+        for(String category:selected)result.put(category,new LinkedHashMap<>());
+        for(Map.Entry<String,?> entry:DefaultPreferences.get(context).getAll().entrySet()) {
+            String category=catalog.category(entry.getKey());
+            if(category==null||!selected.contains(category))continue;
+            Object value=entry.getValue();
+            if(value instanceof String||value instanceof Boolean||value instanceof Integer
+                    ||value instanceof Long||value instanceof Float) {
+                result.get(category).put(entry.getKey(),value);
+            } else if(value instanceof Set) {
+                Set<String> copy=new HashSet<>();
+                for(Object item:(Set<?>)value) {
+                    if(!(item instanceof String))throw new IOException("Invalid preference set type");
+                    copy.add((String)item);
+                }
+                result.get(category).put(entry.getKey(),copy);
+            }
+        }
+        return result;
     }
 
     static Map<String,Object> preparePreferences(Context context, Reader reader, JsonObject numberTypes)
@@ -533,7 +960,6 @@ public class BackupManager {
         Map<String,Object> values = new LinkedHashMap<>();
         for (Map.Entry<String,JsonElement> entry : object.entrySet()) {
             String key = entry.getKey();
-            if (localPreference(key)) continue;
             Class<?> expected = SettingsHelper.preferenceType(key);
             JsonElement element = entry.getValue();
             if (element.isJsonArray()) {
@@ -596,7 +1022,7 @@ public class BackupManager {
         }
         // A type declaration must correspond to an actual number, not stale metadata.
         for (String key : numberTypes.keySet())
-            if (!localPreference(key) && !(values.get(key) instanceof Number))
+            if (!(values.get(key) instanceof Number))
                 throw new IOException("Orphan preference number type: " + key);
         return values;
     }
@@ -606,9 +1032,9 @@ public class BackupManager {
     private static void applyPreferences(Context context, Map<String,Object> values) throws IOException {
         SharedPreferences current = DefaultPreferences.get(context);
         SharedPreferences.Editor prefs = current.edit();
-        // Keep local protection references intact until the final local-data phase.
-        for (String key : current.getAll().keySet())
-            if (!localPreference(key)) prefs.remove(key);
+        // Legacy archives have no category manifest. Treat only the keys and
+        // files actually present as restore instructions; absence is not a
+        // deletion request and therefore cannot erase local categories.
         for (Map.Entry<String,Object> entry : values.entrySet()) {
             String key = entry.getKey();
             Object value = entry.getValue();
@@ -623,12 +1049,4 @@ public class BackupManager {
         if (!prefs.commit()) throw new IOException("Unable to persist restored preferences");
     }
 
-    @SuppressLint("ApplySharedPref")
-    private static void clearLocalProtections(Context context) throws IOException {
-        SharedPreferences current = DefaultPreferences.get(context);
-        SharedPreferences.Editor editor = current.edit();
-        for (String key : current.getAll().keySet())
-            if (localPreference(key)) editor.remove(key);
-        if (!editor.commit()) throw new IOException("Unable to clear local history protections");
-    }
 }

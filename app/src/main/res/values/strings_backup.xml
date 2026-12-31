@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_categories_title">Backup categories</string>
+    <string name="backup_category_interface">Interface</string>
+    <string name="backup_category_interface_desc">Themes, presets, fonts and visual preferences.</string>
+    <string name="backup_category_servers">IRC servers</string>
+    <string name="backup_category_servers_desc">Servers and portable server settings.</string>
+    <string name="backup_category_identity">Identity archive</string>
+    <string name="backup_category_identity_desc">IEv2 archive and collection settings.</string>
+    <string name="backup_category_pvt">Private conversations</string>
+    <string name="backup_category_pvt_desc">Requires IRC servers and Identity archive.</string>
+    <string name="backup_category_public">Public chats</string>
+    <string name="backup_category_public_desc">Requires IRC servers.</string>
+    <string name="backup_category_automation">Automation and scripts</string>
+    <string name="backup_category_automation_desc">Lua, AutoMod and Harvester; requires IRC servers.</string>
+    <string name="backup_category_general">General settings and services</string>
+    <string name="backup_category_general_desc">General preferences and services.</string>
+    <string name="backup_categories_selected">Selected: %1$d of 7. Dependent categories require their parent categories.</string>
+    <string name="backup_select_all">Select all</string>
+    <string name="backup_deselect_all">Deselect all</string>
+    <string name="backup_continue">Continue</string>
+    <string name="backup_restore_retention_title">Confirm retention settings</string>
+    <string name="backup_restore_retention_message">The imported settings are more restrictive and may delete data during later maintenance:
+
+%1$s</string>
+    <string name="backup_restore_retention_apply">Apply settings</string>
+    <string name="backup_restore_retention_cancel">Cancel</string>
+    <string name="harvester_purge_title">Confirm Harvester purge</string>
+    <string name="harvester_purge_scope_network">active and archived journals for this network</string>
+    <string name="harvester_purge_scope_all">active and archived journals for every network</string>
+    <string name="harvester_purge_message">Delete the %1$s?
+Estimated reclaimable space: %2$s.
+
+Scripts, settings, AutoMod statistics, identities and other app data will be preserved.</string>
+    <string name="harvester_purge_delete">Delete journals</string>
+    <string name="harvester_purge_unavailable">Harvester purge unavailable</string>
+    <string name="harvester_purge_success_network">Harvester journals deleted for the current network (%1$d files, %2$d bytes, %3$d queued appends discarded).</string>
+    <string name="harvester_purge_success_all">Harvester journals deleted for all networks (%1$d files, %2$d bytes, %3$d queued appends discarded).</string>
+    <string name="harvester_purge_failed">Harvester journal purge failed: %1$s</string>
+</resources>

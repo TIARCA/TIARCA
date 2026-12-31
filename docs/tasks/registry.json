@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 135,
-  "event_seq": 157,
-  "current_task_id": "IE-04",
+  "revision": 156,
+  "event_seq": 178,
+  "current_task_id": "BACKUP-01",
   "tasks": [
     {
       "id": "DEV-0",
@@ -1771,36 +1771,344 @@
         "Workflow CI corrente Standard/F-Droid e audit pertinenti sullo SHA finale.",
         "Dichiarare collaudo Android reale non verificato se non disponibile."
       ],
-      "status": "IN_PROGRESS",
+      "status": "SUSPENDED",
       "authorization": {
-        "state": "GRANTED",
-        "authorized_by": "user",
-        "reference": "Richiesta utente del 2026-12-30: implementa IEv2 secondo docs/tasks/IEv2.md",
-        "at": "2026-12-30T17:56:40Z",
-        "branch": "feature/identity-engine-complete"
+        "state": "NOT_AUTHORIZED"
       },
       "checkpoint": {
-        "sequence": 28,
-        "created_at": "2026-12-31T10:39:36Z",
-        "head": "7cea7823f1649e36195dded8ca9cfb66f584bb0e",
+        "sequence": 38,
+        "created_at": "2026-12-31T13:44:06Z",
+        "head": "77ad8daa501b77e0d7f3bfb5a772a17871761679",
         "branch": "feature/identity-engine-complete",
-        "summary": "CI del 7cea7823: audit traduzioni PASS, lint F-Droid PASS; lint Standard segnalava il job di misura che invocava il test cache legacy eliminato. Aggiornato il job al workload IEv2 auditConsolidatedIdentityWorkload, verificato marker metrico localmente. Suite mirate e suite complete Standard/F-Droid rieseguite sul worktree aggiornato: 1077/1077 PASS per variante. Nuovo CI atteso sul commit di allineamento.",
-        "next_action": "Pubblicare l’aggiornamento del job di audit IEv2 e verificare tutti i gate CI sul nuovo SHA.",
+        "summary": "Diagnostic log establishes general-backup restore as the IEv2 loss trigger: restore validated/applied at 13:25:29 and archive was repopulated from 13:25:38; BackupManager.restoreArchive directly clears IdentityArchive after settings/server/Lua/theme restore. Read-only proposal prepared: decouple general restore from IEv2 database clear, preserve current archive UUID and owner namespace; keep explicit IEv2 import/export separate. No application changes or new test results; IE-04 remains IN_PROGRESS.",
+        "next_action": "Await user approval of the restore-boundary policy (especially whether IEv2 settings and local PVT protections retain current general-restore semantics); then implement a focused regression test and remove the unconditional IdentityArchive.clear from general restore without changing reset/import paths.",
         "changed_paths": [
           {
-            "path": ".github/workflows/repository-audit.yml",
+            "path": "app/src/test/java/io/mrarm/irc/identity/IdentityArchiveBrowserTest.java",
             "git_status": " M",
-            "sha256": "de8e37bce2e1557e00913f83f1e7240a9bd9002879eb0637c1bb1ba3ccd9e5f2"
-          },
-          {
-            "path": "app/src/test/java/io/mrarm/irc/lua/LuaArchiveIdentityTest.java",
-            "git_status": " M",
-            "sha256": "456722a5f02274532810a71eae70ba6881bc51e90c73a1a3610414bfa8a53d2f"
+            "sha256": "377df14a0425ba3768a95d56435738eb2517e181161688940658f448da9b3c1d"
           }
         ]
       },
       "evidence": [],
       "impediments": []
+    },
+    {
+      "id": "BACKUP-01",
+      "title": "Backup e ripristino selettivo TIARCA",
+      "objective": "Implementare il backup ZIP selettivo a sette categorie, il restore non distruttivo e i purge Harvester autorizzati, con catalogo machine-readable della persistenza.",
+      "context": "Autorizzato dall’utente il 2026-12-31 sul branch feature/identity-engine-complete; IE-04 sospeso temporaneamente e mantenuto non concluso con checkpoint preservato.",
+      "dependencies": [],
+      "authorized_branch": "feature/identity-engine-complete",
+      "scope": [
+        "Verificare il censimento statico e versionare backup-persistence.yml con controllo CI della copertura.",
+        "Evolvere BackupArchive/BackupManager in backup ZIP versionato a categorie, con import legacy non distruttivo e cifratura AES-256 esistente.",
+        "Implementare restore selettivo, merge per categorie, staging, rollback/recovery e selettività SQLite per stream.",
+        "Implementare UI di selezione e riepilogo delle sette categorie con dipendenze.",
+        "Aggiungere purge Harvester per rete e globale con conferma UI e coordinamento del writer.",
+        "Verificare test mirati, gate CI pertinenti e collaudo Android richiesto."
+      ],
+      "prohibited": [
+        "Non modificare main, versionName, versionCode, tag o release.",
+        "Non avviare Candidate automaticamente.",
+        "Non esportare cache, marker locali, autorizzazioni Lua o dati operativi esclusi.",
+        "Non cancellare o sostituire categorie assenti/non selezionate; non reintrodurre il legacy Identity Engine."
+      ],
+      "acceptance": [
+        {
+          "id": "catalog",
+          "description": "Catalogo versionato e controllo automatico coprono gli elementi persistenti classificabili; limiti dinamici sono dichiarati."
+        },
+        {
+          "id": "format",
+          "description": "Manifest ZIP versionato, sette categorie, verifica integrità, distinzione categoria assente/vuota e backup legacy non distruttivo."
+        },
+        {
+          "id": "selective-restore",
+          "description": "Restore selettivo e idempotente preserva categorie omesse, server locali assenti e stream SQLite non selezionati; conflitti IEv2/PVT bloccano prima di mutare."
+        },
+        {
+          "id": "ui",
+          "description": "UI applica dipendenze, descrizioni e riepilogo per export e import."
+        },
+        {
+          "id": "harvester",
+          "description": "Purge per rete/globale confermato da Android, sicuro rispetto a writer concorrenti e documentato."
+        },
+        {
+          "id": "verification",
+          "description": "Test pertinenti, gate sullo SHA finale e collaudo Android distinti esplicitamente; IE-04 non chiuso senza verifica del backup generale."
+        }
+      ],
+      "verification_required": [
+        "Test del catalogo, manifest, integrità e backup cifrato/non cifrato.",
+        "Test delle sette categorie, dipendenze, assenza/empty e invarianti delle categorie omesse.",
+        "Test legacy, server mancanti, merge/dedup, import ripetuto e stream PVT/pubblici.",
+        "Test owner/UUID IEv2, protezioni, retention, recovery, installazione pulita e backup generale Dec 31.",
+        "Test Lua/AutoMod/Harvester e comandi purge con append concorrente.",
+        "Gate Standard/F-Droid, chatlib, Robolectric, build, audit, traduzioni e sicurezza secondo preflight; collaudo Android manuale finale."
+      ],
+      "status": "IN_PROGRESS",
+      "authorization": {
+        "state": "GRANTED",
+        "authorized_by": "user",
+        "reference": "Richiesta del 2026-12-31: revisione completa del sistema di backup e ripristino selettivo TIARCA",
+        "at": "2026-12-31T15:20:01Z",
+        "branch": "feature/identity-engine-complete"
+      },
+      "checkpoint": {
+        "sequence": 8,
+        "created_at": "2026-12-31T17:52:14Z",
+        "head": "77ad8daa501b77e0d7f3bfb5a772a17871761679",
+        "branch": "feature/identity-engine-complete",
+        "summary": "Serializer selettivi, restore a categorie, UI, recovery, gestione retention e purge Harvester implementati; gate locali Standard e F-Droid 1.088/1.088 ciascuno PASS, chatlib PASS, APK Standard/F-Droid verificati, parity dipendenze PASS. Controllo OSV non verificato per tunnel 403; audit upstream Lua non verificato per indisponibilità rete. Nessuna Candidate; collaudo Android manuale ancora richiesto. IE-04 resta SUSPENDED.",
+        "next_action": "Committere e pubblicare sul branch autorizzato; verificare CI live su SHA pubblicato e mantenere BACKUP-01 IN_PROGRESS finché non termina il collaudo Android selettivo e Harvester.",
+        "changed_paths": [
+          {
+            "path": ".github/workflows/ci.yml",
+            "git_status": " M",
+            "sha256": "765e870ce50d17f9e7c052f9472dc2c81fdb6260e0e7147d448ba651ca1062b0"
+          },
+          {
+            "path": "app/build.gradle",
+            "git_status": " M",
+            "sha256": "1f54a91c4e308ea9adfcf0fbfddae9d007b167955d88919af30b2321b670e3a3"
+          },
+          {
+            "path": "app/src/main/AndroidManifest.xml",
+            "git_status": " M",
+            "sha256": "fff4c3bd1988cbf6cab0550c3756808ea980b563f6f79ee8a26ea4db3932567b"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/chatlib/android/storage/SQLiteMessageStorageApi.java",
+            "git_status": " M",
+            "sha256": "1b97c7fc211d66b45489d158b6f6783ccfccdda6f94ef5375626fa00272714ec"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/chatlib/android/storage/SQLiteMessageStorageFile.java",
+            "git_status": " M",
+            "sha256": "4811d91ecbf7bba9143b1a3cf8e6b8d24e6a8f20f9fd26e77c2b76129ce0aa5e"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/chatlib/android/storage/SQLiteMiscStorage.java",
+            "git_status": " M",
+            "sha256": "0e849e81a554aa4d0488278fd8747499d1595631d0ccc9cd6ec09324a5c4cbdb"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/IRCApplication.java",
+            "git_status": " M",
+            "sha256": "518ed09b1a1f17c23b31e2b3c74ef49d85346ea9fc9a14a19a5058ca14e8c205"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/config/BackupManager.java",
+            "git_status": " M",
+            "sha256": "034ea1477e06be58a8fe491c8200e89ce886443631134dfbf19d308d357ee611"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/config/BackupPersistenceCatalog.java",
+            "git_status": "??",
+            "sha256": "b6453ce8265704653138b92f48939ed52b0247cd19ca82f51d4b4f7dc5907ef4"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/config/CommandAliasManager.java",
+            "git_status": " M",
+            "sha256": "33c4b5add4f6cc94f75555bb302fc126d1fbd6ede5c1dbc81853bc36d13d0e25"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/config/NotificationRuleManager.java",
+            "git_status": " M",
+            "sha256": "890e8f49036e89257b74915ed6c1b929c8961d177d4b2541f4b3fe05818cf8c7"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/config/RestoreSafety.java",
+            "git_status": " M",
+            "sha256": "b6a56f21a3668798271ea742347eeff840cd3de70d480e994164cfdd2674959c"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/identity/IdentityArchive.java",
+            "git_status": " M",
+            "sha256": "d16fe41a43fc4f582df3bcb15d5666f6af94c1ec79bb12a80aee5d22fa8342f5"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/identity/PrivateHistoryManager.java",
+            "git_status": " M",
+            "sha256": "e7dc34245d40c276d3eba3593db1c17bca5fdedd8e46b7908deb0c21202ea3d0"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/lua/HarvesterPurgeActivity.java",
+            "git_status": "??",
+            "sha256": "8db5054d4def317142f68114f03f25a4211c5faa7442747e1d586f1a28442713"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/lua/LuaAutoModInbox.java",
+            "git_status": " M",
+            "sha256": "f97569f8377990fe6c7435656e0ed95ed788f9f6235cc226277de0601799f3df"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/lua/LuaAutoModStatsStorage.java",
+            "git_status": " M",
+            "sha256": "7341b5dab62a9b65693e15961b8cac8f0854b1101d730ee8ea649c16032e9428"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/lua/LuaAutoModStorage.java",
+            "git_status": " M",
+            "sha256": "58b1f5c726730880f6da5fff416c731c07f6f2ff573017fd9b8f47266374d260"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/lua/LuaScriptDispatcher.java",
+            "git_status": " M",
+            "sha256": "07474f82164f17e398f4305e099958d600027c482aa36202cdfe015501049ddc"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/lua/LuaScriptJournal.java",
+            "git_status": " M",
+            "sha256": "c3b5a89d084738bff3f7a4670da934d58367aadea999516a4390b49f2d0e72e4"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/lua/LuaScriptStore.java",
+            "git_status": " M",
+            "sha256": "80fd5b9fd10457c2aebdff7a69c06e5bf476752c370975198c06987278697366"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/setup/BackupActivity.java",
+            "git_status": " M",
+            "sha256": "02149f77fdbd41e0867e7cce39cb80277de5b0323ff3f59c9769b97d1e3b6928"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/setup/BackupCategoryDialog.java",
+            "git_status": "??",
+            "sha256": "500b1ee171b3fdbf85e83f457bea4dad8e333d6748b48affde9bf1b679e7b1e1"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/setup/BackupPasswordActivity.java",
+            "git_status": " M",
+            "sha256": "188338274d3585e538cd3aafee46e353f654350cb50fbd2d3630aa22de1ebdef"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/setup/BackupProgressActivity.java",
+            "git_status": " M",
+            "sha256": "57fe4aea1c51763dd24b736f3fe2d21b87b4d4c8fabf3ae3ac4d7f0776e09eb0"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/util/BackupArchive.java",
+            "git_status": " M",
+            "sha256": "68e2d51eb9ce11382023eff5e1b2dac1d44e86d1198c2c5fa2ce84413ab6b367"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/util/BackupManifest.java",
+            "git_status": "??",
+            "sha256": "be67a5513f0dd2a78818575f7394de2ed85b098973cae22f249dac7e0c816f87"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/util/theme/ThemeBackup.java",
+            "git_status": " M",
+            "sha256": "89d125b06dc81cbfdebc5252dd788e5bc02edb9e4e60032d699d851d205e2b19"
+          },
+          {
+            "path": "app/src/main/res/values/strings_backup.xml",
+            "git_status": "??",
+            "sha256": "8ffb0a6b93c6bbb308ec5c9a3700d25fef1dd5127d4520a3c1225d9de218dd86"
+          },
+          {
+            "path": "app/src/main/res/xml/backup_rules.xml",
+            "git_status": " M",
+            "sha256": "2c314327479c0347356f09f357a948c248d4a11326d27f54048f806d649d949e"
+          },
+          {
+            "path": "app/src/main/res/xml/data_extraction_rules.xml",
+            "git_status": " M",
+            "sha256": "784d9ac9ed6b550b8764564b60138893ece89f9ce72a6f7238931c7297a4716b"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/chatlib/android/storage/SQLitePrivateHistoryTest.java",
+            "git_status": " M",
+            "sha256": "75468ec6cea742488f6e77b3ce4675ed3d8042b8898f1789455fc64c8cd8990d"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/config/BackupManagerTest.java",
+            "git_status": " M",
+            "sha256": "df302311ff93aa2dd67d348792ed52e5cf3e04d2ff76549d8a951d8019fcc179"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/config/RestoreSafetyTest.java",
+            "git_status": " M",
+            "sha256": "26022a22ab945b0fdab6cad5247c1ac67b154d612acae3f20933fb2a46e470f6"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/identity/IdentityArchiveBrowserTest.java",
+            "git_status": " M",
+            "sha256": "377df14a0425ba3768a95d56435738eb2517e181161688940658f448da9b3c1d"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/lua/LuaAppUpgradeTest.java",
+            "git_status": " M",
+            "sha256": "35c34d394d45163eae3daba00f09318ca1255febcdfc58db6dc8a82286ca530f"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/lua/LuaAutoModInboxTest.java",
+            "git_status": " M",
+            "sha256": "44ff15c7f7776c50f5cd81a7f599c33f19a52c20bea824610e9ec6d294888ff9"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/lua/LuaScriptBackupTest.java",
+            "git_status": " M",
+            "sha256": "4858a495ef722f0467ee17bf5b57db07131f1afd21921d28a37b763977320401"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/lua/LuaScriptJournalTest.java",
+            "git_status": " M",
+            "sha256": "9a2b6acca1aa9ea24192c3e77bf4af114bf71805b2424b167cf3853781f31b0c"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/lua/LuaScriptStorageTest.java",
+            "git_status": " M",
+            "sha256": "ee7c8b8256d0b52ec3bb8f4df876f653fe43eb6bf6bbecda7fcff4218eb1d645"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/util/BackupArchiveTest.java",
+            "git_status": " M",
+            "sha256": "c4e4c98b6c4fd8c2f4ec7e0171c10febc5ca36623e473bcab2fb98001fbc4b5d"
+          },
+          {
+            "path": "docs/README.md",
+            "git_status": " M",
+            "sha256": "3971a59a590caabe2e9a61bfda695bfa8014c9a6f9f4f8f840e8e961f7ec546a"
+          },
+          {
+            "path": "docs/backup/RESTORE_POLICY.md",
+            "git_status": "??",
+            "sha256": "428929de6c5b33a1e088f8ce5b7199e729edb24abdb111e0a684211e7fc2b828"
+          },
+          {
+            "path": "docs/backup/backup-persistence.yml",
+            "git_status": "??",
+            "sha256": "54fcfccd8fb34c04ca1a669bd3140331b65a30a6be1a542a6b799658a18759b2"
+          },
+          {
+            "path": "docs/identity-engine.md",
+            "git_status": " M",
+            "sha256": "f73cec3e1d332676fc12d261c2bd98b05b191161a5de38bd7138195609dec45b"
+          },
+          {
+            "path": "docs/lua-examples/HARVESTER.md",
+            "git_status": " M",
+            "sha256": "4520f9e04bf4042d271a76bb5a409653502a243a768ed0c8137a8ceb3b429bd2"
+          },
+          {
+            "path": "tools/check_backup_persistence_catalog.py",
+            "git_status": "??",
+            "sha256": "9b4b0d5ac2f36e0ab557cb8e20c00323a4d4eabce441edac83f818b38b4dcbb0"
+          }
+        ]
+      },
+      "evidence": [],
+      "impediments": [],
+      "source": {
+        "register": "Richiesta utente del 2026-12-31",
+        "status": "AUTORIZZATO",
+        "priority": "P1",
+        "detail": "Implementazione completa e pubblicazione sul branch feature/identity-engine-complete secondo le specifiche della richiesta."
+      }
     }
   ],
   "events": [
@@ -4005,6 +4313,279 @@
       "at": "2026-12-31T10:39:36Z",
       "details": {
         "checkpoint_sequence": 28
+      }
+    },
+    {
+      "seq": 158,
+      "revision": 136,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T10:47:26Z",
+      "details": {
+        "checkpoint_sequence": 29
+      }
+    },
+    {
+      "seq": 159,
+      "revision": 137,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T11:09:39Z",
+      "details": {
+        "checkpoint_sequence": 30
+      }
+    },
+    {
+      "seq": 160,
+      "revision": 138,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T11:13:49Z",
+      "details": {
+        "checkpoint_sequence": 31
+      }
+    },
+    {
+      "seq": 161,
+      "revision": 139,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T11:20:36Z",
+      "details": {
+        "checkpoint_sequence": 32
+      }
+    },
+    {
+      "seq": 162,
+      "revision": 140,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T12:38:55Z",
+      "details": {
+        "checkpoint_sequence": 33
+      }
+    },
+    {
+      "seq": 163,
+      "revision": 141,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T12:52:53Z",
+      "details": {
+        "checkpoint_sequence": 34
+      }
+    },
+    {
+      "seq": 164,
+      "revision": 142,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T12:55:06Z",
+      "details": {
+        "checkpoint_sequence": 35
+      }
+    },
+    {
+      "seq": 165,
+      "revision": 143,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T13:20:52Z",
+      "details": {
+        "checkpoint_sequence": 36
+      }
+    },
+    {
+      "seq": 166,
+      "revision": 144,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T13:31:04Z",
+      "details": {
+        "checkpoint_sequence": 37
+      }
+    },
+    {
+      "seq": 167,
+      "revision": 145,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T13:44:06Z",
+      "details": {
+        "checkpoint_sequence": 38
+      }
+    },
+    {
+      "seq": 168,
+      "revision": 146,
+      "task_id": "IE-04",
+      "operation": "TRANSITION",
+      "from_status": "IN_PROGRESS",
+      "to_status": "SUSPENDED",
+      "actor": "Codex",
+      "at": "2026-12-31T15:19:17Z",
+      "details": {
+        "reason": "Pausa coordinata mentre viene eseguito il nuovo incarico di backup/ripristino autorizzato; checkpoint e modifiche IE-04 conservati e task non chiuso.",
+        "evidence": {}
+      }
+    },
+    {
+      "seq": 169,
+      "revision": 147,
+      "task_id": "BACKUP-01",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "QUEUED",
+      "actor": "Codex",
+      "at": "2026-12-31T15:20:00Z",
+      "details": {
+        "source": "Richiesta utente del 2026-12-31"
+      }
+    },
+    {
+      "seq": 170,
+      "revision": 148,
+      "task_id": "BACKUP-01",
+      "operation": "READY",
+      "from_status": "QUEUED",
+      "to_status": "READY_FOR_CODEX",
+      "actor": "Codex",
+      "at": "2026-12-31T15:20:00Z",
+      "details": {}
+    },
+    {
+      "seq": 171,
+      "revision": 149,
+      "task_id": "BACKUP-01",
+      "operation": "ACQUIRE",
+      "from_status": "READY_FOR_CODEX",
+      "to_status": "IN_PROGRESS",
+      "actor": "user",
+      "at": "2026-12-31T15:20:01Z",
+      "details": {
+        "authorization_ref": "Richiesta del 2026-12-31: revisione completa del sistema di backup e ripristino selettivo TIARCA",
+        "branch": "feature/identity-engine-complete"
+      }
+    },
+    {
+      "seq": 172,
+      "revision": 150,
+      "task_id": "BACKUP-01",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T15:33:08Z",
+      "details": {
+        "checkpoint_sequence": 2
+      }
+    },
+    {
+      "seq": 173,
+      "revision": 151,
+      "task_id": "BACKUP-01",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T15:38:46Z",
+      "details": {
+        "checkpoint_sequence": 3
+      }
+    },
+    {
+      "seq": 174,
+      "revision": 152,
+      "task_id": "BACKUP-01",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T15:39:36Z",
+      "details": {
+        "checkpoint_sequence": 4
+      }
+    },
+    {
+      "seq": 175,
+      "revision": 153,
+      "task_id": "BACKUP-01",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T16:03:56Z",
+      "details": {
+        "checkpoint_sequence": 5
+      }
+    },
+    {
+      "seq": 176,
+      "revision": 154,
+      "task_id": "BACKUP-01",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T16:11:02Z",
+      "details": {
+        "checkpoint_sequence": 6
+      }
+    },
+    {
+      "seq": 177,
+      "revision": 155,
+      "task_id": "BACKUP-01",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T17:23:52Z",
+      "details": {
+        "checkpoint_sequence": 7
+      }
+    },
+    {
+      "seq": 178,
+      "revision": 156,
+      "task_id": "BACKUP-01",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T17:52:14Z",
+      "details": {
+        "checkpoint_sequence": 8
       }
     }
   ]

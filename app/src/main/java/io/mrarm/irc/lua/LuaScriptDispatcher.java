@@ -87,6 +87,7 @@ import io.mrarm.chatlib.dto.MessageSenderInfo;
 import io.mrarm.chatlib.dto.NickWithPrefix;
 import io.mrarm.chatlib.irc.ServerConnectionApi;
 import io.mrarm.irc.ServerConnectionInfo;
+import io.mrarm.irc.R;
 import io.mrarm.irc.ServerConnectionManager;
 
 /** Host gate: bounded IPC, explicit consent, target scope and send pacing. */
@@ -905,8 +906,51 @@ public final class LuaScriptDispatcher {
             emitConsole(connection, "[Lua] Script sospesi: /lua start o /lua restart.");
             return true;
         }
+        String normalized=command.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+"," ");
+        if("harvester purge confirm".equals(normalized)||"harvester purge all confirm".equals(normalized)) {
+            boolean all="harvester purge all confirm".equals(normalized);
+            Script harvester=null;
+            for(Script candidate:store.enabledOn(server))if("harvester.lua".equals(candidate.name)
+                    &&candidate.allowStorage){harvester=candidate;break;}
+            if(harvester==null)emitConsole(connection,"[Lua] Harvester con accesso allo storage non attivo su questa rete.");
+            else {
+                Intent intent=new Intent(context,HarvesterPurgeActivity.class);
+                intent.putExtra(HarvesterPurgeActivity.SCRIPT_ID,harvester.id);
+                intent.putExtra(HarvesterPurgeActivity.SERVER_ID,server);
+                intent.putExtra(HarvesterPurgeActivity.ALL_NETWORKS,all);
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                try{context.startActivity(intent);}catch(RuntimeException error){emitConsole(connection,"[Lua] Conferma purge non disponibile.");}
+            }
+            return true;
+        }
         return enqueue("command", server, target, nick,
                 command, "", System.currentTimeMillis() / 1000);
+    }
+
+    void purgeHarvesterJournals(String scriptId,String server,boolean allNetworks) {
+        io.post(()->{
+            try {
+                Script script=store.find(scriptId);
+                if(script==null||!"harvester.lua".equals(script.name)||!script.allowStorage)
+                    throw new IOException("Harvester storage consent is unavailable");
+                // Drain committed appends first. If a durable outbox could not
+                // be written, discard only the selected journal scope so it
+                // cannot recreate files after the purge completes.
+                flushJournal(scriptId);
+                int pending=inbox.removeJournalRows(scriptId,allNetworks?null:server);
+                LuaScriptJournal.PurgeResult result=journal.purge(scriptId,server,allNetworks);
+                String message=context.getString(allNetworks?R.string.harvester_purge_success_all:
+                        R.string.harvester_purge_success_network,result.files,result.bytes,pending);
+                try{emitConsole(connection(server),"[Lua] "+message);}catch(RuntimeException ignored){}
+            } catch(IOException error) {
+                try{emitConsole(connection(server),"[Lua] "+context.getString(R.string.harvester_purge_failed,
+                        error.getMessage()));}catch(RuntimeException ignored){}
+            }
+        });
+    }
+
+    long estimateHarvesterPurge(String scriptId,String server,boolean allNetworks) throws IOException {
+        return journal.purgeBytes(scriptId,server,allNetworks);
     }
 
     private void emitConsole(ServerConnectionInfo connection, String text) {

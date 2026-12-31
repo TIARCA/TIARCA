@@ -404,35 +404,18 @@ public final class IdentityArchive {
 
     public synchronized void replaceFrom(File staged,Set<String> historyOwners) throws java.io.IOException {
         if(!IdentityArchiveImport.importing())throw new java.io.IOException("Import guard is not active");
-        if(historyOwners==null)throw new java.io.IOException("Private history inventory is required");
-        IdentityArchiveImport.validate(staged);
-        if(!staged.getParentFile().getCanonicalFile().equals(file.getParentFile().getCanonicalFile())
+        validateReplacement(staged,historyOwners);
+        String archiveRoot=file.getParentFile().getCanonicalPath()+File.separator;
+        if(!staged.getCanonicalPath().startsWith(archiveRoot)
                 ||staged.getCanonicalFile().equals(file.getCanonicalFile()))
             throw new java.io.IOException("Invalid archive staging location");
-        try(io.mrarm.irc.config.RestoreSafety.Maintenance lease=
-                    io.mrarm.irc.config.RestoreSafety.tryMaintenance(context)) {
+        io.mrarm.irc.config.RestoreSafety.Maintenance lease=null;
+        if(!io.mrarm.irc.config.RestoreSafety.ownedByCurrentThread()) {
+            lease=io.mrarm.irc.config.RestoreSafety.tryMaintenance(context);
             if(lease==null)throw new java.io.IOException("Restore or maintenance is active");
+        }
+        try {
             SQLiteDatabase db=store.getWritableDatabase();
-            String local=archiveInstance(),incoming;
-            try(SQLiteDatabase stagedDb=SQLiteDatabase.openDatabase(staged.getPath(),null,
-                    SQLiteDatabase.OPEN_READONLY|SQLiteDatabase.NO_LOCALIZED_COLLATORS);
-                Cursor c=stagedDb.rawQuery("SELECT instance FROM ie2_metadata WHERE id=1",null)) {
-                if(!c.moveToFirst())throw new java.io.IOException("Missing IEv2 archive identity");
-                incoming=c.getString(0);
-            }
-            boolean hasPersistentOwners=false;
-            for(String owner:historyOwners)if(owner!=null&&!owner.startsWith("session/"))hasPersistentOwners=true;
-            if(hasPersistentOwners&&!incoming.equals(local))
-                throw new IdentityArchiveImport.PrivateHistoryConflict("Private history belongs to another IEv2 archive");
-            for(String owner:historyOwners) {
-                if(owner==null||owner.startsWith("session/"))continue;
-                String prefix=incoming+"/identity/";
-                if(!owner.startsWith(prefix))throw new IdentityArchiveImport.PrivateHistoryConflict("Private history owner is not an IEv2 identity");
-                long id;try{id=Long.parseLong(owner.substring(prefix.length()));}
-                catch(NumberFormatException error){throw new java.io.IOException("Invalid private history owner",error);}
-                if(id<=0||canonicalInArchive(staged,id)==0)
-                    throw new IdentityArchiveImport.PrivateHistoryConflict("Private history identity is missing from import");
-            }
             invalidatePending();
             try {
                 db.execSQL("ATTACH DATABASE ? AS staged",new Object[]{staged.getPath()});
@@ -458,6 +441,49 @@ public final class IdentityArchive {
                 } finally {db.execSQL("DETACH DATABASE staged");}
             } catch(android.database.SQLException error){throw new java.io.IOException("Atomic IEv2 replacement failed",error);}
             finally {invalidatePending();archiveInstance=null;lastPrune=0;}
+        } finally {if(lease!=null)lease.close();}
+    }
+
+    /** Validate staged PVT owners against the existing identity archive without replacing it. */
+    public synchronized void validateCurrentHistoryOwners(Set<String> owners) throws java.io.IOException {
+        if(owners==null)throw new java.io.IOException("Private history owner inventory is required");
+        String instance=archiveInstance();
+        for(String owner:owners) {
+            if(owner==null||owner.startsWith("session/"))continue;
+            String prefix=instance+"/identity/";
+            if(!owner.startsWith(prefix))throw new IdentityArchiveImport.PrivateHistoryConflict(
+                    "Private history owner belongs to another IEv2 archive");
+            long id;try{id=Long.parseLong(owner.substring(prefix.length()));}
+            catch(NumberFormatException error){throw new java.io.IOException("Invalid private history owner",error);}
+            if(id<=0||canonicalInArchive(file,id)==0)throw new IdentityArchiveImport.PrivateHistoryConflict(
+                    "Private history identity is missing from this archive");
+        }
+    }
+
+    /** Preflight an archive replacement before any other selected backup category is changed. */
+    public synchronized void validateReplacement(File staged,Set<String> historyOwners)
+            throws java.io.IOException {
+        if(historyOwners==null)throw new java.io.IOException("Private history inventory is required");
+        IdentityArchiveImport.validate(staged);
+        String local=archiveInstance(),incoming;
+        try(SQLiteDatabase stagedDb=SQLiteDatabase.openDatabase(staged.getPath(),null,
+                SQLiteDatabase.OPEN_READONLY|SQLiteDatabase.NO_LOCALIZED_COLLATORS);
+            Cursor c=stagedDb.rawQuery("SELECT instance FROM ie2_metadata WHERE id=1",null)) {
+            if(!c.moveToFirst())throw new java.io.IOException("Missing IEv2 archive identity");
+            incoming=c.getString(0);
+        }
+        boolean hasPersistentOwners=false;
+        for(String owner:historyOwners)if(owner!=null&&!owner.startsWith("session/"))hasPersistentOwners=true;
+        if(hasPersistentOwners&&!incoming.equals(local))
+            throw new IdentityArchiveImport.PrivateHistoryConflict("Private history belongs to another IEv2 archive");
+        for(String owner:historyOwners) {
+            if(owner==null||owner.startsWith("session/"))continue;
+            String prefix=incoming+"/identity/";
+            if(!owner.startsWith(prefix))throw new IdentityArchiveImport.PrivateHistoryConflict("Private history owner is not an IEv2 identity");
+            long id;try{id=Long.parseLong(owner.substring(prefix.length()));}
+            catch(NumberFormatException error){throw new java.io.IOException("Invalid private history owner",error);}
+            if(id<=0||canonicalInArchive(staged,id)==0)
+                throw new IdentityArchiveImport.PrivateHistoryConflict("Private history identity is missing from import");
         }
     }
 

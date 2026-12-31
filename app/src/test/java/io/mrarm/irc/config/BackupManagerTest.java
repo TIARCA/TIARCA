@@ -64,7 +64,7 @@ public class BackupManagerTest {
     }
 
     @Test
-    public void historyRetentionPreferencesRoundTripWithoutLocalProtectionReferences() throws Exception {
+    public void historyRetentionPreferencesRoundTripPreservingLocalProtectionReferences() throws Exception {
         android.content.SharedPreferences prefs=DefaultPreferences.get(context);
         String privateDays=io.mrarm.irc.identity.PrivateHistoryManager.RETENTION;
         String channelDays=io.mrarm.irc.identity.PrivateHistoryManager.CHANNEL_RETENTION;
@@ -72,11 +72,19 @@ public class BackupManagerTest {
         String channelLimit=io.mrarm.irc.identity.PrivateHistoryManager.CHANNEL_LIMIT_MB;
         String privateProtection=io.mrarm.irc.identity.PrivateHistoryManager.PROTECTED_PREFIX+java.util.UUID.randomUUID();
         String channelProtection=io.mrarm.irc.identity.PrivateHistoryManager.CHANNEL_PROTECTED_PREFIX+java.util.UUID.randomUUID();
+        io.mrarm.irc.identity.IdentityArchive identities=io.mrarm.irc.identity.IdentityArchive.get(context);
+        io.mrarm.irc.identity.IdentityArchiveSettings.setEnabled(context,true);assertTrue(identities.clear());
+        long now=System.currentTimeMillis();
+        io.mrarm.irc.identity.IdentityRecognition.Sample sample=new io.mrarm.irc.identity.IdentityRecognition.Sample(
+                "network:history-retention",io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,"protected","ident","host","acct",now);
+        assertTrue(identities.recordRecognitionBatch(java.util.Collections.singletonList(
+                new io.mrarm.irc.identity.IdentityRecognition.Event(sample)),identities.generation()));
+        String owner=identities.archiveInstance()+"/identity/"+identities.findConsolidatedIdentity(sample,now);
         prefs.edit().remove(privateDays).remove(channelDays).remove(privateLimit).remove(channelLimit).commit();
         assertEquals(0,io.mrarm.irc.identity.PrivateHistoryManager.retentionDays(context,false));
         assertEquals(0,io.mrarm.irc.identity.PrivateHistoryManager.retentionDays(context,true));
         prefs.edit().putInt(privateDays,60).putInt(channelDays,90).putInt(privateLimit,64).putInt(channelLimit,128)
-                .putStringSet(privateProtection,java.util.Collections.singleton("owner"))
+                .putStringSet(privateProtection,java.util.Collections.singleton(owner))
                 .putStringSet(channelProtection,java.util.Collections.singleton("#channel")).commit();
         File backup=new File(temporaryFolder.getRoot(),"history-retention.zip");
         BackupManager.createBackup(context,backup,null);
@@ -86,12 +94,14 @@ public class BackupManagerTest {
         assertEquals(90,io.mrarm.irc.identity.PrivateHistoryManager.retentionDays(context,true));
         assertEquals(64,io.mrarm.irc.identity.PrivateHistoryManager.sizeLimitMb(context,false));
         assertEquals(128,io.mrarm.irc.identity.PrivateHistoryManager.sizeLimitMb(context,true));
-        assertFalse(prefs.contains(privateProtection));assertFalse(prefs.contains(channelProtection));
+        assertTrue(prefs.contains(privateProtection));assertTrue(prefs.contains(channelProtection));
         prefs.edit().remove(privateDays).remove(channelDays).remove(privateLimit).remove(channelLimit).commit();
+        prefs.edit().remove(privateProtection).remove(channelProtection).commit();
+        identities.clear();io.mrarm.irc.identity.IdentityArchiveSettings.setEnabled(context,false);
     }
 
     @Test
-    public void identityArchivePreferencesRoundTripButDerivedDataIsCleared() throws Exception {
+    public void generalBackupRestorePreservesTheLocalIdentityArchive() throws Exception {
         io.mrarm.irc.identity.IdentityArchiveSettings.setEnabled(context, true);
         io.mrarm.irc.identity.IdentityArchiveSettings.setRetentionDays(context, 15);
         io.mrarm.irc.identity.IdentityArchiveSettings.setSizeLimitMb(context, 128);
@@ -111,6 +121,7 @@ public class BackupManagerTest {
         long id=archive.findConsolidatedIdentity(sample,now);
         assertTrue("Enabled archive must create a positive IEv2 identity ID",id>0);
         assertTrue(archive.hasConsolidatedIdentity(id));
+        String instance=archive.archiveInstance();
         File backup = temporaryFolder.newFile("identity-settings.zip");
         backup.delete();
         BackupManager.createBackup(context, backup, null);
@@ -118,18 +129,64 @@ public class BackupManagerTest {
         io.mrarm.irc.identity.IdentityArchiveSettings.setRetentionDays(context, 7);
         io.mrarm.irc.identity.IdentityArchiveSettings.setSizeLimitMb(context, 0);
         io.mrarm.irc.identity.IdentityArchiveSettings.setExpiryDays(context, 0);
+        ServerConfigData localOnly=createOrderedServer("local-only");
+        String protectedKey=io.mrarm.irc.identity.PrivateHistoryManager.PROTECTED_PREFIX+localOnly.uuid;
+        String protectedOwner=archive.archiveInstance()+"/identity/"+id;
+        DefaultPreferences.get(context).edit().putStringSet(protectedKey,
+                java.util.Collections.singleton(protectedOwner)).commit();
         BackupManager.restoreBackup(context, backup, null);
         assertTrue(io.mrarm.irc.identity.IdentityArchiveSettings.isEnabled(context));
         assertEquals(15, io.mrarm.irc.identity.IdentityArchiveSettings.retentionDays(context));
         assertEquals(128, io.mrarm.irc.identity.IdentityArchiveSettings.sizeLimitMb(context));
         assertEquals(90, io.mrarm.irc.identity.IdentityArchiveSettings.expiryDays(context));
-        assertFalse(archive.hasConsolidatedIdentity(id));
+        assertTrue("General restore must not replace or clear IEv2",archive.hasConsolidatedIdentity(id));
+        assertEquals("General restore must preserve IEv2 archive UUID",instance,archive.archiveInstance());
+        assertNotNull("A local server absent from the source must remain installed",
+                ServerConfigManager.getInstance(context).findServer(localOnly.uuid));
+        assertEquals(java.util.Collections.singleton(protectedOwner),
+                DefaultPreferences.get(context).getStringSet(protectedKey,java.util.Collections.emptySet()));
+        DefaultPreferences.get(context).edit().remove(protectedKey).commit();
+        ServerConfigManager.getInstance(context).deleteServer(localOnly,false);
         archive.clear();
         DefaultPreferences.get(context).edit()
                 .remove(io.mrarm.irc.identity.IdentityArchiveSettings.ENABLED)
                 .remove(io.mrarm.irc.identity.IdentityArchiveSettings.RETENTION)
                 .remove(io.mrarm.irc.identity.IdentityArchiveSettings.SIZE_LIMIT_MB)
                 .remove(io.mrarm.irc.identity.IdentityArchiveSettings.EXPIRY_DAYS).commit();
+    }
+
+    @Test public void restoreWithoutIdentityCategoryPreservesExactIe2Archive() throws Exception {
+        io.mrarm.irc.identity.IdentityArchiveSettings.setEnabled(context,true);
+        io.mrarm.irc.identity.IdentityArchive archive=io.mrarm.irc.identity.IdentityArchive.get(context);
+        assertTrue(archive.clear());
+        long now=System.currentTimeMillis();
+        io.mrarm.irc.identity.IdentityRecognition.Sample sample=new io.mrarm.irc.identity.IdentityRecognition.Sample(
+                "network:backup-regression",io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,"resilienza","ident","host","acct",now);
+        assertTrue(archive.recordRecognitionBatch(java.util.Collections.singletonList(
+                new io.mrarm.irc.identity.IdentityRecognition.Event(sample)),archive.generation()));
+        long identity=archive.findConsolidatedIdentity(sample,now);String uuid=archive.archiveInstance();
+        File before=temporaryFolder.newFile("ie2-before.sqlite");before.delete();archive.snapshotTo(before);
+        File backup=new File(temporaryFolder.getRoot(),"general-only.zip");
+        BackupManager.createBackup(context,backup,null,java.util.Collections.singleton("general"));
+        DefaultPreferences.get(context).edit().putString(QuickCommandSettings.PREF_TMDB_KEY,"after").commit();
+        BackupManager.restoreBackup(context,backup,null,java.util.Collections.singleton("general"));
+        File after=temporaryFolder.newFile("ie2-after.sqlite");after.delete();archive.snapshotTo(after);
+        assertEquals(uuid,archive.archiveInstance());assertTrue(archive.hasConsolidatedIdentity(identity));
+        assertArrayEquals(Files.readAllBytes(before.toPath()),Files.readAllBytes(after.toPath()));
+        archive.clear();io.mrarm.irc.identity.IdentityArchiveSettings.setEnabled(context,false);
+    }
+
+    @Test public void stricterRestoredRetentionIsDetectedBeforeAnyRestore() throws Exception {
+        String retention=io.mrarm.irc.identity.PrivateHistoryManager.RETENTION;
+        DefaultPreferences.get(context).edit().putInt(retention,30).commit();
+        File backup=new File(temporaryFolder.getRoot(),"stricter-retention.zip");
+        java.util.Set<String> categories=new java.util.HashSet<>(java.util.Arrays.asList("servers","identity","pvt"));
+        BackupManager.createBackup(context,backup,null,categories);
+        DefaultPreferences.get(context).edit().putInt(retention,90).commit();
+        java.util.List<String> changes=BackupManager.restrictiveRetentionChanges(context,backup,null,categories);
+        assertTrue(changes.toString(),changes.contains("PVT: retention (90 → 30)"));
+        assertEquals(90,io.mrarm.irc.identity.PrivateHistoryManager.retentionDays(context));
+        DefaultPreferences.get(context).edit().remove(retention).commit();
     }
 
     @Test
@@ -311,7 +368,7 @@ public class BackupManagerTest {
             BackupManager.createBackup(context, archive, null);
             prefs.edit().remove(key).commit();
             BackupManager.restoreBackup(context, archive, null);
-            assertEquals(value, prefs.getString(key, null));
+        assertEquals(value, prefs.getString(key, null));
         } finally {
             prefs.edit().remove(key).commit();
         }
@@ -382,13 +439,13 @@ public class BackupManagerTest {
 
         BackupManager.restoreBackup(context, archive, "legacy-password");
 
-        assertEquals("zip4j-1x", DefaultPreferences.get(context)
+        assertEquals("newer-install-value", DefaultPreferences.get(context)
                 .getString("phase_a_legacy_marker", null));
     }
 
     @Test
     public void encryptedBackupRoundTripAndWrongPasswordPreserveExistingPreferences() throws Exception {
-        final String key = "phase_a_backup_test";
+        final String key = QuickCommandSettings.PREF_TMDB_KEY;
         File archive = new File(temporaryFolder.getRoot(), "encrypted-backup.zip");
         DefaultPreferences.get(context).edit().putString(key, "saved-value").commit();
 
@@ -519,7 +576,9 @@ public class BackupManagerTest {
         assertEquals("LegacyServer", legacyServer.name);
         MonitoredUsersManager manager = new MonitoredUsersManager(legacyServer);
         assertTrue(manager.getMonitoredUsers().isEmpty());
-        assertTrue(!UserPresetStore.contains(context, stalePreset));
+        // A legacy archive without the interface preset category cannot be a
+        // deletion instruction for an existing local preset.
+        assertTrue(UserPresetStore.contains(context, stalePreset));
     }
 
     @Test
@@ -639,6 +698,7 @@ public class BackupManagerTest {
         // Older backups have no explicit order; use their server-entry order.
         try (ZipFile zip = new ZipFile(backup)) {
             zip.removeFile("server_order.json");
+            zip.removeFile(io.mrarm.irc.util.BackupManifest.PATH);
         }
         manager.saveServerOrder(reversed);
         BackupManager.restoreBackup(context, backup, null);
@@ -695,9 +755,9 @@ public class BackupManagerTest {
         ServerConfigManager manager = ServerConfigManager.getInstance(context);
         manager.saveServer(retained);
         String[] entries = {"preferences.json", "notification_rules.json", "command_aliases.json",
-                "servers/server-" + UUID.randomUUID() + ".json", "notification-count.db"};
+                "servers/server-" + UUID.randomUUID() + ".json"};
         String[] invalid = {"{\"good\":true,\"bad\":{}}", "{\"version\":1}", "{\"userAliases\":[null]}",
-                "{\"name\":\"wrong\",\"uuid\":\"" + retained.uuid + "\"}", "not a database"};
+                "{\"name\":\"wrong\",\"uuid\":\"" + retained.uuid + "\"}"};
         try {
             for (int i = 0; i < entries.length; i++) {
                 prefs.edit().putString(key, "backup").commit();
@@ -783,25 +843,14 @@ public class BackupManagerTest {
     }
 
     @Test public void exactPreferenceNumberTypesSurviveRoundTrip() throws Exception {
-        android.content.SharedPreferences prefs = DefaultPreferences.get(context);
-        prefs.edit().putLong("backup_small_long", 7L).putLong("backup_large_long", 9007199254740993L)
-                .putFloat("backup_whole_float", 2f).putFloat("backup_decimal", 1.25f)
-                .putInt("backup_int", -17).commit();
-        File backup = new File(temporaryFolder.getRoot(), "numeric-types.zip");
-        try {
-            BackupManager.createBackup(context, backup, null);
-            prefs.edit().remove("backup_small_long").remove("backup_large_long")
-                    .remove("backup_whole_float").remove("backup_decimal").remove("backup_int").commit();
-            BackupManager.restoreBackup(context, backup, null);
-            assertEquals(7L, prefs.getLong("backup_small_long", 0));
-            assertEquals(9007199254740993L, prefs.getLong("backup_large_long", 0));
-            assertEquals(2f, prefs.getFloat("backup_whole_float", 0), 0);
-            assertEquals(1.25f, prefs.getFloat("backup_decimal", 0), 0);
-            assertEquals(-17, prefs.getInt("backup_int", 0));
-        } finally {
-            prefs.edit().remove("backup_small_long").remove("backup_large_long")
-                    .remove("backup_whole_float").remove("backup_decimal").remove("backup_int").commit();
-        }
+        String json="{\"longSmall\":7,\"longLarge\":9007199254740993,\"floatWhole\":2,\"floatDecimal\":1.25,\"integer\":-17}";
+        com.google.gson.JsonObject types=new com.google.gson.JsonObject();
+        types.addProperty("longSmall","long");types.addProperty("longLarge","long");
+        types.addProperty("floatWhole","float");types.addProperty("floatDecimal","float");types.addProperty("integer","int");
+        java.util.Map<String,Object> parsed=BackupManager.preparePreferences(context,new java.io.StringReader(json),types);
+        assertEquals(7L,parsed.get("longSmall"));assertEquals(9007199254740993L,parsed.get("longLarge"));
+        assertEquals(2f,(Float)parsed.get("floatWhole"),0);assertEquals(1.25f,(Float)parsed.get("floatDecimal"),0);
+        assertEquals(-17,parsed.get("integer"));
     }
 
     @Test public void failedRestoreSectionDoesNotPublishRulesOrAliases() throws Exception {
@@ -830,64 +879,53 @@ public class BackupManagerTest {
         org.junit.Assert.assertSame(current, aliases.getUserAliases().get(0));
     }
 
-    @Test public void stagedCountersUseUniqueConversationRowsBeforeInstallation() throws Exception {
-        UUID server = UUID.randomUUID();
-        File source = new File(temporaryFolder.getRoot(), "old-counts.db");
-        File target = new File(temporaryFolder.getRoot(), "staged-counts.db");
-        try (android.database.sqlite.SQLiteDatabase db =
-                     android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(source, null)) {
-            db.execSQL("CREATE TABLE notification_count (server TEXT, channel TEXT, count INTEGER, firstMessageId TEXT)");
-            db.setVersion(2);
-            db.execSQL("INSERT INTO notification_count VALUES (?, '#room', 7, 'first')", new Object[]{server.toString()});
-            db.execSQL("INSERT INTO notification_count VALUES (?, '#room', 9, 'duplicate')", new Object[]{server.toString()});
-            db.execSQL("INSERT INTO notification_count VALUES (?, '#other', 2, NULL)", new Object[]{server.toString()});
-        }
-        BackupManager.prepareCounts(source, target);
-        try (android.database.sqlite.SQLiteDatabase db =
-                     android.database.sqlite.SQLiteDatabase.openDatabase(target.getPath(), null,
-                             android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
-             android.database.Cursor rows = db.rawQuery(
-                     "SELECT channel, count, firstMessageId FROM notification_count ORDER BY channel", null)) {
-            assertEquals(2, rows.getCount());
-            assertTrue(rows.moveToFirst());
-            assertEquals("#other", rows.getString(0));
-            assertEquals(2, rows.getInt(1));
-            assertTrue(rows.isNull(2));
-            assertTrue(rows.moveToNext());
-            assertEquals("#room", rows.getString(0));
-            assertEquals(7, rows.getInt(1));
-            assertEquals("first", rows.getString(2));
+    @Test public void generalBackupExcludesOperationalUnreadCounters() throws Exception {
+        File archive = new File(temporaryFolder.getRoot(), "without-unread-counters.zip");
+        BackupManager.createBackup(context, archive, null);
+        try (ZipFile zip = new ZipFile(archive)) {
+            assertNull(zip.getFileHeader("notification-count.db"));
+            io.mrarm.irc.util.BackupArchive checked = new io.mrarm.irc.util.BackupArchive(zip);
+            checked.validateIntegrity();
+            assertNotNull(checked.manifest());
+            assertTrue(checked.manifest().present("servers"));
         }
     }
 
-    @Test public void malformedCounterRowsAreRejectedDuringPreflight() throws Exception {
-        UUID server = UUID.randomUUID();
-        File source = new File(temporaryFolder.getRoot(), "bad-counts.db");
-        File target = new File(temporaryFolder.getRoot(), "rejected-counts.db");
-        try (android.database.sqlite.SQLiteDatabase db =
-                     android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(source, null)) {
-            db.execSQL("CREATE TABLE notification_count (server TEXT, channel TEXT, count INTEGER, firstMessageId TEXT)");
-            db.setVersion(2);
-            db.execSQL("INSERT INTO notification_count VALUES (?, NULL, 7, 'first')", new Object[]{server.toString()});
+    @Test public void legacyBackupMissingSectionsLeavesLocalValuesUntouched() throws Exception {
+        android.content.SharedPreferences prefs = DefaultPreferences.get(context);
+        prefs.edit().putString("legacy_restore_keep", "local").putString(QuickCommandSettings.PREF_TMDB_KEY, "before").commit();
+        File archive = new File(temporaryFolder.getRoot(), "partial-legacy.zip");
+        try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(archive))) {
+            zip.putNextEntry(new ZipEntry("preferences.json"));
+            zip.write(("{\""+QuickCommandSettings.PREF_TMDB_KEY+"\":\"incoming\"}").getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
         }
-        try {
-            BackupManager.prepareCounts(source, target);
-            fail("Invalid counter row accepted");
-        } catch (IOException expected) {
-            assertEquals("Invalid notification counter row", expected.getMessage());
-        }
+        assertTrue(BackupManager.verifyBackupFile(archive));
+        BackupManager.restoreBackup(context, archive, null);
+        assertEquals("local", prefs.getString("legacy_restore_keep", null));
+        assertEquals("incoming", prefs.getString(QuickCommandSettings.PREF_TMDB_KEY, null));
+        prefs.edit().remove("legacy_restore_keep").remove(QuickCommandSettings.PREF_TMDB_KEY).commit();
     }
 
     @Test public void failedLiveRestoreKeepsProtectionAndDisablesMaintenanceUntilExplicitRetry() throws Exception {
         ServerConfigData server = createOrderedServer("Restore failure");
         String protection = io.mrarm.irc.identity.PrivateHistoryManager.PROTECTED_PREFIX + server.uuid;
+        io.mrarm.irc.identity.IdentityArchive identities=io.mrarm.irc.identity.IdentityArchive.get(context);
+        io.mrarm.irc.identity.IdentityArchiveSettings.setEnabled(context,true);assertTrue(identities.clear());
+        long now=System.currentTimeMillis();
+        io.mrarm.irc.identity.IdentityRecognition.Sample sample=new io.mrarm.irc.identity.IdentityRecognition.Sample(
+                "network:restore-failure",io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,"protected","ident","host","acct",now);
+        assertTrue(identities.recordRecognitionBatch(java.util.Collections.singletonList(
+                new io.mrarm.irc.identity.IdentityRecognition.Event(sample)),identities.generation()));
+        String protectedOwner=identities.archiveInstance()+"/identity/"+identities.findConsolidatedIdentity(sample,now);
         android.content.SharedPreferences prefs = DefaultPreferences.get(context);
-        prefs.edit().putStringSet(protection, java.util.Collections.singleton("keep")).commit();
+        prefs.edit().putStringSet(protection, java.util.Collections.singleton(protectedOwner)).commit();
         File backup = new File(temporaryFolder.getRoot(), "interrupted-restore.zip");
         BackupManager.createBackup(context, backup, null);
         File config = new File(ServerConfigManager.getInstance(context)
                 .getServerSSLCertsFile(server.uuid).getParentFile(), "server-" + server.uuid + ".json");
         File blocked = new File(config.getPath() + ".new");
+        io.mrarm.irc.util.FilePersistence.cleanupTree(blocked);
         assertTrue(blocked.mkdir());
         File child = new File(blocked, "keep");
         assertTrue(child.createNewFile());
@@ -898,7 +936,7 @@ public class BackupManagerTest {
             } catch (IOException expected) {
                 assertTrue(RestoreSafety.isIncomplete(context));
                 assertTrue(RestoreSafety.shouldWarn(context));
-                assertEquals(java.util.Collections.singleton("keep"), prefs.getStringSet(protection, null));
+                assertEquals(java.util.Collections.singleton(protectedOwner), prefs.getStringSet(protection, null));
                 assertNull(RestoreSafety.tryMaintenance(context));
                 io.mrarm.irc.identity.PrivateHistoryManager.reconcileProtections(context,
                         server.uuid, java.util.Collections.emptySet());
@@ -910,10 +948,11 @@ public class BackupManagerTest {
         }
         BackupManager.restoreBackup(context, backup, null);
         assertFalse(RestoreSafety.isIncomplete(context));
-        assertFalse(prefs.contains(protection));
+        assertTrue(prefs.contains(protection));
         try (RestoreSafety.Maintenance lease = RestoreSafety.tryMaintenance(context)) {
             assertNotNull(lease);
         }
+        prefs.edit().remove(protection).commit();identities.clear();io.mrarm.irc.identity.IdentityArchiveSettings.setEnabled(context,false);
     }
 
     @Test public void invalidArchiveDoesNotStartRecoverySession() throws Exception {

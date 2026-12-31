@@ -198,6 +198,18 @@ public class CommandAliasManager {
         return true;
     }
 
+    /** Merge by alias name; incoming entries replace matching local definitions. */
+    synchronized boolean mergeUserSettings(List<CommandAlias> incoming) {
+        List<CommandAlias> merged=new ArrayList<>(getUserAliases());
+        for(CommandAlias alias:incoming) {
+            merged.removeIf(local->local.name!=null&&alias.name!=null
+                    &&local.name.equalsIgnoreCase(alias.name));
+            merged.add(alias);
+        }
+        if(!persist(merged))return false;
+        installUserSettings(merged);return true;
+    }
+
     private boolean persist(List<CommandAlias> aliases) {
         return BackupManager.persistJson(mContext,ALIASES_PATH,snapshot(aliases),"CommandAliases");
     }

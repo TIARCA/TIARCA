@@ -392,6 +392,22 @@ final class LuaAutoModInbox extends SQLiteOpenHelper {
         for(Row row:rows)ids.add(row.id);
         return removeIds(ids);
     }
+    /** Discard durable journal-only appends inside an explicitly purged scope.
+     * The dispatcher serializes this with journal flushes and new event delivery. */
+    synchronized int removeJournalRows(String script,String server){
+        int removed=removeJournalRowsLocal(script,server);
+        if(recovery!=null)removed+=recovery.removeJournalRowsLocal(script,server);
+        known.remove(script);partial.remove(script);
+        if(recovery!=null){recovery.known.remove(script);recovery.partial.remove(script);}
+        return removed;
+    }
+    private synchronized int removeJournalRowsLocal(String script,String server){
+        String where="script=? AND plan LIKE 'J:%'";
+        String[] args;
+        if(server==null)args=new String[]{script};
+        else {where+=" AND server=?";args=new String[]{script,server};}
+        return getWritableDatabase().delete("inbox",where,args);
+    }
     synchronized int removeIds(List<Long> rows){
         try{
         int count=0;

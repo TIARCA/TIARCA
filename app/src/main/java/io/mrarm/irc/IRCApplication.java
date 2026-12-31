@@ -55,6 +55,11 @@ public class IRCApplication extends Application implements Application.ActivityL
         }
         SettingsHelper.getInstance(this);
         SettingsHelper.registerCallbacks(this);
+        try {
+            io.mrarm.irc.config.BackupManager.recoverInterrupted(this);
+        } catch (java.io.IOException error) {
+            throw new IllegalStateException("Interrupted backup restore could not be recovered", error);
+        }
         scheduleIdentityMaintenance();
         // Do not initialize a new archive or capture its singleton on a background
         // thread when there is no history to maintain.

@@ -26,6 +26,24 @@ public class LuaScriptJournalTest {
     private static final String B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
     private LuaScriptJournal journal;
 
+    @Test public void purgeRemovesOnlySelectedNetworkJournalsAndPreservesOtherNetworks() throws Exception {
+        append(SCRIPT,A,"{\"event\":\"active-a\"}");
+        append(SCRIPT,B,"{\"event\":\"active-b\"}");
+        File root=new File(((Context)ApplicationProvider.getApplicationContext()).getFilesDir(),"lua_journals/"+SCRIPT);
+        File archives=new File(root,"archives");assertTrue(archives.mkdirs());
+        File archiveA=new File(archives,A+"-one.jsonl"),archiveB=new File(archives,B+"-one.jsonl");
+        Files.write(archiveA.toPath(),"{\"event\":\"archive-a\"}\n".getBytes(StandardCharsets.UTF_8));
+        Files.write(archiveB.toPath(),"{\"event\":\"archive-b\"}\n".getBytes(StandardCharsets.UTF_8));
+        long expected=Files.size(new File(root,A+".jsonl").toPath())+Files.size(archiveA.toPath());
+        assertEquals(expected,journal.purgeBytes(SCRIPT,A,false));
+        LuaScriptJournal.PurgeResult result=journal.purge(SCRIPT,A,false);
+        assertEquals(expected,result.bytes);assertEquals(2,result.files);
+        assertFalse(new File(root,A+".jsonl").exists());assertFalse(archiveA.exists());
+        assertTrue(new File(root,B+".jsonl").isFile());assertTrue(archiveB.isFile());
+        LuaScriptJournal.PurgeResult all=journal.purge(SCRIPT,A,true);
+        assertEquals(2,all.files);assertFalse(new File(root,B+".jsonl").exists());assertFalse(archiveB.exists());
+    }
+
     private void append(String script,String server,String line) throws IOException{
         journal.applyPlan(script,server,journal.plan(script,server,java.util.Collections.singletonList(line)));
     }

@@ -219,7 +219,7 @@ public class LuaAppUpgradeTest {
             assertEquals(LuaScriptStore.MAX_SCRIPTS, store.list().size());
             for (LuaScriptStore.Script item : store.list()) {
                 assertFalse(item.enabled);
-                assertTrue(item.serverIds.isEmpty());
+                assertEquals(LuaScriptStore.MAX_NETWORKS_PER_SCRIPT, item.serverIds.size());
             }
         } finally {
             store.clearAll();

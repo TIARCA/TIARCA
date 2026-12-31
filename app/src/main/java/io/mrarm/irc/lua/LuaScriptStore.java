@@ -95,7 +95,10 @@ public final class LuaScriptStore {
         }
 
         Script withoutApprovals() {
-            return configured(Collections.emptyList(),false,false,false,false,false,"");
+            // Network associations are portable configuration. Execution and
+            // privileged capabilities are local consent and must be granted
+            // again on the destination installation.
+            return configured(serverIds,false,false,false,false,false,"");
         }
 
         Script configured(List<String> networks, boolean enabled, boolean allowSend,
@@ -759,6 +762,9 @@ public final class LuaScriptStore {
         LuaScriptStorage stagedStorage = new LuaScriptStorage(staged);
         LuaAutoModStorage stagedAutoMod = new LuaAutoModStorage(context, staged, stagedStorage);
         try {
+            // Seed the stage with existing per-script settings, AutoMod
+            // configuration and statistics so the category uses merge policy.
+            for(Script local:scripts)stageLocalScript(staged,prepared,stagedAutoMod,local,true);
             if (zip.has(BACKUP_INDEX)) {
                 try {
                     JSONArray manifest = new JSONArray(new String(zip.bytes(BACKUP_INDEX,MAX_INDEX_BYTES),
@@ -768,6 +774,12 @@ public final class LuaScriptStore {
                     for (int i = 0; i < manifest.length(); i++) {
                         Script safe = fromJson(manifest.getJSONObject(i)).withoutApprovals();
                         if (!ids.add(safe.id)) throw new IOException("Duplicate Lua script in backup");
+                        Script local=find(safe.id);
+                        if(local!=null) {
+                            List<String> networks=new ArrayList<>(local.serverIds);
+                            for(String network:safe.serverIds)if(!networks.contains(network))networks.add(network);
+                            safe=new Script(safe.id,safe.name,safe.sha256,networks,false,false,false,false,false,"");
+                        }
                         String path = "lua_scripts/" + safe.id;
                         byte[] source=zip.bytes(path+".lua",MAX_SOURCE_BYTES);
                         checkedSource(source);
@@ -775,11 +787,13 @@ public final class LuaScriptStore {
                             throw new IOException("Lua backup integrity check failed");
                         FilePersistence.writeSynced(new File(staged, safe.id + ".lua"), source);
                         boolean autoMod=v4Script(safe);
-                        stagedAutoMod.restorePortable(safe.id,stagedStorage.inspectBackup(zip,safe.id),autoMod);
+                        Map<String,String> mergedState=autoModStorage.snapshot(safe.id).copyValues();
+                        mergedState.putAll(stagedStorage.inspectBackup(zip,safe.id));
+                        stagedAutoMod.restorePortable(safe.id,mergedState,autoMod);
                         if (autoMod) {
                             if (zip.has(path+".config.bin")) {
                                 try (InputStream in = new java.io.BufferedInputStream(zip.open(path+".config.bin"))) {
-                                    stagedAutoMod.restoreConfig(safe.id, in);
+                                    stagedAutoMod.restoreConfigMerged(safe.id, in);
                                 }
                             }
                             if (zip.has(path+".stats.bin")) {
@@ -794,9 +808,34 @@ public final class LuaScriptStore {
                     throw new IOException("Invalid Lua backup metadata", error);
                 }
             }
+            Set<String> imported=new java.util.HashSet<>();for(Script script:prepared.scripts)imported.add(script.id);
+            for(Script local:scripts)if(!imported.contains(local.id))
+                stageLocalScript(staged,prepared,stagedAutoMod,local,false);
+            if(prepared.scripts.size()>MAX_SCRIPTS)throw new IOException("Merged Lua backup exceeds the script limit");
+            Set<String> digests=new java.util.HashSet<>();
+            for(Script script:prepared.scripts)
+                if(!digests.add(script.sha256))throw new IOException("Merged Lua backup contains duplicate script sources");
             writeIndex(new AtomicFile(new File(staged, "index.json")), prepared.scripts);
         } finally {
             stagedAutoMod.close();
+        }
+    }
+
+    private void stageLocalScript(File staged,PreparedRestore prepared,LuaAutoModStorage stagedAutoMod,
+                                  Script local,boolean seedOnly) throws IOException {
+        Map<String,String> localState=autoModStorage.snapshot(local.id).copyValues();
+        stagedAutoMod.restorePortable(local.id,localState,v4Script(local));
+        if(v4Script(local)) {
+            java.io.ByteArrayOutputStream config=new java.io.ByteArrayOutputStream();
+            autoModStorage.exportConfig(local.id,config);
+            stagedAutoMod.restoreConfig(local.id,new java.io.ByteArrayInputStream(config.toByteArray()));
+            java.io.ByteArrayOutputStream stats=new java.io.ByteArrayOutputStream();
+            autoModStorage.exportStats(local.id,stats);
+            stagedAutoMod.restoreStats(local.id,new java.io.ByteArrayInputStream(stats.toByteArray()));
+        }
+        if(!seedOnly) {
+            FilePersistence.writeSynced(new File(staged,local.id+".lua"),sourceBytes(local));
+            prepared.scripts.add(local);
         }
     }
 

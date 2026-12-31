@@ -6,6 +6,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.app.AlertDialog;
 import android.os.ParcelFileDescriptor;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -36,12 +37,14 @@ public class BackupProgressActivity extends SetupProgressActivity {
 
     public static final String ARG_USER_PASSWORD = "password";
     public static final String ARG_RESTORE_MODE = "restore_mode";
+    public static final String ARG_CATEGORIES = "backup_categories";
 
     private boolean mRestoreMode = false;
     private File mBackupFile;
     private ActivityResultLauncher<Intent> mBackupFileLauncher;
     private ActivityResultLauncher<Intent> mBackupPasswordLauncher;
     private boolean mCompletionScheduled;
+    private java.util.Set<String> mSelectedCategories;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -56,6 +59,8 @@ public class BackupProgressActivity extends SetupProgressActivity {
         } else {
             BackupRequest request = new BackupRequest();
             request.password = getIntent().getStringExtra(ARG_USER_PASSWORD);
+            java.util.ArrayList<String> categories=getIntent().getStringArrayListExtra(ARG_CATEGORIES);
+            request.categories=categories==null?io.mrarm.irc.util.BackupManifest.CATEGORIES:new java.util.HashSet<>(categories);
             final boolean passwordProtected = request.password != null && !request.password.isEmpty();
             DiagnosticLog.i(this, "BACKUP", () ->
                     "Backup flow started passwordProtected=" + passwordProtected);
@@ -144,21 +149,7 @@ public class BackupProgressActivity extends SetupProgressActivity {
                         ", restoreMode=" + mRestoreMode);
         if (success) {
             if (mRestoreMode) {
-                boolean valid = BackupManager.verifyBackupFile(mBackupFile);
-                DiagnosticLog.d(this, "BACKUP", () -> "Restore archive validation valid=" + valid);
-                if (!valid) {
-                    mBackupFile.delete();
-                    setDone(R.string.backup_restore_invalid);
-                } else if (BackupManager.isBackupPasswordProtected(mBackupFile)) {
-                    DiagnosticLog.i(this, "BACKUP", () ->
-                            "Restore archive is password protected; requesting password");
-                    Intent intent = new Intent(BackupProgressActivity.this,
-                            BackupPasswordActivity.class);
-                    intent.putExtra(BackupPasswordActivity.ARG_RESTORE_MODE, true);
-                    mBackupPasswordLauncher.launch(intent);
-                } else {
-                    startRestoreTask(null);
-                }
+                validateRestoreArchive();
             } else {
                 deleteTemporaryArchive();
                 setDone(R.string.backup_created);
@@ -184,7 +175,83 @@ public class BackupProgressActivity extends SetupProgressActivity {
         RestoreRequest request = new RestoreRequest();
         request.file = mBackupFile;
         request.password = password;
+        request.categories=mSelectedCategories;
         new RestoreTask(this).execute(request);
+    }
+
+    private void validateRestoreArchive() {
+        File selected=mBackupFile;
+        AppExecutors.IO.execute(()->{
+            boolean valid=BackupManager.verifyBackupFile(selected);
+            boolean encrypted=valid&&BackupManager.isBackupPasswordProtected(selected);
+            new Handler(Looper.getMainLooper()).post(()->{
+                if(isFinishing()||isDestroyed())return;
+                DiagnosticLog.d(this,"BACKUP",()->"Restore archive validation valid="+valid);
+                if(!valid){selected.delete();setDone(R.string.backup_restore_invalid);}
+                else if(encrypted){
+                    requestRestorePassword(false);
+                } else showRestoreCategories(null);
+            });
+        });
+    }
+
+    private void showRestoreCategories(String password) {
+        File selected=mBackupFile;
+        AppExecutors.IO.execute(()->{
+            try {
+                java.util.Set<String> available=BackupManager.availableCategories(selected,password);
+                new Handler(Looper.getMainLooper()).post(()->{
+                    if(isFinishing()||isDestroyed())return;
+                    BackupCategoryDialog.show(this,available,available,categories->{
+                        mSelectedCategories=categories;
+                        AppExecutors.IO.execute(()->{
+                            try {
+                                java.util.List<String> restrictive=BackupManager.restrictiveRetentionChanges(
+                                        getApplicationContext(),selected,password,categories);
+                                new Handler(Looper.getMainLooper()).post(()->{
+                                    if(isFinishing()||isDestroyed())return;
+                                    if(!restrictive.isEmpty()) {
+                                        StringBuilder details=new StringBuilder();
+                                        for(String change:restrictive)details.append("• ").append(change).append('\n');
+                                        new AlertDialog.Builder(this).setTitle(R.string.backup_restore_retention_title)
+                                                .setMessage(getString(R.string.backup_restore_retention_message,details.toString()))
+                                                .setNegativeButton(R.string.backup_restore_retention_cancel,(d,w)->{})
+                                                .setPositiveButton(R.string.backup_restore_retention_apply,(d,w)->startRestoreTask(password))
+                                                .show();
+                                    } else startRestoreTask(password);
+                                });
+                            } catch(IOException error) {
+                                new Handler(Looper.getMainLooper()).post(()->{
+                                    if(isFinishing()||isDestroyed())return;
+                                    if(password!=null&&BackupManager.isBackupPasswordProtected(selected))requestRestorePassword(true);
+                                    else {
+                                        DiagnosticLog.e(this,"BACKUP",()->"Unable to inspect restore retention",error);
+                                        setDone(R.string.backup_restore_invalid);
+                                    }
+                                });
+                            }
+                        });
+                    });
+                });
+            } catch(IOException error) {
+                new Handler(Looper.getMainLooper()).post(()->{
+                    if(isFinishing()||isDestroyed())return;
+                    if(password!=null&&BackupManager.isBackupPasswordProtected(selected))requestRestorePassword(true);
+                    else {
+                        DiagnosticLog.e(this,"BACKUP",()->"Unable to inspect backup categories",error);
+                        setDone(R.string.backup_restore_invalid);
+                    }
+                });
+            }
+        });
+    }
+
+    private void requestRestorePassword(boolean invalid) {
+        DiagnosticLog.i(this,"BACKUP",()->"Restore archive is password protected; requesting password");
+        Intent intent=new Intent(this,BackupPasswordActivity.class);
+        intent.putExtra(BackupPasswordActivity.ARG_RESTORE_MODE,true);
+        intent.putExtra(BackupPasswordActivity.ARG_WAS_INVALID,invalid);
+        mBackupPasswordLauncher.launch(intent);
     }
 
     public void cancel() {
@@ -226,7 +293,7 @@ public class BackupProgressActivity extends SetupProgressActivity {
         Intent data = result.getData();
         if (result.getResultCode() == BackupPasswordActivity.RESULT_CODE_PASSWORD && data != null) {
             DiagnosticLog.d(this, "BACKUP", () -> "Restore password supplied by user");
-            startRestoreTask(data.getStringExtra(BackupPasswordActivity.RET_PASSWORD));
+            showRestoreCategories(data.getStringExtra(BackupPasswordActivity.RET_PASSWORD));
         } else {
             DiagnosticLog.d(this, "BACKUP", () -> "Restore password prompt cancelled");
             cancel();
@@ -235,6 +302,7 @@ public class BackupProgressActivity extends SetupProgressActivity {
 
     private static class BackupRequest {
         public String password;
+        public java.util.Set<String> categories;
     }
 
     private static class BackupTask {
@@ -265,7 +333,7 @@ public class BackupProgressActivity extends SetupProgressActivity {
             try {
                 backupFile = File.createTempFile("tiarca-export-", ".zip", mContext.getCacheDir());
                 DiagnosticLog.d(mContext, "BACKUP", () -> "Creating backup archive");
-                BackupManager.createBackup(mContext, backupFile, request.password);
+                BackupManager.createBackup(mContext, backupFile, request.password,request.categories);
                 final long archiveSize = backupFile.length();
                 DiagnosticLog.i(mContext, "BACKUP", () ->
                         "Backup archive generation succeeded bytes=" + archiveSize);
@@ -284,6 +352,7 @@ public class BackupProgressActivity extends SetupProgressActivity {
         public File file;
         public boolean deleteFile = true;
         public String password;
+        public java.util.Set<String> categories;
     }
 
     private static class RestoreTask {
@@ -316,7 +385,7 @@ public class BackupProgressActivity extends SetupProgressActivity {
         private int restoreBackup(RestoreRequest request) {
             try {
                 DiagnosticLog.d(mContext, "BACKUP", () -> "Restoring backup archive");
-                BackupManager.restoreBackup(mContext, request.file, request.password);
+                BackupManager.restoreBackup(mContext, request.file, request.password,request.categories);
                 if (request.deleteFile)
                     request.file.delete();
                 DiagnosticLog.i(mContext, "BACKUP", () -> "Restore archive applied successfully");

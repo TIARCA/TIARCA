@@ -1,6 +1,8 @@
 package io.mrarm.irc.identity;
 
 import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
 import androidx.test.core.app.ApplicationProvider;
 import io.mrarm.chatlib.irc.IRCCaseMapping;
 import org.junit.After;
@@ -9,6 +11,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -84,6 +87,82 @@ public class IdentityArchiveBrowserTest {
         assertTrue(archive.removeConsolidatedValue(id,IdentityArchiveV2Schema.VALUE_IDENT,"abcdef"));
         assertTrue(archive.removeConsolidatedValue(id,IdentityArchiveV2Schema.VALUE_ACCOUNT,"acct"));
         assertTrue(archive.searchConsolidated("one",IdentityArchive.SearchField.NICK,"Alice",false,0,10).identities.isEmpty());
+    }
+
+    @Test public void browserSearchFindsValuesDerivedOnlyFromRecognitionKeys() {
+        String network="network:simosnap";
+        String ident="gateway/ipv6/irccloud/resilienza";
+        String host="gateway.example";
+        String account="account-irccloud";
+        IdentityRecognition.Sample before=s(network,"resilienza_out",ident,host,account,now)
+                .withScope("test-session");
+        IdentityRecognition.Sample after=s(network,"resilienza",ident,host,account,now)
+                .withScope("test-session");
+        assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(
+                before,after,IdentityRecognition.Kind.NICK_CHANGE)),IdentityArchive.generation()));
+
+        long identity=archive.findConsolidatedIdentity(after,now);
+        assertTrue(identity>0);
+        // Nick, ident, host and account are already represented by keys, so they
+        // need not be duplicated in ie2_identity_values to remain browser-searchable.
+        SQLiteDatabase db=SQLiteDatabase.openDatabase(new File(context.getNoBackupFilesDir(),
+                "irc-identities.db").getAbsolutePath(),null,SQLiteDatabase.OPEN_READONLY);
+        try(Cursor c=db.rawQuery("SELECT count(*) FROM ie2_identity_values v JOIN ie2_atoms a "
+                +"ON a.id=v.value_id WHERE v.identity_id=? AND a.value IN(?,?,?,?,?)",
+                new String[]{Long.toString(identity),"resilienza_out","resilienza",ident,host,account})) {
+            assertTrue(c.moveToFirst());
+            assertEquals(0,c.getInt(0));
+        } finally {db.close();}
+
+        assertSearchContains(identity,network,IdentityArchive.SearchField.NICK,"resilienza",true);
+        assertSearchContains(identity,network,IdentityArchive.SearchField.NICK,"resilienza_out",true);
+        assertSearchContains(identity,network,IdentityArchive.SearchField.IDENT,ident,true);
+        assertSearchContains(identity,network,IdentityArchive.SearchField.HOST,host,true);
+        assertSearchContains(identity,network,IdentityArchive.SearchField.ACCOUNT,account,true);
+        assertSearchContains(identity,network,IdentityArchive.SearchField.NICK,"resilien*",false);
+    }
+
+    private void assertSearchContains(long identity,String network,IdentityArchive.SearchField field,
+                                      String query,boolean exact) {
+        IdentityArchive.ConsolidatedSearch result=archive.searchConsolidated(network,field,query,exact,0,10);
+        assertEquals(query,1,result.identities.size());
+        assertEquals(identity,result.identities.get(0).id);
+    }
+
+    @Test public void searchFiltersBeforePaginationAcrossOneThousandIdentities() {
+        String network="network:simosnap";
+        IdentityRecognition.Sample target=s(network,"resilienza","target-ident-0000",
+                "target-0000.example","",now-2*DAY);
+        List<IdentityRecognition.Event> events=new ArrayList<>();
+        events.add(new IdentityRecognition.Event(target));
+        for(int i=0;i<1000;i++) {
+            String suffix=String.format(java.util.Locale.ROOT,"%04d",i);
+            events.add(new IdentityRecognition.Event(s(network,"bulkNick"+suffix,
+                    "bulkIdent"+suffix,"bulk"+suffix+".example","",now-DAY+i*1000L)));
+        }
+        for(int from=0;from<events.size();from+=IdentityArchive.BATCH_LIMIT) {
+            int to=Math.min(events.size(),from+IdentityArchive.BATCH_LIMIT);
+            assertTrue(archive.recordRecognitionBatch(new ArrayList<>(events.subList(from,to)),
+                    IdentityArchive.generation()));
+        }
+
+        long targetId=archive.findConsolidatedIdentity(target,now);
+        assertTrue(targetId>0);
+        IdentityArchive.ConsolidatedSearch firstCandidatePage=archive.searchConsolidated(network,
+                IdentityArchive.SearchField.ALL,"*",false,0,50);
+        assertEquals(50,firstCandidatePage.identities.size());
+        assertTrue(firstCandidatePage.more);
+        for(IdentityArchive.ConsolidatedSnapshot row:firstCandidatePage.identities)
+            assertNotEquals(targetId,row.id);
+
+        IdentityArchive.ConsolidatedSearch allFields=archive.searchConsolidated(network,
+                IdentityArchive.SearchField.ALL,"resilienza",false,0,50);
+        assertEquals(1,allFields.identities.size());
+        assertEquals(targetId,allFields.identities.get(0).id);
+        IdentityArchive.ConsolidatedSearch nickOnly=archive.searchConsolidated(network,
+                IdentityArchive.SearchField.NICK,"resilienza",false,0,50);
+        assertEquals(1,nickOnly.identities.size());
+        assertEquals(targetId,nickOnly.identities.get(0).id);
     }
 
     @Test public void consolidatedWildcardAndAllFieldsSearchRespectsExactness() {

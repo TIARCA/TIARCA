@@ -56,6 +56,48 @@ public class SQLiteMiscStorage {
         return executor.queue(task, null, null);
     }
 
+    /** Snapshot channel/topic metadata after prior queued updates have committed. */
+    public Future<Void> snapshotTo(File destination) {
+        return queue(()->{
+            if(destination.exists()&&!destination.delete())throw new java.io.IOException("Cannot replace staged channel metadata");
+            SQLiteDatabase staged=SQLiteDatabase.openOrCreateDatabase(destination,null);
+            try {
+                staged.execSQL(ChannelDataContract.ChannelEntry.CREATE_TABLE);
+                staged.setVersion(CURRENT_VERSION);
+            } finally {staged.close();}
+            database.execSQL("ATTACH DATABASE ? AS backup_stage",new Object[]{destination.getAbsolutePath()});
+            try {
+                database.beginTransaction();
+                try {
+                    database.execSQL("INSERT INTO backup_stage.channel_data SELECT * FROM main.channel_data");
+                    database.setTransactionSuccessful();
+                } finally {database.endTransaction();}
+            } finally {database.execSQL("DETACH DATABASE backup_stage");}
+            return null;
+        });
+    }
+
+    /** Merge topic rows; local values win duplicate channel keys. */
+    public Future<Void> mergeFrom(File source,boolean replace) {
+        return queue(()->{
+            database.execSQL("ATTACH DATABASE ? AS backup_stage",new Object[]{source.getAbsolutePath()});
+            try {
+                database.beginTransaction();
+                try {
+                    if(replace)database.delete(ChannelDataContract.ChannelEntry.TABLE_NAME,null,null);
+                    database.execSQL((replace?"INSERT OR REPLACE":"INSERT OR IGNORE")
+                            +" INTO main.channel_data SELECT * FROM backup_stage.channel_data");
+                    database.setTransactionSuccessful();
+                } finally {database.endTransaction();}
+            } finally {database.execSQL("DETACH DATABASE backup_stage");}
+            return null;
+        });
+    }
+
+    public Future<Void> clearChannelMetadata() {
+        return queue(()->{database.delete(ChannelDataContract.ChannelEntry.TABLE_NAME,null,null);return null;});
+    }
+
     public void close() {
         Future<Void> completion;
         synchronized (this) {

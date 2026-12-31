@@ -160,7 +160,8 @@ final class LuaAutoModStatsStorage {
             } else {
                 int kind=in.readUnsignedByte();long n=in.readLong();
                 if(at<0||kind<1||kind>7||n<=0)throw new IOException("Invalid statistic bucket");
-                if(db!=null)bucket(db,script,server,channel,at,kind,n);
+                if(db!=null)db.execSQL("INSERT OR REPLACE INTO stats_buckets(script,server,channel,at,kind,n) VALUES(?,?,?,?,?,?)",
+                        new Object[]{script,server,channel,at,kind,n});
             }
         }
     }

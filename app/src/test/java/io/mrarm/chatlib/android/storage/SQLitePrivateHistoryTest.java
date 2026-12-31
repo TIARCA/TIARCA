@@ -20,6 +20,7 @@ import java.util.stream.Collectors;
 import io.mrarm.chatlib.dto.MessageInfo;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 @RunWith(RobolectricTestRunner.class)
@@ -89,6 +90,36 @@ public class SQLitePrivateHistoryTest {
             File[] files=other.listFiles();if(files!=null)for(File f:files)assertTrue(f.delete());
             assertTrue(other.delete());
         }
+    }
+
+    @Test public void selectiveHistorySnapshotKeepsStreamsSeparateAndRepeatedMergeDeduplicates() throws Exception {
+        String owner="archive-uuid/identity/7";
+        storage.setPrivateHistoryRouter((channel,message)->channel.startsWith("#")?()->null:()->new PrivateHistoryScope(owner));
+        storage.addMessage("Alice",new MessageInfo(null,new Date(1000),"private",MessageInfo.MessageType.NORMAL),null,null)
+                .get(5,java.util.concurrent.TimeUnit.SECONDS);
+        storage.addMessage("#room",new MessageInfo(null,new Date(2000),"public",MessageInfo.MessageType.NORMAL),null,null)
+                .get(5,java.util.concurrent.TimeUnit.SECONDS);
+        File snapshot=new File(directory,"selected-streams.db");
+        storage.snapshotHistoryStreams(snapshot,true,true).get(5,java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(java.util.Collections.singleton(owner),SQLiteMessageStorageApi.historyOwners(snapshot));
+
+        File importedDir=new File(directory,"imported");assertTrue(importedDir.mkdir());
+        SQLiteMessageStorageApi imported=new SQLiteMessageStorageApi(importedDir);
+        try {
+            imported.restoreHistoryStreams(snapshot,true,false,false).get(5,java.util.concurrent.TimeUnit.SECONDS);
+            imported.restoreHistoryStreams(snapshot,false,true,false).get(5,java.util.concurrent.TimeUnit.SECONDS);
+            imported.restoreHistoryStreams(snapshot,true,true,false).get(5,java.util.concurrent.TimeUnit.SECONDS);
+            File dbFile=new File(importedDir,SQLiteMessageStorageFile.FILE_NAME);
+            try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                    dbFile.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
+                android.database.Cursor c=db.rawQuery("SELECT stream,count(*) FROM tiarca_history GROUP BY stream ORDER BY stream",null)) {
+                assertTrue(c.moveToFirst());assertEquals("c:#room",c.getString(0));assertEquals(1,c.getInt(1));
+                assertTrue(c.moveToNext());assertEquals("p",c.getString(0));assertEquals(1,c.getInt(1));assertFalse(c.moveToNext());
+            }
+        } finally {
+            imported.dispose();File[] files=importedDir.listFiles();if(files!=null)for(File f:files)f.delete();importedDir.delete();
+        }
+        snapshot.delete();
     }
 
     @Test public void queuedMessageKeepsItsAdmissionDayAcrossCalendarChanges() throws Exception {

@@ -9,6 +9,8 @@ import java.io.Reader;
 import java.io.Writer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.LinkedHashMap;
 
 import io.mrarm.irc.R;
 
@@ -148,6 +150,25 @@ public class NotificationRuleManager {
         if (!persist(context, prepared)) return false;
         installUserRuleSettings(prepared);
         return true;
+    }
+
+    /** Default selective restore policy: merge user rules by case-insensitive name. */
+    static synchronized boolean mergeUserRuleSettings(Context context,UserRuleSettings incoming) {
+        UserRuleSettings merged=snapshot(context);
+        Map<String,NotificationRule> byName=new LinkedHashMap<>();
+        for(NotificationRule rule:merged.userRules)byName.put(rule.getName().toLowerCase(java.util.Locale.ROOT),rule);
+        List<NotificationRule> incomingRules=incoming.userRules==null?new ArrayList<>():incoming.userRules;
+        for(NotificationRule rule:incomingRules) {
+            String key=rule.getName().toLowerCase(java.util.Locale.ROOT);
+            byName.put(key,copyRule(rule));
+        }
+        merged.userRules=new ArrayList<>(byName.values());
+        merged.zncPlaybackRuleEnabled=incoming.zncPlaybackRuleEnabled;
+        merged.nickMentionRuleSettings=incoming.nickMentionRuleSettings;
+        merged.directMessageRuleSettings=incoming.directMessageRuleSettings;
+        merged.directNoticeRuleSettings=incoming.directNoticeRuleSettings;
+        merged.channelNoticeRuleSettings=incoming.channelNoticeRuleSettings;
+        return restoreUserRuleSettings(context,merged);
     }
 
     /** Detached draft: edits must not mutate active rules before disk commit. */

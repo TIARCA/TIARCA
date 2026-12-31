@@ -153,11 +153,14 @@ all IDs, and no existing feature currently stores references to them.
   and when retention is changed. Clearing the archive is separate from clearing
   conversations or moderation. Disabling collection does not immediately delete
   existing records; maintenance still expires ordinary observations.
-* Settings are included in existing settings backups. The derived archive is
-  intentionally local-only and not included in automatic Android or explicit
-  settings backups. Reset and settings restore clear it, so unrelated restored
-  network configurations cannot inherit observations. Revisit explicit
-  identity-history migration when PVT links and moderation state depend on IDs.
+* Current selective TIARCA backups can include the complete IEv2 archive as an
+  explicit category. A general restore that omits that category leaves the
+  local archive and UUID unchanged. An explicit archive import validates the
+  incoming UUID and every retained/imported PVT owner before atomically
+  replacing IEv2; it never converts or reintroduces the retired identity graph.
+  Android Auto Backup/device transfer excludes local recovery markers; use the
+  explicit TIARCA archive for identity portability. See
+  docs/backup/RESTORE_POLICY.md for current merge and recovery behavior.
 * The eight matching criteria, cloak interpretation, reversible indirect evidence,
   live event ingestion and integration are deliberately deferred. No release
   version changes. Phase 1 must pass both distribution CI variants before phase 2.

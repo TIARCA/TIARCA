@@ -24,6 +24,7 @@ import java.util.UUID;
 
 /** Parent-only validated JSONL appends with storage consent; no moderation parsing. */
 final class LuaScriptJournal {
+    static final class PurgeResult { final long bytes;final int files;PurgeResult(long bytes,int files){this.bytes=bytes;this.files=files;} }
     private final Context context;
     // Bounded counters; read actual size.
     private final LinkedHashMap<String,long[]> results = new LinkedHashMap<String,long[]>(32, 0.75f, true) {
@@ -119,6 +120,53 @@ final class LuaScriptJournal {
 
     synchronized long size(String script, String server) {
         return file(script, server).length();
+    }
+
+    /** Delete only active and archived journal files for the requested script scope. */
+    synchronized PurgeResult purge(String script,String server,boolean allNetworks) throws IOException {
+        if(!LuaScriptStorage.validId(script)||(!allNetworks&&!LuaScriptStorage.validId(server)))
+            throw new IOException("Invalid journal purge scope");
+        File root=new File(new File(context.getFilesDir(),"lua_journals"),script);
+        if(!root.exists())return new PurgeResult(0,0);
+        if(!root.isDirectory())throw new IOException("Journal path is not a directory");
+        long bytes=0;int count=0;File[] active=root.listFiles();
+        if(active==null)throw new IOException("Cannot enumerate journal files");
+        for(File entry:active) {
+            if(entry.isFile()&&entry.getName().endsWith(".jsonl")
+                    &&(allNetworks||entry.getName().equals(server+".jsonl"))) {
+                bytes+=entry.length();Files.delete(entry.toPath());count++;
+            } else if(allNetworks&&"archives".equals(entry.getName())&&entry.isDirectory()) {
+                File[] archives=entry.listFiles();if(archives==null)throw new IOException("Cannot enumerate journal archives");
+                for(File archive:archives)if(archive.isFile()&&archive.getName().endsWith(".jsonl")) {
+                    bytes+=archive.length();Files.delete(archive.toPath());count++;
+                }
+            } else if(!allNetworks&&"archives".equals(entry.getName())&&entry.isDirectory()) {
+                File[] archives=entry.listFiles();if(archives==null)throw new IOException("Cannot enumerate journal archives");
+                for(File archive:archives)if(archive.isFile()&&archive.getName().startsWith(server+"-")
+                        &&archive.getName().endsWith(".jsonl")) {bytes+=archive.length();Files.delete(archive.toPath());count++;}
+            }
+        }
+        if(allNetworks)results.keySet().removeIf(key->key.startsWith(script+":"));
+        else results.remove(script+":"+server);
+        return new PurgeResult(bytes,count);
+    }
+
+    synchronized long purgeBytes(String script,String server,boolean allNetworks) throws IOException {
+        if(!LuaScriptStorage.validId(script)||(!allNetworks&&!LuaScriptStorage.validId(server)))
+            throw new IOException("Invalid journal purge scope");
+        File root=new File(new File(context.getFilesDir(),"lua_journals"),script);
+        if(!root.isDirectory())return 0;
+        long bytes=0;File[] entries=root.listFiles();if(entries==null)throw new IOException("Cannot enumerate journal files");
+        for(File entry:entries) {
+            if(entry.isFile()&&entry.getName().endsWith(".jsonl")
+                    &&(allNetworks||entry.getName().equals(server+".jsonl")))bytes+=entry.length();
+            else if(entry.isDirectory()&&"archives".equals(entry.getName())) {
+                File[] archives=entry.listFiles();if(archives==null)throw new IOException("Cannot enumerate journal archives");
+                for(File archive:archives)if(archive.isFile()&&archive.getName().endsWith(".jsonl")
+                        &&(allNetworks||archive.getName().startsWith(server+"-")))bytes+=archive.length();
+            }
+        }
+        return bytes;
     }
 
     private static String safeLabel(String value, String fallback) {

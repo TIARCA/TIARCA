@@ -384,9 +384,17 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
     synchronized void restorePortable(String script,Map<String,String> values,boolean autoMod) throws IOException {
         flushBufferedSamples();
         if(!LuaScriptStorage.validId(script))throw new IOException("Invalid Lua script");
-        LuaScriptStorage.checkTotal(values);
+        // h.epoch is a destination-local monotonic generation for journal IDs.
+        // Keep the installed high-water mark while applying portable h.cfg.*
+        // and script settings, and never import a source device's epoch.
+        Map<String,String> safeValues=new HashMap<>(values);
+        String localEpoch;
+        try { localEpoch=baseState(migrated(script,true),script).value("h.epoch"); }
+        catch(RuntimeException failure) { throw new IOException("Cannot preserve local Harvester epoch",failure); }
+        if(localEpoch!=null)safeValues.put("h.epoch",localEpoch);
+        LuaScriptStorage.checkTotal(safeValues);
         pending.remove(script);baseStates.remove(script);stateMigrated.remove(script);sampleCache.clear();
-        installValues(getWritableDatabase(),script,values,autoMod,true);
+        installValues(getWritableDatabase(),script,safeValues,autoMod,true);
         if(legacy.deleteIfPresent(script))stateMigrated.add(script);
     }
 
@@ -737,7 +745,11 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
 
     /** Native node references are local, not portable with script backups. */
     synchronized Map<String,String> portable(String script) throws IOException {
-        try{return baseState(migrated(script,true),script).copyValues();}
+        try{
+            Map<String,String> values=baseState(migrated(script,true),script).copyValues();
+            values.remove("h.epoch");
+            return values;
+        }
         catch(RuntimeException failure){throw new IOException("Cannot export AutoMod settings",failure);}
     }
 
@@ -747,19 +759,24 @@ final class LuaAutoModStorage extends SQLiteOpenHelper {
 
     synchronized void restoreConfig(String script,InputStream in) throws IOException {restoreTable(script,in,true);}
 
+    synchronized void restoreConfigMerged(String script,InputStream in) throws IOException {restoreTable(script,in,true,false);}
+
     synchronized void exportStats(String script,OutputStream out) throws IOException {
         LuaAutoModStatsStorage.write(migrated(script,true),script,out);
     }
 
     synchronized void restoreStats(String script,InputStream in) throws IOException {restoreTable(script,in,false);}
     private void restoreTable(String script,InputStream in,boolean config) throws IOException {
+        restoreTable(script,in,config,true);
+    }
+    private void restoreTable(String script,InputStream in,boolean config,boolean replace) throws IOException {
         flushBufferedSamples();
         pending.remove(script);
         SQLiteDatabase db=migrated(script,true);
         db.beginTransaction();
         try{
             if(config){
-                for(String table:LuaAutoModConfigStorage.TABLES)db.delete(table,"script=?",new String[]{script});
+                if(replace)for(String table:LuaAutoModConfigStorage.TABLES)db.delete(table,"script=?",new String[]{script});
                 LuaAutoModConfigStorage.read(db,script,in);
             }else LuaAutoModStatsStorage.read(db,script,in);
             db.setTransactionSuccessful();

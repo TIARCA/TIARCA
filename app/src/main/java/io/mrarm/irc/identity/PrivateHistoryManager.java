@@ -245,7 +245,15 @@ public final class PrivateHistoryManager {
                 throw new java.io.IOException("Legacy private history inventory is incomplete");
         }
         Set<String> owners=new HashSet<>();
-        for(Row row:list(ctx,false))owners.addAll(row.owners);
+        // This is a preflight inventory. Do not open SQLiteMessageStorageApi
+        // here: its normal listeners reconcile protection preferences, which
+        // would make validation itself mutate the state being restored.
+        for(UUID server:servers(ctx).keySet()) {
+            if(historyInventoryIncomplete(ctx,server))
+                throw new java.io.IOException("Chat log inventory incomplete; restore deferred");
+            File db=new File(ServerConfigManager.getInstance(ctx).getServerChatLogDir(server),"messages-history.db");
+            if(db.isFile())owners.addAll(SQLiteMessageStorageApi.liveHistoryOwners(db));
+        }
         return owners;
     }
 

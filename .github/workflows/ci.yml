@@ -129,6 +129,10 @@ jobs:
         with:
           python-version: '3.x'
 
+      - name: Check backup persistence catalog coverage
+        if: matrix.flavor == 'Standard'
+        run: python tools/check_backup_persistence_catalog.py
+
       - name: Test deterministic Codex Cloud bootstrap
         if: matrix.flavor == 'Standard'
         run: python tools/test_codex_cloud_bootstrap.py
