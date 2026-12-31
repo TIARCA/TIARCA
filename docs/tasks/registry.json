@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "revision": 159,
-  "event_seq": 181,
+  "revision": 160,
+  "event_seq": 182,
   "current_task_id": "BACKUP-01",
   "tasks": [
     {
@@ -1857,159 +1857,13 @@
         "branch": "feature/identity-engine-complete"
       },
       "checkpoint": {
-        "sequence": 11,
-        "created_at": "2026-12-31T19:18:18Z",
-        "head": "4382680a482fcfc2912fc133f48190bce65e7e74",
+        "sequence": 12,
+        "created_at": "2026-12-31T19:33:05Z",
+        "head": "71bc9d4196e56ef2362f49329fa5da599f5074ce",
         "branch": "feature/identity-engine-complete",
-        "summary": "Harvester: rimossi snapshot automatici e comandi legacy; list completa senza pagine, status unificato include byte totali attivi/archiviati, export non distruttivo e purge nativo conservato. Aggiunto test end-to-end di restore PVT pulito, secondo restore senza duplicati, restore general-only invariato e owner estraneo rifiutato. Test mirati Standard: 3 test BackupManagerTest e 10 LuaScriptJournalTest PASS; HostLuaRuntimeTest PASS; controlli catalogo, documentazione Lua e traduzioni PASS. Suite complete, riproducibilità e CI sul nuovo SHA ancora da eseguire; nessun collaudo Android.",
-        "next_action": "Commit e pubblicare sul branch autorizzato; verificare CI Standard/F-Droid, audit, riproducibilità APK e gate pertinenti sullo SHA finale. Eseguire il collaudo Android seguendo docs/tasks/BACKUP-01-android-smoke-test.md. Mantenere BACKUP-01 IN_PROGRESS e IE-04 SUSPENDED fino alle verifiche manuali.",
-        "changed_paths": [
-          {
-            "path": "app/src/main/AndroidManifest.xml",
-            "git_status": " M",
-            "sha256": "0cf237289fb8f38b25eecb9c03b153106ab933f6265c8b66d5f9abb3eccf7678"
-          },
-          {
-            "path": "app/src/main/cpp/lua_script_runtime.c",
-            "git_status": " M",
-            "sha256": "bba5ba5f5169082ba9cc0b227fb1b868bb7480d2fce549fab7730dad5ae6ace4"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/config/BackupManager.java",
-            "git_status": " M",
-            "sha256": "055dd3c7d31ac31a084968bf2c491a03608f4c90391d961fff766ffdf2365168"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/identity/IdentityArchive.java",
-            "git_status": " M",
-            "sha256": "4f782526e92bb4ba20a5e50fcf51efcf3d5669fff6a2fefddb4c6d5e5bdebe71"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/lua/LuaJournalExportActivity.java",
-            "git_status": " D",
-            "sha256": null
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/lua/LuaScriptDispatcher.java",
-            "git_status": " M",
-            "sha256": "624db268380c2a95a4e1fe33210ead53db6da4a6aa4a7e2696f575698d2179a8"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/lua/LuaScriptJournal.java",
-            "git_status": " M",
-            "sha256": "55ec105f27cbf8c1736974e4cbdc6c9ab7653b0879445ba3fb55c306f7a7e9ff"
-          },
-          {
-            "path": "app/src/main/res/values-de/lua_journal_export.xml",
-            "git_status": " D",
-            "sha256": null
-          },
-          {
-            "path": "app/src/main/res/values-es/lua_journal_export.xml",
-            "git_status": " D",
-            "sha256": null
-          },
-          {
-            "path": "app/src/main/res/values-fi/lua_journal_export.xml",
-            "git_status": " D",
-            "sha256": null
-          },
-          {
-            "path": "app/src/main/res/values-fr/lua_journal_export.xml",
-            "git_status": " D",
-            "sha256": null
-          },
-          {
-            "path": "app/src/main/res/values-it/lua_journal_export.xml",
-            "git_status": " D",
-            "sha256": null
-          },
-          {
-            "path": "app/src/main/res/values-pl/lua_journal_export.xml",
-            "git_status": " D",
-            "sha256": null
-          },
-          {
-            "path": "app/src/main/res/values-pt-rBR/lua_journal_export.xml",
-            "git_status": " D",
-            "sha256": null
-          },
-          {
-            "path": "app/src/main/res/values-ro/lua_journal_export.xml",
-            "git_status": " D",
-            "sha256": null
-          },
-          {
-            "path": "app/src/main/res/values/lua_journal_export.xml",
-            "git_status": " D",
-            "sha256": null
-          },
-          {
-            "path": "app/src/test/java/io/mrarm/irc/config/BackupManagerTest.java",
-            "git_status": " M",
-            "sha256": "8fdddf008d267a72aa2b5203b0b9023ce13c88014715c283ed87f0121da66aef"
-          },
-          {
-            "path": "app/src/test/java/io/mrarm/irc/lua/LuaScriptJournalTest.java",
-            "git_status": " M",
-            "sha256": "d015a51fc4d3aa28408d2134f785a0af8883d7df185b270db81babb8eca351d1"
-          },
-          {
-            "path": "docs/backup/backup-persistence.yml",
-            "git_status": " M",
-            "sha256": "107be37f9b05edad5026b2b229af063ca35149c083876da598a9f97fe97f33e2"
-          },
-          {
-            "path": "docs/lua-examples/HARVESTER.md",
-            "git_status": " M",
-            "sha256": "b6fa7b975889779b972c62b12544fb70ed8d65c6ae1818fa9d80ed50d7c917b1"
-          },
-          {
-            "path": "docs/lua-examples/harvester.lua",
-            "git_status": " M",
-            "sha256": "34bf7adbedc3d76721e4b98e38bc17da49ab4a5dd2ccaf1616ff6844c5a15c61"
-          },
-          {
-            "path": "docs/lua/en/API_REFERENCE.md",
-            "git_status": " M",
-            "sha256": "2e4f972519fec8dc4bf1753ba5a307e0d0dd1f2803f9e574dec3ca71eacab3ca"
-          },
-          {
-            "path": "docs/lua/en/PERMISSIONS.md",
-            "git_status": " M",
-            "sha256": "befe61f1dd578f5b7859417ea115391f06dcdea2df4410d4cd22c0f45d4727f2"
-          },
-          {
-            "path": "docs/lua/it/API_REFERENCE.md",
-            "git_status": " M",
-            "sha256": "791ef2d564746c651bbfd7f8a56c5fbecd22d9458b103d4a8ddf9a6db922e8f1"
-          },
-          {
-            "path": "docs/lua/it/PERMISSIONS.md",
-            "git_status": " M",
-            "sha256": "7c62cb5278e7b441a2347b824c47359d7b14c20025ae37fef98082a73d96ddd3"
-          },
-          {
-            "path": "docs/tasks/BACKUP-01-android-smoke-test.md",
-            "git_status": "??",
-            "sha256": "fd2a70f907dff78fecf3be0c05bbbf1a78b038b8e293fda5285be8f531b8869b"
-          },
-          {
-            "path": "tools/check_lua_docs.py",
-            "git_status": " M",
-            "sha256": "7abd67dd43e7fb0f2906f411bcd18480858796eee20e6fa96ca61e17c2a5ee2a"
-          },
-          {
-            "path": "tools/lua-native-poc/HostLuaRuntimeTest.java",
-            "git_status": " M",
-            "sha256": "abe0829f1c04372d85d8224cc997137f82051984e83e83e7323083bf6cccce81"
-          },
-          {
-            "path": "tools/translation_structure_audit.py",
-            "git_status": " M",
-            "sha256": "1573f6a5d3b6997995a5c99a766ed71310250c9e174ef9849e08565de9712660"
-          }
-        ]
+        "summary": "PVT: aggiunto test di backup/restore su installazione pulita con due nickname, due messaggi recuperati via PrivateHistoryRouter, UUID/ID/owner conservati, reimport senza duplicati, restore general-only invariato e owner estraneo rifiutato. Harvester semplificato: rimossi snapshot automatici e comandi legacy; list completa, status unificato con byte attivi/archiviati, export non distruttivo e purge nativo conservato. Rimosso riferimento pending residuo alla disconnessione, coperto dal test host. Sullo SHA 71bc9d4196e56ef2362f49329fa5da599f5074ce: test mirati locali PASS (BackupManagerTest 3, LuaScriptJournalTest 10), HostLuaRuntimeTest PASS, catalogo/docs/traduzioni PASS; CI Standard, F-Droid, Native Lua, lint e audit PASS; riproducibilità APK indipendente PASS. BACKUP-01 resta IN_PROGRESS; IE-04 SUSPENDED. Nessun Candidate.",
+        "next_action": "Eseguire il collaudo Android manuale con docs/tasks/BACKUP-01-android-smoke-test.md; verificare continuità PVT e purge Harvester sul dispositivo. Mantenere BACKUP-01 IN_PROGRESS e IE-04 SUSPENDED fino alle verifiche manuali.",
+        "changed_paths": []
       },
       "evidence": [],
       "impediments": [],
@@ -4535,6 +4389,19 @@
       "at": "2026-12-31T19:18:18Z",
       "details": {
         "checkpoint_sequence": 11
+      }
+    },
+    {
+      "seq": 182,
+      "revision": 160,
+      "task_id": "BACKUP-01",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T19:33:05Z",
+      "details": {
+        "checkpoint_sequence": 12
       }
     }
   ]
