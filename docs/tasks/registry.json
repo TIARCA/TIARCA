@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "revision": 157,
-  "event_seq": 179,
+  "revision": 158,
+  "event_seq": 180,
   "current_task_id": "BACKUP-01",
   "tasks": [
     {
@@ -1857,59 +1857,13 @@
         "branch": "feature/identity-engine-complete"
       },
       "checkpoint": {
-        "sequence": 9,
-        "created_at": "2026-12-31T18:02:07Z",
-        "head": "7233de918ba8f3e472223a5a933797bc57d9538a",
+        "sequence": 10,
+        "created_at": "2026-12-31T18:16:00Z",
+        "head": "5b1fc6425e69d96f0e9fde43d84994c4ad074d79",
         "branch": "feature/identity-engine-complete",
-        "summary": "Sul SHA 7233de91, lint locale ha rilevato 32 MissingTranslation in strings_backup.xml. Aggiunte traduzioni per le 8 lingue e inserito strings_backup.xml nell’audit strutturale; translation audit e lint Standard/F-Droid PASS. Test e build locali precedenti restano PASS; la CI remota va ripetuta sul commit della correzione. OSV/upstream Lua restano non verificati per tunnel 403; nessuna Candidate.",
-        "next_action": "Committere e pubblicare la correzione di localizzazione; verificare tutti i job CI aggiornati sulla PR #346 e mantenere BACKUP-01 IN_PROGRESS per il collaudo Android manuale.",
-        "changed_paths": [
-          {
-            "path": "app/src/main/res/values-de/strings_backup.xml",
-            "git_status": "??",
-            "sha256": "265c793dede34a6a8bdb0fb9ec346d288b09de61b73560f72235bad8fa07ea9a"
-          },
-          {
-            "path": "app/src/main/res/values-es/strings_backup.xml",
-            "git_status": "??",
-            "sha256": "78e0708e49248ce6be8d0baad8a470b9cf2d3e9e7c23f3f182953ea09055876f"
-          },
-          {
-            "path": "app/src/main/res/values-fi/strings_backup.xml",
-            "git_status": "??",
-            "sha256": "9e3a037b9accefd71688eca434c005422d7588bfc65c1de9e604096f9f8e78fa"
-          },
-          {
-            "path": "app/src/main/res/values-fr/strings_backup.xml",
-            "git_status": "??",
-            "sha256": "8fc3aaca2f1e7732452db1006836c6c92a33a72b7d4d7081b0ee94916aa037b5"
-          },
-          {
-            "path": "app/src/main/res/values-it/strings_backup.xml",
-            "git_status": "??",
-            "sha256": "be91ea3b66a5578f45a069c9af563efe4f9eef2a6b81c5d7d281e1adafe64e4b"
-          },
-          {
-            "path": "app/src/main/res/values-pl/strings_backup.xml",
-            "git_status": "??",
-            "sha256": "8e85132080e2b926ba1213a97b0312dbb68e330dbce2f315cb26c47884c2398d"
-          },
-          {
-            "path": "app/src/main/res/values-pt-rBR/strings_backup.xml",
-            "git_status": "??",
-            "sha256": "d9df9d69cb1d19df16c957f345e04d8ac11e311e74059175e87bc360924d4198"
-          },
-          {
-            "path": "app/src/main/res/values-ro/strings_backup.xml",
-            "git_status": "??",
-            "sha256": "9d73c381b9fbe925dc05c7f61c4b071807cb3b88a78fd3f72b9a89edcbddf37d"
-          },
-          {
-            "path": "tools/translation_structure_audit.py",
-            "git_status": " M",
-            "sha256": "6e40e96d42cb5c12d9182d46a055575f01b4fdc1b51ded3a6109e03bc0300704"
-          }
-        ]
+        "summary": "Implementazione e localizzazioni complete sullo SHA 5b1fc642. Catalogo 208 voci e audit statico PASS; unit test locali Standard/F-Droid 1.088 ciascuno PASS, chatlib PASS; build release Standard/F-Droid e verifica APK non debuggable PASS; lint Standard/F-Droid, Native Lua, audit sorgenti e CI PR #346 PASS. Riproducibilità APK sullo SHA finale: due build indipendenti e confronto PASS (workflow 53014464926). Audit OSV remoto PASS. Nessuna Candidate; collaudo Android manuale ancora richiesto. IE-04 resta SUSPENDED.",
+        "next_action": "Attendere il collaudo Android manuale delle sette categorie, backup legacy, restore su installazione pulita/esistente e purge Harvester; registrare gli esiti prima di chiudere BACKUP-01.",
+        "changed_paths": []
       },
       "evidence": [],
       "impediments": [],
@@ -4409,6 +4363,19 @@
       "at": "2026-12-31T18:02:07Z",
       "details": {
         "checkpoint_sequence": 9
+      }
+    },
+    {
+      "seq": 180,
+      "revision": 158,
+      "task_id": "BACKUP-01",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T18:16:00Z",
+      "details": {
+        "checkpoint_sequence": 10
       }
     }
   ]
