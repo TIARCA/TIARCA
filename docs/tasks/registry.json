@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "revision": 184,
-  "event_seq": 206,
+  "revision": 185,
+  "event_seq": 207,
   "current_task_id": "STARTUP-01",
   "tasks": [
     {
@@ -2106,39 +2106,13 @@
         "branch": "feature/identity-engine-complete"
       },
       "checkpoint": {
-        "sequence": 2,
-        "created_at": "2026-12-31T23:50:21Z",
-        "head": "944e1ce1657569fc941733f0274f9eb4e3b62ab7",
+        "sequence": 3,
+        "created_at": "2026-12-31T23:58:15Z",
+        "head": "28b29832dfe008d0bf7bffa136ae23005d2bdade",
         "branch": "feature/identity-engine-complete",
-        "summary": "Aggiunta diagnostica temporale opt-in ai confini di startup (reset, settings, recovery backup, schema IEv2), caricamento storico, callback storage/UI, apply adapter, primo frame e rilascio/riattivazione pagine. La causa del ritardo non è ancora dimostrata; compileStandardDebugJavaWithJavac e test mirati BackupManagerTest/RestoreSafetyTest PASS offline.",
-        "next_action": "Eseguire repository audit/CI sul commit diagnostico, installare sul dispositivo Android e raccogliere un log STARTUP durante la riproduzione, poi correlare la prima fase lenta prima di intervenire sul comportamento.",
-        "changed_paths": [
-          {
-            "path": "app/src/main/java/io/mrarm/chatlib/android/storage/SQLiteMessageStorageApi.java",
-            "git_status": " M",
-            "sha256": "068894a002cce4872fffe971a04bdb7df80c1be9e23d8a8de863f58aa76270d4"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/IRCApplication.java",
-            "git_status": " M",
-            "sha256": "071d7d160341f8e43a181f960ed31f1bff88003a87ba4ee5bf8f9b089e744904"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/MainActivity.java",
-            "git_status": " M",
-            "sha256": "7aaafc69141b1d1f8a515ccfb27444c88ecedf310c587151cd5d9be7df6d54bb"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/chat/ChatMessagesFragment.java",
-            "git_status": " M",
-            "sha256": "6a9194a2d0d59b7d1617d9b9a701ee925ff5b5f1efbd1ee87adf98912db030d0"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/identity/IdentityArchive.java",
-            "git_status": " M",
-            "sha256": "d6afa5c53d96d736c6cf216c0de71655a445c43716b29f993d9587b626ca50d0"
-          }
-        ]
+        "summary": "Strumentazione diagnostica pubblicata nel commit 28b29832dfe008d0bf7bffa136ae23005d2bdade. CompileStandardDebugJavaWithJavac e test mirati BackupManagerTest/RestoreSafetyTest PASS offline; CI obbligatoria sullo SHA PASS (Android Standard, F-Droid, Native Lua, audit e riproducibilità). Causa del ritardo non ancora determinata in assenza dei log di una riproduzione con la strumentazione.",
+        "next_action": "Installare una build derivata da 28b29832 sul dispositivo e riprodurre il ritardo; acquisire logcat categoria STARTUP e correlare la prima fase lenta, senza condividere contenuti chat o segreti. Correggere solo dopo evidenza e poi ripetere test/CI e collaudo Android.",
+        "changed_paths": []
       },
       "evidence": [],
       "impediments": [],
@@ -5001,6 +4975,19 @@
       "at": "2026-12-31T23:50:21Z",
       "details": {
         "checkpoint_sequence": 2
+      }
+    },
+    {
+      "seq": 207,
+      "revision": 185,
+      "task_id": "STARTUP-01",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T23:58:15Z",
+      "details": {
+        "checkpoint_sequence": 3
       }
     }
   ]
