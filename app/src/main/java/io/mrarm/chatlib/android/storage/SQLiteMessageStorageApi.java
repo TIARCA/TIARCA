@@ -123,6 +123,8 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
     // Two temporary/offline storage instances cannot migrate the same sources concurrently.
     private synchronized int importDailyFiles() {
         if(imported)return 0;
+        final long importStarted=android.os.SystemClock.elapsedRealtime();
+        int dailyFilesSeen=0;
         synchronized(SQLiteMessageStorageFile.class){
             File[] children=directory.listFiles();
             if(children==null)throw new IllegalStateException("Unreadable chat log directory");
@@ -131,9 +133,17 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
                 long day;
                 try{day=getDateIdFromFileName(child.getName());}
                 catch(ParseException ignored){continue;}
+                dailyFilesSeen++;
                 discarded+=store.importDaily(child,day);
             }
             imported=true;
+            final int filesSeen=dailyFilesSeen;
+            final int discardedRows=discarded;
+            final long duration=android.os.SystemClock.elapsedRealtime()-importStarted;
+            if(duration>=250||filesSeen>0)
+                io.mrarm.irc.util.DiagnosticLog.i("STARTUP",()->
+                        "phase=legacy_history_import duration_ms="+duration+
+                                " daily_files="+filesSeen+" discarded_rows="+discardedRows);
             return discarded;
         }
     }
@@ -470,7 +480,13 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
         transferVolatile(scope);
         MyMessageListOlderIdentifier a=(MyMessageListOlderIdentifier)after;
         boolean newer=a instanceof MyMessageListNewerIdentifier;
+        long pageStarted=android.os.SystemClock.elapsedRealtime();
         MessageQueryResult result=store().page(channel,a==null?-1:a.fileDateId,a==null?-1:a.afterId,count,newer,options,scope);
+        final long pageDuration=android.os.SystemClock.elapsedRealtime()-pageStarted;
+        if(pageDuration>=500)io.mrarm.irc.util.DiagnosticLog.w("STARTUP",()->
+                "phase=history_page duration_ms="+pageDuration+" requested="+count+
+                        " rows="+result.getMessages().size()+" channel="+
+                        io.mrarm.irc.util.DiagnosticLog.pseudonym("channel",channel),null);
         List<MessageId> ids=result.getMessageIds();
         MyMessageListOlderIdentifier next=null,other=null;
         if(!ids.isEmpty()&&ids.size()==count){

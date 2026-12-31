@@ -538,20 +538,36 @@ public final class IdentityArchive {
     private static final class Store extends SQLiteOpenHelper {
         Store(Context context,String path){super(context,path,null,SCHEMA_VERSION);}
         @Override public void onConfigure(SQLiteDatabase db){db.setForeignKeyConstraintsEnabled(true);}
-        @Override public void onCreate(SQLiteDatabase db){IdentityArchiveV2Schema.create(db);}
-        @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion){
-            try(Cursor c=db.rawQuery("SELECT name FROM sqlite_master WHERE type='view'",null)){
-                List<String> views=new ArrayList<>();while(c.moveToNext())views.add(c.getString(0));
-                for(String view:views)db.execSQL("DROP VIEW IF EXISTS \""+view.replace("\"","\"\"")+"\"");
+        @Override public void onCreate(SQLiteDatabase db){
+            long started=android.os.SystemClock.elapsedRealtime();
+            try {IdentityArchiveV2Schema.create(db);}
+            finally {
+                final long duration=android.os.SystemClock.elapsedRealtime()-started;
+                if(duration>=250)io.mrarm.irc.util.DiagnosticLog.w("STARTUP",()->
+                        "phase=identity_schema_create duration_ms="+duration,null);
             }
-            String[] old={"parameter_blocks","identity_aliases","identity_real_names","identity_session_events",
-                    "private_account_pins","private_history_pins","private_session_links","unassigned_observations",
-                    "recognition_keys","identity_links","observed_nodes","technical_masks","archived_account_anchors",
-                    "account_anchors","accounts","masks","identities","identity_metadata","atoms",
-                    "ie2_identity_values","ie2_recognition_keys","ie2_merge_journal","ie2_pending_pvt_cleanup",
-                    "ie2_session_owners","ie2_legacy_owner_map","ie2_identities","ie2_networks","ie2_atoms","ie2_metadata"};
-            for(String table:old)db.execSQL("DROP TABLE IF EXISTS "+table);
-            IdentityArchiveV2Schema.create(db);
+        }
+        @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion){
+            long started=android.os.SystemClock.elapsedRealtime();
+            try {
+                try(Cursor c=db.rawQuery("SELECT name FROM sqlite_master WHERE type='view'",null)){
+                    List<String> views=new ArrayList<>();while(c.moveToNext())views.add(c.getString(0));
+                    for(String view:views)db.execSQL("DROP VIEW IF EXISTS \""+view.replace("\"","\"\"")+"\"");
+                }
+                String[] old={"parameter_blocks","identity_aliases","identity_real_names","identity_session_events",
+                        "private_account_pins","private_history_pins","private_session_links","unassigned_observations",
+                        "recognition_keys","identity_links","observed_nodes","technical_masks","archived_account_anchors",
+                        "account_anchors","accounts","masks","identities","identity_metadata","atoms",
+                        "ie2_identity_values","ie2_recognition_keys","ie2_merge_journal","ie2_pending_pvt_cleanup",
+                        "ie2_session_owners","ie2_legacy_owner_map","ie2_identities","ie2_networks","ie2_atoms","ie2_metadata"};
+                for(String table:old)db.execSQL("DROP TABLE IF EXISTS "+table);
+                IdentityArchiveV2Schema.create(db);
+            } finally {
+                final long duration=android.os.SystemClock.elapsedRealtime()-started;
+                if(duration>=250)io.mrarm.irc.util.DiagnosticLog.w("STARTUP",()->
+                        "phase=identity_schema_upgrade duration_ms="+duration+
+                                " old_version="+oldVersion+" new_version="+newVersion,null);
+            }
         }
         @Override public void onDowngrade(SQLiteDatabase db,int oldVersion,int newVersion){throw new IllegalStateException("Unsupported IEv2 downgrade");}
     }

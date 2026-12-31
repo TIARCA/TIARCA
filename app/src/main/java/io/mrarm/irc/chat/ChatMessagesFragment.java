@@ -121,12 +121,18 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
     private volatile boolean mIsResumed;
     private volatile boolean mMessagesChangedWhilePaused;
     private boolean mMessagesReleased;
+    private long mOffscreenPausedAt;
     private final Runnable mReleaseOffscreenMessages = () -> {
         if (mIsResumed)
             return;
         if (mAdapter != null) {
             mAdapter.releaseMessages();
             mMessagesReleased = true;
+            final long pausedFor = mOffscreenPausedAt == 0 ? -1 :
+                    android.os.SystemClock.elapsedRealtime() - mOffscreenPausedAt;
+            io.mrarm.irc.util.DiagnosticLog.i("STARTUP", () -> "phase=chat_window_release channel=" +
+                    io.mrarm.irc.util.DiagnosticLog.pseudonym("channel", mChannelName) +
+                    " paused_ms=" + pausedFor);
         }
     };
 
@@ -549,6 +555,9 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
         else
             mMessageFilterOptions = null;
         final int generation = ++mMessageWindowGeneration;
+        final long historyReadStarted = android.os.SystemClock.elapsedRealtime();
+        final String diagnosticChannel = io.mrarm.irc.util.DiagnosticLog.pseudonym(
+                "channel", mChannelName);
         // A full window reload supersedes any older/newer pagination still in flight.
         mLoadOlderIdentifier = null;
         mLoadNewerIdentifier = null;
@@ -558,16 +567,33 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
         mAdapter.setNewMessagesStart(mConnection.getNotificationManager()
                 .getChannelManager(mChannelName, true).getFirstUnreadMessage());
         ResponseCallback<MessageList> cb = (MessageList messages) -> {
+            final long storageCallbackAt = android.os.SystemClock.elapsedRealtime();
             if (generation != mMessageWindowGeneration)
                 return;
             updateMessageList(() -> {
                 if (generation != mMessageWindowGeneration)
                     return;
+                final long uiApplyStarted = android.os.SystemClock.elapsedRealtime();
                 java.util.List<MessageId> ids=messages.getMessageIds();
                 mPrivateHistoryViewToken=ids.isEmpty()?null:
                         SQLiteMessageStorageApi.privateHistoryViewToken(ids.get(ids.size()-1));
                 if(mSelectTouchListener!=null&&mSelectTouchListener.hasActiveSelection())mSelectTouchListener.clearSelection();
                 mAdapter.setMessages(messages.getMessages(), ids);
+                final long adapterAppliedAt = android.os.SystemClock.elapsedRealtime();
+                final long storageWait = storageCallbackAt - historyReadStarted;
+                final long mainQueueWait = uiApplyStarted - storageCallbackAt;
+                final long adapterApplyMs = adapterAppliedAt - uiApplyStarted;
+                final boolean hasRecycler = mRecyclerView != null;
+                if (!hasRecycler || storageWait >= 1000 || mainQueueWait >= 500 ||
+                        adapterApplyMs >= 500) {
+                    io.mrarm.irc.util.DiagnosticLog.w("STARTUP", () ->
+                            "phase=chat_history_applied channel=" + diagnosticChannel +
+                                    " generation=" + generation + " messages=" + ids.size() +
+                                    " storage_wait_ms=" + storageWait +
+                                    " main_queue_wait_ms=" + mainQueueWait +
+                                    " adapter_apply_ms=" + adapterApplyMs +
+                                    " view_present=" + hasRecycler + " resumed=" + mIsResumed, null);
+                }
                 if (mRecyclerView != null) {
                     int nearIndex = nearMessage == null ? -1 : mAdapter.findMessageWithId(nearMessage);
                     if (nearIndex >= 0) {
@@ -585,6 +611,22 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
                         }
                     }
                     mRecyclerView.post(this::updateReadPosition);
+                    RecyclerView renderedRecycler = mRecyclerView;
+                    renderedRecycler.postOnAnimation(() -> {
+                        final long renderedAt = android.os.SystemClock.elapsedRealtime();
+                        final long firstFrameWait = renderedAt - adapterAppliedAt;
+                        if (firstFrameWait >= 1000) {
+                            io.mrarm.irc.util.DiagnosticLog.w("STARTUP", () ->
+                                    "phase=chat_history_render channel=" + diagnosticChannel +
+                                    " generation=" + generation + " messages=" + ids.size() +
+                                    " storage_wait_ms=" + storageWait +
+                                    " main_queue_wait_ms=" + mainQueueWait +
+                                    " adapter_apply_ms=" + adapterApplyMs +
+                                    " first_frame_wait_ms=" + firstFrameWait +
+                                    " resumed=" + mIsResumed +
+                                    " view_attached=" + renderedRecycler.isAttachedToWindow(), null);
+                        }
+                    });
                 }
                 mLoadOlderIdentifier = messages.getOlder();
                 mLoadNewerIdentifier = nearMessage == null ? null : messages.getNewer();
@@ -766,6 +808,8 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
         super.onResume();
         if (mConnection == null)
             return;
+        final long resumeAt = android.os.SystemClock.elapsedRealtime();
+        final boolean wasReleased = mMessagesReleased;
         mIsResumed = true;
         mMainHandler.removeCallbacks(mReleaseOffscreenMessages);
         if (mMessagesReleased && mConnection != null && mChannelName != null) {
@@ -800,11 +844,18 @@ public class ChatMessagesFragment extends Fragment implements StatusMessageListe
             requestMemberRefreshIfNeeded();
             refreshVisibleAwayIndicators();
         }
+        if (wasReleased) {
+            io.mrarm.irc.util.DiagnosticLog.i("STARTUP", () -> "phase=chat_page_resume channel=" +
+                    io.mrarm.irc.util.DiagnosticLog.pseudonym("channel", mChannelName) +
+                    " released_window=true resume_elapsed_ms=" +
+                    (android.os.SystemClock.elapsedRealtime() - resumeAt));
+        }
     }
 
     @Override
     public void onPause() {
         mIsResumed = false;
+        mOffscreenPausedAt = android.os.SystemClock.elapsedRealtime();
         cancelLivePosition();
         mMainHandler.removeCallbacks(mReleaseOffscreenMessages);
         if (mAdapter != null)

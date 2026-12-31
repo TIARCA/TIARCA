@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 179,
-  "event_seq": 201,
-  "current_task_id": "BACKUP-01",
+  "revision": 184,
+  "event_seq": 206,
+  "current_task_id": "STARTUP-01",
   "tasks": [
     {
       "id": "DEV-0",
@@ -1848,13 +1848,9 @@
         "Test Lua/AutoMod/Harvester e comandi purge con append concorrente.",
         "Gate Standard/F-Droid, chatlib, Robolectric, build, audit, traduzioni e sicurezza secondo preflight; collaudo Android manuale finale."
       ],
-      "status": "IN_PROGRESS",
+      "status": "SUSPENDED",
       "authorization": {
-        "state": "GRANTED",
-        "authorized_by": "user",
-        "reference": "Ripristinare BACKUP-01 IN_PROGRESS al termine di FDROID-01; attesa collaudo Android",
-        "at": "2026-12-31T22:23:04Z",
-        "branch": "feature/identity-engine-complete"
+        "state": "NOT_AUTHORIZED"
       },
       "checkpoint": {
         "sequence": 2,
@@ -2061,6 +2057,97 @@
         }
       ],
       "impediments": []
+    },
+    {
+      "id": "STARTUP-01",
+      "title": "Diagnosi del ritardo nella visualizzazione delle chat all’avvio",
+      "objective": "Individuare la causa del ritardo di circa 65 secondi prima che i messaggi appaiano nelle chat, correggere il difetto con test mirati e verificare la scomparsa su Android reale prima di chiudere.",
+      "context": "Riprodotto due volte su Android reale con la nuova Candidate: schede presenti, area messaggi nera, poi popolamento con messaggi accumulati. Log disponibile: TLS connesso alle 00:20:33, chat vuota alle 00:20:43. Confrontare con la Candidate precedente funzionante.",
+      "dependencies": [],
+      "authorized_branch": "feature/identity-engine-complete",
+      "scope": [
+        "Verificare il checkout e i checkpoint live, confrontando i commit Candidate e i cambi applicativi successivi.",
+        "Seguire il percorso dall’avvio alla pubblicazione delle chat, includendo task differiti, caricamento storico, SQLite/IEv2, thread e code UI, Lua e modifiche BACKUP-01.",
+        "Individuare la causa prima di correggere; se i log non bastano, aggiungere diagnostica mirata dei tempi di fase senza contenuti chat o credenziali.",
+        "Aggiungere test mirati e verificare CI obbligatoria sullo SHA finale; preservare backup, storici, IEv2 e protezioni PVT.",
+        "Ottenere collaudo Android reale che confermi la scomparsa del ritardo prima di dichiarare DONE."
+      ],
+      "prohibited": [
+        "Non introdurre refresh periodici o workaround cosmetici.",
+        "Non loggare contenuti delle chat, credenziali o dati sensibili.",
+        "Non modificare main, versionName, versionCode, tag o release; non avviare Candidate.",
+        "Non alterare o perdere checkpoint, backup, cronologie, archivio IEv2 o protezioni PVT."
+      ],
+      "acceptance": [
+        {
+          "id": "root-cause",
+          "description": "Causa reale dimostrata con percorso del codice, confronto tra versioni e/o timing mirato; ipotesi distinte dalle evidenze."
+        },
+        {
+          "id": "fix-tests",
+          "description": "Correzione mirata, test di regressione pertinenti e verifiche CI obbligatorie PASS; integrità di backup, storici, IEv2 e PVT preservata."
+        },
+        {
+          "id": "android-confirmation",
+          "description": "Collaudo Android reale conferma che la chat si popola prontamente all’avvio senza il ritardo osservato."
+        }
+      ],
+      "verification_required": [
+        "Confrontare Candidate precedente funzionante e commit Candidate attuale; usare inventario d’impatto/preflight.",
+        "Eseguire test mirati e CI obbligatoria sullo SHA finale; non dichiarare PASS per controlli non eseguiti.",
+        "Registrare i risultati del collaudo Android reale; mantenere il task aperto finché il ritardo non è verificato assente."
+      ],
+      "status": "IN_PROGRESS",
+      "authorization": {
+        "state": "GRANTED",
+        "authorized_by": "user",
+        "reference": "Autorizzazione STARTUP-01 nel messaggio utente",
+        "at": "2026-12-31T23:39:25Z",
+        "branch": "feature/identity-engine-complete"
+      },
+      "checkpoint": {
+        "sequence": 2,
+        "created_at": "2026-12-31T23:50:21Z",
+        "head": "944e1ce1657569fc941733f0274f9eb4e3b62ab7",
+        "branch": "feature/identity-engine-complete",
+        "summary": "Aggiunta diagnostica temporale opt-in ai confini di startup (reset, settings, recovery backup, schema IEv2), caricamento storico, callback storage/UI, apply adapter, primo frame e rilascio/riattivazione pagine. La causa del ritardo non è ancora dimostrata; compileStandardDebugJavaWithJavac e test mirati BackupManagerTest/RestoreSafetyTest PASS offline.",
+        "next_action": "Eseguire repository audit/CI sul commit diagnostico, installare sul dispositivo Android e raccogliere un log STARTUP durante la riproduzione, poi correlare la prima fase lenta prima di intervenire sul comportamento.",
+        "changed_paths": [
+          {
+            "path": "app/src/main/java/io/mrarm/chatlib/android/storage/SQLiteMessageStorageApi.java",
+            "git_status": " M",
+            "sha256": "068894a002cce4872fffe971a04bdb7df80c1be9e23d8a8de863f58aa76270d4"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/IRCApplication.java",
+            "git_status": " M",
+            "sha256": "071d7d160341f8e43a181f960ed31f1bff88003a87ba4ee5bf8f9b089e744904"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/MainActivity.java",
+            "git_status": " M",
+            "sha256": "7aaafc69141b1d1f8a515ccfb27444c88ecedf310c587151cd5d9be7df6d54bb"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/chat/ChatMessagesFragment.java",
+            "git_status": " M",
+            "sha256": "6a9194a2d0d59b7d1617d9b9a701ee925ff5b5f1efbd1ee87adf98912db030d0"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/identity/IdentityArchive.java",
+            "git_status": " M",
+            "sha256": "d6afa5c53d96d736c6cf216c0de71655a445c43716b29f993d9587b626ca50d0"
+          }
+        ]
+      },
+      "evidence": [],
+      "impediments": [],
+      "source": {
+        "register": "Richiesta utente STARTUP-01",
+        "status": "AUTORIZZATO",
+        "priority": "P1",
+        "detail": "Diagnosi e correzione della visualizzazione chat all’avvio; non chiudere senza conferma Android reale."
+      }
     }
   ],
   "events": [
@@ -4847,6 +4934,71 @@
       "to_status": "IN_PROGRESS",
       "actor": "Codex",
       "at": "2026-12-31T22:23:30Z",
+      "details": {
+        "checkpoint_sequence": 2
+      }
+    },
+    {
+      "seq": 202,
+      "revision": 180,
+      "task_id": "BACKUP-01",
+      "operation": "TRANSITION",
+      "from_status": "IN_PROGRESS",
+      "to_status": "SUSPENDED",
+      "actor": "user",
+      "at": "2026-12-31T23:38:49Z",
+      "details": {
+        "reason": "Sospensione temporanea autorizzata per diagnosticare STARTUP-01; checkpoint, criteri, evidenze e collaudo Android residuo preservati.",
+        "evidence": {}
+      }
+    },
+    {
+      "seq": 203,
+      "revision": 181,
+      "task_id": "STARTUP-01",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "QUEUED",
+      "actor": "user",
+      "at": "2026-12-31T23:39:20Z",
+      "details": {
+        "authorization_ref": "user request STARTUP-01"
+      }
+    },
+    {
+      "seq": 204,
+      "revision": 182,
+      "task_id": "STARTUP-01",
+      "operation": "READY",
+      "from_status": "QUEUED",
+      "to_status": "READY_FOR_CODEX",
+      "actor": "Codex",
+      "at": "2026-12-31T23:39:25Z",
+      "details": {}
+    },
+    {
+      "seq": 205,
+      "revision": 183,
+      "task_id": "STARTUP-01",
+      "operation": "ACQUIRE",
+      "from_status": "READY_FOR_CODEX",
+      "to_status": "IN_PROGRESS",
+      "actor": "user",
+      "at": "2026-12-31T23:39:25Z",
+      "details": {
+        "authorization_ref": "Autorizzazione STARTUP-01 nel messaggio utente",
+        "branch": "feature/identity-engine-complete"
+      }
+    },
+    {
+      "seq": 206,
+      "revision": 184,
+      "task_id": "STARTUP-01",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T23:50:21Z",
       "details": {
         "checkpoint_sequence": 2
       }

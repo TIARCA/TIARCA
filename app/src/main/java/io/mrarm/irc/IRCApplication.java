@@ -42,23 +42,37 @@ public class IRCApplication extends Application implements Application.ActivityL
 
     @Override
     public void onCreate() {
+        final long startupStarted = android.os.SystemClock.elapsedRealtime();
+        long identityCutoverMs = 0;
+        long settingsInitMs = 0;
+        long restoreRecoveryMs = 0;
+        boolean restoreMarkerPresent = false;
         super.onCreate();
         // An isolated service does not share TIARCA's UID or data. Never run
         // normal application initialization (settings, files, notifications) there.
         if (android.os.Process.isIsolated())
             return;
+        long phaseStarted = android.os.SystemClock.elapsedRealtime();
         try {
             io.mrarm.irc.identity.IdentityCutoverReset.run(this);
         } catch (java.io.IOException error) {
             // Do not open stores while the interrupted selective reset is incomplete.
             throw new IllegalStateException("Identity cutover reset could not complete", error);
+        } finally {
+            identityCutoverMs = android.os.SystemClock.elapsedRealtime() - phaseStarted;
         }
+        phaseStarted = android.os.SystemClock.elapsedRealtime();
         SettingsHelper.getInstance(this);
         SettingsHelper.registerCallbacks(this);
+        settingsInitMs = android.os.SystemClock.elapsedRealtime() - phaseStarted;
+        phaseStarted = android.os.SystemClock.elapsedRealtime();
+        restoreMarkerPresent = io.mrarm.irc.config.RestoreSafety.isIncomplete(this);
         try {
             io.mrarm.irc.config.BackupManager.recoverInterrupted(this);
         } catch (java.io.IOException error) {
             throw new IllegalStateException("Interrupted backup restore could not be recovered", error);
+        } finally {
+            restoreRecoveryMs = android.os.SystemClock.elapsedRealtime() - phaseStarted;
         }
         scheduleIdentityMaintenance();
         // Do not initialize a new archive or capture its singleton on a background
@@ -67,6 +81,15 @@ public class IRCApplication extends Application implements Application.ActivityL
             io.mrarm.irc.util.AppExecutors.IO.execute(this::maintainIdentityArchive);
         }
         DiagnosticLog.initialize(this);
+        final long startupElapsed = android.os.SystemClock.elapsedRealtime() - startupStarted;
+        final long identityCutoverElapsed = identityCutoverMs;
+        final long settingsInitElapsed = settingsInitMs;
+        final long restoreRecoveryElapsed = restoreRecoveryMs;
+        final boolean hadRestoreMarker = restoreMarkerPresent;
+        DiagnosticLog.i(this, "STARTUP", () -> "phase=application_init elapsed_ms=" +
+                startupElapsed + " identity_cutover_ms=" + identityCutoverElapsed +
+                " settings_init_ms=" + settingsInitElapsed + " restore_recovery_ms=" +
+                restoreRecoveryElapsed + " restore_marker_present=" + hadRestoreMarker);
         installDiagnosticCrashHandler();
         DiagnosticLog.i(this, "APP", () -> "Application process started");
         clearSessionRestoreAfterIntentionalExit();

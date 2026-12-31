@@ -114,6 +114,8 @@ public class MainActivity extends ThemedActivity implements IRCApplication.ExitC
     private Dialog mCurrentDialog;
     private ChannelInfoAdapter mChannelInfoAdapter;
     private boolean mAppExiting;
+    private long mStartupActivityCreatedAt;
+    private boolean mStartupResumeLogged;
     private View mInAppAlertHolder;
     private SwipeDismissCardView mInAppAlertCard;
     private TextView mInAppAlertMessage;
@@ -186,6 +188,7 @@ public class MainActivity extends ThemedActivity implements IRCApplication.ExitC
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        mStartupActivityCreatedAt = SystemClock.elapsedRealtime();
         ServerConnectionManager.getInstance(this);
         ((IRCApplication) getApplication()).scheduleChatHistoryMaintenance();
         WarningHelper.setAppContext(getApplicationContext());
@@ -288,6 +291,17 @@ public class MainActivity extends ThemedActivity implements IRCApplication.ExitC
             return;
 
         handleIntent(getIntent());
+    }
+
+    @Override
+    protected void onPostResume() {
+        super.onPostResume();
+        if (mStartupResumeLogged) return;
+        mStartupResumeLogged = true;
+        final long elapsed = SystemClock.elapsedRealtime() - mStartupActivityCreatedAt;
+        if (elapsed >= 1000)
+            io.mrarm.irc.util.DiagnosticLog.i("STARTUP", () ->
+                    "phase=main_activity_first_resume elapsed_ms=" + elapsed);
     }
 
     private void registerActivityResultLaunchers() {
