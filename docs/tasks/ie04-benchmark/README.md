@@ -8,7 +8,7 @@ Run the final harness from the feature checkout using the Cloud Android/JDK 21 e
 
 For the legacy side, use an isolated checkout of commit `3abf2f8c96235c49923d16394e88cd1117c87a04`, copy `IE04LegacyBaselineBenchmarkTest.java` to `app/src/test/java/io/mrarm/irc/identity/`, and run `:app:testStandardDebugUnitTest --tests io.mrarm.irc.identity.IE04LegacyBaselineBenchmarkTest`. Do not run that legacy test on the final IEv2 tree.
 
-`legacy-results.xml` and `ie2-results.xml` contain the nine measurements per engine. `legacy-50000.db.gz` decompresses to the 50k legacy SQLite fixture. `SHA256SUMS` records artifact hashes.
+`legacy-results.xml` and `ie2-results.xml` contain the nine measurements per engine. `legacy-50000.db.gz.base64` decodes to the gzip stream for the 50k legacy SQLite fixture; restore it with `base64 -d legacy-50000.db.gz.base64 | gzip -dc > legacy-50000.db`. `SHA256SUMS` records artifact hashes.
 
 ## Results
 
