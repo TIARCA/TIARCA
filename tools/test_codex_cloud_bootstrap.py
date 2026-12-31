@@ -3,6 +3,7 @@
 
 from pathlib import Path
 import hashlib
+import fcntl
 import os
 import subprocess
 import tempfile
@@ -61,6 +62,8 @@ class BootstrapTests(unittest.TestCase):
                 output = f'openjdk version "{java_major}.0.1"\n'
             elif args[0].endswith("/cmake"):
                 output = "cmake version 3.22.1\n"
+            elif args[0].endswith("/bin/gradle"):
+                output = f"Gradle {bootstrap.GRADLE_VERSION}\n"
             else:
                 raise AssertionError(f"unexpected command: {args}")
             return subprocess.CompletedProcess(args, 0, output)
@@ -70,7 +73,7 @@ class BootstrapTests(unittest.TestCase):
 
         with patch.dict(os.environ, {
             "ANDROID_HOME": str(self.sdk), "ANDROID_SDK_ROOT": "",
-            "GRADLE_USER_HOME": str(self.gradle_home),
+            "TIARCA_GRADLE_USER_HOME": str(self.gradle_home),
         }, clear=True), patch.object(bootstrap.shutil, "which", side_effect=fake_which), \
              patch.object(bootstrap, "command", side_effect=fake_command):
             return bootstrap.check_environment(self.root)
@@ -78,13 +81,14 @@ class BootstrapTests(unittest.TestCase):
     def test_valid_environment_passes(self):
         self.assertEqual([], self.run_environment_check())
 
-    def test_gradle_home_distribution_is_reused_without_user_cache_copy(self):
+    def test_gradle_distribution_outside_operational_cache_is_not_reused(self):
         gradle = self.root / "separate-gradle/gradle-9.9.0/bin/gradle"
         gradle.parent.mkdir(parents=True, exist_ok=True)
         gradle.write_text("#!/bin/sh\necho 'Gradle 9.9.0'\n", encoding="utf-8")
         gradle.chmod(0o755)
+        empty_home = self.root / "empty-gradle-home"
         with patch.dict(os.environ, {"GRADLE_HOME": str(gradle.parent.parent),
-                                    "GRADLE_USER_HOME": str(self.root / "empty-gradle-home")},
+                                    "TIARCA_GRADLE_USER_HOME": str(empty_home)},
                         clear=False), patch.object(bootstrap.shutil, "which", return_value=None), \
              patch.object(bootstrap, "command", side_effect=lambda args, cwd, check=True:
                           subprocess.CompletedProcess(args, 0, 'openjdk version "17.0.1"\n'
@@ -92,7 +96,74 @@ class BootstrapTests(unittest.TestCase):
                                                      "Gradle 9.9.0\n")):
             with patch.object(bootstrap.shutil, "which", side_effect=lambda name:
                               "/usr/bin/java" if name == "java" else None):
-                self.assertIsNotNone(bootstrap.gradle_binary(self.root, self.root / "empty-gradle-home"))
+                self.assertIsNone(bootstrap.gradle_binary(self.root, empty_home))
+
+    def test_generic_gradle_user_home_cannot_create_a_second_tiarca_cache(self):
+        with patch.dict(os.environ, {"GRADLE_USER_HOME": str(self.root / "other")}, clear=True):
+            self.assertEqual(bootstrap.CANONICAL_GRADLE_USER_HOME, bootstrap.gradle_user_home())
+        with patch.dict(os.environ, {"TIARCA_GRADLE_USER_HOME": str(self.root / "isolated")}, clear=True):
+            self.assertEqual(self.root / "isolated", bootstrap.gradle_user_home())
+
+    def test_space_thresholds_are_tested_without_saturating_disk(self):
+        gib = 1024 ** 3
+        warnings, blockers = bootstrap.space_decision(int(2.4 * gib), 20000, 100000)
+        self.assertTrue(any("free disk" in item for item in warnings))
+        self.assertEqual([], blockers)
+        warnings, blockers = bootstrap.space_decision(int(1.4 * gib), 20000, 100000)
+        self.assertTrue(warnings)
+        self.assertTrue(any("free disk" in item for item in blockers))
+        warnings, blockers = bootstrap.space_decision(4 * gib, 400, 100000)
+        self.assertTrue(any("inodes" in item for item in warnings))
+        self.assertTrue(any("inodes" in item for item in blockers))
+
+    def test_cleanup_preview_and_apply_touch_only_allowlisted_generated_outputs(self):
+        root = self.root / "checkout"
+        (root / "app/build/reports").mkdir(parents=True)
+        (root / "app/build/reports/out.txt").write_bytes(b"generated" * 10)
+        (root / "chatlib/build/classes").mkdir(parents=True)
+        (root / "chatlib/build/classes/out.bin").write_bytes(b"generated" * 5)
+        protected = root / "docs/tasks/ie04-benchmark/fixture.db"
+        protected.parent.mkdir(parents=True)
+        protected.write_bytes(b"fixture")
+        with patch.object(bootstrap, "gradle_user_home", return_value=self.root / "gradle-home"), \
+             patch.object(bootstrap, "workspace_overlay", return_value=True), \
+             patch.object(bootstrap, "active_gradle_clients", return_value=[]):
+            logical, measured = bootstrap.clean_build_outputs(root, apply=False)
+            self.assertGreater(logical, 0)
+            self.assertEqual(0, measured)
+            self.assertTrue((root / "app/build/reports/out.txt").exists())
+            first = bootstrap.clean_build_outputs(root, apply=True)
+            self.assertGreater(first[0], 0)
+            self.assertTrue(protected.exists())
+            self.assertFalse((root / "app/build").exists())
+            self.assertFalse((root / "chatlib/build").exists())
+            self.assertEqual((0, 0), bootstrap.clean_build_outputs(root, apply=True))
+
+    def test_cleanup_refuses_while_gradle_client_is_active(self):
+        root = self.root / "checkout"
+        target = root / "app/build"
+        target.mkdir(parents=True)
+        (target / "generated.bin").write_bytes(b"generated")
+        with patch.object(bootstrap, "gradle_user_home", return_value=self.root / "gradle-home"), \
+             patch.object(bootstrap, "active_gradle_clients", return_value=["pid 12: Gradle client active"]):
+            with self.assertRaisesRegex(bootstrap.BootstrapError, "Gradle client is active"):
+                bootstrap.clean_build_outputs(root, apply=True)
+        self.assertTrue(target.exists())
+
+    def test_cleanup_refuses_when_managed_gradle_lock_is_held(self):
+        root = self.root / "checkout"
+        target = root / "app/build"
+        target.mkdir(parents=True)
+        (target / "generated.bin").write_bytes(b"generated")
+        gradle_home = self.root / "gradle-home"
+        lock_path = gradle_home / "tiarca/space-maintenance.lock"
+        lock_path.parent.mkdir(parents=True)
+        with lock_path.open("a+b") as lock, patch.object(bootstrap, "gradle_user_home",
+                                                          return_value=gradle_home):
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with self.assertRaisesRegex(bootstrap.BootstrapError, "managed Gradle operation"):
+                bootstrap.clean_build_outputs(root, apply=True)
+        self.assertTrue(target.exists())
 
     def test_full_dependency_prefetch_is_explicit_not_part_of_provisioning(self):
         root = Path(__file__).resolve().parents[1]
@@ -114,16 +185,27 @@ class BootstrapTests(unittest.TestCase):
         self.assertNotIn("prepare_gradle_dependencies.sh", provisioner)
         self.assertIn("SKIP full Gradle dependency prefetch", provisioner)
         self.assertIn("--preload-all", gradle_wrapper)
-        self.assertIn("exec bash tools/prepare_gradle_dependencies.sh", gradle_wrapper)
+        self.assertIn("bash tools/prepare_gradle_dependencies.sh", gradle_wrapper)
 
     def test_activation_and_provisioner_share_wrapper_distribution_home(self):
         root = Path(__file__).resolve().parents[1]
         activation = (root / "tools/codex_cloud_activate.sh").read_text(encoding="utf-8")
         provisioner = (root / "tools/codex_cloud_provision.sh").read_text(encoding="utf-8")
         self.assertIn("/workspace/.gradle", activation)
+        self.assertEqual(2, activation.count("_tgradle_home=/workspace/.gradle"))
         self.assertIn("/wrapper/dists/gradle-$_tver-bin/$_tkey/gradle-$_tver", activation)
         self.assertIn("GRADLE_HOME_CACHE", provisioner)
+        self.assertIn("GRADLE_HOME_CACHE=/workspace/.gradle", provisioner)
         self.assertIn('wrapper_cache="$GRADLE_HOME_CACHE/wrapper/dists/', provisioner)
+        runner = (root / "tools/codex_cloud_gradle.sh").read_text(encoding="utf-8")
+        self.assertIn("space-maintenance.lock", runner)
+        self.assertIn("space --guard-build", runner)
+
+    def test_build_output_allowlist_does_not_include_protected_caches_or_fixtures(self):
+        values = {path.as_posix() for path in bootstrap.BUILD_OUTPUT_RELATIVE_PATHS}
+        self.assertEqual({"build", "app/build", "app/ircSettingsPlugin/build", "chatlib/build"}, values)
+        self.assertFalse(any(".gradle" in value or "robolectric" in value or "fixture" in value
+                             for value in values))
 
     def test_missing_component_fails_preflight(self):
         (self.sdk / "platforms/android-36/android.jar").unlink()

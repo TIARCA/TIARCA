@@ -21,7 +21,10 @@ if [[ -e $_tlab/.snapshot-6MUXHNAW || -e $_tlab/activate || -d $_tlab/jdk21 || -
   fi
   export TIARCA_PROJECT_ROOT=$_troot TIARCA_JAVA_VERSION=$_tjava
   _tver=$(sed -nE 's@^distributionUrl=.*gradle-([0-9.]+)-bin\.zip$@\1@p' "$_troot/gradle/wrapper/gradle-wrapper.properties")
-  _tgradle_home=${TIARCA_GRADLE_USER_HOME:-${GRADLE_USER_HOME:-/workspace/.gradle}}
+  # One operational cache: ignore an inherited generic GRADLE_USER_HOME that
+  # may point at a second session-local cache. An explicit TIARCA override is
+  # retained for isolated tests and separately provisioned environments.
+  _tgradle_home=/workspace/.gradle
   _turl=$(sed -nE 's/^distributionUrl=(.*)$/\1/p' "$_troot/gradle/wrapper/gradle-wrapper.properties" | sed 's@\\:@:@g')
   _tkey=$(python3 - "$_turl" <<'PY'
 import hashlib, sys
@@ -45,7 +48,7 @@ PY
 fi
 
 _tver=$(sed -nE 's@^distributionUrl=.*gradle-([0-9.]+)-bin\.zip$@\1@p' "$_troot/gradle/wrapper/gradle-wrapper.properties")
-_tgradle_home=${TIARCA_GRADLE_USER_HOME:-${GRADLE_USER_HOME:-/workspace/.gradle}}
+_tgradle_home=/workspace/.gradle
 _turl=$(sed -nE 's/^distributionUrl=(.*)$/\1/p' "$_troot/gradle/wrapper/gradle-wrapper.properties" | sed 's@\\:@:@g')
 _tkey=$(python3 - "$_turl" <<'PY'
 import hashlib, sys

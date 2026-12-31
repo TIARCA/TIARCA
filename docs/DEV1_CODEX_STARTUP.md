@@ -23,6 +23,29 @@ python3 tools/codex_cloud_bootstrap.py check --robolectric
 
 L'helper ripristina `JAVA_HOME`, `PATH`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `ANDROID_USER_HOME`, `GRADLE_HOME`, `GRADLE_USER_HOME`, il percorso Robolectric derivato dall'hash dello script e proxy/truststore JVM senza credenziali. Il preflight è read-only: non installa né scarica nulla. Se fallisce, registrare l'errore e lanciare il provisioning solo come passaggio esplicito dopo avere selezionato il branch.
 
+## Spazio e cache Gradle
+
+Il cache home operativo TIARCA è `/workspace/.gradle`. L'attivatore ignora cache home ereditati o overrides di sessione e imposta insieme `GRADLE_USER_HOME`, `TIARCA_GRADLE_USER_HOME` e la distribuzione verificata dal wrapper. Le fixture Python possono usare `TIARCA_GRADLE_USER_HOME` isolato; non creare un secondo cache home nel normale provisioning.
+
+Prima di una diagnosi dettagliata usare:
+
+```sh
+python3 tools/codex_cloud_bootstrap.py space --diagnose
+```
+
+Il comando riporta byte liberi e inode, le directory logiche più grandi e le quattro directory di output Gradle ammesse alla pulizia. Su OverlayFS la dimensione `du` non equivale a blocchi recuperabili; dopo una pulizia l'effetto sul filesystem va misurato con `df`, senza attribuire al file cancellato un delta non dimostrato. I test/build avviati con `tools/codex_cloud_gradle.sh` condividono un lock con la pulizia; i task di build completa avvisano sotto 2,5 GiB e si fermano sotto 1,5 GiB liberi. La soglia inode è separata: avviso sotto il 5% disponibile e blocco sotto l'1%.
+
+La pulizia è esplicita e ha preview predefinita:
+
+```sh
+python3 tools/codex_cloud_bootstrap.py clean-space
+python3 tools/codex_cloud_bootstrap.py clean-space --apply
+```
+
+Agisce solo su `build/`, `app/build/`, `app/ircSettingsPlugin/build/` e `chatlib/build/` del checkout. Non rimuove cache Gradle, JDK, SDK/NDK/CMake, Robolectric, fixture, benchmark o checkpoint. Se un task Gradle diretto è attivo o il lock Cloud è occupato, l'applicazione si interrompe senza cancellare.
+
+Per un controllo cache in sola modalità offline usare `tools/codex_cloud_gradle.sh --offline-only ...`; questa modalità non tenta la risoluzione online. Il comportamento usuale resta offline-first con un unico retry online quando Gradle segnala una dipendenza non presente.
+
 ## Install script: provisioning branch-indipendente
 
 Il provisioning non seleziona né cambia branch. `tools/codex_cloud_install_config.sh` è un entry point sottile che richiama il provisioner canonico nel checkout selezionato. `tools/codex_cloud_provision.sh` legge le versioni dal checkout, prepara esclusivamente JDK 21 e cache, verifica checksum, prova jitpack.io nella policy esistente e riscalda dipendenze/target Standard e F-Droid. L'attivatore canonico è `tools/codex_cloud_activate.sh`; non viene copiato in uno script concorrente sotto scratch.
