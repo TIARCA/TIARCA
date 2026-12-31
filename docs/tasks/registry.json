@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "revision": 156,
-  "event_seq": 178,
+  "revision": 157,
+  "event_seq": 179,
   "current_task_id": "BACKUP-01",
   "tasks": [
     {
@@ -1857,247 +1857,57 @@
         "branch": "feature/identity-engine-complete"
       },
       "checkpoint": {
-        "sequence": 8,
-        "created_at": "2026-12-31T17:52:14Z",
-        "head": "77ad8daa501b77e0d7f3bfb5a772a17871761679",
+        "sequence": 9,
+        "created_at": "2026-12-31T18:02:07Z",
+        "head": "7233de918ba8f3e472223a5a933797bc57d9538a",
         "branch": "feature/identity-engine-complete",
-        "summary": "Serializer selettivi, restore a categorie, UI, recovery, gestione retention e purge Harvester implementati; gate locali Standard e F-Droid 1.088/1.088 ciascuno PASS, chatlib PASS, APK Standard/F-Droid verificati, parity dipendenze PASS. Controllo OSV non verificato per tunnel 403; audit upstream Lua non verificato per indisponibilità rete. Nessuna Candidate; collaudo Android manuale ancora richiesto. IE-04 resta SUSPENDED.",
-        "next_action": "Committere e pubblicare sul branch autorizzato; verificare CI live su SHA pubblicato e mantenere BACKUP-01 IN_PROGRESS finché non termina il collaudo Android selettivo e Harvester.",
+        "summary": "Sul SHA 7233de91, lint locale ha rilevato 32 MissingTranslation in strings_backup.xml. Aggiunte traduzioni per le 8 lingue e inserito strings_backup.xml nell’audit strutturale; translation audit e lint Standard/F-Droid PASS. Test e build locali precedenti restano PASS; la CI remota va ripetuta sul commit della correzione. OSV/upstream Lua restano non verificati per tunnel 403; nessuna Candidate.",
+        "next_action": "Committere e pubblicare la correzione di localizzazione; verificare tutti i job CI aggiornati sulla PR #346 e mantenere BACKUP-01 IN_PROGRESS per il collaudo Android manuale.",
         "changed_paths": [
           {
-            "path": ".github/workflows/ci.yml",
-            "git_status": " M",
-            "sha256": "765e870ce50d17f9e7c052f9472dc2c81fdb6260e0e7147d448ba651ca1062b0"
-          },
-          {
-            "path": "app/build.gradle",
-            "git_status": " M",
-            "sha256": "1f54a91c4e308ea9adfcf0fbfddae9d007b167955d88919af30b2321b670e3a3"
-          },
-          {
-            "path": "app/src/main/AndroidManifest.xml",
-            "git_status": " M",
-            "sha256": "fff4c3bd1988cbf6cab0550c3756808ea980b563f6f79ee8a26ea4db3932567b"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/chatlib/android/storage/SQLiteMessageStorageApi.java",
-            "git_status": " M",
-            "sha256": "1b97c7fc211d66b45489d158b6f6783ccfccdda6f94ef5375626fa00272714ec"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/chatlib/android/storage/SQLiteMessageStorageFile.java",
-            "git_status": " M",
-            "sha256": "4811d91ecbf7bba9143b1a3cf8e6b8d24e6a8f20f9fd26e77c2b76129ce0aa5e"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/chatlib/android/storage/SQLiteMiscStorage.java",
-            "git_status": " M",
-            "sha256": "0e849e81a554aa4d0488278fd8747499d1595631d0ccc9cd6ec09324a5c4cbdb"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/IRCApplication.java",
-            "git_status": " M",
-            "sha256": "518ed09b1a1f17c23b31e2b3c74ef49d85346ea9fc9a14a19a5058ca14e8c205"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/config/BackupManager.java",
-            "git_status": " M",
-            "sha256": "034ea1477e06be58a8fe491c8200e89ce886443631134dfbf19d308d357ee611"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/config/BackupPersistenceCatalog.java",
+            "path": "app/src/main/res/values-de/strings_backup.xml",
             "git_status": "??",
-            "sha256": "b6453ce8265704653138b92f48939ed52b0247cd19ca82f51d4b4f7dc5907ef4"
+            "sha256": "265c793dede34a6a8bdb0fb9ec346d288b09de61b73560f72235bad8fa07ea9a"
           },
           {
-            "path": "app/src/main/java/io/mrarm/irc/config/CommandAliasManager.java",
-            "git_status": " M",
-            "sha256": "33c4b5add4f6cc94f75555bb302fc126d1fbd6ede5c1dbc81853bc36d13d0e25"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/config/NotificationRuleManager.java",
-            "git_status": " M",
-            "sha256": "890e8f49036e89257b74915ed6c1b929c8961d177d4b2541f4b3fe05818cf8c7"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/config/RestoreSafety.java",
-            "git_status": " M",
-            "sha256": "b6a56f21a3668798271ea742347eeff840cd3de70d480e994164cfdd2674959c"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/identity/IdentityArchive.java",
-            "git_status": " M",
-            "sha256": "d16fe41a43fc4f582df3bcb15d5666f6af94c1ec79bb12a80aee5d22fa8342f5"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/identity/PrivateHistoryManager.java",
-            "git_status": " M",
-            "sha256": "e7dc34245d40c276d3eba3593db1c17bca5fdedd8e46b7908deb0c21202ea3d0"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/lua/HarvesterPurgeActivity.java",
+            "path": "app/src/main/res/values-es/strings_backup.xml",
             "git_status": "??",
-            "sha256": "8db5054d4def317142f68114f03f25a4211c5faa7442747e1d586f1a28442713"
+            "sha256": "78e0708e49248ce6be8d0baad8a470b9cf2d3e9e7c23f3f182953ea09055876f"
           },
           {
-            "path": "app/src/main/java/io/mrarm/irc/lua/LuaAutoModInbox.java",
-            "git_status": " M",
-            "sha256": "f97569f8377990fe6c7435656e0ed95ed788f9f6235cc226277de0601799f3df"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/lua/LuaAutoModStatsStorage.java",
-            "git_status": " M",
-            "sha256": "7341b5dab62a9b65693e15961b8cac8f0854b1101d730ee8ea649c16032e9428"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/lua/LuaAutoModStorage.java",
-            "git_status": " M",
-            "sha256": "58b1f5c726730880f6da5fff416c731c07f6f2ff573017fd9b8f47266374d260"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/lua/LuaScriptDispatcher.java",
-            "git_status": " M",
-            "sha256": "07474f82164f17e398f4305e099958d600027c482aa36202cdfe015501049ddc"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/lua/LuaScriptJournal.java",
-            "git_status": " M",
-            "sha256": "c3b5a89d084738bff3f7a4670da934d58367aadea999516a4390b49f2d0e72e4"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/lua/LuaScriptStore.java",
-            "git_status": " M",
-            "sha256": "80fd5b9fd10457c2aebdff7a69c06e5bf476752c370975198c06987278697366"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/setup/BackupActivity.java",
-            "git_status": " M",
-            "sha256": "02149f77fdbd41e0867e7cce39cb80277de5b0323ff3f59c9769b97d1e3b6928"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/setup/BackupCategoryDialog.java",
+            "path": "app/src/main/res/values-fi/strings_backup.xml",
             "git_status": "??",
-            "sha256": "500b1ee171b3fdbf85e83f457bea4dad8e333d6748b48affde9bf1b679e7b1e1"
+            "sha256": "9e3a037b9accefd71688eca434c005422d7588bfc65c1de9e604096f9f8e78fa"
           },
           {
-            "path": "app/src/main/java/io/mrarm/irc/setup/BackupPasswordActivity.java",
-            "git_status": " M",
-            "sha256": "188338274d3585e538cd3aafee46e353f654350cb50fbd2d3630aa22de1ebdef"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/setup/BackupProgressActivity.java",
-            "git_status": " M",
-            "sha256": "57fe4aea1c51763dd24b736f3fe2d21b87b4d4c8fabf3ae3ac4d7f0776e09eb0"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/util/BackupArchive.java",
-            "git_status": " M",
-            "sha256": "68e2d51eb9ce11382023eff5e1b2dac1d44e86d1198c2c5fa2ce84413ab6b367"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/util/BackupManifest.java",
+            "path": "app/src/main/res/values-fr/strings_backup.xml",
             "git_status": "??",
-            "sha256": "be67a5513f0dd2a78818575f7394de2ed85b098973cae22f249dac7e0c816f87"
+            "sha256": "8fc3aaca2f1e7732452db1006836c6c92a33a72b7d4d7081b0ee94916aa037b5"
           },
           {
-            "path": "app/src/main/java/io/mrarm/irc/util/theme/ThemeBackup.java",
-            "git_status": " M",
-            "sha256": "89d125b06dc81cbfdebc5252dd788e5bc02edb9e4e60032d699d851d205e2b19"
-          },
-          {
-            "path": "app/src/main/res/values/strings_backup.xml",
+            "path": "app/src/main/res/values-it/strings_backup.xml",
             "git_status": "??",
-            "sha256": "8ffb0a6b93c6bbb308ec5c9a3700d25fef1dd5127d4520a3c1225d9de218dd86"
+            "sha256": "be91ea3b66a5578f45a069c9af563efe4f9eef2a6b81c5d7d281e1adafe64e4b"
           },
           {
-            "path": "app/src/main/res/xml/backup_rules.xml",
-            "git_status": " M",
-            "sha256": "2c314327479c0347356f09f357a948c248d4a11326d27f54048f806d649d949e"
-          },
-          {
-            "path": "app/src/main/res/xml/data_extraction_rules.xml",
-            "git_status": " M",
-            "sha256": "784d9ac9ed6b550b8764564b60138893ece89f9ce72a6f7238931c7297a4716b"
-          },
-          {
-            "path": "app/src/test/java/io/mrarm/chatlib/android/storage/SQLitePrivateHistoryTest.java",
-            "git_status": " M",
-            "sha256": "75468ec6cea742488f6e77b3ce4675ed3d8042b8898f1789455fc64c8cd8990d"
-          },
-          {
-            "path": "app/src/test/java/io/mrarm/irc/config/BackupManagerTest.java",
-            "git_status": " M",
-            "sha256": "df302311ff93aa2dd67d348792ed52e5cf3e04d2ff76549d8a951d8019fcc179"
-          },
-          {
-            "path": "app/src/test/java/io/mrarm/irc/config/RestoreSafetyTest.java",
-            "git_status": " M",
-            "sha256": "26022a22ab945b0fdab6cad5247c1ac67b154d612acae3f20933fb2a46e470f6"
-          },
-          {
-            "path": "app/src/test/java/io/mrarm/irc/identity/IdentityArchiveBrowserTest.java",
-            "git_status": " M",
-            "sha256": "377df14a0425ba3768a95d56435738eb2517e181161688940658f448da9b3c1d"
-          },
-          {
-            "path": "app/src/test/java/io/mrarm/irc/lua/LuaAppUpgradeTest.java",
-            "git_status": " M",
-            "sha256": "35c34d394d45163eae3daba00f09318ca1255febcdfc58db6dc8a82286ca530f"
-          },
-          {
-            "path": "app/src/test/java/io/mrarm/irc/lua/LuaAutoModInboxTest.java",
-            "git_status": " M",
-            "sha256": "44ff15c7f7776c50f5cd81a7f599c33f19a52c20bea824610e9ec6d294888ff9"
-          },
-          {
-            "path": "app/src/test/java/io/mrarm/irc/lua/LuaScriptBackupTest.java",
-            "git_status": " M",
-            "sha256": "4858a495ef722f0467ee17bf5b57db07131f1afd21921d28a37b763977320401"
-          },
-          {
-            "path": "app/src/test/java/io/mrarm/irc/lua/LuaScriptJournalTest.java",
-            "git_status": " M",
-            "sha256": "9a2b6acca1aa9ea24192c3e77bf4af114bf71805b2424b167cf3853781f31b0c"
-          },
-          {
-            "path": "app/src/test/java/io/mrarm/irc/lua/LuaScriptStorageTest.java",
-            "git_status": " M",
-            "sha256": "ee7c8b8256d0b52ec3bb8f4df876f653fe43eb6bf6bbecda7fcff4218eb1d645"
-          },
-          {
-            "path": "app/src/test/java/io/mrarm/irc/util/BackupArchiveTest.java",
-            "git_status": " M",
-            "sha256": "c4e4c98b6c4fd8c2f4ec7e0171c10febc5ca36623e473bcab2fb98001fbc4b5d"
-          },
-          {
-            "path": "docs/README.md",
-            "git_status": " M",
-            "sha256": "3971a59a590caabe2e9a61bfda695bfa8014c9a6f9f4f8f840e8e961f7ec546a"
-          },
-          {
-            "path": "docs/backup/RESTORE_POLICY.md",
+            "path": "app/src/main/res/values-pl/strings_backup.xml",
             "git_status": "??",
-            "sha256": "428929de6c5b33a1e088f8ce5b7199e729edb24abdb111e0a684211e7fc2b828"
+            "sha256": "8e85132080e2b926ba1213a97b0312dbb68e330dbce2f315cb26c47884c2398d"
           },
           {
-            "path": "docs/backup/backup-persistence.yml",
+            "path": "app/src/main/res/values-pt-rBR/strings_backup.xml",
             "git_status": "??",
-            "sha256": "54fcfccd8fb34c04ca1a669bd3140331b65a30a6be1a542a6b799658a18759b2"
+            "sha256": "d9df9d69cb1d19df16c957f345e04d8ac11e311e74059175e87bc360924d4198"
           },
           {
-            "path": "docs/identity-engine.md",
-            "git_status": " M",
-            "sha256": "f73cec3e1d332676fc12d261c2bd98b05b191161a5de38bd7138195609dec45b"
-          },
-          {
-            "path": "docs/lua-examples/HARVESTER.md",
-            "git_status": " M",
-            "sha256": "4520f9e04bf4042d271a76bb5a409653502a243a768ed0c8137a8ceb3b429bd2"
-          },
-          {
-            "path": "tools/check_backup_persistence_catalog.py",
+            "path": "app/src/main/res/values-ro/strings_backup.xml",
             "git_status": "??",
-            "sha256": "9b4b0d5ac2f36e0ab557cb8e20c00323a4d4eabce441edac83f818b38b4dcbb0"
+            "sha256": "9d73c381b9fbe925dc05c7f61c4b071807cb3b88a78fd3f72b9a89edcbddf37d"
+          },
+          {
+            "path": "tools/translation_structure_audit.py",
+            "git_status": " M",
+            "sha256": "6e40e96d42cb5c12d9182d46a055575f01b4fdc1b51ded3a6109e03bc0300704"
           }
         ]
       },
@@ -4586,6 +4396,19 @@
       "at": "2026-12-31T17:52:14Z",
       "details": {
         "checkpoint_sequence": 8
+      }
+    },
+    {
+      "seq": 179,
+      "revision": 157,
+      "task_id": "BACKUP-01",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T18:02:07Z",
+      "details": {
+        "checkpoint_sequence": 9
       }
     }
   ]

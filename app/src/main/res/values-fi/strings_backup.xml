@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_categories_title">Varmuuskopion luokat</string>
+    <string name="backup_category_interface">Käyttöliittymä</string>
+    <string name="backup_category_interface_desc">Teemat, esiasetukset, fontit ja visuaaliset asetukset.</string>
+    <string name="backup_category_servers">IRC-palvelimet</string>
+    <string name="backup_category_servers_desc">Palvelimet ja siirrettävät palvelinasetukset.</string>
+    <string name="backup_category_identity">Identiteettiarkisto</string>
+    <string name="backup_category_identity_desc">IEv2-arkisto ja keräysasetukset.</string>
+    <string name="backup_category_pvt">Yksityiset keskustelut</string>
+    <string name="backup_category_pvt_desc">Edellyttää IRC-palvelimia ja identiteettiarkistoa.</string>
+    <string name="backup_category_public">Julkiset keskustelut</string>
+    <string name="backup_category_public_desc">Edellyttää IRC-palvelimia.</string>
+    <string name="backup_category_automation">Automaatio ja skriptit</string>
+    <string name="backup_category_automation_desc">Lua, AutoMod ja Harvester; edellyttää IRC-palvelimia.</string>
+    <string name="backup_category_general">Yleiset asetukset ja palvelut</string>
+    <string name="backup_category_general_desc">Yleiset asetukset ja palvelut.</string>
+    <string name="backup_categories_selected">Valittu: %1$d / 7. Riippuvaiset luokat edellyttävät ylempiä luokkia.</string>
+    <string name="backup_select_all">Valitse kaikki</string>
+    <string name="backup_deselect_all">Poista kaikki valinnat</string>
+    <string name="backup_continue">Jatka</string>
+    <string name="backup_restore_retention_title">Vahvista säilytysasetukset</string>
+    <string name="backup_restore_retention_message">Tuodut asetukset ovat rajoittavampia ja voivat poistaa tietoja myöhemmän ylläpidon aikana:
+%1$s</string>
+    <string name="backup_restore_retention_apply">Ota asetukset käyttöön</string>
+    <string name="backup_restore_retention_cancel">Peruuta</string>
+    <string name="harvester_purge_title">Vahvista Harvesterin tyhjennys</string>
+    <string name="harvester_purge_scope_network">tämän verkon aktiiviset ja arkistoidut lokit</string>
+    <string name="harvester_purge_scope_all">kaikkien verkkojen aktiiviset ja arkistoidut lokit</string>
+    <string name="harvester_purge_message">Poistetaanko %1$s?
+Arvioitu vapautuva tila: %2$s.
+
+Skriptit, asetukset, AutoMod-tilastot, identiteetit ja muut sovellustiedot säilytetään.</string>
+    <string name="harvester_purge_delete">Poista lokit</string>
+    <string name="harvester_purge_unavailable">Harvesterin tyhjennys ei ole käytettävissä</string>
+    <string name="harvester_purge_success_network">Harvester-lokit poistettu nykyisestä verkosta (%1$d tiedostoa, %2$d tavua, %3$d jonotettua lisäystä hylätty).</string>
+    <string name="harvester_purge_success_all">Harvester-lokit poistettu kaikista verkoista (%1$d tiedostoa, %2$d tavua, %3$d jonotettua lisäystä hylätty).</string>
+    <string name="harvester_purge_failed">Harvester-lokien poisto epäonnistui: %1$s</string>
+</resources>

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_categories_title">Sicherungskategorien</string>
+    <string name="backup_category_interface">Oberfläche</string>
+    <string name="backup_category_interface_desc">Designs, Presets, Schriftarten und Anzeigeeinstellungen.</string>
+    <string name="backup_category_servers">IRC-Server</string>
+    <string name="backup_category_servers_desc">Server und übertragbare Servereinstellungen.</string>
+    <string name="backup_category_identity">Identitätsarchiv</string>
+    <string name="backup_category_identity_desc">IEv2-Archiv und Erfassungseinstellungen.</string>
+    <string name="backup_category_pvt">Private Unterhaltungen</string>
+    <string name="backup_category_pvt_desc">Erfordert IRC-Server und Identitätsarchiv.</string>
+    <string name="backup_category_public">Öffentliche Chats</string>
+    <string name="backup_category_public_desc">Erfordert IRC-Server.</string>
+    <string name="backup_category_automation">Automatisierung und Skripte</string>
+    <string name="backup_category_automation_desc">Lua, AutoMod und Harvester; erfordert IRC-Server.</string>
+    <string name="backup_category_general">Allgemeine Einstellungen und Dienste</string>
+    <string name="backup_category_general_desc">Allgemeine Einstellungen und Dienste.</string>
+    <string name="backup_categories_selected">Ausgewählt: %1$d von 7. Abhängige Kategorien benötigen ihre übergeordneten Kategorien.</string>
+    <string name="backup_select_all">Alle auswählen</string>
+    <string name="backup_deselect_all">Auswahl aufheben</string>
+    <string name="backup_continue">Weiter</string>
+    <string name="backup_restore_retention_title">Aufbewahrungseinstellungen bestätigen</string>
+    <string name="backup_restore_retention_message">Die importierten Einstellungen sind restriktiver und können bei späterer Wartung Daten löschen:
+%1$s</string>
+    <string name="backup_restore_retention_apply">Einstellungen übernehmen</string>
+    <string name="backup_restore_retention_cancel">Abbrechen</string>
+    <string name="harvester_purge_title">Harvester-Löschung bestätigen</string>
+    <string name="harvester_purge_scope_network">aktive und archivierte Journale für dieses Netzwerk</string>
+    <string name="harvester_purge_scope_all">aktive und archivierte Journale für alle Netzwerke</string>
+    <string name="harvester_purge_message">%1$s löschen?
+Voraussichtlich freizugebender Speicher: %2$s.
+
+Skripte, Einstellungen, AutoMod-Statistiken, Identitäten und andere App-Daten bleiben erhalten.</string>
+    <string name="harvester_purge_delete">Journale löschen</string>
+    <string name="harvester_purge_unavailable">Harvester-Löschung nicht verfügbar</string>
+    <string name="harvester_purge_success_network">Harvester-Journale für das aktuelle Netzwerk gelöscht (%1$d Dateien, %2$d Byte, %3$d ausstehende Anhänge verworfen).</string>
+    <string name="harvester_purge_success_all">Harvester-Journale für alle Netzwerke gelöscht (%1$d Dateien, %2$d Byte, %3$d ausstehende Anhänge verworfen).</string>
+    <string name="harvester_purge_failed">Harvester-Journale konnten nicht gelöscht werden: %1$s</string>
+</resources>

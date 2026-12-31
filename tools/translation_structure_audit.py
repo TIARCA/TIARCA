@@ -213,6 +213,7 @@ def main():
                        "strings_server_onboarding.xml",
                        "strings_simosnap_verification.xml",
                        "strings_tiarca_0912.xml",
+                       "strings_backup.xml",
                        "strings_chat_background.xml",
                        "strings_group_a.xml",
                        "strings_group_b.xml",
