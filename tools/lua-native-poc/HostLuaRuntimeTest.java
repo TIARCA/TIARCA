@@ -605,18 +605,18 @@ public final class HostLuaRuntimeTest {
         long t = 1794400000L;
         check(v4Event("message", "Mario", "before opt in", t, "", "*").length == 1,
                 "Harvester starts OFF");
-        check("OK".equals(v4Event("command", "me", "harvester add #room", t, null, "")[0]),
-                "Harvester explicit channel");
-        check("OK".equals(v4Event("command", "me", "harvester on", t, null, "")[0]),
-                "Harvester start");
+        String[] addRoom=v4Event("command", "me", "harvester add #room", t, null, "");
+        check("OK".equals(addRoom[0])&&!java.util.Arrays.asList(addRoom).contains("query"),
+                "Harvester explicit channel is passive");
+        String[] start=v4Event("command", "me", "harvester on", t, null, "");
+        check("OK".equals(start[0])&&!java.util.Arrays.asList(start).contains("query"),
+                "Harvester start does not query a roster");
         byte[][] empty = new byte[0][];
         String[] rosterReply = harvesterEvent("identity", "", "r ok 1 -1 1", "harv-1-1", t,
                 empty, new byte[][]{bytes("Initial"),bytes("@"),bytes("otherident"),bytes("other.host"),bytes("acct")},
                 new byte[][]{bytes("1Initial Name")}, new byte[][]{bytes("+b"),bytes("*!*@bad.host"),bytes("LIST")}, "");
-        String snapshot = java.util.Arrays.toString(rosterReply);
-        check("OK".equals(rosterReply[0]) && snapshot.contains("snapshot_modes") &&
-                snapshot.contains("bad.host") && snapshot.contains("Initial Name") &&
-                snapshot.contains("snapshot_end"), "Snapshot includes cached public modes and roster realname");
+        check(rosterReply.length==1 && "OK".equals(rosterReply[0]),
+                "Identity/roster events are passive and never create Harvester snapshots");
         String first = harvesterLine(v4Event("message", "Mario", "hello \"world\"", t+1, "+", "*"));
         String second = harvesterLine(v4Event("message", "Mario", "hello \"world\"", t+2, "+", "*"));
         check(first.contains("\"type\":\"message\"") && first.contains("\"defs\"") &&
@@ -666,8 +666,16 @@ public final class HostLuaRuntimeTest {
         String[] partialExport = v4Event("command","me","harvester export 6",t+4,null,"");
         check(java.util.Arrays.asList(partialExport).contains("export") && java.util.Arrays.asList(partialExport).contains("hours:6"), "Six hour export action");
         check(!java.util.Arrays.asList(v4Event("command","me","harvester export -1",t+4,null,"")).contains("export"), "Invalid export cannot trigger action");
-        check(java.util.Arrays.toString(v4Event("command","me","harvester stats",t+4,null,"")).contains("jstats"),
-                "Stats requests host disk counters");
+        check(java.util.Arrays.toString(v4Event("command","me","harvester status",t+4,null,"")).contains("jstats"),
+                "Unified status requests active/archive disk counters");
+        String[] fullStatus=harvesterEvent("journal_status","","10 25 3 4 5 6 7","stats",t+4,
+                empty,empty,empty,null,"");
+        String displayedStatus=java.util.Arrays.toString(fullStatus);
+        check(displayedStatus.contains("active network: 10 B")&&
+                displayedStatus.contains("all Harvester data (all networks and archives): 25 B"),
+                "Unified status displays active and archived totals");
+        check(!java.util.Arrays.toString(v4Event("command","me","harvester stats",t+4,null,"")).contains("jstats"),
+                "Removed stats command does not request status counters");
         check("OK".equals(harvesterEvent("journal_status","","append_failed","error",t+4,empty,empty,empty,null,"")[0]),
                 "Journal failure is handled without recursive write");
         String recovery = harvesterLine(v4Event("message","Mario","after failed append",t+4,"+","*"));
@@ -682,12 +690,13 @@ public final class HostLuaRuntimeTest {
         String after = harvesterLine(v4Event("message", "Mario", "after restart", t+5, "+", "*"));
         check(after.contains("\"epoch\":2") && after.contains("\"defs\""),
                 "Persisted activation and new epoch with self-contained definitions after reload");
-        check(!java.util.Arrays.asList(v4Event("command","me","harvester exportreset",t+6,null,"")).contains("rotate"),
-                "Harvester rotation requires confirm");
-        check(java.util.Arrays.asList(v4Event("command","me","harvester exportreset confirm",t+6,null,"")).contains("rotate"),
-                "Harvester confirmed rotation requests host archive");
-        check(java.util.Arrays.asList(v4Event("command","me","harvester archive confirm",t+6,null,"")).contains("archive"),
-                "Harvester can recover saved archive");
+        for(String removed:new String[]{"snapshot #room","channels","clear confirm","archive confirm","exportreset confirm"}) {
+            String[] response=v4Event("command","me","harvester "+removed,t+6,null,"");
+            check(!java.util.Arrays.asList(response).contains("rotate")&&
+                    !java.util.Arrays.asList(response).contains("archive")&&
+                    !java.util.Arrays.asList(response).contains("export"),
+                    "Removed Harvester command is not dispatched: "+removed);
+        }
         check("OK".equals(v4Event("command", "me", "harvester off", t+6, null, "")[0]), "Harvester stop");
         check(v4Event("message", "Mario", "after stop", t+7, "", "*").length == 1,
                 "No journal when off");
@@ -696,12 +705,15 @@ public final class HostLuaRuntimeTest {
             check("OK".equals(added[0]) && java.util.Arrays.toString(added).contains("add #extra"+i),
                     "Harvester channel beyond former count cap");
         }
-        check(java.util.Arrays.toString(v4Event("command","me","harvester status",t+9,null,""))
-                .contains("channels: 41"),"All channels retained");
+        String persistedConfig=automodStorage.get("h.cfg.test-server");
+        check(persistedConfig!=null&&persistedConfig.contains("#extra39")&&persistedConfig.contains("#room"),
+                "All channels retained");
         NativeLuaRuntime.unload(OTHER);
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER,script))),"Harvester channel reload");
-        check(java.util.Arrays.toString(v4Event("command","me","harvester channels 7",t+10,null,""))
-                .contains("Page 7/7"),"Dynamic channel pages after reload");
+        String[] fullList=v4Event("command","me","harvester list",t+10,null,"");
+        String allChannels=java.util.Arrays.toString(fullList);
+        check(allChannels.contains("#extra0")&&allChannels.contains("#extra39")&&allChannels.contains("#room")&&
+                !allChannels.contains("Page "),"List returns every configured channel without pagination");
         NativeLuaRuntime.unload(OTHER);
         java.util.List<String> full=new java.util.ArrayList<>();
         for(int i=0;i<126;i++)full.add("#"+String.format(java.util.Locale.ROOT,"%03d",i)+"x".repeat(60));
@@ -709,9 +721,9 @@ public final class HostLuaRuntimeTest {
         check("OK".equals(decode(NativeLuaRuntime.load(OTHER,script))),"Harvester full quota reload");
         String rejected=java.util.Arrays.toString(v4Event("command","me","harvester add #overflow",t+11,null,""));
         check(rejected.contains("Configuration not saved"),"Quota rejection is visible: "+rejected);
-        check(java.util.Arrays.toString(v4Event("command","me","harvester status",t+12,null,""))
-                .contains("channels: 126"),"Rejected addition does not change configuration");
-        check(!automodStorage.get("h.cfg.test-server").contains("#overflow"),"Rejected addition not persisted");
+        check(automodStorage.get("h.cfg.test-server").contains("#125")&&
+                !automodStorage.get("h.cfg.test-server").contains("#overflow"),
+                "Rejected addition does not change configuration");
         NativeLuaRuntime.unload(OTHER);
         automodStorage.clear(); HostAutoModSamples.clear();
         automodActive = false;
@@ -1963,6 +1975,6 @@ public final class HostLuaRuntimeTest {
                 new byte[0][], false, false, new byte[0][], false) == null,
                 "Unloaded script must disappear");
         NativeLuaRuntime.clear();
-        System.out.println("Native Lua script JNI: commands, channel snapshots and sandbox acceptance passed.");
+    System.out.println("Native Lua script JNI: commands, passive collection and full channel listing passed.");
     }
 }

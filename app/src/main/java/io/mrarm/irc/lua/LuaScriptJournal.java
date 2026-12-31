@@ -20,7 +20,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
-import java.util.UUID;
 
 /** Parent-only validated JSONL appends with storage consent; no moderation parsing. */
 final class LuaScriptJournal {
@@ -120,6 +119,26 @@ final class LuaScriptJournal {
 
     synchronized long size(String script, String server) {
         return file(script, server).length();
+    }
+
+    /** Total retained Harvester data for a script, including every network archive. */
+    synchronized long totalBytes(String script) throws IOException {
+        if(!LuaScriptStorage.validId(script))throw new IOException("Invalid journal scope");
+        File root=new File(new File(context.getFilesDir(),"lua_journals"),script);
+        if(!root.exists())return 0;
+        if(!root.isDirectory())throw new IOException("Journal path is not a directory");
+        long bytes=0;File[] entries=root.listFiles();
+        if(entries==null)throw new IOException("Cannot enumerate journal files");
+        for(File entry:entries) {
+            if(entry.isFile()&&entry.getName().endsWith(".jsonl"))bytes+=entry.length();
+            else if(entry.isDirectory()&&"archives".equals(entry.getName())) {
+                File[] archives=entry.listFiles();
+                if(archives==null)throw new IOException("Cannot enumerate journal archives");
+                for(File archive:archives)if(archive.isFile()&&archive.getName().endsWith(".jsonl"))
+                    bytes+=archive.length();
+            }
+        }
+        return bytes;
     }
 
     /** Delete only active and archived journal files for the requested script scope. */
@@ -248,121 +267,6 @@ final class LuaScriptJournal {
             throw new IOException("Invalid timestamped JSONL journal", error);
         }
         if (!any) throw new IOException("No journal records in requested interval");
-    }
-
-    /** Rename to durable private archive before sharing; cancelled chooser cannot erase it. */
-    synchronized File rotate(String script, String server, String scriptName, String networkName) throws IOException {
-        return copyForSharing(rotateArchive(script, server), script, server, scriptName, networkName);
-    }
-
-    /** Rotate before next append without cache copy. */
-    synchronized File rotateArchive(String script, String server) throws IOException {
-        File current = file(script, server);
-        if (!current.isFile() || current.length() == 0)
-            throw new IOException("No journal records to rotate");
-        File directory = new File(current.getParentFile(), "archives");
-        if (!directory.isDirectory() && !directory.mkdirs())
-            throw new IOException("Cannot create journal archive directory");
-        File archive = new File(directory, server + "-" +
-                System.currentTimeMillis() + "-" + UUID.randomUUID() + ".jsonl");
-        // Atomic rename before share; copy failure preserves archive.
-        Files.move(current.toPath(), archive.toPath(), StandardCopyOption.ATOMIC_MOVE);
-        return archive;
-    }
-
-    /** Recover latest archive after interrupted share. */
-    synchronized File snapshotLastArchive(String script, String server, String scriptName, String networkName) throws IOException {
-        return copyForSharing(latestArchive(script, server), script, server, scriptName, networkName);
-    }
-
-    synchronized File latestArchive(String script, String server) throws IOException {
-        File directory = new File(file(script, server).getParentFile(), "archives");
-        File[] candidates = directory.listFiles((dir, name) ->
-                name.startsWith(server + "-") && name.endsWith(".jsonl"));
-        if (candidates == null || candidates.length == 0)
-            throw new IOException("No previous journal archive");
-        java.util.Arrays.sort(candidates, java.util.Comparator.comparing(File::getName));
-        return requireArchive(script, server, candidates[candidates.length - 1].getName());
-    }
-
-    /** Resolve exact archive within script/network. */
-    File requireArchive(String script, String server, String name) throws IOException {
-        File directory = new File(file(script, server).getParentFile(), "archives");
-        if (name == null || !name.matches(java.util.regex.Pattern.quote(server)
-                + "-[0-9]+-[0-9a-fA-F-]{36}\\.jsonl"))
-            throw new IOException("Invalid archive name");
-        File archive = new File(directory, name);
-        if (!archive.getCanonicalFile().equals(archive.getAbsoluteFile()) ||
-                !archive.isFile() || archive.length() == 0)
-            throw new IOException("Archive unavailable");
-        return archive;
-    }
-
-    static String archiveExportName(String scriptName, String networkName, File archive) {
-        return safeLabel(scriptName, "tiarca-journal") + "-" +
-                safeLabel(networkName, "network") + "-" +
-                new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date(archive.lastModified()))
-                + "-archive.jsonl";
-    }
-
-    /** Verify saved destination, not chooser; immutable archive only. */
-    static String copyVerified(File archive, java.io.OutputStream destination,
-                               java.util.concurrent.Callable<java.io.InputStream> reopen) throws IOException {
-        if (destination == null) throw new IOException("Cannot open destination");
-        String expected;
-        try (java.io.OutputStream out = destination;
-             java.io.InputStream in = new java.io.FileInputStream(archive)) {
-            expected = digest(in, out);
-            out.flush();
-        }
-        try (java.io.InputStream saved = reopen.call()) {
-            if (saved == null || !expected.equals(digest(saved, null)))
-                throw new IOException("Saved file does not match archive");
-        } catch (IOException error) { throw error; }
-        catch (Exception error) { throw new IOException("Cannot verify saved file", error); }
-        return expected;
-    }
-
-    private static String digest(java.io.InputStream in, java.io.OutputStream out) throws IOException {
-        final java.security.MessageDigest md;
-        try { md = java.security.MessageDigest.getInstance("SHA-256"); }
-        catch (java.security.NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
-        byte[] buffer = new byte[64 * 1024];
-        int n;
-        while ((n = in.read(buffer)) != -1) {
-            md.update(buffer, 0, n);
-            if (out != null) out.write(buffer, 0, n);
-        }
-        StringBuilder hex = new StringBuilder(64);
-        for (byte b : md.digest()) hex.append(String.format(Locale.ROOT, "%02x", b & 255));
-        return hex.toString();
-    }
-
-    /** Confirmed deletion rechecks exact source digest. */
-    void deleteConfirmedArchive(String script, String server, String name, String verifiedDigest)
-            throws IOException {
-        File archive = requireArchive(script, server, name);
-        if (verifiedDigest == null || !verifiedDigest.matches("[0-9a-f]{64}"))
-            throw new IOException("Export not verified");
-        try (java.io.InputStream in = new java.io.FileInputStream(archive)) {
-            if (!verifiedDigest.equals(digest(in, null)))
-                throw new IOException("Archive changed since export");
-        }
-        Files.delete(archive.toPath());
-    }
-
-    private File copyForSharing(File source, String script, String server,
-                                String scriptName, String networkName) throws IOException {
-        File output = exportFile(script, server, scriptName, networkName,
-                System.currentTimeMillis() / 1000L, "archive");
-        boolean ok = false;
-        try {
-            Files.copy(source.toPath(), output.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            ok = true;
-            return output;
-        } finally {
-            if (!ok) output.delete();
-        }
     }
 
     void share(File snapshot) {

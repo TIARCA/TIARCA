@@ -25,10 +25,8 @@
 | `tiarca.storage.set(chiave, valore)` | Richiede salvataggio stringa UTF-8 | Dati persistenti |
 | `tiarca.storage.delete(chiave)` | Richiede cancellazione | Dati persistenti |
 | `tiarca.journal.append(json)` | Aggiunge una riga JSONL privata dello script alla rete dell'evento, senza limite circolare | Dati persistenti; callback |
-| `tiarca.journal.stats()` | Byte del file e contatori limitati di scritture/errori via `journal_status` | Dati persistenti; comando locale |
+| `tiarca.journal.stats()` | Stato del journal, byte del file attivo, byte complessivi di journal attivi e archiviati e contatori limitati via `journal_status` | Dati persistenti; comando locale |
 | `tiarca.journal.export(hours?)` | Richiede selettore Android per il JSONL della rete corrente, completo o ultime 1–8760 ore | Dati persistenti; comando locale |
-| `tiarca.journal.rotate()` | Archivia senza distruggere il JSONL attivo e richiede la condivisione Android; le nuove righe partono da un registro vuoto | Dati persistenti; comando locale |
-| `tiarca.journal.export_archive()` | Riesporta l'ultimo archivio privato conservato dopo la rotazione | Dati persistenti; comando locale |
 | `tiarca.last_message(canale, nick, token)` | Cerca nella cronologia pubblica SQLite conservata a blocchi, fermandosi al primo messaggio corrispondente non successivo all'evento; invia `history` solo allo script richiedente | Dati persistenti + Identità; dopo evento `kick`, `ban`, `moderation_log`; stesso canale |
 | `tiarca.kick(canale, nick, motivo)` | Richiede KICK | Moderazione; OP |
 | `tiarca.eject(canale, nick, motivo)` | Espulsione manuale: due `TBAN` da `6h` limitati all'host ridotto (`N:*!*@host` per bloccare i cambi nick, `m:U:*!*@host` per il mute), eventuale `-v`, KICK e ban senza scadenza `R:account` se osservato, `nick!*@*` e `account!*@*` se diverso. Non imposta né rimuove il `+N` globale del canale. Richiede extban InspIRCd `N`, `m`, `U` (e `R` per account) e un host osservato; cloak non riducibili, IPv6 e host corti usano l'host intero. Se manca l'host, viene richiesto WHOIS e verificata la continuità dell'identità prima di moderare | Identità e Moderazione; OP; solo comando locale |

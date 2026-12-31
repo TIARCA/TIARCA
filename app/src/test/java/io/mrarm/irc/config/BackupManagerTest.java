@@ -176,6 +176,126 @@ public class BackupManagerTest {
         archive.clear();io.mrarm.irc.identity.IdentityArchiveSettings.setEnabled(context,false);
     }
 
+    @Test public void cleanInstallRestoreKeepsPvtContinuityAcrossNicknamesAndRepeatedImport() throws Exception {
+        io.mrarm.irc.identity.IdentityArchive archive=io.mrarm.irc.identity.IdentityArchive.get(context);
+        io.mrarm.irc.identity.IdentityArchiveSettings.setEnabled(context,true);
+        assertTrue(archive.clear());
+        ServerConfigData server=createOrderedServer("PVT restore");
+        String network="network:"+server.uuid;
+        long now=System.currentTimeMillis();
+        io.mrarm.irc.identity.IdentityRecognition.Sample first=new io.mrarm.irc.identity.IdentityRecognition.Sample(
+                network,io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,"PeerOld","oldIdent","old.host","verified-account",now);
+        io.mrarm.irc.identity.IdentityRecognition.Sample second=new io.mrarm.irc.identity.IdentityRecognition.Sample(
+                network,io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,"PeerNew","newIdent","new.host","verified-account",now+1);
+        assertTrue(archive.recordRecognitionBatch(java.util.Arrays.asList(
+                new io.mrarm.irc.identity.IdentityRecognition.Event(first),
+                new io.mrarm.irc.identity.IdentityRecognition.Event(second)),archive.generation()));
+        long identity=archive.findConsolidatedIdentity(first,now+2);
+        assertTrue(identity>0);
+        assertEquals(identity,archive.findConsolidatedIdentity(second,now+2));
+        String archiveUuid=archive.archiveInstance();
+
+        java.io.File logDir=ServerConfigManager.getInstance(context).getServerChatLogDir(server.uuid);
+        Files.createDirectories(logDir.toPath());
+        io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi storage=
+                new io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi(logDir);
+        io.mrarm.chatlib.irc.ServerConnectionData liveData=new io.mrarm.chatlib.irc.ServerConnectionData();
+        notePeer(liveData,"PeerOld","oldIdent","old.host","verified-account");
+        notePeer(liveData,"PeerNew","newIdent","new.host","verified-account");
+        io.mrarm.irc.identity.PrivateHistoryRouter liveRouter=new io.mrarm.irc.identity.PrivateHistoryRouter(
+                context,liveData,()->network,server.uuid.toString());
+        storage.setPrivateHistoryRouter(liveRouter::capture);
+        try {
+            storage.addMessage("PeerOld",new io.mrarm.chatlib.dto.MessageInfo(null,new java.util.Date(now),
+                    "first-private-message",io.mrarm.chatlib.dto.MessageInfo.MessageType.NORMAL),null,null).get();
+            storage.addMessage("PeerNew",new io.mrarm.chatlib.dto.MessageInfo(null,new java.util.Date(now+1),
+                    "second-private-message",io.mrarm.chatlib.dto.MessageInfo.MessageType.NORMAL),null,null).get();
+            String owner=storage.getPrivateHistoryScope("PeerOld").get().owner;
+            assertEquals(owner,storage.getPrivateHistoryScope("PeerNew").get().owner);
+            assertTrue(owner.startsWith(archiveUuid+"/identity/"));
+
+            java.util.Set<String> selected=new java.util.HashSet<>(java.util.Arrays.asList("servers","identity","pvt"));
+            java.io.File combined=new java.io.File(temporaryFolder.getRoot(),"pvt-continuity.zip");
+            BackupManager.createBackup(context,combined,null,selected);
+
+            // A clean installation has no server stream or populated local Identity Engine.
+            storage.close();
+            ServerConfigManager.getInstance(context).deleteAllServers(true);
+            assertTrue(archive.clear());
+            BackupManager.restoreBackup(context,combined,null,selected);
+            assertEquals(archiveUuid,archive.archiveInstance());
+            assertTrue(archive.hasConsolidatedIdentity(identity));
+            assertEquals(identity,archive.findConsolidatedIdentity(first,now+2));
+            assertEquals(identity,archive.findConsolidatedIdentity(second,now+2));
+            assertEquals(server.uuid,ServerConfigManager.getInstance(context).getServers().get(0).uuid);
+
+            java.io.File restoredDir=ServerConfigManager.getInstance(context).getServerChatLogDir(server.uuid);
+            Files.createDirectories(restoredDir.toPath());
+            io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi restored=
+                    new io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi(restoredDir);
+            io.mrarm.chatlib.irc.ServerConnectionData restoredData=new io.mrarm.chatlib.irc.ServerConnectionData();
+            notePeer(restoredData,"PeerOld","oldIdent","old.host","verified-account");
+            notePeer(restoredData,"PeerNew","newIdent","new.host","verified-account");
+            io.mrarm.irc.identity.PrivateHistoryRouter restoredRouter=new io.mrarm.irc.identity.PrivateHistoryRouter(
+                    context,restoredData,()->network,server.uuid.toString());
+            restored.setPrivateHistoryRouter(restoredRouter::capture);
+            try {
+                assertEquals(owner,restored.getPrivateHistoryScope("PeerOld").get().owner);
+                assertEquals(owner,restored.getPrivateHistoryScope("PeerNew").get().owner);
+                assertPvtMessages(restored,"PeerOld");assertPvtMessages(restored,"PeerNew");
+
+                java.io.File foreignOwnerProbe=new java.io.File(temporaryFolder.getRoot(),"foreign-pvt-owner.sqlite");
+                archive.snapshotTo(foreignOwnerProbe);
+                try {
+                    archive.validateReplacement(foreignOwnerProbe,java.util.Collections.emptySet(),
+                            java.util.Collections.singleton("00000000-0000-0000-0000-000000000001/identity/"+identity));
+                    fail("A staged PVT owner from a different archive was accepted");
+                } catch(io.mrarm.irc.identity.IdentityArchiveImport.PrivateHistoryConflict expected) { }
+
+                // Re-import must retain the exact two records via history_imports deduplication.
+                BackupManager.restoreBackup(context,combined,null,selected);
+                assertPvtMessages(restored,"PeerOld");assertPvtMessages(restored,"PeerNew");
+                assertEquals(owner,restored.getPrivateHistoryScope("PeerOld").get().owner);
+                assertEquals(owner,restored.getPrivateHistoryScope("PeerNew").get().owner);
+
+                java.io.File settingsOnly=new java.io.File(temporaryFolder.getRoot(),"general-only-after-pvt.zip");
+                BackupManager.createBackup(context,settingsOnly,null,java.util.Collections.singleton("general"));
+                java.io.File identityBefore=new java.io.File(temporaryFolder.getRoot(),"identity-before-general.sqlite");
+                archive.snapshotTo(identityBefore);
+                String tmdb=DefaultPreferences.get(context).getString(QuickCommandSettings.PREF_TMDB_KEY,null);
+                BackupManager.restoreBackup(context,settingsOnly,null,java.util.Collections.singleton("general"));
+                java.io.File identityAfter=new java.io.File(temporaryFolder.getRoot(),"identity-after-general.sqlite");
+                archive.snapshotTo(identityAfter);
+                assertArrayEquals(Files.readAllBytes(identityBefore.toPath()),Files.readAllBytes(identityAfter.toPath()));
+                assertEquals(tmdb,DefaultPreferences.get(context).getString(QuickCommandSettings.PREF_TMDB_KEY,null));
+                assertEquals(owner,restored.getPrivateHistoryScope("PeerOld").get().owner);
+                assertEquals(owner,restored.getPrivateHistoryScope("PeerNew").get().owner);
+                assertPvtMessages(restored,"PeerOld");assertPvtMessages(restored,"PeerNew");
+            } finally { restored.close(); }
+        } finally {
+            try {storage.close();} catch(RuntimeException ignored) { }
+            ServerConfigManager.getInstance(context).deleteAllServers(true);
+            archive.clear();io.mrarm.irc.identity.IdentityArchiveSettings.setEnabled(context,false);
+        }
+    }
+
+    private static void notePeer(io.mrarm.chatlib.irc.ServerConnectionData data,String nick,
+            String ident,String host,String account) {
+        data.getIdentityCache().memberJoined("#room",nick);
+        data.getIdentityCache().note(nick,ident,host,account);
+    }
+
+    private static void assertPvtMessages(io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi storage,
+            String nick) throws Exception {
+        java.util.List<io.mrarm.chatlib.dto.MessageInfo> messages=storage.getMessages(
+                nick,20,new io.mrarm.chatlib.dto.MessageFilterOptions(),null,null,null).get().getMessages();
+        assertEquals(2,messages.size());
+        java.util.Set<String> bodies=new java.util.HashSet<>();
+        for(io.mrarm.chatlib.dto.MessageInfo message:messages)bodies.add(message.getMessage());
+        assertEquals(new java.util.HashSet<>(java.util.Arrays.asList(
+                "first-private-message","second-private-message")),bodies);
+    }
+
     @Test public void stricterRestoredRetentionIsDetectedBeforeAnyRestore() throws Exception {
         String retention=io.mrarm.irc.identity.PrivateHistoryManager.RETENTION;
         DefaultPreferences.get(context).edit().putInt(retention,30).commit();

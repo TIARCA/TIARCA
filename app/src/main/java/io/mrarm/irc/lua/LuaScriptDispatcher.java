@@ -2612,19 +2612,23 @@ public final class LuaScriptDispatcher {
             } else if ("jstats".equals(kind)) {
                 if (!script.allowStorage || !"command".equals(request.event) || !target.isEmpty() || !"1".equals(value)) continue;
                 io.post(() -> {
-                    String result = journal.status(script.id, request.server) + " " +
-                            metrics.count(INPUT_FULL) + " " +
-                            metrics.count(SLOT_FULL) + " " +
-                            metrics.count(IPC_FAILED);
-                    enqueueOnly("journal_status", request.server, "", "", result, "stats",
-                            System.currentTimeMillis()/1000, script.id);
+                    try {
+                        String result = journal.status(script.id, request.server) + " " +
+                                journal.totalBytes(script.id) + " " +
+                                metrics.count(INPUT_FULL) + " " +
+                                metrics.count(SLOT_FULL) + " " +
+                                metrics.count(IPC_FAILED);
+                        enqueueOnly("journal_status", request.server, "", "", result, "stats",
+                                System.currentTimeMillis()/1000, script.id);
+                    } catch (IOException error) {
+                        console.log(request.server,script.name,"Harvester status unavailable");
+                    }
                 });
-            } else if ("export".equals(kind)||"rotate".equals(kind)||"archive".equals(kind)) {
+            } else if ("export".equals(kind)) {
                 if(!script.allowStorage||!"command".equals(request.event)||!target.isEmpty())continue;
-                boolean export="export".equals(kind);
-                if(!("1".equals(value)||(export&&value.matches("hours:[1-9][0-9]{0,3}"))))continue;
+                if(!("1".equals(value)||value.matches("hours:[1-9][0-9]{0,3}")))continue;
                 int hours="1".equals(value)?0:Integer.parseInt(value.substring(6));
-                if(hours<=8760)exportJournal(script,request,kind,hours);
+                if(hours<=8760)exportJournal(script,request,hours);
             } else if ("query".equals(kind)) {
                 LuaIdentityQuery query = LuaIdentityQuery.parse(target, value);
                 if (query != null && subscriptions.confirmed(id, request.server) &&
@@ -2689,38 +2693,19 @@ public final class LuaScriptDispatcher {
         if(!automatic.isEmpty())enqueueAutoEffects(script,request,automatic);
     }
 
-    private void exportJournal(Script script,Pending request,String kind,int hours) {
-        boolean export="export".equals(kind),rotate="rotate".equals(kind);
-        String command=request.commandText.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+"," ");
-        boolean verified=!export&&"harvester.lua".equals(script.name)&&
-                (rotate?"harvester exportreset confirm":"harvester archive confirm").equals(command);
+    private void exportJournal(Script script,Pending request,int hours) {
         long time=request.eventTimestamp>0?request.eventTimestamp:System.currentTimeMillis()/1000L;
-        String network=export?journalNetworkName(request.server):null;
         io.post(()->{
             try {
-                String name=export?network:journalNetworkName(request.server);
-                if(verified) {
-                    File archive=rotate?journal.rotateArchive(script.id,request.server):
-                            journal.latestArchive(script.id,request.server);
-                    String filename=LuaScriptJournal.archiveExportName(script.name,name,archive);
-                    main.post(()->{
-                        try {LuaJournalExportActivity.open(context,script.id,request.server,archive.getName(),filename);}
-                        catch(RuntimeException error) {console.log(request.server,script.name,
-                                "Lua journal save unavailable; archive retained");}
-                    });
-                    return;
-                }
-                File snapshot=export?journal.snapshot(script.id,request.server,script.name,name,hours,time):
-                        rotate?journal.rotate(script.id,request.server,script.name,name):
-                                journal.snapshotLastArchive(script.id,request.server,script.name,name);
+                String name=journalNetworkName(request.server);
+                File snapshot=journal.snapshot(script.id,request.server,script.name,name,hours,time);
                 main.post(()->{
                     try {journal.share(snapshot);}
-                    catch(RuntimeException error) {console.log(request.server,script.name,export?
-                            "Lua journal export unavailable":"Lua archived journal share unavailable; archive retained");}
+                    catch(RuntimeException error) {console.log(request.server,script.name,
+                            "Lua journal export unavailable");}
                 });
             } catch(IOException error) {
-                console.log(request.server,script.name,(export?"Lua journal export failed: ":
-                        "Lua archived journal operation failed: ")+error.getMessage());
+                console.log(request.server,script.name,"Lua journal export failed: "+error.getMessage());
             }
         });
     }

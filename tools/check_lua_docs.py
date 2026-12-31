@@ -12,7 +12,7 @@ EXPECTED_API = {
     "storage.set", "storage.delete", "kick", "eject", "eject_real", "ban", "mode", "mute",
     "tban", "tmute", "kickban", "kicktban", "blacklist_action", "override_action",
     "last_message", "journal.append", "journal.export",
-    "journal.rotate", "journal.export_archive", "journal.stats",
+    "journal.stats",
 }
 EXPECTED_EVENTS = {
     "connected", "disconnected", "message", "command", "join", "part",

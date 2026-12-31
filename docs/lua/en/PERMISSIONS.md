@@ -11,7 +11,7 @@ Imported scripts start **disabled**. Users explicitly select networks and grant 
 | Channel members and identities | Member snapshots, consented WHO, mask search | `event.sender`, `get_user`, `get_users`, `refresh_users`, `maskfind` |
 | Moderation | Structured actions subject to operator privileges and host validation | `kick`, `ban`, `mute`, `tban`, `kickban`, `eject`, `eject_real` |
 | Persistent script data | Private per-script text state | `storage.get/set/delete` |
-| Script JSONL journal | Incremental private storage per script/network; historic last-message lookup additionally needs Identities | `journal.append/export/rotate/export_archive`, `last_message` |
+| Script JSONL journal | Incremental private storage per script/network; historic last-message lookup additionally needs Identities | `journal.append/export/stats`, `last_message` |
 
 Key limits: **8 scripts** maximum, **131,072 UTF-8 bytes** per source, up to **16 approved networks** per script; **2 MiB** per VM, **200,000 instructions** per load/event, **8 callbacks** and **32 actions** per event (including logs and storage writes). Overflow discards the event actions and disables the script; Android error notifications can be enabled in Lua settings, and are off by default. Sends are rate-limited and may be dropped; moderation actions are requests, **not proof that IRC executed them**.
 

@@ -2549,8 +2549,8 @@
       "id": "BP-148",
       "type": "File/famiglia persistente",
       "key": "files/lua_journals/<script>/<server>.jsonl + archives",
-      "writers_readers": "LuaScriptJournal",
-      "default_format": "append-only message/identity context",
+      "writers_readers": "LuaScriptJournal append/export/status/purge",
+      "default_format": "append-only message/identity context; active JSONL and retained archives",
       "purpose": "persistent file/directory",
       "previous_backup": "not BackupManager; excluded Android cloud+device transfer",
       "previous_restore": "separate from Lua restore",
@@ -2560,7 +2560,7 @@
       "portability": "script offers explicit user export separately",
       "restore_policy": "exclude",
       "reason": "installation-local or operational data excluded by the approved scope",
-      "notes": ""
+      "notes": "Export/status never delete; Harvester purge is the only supported deletion path and includes active and archived files."
     },
     {
       "id": "BP-149",
@@ -3414,15 +3414,15 @@
       "writers_readers": "harvester.lua ensureEpoch; host LuaAutoModStorage portable()",
       "default_format": "decimal integer; default 0 then incremented on script initialization",
       "purpose": "monotonic generation for local dictionary/journal IDs, not journal contents",
-      "previous_backup": "included via portable values today",
-      "previous_restore": "currently restored",
+      "previous_backup": "excluded from BACKUP-01 portable payload",
+      "previous_restore": "preserved locally; not imported",
       "category": "excluded",
       "dependencies": [],
       "sensitivity": "medium",
       "portability": "destination-local journal may remain; avoid counter rollback",
       "restore_policy": "exclude",
-      "reason": "Harvester epoch is destination-local; purge does not reset its high-water mark",
-      "notes": "Decide whether keep destination-local high water or merge max(destination,backup); journals are excluded."
+      "reason": "Harvester epoch is destination-local; do not transfer it or lower its high-water mark",
+      "notes": "Preserve the local counter across backup restore and purge; journals are excluded."
     },
     {
       "id": "BP-198",

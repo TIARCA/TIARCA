@@ -545,12 +545,15 @@ public class BackupManager {
 
     private static void validateHistoryAndIdentity(Context context,PreparedBackup prepared) throws IOException {
         try {
-            Set<String> owners=RECOVERING.get()?new HashSet<>():new HashSet<>(PrivateHistoryManager.importOwnerInventory(context));
+            Set<String> localOwners=RECOVERING.get()?new HashSet<>():
+                    new HashSet<>(PrivateHistoryManager.importOwnerInventory(context));
+            addPreservedProtectedOwners(context,prepared.preferences,localOwners);
+            Set<String> owners=new HashSet<>(localOwners);
             for(File history:prepared.privateHistories.values())
                 owners.addAll(SQLiteMessageStorageApi.historyOwners(history));
             addEffectiveProtectedOwners(context,prepared.preferences,owners);
             if(prepared.identityArchive!=null)
-                IdentityArchive.get(context).validateReplacement(prepared.identityArchive,owners);
+                IdentityArchive.get(context).validateReplacement(prepared.identityArchive,localOwners,owners);
             else if(!prepared.privateHistories.isEmpty()||containsProtectedOwnerPreferences(prepared.preferences))
                 IdentityArchive.get(context).validateCurrentHistoryOwners(owners);
             Set<UUID> localServers=new HashSet<>();
@@ -582,6 +585,17 @@ public class BackupManager {
         }
     }
 
+    /** Existing protected references that this restore will leave untouched still pin the local archive. */
+    private static void addPreservedProtectedOwners(Context context,Map<String,Object> imported,Set<String> owners) {
+        for(Map.Entry<String,?> entry:DefaultPreferences.get(context).getAll().entrySet()) {
+            String key=entry.getKey();
+            if(imported.containsKey(key)||!key.startsWith(PrivateHistoryManager.PROTECTED_PREFIX)
+                    ||key.startsWith(PrivateHistoryManager.CHANNEL_PROTECTED_PREFIX))continue;
+            Object value=entry.getValue();
+            if(value instanceof Set)for(Object owner:(Set<?>)value)if(owner instanceof String)owners.add((String)owner);
+        }
+    }
+
     private static boolean containsProtectedOwnerPreferences(Map<String,Object> values) {
         for(String key:values.keySet())if(key.startsWith(PrivateHistoryManager.PROTECTED_PREFIX)
                 &&!key.startsWith(PrivateHistoryManager.CHANNEL_PROTECTED_PREFIX))return true;
@@ -592,8 +606,13 @@ public class BackupManager {
         try {
             if(prepared.identityArchive!=null) {
                 if(!IdentityArchiveImport.begin())throw new IOException("Another identity import is active");
-                try {IdentityArchive.get(context).replaceFrom(prepared.identityArchive,
-                        RECOVERING.get()?stagedOwners(prepared.privateHistories):unionOwners(context,prepared.privateHistories));}
+                try {
+                    Set<String> localOwners=RECOVERING.get()?Collections.emptySet():
+                            PrivateHistoryManager.importOwnerInventory(context);
+                    Set<String> allOwners=RECOVERING.get()?stagedOwners(prepared.privateHistories):
+                            unionOwners(context,prepared.privateHistories);
+                    IdentityArchive.get(context).replaceFrom(prepared.identityArchive,localOwners,allOwners);
+                }
                 finally {IdentityArchiveImport.end();}
             }
             ServerConnectionManager connections=ServerConnectionManager.getInstance(context);

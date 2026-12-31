@@ -25,10 +25,8 @@
 | `tiarca.storage.set(key, value)` | Requests UTF-8 string storage | Persistent data |
 | `tiarca.storage.delete(key)` | Requests deletion | Persistent data |
 | `tiarca.journal.append(json)` | Append one private JSONL object line on the current network, no circular event limit | Persistent data; callback |
-| `tiarca.journal.stats()` | Asynchronous file bytes and bounded write/error counters via `journal_status` | Persistent data; local command |
+| `tiarca.journal.stats()` | Active file bytes, total active and archived journal bytes, and bounded counters via `journal_status` | Persistent data; local command |
 | `tiarca.journal.export(hours?)` | Open Android share chooser for the current network journal, full or last 1–8760 hours | Persistent data; local command |
-| `tiarca.journal.rotate()` | Safely archives the active JSONL and requests Android sharing; future entries start a fresh journal | Persistent data; local command |
-| `tiarca.journal.export_archive()` | Re-share the latest durable archive if sharing was dismissed | Persistent data; local command |
 | `tiarca.last_message(channel, nick, token)` | Search retained public SQLite channel history in bounded batches, stopping at the first matching message at or before the triggering event; return asynchronous `history` only to requester | Persistent data + Identities; from `kick`, `ban`, `moderation_log`; same channel |
 | `tiarca.kick(channel, nick, reason)` | Requests KICK | Moderation; OP |
 | `tiarca.eject(channel, nick, reason)` | Manual compound removal: two host-scoped `6h` `TBAN`s (`N:*!*@reduced-host` to prevent nick changes; `m:U:*!*@reduced-host` to mute), optional `-v`, KICK, plus non-expiring `R:account` when known, `nick!*@*`, and `account!*@*` when distinct. Never sets or clears channel-wide `+N`. Requires advertised InspIRCd `N`, `m`, `U` (and `R` for accounts) and an observed host; unknown cloak formats, IPv6 and short hosts use the full host rather than a guessed suffix. If the host is missing, WHOIS is requested and identity continuity is checked before moderation | Identities and Moderation; OP; local command only |

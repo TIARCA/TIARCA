@@ -151,93 +151,6 @@ public class LuaScriptJournalTest {
         assertEquals("second", new JSONObject(lines.get(1)).getString("event"));
     }
 
-    @Test public void rotationKeepsRecoverableArchiveAndStartsFreshJournal() throws Exception {
-        append(SCRIPT, A, "{\"event\":\"before\"}");
-        append(SCRIPT, A, "{\"event\":\"older\"}");
-        append(SCRIPT, B, "{\"event\":\"unrelated-network\"}");
-
-        File exported = journal.rotate(SCRIPT,A,null,null);
-        assertEquals(0, journal.size(SCRIPT, A));
-        assertEquals(2, Files.readAllLines(exported.toPath()).size());
-        File recovered = journal.snapshotLastArchive(SCRIPT,A,null,null);
-        assertEquals(2, Files.readAllLines(recovered.toPath()).size());
-
-        append(SCRIPT, A, "{\"event\":\"after\"}");
-        assertEquals(1, Files.readAllLines(journal.snapshot(SCRIPT,A,null,null,0,System.currentTimeMillis()/1000).toPath()).size());
-        assertEquals("before", new JSONObject(
-                Files.readAllLines(journal.snapshotLastArchive(SCRIPT,A,null,null).toPath())
-                        .get(0)).getString("event"));
-        assertEquals("unrelated-network", new JSONObject(
-                Files.readAllLines(journal.snapshot(SCRIPT,B,null,null,0,System.currentTimeMillis()/1000).toPath())
-                        .get(0)).getString("event"));
-
-        journal = new LuaScriptJournal(ApplicationProvider.getApplicationContext());
-        assertEquals(2, Files.readAllLines(
-                journal.snapshotLastArchive(SCRIPT,A,null,null).toPath()).size());
-        File latest = journal.rotate(SCRIPT,A,null,null);
-        assertEquals("after", new JSONObject(
-                Files.readAllLines(latest.toPath()).get(0)).getString("event"));
-        assertEquals(0, journal.size(SCRIPT, A));
-    }
-
-    @Test public void rotationRejectsEmptyJournalWithoutErasingArchives() throws Exception {
-        append(SCRIPT, A, "{\"event\":\"keep\"}");
-        journal.rotate(SCRIPT,A,null,null);
-        try {
-            journal.rotate(SCRIPT,A,null,null);
-            fail("Rotated an empty journal");
-        } catch (IOException expected) { }
-        assertEquals("keep", new JSONObject(
-                Files.readAllLines(journal.snapshotLastArchive(SCRIPT,A,null,null).toPath())
-                        .get(0)).getString("event"));
-    }
-
-    @Test public void verifiedExportDeletesOnlyExactRotatedArchiveAfterConfirmation() throws Exception {
-        append(SCRIPT, A, "{\"event\":\"first\"}");
-        File original = journal.rotateArchive(SCRIPT, A);
-        append(SCRIPT, A, "{\"event\":\"second\"}");
-        File newer = journal.rotateArchive(SCRIPT, A);
-        append(SCRIPT, A, "{\"event\":\"live\"}");
-        append(SCRIPT, B, "{\"event\":\"other\"}");
-        java.io.ByteArrayOutputStream saved = new java.io.ByteArrayOutputStream();
-        String digest = LuaScriptJournal.copyVerified(original, saved,
-                () -> new java.io.ByteArrayInputStream(saved.toByteArray()));
-        assertTrue(original.exists()); // copy alone never deletes
-        try {
-            journal.deleteConfirmedArchive(SCRIPT, B, original.getName(), digest);
-            fail("cross-network deletion");
-        } catch (IOException expected) { }
-        try {
-            journal.deleteConfirmedArchive(SCRIPT, A, original.getName(), "0".repeat(64));
-            fail("unverified deletion");
-        } catch (IOException expected) { }
-        assertTrue(original.exists());
-        journal.deleteConfirmedArchive(SCRIPT, A, original.getName(), digest);
-        assertFalse(original.exists());
-        assertTrue(newer.exists());
-        assertTrue(journal.size(SCRIPT, A)>0);
-        assertTrue(journal.size(SCRIPT, B)>0);
-        assertEquals("{\"event\":\"first\"}\n", saved.toString("UTF-8"));
-    }
-
-    @Test public void failedVerificationKeepsArchiveAndNewCollection() throws Exception {
-        append(SCRIPT, A, "{\"event\":\"keep\"}");
-        File original = journal.rotateArchive(SCRIPT, A);
-        try {
-            LuaScriptJournal.copyVerified(original, new java.io.ByteArrayOutputStream(),
-                    () -> new java.io.ByteArrayInputStream(new byte[0]));
-            fail("Accepted incomplete destination");
-        } catch (IOException expected) { }
-        assertTrue(original.exists());
-        assertEquals(original, journal.latestArchive(SCRIPT,A));
-        append(SCRIPT,A,"{\"event\":\"new\"}");
-        assertTrue(journal.size(SCRIPT,A)>0);
-        try {
-            journal.requireArchive(SCRIPT,A,"../"+original.getName());
-            fail("Accepted traversal");
-        } catch (IOException expected) { }
-    }
-
     @Test public void partialExportCarriesDefinitionsAndDoesNotMutateSource() throws Exception {
         append(SCRIPT, A, "{\"epoch\":1,\"segment\":1,\"ts\":100,\"defs\":[[1,\"nick\",\"Alice\"]],\"text\":\"old\"}");
         append(SCRIPT, A, "{\"epoch\":1,\"segment\":1,\"ts\":400,\"defs\":[[2,\"identity\",[1,0,0,0,0]]],\"text\":\"old2\"}");
@@ -273,5 +186,17 @@ public class LuaScriptJournalTest {
             fail("Accepted invalid script path");
         } catch (IllegalArgumentException expected) { }
         assertEquals(0, journal.size(SCRIPT, A));
+    }
+    @Test public void totalBytesIncludesActiveAndArchivedJournalsAcrossNetworks() throws Exception {
+        append(SCRIPT,A,"{\"event\":\"active-a\"}");
+        append(SCRIPT,B,"{\"event\":\"active-b\"}");
+        File root=new File(((Context)ApplicationProvider.getApplicationContext()).getFilesDir(),"lua_journals/"+SCRIPT);
+        File archives=new File(root,"archives");assertTrue(archives.mkdirs());
+        File archiveA=new File(archives,A+"-old.jsonl");
+        Files.write(archiveA.toPath(),"{\"event\":\"archived-a\"}\n".getBytes(StandardCharsets.UTF_8));
+        long expected=Files.size(new File(root,A+".jsonl").toPath())+
+                Files.size(new File(root,B+".jsonl").toPath())+Files.size(archiveA.toPath());
+        assertEquals(expected,journal.totalBytes(SCRIPT));
+        assertEquals(expected,journal.purgeBytes(SCRIPT,A,true));
     }
 }

@@ -4,8 +4,8 @@
 -- One journal append per event, containing any new dictionary definitions.
 -- IDs are local to (network journal, epoch, segment). Bounded dictionaries.
 tiarca.identity_v2()
-local cfg, stats, dicts, pending = {}, {}, {}, {}
-local epoch, segment, entries, bytes, querySeq = nil, 0, 0, 0, 0
+local cfg, stats, dicts = {}, {}, {}
+local epoch, segment, entries, bytes = nil, 0, 0, 0
 local MAX_ENTRIES, MAX_BYTES = 2048, 196608
 
 local function q(v)
@@ -231,65 +231,6 @@ tiarca.on("disconnected",function(e)
  lifecycle(e,"disconnect")
 end)
 
--- Sixteen users per page: at most 18 journal actions plus the next query.
-local function requestSnapshot(e,ch)
- if pending[e.server] then tiarca.show("Harvester","Snapshot already running");return end
- querySeq=querySeq+1
- ensureEpoch()
- local token="harv-"..epoch.."-"..querySeq
- pending[e.server]={token=token,ch=ch,progress=e.timestamp}
- if not write({server=e.server,channel=ch,timestamp=e.timestamp},"snapshot_start",function()
-  return field("token",token)
- end) then pending[e.server]=nil;return end
- tiarca.get_users(ch,{token=token,limit=16,state=true})
-end
-tiarca.on("identity",function(e)
- local p=pending[e.server]
- if not p or e.query~="users" or e.token~=p.token then return end
- local ev={server=e.server,channel=p.ch,timestamp=e.timestamp}
- if not scope(ev) then pending[e.server]=nil;return end
- if e.status~="ok" then
-  pending[e.server]=nil
-  write(ev,"snapshot_end",function() return field("token",p.token)..',"complete":false'..field("status",e.status) end)
-  return
- end
- p.progress=math.max(tonumber(p.progress)or 0,tonumber(e.timestamp)or 0)
- if not e.complete then p.failed=true end
- if e.channel_modes then
-  local modes={}
-  for _,m in ipairs(e.channel_modes) do
-   modes[#modes+1]="["..q(m.mode)..","..q(m.kind)..","..q(m.param).."]"
-  end
-  if not write(ev,"snapshot_modes",function()
-   return field("token",p.token)..',"partial":true,"modes":['..table.concat(modes,",").."]"
-  end) then p.failed=true end
- end
- for _,u in ipairs(e.users or {}) do
-  if not write(ev,"snapshot_member",function(i,identity)
-   return field("token",p.token)..num("user",identity(u.nick,u))..field("prefix",u.prefix)
-  end) then p.failed=true end
- end
- if e.next_offset then
-  tiarca.get_users(p.ch,{token=p.token,limit=16,offset=e.next_offset,state=true})
- else
-  pending[e.server]=nil
-  write(ev,"snapshot_end",function()
-   return field("token",p.token)..',"complete":'..(e.complete and not p.failed and "true" or "false")
-  end)
- end
-end)
-tiarca.on("timer",function(e)
- local p=pending[e.server]
- if p and tonumber(e.timestamp) and tonumber(p.progress) and e.timestamp-p.progress>=180 then
-  pending[e.server]=nil
-  if config(e.server).on then
-   write({server=e.server,channel=p.ch,timestamp=e.timestamp},"snapshot_end",function()
-    return field("token",p.token)..',"complete":false,"status":"timeout"'
-   end)
-  end
- end
-end)
-
 local function show(s) tiarca.show("Harvester V1",s) end
 tiarca.on("journal_status",function(e)
  local st=counter(e.server)
@@ -304,8 +245,16 @@ tiarca.on("journal_status",function(e)
     ',"global_slots_cancelled":'..slots..'}'
   end
  elseif e.message_type=="stats" then
-  local b,w,f,queue,slot,ipc=(e.text or ""):match("^(%d+) (%d+) (%d+) (%d+) (%d+) (%d+)$")
-  if b then show("Disk: "..b.." B; writes: "..w.."; errors: "..f.."; global engine: input full "..queue..", slot full "..slot..", IPC failed "..ipc.." (process counters)") end
+  local active,total,w,f,queue,slot,ipc=(e.text or ""):match("^(%d+) (%d+) (%d+) (%d+) (%d+) (%d+) (%d+)$")
+  if active then
+   local c=config(e.server);local st=counter(e.server)
+   show((c.on and "ON" or "OFF").."; channels: "..#channelList(c)..
+    "; messages: "..st.messages.."; events: "..st.events..
+    "; bytes queued: "..st.bytes.."; local rejections: "..st.rejected..
+    "; active network: "..active.." B; all Harvester data (all networks and archives): "..total..
+    " B; writes: "..w.."; errors: "..f.."; global engine: input full "..queue..
+    ", slot full "..slot..", IPC failed "..ipc.." (process counters)")
+  end
  end
 end)
 local function change(e,c,what,ch)
@@ -330,74 +279,43 @@ tiarca.on("command",function(e)
    if not change(e,c,"on") then return end
   end
   show("ON (selected channels only)")
-  -- Automatic first snapshot when the command can query the sole channel.
-  local list=channelList(c)
-  if started and #list==1 and (e.channel=="" or (valid(e.channel) and e.channel:lower()==list[1])) then
-   requestSnapshot(e,list[1])
-  end
  elseif op=="off" then
   if c.on then
    c=copyConfig(c);c.on=false
    if not change(e,c,"off") then return end
-   pending[e.server]=nil
   end
   show("OFF")
  elseif op=="add" or op=="drop" then
-  local ch=arg~="" and arg or e.channel
-  if not valid(ch) then show("Specify a public channel");return end
+  local ch=arg
+  if not valid(ch) then show("Usage: /lua harvester add #channel or drop #channel");return end
   ch=ch:lower()
   c=copyConfig(c)
   if op=="add" then c.channels[ch]=true
   else c.channels[ch]=nil end
   if not change(e,c,op,ch) then return end
-  if op=="drop" and pending[e.server] and pending[e.server].ch==ch then pending[e.server]=nil end
   show(op.." "..ch)
-  if op=="add" and c.on and (e.channel=="" or (valid(e.channel) and e.channel:lower()==ch)) and not pending[e.server] then
-   requestSnapshot(e,ch)
-  end
- elseif op=="channels" then
+ elseif op=="list" then
   local list=channelList(c)
   if #list==0 then show("No selected channels");return end
-  -- Each response is limited to 512 bytes by the host.
-  local page=tonumber(arg) or 1
-  if page<1 or page%1~=0 or page>math.ceil(#list/6) then show("Usage: channels [page]");return end
-  local from=(page-1)*6+1
-  local lines={}
-  for n=from,math.min(from+5,#list) do lines[#lines+1]=list[n] end
-  show("Page "..page.."/"..math.ceil(#list/6)..": "..table.concat(lines,", "))
- elseif op=="status" or op=="stats" then
-  local st=counter(e.server)
-  show((c.on and "ON" or "OFF").."; channels: "..#channelList(c)..
-   "; messages: "..st.messages.."; events: "..st.events..
-   "; bytes queued: "..st.bytes.."; local rejections: "..st.rejected..
-   " (this VM; queued counts)")
-  if op=="stats" then tiarca.journal.stats() end
- elseif op=="snapshot" then
-  local ch=arg~="" and arg or e.channel
-  if not scope({server=e.server,channel=ch}) then show("Enable collection for this channel first");return end
-  requestSnapshot(e,ch:lower())
+  local chunk={};local length=0
+  for _,ch in ipairs(list) do
+   local extra=#ch+(#chunk>0 and 2 or 0)
+   if length+extra>400 then show("Channels: "..table.concat(chunk,", "));chunk={};length=0;extra=#ch end
+   chunk[#chunk+1]=ch;length=length+extra
+  end
+  if #chunk>0 then show("Channels: "..table.concat(chunk,", ")) end
+ elseif op=="status" then
+  tiarca.journal.stats()
  elseif op=="export" then
   if arg=="" then tiarca.journal.export()
   else
    local hours=tonumber(arg)
    if not arg:match("^%d+$") or not hours or hours<1 or hours>8760 then
-    show("Usage: /lua harvester export [hours 1..8760]");return
+    show("Usage: /lua harvester export or /lua harvester export X (hours 1..8760)");return
    end
    tiarca.journal.export(math.tointeger(hours))
   end
- elseif op=="clear" or op=="exportreset" then
-  if arg~="confirm" then show("Usage: /lua harvester exportreset confirm (save and confirm deletion on supported APKs), or clear confirm (keep archive)");return end
-  pending[e.server]=nil
-  tiarca.journal.rotate()
-  -- New segment always contains its own definitions, even if rotate fails.
-  reset()
-  stats[e.server]=nil
-  if op=="exportreset" then
-   show("Rotation requested; save and verify the exported file, then confirm deletion on supported APKs. Retry: /lua harvester archive confirm")
-  else show("Rotation requested; previous archive: /lua harvester archive") end
- elseif op=="archive" then
-  tiarca.journal.export_archive()
  else
-  show("/lua harvester add|drop #channel; on|off; status|stats; channels [page]; snapshot [#channel]; export [hours]; exportreset confirm; clear confirm; archive [confirm]; help")
+  show("Commands: on; off; add #channel; drop #channel; list; status; export; export X (hours 1..8760); purge confirm; purge all confirm")
  end
 end)

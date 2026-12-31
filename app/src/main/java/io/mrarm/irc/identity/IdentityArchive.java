@@ -403,8 +403,13 @@ public final class IdentityArchive {
     }
 
     public synchronized void replaceFrom(File staged,Set<String> historyOwners) throws java.io.IOException {
+        replaceFrom(staged,historyOwners,historyOwners);
+    }
+
+    public synchronized void replaceFrom(File staged,Set<String> localHistoryOwners,
+            Set<String> allHistoryOwners) throws java.io.IOException {
         if(!IdentityArchiveImport.importing())throw new java.io.IOException("Import guard is not active");
-        validateReplacement(staged,historyOwners);
+        validateReplacement(staged,localHistoryOwners,allHistoryOwners);
         String archiveRoot=file.getParentFile().getCanonicalPath()+File.separator;
         if(!staged.getCanonicalPath().startsWith(archiveRoot)
                 ||staged.getCanonicalFile().equals(file.getCanonicalFile()))
@@ -463,7 +468,14 @@ public final class IdentityArchive {
     /** Preflight an archive replacement before any other selected backup category is changed. */
     public synchronized void validateReplacement(File staged,Set<String> historyOwners)
             throws java.io.IOException {
-        if(historyOwners==null)throw new java.io.IOException("Private history inventory is required");
+        validateReplacement(staged,historyOwners,historyOwners);
+    }
+
+    /** Validate owners which stay local separately from owners restored alongside this archive. */
+    public synchronized void validateReplacement(File staged,Set<String> localHistoryOwners,
+            Set<String> allHistoryOwners) throws java.io.IOException {
+        if(localHistoryOwners==null||allHistoryOwners==null)
+            throw new java.io.IOException("Private history inventory is required");
         IdentityArchiveImport.validate(staged);
         String local=archiveInstance(),incoming;
         try(SQLiteDatabase stagedDb=SQLiteDatabase.openDatabase(staged.getPath(),null,
@@ -473,10 +485,10 @@ public final class IdentityArchive {
             incoming=c.getString(0);
         }
         boolean hasPersistentOwners=false;
-        for(String owner:historyOwners)if(owner!=null&&!owner.startsWith("session/"))hasPersistentOwners=true;
+        for(String owner:localHistoryOwners)if(owner!=null&&!owner.startsWith("session/"))hasPersistentOwners=true;
         if(hasPersistentOwners&&!incoming.equals(local))
             throw new IdentityArchiveImport.PrivateHistoryConflict("Private history belongs to another IEv2 archive");
-        for(String owner:historyOwners) {
+        for(String owner:allHistoryOwners) {
             if(owner==null||owner.startsWith("session/"))continue;
             String prefix=incoming+"/identity/";
             if(!owner.startsWith(prefix))throw new IdentityArchiveImport.PrivateHistoryConflict("Private history owner is not an IEv2 identity");
