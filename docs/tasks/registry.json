@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 165,
-  "event_seq": 187,
-  "current_task_id": "DEV-SPACE-01",
+  "revision": 170,
+  "event_seq": 192,
+  "current_task_id": "BACKUP-01",
   "tasks": [
     {
       "id": "DEV-0",
@@ -1848,17 +1848,21 @@
         "Test Lua/AutoMod/Harvester e comandi purge con append concorrente.",
         "Gate Standard/F-Droid, chatlib, Robolectric, build, audit, traduzioni e sicurezza secondo preflight; collaudo Android manuale finale."
       ],
-      "status": "SUSPENDED",
+      "status": "IN_PROGRESS",
       "authorization": {
-        "state": "NOT_AUTHORIZED"
+        "state": "GRANTED",
+        "authorized_by": "user",
+        "reference": "Ripristinare BACKUP-01 IN_PROGRESS al termine di DEV-SPACE-01; attesa collaudo Android",
+        "at": "2026-12-31T21:46:50Z",
+        "branch": "feature/identity-engine-complete"
       },
       "checkpoint": {
-        "sequence": 12,
-        "created_at": "2026-12-31T19:33:05Z",
-        "head": "71bc9d4196e56ef2362f49329fa5da599f5074ce",
+        "sequence": 2,
+        "created_at": "2026-12-31T21:46:50Z",
+        "head": "b12ff3f6f6a2898e4cbc8f2a3cc5e9c279f2fe83",
         "branch": "feature/identity-engine-complete",
-        "summary": "PVT: aggiunto test di backup/restore su installazione pulita con due nickname, due messaggi recuperati via PrivateHistoryRouter, UUID/ID/owner conservati, reimport senza duplicati, restore general-only invariato e owner estraneo rifiutato. Harvester semplificato: rimossi snapshot automatici e comandi legacy; list completa, status unificato con byte attivi/archiviati, export non distruttivo e purge nativo conservato. Rimosso riferimento pending residuo alla disconnessione, coperto dal test host. Sullo SHA 71bc9d4196e56ef2362f49329fa5da599f5074ce: test mirati locali PASS (BackupManagerTest 3, LuaScriptJournalTest 10), HostLuaRuntimeTest PASS, catalogo/docs/traduzioni PASS; CI Standard, F-Droid, Native Lua, lint e audit PASS; riproducibilità APK indipendente PASS. BACKUP-01 resta IN_PROGRESS; IE-04 SUSPENDED. Nessun Candidate.",
-        "next_action": "Eseguire il collaudo Android manuale con docs/tasks/BACKUP-01-android-smoke-test.md; verificare continuità PVT e purge Harvester sul dispositivo. Mantenere BACKUP-01 IN_PROGRESS e IE-04 SUSPENDED fino alle verifiche manuali.",
+        "summary": "DEV-SPACE-01 completato e pubblicato; backup selettivo resta in attesa del collaudo Android. Il checkpoint precedente alla sospensione resta recuperabile nel commit padre del registro.",
+        "next_action": "Riprendere i test e il collaudo Android residui di BACKUP-01 secondo il relativo checkpoint e i criteri già conservati.",
         "changed_paths": []
       },
       "evidence": [],
@@ -1913,13 +1917,9 @@
         "Verificare risoluzione offline dipendenze Standard e F-Droid senza build complete ridondanti.",
         "Usare preflight impatto, gate obbligatori repository e CI remota sul commit pubblicato; non confondere ciò con una prova di persistenza tra ambienti."
       ],
-      "status": "IN_PROGRESS",
+      "status": "DONE",
       "authorization": {
-        "state": "GRANTED",
-        "authorized_by": "user",
-        "reference": "Autorizzazione DEV-SPACE-01 nel messaggio utente",
-        "at": "2026-12-31T21:23:40Z",
-        "branch": "feature/identity-engine-complete"
+        "state": "HISTORICAL"
       },
       "checkpoint": {
         "sequence": 2,
@@ -1966,7 +1966,24 @@
           }
         ]
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "acceptance_id": "canonical_gradle",
+          "ref": "tools/codex_cloud_activate.sh+tools/codex_cloud_provision.sh+tools/codex_cloud_bootstrap.py@b12ff3f6"
+        },
+        {
+          "acceptance_id": "safe_cleanup",
+          "ref": "tools/test_codex_cloud_bootstrap.py#cleanup-preview-idempotence-lock-and-protected-paths"
+        },
+        {
+          "acceptance_id": "space_guard",
+          "ref": "tools/test_codex_cloud_bootstrap.py#space-threshold-simulation"
+        },
+        {
+          "acceptance_id": "verification",
+          "ref": "https://github.com/TIARCA/TIARCA/actions/runs/53042565173+53042565139+53042565129@b12ff3f6"
+        }
+      ],
       "impediments": []
     }
   ],
@@ -4560,6 +4577,77 @@
       "to_status": "IN_PROGRESS",
       "actor": "Codex",
       "at": "2026-12-31T21:38:42Z",
+      "details": {
+        "checkpoint_sequence": 2
+      }
+    },
+    {
+      "seq": 188,
+      "revision": 166,
+      "task_id": "DEV-SPACE-01",
+      "operation": "TRANSITION",
+      "from_status": "IN_PROGRESS",
+      "to_status": "DONE",
+      "actor": "Codex",
+      "at": "2026-12-31T21:46:50Z",
+      "details": {
+        "reason": null,
+        "evidence": {
+          "canonical_gradle": "tools/codex_cloud_activate.sh+tools/codex_cloud_provision.sh+tools/codex_cloud_bootstrap.py@b12ff3f6",
+          "space_guard": "tools/test_codex_cloud_bootstrap.py#space-threshold-simulation",
+          "safe_cleanup": "tools/test_codex_cloud_bootstrap.py#cleanup-preview-idempotence-lock-and-protected-paths",
+          "verification": "https://github.com/TIARCA/TIARCA/actions/runs/53042565173+53042565139+53042565129@b12ff3f6"
+        }
+      }
+    },
+    {
+      "seq": 189,
+      "revision": 167,
+      "task_id": "BACKUP-01",
+      "operation": "TRANSITION",
+      "from_status": "SUSPENDED",
+      "to_status": "QUEUED",
+      "actor": "Codex",
+      "at": "2026-12-31T21:46:50Z",
+      "details": {
+        "reason": "DEV-SPACE-01 completato; ripresa autorizzata di BACKUP-01 in attesa del collaudo Android, senza chiuderlo.",
+        "evidence": {}
+      }
+    },
+    {
+      "seq": 190,
+      "revision": 168,
+      "task_id": "BACKUP-01",
+      "operation": "READY",
+      "from_status": "QUEUED",
+      "to_status": "READY_FOR_CODEX",
+      "actor": "Codex",
+      "at": "2026-12-31T21:46:50Z",
+      "details": {}
+    },
+    {
+      "seq": 191,
+      "revision": 169,
+      "task_id": "BACKUP-01",
+      "operation": "ACQUIRE",
+      "from_status": "READY_FOR_CODEX",
+      "to_status": "IN_PROGRESS",
+      "actor": "user",
+      "at": "2026-12-31T21:46:50Z",
+      "details": {
+        "authorization_ref": "Ripristinare BACKUP-01 IN_PROGRESS al termine di DEV-SPACE-01; attesa collaudo Android",
+        "branch": "feature/identity-engine-complete"
+      }
+    },
+    {
+      "seq": 192,
+      "revision": 170,
+      "task_id": "BACKUP-01",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T21:46:50Z",
       "details": {
         "checkpoint_sequence": 2
       }
