@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="io.mrarm.irc.identity.IE04FinalBenchmarkTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-31T10:04:07.946Z" hostname="50f226f389c7" time="88.388">
+  <properties/>
+  <testcase name="benchmarkFinalIe2ObservationResolutionAndSqliteFootprint" classname="io.mrarm.irc.identity.IE04FinalBenchmarkTest" time="87.403"/>
+  <system-out><![CDATA[IE04_IE2 size=1000 rep=1 identities=1000 keys=2000 atoms=4002 db_pre_vacuum=425984 db_post_vacuum=405504 page_count=104 page_size=4096 freelist=0 observe_p50_ns=1420128 observe_p95_ns=4638398 resolve_p50_ns=771014 resolve_p95_ns=2739492 api_observations=1000 api_resolutions=1000 sqlite_statement_count=unavailable
+IE04_IE2_DBSTAT size=1000 rep=1 unavailable=SQLiteException
+IE04_IE2 size=1000 rep=2 identities=1000 keys=2000 atoms=4002 db_pre_vacuum=425984 db_post_vacuum=405504 page_count=104 page_size=4096 freelist=0 observe_p50_ns=859730 observe_p95_ns=1643738 resolve_p50_ns=352200 resolve_p95_ns=780022 api_observations=1000 api_resolutions=1000 sqlite_statement_count=unavailable
+IE04_IE2_DBSTAT size=1000 rep=2 unavailable=SQLiteException
+IE04_IE2 size=1000 rep=3 identities=1000 keys=2000 atoms=4002 db_pre_vacuum=430080 db_post_vacuum=405504 page_count=105 page_size=4096 freelist=0 observe_p50_ns=366375 observe_p95_ns=1213035 resolve_p50_ns=153574 resolve_p95_ns=603903 api_observations=1000 api_resolutions=1000 sqlite_statement_count=unavailable
+IE04_IE2_DBSTAT size=1000 rep=3 unavailable=SQLiteException
+IE04_IE2 size=10000 rep=1 identities=10000 keys=20000 atoms=40002 db_pre_vacuum=3616768 db_post_vacuum=3313664 page_count=883 page_size=4096 freelist=0 observe_p50_ns=226500 observe_p95_ns=607805 resolve_p50_ns=116443 resolve_p95_ns=337049 api_observations=10000 api_resolutions=10000 sqlite_statement_count=unavailable
+IE04_IE2_DBSTAT size=10000 rep=1 unavailable=SQLiteException
+IE04_IE2 size=10000 rep=2 identities=10000 keys=20000 atoms=40002 db_pre_vacuum=3612672 db_post_vacuum=3313664 page_count=882 page_size=4096 freelist=0 observe_p50_ns=201011 observe_p95_ns=487943 resolve_p50_ns=109781 resolve_p95_ns=296881 api_observations=10000 api_resolutions=10000 sqlite_statement_count=unavailable
+IE04_IE2_DBSTAT size=10000 rep=2 unavailable=SQLiteException
+IE04_IE2 size=10000 rep=3 identities=10000 keys=20000 atoms=40002 db_pre_vacuum=3616768 db_post_vacuum=3313664 page_count=883 page_size=4096 freelist=0 observe_p50_ns=199971 observe_p95_ns=474799 resolve_p50_ns=109173 resolve_p95_ns=277384 api_observations=10000 api_resolutions=10000 sqlite_statement_count=unavailable
+IE04_IE2_DBSTAT size=10000 rep=3 unavailable=SQLiteException
+IE04_IE2 size=50000 rep=1 identities=50000 keys=100000 atoms=200002 db_pre_vacuum=18903040 db_post_vacuum=17338368 page_count=4615 page_size=4096 freelist=0 observe_p50_ns=205014 observe_p95_ns=461202 resolve_p50_ns=109857 resolve_p95_ns=271341 api_observations=50000 api_resolutions=50000 sqlite_statement_count=unavailable
+IE04_IE2_DBSTAT size=50000 rep=1 unavailable=SQLiteException
+IE04_IE2 size=50000 rep=2 identities=50000 keys=100000 atoms=200002 db_pre_vacuum=18894848 db_post_vacuum=17338368 page_count=4613 page_size=4096 freelist=0 observe_p50_ns=195690 observe_p95_ns=428193 resolve_p50_ns=106944 resolve_p95_ns=259401 api_observations=50000 api_resolutions=50000 sqlite_statement_count=unavailable
+IE04_IE2_DBSTAT size=50000 rep=2 unavailable=SQLiteException
+IE04_IE2 size=50000 rep=3 identities=50000 keys=100000 atoms=200002 db_pre_vacuum=18898944 db_post_vacuum=17338368 page_count=4614 page_size=4096 freelist=0 observe_p50_ns=189906 observe_p95_ns=385964 resolve_p50_ns=105296 resolve_p95_ns=238339 api_observations=50000 api_resolutions=50000 sqlite_statement_count=unavailable
+IE04_IE2_DBSTAT size=50000 rep=3 unavailable=SQLiteException
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
