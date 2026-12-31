@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "revision": 170,
-  "event_seq": 192,
+  "revision": 179,
+  "event_seq": 201,
   "current_task_id": "BACKUP-01",
   "tasks": [
     {
@@ -1852,17 +1852,17 @@
       "authorization": {
         "state": "GRANTED",
         "authorized_by": "user",
-        "reference": "Ripristinare BACKUP-01 IN_PROGRESS al termine di DEV-SPACE-01; attesa collaudo Android",
-        "at": "2026-12-31T21:46:50Z",
+        "reference": "Ripristinare BACKUP-01 IN_PROGRESS al termine di FDROID-01; attesa collaudo Android",
+        "at": "2026-12-31T22:23:04Z",
         "branch": "feature/identity-engine-complete"
       },
       "checkpoint": {
         "sequence": 2,
-        "created_at": "2026-12-31T21:46:50Z",
-        "head": "b12ff3f6f6a2898e4cbc8f2a3cc5e9c279f2fe83",
+        "created_at": "2026-12-31T22:23:30Z",
+        "head": "9af3ed4f96b823dff95c31c8a1f88addb405a93d",
         "branch": "feature/identity-engine-complete",
-        "summary": "DEV-SPACE-01 completato e pubblicato; backup selettivo resta in attesa del collaudo Android. Il checkpoint precedente alla sospensione resta recuperabile nel commit padre del registro.",
-        "next_action": "Riprendere i test e il collaudo Android residui di BACKUP-01 secondo il relativo checkpoint e i criteri già conservati.",
+        "summary": "FDROID-01 completato. BACKUP-01 ripreso secondo autorizzazione, mantenendo IE-04 SUSPENDED e il precedente checkpoint seq. 2 (HEAD b12ff3f6) conservato nel commit precedente del registro; acquisizione lifecycle ha creato nuovo checkpoint di ripresa.",
+        "next_action": "Riprendere le verifiche di BACKUP-01 dal checkpoint legacy conservato, con il collaudo Android residuo come gate; nessuna Candidate avviata.",
         "changed_paths": []
       },
       "evidence": [],
@@ -1982,6 +1982,82 @@
         {
           "acceptance_id": "verification",
           "ref": "https://github.com/TIARCA/TIARCA/actions/runs/53042565173+53042565139+53042565129@b12ff3f6"
+        }
+      ],
+      "impediments": []
+    },
+    {
+      "id": "FDROID-01",
+      "title": "Verifica conformità e submission F-Droid",
+      "objective": "Verificare live la MR F-Droid, valutare NonFreeNet secondo policy ufficiale e preparare modifiche minime ai metadata senza pubblicare su fdroiddata.",
+      "context": "Autorizzato dall’utente; branch feature/identity-engine-complete, PR #346, SHA iniziale 1a21d3785d60860ed587b53521badc3f1e1d580a. I bug About e nickname sono già corretti in a59932f e non vanno ripetuti. BACKUP-01 è sospeso temporaneamente; IE-04 resta SUSPENDED.",
+      "dependencies": [],
+      "authorized_branch": "feature/identity-engine-complete",
+      "scope": [
+        "Verificare la MR fdroiddata #48466: stato live, diff e commenti successivi alla recensione MasterIT, pipeline e impedimenti; separare osservazioni tester, policy ufficiali e richieste dei manutentori.",
+        "Verificare il codice TIARCA attuale per !yt e !movie, default, domini/reindirizzamenti, chiavi API, possibilità di disabilitazione e differenze Standard/F-Droid. Consultare policy ufficiale anti-feature NonFreeNet.",
+        "Rivedere descrizione app e metadata pertinenti nelle lingue già presenti; applicare soltanto correzioni accurate e minime nel repository TIARCA. Se serve un cambiamento fdroiddata, preparare il diff esatto localmente senza pubblicarlo.",
+        "Eseguire verifiche mirate e CI sullo SHA finale se il repository TIARCA cambia, senza ripetere fix già presenti e senza Candidate."
+      ],
+      "prohibited": [
+        "Non rimuovere o disabilitare funzionalità soltanto per evitare un’etichetta anti-feature.",
+        "Non pubblicare commenti o modifiche sulla MR/repository esterni senza autorizzazione.",
+        "Non modificare main, versionName, versionCode, tag, release o Candidate.",
+        "Non riattivare o chiudere IE-04; al termine riattivare BACKUP-01 e lasciarlo in attesa del collaudo Android."
+      ],
+      "acceptance": [
+        {
+          "id": "submission",
+          "description": "Stato corrente della MR, pipeline, commenti e impedimenti verificati live oppure marcati NON VERIFICATI con causa concreta."
+        },
+        {
+          "id": "nonfreenet",
+          "description": "Comportamenti !yt/!movie e classificazione NonFreeNet valutati rispetto a fonti ufficiali e distinti da osservazioni e richieste dei maintainer."
+        },
+        {
+          "id": "metadata",
+          "description": "Descrizione e metadata locali corretti solo dove necessario; eventuale diff fdroiddata esatto preparato ma non pubblicato."
+        },
+        {
+          "id": "verification",
+          "description": "Modifiche minime testate e, se repository TIARCA modificato, CI osservata sullo SHA remoto finale; lifecycle ripristinato con BACKUP-01 IN_PROGRESS ed IE-04 SUSPENDED."
+        }
+      ],
+      "verification_required": [
+        "Consultare live MR, commenti/review e pipeline GitLab; non inviare commenti o aggiornamenti.",
+        "Esaminare sorgenti, configurazioni e metadata F-Droid del checkout e identificare il percorso delle funzionalità ai domini esterni.",
+        "Usare documentazione ufficiale F-Droid su anti-features NonFreeNet e metadata; citare fonti e versione/data della verifica.",
+        "Rieseguire solo i controlli pertinenti ai file effettivamente modificati; per modifiche al checkout attendere e verificare CI sullo SHA remoto finale."
+      ],
+      "status": "DONE",
+      "authorization": {
+        "state": "HISTORICAL"
+      },
+      "checkpoint": {
+        "sequence": 1,
+        "created_at": "2026-12-31T22:09:24Z",
+        "head": "1a21d3785d60860ed587b53521badc3f1e1d580a",
+        "branch": "feature/identity-engine-complete",
+        "summary": "Task acquired under explicit authorization.",
+        "next_action": "Read the task contract and record the next implementation checkpoint.",
+        "changed_paths": []
+      },
+      "evidence": [
+        {
+          "acceptance_id": "metadata",
+          "ref": "9af3ed4f96b823dff95c31c8a1f88addb405a93d fastlane en-US/it-IT; external fdroiddata diff supplied in final, not published"
+        },
+        {
+          "acceptance_id": "nonfreenet",
+          "ref": "https://gitlab.com/fdroid/fdroid-website/-/blob/master/_docs/Anti-Features.md#L107 + _docs/Inclusion_Policy.md; TIARCA QuickCommandSettings/YoutubeSearchHelper/QuickCommandHelper"
+        },
+        {
+          "acceptance_id": "submission",
+          "ref": "https://gitlab.com/fdroid/fdroiddata/-/merge_requests/48466 (live state opened, label waiting-on-response; last discussion 2026-12-21; pipeline 3016696844 passed)"
+        },
+        {
+          "acceptance_id": "verification",
+          "ref": "9af3ed4f96b823dff95c31c8a1f88addb405a93d; PR #346 CI 53047090365, 53047090119, 53047090115, 53047090375 all successful; local metadata assertions and git diff --check PASS"
         }
       ],
       "impediments": []
@@ -4648,6 +4724,129 @@
       "to_status": "IN_PROGRESS",
       "actor": "Codex",
       "at": "2026-12-31T21:46:50Z",
+      "details": {
+        "checkpoint_sequence": 2
+      }
+    },
+    {
+      "seq": 193,
+      "revision": 171,
+      "task_id": "BACKUP-01",
+      "operation": "TRANSITION",
+      "from_status": "IN_PROGRESS",
+      "to_status": "SUSPENDED",
+      "actor": "user",
+      "at": "2026-12-31T22:09:23Z",
+      "details": {
+        "reason": "Sospensione temporanea autorizzata per verificare la conformità e la submission F-Droid; checkpoint, criteri, evidenze e collaudo Android residuo restano conservati.",
+        "evidence": {}
+      }
+    },
+    {
+      "seq": 194,
+      "revision": 172,
+      "task_id": "FDROID-01",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "QUEUED",
+      "actor": "user",
+      "at": "2026-12-31T22:09:23Z",
+      "details": {
+        "authorization_ref": "user request FDROID-01"
+      }
+    },
+    {
+      "seq": 195,
+      "revision": 173,
+      "task_id": "FDROID-01",
+      "operation": "READY",
+      "from_status": "QUEUED",
+      "to_status": "READY_FOR_CODEX",
+      "actor": "Codex",
+      "at": "2026-12-31T22:09:23Z",
+      "details": {}
+    },
+    {
+      "seq": 196,
+      "revision": 174,
+      "task_id": "FDROID-01",
+      "operation": "ACQUIRE",
+      "from_status": "READY_FOR_CODEX",
+      "to_status": "IN_PROGRESS",
+      "actor": "user",
+      "at": "2026-12-31T22:09:24Z",
+      "details": {
+        "authorization_ref": "Autorizzazione FDROID-01 nel messaggio utente",
+        "branch": "feature/identity-engine-complete"
+      }
+    },
+    {
+      "seq": 197,
+      "revision": 175,
+      "task_id": "FDROID-01",
+      "operation": "TRANSITION",
+      "from_status": "IN_PROGRESS",
+      "to_status": "DONE",
+      "actor": "Codex",
+      "at": "2026-12-31T22:23:03Z",
+      "details": {
+        "reason": null,
+        "evidence": {
+          "submission": "https://gitlab.com/fdroid/fdroiddata/-/merge_requests/48466 (live state opened, label waiting-on-response; last discussion 2026-12-21; pipeline 3016696844 passed)",
+          "nonfreenet": "https://gitlab.com/fdroid/fdroid-website/-/blob/master/_docs/Anti-Features.md#L107 + _docs/Inclusion_Policy.md; TIARCA QuickCommandSettings/YoutubeSearchHelper/QuickCommandHelper",
+          "metadata": "9af3ed4f96b823dff95c31c8a1f88addb405a93d fastlane en-US/it-IT; external fdroiddata diff supplied in final, not published",
+          "verification": "9af3ed4f96b823dff95c31c8a1f88addb405a93d; PR #346 CI 53047090365, 53047090119, 53047090115, 53047090375 all successful; local metadata assertions and git diff --check PASS"
+        }
+      }
+    },
+    {
+      "seq": 198,
+      "revision": 176,
+      "task_id": "BACKUP-01",
+      "operation": "TRANSITION",
+      "from_status": "SUSPENDED",
+      "to_status": "QUEUED",
+      "actor": "Codex",
+      "at": "2026-12-31T22:23:04Z",
+      "details": {
+        "reason": "FDROID-01 concluso; ripresa autorizzata di BACKUP-01 in attesa del collaudo Android, con checkpoint ed evidenze precedenti conservati.",
+        "evidence": {}
+      }
+    },
+    {
+      "seq": 199,
+      "revision": 177,
+      "task_id": "BACKUP-01",
+      "operation": "READY",
+      "from_status": "QUEUED",
+      "to_status": "READY_FOR_CODEX",
+      "actor": "Codex",
+      "at": "2026-12-31T22:23:04Z",
+      "details": {}
+    },
+    {
+      "seq": 200,
+      "revision": 178,
+      "task_id": "BACKUP-01",
+      "operation": "ACQUIRE",
+      "from_status": "READY_FOR_CODEX",
+      "to_status": "IN_PROGRESS",
+      "actor": "user",
+      "at": "2026-12-31T22:23:04Z",
+      "details": {
+        "authorization_ref": "Ripristinare BACKUP-01 IN_PROGRESS al termine di FDROID-01; attesa collaudo Android",
+        "branch": "feature/identity-engine-complete"
+      }
+    },
+    {
+      "seq": 201,
+      "revision": 179,
+      "task_id": "BACKUP-01",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2026-12-31T22:23:30Z",
       "details": {
         "checkpoint_sequence": 2
       }
