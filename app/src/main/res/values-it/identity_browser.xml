@@ -29,6 +29,12 @@
     <string name="identity_browser_copied">Copiato</string>
     <string name="identity_browser_results">Risultati: %1$d</string>
     <string name="identity_browser_page_short">Pagina %1$d</string>
+    <string name="identity_browser_reset_usage">Usa /archivio reset per eliminare l’archivio identità locale.</string>
+    <string name="identity_browser_value_realname">Nome reale</string>
+    <string name="identity_browser_value_provider">Provider</string>
+    <string name="identity_browser_value_ip1">Suffisso IP1 del cloak</string>
+    <string name="identity_browser_remove_value">Rimuovi valore</string>
+    <string name="identity_browser_remove_value_confirm">Questo rimuove il valore e tutte le chiavi di riconoscimento che dipendono da esso. Se è l’ultima chiave, viene eliminata anche la cronologia privata.</string>
     <string name="identity_browser_reset_confirm">Eliminare tutto l’archivio identità locale, inclusi account permanenti, correlazioni e collegamenti delle identità ai PVT? Messaggi, impostazioni Lua e journal rimangono. Lo storico AutoMod legato alle osservazioni native eliminate non sarà più utilizzabile. La raccolta riprende se attiva. L’operazione è irreversibile.</string>
     <string name="identity_browser_clear_search">Cancella ricerca</string>
     <string name="identity_browser_field_nick">Nickname</string>

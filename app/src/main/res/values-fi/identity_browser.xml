@@ -29,6 +29,12 @@
     <string name="identity_browser_copied">Kopioitu</string>
     <string name="identity_browser_results">Tulokset: %1$d</string>
     <string name="identity_browser_page_short">Sivu %1$d</string>
+    <string name="identity_browser_reset_usage">Tyhjennä paikallinen identiteettiarkisto komennolla /archivio reset.</string>
+    <string name="identity_browser_value_realname">Oikea nimi</string>
+    <string name="identity_browser_value_provider">Palveluntarjoaja</string>
+    <string name="identity_browser_value_ip1">Cloak-IP1-pääte</string>
+    <string name="identity_browser_remove_value">Poista arvo</string>
+    <string name="identity_browser_remove_value_confirm">Tämä poistaa arvon ja kaikki siitä riippuvat tunnistusavaimet. Jos tämä on viimeinen avain, myös yksityishistoria poistetaan.</string>
     <string name="identity_browser_reset_confirm">Poistetaanko koko paikallinen identiteettiarkisto, mukaan lukien pysyvät tilit, yhteydet ja yksityiskeskustelujen identiteettisidokset? Keskusteluviestit, Lua-asetukset ja lokit säilyvät. Poistettuihin natiiveihin havaintoihin liittyvää AutoMod-historiaa ei voi enää käyttää. Keruu jatkuu, jos se on käytössä. Toimintoa ei voi perua.</string>
     <string name="identity_browser_clear_search">Tyhjennä haku</string>
     <string name="identity_browser_field_nick">Nimimerkki</string>

@@ -29,6 +29,12 @@
     <string name="identity_browser_copied">Skopiowano</string>
     <string name="identity_browser_results">Wyniki: %1$d</string>
     <string name="identity_browser_page_short">Strona %1$d</string>
+    <string name="identity_browser_reset_usage">Użyj /archivio reset, aby wyczyścić lokalne archiwum tożsamości.</string>
+    <string name="identity_browser_value_realname">Prawdziwe imię</string>
+    <string name="identity_browser_value_provider">Dostawca</string>
+    <string name="identity_browser_value_ip1">Końcówka cloak IP1</string>
+    <string name="identity_browser_remove_value">Usuń wartość</string>
+    <string name="identity_browser_remove_value_confirm">Ta operacja usuwa wartość i wszystkie zależne od niej klucze rozpoznawania. Jeśli jest to ostatni klucz, usunięta zostanie również historia prywatna.</string>
     <string name="identity_browser_reset_confirm">Usunąć całe lokalne archiwum tożsamości, w tym trwałe konta, korelacje i powiązania tożsamości rozmów prywatnych? Wiadomości, ustawienia Lua i dzienniki pozostaną. Historia AutoMod powiązana z usuniętymi natywnymi obserwacjami nie będzie już dostępna do użycia. Zbieranie zostanie wznowione, jeśli jest włączone. Tej operacji nie można cofnąć.</string>
     <string name="identity_browser_clear_search">Wyczyść wyszukiwanie</string>
     <string name="identity_browser_field_nick">Pseudonim</string>

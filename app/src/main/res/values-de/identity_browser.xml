@@ -29,6 +29,12 @@
     <string name="identity_browser_copied">Kopiert</string>
     <string name="identity_browser_results">Ergebnisse: %1$d</string>
     <string name="identity_browser_page_short">Seite %1$d</string>
+    <string name="identity_browser_reset_usage">Mit /archivio reset das lokale Identitätsarchiv löschen.</string>
+    <string name="identity_browser_value_realname">Echter Name</string>
+    <string name="identity_browser_value_provider">Anbieter</string>
+    <string name="identity_browser_value_ip1">Cloak-IP1-Suffix</string>
+    <string name="identity_browser_remove_value">Wert entfernen</string>
+    <string name="identity_browser_remove_value_confirm">Dieser Wert und alle davon abhängigen Erkennungsschlüssel werden entfernt. Wenn es der letzte Schlüssel ist, wird auch der private Verlauf gelöscht.</string>
     <string name="identity_browser_reset_confirm">Das gesamte lokale Identitätsarchiv einschließlich permanenter Konten, Korrelationen und Identitätszuordnungen privater Chats löschen? Chatnachrichten, Lua-Einstellungen und Journale bleiben erhalten. Der AutoMod-Verlauf zu den gelöschten nativen Beobachtungen ist danach nicht mehr nutzbar. Die Erfassung wird fortgesetzt, falls aktiviert. Dies kann nicht rückgängig gemacht werden.</string>
     <string name="identity_browser_clear_search">Suche löschen</string>
     <string name="identity_browser_field_nick">Nickname</string>

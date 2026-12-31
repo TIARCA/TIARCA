@@ -29,6 +29,12 @@
     <string name="identity_browser_copied">Copiado</string>
     <string name="identity_browser_results">Resultados: %1$d</string>
     <string name="identity_browser_page_short">Página %1$d</string>
+    <string name="identity_browser_reset_usage">Use /archivio reset para limpar o arquivo local de identidades.</string>
+    <string name="identity_browser_value_realname">Nome real</string>
+    <string name="identity_browser_value_provider">Provedor</string>
+    <string name="identity_browser_value_ip1">Sufixo IP1 do cloak</string>
+    <string name="identity_browser_remove_value">Remover valor</string>
+    <string name="identity_browser_remove_value_confirm">Isto remove o valor e todas as chaves de reconhecimento que dependem dele. Se for a última chave, o histórico privado também será excluído.</string>
     <string name="identity_browser_reset_confirm">Excluir todo o arquivo local de identidades, incluindo contas permanentes, correlações e vínculos de identidade das conversas privadas? Mensagens, configurações Lua e diários são mantidos. O histórico AutoMod vinculado às observações nativas excluídas não poderá mais ser utilizado. A coleta será retomada se estiver ativada. Esta ação não pode ser desfeita.</string>
     <string name="identity_browser_clear_search">Limpar busca</string>
     <string name="identity_browser_field_nick">Apelido</string>

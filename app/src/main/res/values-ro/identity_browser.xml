@@ -29,6 +29,12 @@
     <string name="identity_browser_copied">Copiat</string>
     <string name="identity_browser_results">Rezultate: %1$d</string>
     <string name="identity_browser_page_short">Pagina %1$d</string>
+    <string name="identity_browser_reset_usage">Folosește /archivio reset pentru a goli arhiva locală a identităților.</string>
+    <string name="identity_browser_value_realname">Nume real</string>
+    <string name="identity_browser_value_provider">Furnizor</string>
+    <string name="identity_browser_value_ip1">Sufix IP1 al cloak-ului</string>
+    <string name="identity_browser_remove_value">Elimină valoarea</string>
+    <string name="identity_browser_remove_value_confirm">Aceasta elimină valoarea și toate cheile de recunoaștere care depind de ea. Dacă este ultima cheie, se șterge și istoricul privat.</string>
     <string name="identity_browser_reset_confirm">Ștergi întreaga arhivă locală a identităților, inclusiv conturile permanente, corelațiile și legăturile identităților cu conversațiile private? Mesajele, setările Lua și jurnalele rămân. Istoricul AutoMod legat de observațiile native șterse nu va mai putea fi folosit. Colectarea se reia dacă este activată. Operațiunea este ireversibilă.</string>
     <string name="identity_browser_clear_search">Șterge căutarea</string>
     <string name="identity_browser_field_nick">Pseudonim</string>
