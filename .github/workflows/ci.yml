@@ -41,6 +41,15 @@ jobs:
       - name: Run unit tests
         run: ./gradlew :app:test${{ matrix.flavor }}DebugUnitTest
 
+      - name: Preserve unit test reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: unit-test-reports-${{ matrix.flavor }}-${{ github.sha }}
+          path: app/build/test-results/test${{ matrix.flavor }}DebugUnitTest/*.xml
+          if-no-files-found: warn
+          retention-days: 3
+
       - name: Build debug APK
         run: ./gradlew :app:assemble${{ matrix.flavor }}Debug :app:assemble${{ matrix.flavor }}Release
 
