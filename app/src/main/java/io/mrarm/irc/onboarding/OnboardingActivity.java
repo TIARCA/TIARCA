@@ -49,6 +49,7 @@ import io.mrarm.irc.config.AppSettings;
 import io.mrarm.irc.config.IdentitySettings;
 import io.mrarm.irc.config.ServerConfigData;
 import io.mrarm.irc.config.ServerConfigManager;
+import io.mrarm.irc.config.ExternalServiceConsent;
 import io.mrarm.irc.util.DefaultPreferences;
 import io.mrarm.irc.util.SimpleTextWatcher;
 import io.mrarm.irc.util.theme.AppearancePreset;
@@ -69,7 +70,8 @@ public class OnboardingActivity extends ThemedActivity {
     private static final int STEP_IDENTITY = 1;
     private static final int STEP_APPEARANCE = 2;
     private static final int STEP_NETWORK = 3;
-    private static final int STEP_COUNT = 4;
+    private static final int STEP_EXTERNAL_SERVICES = 4;
+    private static final int STEP_COUNT = io.mrarm.irc.BuildConfig.FLAVOR.equals("fdroid") ? 5 : 4;
 
     private static final String STATE_STEP = "step";
     private static final String STATE_IMPORTED_PRESET = "imported_preset";
@@ -140,6 +142,21 @@ public class OnboardingActivity extends ThemedActivity {
             getSupportActionBar().setTitle(R.string.onboarding_title);
 
         bindViews();
+        View externalStep = findViewById(R.id.onboarding_step_external_services);
+        if (io.mrarm.irc.BuildConfig.FLAVOR.equals("fdroid")) {
+            externalStep.setVisibility(View.GONE);
+            android.content.SharedPreferences prefs = DefaultPreferences.get(this);
+            ((CheckBox) findViewById(R.id.onboarding_consent_youtube)).setChecked(
+                    prefs.getBoolean(ExternalServiceConsent.YOUTUBE, false));
+            ((CheckBox) findViewById(R.id.onboarding_consent_tmdb)).setChecked(
+                    prefs.getBoolean(ExternalServiceConsent.TMDB, false));
+            ((CheckBox) findViewById(R.id.onboarding_consent_media)).setChecked(
+                    prefs.getBoolean(ExternalServiceConsent.SIMOSNAP_MEDIA, false));
+            ((CheckBox) findViewById(R.id.onboarding_consent_avatars)).setChecked(
+                    prefs.getBoolean(ExternalServiceConsent.SIMOSNAP_AVATARS, false));
+        } else {
+            externalStep.setVisibility(View.GONE);
+        }
         setupPresetChoices();
         setupListeners();
 
@@ -214,7 +231,8 @@ public class OnboardingActivity extends ThemedActivity {
                 findViewById(R.id.onboarding_step_welcome),
                 findViewById(R.id.onboarding_step_identity),
                 findViewById(R.id.onboarding_step_appearance),
-                findViewById(R.id.onboarding_step_network)
+                findViewById(R.id.onboarding_step_network),
+                findViewById(R.id.onboarding_step_external_services)
         };
         mStepLabel = findViewById(R.id.onboarding_step_label);
         mNickname = findViewById(R.id.onboarding_nickname);
@@ -257,7 +275,7 @@ public class OnboardingActivity extends ThemedActivity {
                 });
                 return;
             }
-            if (mStep < STEP_NETWORK) {
+            if (mStep < STEP_COUNT - 1) {
                 mStep++;
                 showStep();
                 return;
@@ -428,7 +446,7 @@ public class OnboardingActivity extends ThemedActivity {
             mStepViews[i].setVisibility(i == mStep ? View.VISIBLE : View.GONE);
         mStepLabel.setText(getString(R.string.onboarding_step, mStep + 1, STEP_COUNT));
         mBack.setVisibility(mStep == STEP_WELCOME ? View.INVISIBLE : View.VISIBLE);
-        mNext.setText(mStep == STEP_NETWORK ? R.string.onboarding_enter : R.string.onboarding_next);
+        mNext.setText(mStep == STEP_COUNT - 1 ? R.string.onboarding_enter : R.string.onboarding_next);
         if (mStep == STEP_NETWORK && !mSaslUserTouched)
             syncSaslUserFromNickname();
         View scroll = findViewById(R.id.onboarding_scroll);
@@ -629,6 +647,18 @@ public class OnboardingActivity extends ThemedActivity {
         String ident = mIdent.getText().toString().trim();
         String realname = mRealname.getText().toString().trim();
         persistGlobalIdentity(nick, ident, realname);
+        if (io.mrarm.irc.BuildConfig.FLAVOR.equals("fdroid")) {
+            DefaultPreferences.get(this).edit()
+                    .putBoolean(ExternalServiceConsent.YOUTUBE,
+                            ((CheckBox) findViewById(R.id.onboarding_consent_youtube)).isChecked())
+                    .putBoolean(ExternalServiceConsent.TMDB,
+                            ((CheckBox) findViewById(R.id.onboarding_consent_tmdb)).isChecked())
+                    .putBoolean(ExternalServiceConsent.SIMOSNAP_MEDIA,
+                            ((CheckBox) findViewById(R.id.onboarding_consent_media)).isChecked())
+                    .putBoolean(ExternalServiceConsent.SIMOSNAP_AVATARS,
+                            ((CheckBox) findViewById(R.id.onboarding_consent_avatars)).isChecked())
+                    .apply();
+        }
 
         ServerConfigManager configManager = ServerConfigManager.getInstance(this);
         ServerConnectionManager connectionManager = ServerConnectionManager.getInstance(this);

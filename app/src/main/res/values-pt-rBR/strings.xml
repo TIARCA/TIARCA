@@ -1,4 +1,17 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="external_services_title">Serviços externos</string>
+    <string name="external_services_onboarding">Estas integrações opcionais enviam a pesquisa, o nome da conta ou o arquivo selecionado ao serviço indicado. Elas vêm desativadas. Você pode continuar sem ativá-las e mudar suas escolhas depois.</string>
+    <string name="external_consent_youtube">Pesquisa de vídeos do YouTube</string>
+    <string name="external_consent_youtube_desc">Permite pesquisas pelo YouTube e Piped/Invidious.</string>
+    <string name="external_consent_tmdb">Pesquisa de filmes no TMDB</string>
+    <string name="external_consent_tmdb_desc">Permite pesquisas usando sua chave de API TMDB e a consulta.</string>
+    <string name="external_consent_media">Envios para SimosNap Media</string>
+    <string name="external_consent_media_desc">Permite enviar um arquivo escolhido ao SimosNap Media enquanto conectado ao SimosNap.</string>
+    <string name="external_consent_avatars">Avatares remotos do SimosNap</string>
+    <string name="external_consent_avatars_desc">Permite carregar avatares públicos de contas do SimosNap.</string>
+    <string name="external_service_not_enabled">Ative este serviço opcional em Configurações antes de usá-lo.</string>
+    <string name="external_service_simosnap_only">Os envios ao SimosNap Media só ficam disponíveis enquanto conectado ao SimosNap.</string>
+
     <string name="app_name">TIARCA</string>
     <string name="pref_header_about">Sobre TIARCA</string>
     <string name="about_title">Sobre TIARCA</string>
@@ -482,6 +495,32 @@
     <string name="message_format_add_chip">Adicionar chip de formato</string>
     <string name="message_format_sender_color">Tema</string>
 
+    <string name="message_format_preview_title">Prévia</string>
+    <string name="message_format_message_layout">Layout de mensagens</string>
+    <string name="message_format_event_layout">Layout de eventos do canal</string>
+    <string name="message_format_nickname_style">Estilo do apelido</string>
+    <string name="message_format_bold">Negrito</string>
+    <string name="message_format_italic">Itálico</string>
+    <string name="message_format_underline">Sublinhado</string>
+    <string name="message_format_advanced">Editor de formato avançado</string>
+    <string name="message_format_avatars">Mostrar avatares</string>
+    <string name="message_format_custom_avatars">Mostrar avatares personalizados quando disponíveis</string>
+    <string-array name="message_layout_presets">
+        <item>Manter atual/personalizado</item>
+        <item>Clássico, uma linha</item>
+        <item>Compacto, duas linhas</item>
+        <item>Estilo IRC &lt;nick&gt;</item>
+    </string-array>
+    <string-array name="message_sender_colors">
+        <item>Manter atual/personalizado</item>
+        <item>Automática para cada apelido</item>
+        <item>Cor normal do texto</item>
+    </string-array>
+    <string-array name="event_layout_presets">
+        <item>Manter atual/personalizado</item>
+        <item>Compacto, uma linha</item>
+        <item>Duas linhas</item>
+    </string-array>
     <string name="message_example_sender">apelido do remetente</string>
     <string name="message_example_message">Este é um exemplo de mensagem.</string>
 

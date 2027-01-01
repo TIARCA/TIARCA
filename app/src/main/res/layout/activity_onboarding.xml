@@ -368,6 +368,37 @@
                         android:textAppearance="?android:attr/textAppearanceSmall" />
                 </LinearLayout>
             </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/onboarding_step_external_services"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/external_services_title"
+                    android:textAppearance="?android:attr/textAppearanceLarge"
+                    android:textStyle="bold" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/external_services_onboarding" />
+                <CheckBox android:id="@+id/onboarding_consent_youtube"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="@string/external_consent_youtube" />
+                <CheckBox android:id="@+id/onboarding_consent_tmdb"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="@string/external_consent_tmdb" />
+                <CheckBox android:id="@+id/onboarding_consent_media"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="@string/external_consent_media" />
+                <CheckBox android:id="@+id/onboarding_consent_avatars"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="@string/external_consent_avatars" />
+            </LinearLayout>
         </LinearLayout>
     </ScrollView>
 

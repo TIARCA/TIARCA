@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import java.security.SecureRandom;
+import java.util.ArrayList;
 import java.util.List;
 
 import io.mrarm.irc.util.DefaultPreferences;
@@ -30,6 +31,35 @@ public final class IdentitySettings {
             if (nick != null && !nick.trim().isEmpty())
                 return true;
         }
+        return false;
+    }
+
+    /** Keeps a server-specific nickname first and falls back to the onboarding global nick. */
+    public static String[] resolveNewServerNicknames(String[] serverNicks, String[] defaultNicks) {
+        ArrayList<String> result = new ArrayList<>();
+        if (hasNickname(serverNicks)) {
+            for (String nick : serverNicks)
+                if (hasText(nick) && !contains(defaultNicks, nick)) result.add(nick);
+            for (String nick : serverNicks)
+                if (hasText(nick) && contains(defaultNicks, nick) && !contains(result, nick))
+                    result.add(nick);
+        }
+        if (defaultNicks != null)
+            for (String nick : defaultNicks)
+                if (hasText(nick) && !contains(result, nick)) result.add(nick);
+        if (result.isEmpty()) result.add(createAutomaticIdentity());
+        return result.toArray(new String[0]);
+    }
+
+    private static boolean contains(String[] values, String candidate) {
+        if (values != null) for (String value : values)
+            if (hasText(value) && value.equalsIgnoreCase(candidate)) return true;
+        return false;
+    }
+
+    private static boolean contains(List<String> values, String candidate) {
+        for (String value : values)
+            if (hasText(value) && value.equalsIgnoreCase(candidate)) return true;
         return false;
     }
 

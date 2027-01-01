@@ -33,6 +33,7 @@ import java.util.regex.Pattern;
 
 import io.mrarm.irc.R;
 import io.mrarm.irc.config.QuickCommandSettings;
+import io.mrarm.irc.config.ExternalServiceConsent;
 
 /** Executes the configurable local quick commands without blocking the UI thread. */
 public final class QuickCommandHelper {
@@ -124,6 +125,8 @@ public final class QuickCommandHelper {
     }
 
     private static String movie(Context context, String query) throws Exception {
+        if (!ExternalServiceConsent.allowed(context, ExternalServiceConsent.TMDB))
+            throw new UserException(context.getString(R.string.external_service_not_enabled));
         if (query.isEmpty()) throw new UserException(context.getString(R.string.quick_movie_empty));
         String key = QuickCommandSettings.getTmdbKey(context);
         if (key.isEmpty()) throw new UserException(context.getString(R.string.quick_movie_key_missing));

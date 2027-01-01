@@ -1,4 +1,17 @@
 <resources>
+    <string name="external_services_title">Ulkoiset palvelut</string>
+    <string name="external_services_onboarding">Nämä valinnaiset integraatiot lähettävät haun, tilin nimen tai valitsemasi tiedoston kyseiselle palvelulle. Ne ovat oletuksena poissa käytöstä. Voit jatkaa ilman niitä ja muuttaa valintoja myöhemmin asetuksissa.</string>
+    <string name="external_consent_youtube">YouTube-videohaku</string>
+    <string name="external_consent_youtube_desc">Sallii haut YouTuben ja Piped/Invidious-palvelujen kautta.</string>
+    <string name="external_consent_tmdb">TMDB-elokuvahaku</string>
+    <string name="external_consent_tmdb_desc">Sallii haut omalla TMDB API-avaimellasi ja hakusanallasi.</string>
+    <string name="external_consent_media">SimosNap Media -lataukset</string>
+    <string name="external_consent_media_desc">Sallii valitsemasi tiedoston lataamisen SimosNap Mediaan SimosNap-yhteyden aikana.</string>
+    <string name="external_consent_avatars">SimosNap-etäavatarit</string>
+    <string name="external_consent_avatars_desc">Sallii julkisten tiliavatarien lataamisen SimosNapista.</string>
+    <string name="external_service_not_enabled">Ota tämä valinnainen palvelu käyttöön asetuksissa ennen käyttöä.</string>
+    <string name="external_service_simosnap_only">SimosNap Media -lataukset ovat käytettävissä vain SimosNap-yhteyden aikana.</string>
+
     <string name="app_name">TIARCA</string>
     <string name="pref_header_about">Tietoja TIARCA:stä</string>
     <string name="about_title">Tietoja TIARCA:stä</string>
@@ -482,6 +495,32 @@
     <string name="message_format_add_chip">Lisää muotosiru</string>
     <string name="message_format_sender_color">Nick väri</string>
 
+    <string name="message_format_preview_title">Esikatselu</string>
+    <string name="message_format_message_layout">Viestin asettelu</string>
+    <string name="message_format_event_layout">Kanavatapahtuman asettelu</string>
+    <string name="message_format_nickname_style">Nimimerkin tyyli</string>
+    <string name="message_format_bold">Lihavoitu</string>
+    <string name="message_format_italic">Kursivoitu</string>
+    <string name="message_format_underline">Alleviivattu</string>
+    <string name="message_format_advanced">Edistynyt muotoilueditori</string>
+    <string name="message_format_avatars">Näytä avatarit</string>
+    <string name="message_format_custom_avatars">Näytä mukautetut avatarit, kun saatavilla</string>
+    <string-array name="message_layout_presets">
+        <item>Säilytä nykyinen/mukautettu</item>
+        <item>Klassinen, yksi rivi</item>
+        <item>Tiivis, kaksi riviä</item>
+        <item>IRC-tyyli &lt;nick&gt;</item>
+    </string-array>
+    <string-array name="message_sender_colors">
+        <item>Säilytä nykyinen/mukautettu</item>
+        <item>Automaattinen kullekin nimimerkille</item>
+        <item>Normaali tekstiväri</item>
+    </string-array>
+    <string-array name="event_layout_presets">
+        <item>Säilytä nykyinen/mukautettu</item>
+        <item>Tiivis, yksi rivi</item>
+        <item>Kaksi riviä</item>
+    </string-array>
     <string name="message_example_sender">lähettäjänimi</string>
     <string name="message_example_message">Tämä on esimerkkiviesti.</string>
 

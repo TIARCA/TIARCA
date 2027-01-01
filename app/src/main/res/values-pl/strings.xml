@@ -1,4 +1,17 @@
 <resources>
+    <string name="external_services_title">Usługi zewnętrzne</string>
+    <string name="external_services_onboarding">Te opcjonalne integracje wysyłają zapytanie, nazwę konta lub wybrany plik do wskazanej usługi. Są domyślnie wyłączone. Możesz kontynuować bez ich włączania i zmienić wybór później.</string>
+    <string name="external_consent_youtube">Wyszukiwanie filmów YouTube</string>
+    <string name="external_consent_youtube_desc">Pozwala wyszukiwać filmy w YouTube i Piped/Invidious.</string>
+    <string name="external_consent_tmdb">Wyszukiwanie filmów TMDB</string>
+    <string name="external_consent_tmdb_desc">Pozwala wyszukiwać filmy przy użyciu własnego klucza API TMDB i zapytania.</string>
+    <string name="external_consent_media">Wysyłanie do SimosNap Media</string>
+    <string name="external_consent_media_desc">Pozwala wysłać wybrany plik do SimosNap Media podczas połączenia z SimosNap.</string>
+    <string name="external_consent_avatars">Zdalne awatary SimosNap</string>
+    <string name="external_consent_avatars_desc">Pozwala pobierać publiczne awatary kont z SimosNap.</string>
+    <string name="external_service_not_enabled">Włącz tę opcjonalną usługę w Ustawieniach przed użyciem.</string>
+    <string name="external_service_simosnap_only">Wysyłanie do SimosNap Media jest dostępne tylko podczas połączenia z SimosNap.</string>
+
     <string name="app_name">TIARCA</string>
     <string name="pref_header_about">Informacje o TIARCA</string>
     <string name="about_title">Informacje o TIARCA</string>
@@ -514,6 +527,32 @@
     <string name="message_format_add_chip">Dodaj chip formatujący</string>
     <string name="message_format_sender_color">Kolor nicku</string>
 
+    <string name="message_format_preview_title">Podgląd</string>
+    <string name="message_format_message_layout">Układ wiadomości</string>
+    <string name="message_format_event_layout">Układ zdarzeń kanału</string>
+    <string name="message_format_nickname_style">Styl pseudonimu</string>
+    <string name="message_format_bold">Pogrubienie</string>
+    <string name="message_format_italic">Kursywa</string>
+    <string name="message_format_underline">Podkreślenie</string>
+    <string name="message_format_advanced">Zaawansowany edytor formatu</string>
+    <string name="message_format_avatars">Pokaż awatary</string>
+    <string name="message_format_custom_avatars">Pokaż niestandardowe awatary, jeśli są dostępne</string>
+    <string-array name="message_layout_presets">
+        <item>Zachowaj obecny/własny</item>
+        <item>Klasyczny, jeden wiersz</item>
+        <item>Kompaktowy, dwa wiersze</item>
+        <item>Styl IRC &lt;nick&gt;</item>
+    </string-array>
+    <string-array name="message_sender_colors">
+        <item>Zachowaj obecny/własny</item>
+        <item>Automatyczny dla pseudonimu</item>
+        <item>Normalny kolor tekstu</item>
+    </string-array>
+    <string-array name="event_layout_presets">
+        <item>Zachowaj obecny/własny</item>
+        <item>Kompaktowy, jeden wiersz</item>
+        <item>Dwa wiersze</item>
+    </string-array>
     <string name="message_example_sender">nick nadawcy</string>
     <string name="message_example_message">To jest przykładowy komunikat.</string>
 

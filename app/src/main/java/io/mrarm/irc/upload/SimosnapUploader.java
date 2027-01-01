@@ -38,6 +38,8 @@ import io.mrarm.chatlib.irc.CommandHandlerList;
 import io.mrarm.irc.R;
 import io.mrarm.irc.ServerConnectionInfo;
 import io.mrarm.irc.irc.ExtJwtCommandHandler;
+import io.mrarm.irc.config.ExternalServiceConsent;
+import io.mrarm.irc.util.SimosnapAvatarManager;
 
 /** Uploads a picked Android document to the SimosNap TUS endpoint and shares its URL. */
 public final class SimosnapUploader {
@@ -54,6 +56,7 @@ public final class SimosnapUploader {
 
     public static void uploadForInsertion(Activity activity, ServerConnectionInfo connection,
                                           Uri uri, UploadCallback callback) {
+        if (!isUploadAllowed(activity, connection)) return;
         if (!(connection.getApiInstance() instanceof IRCConnection))
             return;
         try {
@@ -75,6 +78,7 @@ public final class SimosnapUploader {
 
     public static void confirmAndUpload(Activity activity, ServerConnectionInfo connection,
                                         String targetNick, Uri uri) {
+        if (!isUploadAllowed(activity, connection)) return;
         if (!(connection.getApiInstance() instanceof IRCConnection))
             return;
         try {
@@ -235,6 +239,12 @@ public final class SimosnapUploader {
 
     private static void startUpload(Activity activity, IRCConnection irc, String targetNick,
                                     Uri uri, FileInfo file, String token, UploadCallback callback) {
+        if (io.mrarm.irc.BuildConfig.FLAVOR.equals("fdroid") &&
+                !ExternalServiceConsent.allowed(activity, ExternalServiceConsent.SIMOSNAP_MEDIA)) {
+            Toast.makeText(activity, R.string.external_service_not_enabled,
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
         if (Looper.myLooper() != Looper.getMainLooper()) {
             activity.runOnUiThread(() -> startUpload(activity, irc, targetNick, uri, file, token, callback));
             return;
@@ -276,6 +286,22 @@ public final class SimosnapUploader {
                 });
             }
         });
+    }
+
+    private static boolean isUploadAllowed(Activity activity, ServerConnectionInfo connection) {
+        if (!io.mrarm.irc.BuildConfig.FLAVOR.equals("fdroid"))
+            return true;
+        if (!SimosnapAvatarManager.isSupported(connection)) {
+            Toast.makeText(activity, R.string.external_service_simosnap_only,
+                    Toast.LENGTH_LONG).show();
+            return false;
+        }
+        if (!ExternalServiceConsent.allowed(activity, ExternalServiceConsent.SIMOSNAP_MEDIA)) {
+            Toast.makeText(activity, R.string.external_service_not_enabled,
+                    Toast.LENGTH_LONG).show();
+            return false;
+        }
+        return true;
     }
 
     private static String uploadTus(ContentResolver resolver, Uri uri, FileInfo file, String token,

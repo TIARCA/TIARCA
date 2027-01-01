@@ -1,4 +1,16 @@
 <resources>
+    <string name="external_services_title">External services</string>
+    <string name="external_services_onboarding">These optional integrations send the relevant search query, account name, or selected file to the named service when used. They are off by default. You can continue without enabling them and change your choices later in Settings.</string>
+    <string name="external_consent_youtube">YouTube video search</string>
+    <string name="external_consent_youtube_desc">Allows video searches through YouTube and Piped/Invidious.</string>
+    <string name="external_consent_tmdb">TMDB movie search</string>
+    <string name="external_consent_tmdb_desc">Allows movie searches using your TMDB API key and query.</string>
+    <string name="external_consent_media">SimosNap Media uploads</string>
+    <string name="external_consent_media_desc">Allows uploading a file you select to SimosNap Media while connected to SimosNap.</string>
+    <string name="external_consent_avatars">Remote SimosNap avatars</string>
+    <string name="external_consent_avatars_desc">Allows loading public account avatars from SimosNap.</string>
+    <string name="external_service_not_enabled">Enable this optional service in Settings before using it.</string>
+    <string name="external_service_simosnap_only">SimosNap Media uploads are available only while connected to SimosNap.</string>
     <string name="app_name">TIARCA</string>
     <string name="pref_header_about">About TIARCA</string>
     <string name="about_title">About TIARCA</string>

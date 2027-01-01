@@ -17,9 +17,12 @@ public final class AboutDialogUi {
     public static void compactBody(TextView body) {
         if (body == null || body.getText() == null)
             return;
-        String text = body.getText().toString();
+        body.setText(compactText(body.getText().toString()));
+    }
+
+    public static String compactText(String text) {
         // Keep paragraph boundaries, but avoid full blank rows that consume scarce dialog height.
-        body.setText(text.replaceAll("\\n[ \\t]*\\n+", "\\n"));
+        return text.replaceAll("\\n[ \\t]*\\n+", "\n");
     }
 
     public static void compactDebugActions(Context context, LinearLayout debugPanel,

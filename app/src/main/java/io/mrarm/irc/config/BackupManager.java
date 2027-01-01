@@ -26,6 +26,7 @@ import java.io.Reader;
 import java.io.StringWriter;
 import java.security.GeneralSecurityException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -287,16 +288,29 @@ public class BackupManager {
 
     private static InputStream exportPreferencesToJson(Context context) {
         SharedPreferences prefs = DefaultPreferences.get(context);
-        String str = SettingsHelper.getGson().toJson(prefs.getAll());
+        Map<String, ?> values = new HashMap<>(prefs.getAll());
+        // Service opt-ins belong to this installation and must never be granted by a backup.
+        values.remove(ExternalServiceConsent.YOUTUBE);
+        values.remove(ExternalServiceConsent.TMDB);
+        values.remove(ExternalServiceConsent.SIMOSNAP_MEDIA);
+        values.remove(ExternalServiceConsent.SIMOSNAP_AVATARS);
+        String str = SettingsHelper.getGson().toJson(values);
         return new ByteArrayInputStream(str.getBytes());
     }
 
     @SuppressLint("ApplySharedPref")
     private static void importPreferencesFromJson(Context context, Reader reader) {
-        SharedPreferences.Editor prefs = DefaultPreferences.get(context).edit();
+        SharedPreferences preferences = DefaultPreferences.get(context);
+        boolean youtube = preferences.getBoolean(ExternalServiceConsent.YOUTUBE, false);
+        boolean tmdb = preferences.getBoolean(ExternalServiceConsent.TMDB, false);
+        boolean media = preferences.getBoolean(ExternalServiceConsent.SIMOSNAP_MEDIA, false);
+        boolean avatars = preferences.getBoolean(ExternalServiceConsent.SIMOSNAP_AVATARS, false);
+        SharedPreferences.Editor prefs = preferences.edit();
         SettingsHelper.getInstance(context).clear();
         JsonObject obj = SettingsHelper.getGson().fromJson(reader, JsonObject.class);
         for (Map.Entry<String, JsonElement> entry : obj.entrySet()) {
+            if (isExternalConsentPreference(entry.getKey()))
+                continue;
             JsonElement el = entry.getValue();
             if (el.isJsonArray()) {
                 Set<String> items = new HashSet<>();
@@ -320,7 +334,18 @@ public class BackupManager {
                 }
             }
         }
+        prefs.putBoolean(ExternalServiceConsent.YOUTUBE, youtube)
+                .putBoolean(ExternalServiceConsent.TMDB, tmdb)
+                .putBoolean(ExternalServiceConsent.SIMOSNAP_MEDIA, media)
+                .putBoolean(ExternalServiceConsent.SIMOSNAP_AVATARS, avatars);
         prefs.commit(); // This will be called asynchronously
+    }
+
+    private static boolean isExternalConsentPreference(String key) {
+        return ExternalServiceConsent.YOUTUBE.equals(key) ||
+                ExternalServiceConsent.TMDB.equals(key) ||
+                ExternalServiceConsent.SIMOSNAP_MEDIA.equals(key) ||
+                ExternalServiceConsent.SIMOSNAP_AVATARS.equals(key);
     }
 
 }

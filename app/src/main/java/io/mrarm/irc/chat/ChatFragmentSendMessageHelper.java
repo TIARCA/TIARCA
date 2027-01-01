@@ -38,6 +38,7 @@ import io.mrarm.irc.MainActivity;
 import io.mrarm.irc.R;
 import io.mrarm.irc.ServerConnectionInfo;
 import io.mrarm.irc.config.QuickCommandSettings;
+import io.mrarm.irc.config.ExternalServiceConsent;
 import io.mrarm.irc.config.SharingSettings;
 import io.mrarm.irc.dialog.UserBottomSheetDialog;
 import io.mrarm.irc.upload.SimosnapUploader;
@@ -322,7 +323,11 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
             mSendText.setText("");
             Toast.makeText(mContext, R.string.quick_command_progress, Toast.LENGTH_SHORT).show();
             if (quickCommand == QuickCommandSettings.Command.YOUTUBE) {
-                YoutubeSearchHelper.search(query, new YoutubeSearchHelper.Callback() {
+                if (!ExternalServiceConsent.allowed(mContext, ExternalServiceConsent.YOUTUBE)) {
+                    onClientCommandError(mContext.getString(R.string.external_service_not_enabled));
+                    return;
+                }
+                YoutubeSearchHelper.search(mContext, query, new YoutubeSearchHelper.Callback() {
                     @Override public void onResult(String message) { sendQuickCommandResult(target, message); }
                     @Override public void onError() {
                         onClientCommandError(mContext.getString(R.string.youtube_search_failed));

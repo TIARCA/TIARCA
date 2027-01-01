@@ -21,6 +21,7 @@ import java.util.concurrent.Executors;
 
 import io.mrarm.irc.R;
 import io.mrarm.irc.ServerConnectionInfo;
+import io.mrarm.irc.config.ExternalServiceConsent;
 
 /** Loads the public Simosnap account avatars without adding an image-loading dependency. */
 public final class SimosnapAvatarLoader {
@@ -56,7 +57,9 @@ public final class SimosnapAvatarLoader {
     public static void load(ImageView view, ServerConnectionInfo connection, String account,
                             boolean large, Callback callback) {
         // Check before URL construction and cache lookup, not just before downloading.
-        if (!SimosnapAvatarManager.isSupported(connection)) {
+        if (!SimosnapAvatarManager.isSupported(connection) ||
+                !ExternalServiceConsent.allowed(view.getContext(),
+                        ExternalServiceConsent.SIMOSNAP_AVATARS)) {
             clear(view, callback);
             return;
         }

@@ -16,6 +16,8 @@ import java.util.concurrent.Executors;
 import io.mrarm.irc.MediaViewerActivity;
 import io.mrarm.irc.R;
 import io.mrarm.irc.config.SharingSettings;
+import io.mrarm.irc.config.ExternalServiceConsent;
+import io.mrarm.irc.BuildConfig;
 
 /** Detects remote media by HTTP content type and opens it inside the app. */
 public final class MediaLinkHandler {
@@ -26,6 +28,14 @@ public final class MediaLinkHandler {
     private MediaLinkHandler() { }
 
     public static void open(Activity activity, String address) {
+        if (BuildConfig.FLAVOR.equals("fdroid") &&
+                Uri.parse(address).getHost() != null &&
+                Uri.parse(address).getHost().equalsIgnoreCase("media.simosnap.com") &&
+                !ExternalServiceConsent.allowed(activity, ExternalServiceConsent.SIMOSNAP_MEDIA)) {
+            Toast.makeText(activity, R.string.external_service_not_enabled,
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
         if (!SharingSettings.internalViewerEnabled(activity)) {
             openExternal(activity, address);
             return;

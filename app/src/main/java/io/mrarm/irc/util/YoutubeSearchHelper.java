@@ -2,6 +2,7 @@ package io.mrarm.irc.util;
 
 import android.os.Handler;
 import android.os.Looper;
+import android.content.Context;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -19,6 +20,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
+import io.mrarm.irc.config.ExternalServiceConsent;
 
 /** Keyless YouTube search using Piped first and trusted Invidious fallbacks. */
 public final class YoutubeSearchHelper {
@@ -51,7 +54,11 @@ public final class YoutubeSearchHelper {
 
     private YoutubeSearchHelper() { }
 
-    public static void search(String query, Callback callback) {
+    public static void search(Context context, String query, Callback callback) {
+        if (!ExternalServiceConsent.allowed(context, ExternalServiceConsent.YOUTUBE)) {
+            callback.onError();
+            return;
+        }
         EXECUTOR.execute(() -> {
             String result = null;
             try { result = searchProviders(query); } catch (Exception ignored) { }

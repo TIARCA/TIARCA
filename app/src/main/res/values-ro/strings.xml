@@ -1,4 +1,17 @@
 <resources>
+    <string name="external_services_title">Servicii externe</string>
+    <string name="external_services_onboarding">Aceste integrări opționale trimit căutarea, numele contului sau fișierul selectat către serviciul indicat. Sunt dezactivate implicit. Poți continua fără să le activezi și îți poți schimba alegerile ulterior.</string>
+    <string name="external_consent_youtube">Căutare videoclipuri YouTube</string>
+    <string name="external_consent_youtube_desc">Permite căutarea prin YouTube și Piped/Invidious.</string>
+    <string name="external_consent_tmdb">Căutare filme TMDB</string>
+    <string name="external_consent_tmdb_desc">Permite căutarea folosind cheia API TMDB și interogarea ta.</string>
+    <string name="external_consent_media">Încărcări SimosNap Media</string>
+    <string name="external_consent_media_desc">Permite încărcarea unui fișier ales în SimosNap Media când ești conectat la SimosNap.</string>
+    <string name="external_consent_avatars">Avatare SimosNap la distanță</string>
+    <string name="external_consent_avatars_desc">Permite încărcarea avatarurilor publice ale conturilor de la SimosNap.</string>
+    <string name="external_service_not_enabled">Activează acest serviciu opțional din Setări înainte de utilizare.</string>
+    <string name="external_service_simosnap_only">Încărcările SimosNap Media sunt disponibile numai când ești conectat la SimosNap.</string>
+
     <string name="app_name">TIARCA</string>
     <string name="pref_header_about">Despre TIARCA</string>
     <string name="about_title">Despre TIARCA</string>
@@ -498,6 +511,32 @@
     <string name="message_format_add_chip">Add format chip</string>
     <string name="message_format_sender_color">Culoare Nick</string>
 
+    <string name="message_format_preview_title">Previzualizare</string>
+    <string name="message_format_message_layout">Aspectul mesajelor</string>
+    <string name="message_format_event_layout">Aspectul evenimentelor canalului</string>
+    <string name="message_format_nickname_style">Stilul pseudonimului</string>
+    <string name="message_format_bold">Aldin</string>
+    <string name="message_format_italic">Cursiv</string>
+    <string name="message_format_underline">Subliniat</string>
+    <string name="message_format_advanced">Editor de format avansat</string>
+    <string name="message_format_avatars">Arată avatarele</string>
+    <string name="message_format_custom_avatars">Arată avatare personalizate, dacă sunt disponibile</string>
+    <string-array name="message_layout_presets">
+        <item>Păstrează aspectul actual/personalizat</item>
+        <item>Clasic, un rând</item>
+        <item>Compact, două rânduri</item>
+        <item>Stil IRC &lt;nick&gt;</item>
+    </string-array>
+    <string-array name="message_sender_colors">
+        <item>Păstrează setarea actuală/personalizată</item>
+        <item>Automat pentru fiecare pseudonim</item>
+        <item>Culoarea normală a textului</item>
+    </string-array>
+    <string-array name="event_layout_presets">
+        <item>Păstrează aspectul actual/personalizat</item>
+        <item>Compact, un rând</item>
+        <item>Două rânduri</item>
+    </string-array>
     <string name="message_example_sender">porecla expeditor</string>
     <string name="message_example_message">This is an example message.</string>
 

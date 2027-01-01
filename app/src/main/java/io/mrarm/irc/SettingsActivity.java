@@ -25,6 +25,7 @@ import io.mrarm.irc.setting.fragment.QuickCommandSettingsFragment;
 import io.mrarm.irc.setting.fragment.StorageSettingsFragment;
 import io.mrarm.irc.setting.fragment.SharingSettingsFragment;
 import io.mrarm.irc.setting.fragment.UserSettingsFragment;
+import io.mrarm.irc.setting.fragment.ExternalServicesSettingsFragment;
 import io.mrarm.irc.setup.BackupActivity;
 import io.mrarm.irc.util.DefaultPreferences;
 import io.mrarm.irc.util.SimpleCounter;
@@ -172,6 +173,9 @@ public class SettingsActivity extends ThemedActivity {
             ret.add(new Item(R.string.pref_header_storage, R.drawable.ic_storage, StorageSettingsFragment.class));
             ret.add(new Item(R.string.pref_header_sharing, R.drawable.ic_sharing_media,
                     SharingSettingsFragment.class));
+            if (BuildConfig.FLAVOR.equals("fdroid"))
+                ret.add(new Item(R.string.external_services_title, R.drawable.ic_info,
+                        ExternalServicesSettingsFragment.class));
             ret.add(new Item(R.string.pref_header_backup, R.drawable.ic_settings_backup, (View v) -> {
                 v.getContext().startActivity(new Intent(v.getContext(), BackupActivity.class));
             }));

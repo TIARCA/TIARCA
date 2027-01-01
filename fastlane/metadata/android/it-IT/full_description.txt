@@ -4,4 +4,4 @@ Supporta più reti IRC, canali e conversazioni private, cronologia dei messaggi,
 
 TIARCA è software libero e open source distribuito con licenza GNU GPLv3. Non include pubblicità né SDK di analytics.
 
-Alcune funzioni opzionali utilizzano servizi di rete esterni, tra cui TMDB per la ricerca di film e i servizi SimosNap per la condivisione temporanea di contenuti multimediali. Queste funzioni possono essere disattivate o semplicemente non utilizzate.
+Le funzioni facoltative possono contattare servizi esterni: YouTube, Piped o Invidious per cercare video; TMDB per cercare film; SimosNap per condividere file e caricare avatar degli account. Nella versione F-Droid queste integrazioni sono disattivate finché non ne abiliti una per volta nelle Impostazioni. Le ricerche possono inviare il testo cercato (TMDB usa la tua chiave API personale); il caricamento degli avatar può inviare il nome account; la condivisione invia il file selezionato. Le chat IRC e le altre funzioni principali restano disponibili senza abilitarle. I comandi rapidi Wikipedia e Wiktionary non sono modificati.
