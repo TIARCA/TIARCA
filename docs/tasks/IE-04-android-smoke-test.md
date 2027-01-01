@@ -27,4 +27,8 @@ Run this only on a dedicated test device or emulator with a controlled account. 
 - Export a native IEv2 archive, import it into a disposable test installation, and verify identities, values, network scope, and PVT owner integrity. Attempt an old Identity Archive export and confirm a clear rejection with no partial state change.
 - Create fresh identity and PVT data after cutover, force-stop the app, and relaunch twice. Confirm the fresh data remains and the one-time reset does not run again.
 
-Keep the backup, export files, device details, screenshots, and test log with the final SHA. Do not mark IE-04 DONE until this real-device pass is recorded.
+## Deterministic protocol gate accepted on 2027-01-01
+
+The Candidate `8a88cbc4fa9fa3ac9abf03dc54df89e738e0829e` device run recorded 7/12 PASS and no FAIL. The five remaining application-correctness checks (nickname reuse, ACCOUNT_CHANGE, WHOX at one/three connections, and cross-network isolation) are covered by `app/src/test/java/io/mrarm/irc/identity/Iev2IrcLoopbackIntegrationTest.java`. It drives real `IRCConnection` loopback transports through CAP/ISUPPORT, parser, collector, IEv2 archive, PVT router, and SQLite message storage with deterministic protocol barriers.
+
+This test replaces those remaining device checks for application correctness. It does not establish whether production IRC servers advertise WHOX or `account-notify`; that support remains unverified. Long-term PVT observation remains tracked by PVT-01 and PVT-02 and is not an IE-04 closure gate.

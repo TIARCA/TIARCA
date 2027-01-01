@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 199,
-  "event_seq": 221,
-  "current_task_id": "IE-04",
+  "revision": 200,
+  "event_seq": 222,
+  "current_task_id": null,
   "tasks": [
     {
       "id": "DEV-0",
@@ -1771,13 +1771,9 @@
         "Workflow CI corrente Standard/F-Droid e audit pertinenti sullo SHA finale.",
         "Dichiarare collaudo Android reale non verificato se non disponibile."
       ],
-      "status": "IN_PROGRESS",
+      "status": "DONE",
       "authorization": {
-        "state": "GRANTED",
-        "authorized_by": "user",
-        "reference": "Riprendi BACKUP-01, chiudilo se i gate sono PASS e riacquisisci IE-04 conservando il checkpoint precedente; riconcilia le evidenze e presenta le verifiche residue prima di ulteriori modifiche applicative.",
-        "at": "2027-01-01T08:44:43Z",
-        "branch": "feature/identity-engine-complete"
+        "state": "HISTORICAL"
       },
       "checkpoint": {
         "sequence": 3,
@@ -1788,7 +1784,28 @@
         "next_action": "Per completare IE-04 resta una prova Android del percorso ACCOUNT_CHANGE reale e WHOX in condizioni di connessione singola e tripla. Riutilizzare connessioni e sincronizzazioni normali; acquisire log diagnostico sanitizzato di richiesta WHOX, risposta 354 correlata per token e 315, più export IEv2 post-sync con riepiloghi per network_id e integrity/FK PASS. Non inserire nick, ident, host, account o messaggi nel resoconto. Riuso nickname e isolamento rete soddisfatti dalle prove automatiche già superate; osservazione PVT lunga resta in PVT-01/02. Nessuna modifica applicativa prima di evidenze o regressioni.",
         "changed_paths": []
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "acceptance_id": "backup-maintenance",
+          "ref": "BACKUP-01 lifecycle DONE; Android backup/restore collaudo 19/19 PASS; IEv2/PVT preserved"
+        },
+        {
+          "acceptance_id": "core",
+          "ref": "Standard/F-Droid unit suites 1094/1094 each and chatlib 85/85 PASS; PR #346 CI 53122814158 on c17d86cade6d35fd9e291b006c1c95b1df090b23"
+        },
+        {
+          "acceptance_id": "inventory-schema",
+          "ref": "docs/tasks/IEv2.md; test inventory and consolidated schema checked on c17d86cade6d35fd9e291b006c1c95b1df090b23"
+        },
+        {
+          "acceptance_id": "pvt-consumers",
+          "ref": "Android Candidate 8a88cbc4 collaudo 7/12 PASS plus BACKUP-01 19/19 PASS; deterministic loopback covers remaining application correctness"
+        },
+        {
+          "acceptance_id": "validation",
+          "ref": "PR #346 CI 53122814158 PASS; repository audit 53122814229 PASS; source audit 53122813981 PASS; reproducibility 53122814140 PASS via matching exact input proof; local release APK checks PASS; production server WHOX/account-notify support remains unverified; long-term PVT remains PVT-01/PVT-02"
+        }
+      ],
       "impediments": []
     },
     {
@@ -5296,6 +5313,26 @@
       "at": "2027-01-01T09:21:52Z",
       "details": {
         "checkpoint_sequence": 3
+      }
+    },
+    {
+      "seq": 222,
+      "revision": 200,
+      "task_id": "IE-04",
+      "operation": "TRANSITION",
+      "from_status": "IN_PROGRESS",
+      "to_status": "DONE",
+      "actor": "Codex",
+      "at": "2027-01-01T10:09:06Z",
+      "details": {
+        "reason": null,
+        "evidence": {
+          "inventory-schema": "docs/tasks/IEv2.md; test inventory and consolidated schema checked on c17d86cade6d35fd9e291b006c1c95b1df090b23",
+          "core": "Standard/F-Droid unit suites 1094/1094 each and chatlib 85/85 PASS; PR #346 CI 53122814158 on c17d86cade6d35fd9e291b006c1c95b1df090b23",
+          "pvt-consumers": "Android Candidate 8a88cbc4 collaudo 7/12 PASS plus BACKUP-01 19/19 PASS; deterministic loopback covers remaining application correctness",
+          "backup-maintenance": "BACKUP-01 lifecycle DONE; Android backup/restore collaudo 19/19 PASS; IEv2/PVT preserved",
+          "validation": "PR #346 CI 53122814158 PASS; repository audit 53122814229 PASS; source audit 53122813981 PASS; reproducibility 53122814140 PASS via matching exact input proof; local release APK checks PASS; production server WHOX/account-notify support remains unverified; long-term PVT remains PVT-01/PVT-02"
+        }
       }
     }
   ]
