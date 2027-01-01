@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 187,
-  "event_seq": 209,
-  "current_task_id": "STARTUP-01",
+  "revision": 192,
+  "event_seq": 214,
+  "current_task_id": "BACKUP-01",
   "tasks": [
     {
       "id": "DEV-0",
@@ -1848,17 +1848,21 @@
         "Test Lua/AutoMod/Harvester e comandi purge con append concorrente.",
         "Gate Standard/F-Droid, chatlib, Robolectric, build, audit, traduzioni e sicurezza secondo preflight; collaudo Android manuale finale."
       ],
-      "status": "SUSPENDED",
+      "status": "IN_PROGRESS",
       "authorization": {
-        "state": "NOT_AUTHORIZED"
+        "state": "GRANTED",
+        "authorized_by": "user",
+        "reference": "Riprendi BACKUP-01 dopo chiusura STARTUP-01; conservare il checkpoint e attendere il collaudo Android",
+        "at": "2027-01-01T01:56:24Z",
+        "branch": "feature/identity-engine-complete"
       },
       "checkpoint": {
         "sequence": 2,
-        "created_at": "2026-12-31T22:23:30Z",
-        "head": "9af3ed4f96b823dff95c31c8a1f88addb405a93d",
+        "created_at": "2027-01-01T01:56:56Z",
+        "head": "5d8c70ca69be5fcbd23ac72eed388fa66c0517b3",
         "branch": "feature/identity-engine-complete",
-        "summary": "FDROID-01 completato. BACKUP-01 ripreso secondo autorizzazione, mantenendo IE-04 SUSPENDED e il precedente checkpoint seq. 2 (HEAD b12ff3f6) conservato nel commit precedente del registro; acquisizione lifecycle ha creato nuovo checkpoint di ripresa.",
-        "next_action": "Riprendere le verifiche di BACKUP-01 dal checkpoint legacy conservato, con il collaudo Android residuo come gate; nessuna Candidate avviata.",
+        "summary": "BACKUP-01 riacquisito IN_PROGRESS dopo il completamento di STARTUP-01. Checkpoint precedente preservato come riferimento: seq. 2, 2026-12-31T22:23:30Z, HEAD 9af3ed4f96b823dff95c31c8a1f88addb405a93d; riepilogo: FDROID-01 completato, BACKUP-01 ripreso secondo autorizzazione, IE-04 mantenuto SUSPENDED, checkpoint legacy precedente conservato. Nessuna modifica applicativa; collaudo Android di STARTUP-01 registrato come PASS separato.",
+        "next_action": "Riprendere BACKUP-01 dai criteri e dalle evidenze del checkpoint precedente; completare le verifiche BACKUP-01 residue e il collaudo Android richiesto. IE-04 resta SUSPENDED.",
         "changed_paths": []
       },
       "evidence": [],
@@ -2097,13 +2101,9 @@
         "Eseguire test mirati e CI obbligatoria sullo SHA finale; non dichiarare PASS per controlli non eseguiti.",
         "Registrare i risultati del collaudo Android reale; mantenere il task aperto finché il ritardo non è verificato assente."
       ],
-      "status": "IN_PROGRESS",
+      "status": "DONE",
       "authorization": {
-        "state": "GRANTED",
-        "authorized_by": "user",
-        "reference": "Autorizzazione STARTUP-01 nel messaggio utente",
-        "at": "2026-12-31T23:39:25Z",
-        "branch": "feature/identity-engine-complete"
+        "state": "HISTORICAL"
       },
       "checkpoint": {
         "sequence": 5,
@@ -2114,7 +2114,20 @@
         "next_action": "Collaudare su Android una build dello SHA dcebd11 con diagnostica attiva; verificare tempi identity_maintenance/prune, identity_batch_timing, history_request_ready e chat_history_applied, quindi confermare che la chat si popoli senza il ritardo. Non avviare Candidate senza autorizzazione.",
         "changed_paths": []
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "acceptance_id": "android-confirmation",
+          "ref": "User-confirmed real Android Candidate collaudo at SHA 5d8c70ca69be5fcbd23ac72eed388fa66c0517b3; tiarca-log-2027-01-01-02.53.53.log; no chat startup delay"
+        },
+        {
+          "acceptance_id": "fix-tests",
+          "ref": "124 targeted tests PASS; CI PASS on 5d8c70ca69be5fcbd23ac72eed388fa66c0517b3"
+        },
+        {
+          "acceptance_id": "root-cause",
+          "ref": "Codex log analysis and fix 7897db3c007b4a8e91186643e914d89139b22ac0; correlated O(N^2) IEv2 prune identified"
+        }
+      ],
       "impediments": [],
       "source": {
         "register": "Richiesta utente STARTUP-01",
@@ -5014,6 +5027,76 @@
       "at": "2027-01-01T01:13:58Z",
       "details": {
         "checkpoint_sequence": 5
+      }
+    },
+    {
+      "seq": 210,
+      "revision": 188,
+      "task_id": "STARTUP-01",
+      "operation": "TRANSITION",
+      "from_status": "IN_PROGRESS",
+      "to_status": "DONE",
+      "actor": "Codex",
+      "at": "2027-01-01T01:56:19Z",
+      "details": {
+        "reason": null,
+        "evidence": {
+          "root-cause": "Codex log analysis and fix 7897db3c007b4a8e91186643e914d89139b22ac0; correlated O(N^2) IEv2 prune identified",
+          "fix-tests": "124 targeted tests PASS; CI PASS on 5d8c70ca69be5fcbd23ac72eed388fa66c0517b3",
+          "android-confirmation": "User-confirmed real Android Candidate collaudo at SHA 5d8c70ca69be5fcbd23ac72eed388fa66c0517b3; tiarca-log-2027-01-01-02.53.53.log; no chat startup delay"
+        }
+      }
+    },
+    {
+      "seq": 211,
+      "revision": 189,
+      "task_id": "BACKUP-01",
+      "operation": "TRANSITION",
+      "from_status": "SUSPENDED",
+      "to_status": "QUEUED",
+      "actor": "Codex",
+      "at": "2027-01-01T01:56:24Z",
+      "details": {
+        "reason": "STARTUP-01 concluso con collaudo Android positivo; ripresa di BACKUP-01 autorizzata dall’utente, checkpoint ed evidenze esistenti conservati.",
+        "evidence": {}
+      }
+    },
+    {
+      "seq": 212,
+      "revision": 190,
+      "task_id": "BACKUP-01",
+      "operation": "READY",
+      "from_status": "QUEUED",
+      "to_status": "READY_FOR_CODEX",
+      "actor": "Codex",
+      "at": "2027-01-01T01:56:24Z",
+      "details": {}
+    },
+    {
+      "seq": 213,
+      "revision": 191,
+      "task_id": "BACKUP-01",
+      "operation": "ACQUIRE",
+      "from_status": "READY_FOR_CODEX",
+      "to_status": "IN_PROGRESS",
+      "actor": "user",
+      "at": "2027-01-01T01:56:24Z",
+      "details": {
+        "authorization_ref": "Riprendi BACKUP-01 dopo chiusura STARTUP-01; conservare il checkpoint e attendere il collaudo Android",
+        "branch": "feature/identity-engine-complete"
+      }
+    },
+    {
+      "seq": 214,
+      "revision": 192,
+      "task_id": "BACKUP-01",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2027-01-01T01:56:56Z",
+      "details": {
+        "checkpoint_sequence": 2
       }
     }
   ]
