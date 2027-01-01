@@ -143,6 +143,65 @@ public class IdentityArchiveV2SchemaTest {
         } finally {db.close();}
     }
 
+    @Test public void pruningPopulatedArchiveKeepsAllReferencedAtomsAndRemovesOrphans() {
+        SQLiteDatabase db=SQLiteDatabase.create(null);
+        db.setForeignKeyConstraintsEnabled(true);
+        final int identities=4_000;
+        try {
+            IdentityArchiveV2Schema.create(db);
+            db.execSQL("INSERT INTO ie2_networks(id,name) VALUES(1,'network:simosnap')");
+            db.execSQL("INSERT INTO ie2_atoms(id,value) VALUES(1,'rfc1459')");
+            db.beginTransaction();
+            try {
+                for(int i=0;i<identities;i++) {
+                    int identity=i+1;
+                    int nickAtom=2+i*3,identAtom=nickAtom+1,hostAtom=nickAtom+2;
+                    db.execSQL("INSERT INTO ie2_identities(id,network_id) VALUES(?,1)",
+                            new Object[]{identity});
+                    db.execSQL("INSERT INTO ie2_atoms(id,value) VALUES(?,?)",
+                            new Object[]{nickAtom,"nick"+i});
+                    db.execSQL("INSERT INTO ie2_atoms(id,value) VALUES(?,?)",
+                            new Object[]{identAtom,"ident"+i});
+                    db.execSQL("INSERT INTO ie2_atoms(id,value) VALUES(?,?)",
+                            new Object[]{hostAtom,"host"+i});
+                    db.execSQL("INSERT INTO ie2_recognition_keys(network_id,kind,p1,p2,p3,identity_id,last_seen)"
+                            +" VALUES(1,3,1,?,?,?,100)",new Object[]{nickAtom,identAtom,identity});
+                    db.execSQL("INSERT INTO ie2_recognition_keys(network_id,kind,p1,p2,p3,identity_id,last_seen)"
+                            +" VALUES(1,7,?,?,0,?,100)",new Object[]{hostAtom,identAtom,identity});
+                    db.execSQL("INSERT INTO ie2_identity_values(identity_id,type,value_id,last_seen) VALUES(?,1,?,100)",
+                            new Object[]{identity,nickAtom});
+                }
+                int firstOrphan=2+identities*3;
+                for(int i=0;i<identities;i++)db.execSQL("INSERT INTO ie2_atoms(id,value) VALUES(?,?)",
+                        new Object[]{firstOrphan+i,"orphan"+i});
+                db.setTransactionSuccessful();
+            } finally {db.endTransaction();}
+
+            db.beginTransaction();
+            try {IdentityArchiveV2Store.prune(db,0);db.setTransactionSuccessful();}
+            finally {db.endTransaction();}
+
+            assertEquals(identities,count(db,"ie2_identities"));
+            assertEquals(identities*2,count(db,"ie2_recognition_keys"));
+            assertEquals(identities,count(db,"ie2_identity_values"));
+            assertEquals(2L+identities*3,count(db,"ie2_atoms"));
+            try(android.database.Cursor fk=db.rawQuery("PRAGMA foreign_key_check",null)) {
+                assertFalse("Prune must preserve all IEv2 references",fk.moveToFirst());
+            }
+            db.beginTransaction();
+            try {IdentityArchiveV2Store.prune(db,0);db.setTransactionSuccessful();}
+            finally {db.endTransaction();}
+            assertEquals(identities*2,count(db,"ie2_recognition_keys"));
+            assertEquals(2L+identities*3,count(db,"ie2_atoms"));
+        } finally {db.close();}
+    }
+
+    private static long count(SQLiteDatabase db,String table) {
+        try(android.database.Cursor c=db.rawQuery("SELECT count(*) FROM "+table,null)) {
+            assertTrue(c.moveToFirst());return c.getLong(0);
+        }
+    }
+
     private static String ownerFor(SQLiteDatabase db, long id) {
         try (android.database.Cursor cursor = db.rawQuery(
                 "SELECT instance||'/identity/'||? FROM ie2_metadata WHERE id=1",

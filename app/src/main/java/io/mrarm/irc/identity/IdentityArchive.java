@@ -87,26 +87,58 @@ public final class IdentityArchive {
         ConsolidatedSearch(List<ConsolidatedSnapshot> identities,boolean more){this.identities=identities;this.more=more;}
     }
 
-    public synchronized boolean recordRecognitionBatch(List<Event> events,long expectedGeneration){
+    public boolean recordRecognitionBatch(List<Event> events,long expectedGeneration){
         if(!IdentityArchiveSettings.isEnabled(context))return false;
-        return recordRecognition(events,expectedGeneration);
+        return recordRecognitionLocked(events,expectedGeneration);
     }
-    public synchronized boolean recordLiveRecognition(Event event,long expectedGeneration){
-        return recordRecognition(Collections.singletonList(event),expectedGeneration);
+    public boolean recordLiveRecognition(Event event,long expectedGeneration){
+        return recordRecognitionLocked(Collections.singletonList(event),expectedGeneration);
     }
-    private boolean recordRecognition(List<Event> events,long expectedGeneration){
+    private boolean recordRecognitionLocked(List<Event> events,long expectedGeneration){
+        long waitStarted=android.os.SystemClock.elapsedRealtime();
+        synchronized(this) {
+            long monitorWait=android.os.SystemClock.elapsedRealtime()-waitStarted;
+            return recordRecognition(events,expectedGeneration,monitorWait);
+        }
+    }
+    private boolean recordRecognition(List<Event> events,long expectedGeneration,long monitorWait){
         long cpu=beginCpu();
+        long operationStarted=android.os.SystemClock.elapsedRealtime();
+        long dbOpenMs=0,beginTransactionMs=0,observeMs=0,commitMs=0;
         try{
             if(expectedGeneration!=generation())return false;
             if(events.size()>BATCH_LIMIT)throw new IllegalArgumentException("Batch too large");
-            SQLiteDatabase db=store.getWritableDatabase();db.beginTransaction();
+            long phaseStarted=android.os.SystemClock.elapsedRealtime();
+            SQLiteDatabase db=store.getWritableDatabase();
+            dbOpenMs=android.os.SystemClock.elapsedRealtime()-phaseStarted;
+            phaseStarted=android.os.SystemClock.elapsedRealtime();
+            db.beginTransaction();
+            beginTransactionMs=android.os.SystemClock.elapsedRealtime()-phaseStarted;
             try{
                 long cutoff=System.currentTimeMillis()-IdentityArchiveSettings.retentionDays(context)*DAY_MS;
+                phaseStarted=android.os.SystemClock.elapsedRealtime();
                 for(Event event:events)IdentityArchiveV2Store.observeEvent(db,event,cutoff);
+                observeMs=android.os.SystemClock.elapsedRealtime()-phaseStarted;
                 db.setTransactionSuccessful();
-            }finally{db.endTransaction();}
+            }finally{
+                phaseStarted=android.os.SystemClock.elapsedRealtime();
+                db.endTransaction();
+                commitMs=android.os.SystemClock.elapsedRealtime()-phaseStarted;
+            }
             return true;
-        }finally{endCpu(cpu);}
+        }finally{
+            endCpu(cpu);
+            long total=android.os.SystemClock.elapsedRealtime()-operationStarted;
+            if(total>=500||monitorWait>=500) {
+                final long allMs=total,waitMs=monitorWait,openMs=dbOpenMs,beginMs=beginTransactionMs;
+                final long workMs=observeMs,endMs=commitMs;
+                final int count=events.size();
+                io.mrarm.irc.util.DiagnosticLog.w("STARTUP",()->"phase=identity_batch_timing events="+count+
+                        " monitor_wait_ms="+waitMs+" database_open_ms="+openMs+
+                        " begin_transaction_ms="+beginMs+
+                        " observe_ms="+workMs+" commit_ms="+endMs+" operation_ms="+allMs,null);
+            }
+        }
     }
 
     public synchronized long findConsolidatedIdentity(Sample sample,long now) {
@@ -324,6 +356,8 @@ public final class IdentityArchive {
     public void maintain(long now,boolean force){maintain(now,force,force);}
 
     public synchronized void maintain(long now,boolean force,boolean compact) {
+        long maintenanceStarted=android.os.SystemClock.elapsedRealtime();
+        long pruneMs=0,limitTrimMs=0,compactMs=0;
         try(io.mrarm.irc.config.RestoreSafety.Maintenance lease=
                     io.mrarm.irc.config.RestoreSafety.tryMaintenance(context)) {
             if(lease==null)return;
@@ -334,7 +368,10 @@ public final class IdentityArchive {
             long cutoff=Math.max(0,now-days*DAY_MS);
             SQLiteDatabase db=store.getWritableDatabase();db.beginTransaction();
             try {
+                long phaseStarted=android.os.SystemClock.elapsedRealtime();
                 IdentityArchiveV2Store.prune(db,cutoff);
+                pruneMs=android.os.SystemClock.elapsedRealtime()-phaseStarted;
+                phaseStarted=android.os.SystemClock.elapsedRealtime();
                 long limit=(long)IdentityArchiveSettings.sizeLimitMb(context)*1024*1024;
                 if(limit>0)for(int pass=0;pass<16&&SQLiteCompactionPolicy.occupiedBytes(db)>limit;pass++) {
                     long oldest;
@@ -344,11 +381,24 @@ public final class IdentityArchive {
                     if(oldest==Long.MAX_VALUE)break;
                     IdentityArchiveV2Store.prune(db,(oldest+1)*1000L);
                 }
+                limitTrimMs=android.os.SystemClock.elapsedRealtime()-phaseStarted;
                 db.setTransactionSuccessful();
             }finally{db.endTransaction();}
-            if(compact)try{if(SQLiteCompactionPolicy.shouldCompact(db))db.execSQL("VACUUM");}
+            if(compact)try{
+                long phaseStarted=android.os.SystemClock.elapsedRealtime();
+                if(SQLiteCompactionPolicy.shouldCompact(db))db.execSQL("VACUUM");
+                compactMs=android.os.SystemClock.elapsedRealtime()-phaseStarted;
+            }
             catch(android.database.sqlite.SQLiteException error){Log.w("IdentityArchive","Compaction deferred",error);}
             lastPrune=now;
+        } finally {
+            long total=android.os.SystemClock.elapsedRealtime()-maintenanceStarted;
+            if(total>=500) {
+                final long allMs=total,prunedMs=pruneMs,trimmedMs=limitTrimMs,vacuumMs=compactMs;
+                io.mrarm.irc.util.DiagnosticLog.w("STARTUP",()->"phase=identity_maintenance operation_ms="+
+                        allMs+" prune_ms="+prunedMs+" size_trim_ms="+trimmedMs+
+                        " compact_ms="+vacuumMs+" force="+force+" compact="+compact,null);
+            }
         }
     }
 

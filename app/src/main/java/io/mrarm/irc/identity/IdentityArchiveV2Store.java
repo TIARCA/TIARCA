@@ -135,9 +135,14 @@ final class IdentityArchiveV2Store {
         removed+=db.delete("ie2_recognition_keys","last_seen<?",new String[]{str(cutoff)});
         removed+=db.delete("ie2_identity_values","last_seen<?",new String[]{str(cutoff)});
         removed+=db.delete("ie2_identities","NOT EXISTS(SELECT 1 FROM ie2_recognition_keys k WHERE k.identity_id=ie2_identities.id)",null);
-        removed+=db.delete("ie2_atoms","id>0 AND NOT EXISTS(SELECT 1 FROM ie2_recognition_keys k"
-                +" WHERE k.p1=ie2_atoms.id OR k.p2=ie2_atoms.id OR k.p3=ie2_atoms.id)"
-                +" AND NOT EXISTS(SELECT 1 FROM ie2_identity_values v WHERE v.value_id=ie2_atoms.id)",null);
+        // Build the referenced-id set once. The former correlated NOT EXISTS scan
+        // ran over the entire key/value tables once for every atom (quadratic on a
+        // populated archive) while maintenance held the archive monitor.
+        removed+=db.delete("ie2_atoms","id>0 AND id NOT IN ("
+                +"SELECT p1 FROM ie2_recognition_keys UNION "
+                +"SELECT p2 FROM ie2_recognition_keys UNION "
+                +"SELECT p3 FROM ie2_recognition_keys UNION "
+                +"SELECT value_id FROM ie2_identity_values)",null);
         return removed;
     }
 

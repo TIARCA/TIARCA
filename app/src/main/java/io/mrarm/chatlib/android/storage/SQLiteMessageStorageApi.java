@@ -500,8 +500,19 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     @Override
     public Future<MessageList> getMessages(String channel, int count, MessageFilterOptions options, MessageListAfterIdentifier after, ResponseCallback<MessageList> callback, ResponseErrorCallback errorCallback) {
+        final long requestedAt=android.os.SystemClock.elapsedRealtime();
+        final String diagnosticChannel=io.mrarm.irc.util.DiagnosticLog.pseudonym("channel",channel);
         return executor.queue(() -> {
+            final long workerStarted=android.os.SystemClock.elapsedRealtime();
+            final long queueWait=workerStarted-requestedAt;
+            final long scopeStarted=workerStarted;
             PrivateHistoryScope scope=captureHistory(channel,null).get();
+            final long scopeDuration=android.os.SystemClock.elapsedRealtime()-scopeStarted;
+            if(queueWait>=500||scopeDuration>=500) {
+                io.mrarm.irc.util.DiagnosticLog.w("STARTUP",()->"phase=history_request_ready channel="+
+                        diagnosticChannel+" queue_wait_ms="+queueWait+
+                        " scope_resolution_ms="+scopeDuration,null);
+            }
             if(after instanceof MyMessageListOlderIdentifier) {
                 String expected=((MyMessageListOlderIdentifier)after).view;
                 if(expected!=null&&!expected.equals(searchViewKey(scope)))
@@ -513,8 +524,19 @@ public class SQLiteMessageStorageApi implements WritableMessageStorageApi {
 
     @Override
     public Future<MessageList> getMessagesNear(String s, MessageId messageId, MessageFilterOptions filter, ResponseCallback<MessageList> callback, ResponseErrorCallback errorCallback) {
+        final long requestedAt=android.os.SystemClock.elapsedRealtime();
+        final String diagnosticChannel=io.mrarm.irc.util.DiagnosticLog.pseudonym("channel",s);
         return executor.queue(() -> {
+            final long workerStarted=android.os.SystemClock.elapsedRealtime();
+            final long queueWait=workerStarted-requestedAt;
+            final long scopeStarted=workerStarted;
             PrivateHistoryScope scope=captureHistory(s,null).get();
+            final long scopeDuration=android.os.SystemClock.elapsedRealtime()-scopeStarted;
+            if(queueWait>=500||scopeDuration>=500) {
+                io.mrarm.irc.util.DiagnosticLog.w("STARTUP",()->"phase=history_near_ready channel="+
+                        diagnosticChannel+" queue_wait_ms="+queueWait+
+                        " scope_resolution_ms="+scopeDuration,null);
+            }
             if (!(messageId instanceof MyMessageId))
                 throw new RuntimeException("Invalid message id type");
             MyMessageId m = (MyMessageId) messageId;
