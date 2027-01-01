@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "revision": 205,
-  "event_seq": 227,
+  "revision": 206,
+  "event_seq": 228,
   "current_task_id": "IE-05",
   "tasks": [
     {
@@ -2322,12 +2322,12 @@
         "branch": "feature/identity-engine-complete"
       },
       "checkpoint": {
-        "sequence": 2,
-        "created_at": "2027-01-01T13:33:01Z",
-        "head": "8f4f22226b48e13ecf5b3b9df916421b595f9c37",
+        "sequence": 3,
+        "created_at": "2027-01-01T15:05:07Z",
+        "head": "ab16579c189b534c615ef5525df1c6496bb52d73",
         "branch": "feature/identity-engine-complete",
-        "summary": "IE-05 v2.1 acquisito sul branch feature/identity-engine-complete; HEAD 8f4f22226b48e13ecf5b3b9df916421b595f9c37 coincide con ls-remote e PR #346. Lifecycle valido. Toolchain canonica JDK 21/Gradle/SDK PASS dopo source tools/codex_cloud_activate.sh 21. Preflight test inventory seleziona full_gate per baseline ampio e due percorsi catalogo non classificati. Bootstrap checkout ha rifiutato il diff lifecycle IE-05 preesistente, conservato e acquisito; nessun codice app modificato. Valori NETWORK forniti finora: IRCnet e varianti EFnet; lista degli altri 11 mancanti richiesta all’utente.",
-        "next_action": "Implementare acquisizione NETWORK nel parser ISUPPORT e risoluzione stabile condivisa da collector e PVT; aggiungere test parser/normalizzazione prima di toccare UI e backup.",
+        "summary": "IEv2.1 implementato nel commit ab16579c189b534c615ef5525df1c6496bb52d73. Test mirati, loopback IRC, import/export/reset PVT e catalogo PASS; Standard e F-Droid 1103/1103 PASS; entrambi gli APK release verificati; benchmark a tre scale/tre repliche acquisito. Audit automatico repo PASS, confronto vendored Lua upstream NON VERIFICATO senza archivio upstream. IE-05 resta IN_PROGRESS in attesa CI remota e collaudo Android.",
+        "next_action": "Pubblicare sul branch autorizzato, verificare CI Standard/F-Droid e audit riproducibilità sullo SHA finale; eseguire collaudo Android del cambio NETWORK, associazione manuale, cutover e PVT prima di IE-05 DONE.",
         "changed_paths": []
       },
       "evidence": [],
@@ -5486,6 +5486,19 @@
       "at": "2027-01-01T13:33:01Z",
       "details": {
         "checkpoint_sequence": 2
+      }
+    },
+    {
+      "seq": 228,
+      "revision": 206,
+      "task_id": "IE-05",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2027-01-01T15:05:07Z",
+      "details": {
+        "checkpoint_sequence": 3
       }
     }
   ]
