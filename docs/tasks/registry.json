@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "revision": 192,
-  "event_seq": 214,
+  "revision": 193,
+  "event_seq": 215,
   "current_task_id": "BACKUP-01",
   "tasks": [
     {
@@ -1857,13 +1857,94 @@
         "branch": "feature/identity-engine-complete"
       },
       "checkpoint": {
-        "sequence": 2,
-        "created_at": "2027-01-01T01:56:56Z",
-        "head": "5d8c70ca69be5fcbd23ac72eed388fa66c0517b3",
+        "sequence": 3,
+        "created_at": "2027-01-01T06:39:33Z",
+        "head": "e0d1e6e25a53e1b2618863aed200cb11fcdbfeed",
         "branch": "feature/identity-engine-complete",
-        "summary": "BACKUP-01 riacquisito IN_PROGRESS dopo il completamento di STARTUP-01. Checkpoint precedente preservato come riferimento: seq. 2, 2026-12-31T22:23:30Z, HEAD 9af3ed4f96b823dff95c31c8a1f88addb405a93d; riepilogo: FDROID-01 completato, BACKUP-01 ripreso secondo autorizzazione, IE-04 mantenuto SUSPENDED, checkpoint legacy precedente conservato. Nessuna modifica applicativa; collaudo Android di STARTUP-01 registrato come PASS separato.",
-        "next_action": "Riprendere BACKUP-01 dai criteri e dalle evidenze del checkpoint precedente; completare le verifiche BACKUP-01 residue e il collaudo Android richiesto. IE-04 resta SUSPENDED.",
-        "changed_paths": []
+        "summary": "Diagnosi e correzioni sintetiche dei due rifiuti di restore. Il backup reale non cifrato conferma owner PVT in 3 namespace legacy già orfani accanto a owner del suo archivio IEv2; validazione aggiornata a proteggere soltanto owner locali ancora validi e a lasciare opachi gli owner già orfani, senza rimappatura. Il validator snapshot non respinge più tombstone PVT redatti, e l’export valida lo snapshot prima di inserirlo. Diagnostic reason code e messaggio UI specifico aggiunti. Test mirati PASS; suite Standard/F-Droid complete 1093/1093 PASS; traduzioni e diff check PASS. Nessun backup reale conservato nel repository.",
+        "next_action": "Verificare il preflight e il diff finale, pubblicare il commit sul branch feature/identity-engine-complete, attendere CI sullo SHA esatto e mantenere BACKUP-01 aperto per il nuovo collaudo Android cifrato/non cifrato. IE-04 resta SUSPENDED; nessuna Candidate automatica.",
+        "changed_paths": [
+          {
+            "path": "app/src/main/java/io/mrarm/chatlib/android/storage/SQLiteMessageStorageFile.java",
+            "git_status": " M",
+            "sha256": "d20c50e2b91dcee7317ad55411a7b57817515f9d1b5bd8f1d64a0961129208a5"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/config/BackupManager.java",
+            "git_status": " M",
+            "sha256": "e2914f3126f16c4b97252abd2b4d9a8828af946705648489f6df86b235d91531"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/identity/IdentityArchive.java",
+            "git_status": " M",
+            "sha256": "b1abc521d5b2260b4db30aa7159d93193cf845a30b5270e318cdc6772aaee39c"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/identity/IdentityArchiveImport.java",
+            "git_status": " M",
+            "sha256": "9a8e70de5e2bff2e12372b775692e5f5b88ae0ee9b47ae977d19a7193e557cc4"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/setup/BackupProgressActivity.java",
+            "git_status": " M",
+            "sha256": "f2d87fd1bb55dc7b9498443163c864b47805a2c3eab1ebf1fc8b98251b70dbc3"
+          },
+          {
+            "path": "app/src/main/res/values-de/strings.xml",
+            "git_status": " M",
+            "sha256": "ffa9e21bd6b1167c2f07965c1b80afeb8581a048cf078da1d533edd559f60e0f"
+          },
+          {
+            "path": "app/src/main/res/values-es/strings.xml",
+            "git_status": " M",
+            "sha256": "abb6a90a16d675a65dcdcf97898ef864044b77be5823f3a47e57a420b4bad51a"
+          },
+          {
+            "path": "app/src/main/res/values-fi/strings.xml",
+            "git_status": " M",
+            "sha256": "1b4135287dbe758bc141badc4e15ff493977c8bb06944ff369fb04e6a8530efc"
+          },
+          {
+            "path": "app/src/main/res/values-fr/strings.xml",
+            "git_status": " M",
+            "sha256": "ff8dbb2ed813288a54695578752b397cc33fb8c60020476198b2daa896ff4714"
+          },
+          {
+            "path": "app/src/main/res/values-it/strings.xml",
+            "git_status": " M",
+            "sha256": "aa339d7ca8349be0759bdc8c2c3f0d9fec2b24274e1e9519572de57975671a93"
+          },
+          {
+            "path": "app/src/main/res/values-pl/strings.xml",
+            "git_status": " M",
+            "sha256": "aaa0c7efa7f80bd45d4228996ddf84de122ee1d039ac8bd445703fa2e45b967c"
+          },
+          {
+            "path": "app/src/main/res/values-pt-rBR/strings.xml",
+            "git_status": " M",
+            "sha256": "fb55731ea04625662a95bcd4e1455db90897cf1aafb6a4d9496830934472a5aa"
+          },
+          {
+            "path": "app/src/main/res/values-ro/strings.xml",
+            "git_status": " M",
+            "sha256": "3f2ca97f788d79cb6ab95aeac204bd5a90eee06a538639ef7364266e94558ed3"
+          },
+          {
+            "path": "app/src/main/res/values/strings.xml",
+            "git_status": " M",
+            "sha256": "9becd44da0f06317e9a0e4bd4bb630510252e05876c656d9d835d3b6ea8307d4"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/chatlib/android/storage/SQLitePrivateHistoryTest.java",
+            "git_status": " M",
+            "sha256": "17521d533c8143b92340d59f1ef778d210f40bee838443d3d571ee51917ed196"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/config/BackupManagerTest.java",
+            "git_status": " M",
+            "sha256": "57bb32719cea85ff33f952f2d16e6e4099e26054ebbca8b4132ce438a25e3157"
+          }
+        ]
       },
       "evidence": [],
       "impediments": [],
@@ -5097,6 +5178,19 @@
       "at": "2027-01-01T01:56:56Z",
       "details": {
         "checkpoint_sequence": 2
+      }
+    },
+    {
+      "seq": 215,
+      "revision": 193,
+      "task_id": "BACKUP-01",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2027-01-01T06:39:33Z",
+      "details": {
+        "checkpoint_sequence": 3
       }
     }
   ]

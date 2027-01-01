@@ -692,6 +692,7 @@
     <string name="backup_restored">Le fichier de sauvegarde a été restauré avec succès.</string>
     <string name="backup_restore_cancelled">La restauration a été annulée.</string>
     <string name="backup_restore_invalid">Le fichier de sauvegarde spécifié n\'est pas valide.</string>
+    <string name="backup_restore_identity_history_conflict">Cette restauration dissocierait les historiques privés locaux des identités auxquelles ils appartiennent. Restaurez ensemble une archive d’identités compatible et ses historiques.</string>
     <string name="backup_restore_invalid_password">Mot de passe invalide</string>
     <string name="backup_restore_password_not_empty">Le mot de passe ne doit pas être vide</string>
 

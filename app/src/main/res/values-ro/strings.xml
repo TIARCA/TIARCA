@@ -692,6 +692,7 @@
     <string name="backup_restored">Fișierul de rezervă a fost restaurat cu succes.</string>
     <string name="backup_restore_cancelled">Restaurarea a fost anulată.</string>
     <string name="backup_restore_invalid">Fișierul de rezervă specificat este nevalid.</string>
+    <string name="backup_restore_identity_history_conflict">Această restaurare ar separa istoricul conversațiilor private locale de identitățile asociate. Restaurează împreună o Arhivă de identități compatibilă și istoricul aferent.</string>
     <string name="backup_restore_invalid_password">Parolă nevalidă</string>
     <string name="backup_restore_password_not_empty">Parola nu trebuie să fie goală</string>
 

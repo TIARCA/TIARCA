@@ -122,6 +122,77 @@ public class SQLitePrivateHistoryTest {
         snapshot.delete();
     }
 
+    @Test public void historySnapshotAllowsPrivacyRedactedPvtTombstones() throws Exception {
+        PrivateHistoryScope owner=new PrivateHistoryScope("archive-uuid/identity/7");
+        long id=file.addMessage("Alice",new MessageInfo(null,new Date(1000),"redacted",
+                MessageInfo.MessageType.NORMAL),owner);
+        file.removeMessageRange("Alice",id,id,owner);
+        File snapshot=new File(directory,"redacted-pvt.db");
+        file.store.snapshotStreams(snapshot,true,false);
+        SQLiteMessageStorageApi.validateHistorySnapshot(snapshot);
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                snapshot.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
+            android.database.Cursor c=db.rawQuery("SELECT stream,type,private_owner,text FROM tiarca_history",null)) {
+            assertTrue(c.moveToFirst());
+            assertEquals("p",c.getString(0));assertEquals(-1,c.getInt(1));
+            assertEquals("",c.getString(2));assertEquals(null,c.getString(3));
+            assertFalse(c.moveToNext());
+        }
+        assertTrue(SQLiteMessageStorageApi.historyOwners(snapshot).isEmpty());
+        snapshot.delete();
+    }
+
+    @Test public void activeRowsWithInvalidOwnersHaveSpecificSnapshotRejection() throws Exception {
+        PrivateHistoryScope owner=new PrivateHistoryScope("archive-uuid/identity/7");
+        long id=file.addMessage("Alice",new MessageInfo(null,new Date(1000),"active",
+                MessageInfo.MessageType.NORMAL),owner);
+        android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.path.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE);
+        try {db.execSQL("UPDATE tiarca_history SET private_owner='' WHERE stream='p' AND _id=?",
+                new Object[]{id});} finally {db.close();}
+        try {
+            SQLiteMessageStorageApi.validateHistorySnapshot(file.path);
+            org.junit.Assert.fail("Active private row without an owner must be rejected");
+        } catch(SQLiteMessageStorageFile.SnapshotValidationException expected) {
+            assertEquals("HISTORY_PRIVATE_OWNER_MISSING",expected.reasonCode());
+        }
+    }
+
+    @Test public void populatedSnapshotsRemainValidWhileWritesAreQueued() throws Exception {
+        String owner="archive-uuid/identity/9";
+        storage.setPrivateHistoryRouter((channel,message)->channel.startsWith("#")?()->null:
+                ()->new PrivateHistoryScope(owner));
+        java.util.concurrent.ExecutorService writer=java.util.concurrent.Executors.newSingleThreadExecutor();
+        java.util.concurrent.CountDownLatch start=new java.util.concurrent.CountDownLatch(1);
+        try {
+            java.util.concurrent.Future<?> writes=writer.submit(()->{
+                try {
+                    start.await();
+                    for(int i=0;i<40;i++)storage.addMessage("Peer",new MessageInfo(null,new Date(1000+i),
+                            "message-"+i,MessageInfo.MessageType.NORMAL),null,null)
+                            .get(15,java.util.concurrent.TimeUnit.SECONDS);
+                } catch(Exception error){throw new RuntimeException(error);}
+            });
+            start.countDown();
+            for(int i=0;i<4;i++) {
+                File snapshot=new File(directory,"concurrent-"+i+".db");
+                storage.snapshotHistoryStreams(snapshot,true,false).get(15,java.util.concurrent.TimeUnit.SECONDS);
+                SQLiteMessageStorageApi.validateHistorySnapshot(snapshot);
+                snapshot.delete();
+            }
+            writes.get(45,java.util.concurrent.TimeUnit.SECONDS);
+            File finalSnapshot=new File(directory,"concurrent-final.db");
+            storage.snapshotHistoryStreams(finalSnapshot,true,false).get(15,java.util.concurrent.TimeUnit.SECONDS);
+            SQLiteMessageStorageApi.validateHistorySnapshot(finalSnapshot);
+            try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                    finalSnapshot.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
+                android.database.Cursor c=db.rawQuery("SELECT count(*) FROM tiarca_history WHERE stream='p' AND type<>-1",null)) {
+                assertTrue(c.moveToFirst());assertEquals(40,c.getInt(0));
+            }
+            finalSnapshot.delete();
+        } finally {writer.shutdownNow();}
+    }
+
     @Test public void queuedMessageKeepsItsAdmissionDayAcrossCalendarChanges() throws Exception {
         java.util.TimeZone original=java.util.TimeZone.getDefault();
         java.util.concurrent.CountDownLatch release=new java.util.concurrent.CountDownLatch(1);

@@ -674,6 +674,7 @@
     <string name="backup_restored">Varmuuskopiotiedoston palautus onnistui.</string>
     <string name="backup_restore_cancelled">Restaurointi on peruutettu.</string>
     <string name="backup_restore_invalid">Määritetty varmuuskopiotiedosto on virheellinen.</string>
+    <string name="backup_restore_identity_history_conflict">Tämä palautus irrottaisi paikalliset yksityiset keskusteluhistoriat niihin kuuluvista identiteeteistä. Palauta yhteensopiva identiteettiarkisto ja sen historiat yhdessä.</string>
     <string name="backup_restore_invalid_password">Virheellinen salasana</string>
     <string name="backup_restore_password_not_empty">Salasana ei saa olla tyhjä</string>
 

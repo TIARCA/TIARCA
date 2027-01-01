@@ -692,6 +692,7 @@
     <string name="backup_restored">El archivo de copia de seguridad se restauró exitosamente.</string>
     <string name="backup_restore_cancelled">La restauración ha sido cancelada.</string>
     <string name="backup_restore_invalid">El archivo de copia de seguridad especificado no es válido.</string>
+    <string name="backup_restore_identity_history_conflict">Esta restauración separaría los historiales privados locales de las identidades a las que pertenecen. Restaura juntos un Archivo de identidades compatible y sus historiales.</string>
     <string name="backup_restore_invalid_password">Contraseña no válida</string>
     <string name="backup_restore_password_not_empty">La contraseña no debe estar vacía</string>
 

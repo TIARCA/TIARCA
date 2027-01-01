@@ -133,6 +133,8 @@ public class BackupProgressActivity extends SetupProgressActivity {
             setDone(R.string.error_generic);
         } else if (result == RestoreTask.RESULT_OK) {
             setDone(R.string.backup_restored);
+        } else if (result == RestoreTask.RESULT_PRIVATE_HISTORY_CONFLICT) {
+            setDone(R.string.backup_restore_identity_history_conflict);
         } else if (result == RestoreTask.RESULT_ERROR) {
             setDone(R.string.error_generic);
         } else if (result == RestoreTask.RESULT_INVALID_PASSWORD) {
@@ -359,6 +361,7 @@ public class BackupProgressActivity extends SetupProgressActivity {
         public static final int RESULT_OK = 0;
         public static final int RESULT_ERROR = 1;
         public static final int RESULT_INVALID_PASSWORD = 2;
+        public static final int RESULT_PRIVATE_HISTORY_CONFLICT = 3;
 
         private WeakReference<BackupProgressActivity> mActivity;
         private Context mContext;
@@ -397,11 +400,31 @@ public class BackupProgressActivity extends SetupProgressActivity {
                             "Restore failed because archive password was rejected", e);
                     return RESULT_INVALID_PASSWORD;
                 }
-                DiagnosticLog.e(mContext, "BACKUP", () -> "Restore archive failed", e);
+                if(e instanceof io.mrarm.irc.identity.IdentityArchiveImport.PrivateHistoryConflict) {
+                    io.mrarm.irc.identity.IdentityArchiveImport.PrivateHistoryConflict conflict=
+                            (io.mrarm.irc.identity.IdentityArchiveImport.PrivateHistoryConflict)e;
+                    DiagnosticLog.e(mContext, "BACKUP", () ->
+                            "Restore archive rejected reason="+conflict.reasonCode(), e);
+                    if(request.deleteFile)request.file.delete();
+                    return RESULT_PRIVATE_HISTORY_CONFLICT;
+                }
+                String reason=restoreFailureReason(e);
+                DiagnosticLog.e(mContext, "BACKUP", () -> "Restore archive failed reason="+reason, e);
                 if (request.deleteFile)
                     request.file.delete();
                 return RESULT_ERROR;
             }
+        }
+
+        private static String restoreFailureReason(IOException error) {
+            for(Throwable cause=error;cause!=null;cause=cause.getCause()) {
+                if(cause instanceof io.mrarm.chatlib.android.storage.SQLiteMessageStorageFile.SnapshotValidationException)
+                    return ((io.mrarm.chatlib.android.storage.SQLiteMessageStorageFile.SnapshotValidationException)cause)
+                            .reasonCode();
+                if(cause instanceof io.mrarm.irc.identity.IdentityArchiveImport.PrivateHistoryConflict)
+                    return ((io.mrarm.irc.identity.IdentityArchiveImport.PrivateHistoryConflict)cause).reasonCode();
+            }
+            return "RESTORE_IO_OR_VALIDATION";
         }
 
     }

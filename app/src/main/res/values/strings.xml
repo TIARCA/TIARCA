@@ -732,6 +732,7 @@
     <string name="backup_restored">The backup file was successfully restored.</string>
     <string name="backup_restore_cancelled">Restoration has been cancelled.</string>
     <string name="backup_restore_invalid">The specified backup file is invalid.</string>
+    <string name="backup_restore_identity_history_conflict">This restore would disconnect local private histories from their identities. Restore a matching Identity Archive and its histories together.</string>
     <string name="backup_restore_invalid_password">Invalid password</string>
     <string name="backup_restore_password_not_empty">The password must not be empty</string>
 

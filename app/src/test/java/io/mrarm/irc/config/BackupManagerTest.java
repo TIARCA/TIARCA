@@ -193,6 +193,20 @@ public class BackupManagerTest {
         long identity=archive.findConsolidatedIdentity(first,now+2);
         assertTrue(identity>0);
         assertEquals(identity,archive.findConsolidatedIdentity(second,now+2));
+        // Model a populated IEv2 export, not just the two identities that own
+        // the PVT rows exercised below.
+        io.mrarm.irc.identity.IdentityRecognition.Sample populationLast=null;
+        for(int start=0;start<1024;start+=128) {
+            java.util.List<io.mrarm.irc.identity.IdentityRecognition.Event> events=new java.util.ArrayList<>();
+            for(int i=start;i<Math.min(start+128,1024);i++) {
+                populationLast=new io.mrarm.irc.identity.IdentityRecognition.Sample(network,
+                        io.mrarm.chatlib.irc.IRCCaseMapping.RFC1459,"FixtureNick"+i,"ident"+i,
+                        "fixture"+i+".example","fixture-account-"+i,now+100+i);
+                events.add(new io.mrarm.irc.identity.IdentityRecognition.Event(populationLast));
+            }
+            assertTrue(archive.recordRecognitionBatch(events,archive.generation()));
+        }
+        assertTrue(populationLast!=null&&archive.findConsolidatedIdentity(populationLast,now+2000)>0);
         String archiveUuid=archive.archiveInstance();
 
         java.io.File logDir=ServerConfigManager.getInstance(context).getServerChatLogDir(server.uuid);
@@ -204,12 +218,27 @@ public class BackupManagerTest {
         notePeer(liveData,"PeerNew","newIdent","new.host","verified-account");
         io.mrarm.irc.identity.PrivateHistoryRouter liveRouter=new io.mrarm.irc.identity.PrivateHistoryRouter(
                 context,liveData,()->network,server.uuid.toString());
-        storage.setPrivateHistoryRouter(liveRouter::capture);
+        String orphanOwner="00000000-0000-0000-0000-000000000001/identity/198";
+        storage.setPrivateHistoryRouter((nick,message)->nick.equals("OrphanPeer")
+                ?()->new io.mrarm.chatlib.android.storage.PrivateHistoryScope(orphanOwner)
+                :liveRouter.capture(nick,message));
         try {
             storage.addMessage("PeerOld",new io.mrarm.chatlib.dto.MessageInfo(null,new java.util.Date(now),
                     "first-private-message",io.mrarm.chatlib.dto.MessageInfo.MessageType.NORMAL),null,null).get();
             storage.addMessage("PeerNew",new io.mrarm.chatlib.dto.MessageInfo(null,new java.util.Date(now+1),
                     "second-private-message",io.mrarm.chatlib.dto.MessageInfo.MessageType.NORMAL),null,null).get();
+            storage.addMessage("PeerOld",new io.mrarm.chatlib.dto.MessageInfo(null,new java.util.Date(now+2),
+                    "redacted-by-user",io.mrarm.chatlib.dto.MessageInfo.MessageType.NORMAL),null,null).get();
+            storage.addMessage("OrphanPeer",new io.mrarm.chatlib.dto.MessageInfo(null,new java.util.Date(now+2),
+                    "preserved-orphan-message",io.mrarm.chatlib.dto.MessageInfo.MessageType.NORMAL),null,null).get();
+            io.mrarm.chatlib.dto.MessageList beforeDelete=storage.getMessages("PeerOld",20,
+                    new io.mrarm.chatlib.dto.MessageFilterOptions(),null,null,null).get();
+            io.mrarm.chatlib.dto.MessageId redactedId=null;
+            for(int i=0;i<beforeDelete.getMessages().size();i++)
+                if("redacted-by-user".equals(beforeDelete.getMessages().get(i).getMessage()))
+                    redactedId=beforeDelete.getMessageIds().get(i);
+            assertNotNull(redactedId);
+            storage.deleteMessages("PeerOld",java.util.Collections.singletonList(redactedId),null,null).get();
             String owner=storage.getPrivateHistoryScope("PeerOld").get().owner;
             assertEquals(owner,storage.getPrivateHistoryScope("PeerNew").get().owner);
             assertTrue(owner.startsWith(archiveUuid+"/identity/"));
@@ -217,6 +246,34 @@ public class BackupManagerTest {
             java.util.Set<String> selected=new java.util.HashSet<>(java.util.Arrays.asList("servers","identity","pvt"));
             java.io.File combined=new java.io.File(temporaryFolder.getRoot(),"pvt-continuity.zip");
             BackupManager.createBackup(context,combined,null,selected);
+            java.io.File encrypted=new java.io.File(temporaryFolder.getRoot(),"pvt-continuity-encrypted.zip");
+            BackupManager.createBackup(context,encrypted,"synthetic-password",selected);
+
+            // Existing-install restore must not duplicate valid or orphan rows.
+            BackupManager.restoreBackup(context,combined,null,selected);
+            assertPvtMessages(storage,"PeerOld");assertPvtMessages(storage,"PeerNew");
+            assertOrphanHistory(logDir,orphanOwner);
+
+            // A valid local owner must not be stranded by replacing its archive
+            // with another UUID. An owner that is already orphaned stays opaque.
+            java.io.File foreignArchive=new java.io.File(temporaryFolder.getRoot(),"different-identity.sqlite");
+            archive.snapshotTo(foreignArchive);
+            try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                    foreignArchive.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)) {
+                android.content.ContentValues values=new android.content.ContentValues();
+                values.put("instance","00000000-0000-0000-0000-000000000002");
+                assertEquals(1,db.update("ie2_metadata",values,"id=1",null));
+            }
+            try {
+                archive.validateReplacement(foreignArchive,java.util.Collections.singleton(owner),
+                        java.util.Collections.singleton(owner));
+                fail("Replacing a locally valid PVT identity with another UUID must be rejected");
+            } catch(io.mrarm.irc.identity.IdentityArchiveImport.PrivateHistoryConflict expected) {
+                assertTrue(expected.getMessage().contains("locally valid private history owner"));
+                assertEquals("RESTORE_WOULD_ORPHAN_LOCAL_HISTORY",expected.reasonCode());
+            }
+            archive.validateReplacement(foreignArchive,java.util.Collections.emptySet(),
+                    java.util.Collections.singleton(orphanOwner));
 
             // A clean installation has no server stream or populated local Identity Engine.
             storage.close();
@@ -243,18 +300,14 @@ public class BackupManagerTest {
                 assertEquals(owner,restored.getPrivateHistoryScope("PeerOld").get().owner);
                 assertEquals(owner,restored.getPrivateHistoryScope("PeerNew").get().owner);
                 assertPvtMessages(restored,"PeerOld");assertPvtMessages(restored,"PeerNew");
-
-                java.io.File foreignOwnerProbe=new java.io.File(temporaryFolder.getRoot(),"foreign-pvt-owner.sqlite");
-                archive.snapshotTo(foreignOwnerProbe);
-                try {
-                    archive.validateReplacement(foreignOwnerProbe,java.util.Collections.emptySet(),
-                            java.util.Collections.singleton("00000000-0000-0000-0000-000000000001/identity/"+identity));
-                    fail("A staged PVT owner from a different archive was accepted");
-                } catch(io.mrarm.irc.identity.IdentityArchiveImport.PrivateHistoryConflict expected) { }
+                assertEquals(0,restored.getMessages("OrphanPeer",20,
+                        new io.mrarm.chatlib.dto.MessageFilterOptions(),null,null,null).get().getMessages().size());
+                assertOrphanHistory(restoredDir,orphanOwner);
 
                 // Re-import must retain the exact two records via history_imports deduplication.
                 BackupManager.restoreBackup(context,combined,null,selected);
                 assertPvtMessages(restored,"PeerOld");assertPvtMessages(restored,"PeerNew");
+                assertOrphanHistory(restoredDir,orphanOwner);
                 assertEquals(owner,restored.getPrivateHistoryScope("PeerOld").get().owner);
                 assertEquals(owner,restored.getPrivateHistoryScope("PeerNew").get().owner);
 
@@ -272,6 +325,27 @@ public class BackupManagerTest {
                 assertEquals(owner,restored.getPrivateHistoryScope("PeerNew").get().owner);
                 assertPvtMessages(restored,"PeerOld");assertPvtMessages(restored,"PeerNew");
             } finally { restored.close(); }
+
+            // Exercise the encrypted path against a second clean installation.
+            ServerConfigManager.getInstance(context).deleteAllServers(true);
+            assertTrue(archive.clear());
+            BackupManager.restoreBackup(context,encrypted,"synthetic-password",selected);
+            assertEquals(archiveUuid,archive.archiveInstance());
+            assertTrue(archive.hasConsolidatedIdentity(identity));
+            java.io.File encryptedRestoredDir=ServerConfigManager.getInstance(context).getServerChatLogDir(server.uuid);
+            io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi encryptedRestored=
+                    new io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi(encryptedRestoredDir);
+            io.mrarm.chatlib.irc.ServerConnectionData encryptedData=new io.mrarm.chatlib.irc.ServerConnectionData();
+            notePeer(encryptedData,"PeerOld","oldIdent","old.host","verified-account");
+            notePeer(encryptedData,"PeerNew","newIdent","new.host","verified-account");
+            encryptedRestored.setPrivateHistoryRouter(new io.mrarm.irc.identity.PrivateHistoryRouter(
+                    context,encryptedData,()->network,server.uuid.toString())::capture);
+            try {
+                assertPvtMessages(encryptedRestored,"PeerOld");assertPvtMessages(encryptedRestored,"PeerNew");
+                assertOrphanHistory(encryptedRestoredDir,orphanOwner);
+                BackupManager.restoreBackup(context,encrypted,"synthetic-password",selected);
+                assertPvtMessages(encryptedRestored,"PeerOld");assertOrphanHistory(encryptedRestoredDir,orphanOwner);
+            } finally {encryptedRestored.close();}
         } finally {
             try {storage.close();} catch(RuntimeException ignored) { }
             ServerConfigManager.getInstance(context).deleteAllServers(true);
@@ -294,6 +368,17 @@ public class BackupManagerTest {
         for(io.mrarm.chatlib.dto.MessageInfo message:messages)bodies.add(message.getMessage());
         assertEquals(new java.util.HashSet<>(java.util.Arrays.asList(
                 "first-private-message","second-private-message")),bodies);
+    }
+
+    private static void assertOrphanHistory(java.io.File directory,String owner) throws Exception {
+        java.io.File database=new java.io.File(directory,"messages-history.db");
+        try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(
+                database.getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY);
+            android.database.Cursor c=db.rawQuery("SELECT count(*),min(private_owner) FROM tiarca_history"
+                    +" WHERE stream='p' AND type<>-1 AND private_owner=? AND text='preserved-orphan-message'",
+                    new String[]{owner})) {
+            assertTrue(c.moveToFirst());assertEquals(1,c.getInt(0));assertEquals(owner,c.getString(1));
+        }
     }
 
     @Test public void stricterRestoredRetentionIsDetectedBeforeAnyRestore() throws Exception {

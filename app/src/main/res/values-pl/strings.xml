@@ -710,6 +710,7 @@
     <string name="backup_restored">Plik kopii zapasowej został pomyślnie przywrócony.</string>
     <string name="backup_restore_cancelled">Przywracanie zostało anulowane.</string>
     <string name="backup_restore_invalid">Podany plik kopii zapasowej jest nieprawidłowy.</string>
+    <string name="backup_restore_identity_history_conflict">To przywracanie odłączy lokalne historie prywatne od przypisanych do nich tożsamości. Przywróć razem zgodne archiwum tożsamości i jego historie.</string>
     <string name="backup_restore_invalid_password">Nieprawidłowe hasło</string>
     <string name="backup_restore_password_not_empty">Hasło nie może być puste</string>
 

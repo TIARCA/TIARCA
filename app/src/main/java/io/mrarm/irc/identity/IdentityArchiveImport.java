@@ -22,7 +22,12 @@ public final class IdentityArchiveImport {
             "ie2_recognition_keys","ie2_identity_values","ie2_merge_journal","ie2_pending_pvt_cleanup","ie2_session_owners"};
     private IdentityArchiveImport() {}
     public static final class PrivateHistoryConflict extends IOException {
-        public PrivateHistoryConflict(String message) {super(message);}
+        private final String reasonCode;
+        public PrivateHistoryConflict(String message) {this("PRIVATE_HISTORY_CONFLICT",message);}
+        public PrivateHistoryConflict(String reasonCode,String message) {
+            super(message);this.reasonCode=reasonCode;
+        }
+        public String reasonCode(){return reasonCode;}
     }
     public static Object connectionGate() {return CONNECTION_GATE;}
     public static boolean importing() {synchronized(CONNECTION_GATE){return importing;}}

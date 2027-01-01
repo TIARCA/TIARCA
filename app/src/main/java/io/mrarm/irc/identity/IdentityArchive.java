@@ -14,6 +14,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -499,20 +500,15 @@ public final class IdentityArchive {
         } finally {if(lease!=null)lease.close();}
     }
 
-    /** Validate staged PVT owners against the existing identity archive without replacing it. */
+    /** Validate the current archive before an additive PVT restore. Owner strings
+     * remain opaque here: a stale owner is already orphaned and this operation
+     * does not replace the identity data that could make a valid owner unreachable. */
     public synchronized void validateCurrentHistoryOwners(Set<String> owners) throws java.io.IOException {
         if(owners==null)throw new java.io.IOException("Private history owner inventory is required");
-        String instance=archiveInstance();
-        for(String owner:owners) {
-            if(owner==null||owner.startsWith("session/"))continue;
-            String prefix=instance+"/identity/";
-            if(!owner.startsWith(prefix))throw new IdentityArchiveImport.PrivateHistoryConflict(
-                    "Private history owner belongs to another IEv2 archive");
-            long id;try{id=Long.parseLong(owner.substring(prefix.length()));}
-            catch(NumberFormatException error){throw new java.io.IOException("Invalid private history owner",error);}
-            if(id<=0||canonicalInArchive(file,id)==0)throw new IdentityArchiveImport.PrivateHistoryConflict(
-                    "Private history identity is missing from this archive");
-        }
+        // A clean install may have histories but no identity archive yet. An
+        // additive PVT restore leaves every owner token untouched in either
+        // case; validate an existing archive, but do not require one to exist.
+        if(file.isFile()&&file.length()>0)IdentityArchiveImport.validate(file);
     }
 
     /** Preflight an archive replacement before any other selected backup category is changed. */
@@ -534,32 +530,53 @@ public final class IdentityArchive {
             if(!c.moveToFirst())throw new java.io.IOException("Missing IEv2 archive identity");
             incoming=c.getString(0);
         }
-        boolean hasPersistentOwners=false;
-        for(String owner:localHistoryOwners)if(owner!=null&&!owner.startsWith("session/"))hasPersistentOwners=true;
-        if(hasPersistentOwners&&!incoming.equals(local))
-            throw new IdentityArchiveImport.PrivateHistoryConflict("Private history belongs to another IEv2 archive");
-        for(String owner:allHistoryOwners) {
-            if(owner==null||owner.startsWith("session/"))continue;
-            String prefix=incoming+"/identity/";
-            if(!owner.startsWith(prefix))throw new IdentityArchiveImport.PrivateHistoryConflict("Private history owner is not an IEv2 identity");
-            long id;try{id=Long.parseLong(owner.substring(prefix.length()));}
-            catch(NumberFormatException error){throw new java.io.IOException("Invalid private history owner",error);}
-            if(id<=0||canonicalInArchive(staged,id)==0)
-                throw new IdentityArchiveImport.PrivateHistoryConflict("Private history identity is missing from import");
+        String localPrefix=local+"/identity/",incomingPrefix=incoming+"/identity/";
+        // Only a reference that is valid in the current archive can become a
+        // restore conflict. Older dangling owners are already orphaned; keep
+        // them opaque instead of blocking restore or attributing them anew.
+        Set<Long> candidateIds=new HashSet<>();
+        for(String owner:localHistoryOwners) {
+            if(owner==null||!allHistoryOwners.contains(owner)||owner.startsWith("session/")
+                    ||!owner.startsWith(localPrefix))continue;
+            Long id=parsePersistentOwner(owner,localPrefix);
+            if(id!=null)candidateIds.add(id);
         }
+        if(candidateIds.isEmpty())return;
+        try(SQLiteDatabase localDb=SQLiteDatabase.openDatabase(file.getPath(),null,
+                SQLiteDatabase.OPEN_READONLY|SQLiteDatabase.NO_LOCALIZED_COLLATORS);
+            SQLiteDatabase incomingDb=SQLiteDatabase.openDatabase(staged.getPath(),null,
+                    SQLiteDatabase.OPEN_READONLY|SQLiteDatabase.NO_LOCALIZED_COLLATORS)) {
+            for(long id:candidateIds) {
+                if(canonicalInArchive(localDb,id)!=0
+                        &&(!localPrefix.equals(incomingPrefix)||canonicalInArchive(incomingDb,id)==0))
+                    throw new IdentityArchiveImport.PrivateHistoryConflict(
+                            "RESTORE_WOULD_ORPHAN_LOCAL_HISTORY",
+                            "Restore would orphan a locally valid private history owner");
+            }
+        } catch(android.database.SQLException error){
+            throw new java.io.IOException("Cannot compare restored private history owners",error);
+        }
+        // Owners arriving with restored history can legitimately be stale after
+        // an earlier archive reset. They remain byte-for-byte unchanged and are
+        // never mapped by nickname or by a coincidentally reused numeric ID.
+        // Only current, previously valid local owners above constrain replacement.
     }
 
-    private static long canonicalInArchive(File archive,long identity) throws java.io.IOException {
-        try(SQLiteDatabase db=SQLiteDatabase.openDatabase(archive.getPath(),null,
-                SQLiteDatabase.OPEN_READONLY|SQLiteDatabase.NO_LOCALIZED_COLLATORS)) {
-            long current=identity;
-            for(int i=0;i<1024;i++)try(Cursor c=db.rawQuery(
-                    "SELECT survivor_identity_id FROM ie2_merge_journal WHERE absorbed_identity_id=?",new String[]{str(current)})) {
-                if(!c.moveToFirst())break;current=c.getLong(0);
-            }
-            try(Cursor c=db.rawQuery("SELECT 1 FROM ie2_identities WHERE id=?",new String[]{str(current)}))
-                {return c.moveToFirst()?current:0;}
-        } catch(android.database.SQLException error){throw new java.io.IOException("Cannot resolve imported identity",error);}
+    private static Long parsePersistentOwner(String owner,String prefix) {
+        try {
+            long id=Long.parseLong(owner.substring(prefix.length()));
+            return id>0?id:null;
+        } catch(NumberFormatException invalid) {return null;}
+    }
+
+    private static long canonicalInArchive(SQLiteDatabase db,long identity) {
+        long current=identity;
+        for(int i=0;i<1024;i++)try(Cursor c=db.rawQuery(
+                "SELECT survivor_identity_id FROM ie2_merge_journal WHERE absorbed_identity_id=?",new String[]{str(current)})) {
+            if(!c.moveToFirst())break;current=c.getLong(0);
+        }
+        try(Cursor c=db.rawQuery("SELECT 1 FROM ie2_identities WHERE id=?",new String[]{str(current)}))
+            {return c.moveToFirst()?current:0;}
     }
 
     public static long diskBytes(Context context) {

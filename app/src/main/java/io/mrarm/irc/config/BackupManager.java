@@ -224,7 +224,10 @@ public class BackupManager {
                 ?(SQLiteMessageStorageApi)live.getApiInstance().getMessageStorageApi():null;
         boolean temporary=storage==null;
         if(temporary)storage=new SQLiteMessageStorageApi(ServerConfigManager.getInstance(context).getServerChatLogDir(server));
-        try {await(storage.snapshotHistoryStreams(destination,privateHistory,publicHistory));}
+        try {
+            await(storage.snapshotHistoryStreams(destination,privateHistory,publicHistory));
+            SQLiteMessageStorageApi.validateHistorySnapshot(destination);
+        }
         finally {if(temporary)storage.close();}
     }
 

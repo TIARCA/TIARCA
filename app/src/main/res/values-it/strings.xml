@@ -753,6 +753,7 @@
     <string name="backup_restored">Il file di backup è stato ripristinato correttamente.</string>
     <string name="backup_restore_cancelled">Il restauro è stato annullato.</string>
     <string name="backup_restore_invalid">Il file di backup specificato non è valido.</string>
+    <string name="backup_restore_identity_history_conflict">Questo ripristino separerebbe le cronologie private locali dalle identità a cui appartengono. Ripristina insieme un Archivio identità compatibile e le relative cronologie.</string>
     <string name="backup_restore_invalid_password">Password non valida</string>
     <string name="backup_restore_password_not_empty">La password non deve essere vuota</string>
 

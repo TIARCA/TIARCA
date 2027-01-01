@@ -674,6 +674,7 @@
     <string name="backup_restored">Die Sicherungsdatei wurde erfolgreich wiederhergestellt.</string>
     <string name="backup_restore_cancelled">Wiederherstellung wurde abgebrochen.</string>
     <string name="backup_restore_invalid">Die angegebene Sicherungsdatei ist ungültig.</string>
+    <string name="backup_restore_identity_history_conflict">Durch diese Wiederherstellung würden lokale private Verläufe von den zugehörigen Identitäten getrennt. Stelle ein passendes Identitätsarchiv und die zugehörigen Verläufe gemeinsam wieder her.</string>
     <string name="backup_restore_invalid_password">Ungültiges Passwort</string>
     <string name="backup_restore_password_not_empty">Das Passwort darf nicht leer sein</string>
 

@@ -14,6 +14,12 @@ import io.mrarm.chatlib.dto.MessageInfo;
 /** One indexed history database per configured server. Day and stream are
  * logical partitions, not files. Existing compact message IDs remain valid. */
 public final class SQLiteMessageStorageFile {
+    public static final class SnapshotValidationException extends java.io.IOException {
+        private final String reasonCode;
+        SnapshotValidationException(String reasonCode,String message){super(message);this.reasonCode=reasonCode;}
+        SnapshotValidationException(String reasonCode,String message,Throwable cause){super(message,cause);this.reasonCode=reasonCode;}
+        public String reasonCode(){return reasonCode;}
+    }
     static final String FILE_NAME="messages-history.db";
     private static final String HISTORY="tiarca_history", COLUMNS="sender_data,sender_uuid,date,text,type,extra";
     private static final int VERSION=5;
@@ -148,12 +154,15 @@ public final class SQLiteMessageStorageFile {
     }
 
     public static void validateSnapshot(File source) throws java.io.IOException {
-        if(source==null||!source.isFile()||source.length()==0)throw new java.io.IOException("History snapshot is missing");
+        if(source==null||!source.isFile()||source.length()==0)
+            throw new SnapshotValidationException("HISTORY_SNAPSHOT_MISSING","History snapshot is missing");
         try(SQLiteDatabase db=SQLiteDatabase.openDatabase(source.getPath(),null,SQLiteDatabase.OPEN_READONLY)) {
-            if(db.getVersion()!=VERSION)throw new java.io.IOException("Unsupported history snapshot version");
+            if(db.getVersion()!=VERSION)throw new SnapshotValidationException(
+                    "HISTORY_SNAPSHOT_VERSION","Unsupported history snapshot version");
             try(Cursor c=db.rawQuery("PRAGMA quick_check",null)) {
                 if(!c.moveToFirst()||!"ok".equalsIgnoreCase(c.getString(0))||c.moveToNext())
-                    throw new java.io.IOException("History snapshot integrity check failed");
+                    throw new SnapshotValidationException("HISTORY_SNAPSHOT_INTEGRITY",
+                            "History snapshot integrity check failed");
             }
             java.util.Set<String> tables=new java.util.HashSet<>();
             try(Cursor c=db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",null)) {
@@ -162,18 +171,25 @@ public final class SQLiteMessageStorageFile {
             tables.remove("android_metadata");
             tables.remove("android_metadata");
             if(!tables.equals(new java.util.HashSet<>(java.util.Arrays.asList("tiarca_history","tiarca_private_peers","history_imports"))))
-                throw new java.io.IOException("Unexpected history snapshot schema");
-            try(Cursor c=db.rawQuery("SELECT 1 FROM tiarca_history WHERE (stream='p' AND private_owner='') OR (stream<>'p' AND private_owner<>'') LIMIT 1",null)) {
-                if(c.moveToFirst())throw new java.io.IOException("Invalid history stream owner");
+                throw new SnapshotValidationException("HISTORY_SNAPSHOT_SCHEMA","Unexpected history snapshot schema");
+            try(Cursor c=db.rawQuery("SELECT 1 FROM tiarca_history WHERE type<>-1 AND stream='p' AND private_owner='' LIMIT 1",null)) {
+                if(c.moveToFirst())throw new SnapshotValidationException("HISTORY_PRIVATE_OWNER_MISSING",
+                        "Active private history row has no owner");
             }
-        } catch(SQLiteException error){throw new java.io.IOException("Cannot validate history snapshot",error);}
+            try(Cursor c=db.rawQuery("SELECT 1 FROM tiarca_history WHERE type<>-1 AND stream<>'p' AND private_owner<>'' LIMIT 1",null)) {
+                if(c.moveToFirst())throw new SnapshotValidationException("HISTORY_PUBLIC_OWNER_PRESENT",
+                        "Active public history row carries a private owner");
+            }
+        } catch(SQLiteException error){throw new SnapshotValidationException("HISTORY_SNAPSHOT_SQLITE_READ",
+                "Cannot validate history snapshot",error);}
     }
 
     public static java.util.Set<String> privateOwners(File source) throws java.io.IOException {
         validateSnapshot(source);
         java.util.Set<String> result=new java.util.HashSet<>();
         try(SQLiteDatabase db=SQLiteDatabase.openDatabase(source.getPath(),null,SQLiteDatabase.OPEN_READONLY);
-            Cursor c=db.rawQuery("SELECT DISTINCT private_owner FROM tiarca_history WHERE stream='p'",null)) {
+            Cursor c=db.rawQuery("SELECT DISTINCT private_owner FROM tiarca_history"
+                    +" WHERE stream='p' AND type<>-1 AND private_owner<>''",null)) {
             while(c.moveToNext())result.add(c.getString(0));
             return result;
         } catch(android.database.SQLException error){throw new java.io.IOException("Cannot inspect staged PVT owners",error);}
@@ -188,7 +204,8 @@ public final class SQLiteMessageStorageFile {
                 throw new java.io.IOException("Live history database integrity check failed");
             if(!tableExists(db,HISTORY)||!tableExists(db,"tiarca_private_peers"))
                 throw new java.io.IOException("Live history schema is incomplete");
-            try(Cursor c=db.rawQuery("SELECT DISTINCT private_owner FROM "+HISTORY+" WHERE stream='p'",null)) {
+            try(Cursor c=db.rawQuery("SELECT DISTINCT private_owner FROM "+HISTORY
+                    +" WHERE stream='p' AND type<>-1 AND private_owner<>''",null)) {
                 while(c.moveToNext())result.add(c.getString(0));
             }
             return result;
