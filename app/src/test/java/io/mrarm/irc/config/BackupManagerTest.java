@@ -402,6 +402,7 @@ public class BackupManagerTest {
         ServerConfigData serverA = new ServerConfigData();
         serverA.name = "SimosNap";
         serverA.uuid = UUID.randomUUID();
+        serverA.network = "SimosNap";
         serverA.address = "irc.simosnap.org";
         serverA.port = 6697;
 
@@ -423,6 +424,7 @@ public class BackupManagerTest {
         ServerConfigData serverB = new ServerConfigData();
         serverB.name = "Libera";
         serverB.uuid = UUID.randomUUID();
+        serverB.network = "Libera.Chat";
         serverB.address = "irc.libera.chat";
         serverB.port = 6697;
 
@@ -450,6 +452,7 @@ public class BackupManagerTest {
         ServerConfigData restoredA = configManager.findServer(serverA.uuid);
         assertNotNull(restoredA);
         assertEquals("SimosNap", restoredA.name);
+        assertEquals("SimosNap", restoredA.network);
         MonitoredUsersManager restoredManagerA = new MonitoredUsersManager(restoredA);
         assertEquals(4, restoredManagerA.getMonitoredUsers().size());
 
@@ -482,6 +485,7 @@ public class BackupManagerTest {
         ServerConfigData restoredB = configManager.findServer(serverB.uuid);
         assertNotNull(restoredB);
         assertEquals("Libera", restoredB.name);
+        assertEquals("Libera.Chat", restoredB.network);
         MonitoredUsersManager restoredManagerB = new MonitoredUsersManager(restoredB);
         assertEquals(1, restoredManagerB.getMonitoredUsers().size());
 

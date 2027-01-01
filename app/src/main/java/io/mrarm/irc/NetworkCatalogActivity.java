@@ -36,6 +36,7 @@ public class NetworkCatalogActivity extends ThemedActivity {
     public static final String ARG_PICK_ONLY = "pick_only";
     public static final String RESULT_MANUAL = "manual";
     public static final String RESULT_NAME = "name";
+    public static final String RESULT_NETWORK = "network";
     public static final String RESULT_ADDRESSES = "addresses";
     public static final String RESULT_PORT = "port";
     public static final String RESULT_TLS = "tls";
@@ -125,6 +126,7 @@ public class NetworkCatalogActivity extends ThemedActivity {
                         Intent result = new Intent()
                                 .putExtra(RESULT_MANUAL, false)
                                 .putExtra(RESULT_NAME, network.name)
+                                .putExtra(RESULT_NETWORK, network.network)
                                 .putStringArrayListExtra(RESULT_ADDRESSES, addresses)
                                 .putExtra(RESULT_PORT, endpoint.port)
                                 .putExtra(RESULT_TLS, endpoint.tls);
@@ -135,6 +137,7 @@ public class NetworkCatalogActivity extends ThemedActivity {
 
                     Intent intent = new Intent(this, EditServerActivity.class);
                     intent.putExtra(EditServerActivity.ARG_NAME, network.name);
+                    intent.putExtra(EditServerActivity.ARG_NETWORK, network.network);
                     intent.putExtra(EditServerActivity.ARG_ADDRESS, endpoint.host);
                     intent.putStringArrayListExtra(EditServerActivity.ARG_ADDRESSES, addresses);
                     intent.putExtra(EditServerActivity.ARG_PORT, endpoint.port);
@@ -195,6 +198,7 @@ public class NetworkCatalogActivity extends ThemedActivity {
         private void rebuild() {
             mShown.clear();
             for (Network network : mAll) {
+                if(network.retired||network.endpoints==null||network.endpoints.isEmpty())continue;
                 if (network.populationSnapshot != null &&
                         network.populationSnapshot.users != null &&
                         network.populationSnapshot.users < 100)
@@ -276,6 +280,8 @@ public class NetworkCatalogActivity extends ThemedActivity {
 
     public static class Network {
         String name;
+        String network;
+        boolean retired;
         List<Endpoint> endpoints;
         Population populationSnapshot;
     }

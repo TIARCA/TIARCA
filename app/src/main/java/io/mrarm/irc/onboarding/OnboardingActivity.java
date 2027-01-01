@@ -86,6 +86,7 @@ public class OnboardingActivity extends ThemedActivity {
     private boolean mUseOtherNetwork;
     private boolean mManualNetwork;
     private String mSelectedNetworkName;
+    private String mSelectedNetworkValue;
     private ArrayList<String> mSelectedNetworkAddresses;
     private int mSelectedNetworkPort = 6697;
     private boolean mSelectedNetworkTls = true;
@@ -179,12 +180,14 @@ public class OnboardingActivity extends ThemedActivity {
                     clearSelectedChannels();
                     if (manual) {
                         mSelectedNetworkName = null;
+                        mSelectedNetworkValue = null;
                         mSelectedNetworkAddresses = null;
                         mManualServerFields.setVisibility(View.VISIBLE);
                         mSelectedNetwork.setText(R.string.onboarding_manual_network);
                         mSelectedNetwork.setVisibility(View.VISIBLE);
                     } else {
                         mSelectedNetworkName = data.getStringExtra(NetworkCatalogActivity.RESULT_NAME);
+                        mSelectedNetworkValue = data.getStringExtra(NetworkCatalogActivity.RESULT_NETWORK);
                         mSelectedNetworkAddresses = data.getStringArrayListExtra(
                                 NetworkCatalogActivity.RESULT_ADDRESSES);
                         mSelectedNetworkPort = data.getIntExtra(
@@ -545,6 +548,7 @@ public class OnboardingActivity extends ThemedActivity {
         ServerConfigData data = new ServerConfigData();
         data.uuid = UUID.randomUUID();
         data.name = selection.name;
+        data.network = selection.network;
         data.setConnectionAddresses(selection.addresses);
         data.port = selection.port;
         data.ssl = selection.tls;
@@ -716,6 +720,10 @@ public class OnboardingActivity extends ThemedActivity {
             server.charset = "UTF-8";
         }
         server.name = resolution.name;
+        if (mSelectedNetworkValue != null && !mSelectedNetworkValue.trim().isEmpty())
+            server.network = mSelectedNetworkValue.trim();
+        else if (!mManualNetwork && !mUseOtherNetwork)
+            server.network = "SimosNap";
         server.setConnectionAddresses(selection.addresses);
         server.port = selection.port;
         server.ssl = selection.tls;
@@ -724,14 +732,14 @@ public class OnboardingActivity extends ThemedActivity {
 
     private SelectedNetwork getSelectedNetwork() {
         if (!mUseOtherNetwork) {
-            return new SelectedNetwork("Simosnap",
+            return new SelectedNetwork("Simosnap", "SimosNap",
                     new ArrayList<>(Arrays.asList("irc.simosnap.org")), 6697, true);
         }
         if (!mManualNetwork) {
             if (mSelectedNetworkName == null || mSelectedNetworkAddresses == null ||
                     mSelectedNetworkAddresses.isEmpty())
                 return null;
-            return new SelectedNetwork(mSelectedNetworkName,
+            return new SelectedNetwork(mSelectedNetworkName,mSelectedNetworkValue,
                     new ArrayList<>(mSelectedNetworkAddresses), mSelectedNetworkPort,
                     mSelectedNetworkTls);
         }
@@ -745,7 +753,7 @@ public class OnboardingActivity extends ThemedActivity {
         }
         ArrayList<String> addresses = new ArrayList<>();
         addresses.add(address);
-        return new SelectedNetwork(name, addresses, port, mServerTls.isChecked());
+        return new SelectedNetwork(name,null,addresses,port,mServerTls.isChecked());
     }
 
     private static void mergeAutojoinChannels(ServerConfigData target, List<String> selected) {
@@ -776,6 +784,7 @@ public class OnboardingActivity extends ThemedActivity {
         outState.putBoolean(STATE_OTHER_NETWORK, mUseOtherNetwork);
         outState.putBoolean(STATE_MANUAL_NETWORK, mManualNetwork);
         outState.putString(STATE_NETWORK_NAME, mSelectedNetworkName);
+        outState.putString("selected_network_value", mSelectedNetworkValue);
         outState.putStringArrayList(STATE_NETWORK_ADDRESSES, mSelectedNetworkAddresses);
         outState.putInt(STATE_NETWORK_PORT, mSelectedNetworkPort);
         outState.putBoolean(STATE_NETWORK_TLS, mSelectedNetworkTls);
@@ -789,6 +798,7 @@ public class OnboardingActivity extends ThemedActivity {
         mUseOtherNetwork = state.getBoolean(STATE_OTHER_NETWORK, false);
         mManualNetwork = state.getBoolean(STATE_MANUAL_NETWORK, false);
         mSelectedNetworkName = state.getString(STATE_NETWORK_NAME);
+        mSelectedNetworkValue = state.getString("selected_network_value");
         mSelectedNetworkAddresses = state.getStringArrayList(STATE_NETWORK_ADDRESSES);
         mSelectedNetworkPort = state.getInt(STATE_NETWORK_PORT, 6697);
         mSelectedNetworkTls = state.getBoolean(STATE_NETWORK_TLS, true);
@@ -816,12 +826,14 @@ public class OnboardingActivity extends ThemedActivity {
 
     private static final class SelectedNetwork {
         final String name;
+        final String network;
         final ArrayList<String> addresses;
         final int port;
         final boolean tls;
 
-        SelectedNetwork(String name, ArrayList<String> addresses, int port, boolean tls) {
+        SelectedNetwork(String name,String network, ArrayList<String> addresses, int port, boolean tls) {
             this.name = name;
+            this.network = network;
             this.addresses = addresses;
             this.port = port;
             this.tls = tls;

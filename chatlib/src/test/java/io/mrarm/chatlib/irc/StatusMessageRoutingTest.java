@@ -56,6 +56,30 @@ public class StatusMessageRoutingTest {
     }
 
     @Test
+    public void isupportTracksExactNetworkAndRemoval() throws Exception {
+        ServerConnectionData connection = createConnection();
+        ISupportCommandHandler handler = new ISupportCommandHandler();
+        java.util.List<String> reported=new java.util.ArrayList<>();
+        connection.setNetworkSupportListener(reported::add);
+
+        handler.handle(connection, new MessagePrefix("irc.example"), "005",
+                Arrays.asList("NETWORK=EFNet", "are supported by this server"),
+                Collections.emptyMap());
+        assertEquals("EFNet", connection.getSupportList().getNetwork());
+
+        handler.handle(connection, new MessagePrefix("irc.example"), "005",
+                Arrays.asList("Network=EFnet", "are supported by this server"),
+                Collections.emptyMap());
+        assertEquals("EFnet", connection.getSupportList().getNetwork());
+
+        handler.handle(connection, new MessagePrefix("irc.example"), "005",
+                Arrays.asList("-network", "are supported by this server"),
+                Collections.emptyMap());
+        org.junit.Assert.assertNull(connection.getSupportList().getNetwork());
+        assertEquals(Arrays.asList("EFNet","EFnet",null),reported);
+    }
+
+    @Test
     public void welcomeRecordsRegistrationTime() throws Exception {
         ServerConnectionData connection = createConnection();
         long before = System.currentTimeMillis();

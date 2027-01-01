@@ -2285,7 +2285,7 @@
       "type": "File/famiglia persistente",
       "key": "files/servers/server-<uuid>.json",
       "writers_readers": "ServerConfigManager; BackupManager",
-      "default_format": "ServerConfigData JSON: endpoint, IRC/SASL passwords, cert bytes/alias, autojoin",
+      "default_format": "ServerConfigData JSON: endpoint, NETWORK/manual logical-network association, IRC/SASL passwords, cert bytes/alias, autojoin",
       "purpose": "persistent file/directory",
       "previous_backup": "explicit backup yes",
       "previous_restore": "matching files replaced; absent servers deleted",
@@ -2295,7 +2295,7 @@
       "portability": "UUID references portable; AndroidKeyStore alias is not",
       "restore_policy": "include",
       "reason": "portable server configuration keyed by stable UUID",
-      "notes": ""
+      "notes": "NETWORK is the exact advertised or user-associated logical IRC network value; restored profiles preserve the association, while identity archive compatibility is validated separately. Current selective restore retains local profiles absent from the backup."
     },
     {
       "id": "BP-134",

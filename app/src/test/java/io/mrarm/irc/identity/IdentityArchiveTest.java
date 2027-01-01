@@ -318,6 +318,24 @@ public class IdentityArchiveTest {
         catch(java.io.IOException expected){assertTrue(expected.getMessage().contains("incompatible with IEv2"));}
     }
 
+    @Test public void endpointScopedIe2ArchiveIsRejectedExplicitlyForIe21() throws Exception {
+        java.io.File old=java.io.File.createTempFile("ie2-endpoint-v1-", ".db",context.getCacheDir());
+        android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(old,null);
+        db.setVersion(1);db.close();
+        java.io.ByteArrayOutputStream data=new java.io.ByteArrayOutputStream();
+        try(java.util.zip.ZipOutputStream zip=new java.util.zip.ZipOutputStream(data);
+                java.io.FileInputStream input=new java.io.FileInputStream(old)) {
+            zip.putNextEntry(new java.util.zip.ZipEntry("identity-v2.sqlite"));
+            byte[] buffer=new byte[512];int count;while((count=input.read(buffer))!=-1)zip.write(buffer,0,count);
+            zip.closeEntry();
+        }
+        try {IdentityArchiveImport.prepare(context,new java.io.ByteArrayInputStream(data.toByteArray()));
+            fail("endpoint-scoped IEv2 archive must not enter IEv2.1");
+        } catch(java.io.IOException expected) {
+            assertTrue(expected.getMessage().contains("endpoint-derived network namespaces"));
+        } finally {old.delete();}
+    }
+
     @Test public void removedIe2IdentityIdsAreNotReusedAfterAReset() {
         IdentityRecognition.Sample first=sample("Alice",now);
         assertTrue(archive.recordRecognitionBatch(Collections.singletonList(new IdentityRecognition.Event(first)),IdentityArchive.generation()));

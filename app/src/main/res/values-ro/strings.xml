@@ -258,6 +258,15 @@
     <string name="server_error_invalid_address">Adresă nevalidă</string>
     <string name="server_error_invalid_port">Port nevalid</string>
     <string name="server_address">Adresa serverului</string>
+    <string name="server_logical_network">Rețea IRC logică (avansat)</string>
+    <string name="identity_network_conflict_title">Rețeaua IRC s-a schimbat</string>
+    <string name="identity_network_conflict_message">Serverul a raportat o altă rețea IRC decât cea salvată. Verifică asocierea rețelei în setările serverului înainte de a salva identități.</string>
+    <string name="identity_network_required_title">Identifică această rețea IRC</string>
+    <string name="identity_network_required_message">Serverul nu și-a identificat rețeaua IRC. Alege o rețea cunoscută sau creează una nouă. Chatul rămâne disponibil dacă amâni alegerea.</string>
+    <string name="identity_network_new">Creează o rețea nouă</string>
+    <string name="identity_network_existing">Asociază cu o rețea cunoscută</string>
+    <string name="identity_network_defer">Mai târziu</string>
+    <string name="identity_network_name_hint">Numele rețelei logice</string>
     <string name="server_port">Port</string>
     <string name="server_ssl">Utilizați SSL/TLS</string>
     <plurals name="server_manage_custom_certs_text">

@@ -26,7 +26,7 @@ public final class IdentityCollector implements PassiveIdentityObserver {
                 return thread;
             });
     private final Context context;
-    private final String network;
+    private final java.util.function.Supplier<String> network;
     private final Writer writer;
     private final IrcIdentityCache liveCache;
     private long nextScopePrune;
@@ -46,6 +46,9 @@ public final class IdentityCollector implements PassiveIdentityObserver {
     }
     private final Map<String,Session> scopes=new java.util.HashMap<>();
     IdentityCollector(Context context,String network,Writer writer,IrcIdentityCache liveCache) {
+        this(context,()->network,writer,liveCache);
+    }
+    IdentityCollector(Context context,java.util.function.Supplier<String> network,Writer writer,IrcIdentityCache liveCache) {
         this.context=context;this.network=network;this.writer=writer;this.liveCache=liveCache;
     }
 
@@ -59,12 +62,13 @@ public final class IdentityCollector implements PassiveIdentityObserver {
         if(sharedWriter==null||sharedWriter.context!=app)sharedWriter=new Writer(app);
         return sharedWriter;
     }
-    public static PassiveIdentityObserver forEndpoint(Context context,String host,int port,IrcIdentityCache cache) {
+    public static PassiveIdentityObserver forNetwork(Context context,java.util.function.Supplier<String> network,
+                                                      IrcIdentityCache cache) {
         Context app=context.getApplicationContext();
-        return new IdentityCollector(app,IdentityRecognition.network(host,port),shared(app),cache);
+        return new IdentityCollector(app,network,shared(app),cache);
     }
     @Override public boolean enabled() {
-        return !network.isEmpty() && IdentityArchiveSettings.isEnabled(context);
+        return network.get()!=null && !network.get().isEmpty() && IdentityArchiveSettings.isEnabled(context);
     }
 
     private String nickKey(IRCCaseMapping mapping,String nick) {
@@ -104,7 +108,9 @@ public final class IdentityCollector implements PassiveIdentityObserver {
         if(scopeGeneration!=g) {scopes.clear();scopeGeneration=g;nextScopePrune=0;}
         long clock=android.os.SystemClock.elapsedRealtime();
         if(clock>=nextScopePrune) {pruneScopes();nextScopePrune=clock+REFRESH_MS;}
-        IdentityRecognition.Sample raw=new IdentityRecognition.Sample(network,mapping,nick,ident,host,account,receivedAt);
+        String resolvedNetwork=network.get();
+        if(resolvedNetwork==null||resolvedNetwork.isEmpty())return;
+        IdentityRecognition.Sample raw=new IdentityRecognition.Sample(resolvedNetwork,mapping,nick,ident,host,account,receivedAt);
         if(realname!=null)raw=raw.withRealname(realname);
         mapping=raw.mapping;
         if(!raw.valid()) {
@@ -123,7 +129,7 @@ public final class IdentityCollector implements PassiveIdentityObserver {
         IdentityRecognition.Sample before=raw.withScope(session.scope);
         IdentityRecognition.Event event;
         if(newNick!=null&&transition!=null) {
-            IdentityRecognition.Sample next=new IdentityRecognition.Sample(network,mapping,newNick,newIdent,newHost,newAccount,receivedAt);
+            IdentityRecognition.Sample next=new IdentityRecognition.Sample(resolvedNetwork,mapping,newNick,newIdent,newHost,newAccount,receivedAt);
             if(!next.valid()) {
                 // Preserve the valid source observation without asserting a transition.
                 writer.offer(new IdentityRecognition.Event(before),g);

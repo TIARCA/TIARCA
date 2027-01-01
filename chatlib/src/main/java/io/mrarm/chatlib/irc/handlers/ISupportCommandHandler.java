@@ -21,6 +21,7 @@ public class ISupportCommandHandler implements CommandHandler {
     public static final String PARAM_MONITOR = "MONITOR";
     public static final String PARAM_SECURELIST = "SECURELIST";
     public static final String PARAM_CASEMAPPING = "CASEMAPPING";
+    public static final String PARAM_NETWORK = "NETWORK";
     public static final String PARAM_WHOX = "WHOX";
 
     @Override
@@ -47,6 +48,8 @@ public class ISupportCommandHandler implements CommandHandler {
                 param = param.substring(0, iof);
             }
             handle(connection.getSupportList(), param, value, remove);
+            if (param.equalsIgnoreCase(PARAM_NETWORK))
+                connection.notifyNetworkSupportChanged(connection.getSupportList().getNetwork());
         }
     }
 
@@ -108,6 +111,8 @@ public class ISupportCommandHandler implements CommandHandler {
         } else if (param.equals(PARAM_CASEMAPPING)) {
             supportList.setCaseMapping(remove ? IRCCaseMapping.RFC1459 :
                     IRCCaseMapping.fromISupportValue(value));
+        } else if (param.equalsIgnoreCase(PARAM_NETWORK)) {
+            supportList.setNetwork(remove ? null : value);
         }
     }
 

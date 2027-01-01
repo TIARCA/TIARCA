@@ -74,9 +74,9 @@ public class Iev2IrcLoopbackIntegrationTest {
     }
 
     @Test public void accountNotifyWhoxTransitionsPvtAndConcurrentNetworkIsolation() throws Exception {
-        Peer first=connectedPeer("bot1",true,true);
-        Peer second=connectedPeer("bot2",true,true);
-        Peer third=connectedPeer("bot3",true,true);
+        Peer first=connectedPeer("bot1",true,true,"LoopNet");
+        Peer second=connectedPeer("bot2",true,true,"loopnet");
+        Peer third=connectedPeer("bot3",true,true,"OtherNet");
         List<Peer> active=Arrays.asList(first,second,third);
 
         // All three real transports negotiate account-notify independently and stay live together.
@@ -114,14 +114,16 @@ public class Iev2IrcLoopbackIntegrationTest {
         long[] identityIds=new long[3];
         for(int i=0;i<active.size();i++) {
             Peer peer=active.get(i);
-            String net=IdentityRecognition.network("127.0.0.1",peer.server.getLocalPort());
+            String net=IdentityRecognition.network(peer.network);
             IdentityRecognition.Sample sample=new IdentityRecognition.Sample(net,IRCCaseMapping.RFC1459,
                     nicks[i],idents[i],"shared.host",accounts[i],System.currentTimeMillis());
             identityIds[i]=archive.findConsolidatedIdentity(sample,sample.at);
             assertTrue("WHOX must persist identity for connection "+i,identityIds[i]>0);
             assertTrue(peer.connection.getServerConnectionData().getSupportList().isWhoxSupported());
+            assertEquals(peer.network,peer.connection.getServerConnectionData().getSupportList().getNetwork());
         }
-        assertNotEquals(archive.canonicalConsolidatedIdentity(identityIds[0]),
+        assertEquals("different endpoints declaring the same NETWORK share the namespace",
+                archive.canonicalConsolidatedIdentity(identityIds[0]),
                 archive.canonicalConsolidatedIdentity(identityIds[1]));
         assertNotEquals(archive.canonicalConsolidatedIdentity(identityIds[1]),
                 archive.canonicalConsolidatedIdentity(identityIds[2]));
@@ -139,7 +141,7 @@ public class Iev2IrcLoopbackIntegrationTest {
                 accountChanged.await(WAIT_SECONDS,TimeUnit.SECONDS));
         flushIdentityWrites();
         IdentityRecognition.Sample renamedAccount=new IdentityRecognition.Sample(
-                IdentityRecognition.network("127.0.0.1",ownerPeer.server.getLocalPort()),IRCCaseMapping.RFC1459,
+                IdentityRecognition.network(ownerPeer.network),IRCCaseMapping.RFC1459,
                 "SharedNick","shared-ident","shared.host","acct-renamed",System.currentTimeMillis());
         long afterAccount=archive.findConsolidatedIdentity(renamedAccount,renamedAccount.at);
         assertEquals(archive.canonicalConsolidatedIdentity(identityIds[0]),
@@ -172,17 +174,26 @@ public class Iev2IrcLoopbackIntegrationTest {
         assertEquals("reused-nick-message",reusedHistory.get(0).getMessage());
 
         // A server with neither capability nor WHOX support remains usable and does not invent account evidence.
-        Peer limited=connectedPeer("limited",false,false);
+        Peer limited=connectedPeer("limited",false,false,null);
         assertFalse(limited.connection.getServerConnectionData().getCapabilityManager().isEnabled("account-notify"));
         assertFalse(limited.connection.getServerConnectionData().getSupportList().isWhoxSupported());
         limited.send(":Limited!limited-ident@limited.host ACCOUNT claimed-account");
+        limited.send(":Limited!limited-ident@limited.host JOIN #unscoped");
         limited.pingBarrier("unsupported-account-barrier");
         io.mrarm.chatlib.irc.IrcIdentityCache.Identity unsupported=limited.data.getIdentityCache().get("Limited");
         assertTrue(unsupported==null||!unsupported.accountKnown||unsupported.account==null);
+        flushIdentityWrites();
+        assertTrue("a server without NETWORK must not write under an endpoint fallback",
+                archive.searchConsolidated(null,IdentityArchive.SearchField.ALL,"Limited",false,0,20)
+                        .identities.isEmpty());
     }
 
     private Peer connectedPeer(String bot,boolean accountNotify,boolean whox) throws Exception {
-        Peer peer=new Peer(bot,accountNotify,whox);
+        return connectedPeer(bot,accountNotify,whox,"Integration-"+bot);
+    }
+
+    private Peer connectedPeer(String bot,boolean accountNotify,boolean whox,String network) throws Exception {
+        Peer peer=new Peer(bot,accountNotify,whox,network);
         peers.add(peer);
         return peer;
     }
@@ -200,17 +211,21 @@ public class Iev2IrcLoopbackIntegrationTest {
         final PrivateHistoryRouter router;
         Future<Void> connected;
 
-        Peer(String bot,boolean accountNotify,boolean whox) throws Exception {
+        Peer(String bot,boolean accountNotify,boolean whox,String network) throws Exception {
             this.bot=bot;
+            this.network=network;
             server=new ServerSocket(0,1,InetAddress.getByName("127.0.0.1"));
             server.setSoTimeout(5000);
-            network=IdentityRecognition.network("127.0.0.1",server.getLocalPort());
             File dir=new File(context.getCacheDir(),"irc-e2e-"+java.util.UUID.randomUUID());
             assertTrue(dir.mkdirs());
             dirs.add(dir);
             store=new SQLiteMessageStorageApi(dir);
             stores.add(store);
-            router=new PrivateHistoryRouter(context,data,()->network,"integration-"+bot);
+            java.util.function.Supplier<String> logicalNetwork=()-> {
+                String advertised=data.getSupportList().getNetwork();
+                return advertised==null?"":IdentityRecognition.network(advertised);
+            };
+            router=new PrivateHistoryRouter(context,data,logicalNetwork,"integration-"+bot);
             store.setPrivateHistoryRouter(router::capture);
             data.setMessageStorageApi(store);
             data.setPrivateNickChangeListener((oldNick,newNick)->{
@@ -220,7 +235,7 @@ public class Iev2IrcLoopbackIntegrationTest {
             IdentityCollector.Writer writer=new IdentityCollector.Writer(context,(job,delay)->{
                 synchronized(writes){writes.addLast(job);writes.notifyAll();}
             },(events,g)->archive.recordRecognitionBatch(events,g));
-            IdentityCollector collector=new IdentityCollector(context,network,writer,data.getIdentityCache());
+            IdentityCollector collector=new IdentityCollector(context,logicalNetwork,writer,data.getIdentityCache());
             data.setPassiveIdentityObserver(new PassiveIdentityObserver() {
                 @Override public boolean enabled(){return collector.enabled();}
                 @Override public void observe(IRCCaseMapping mapping,String nick,String ident,String host,String account,
@@ -255,7 +270,7 @@ public class Iev2IrcLoopbackIntegrationTest {
                 send(":irc.test CAP "+bot+" ACK :account-notify");
                 assertEquals("CAP END",reader.readLine());
             }
-            if(whox)send(":irc.test 005 "+bot+" WHOX :are supported by this server");
+            send(":irc.test 005 "+bot+(network==null?"":" NETWORK="+network)+(whox?" WHOX":"")+" :are supported by this server");
             send(":irc.test 001 "+bot+" :Welcome");
             send(":irc.test 422 "+bot+" :No MOTD");
             connected.get(WAIT_SECONDS,TimeUnit.SECONDS);

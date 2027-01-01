@@ -250,6 +250,15 @@
     <string name="server_error_invalid_address">Ungültige Adresse</string>
     <string name="server_error_invalid_port">Ungültiger Port</string>
     <string name="server_address">Serveradresse</string>
+    <string name="server_logical_network">Logisches IRC-Netzwerk (erweitert)</string>
+    <string name="identity_network_conflict_title">IRC-Netzwerk geändert</string>
+    <string name="identity_network_conflict_message">Dieser Server meldet ein anderes IRC-Netzwerk als gespeichert. Prüfe die Netzwerkzuordnung in den Servereinstellungen, bevor Identitäten gespeichert werden.</string>
+    <string name="identity_network_required_title">Dieses IRC-Netzwerk identifizieren</string>
+    <string name="identity_network_required_message">Der Server hat sein IRC-Netzwerk nicht angegeben. Wähle ein bekanntes Netzwerk oder erstelle ein neues. Der Chat bleibt verfügbar, wenn du die Auswahl verschiebst.</string>
+    <string name="identity_network_new">Neues Netzwerk erstellen</string>
+    <string name="identity_network_existing">Einem bekannten Netzwerk zuordnen</string>
+    <string name="identity_network_defer">Später</string>
+    <string name="identity_network_name_hint">Name des logischen Netzwerks</string>
     <string name="server_port">-Port</string>
     <string name="server_ssl">Verwenden Sie SSL/TLS</string>
     <plurals name="server_manage_custom_certs_text">

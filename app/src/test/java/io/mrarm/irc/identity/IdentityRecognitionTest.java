@@ -84,9 +84,9 @@ public class IdentityRecognitionTest {
         IdentityRecognition.Sample ascii=new IdentityRecognition.Sample(IdentityRecognition.SIMOSNAP,
                 IRCCaseMapping.ASCII,"a{ce","abcdef","host",null,1000);
         assertNotEquals(key(ascii,NICK_IDENT),key(sample("a{ce","abcdef","host",null),NICK_IDENT));
-        assertEquals(IdentityRecognition.SIMOSNAP,IdentityRecognition.network("irc.simosnap.org",6697));
-        assertNotEquals(IdentityRecognition.network("irc.simosnap.com",6697),
-                IdentityRecognition.network("not-simosnap.example",6697));
+        assertEquals(IdentityRecognition.SIMOSNAP,IdentityRecognition.network("SimosNap"));
+        assertEquals(IdentityRecognition.network("IRCnet"),IdentityRecognition.network("ircNET"));
+        assertNotEquals(IdentityRecognition.network("IRCnet"),IdentityRecognition.network("Undernet"));
         assertFalse(kinds(new IdentityRecognition.Sample("other",IRCCaseMapping.ASCII,
                 "Alice","abcdef","SimosNap-a.b.c.IP",null,1000)).contains(NICK_IP1));
     }

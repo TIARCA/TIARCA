@@ -20,6 +20,29 @@ public class IdentityCollectorWriterTest {
                 "Nick"+i,"ident","host",null,at));
     }
 
+    @Test public void unresolvedNetworkDoesNotWriteUntilAssociationBecomesAvailable() {
+        Context context=ApplicationProvider.getApplicationContext();
+        IdentityArchiveSettings.setEnabled(context,true);
+        try {
+            java.util.concurrent.atomic.AtomicReference<String> network=new java.util.concurrent.atomic.AtomicReference<>("");
+            ArrayDeque<Runnable> jobs=new ArrayDeque<>();
+            List<IdentityRecognition.Event> saved=new ArrayList<>();
+            IdentityCollector.Writer writer=new IdentityCollector.Writer(context,(job,delay)->jobs.add(job),
+                    (events,g)->{saved.addAll(events);return true;});
+            IdentityCollector collector=new IdentityCollector(context,network::get,writer,null);
+            long now=System.currentTimeMillis();
+            collector.observe(IRCCaseMapping.RFC1459,"Nick","abcdef","host",null,
+                    null,null,null,null,"JOIN",now);
+            assertTrue(jobs.isEmpty());assertFalse(collector.enabled());
+            network.set(IdentityRecognition.network("SimosNap"));
+            collector.observe(IRCCaseMapping.RFC1459,"Nick","abcdef","host",null,
+                    null,null,null,null,"JOIN",now+1);
+            assertEquals(1,jobs.size());assertTrue(collector.enabled());
+            jobs.remove().run();
+            assertEquals(1,saved.size());assertEquals(IdentityRecognition.SIMOSNAP,saved.get(0).before.network);
+        } finally {IdentityArchiveSettings.setEnabled(context,false);}
+    }
+
     @Test public void liveScopesAreNotEvictedByOtherSharedMembers() {
         Context context=ApplicationProvider.getApplicationContext();
         io.mrarm.chatlib.irc.IrcIdentityCache cache=new io.mrarm.chatlib.irc.IrcIdentityCache();

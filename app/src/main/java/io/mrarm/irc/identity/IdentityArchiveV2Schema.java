@@ -4,7 +4,8 @@ import android.database.sqlite.SQLiteDatabase;
 
 /** Native IEv2 archive schema. */
 public final class IdentityArchiveV2Schema {
-    public static final int VERSION = 1;
+    /** IEv2.1 NETWORK namespace format; version 1 used endpoint-derived network names. */
+    public static final int VERSION = 2;
     public static final int VALUE_NICK = 1;
     public static final int VALUE_IDENT = 2;
     public static final int VALUE_HOST = 3;
@@ -17,8 +18,8 @@ public final class IdentityArchiveV2Schema {
 
     static void create(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE IF NOT EXISTS ie2_metadata(id INTEGER PRIMARY KEY CHECK(id=1),"
-                +"instance TEXT NOT NULL,format_version INTEGER NOT NULL CHECK(format_version=1))");
-        db.execSQL("INSERT OR IGNORE INTO ie2_metadata(id,instance,format_version) VALUES(1,?,1)",
+                +"instance TEXT NOT NULL,format_version INTEGER NOT NULL CHECK(format_version="+VERSION+"))");
+        db.execSQL("INSERT OR IGNORE INTO ie2_metadata(id,instance,format_version) VALUES(1,?,"+VERSION+")",
                 new Object[]{java.util.UUID.randomUUID().toString()});
         db.execSQL("CREATE TABLE IF NOT EXISTS ie2_networks(id INTEGER PRIMARY KEY,name TEXT NOT NULL UNIQUE CHECK(length(name)>0))");
         db.execSQL("CREATE TABLE IF NOT EXISTS ie2_identities(id INTEGER PRIMARY KEY AUTOINCREMENT,"

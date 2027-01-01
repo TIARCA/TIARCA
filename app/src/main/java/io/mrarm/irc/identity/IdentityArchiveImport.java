@@ -65,7 +65,11 @@ public final class IdentityArchiveImport {
             throw new IOException("Invalid identity archive file");
         try(SQLiteDatabase db=SQLiteDatabase.openDatabase(file.getPath(),null,
                 SQLiteDatabase.OPEN_READONLY|SQLiteDatabase.NO_LOCALIZED_COLLATORS)) {
-            if(db.getVersion()!=IdentityArchiveV2Schema.VERSION)throw new IOException("Unsupported IEv2 archive version");
+            if(db.getVersion()!=IdentityArchiveV2Schema.VERSION) {
+                if(db.getVersion()==1)
+                    throw new IOException("This IEv2 archive uses endpoint-derived network namespaces and is incompatible with IEv2.1");
+                throw new IOException("Unsupported IEv2.1 archive version");
+            }
             try(Cursor c=db.rawQuery("PRAGMA quick_check",null)) {
                 if(!c.moveToFirst()||!"ok".equalsIgnoreCase(c.getString(0))||c.moveToNext())throw new IOException("Identity archive integrity check failed");
             }

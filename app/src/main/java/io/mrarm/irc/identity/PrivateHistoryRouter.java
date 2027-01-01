@@ -127,9 +127,13 @@ public final class PrivateHistoryRouter {
         }
     }
     private synchronized String fallback(String nick,IRCCaseMapping mapping,String ident,String host,String account) {
-        String key=unresolvedPrefix(nick,mapping)+IdentityRecognition.pack(
-                ident==null?"":ident,host==null?"":host,account==null?"":account);
+        String key=fallbackKey(nick,mapping,ident,host,account);
         return unresolved.computeIfAbsent(key,n->"session/"+UUID.randomUUID());
+    }
+
+    private static String fallbackKey(String nick,IRCCaseMapping mapping,String ident,String host,String account) {
+        return unresolvedPrefix(nick,mapping)+IdentityRecognition.pack(
+                ident==null?"":ident,host==null?"":host,account==null?"":account);
     }
 
     private synchronized PendingSession pendingSession(Object token) {
@@ -149,6 +153,19 @@ public final class PrivateHistoryRouter {
         long at=System.currentTimeMillis(),g=IdentityArchive.generation(),epoch=transport();
         String account=peer.accountKnown?(peer.account==null?"*":peer.account):null;
         String net=network.get(), scope=liveScope(mapping,newNick,peer.ident,peer.host,account);
+        if(net==null||net.isEmpty()) {
+            // Until the logical network is known, keep same-session PVT continuity
+            // entirely outside IEv2. Reusing the exact live mask/account tuple prevents
+            // a recycled nickname from inheriting the deferred conversation.
+            String oldOwner=fallback(oldNick,mapping,peer.ident,peer.host,account);
+            String newKey=fallbackKey(newNick,mapping,peer.ident,peer.host,account);
+            synchronized(this){unresolved.put(newKey,oldOwner);}
+            return () -> { synchronized(PrivateHistoryRouter.this) {
+                if(epoch!=transport||g!=IdentityArchive.generation())return;
+                lastVerified.remove(historyKey(oldNick,mapping));
+                priorVerified.remove(historyKey(oldNick,mapping));
+            }};
+        }
         IdentityRecognition.Sample before=new IdentityRecognition.Sample(net,mapping,oldNick,peer.ident,peer.host,account,at,scope);
         IdentityRecognition.Sample after=new IdentityRecognition.Sample(net,mapping,newNick,peer.ident,peer.host,account,at,scope);
         if(!before.valid()||!after.valid())return null;

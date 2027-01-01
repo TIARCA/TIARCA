@@ -250,6 +250,15 @@
     <string name="server_error_invalid_address">Virheellinen osoite</string>
     <string name="server_error_invalid_port">Virheellinen portti</string>
     <string name="server_address">Palvelimen osoite</string>
+    <string name="server_logical_network">Looginen IRC-verkko (lisäasetus)</string>
+    <string name="identity_network_conflict_title">IRC-verkko on muuttunut</string>
+    <string name="identity_network_conflict_message">Palvelin ilmoitti eri IRC-verkon kuin tallennettu verkko. Tarkista verkon määritys palvelimen asetuksista ennen identiteettien tallentamista.</string>
+    <string name="identity_network_required_title">Tunnista tämä IRC-verkko</string>
+    <string name="identity_network_required_message">Palvelin ei ilmoittanut IRC-verkkoaan. Valitse tunnettu verkko tai luo uusi. Keskustelua voi jatkaa, jos siirrät valinnan myöhemmäksi.</string>
+    <string name="identity_network_new">Luo uusi verkko</string>
+    <string name="identity_network_existing">Liitä tunnettuun verkkoon</string>
+    <string name="identity_network_defer">Myöhemmin</string>
+    <string name="identity_network_name_hint">Loogisen verkon nimi</string>
     <string name="server_port">Italialainen</string>
     <string name="server_ssl">Käytä SSL/TLS</string>
     <plurals name="server_manage_custom_certs_text">

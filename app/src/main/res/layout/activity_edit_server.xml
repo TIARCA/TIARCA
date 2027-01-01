@@ -40,6 +40,19 @@
 
         </RelativeLayout>
 
+        <com.google.android.material.textfield.TextInputLayout
+            android:id="@+id/server_network_ctr"
+            style="@style/EditServerTextInput"
+            android:hint="@string/server_logical_network"
+            android:layout_marginStart="16dp"
+            android:layout_marginEnd="16dp">
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/server_network"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="textNoSuggestions" />
+        </com.google.android.material.textfield.TextInputLayout>
+
         <Button
             android:id="@+id/server_advanced_toggle"
             android:layout_width="wrap_content"

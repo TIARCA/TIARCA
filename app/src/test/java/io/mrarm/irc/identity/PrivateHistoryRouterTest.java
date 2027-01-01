@@ -452,6 +452,41 @@ public class PrivateHistoryRouterTest {
         }
     }
 
+    @Test public void deferredNetworkKeepsPvtVolatileThenTransfersItAfterAssociation() throws Exception {
+        IdentityArchive shared=IdentityArchive.get(context);shared.clear();
+        java.util.concurrent.atomic.AtomicReference<String> network=new java.util.concurrent.atomic.AtomicReference<>("");
+        File dir=new File(context.getCacheDir(),"pvt-deferred-network-"+java.util.UUID.randomUUID());
+        assertTrue(dir.mkdirs());
+        io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi storage=
+                new io.mrarm.chatlib.android.storage.SQLiteMessageStorageApi(dir);
+        try {
+            io.mrarm.chatlib.irc.ServerConnectionData data=new io.mrarm.chatlib.irc.ServerConnectionData();
+            PrivateHistoryRouter router=new PrivateHistoryRouter(context,data,network::get,"server");
+            storage.setPrivateHistoryRouter(router::capture);
+            io.mrarm.chatlib.irc.IrcIdentityCache cache=data.getIdentityCache();
+            cache.memberJoined("#room","First");cache.note("First","distinctIdent","host",null);
+            storage.addMessage("First",new io.mrarm.chatlib.dto.MessageInfo(null,new java.util.Date(),"before",
+                    io.mrarm.chatlib.dto.MessageInfo.MessageType.NORMAL),null,null).get();
+            assertEquals(0,shared.findConsolidatedIdentity(new IdentityRecognition.Sample("",RFC,
+                    "First","distinctIdent","host",null,now),now));
+            cache.rename("First","Second");
+            storage.queuePrivateTransition(router.capturePrivateNickChange("First","Second"));
+            router.forget("First");
+            storage.addMessage("Second",new io.mrarm.chatlib.dto.MessageInfo(null,new java.util.Date(),"after-nick",
+                    io.mrarm.chatlib.dto.MessageInfo.MessageType.NORMAL),null,null).get();
+            assertEquals(2,storage.getMessages("Second",20,null,null,null,null).get().getMessages().size());
+            network.set(IdentityRecognition.network("IRCnet"));
+            storage.addMessage("Second",new io.mrarm.chatlib.dto.MessageInfo(null,new java.util.Date(),"after-association",
+                    io.mrarm.chatlib.dto.MessageInfo.MessageType.NORMAL),null,null).get();
+            assertEquals(3,storage.getMessages("Second",20,null,null,null,null).get().getMessages().size());
+            IdentityRecognition.Sample known=new IdentityRecognition.Sample(network.get(),RFC,
+                    "Second","distinctIdent","host",null,System.currentTimeMillis());
+            assertTrue("Deferred PVT is adopted by the resolved IEv2 owner",shared.findConsolidatedIdentity(known,known.at)>0);
+        } finally {
+            storage.dispose();File[] files=dir.listFiles();if(files!=null)for(File file:files)file.delete();dir.delete();shared.clear();
+        }
+    }
+
     @Test public void temporarySessionOwnersAreNotPartOfPersistentIe2Scope() {
         long g=IdentityArchive.generation();
         IdentityRecognition.Sample first=sample("one",RFC,"First","acct",now);

@@ -311,12 +311,11 @@ public class ServerConnectionInfo {
         }
 
         IRCConnection fConnection = connection;
+        configureIdentityNetwork(connection.getServerConnectionData());
         io.mrarm.irc.irc.AwayStateManager.get(this).attachTo(connection);
-        // A new observer captures the actual endpoint for this transport attempt,
-        // including fallback endpoints. It never uses the editable network label.
         connection.getServerConnectionData().setPassiveIdentityObserver(
-                io.mrarm.irc.identity.IdentityCollector.forEndpoint(mManager.getContext(),
-                        mConnectionRequest.getServerIP(), mConnectionRequest.getServerPort(),
+                io.mrarm.irc.identity.IdentityCollector.forNetwork(mManager.getContext(),
+                        this::getIdentityArchiveNetwork,
                         connection.getServerConnectionData().getIdentityCache()));
 
         List<String> rejoinChannels = getChannels();
@@ -521,6 +520,8 @@ public class ServerConnectionInfo {
         return mServerConfig.uuid;
     }
 
+    public ServerConfigData getServerConfig() { return mServerConfig; }
+
     public MonitoredUsersManager getMonitoredUsersManager() { return mMonitoredUsers; }
 
     public String getName() {
@@ -531,10 +532,70 @@ public class ServerConnectionInfo {
         return mServerConfig.shouldHideJoinPartMessages();
     }
 
-    /** Same endpoint scope used by the passive identity collector. */
+    private void configureIdentityNetwork(io.mrarm.chatlib.irc.ServerConnectionData data) {
+        data.setNetworkSupportListener(this::onReportedIdentityNetwork);
+        String catalog=io.mrarm.irc.identity.IrcNetworkCatalog.networkForProfile(
+                mManager.getContext(),mServerConfig.name);
+        if ((mServerConfig.network==null||mServerConfig.network.trim().isEmpty())&&!catalog.isEmpty()) {
+            mServerConfig.network=catalog;
+            persistIdentityNetwork();
+        }
+    }
+
+    private void onReportedIdentityNetwork(String reported) {
+        String normalized=io.mrarm.irc.identity.IdentityNetworkResolver.normalize(reported);
+        if(normalized.isEmpty())return;
+        String known=io.mrarm.irc.identity.IdentityNetworkResolver.normalize(mServerConfig.network);
+        if(known.isEmpty()) {
+            mServerConfig.network=reported.trim();
+            persistIdentityNetwork();
+        }
+        // A nonmatching saved mapping is intentionally retained. The resolver returns
+        // unresolved until the user reviews the conflict in server settings.
+        notifyInfoChanged();
+    }
+
+    /** Stable logical network namespace; empty means no safe durable IEv2 scope yet. */
     public String getIdentityArchiveNetwork() {
-        return mConnectionRequest==null?"":io.mrarm.irc.identity.IdentityRecognition.network(
-                mConnectionRequest.getServerIP(),mConnectionRequest.getServerPort());
+        String reported=null;
+        if(mApi instanceof IRCConnection)
+            reported=((IRCConnection)mApi).getServerConnectionData().getSupportList().getNetwork();
+        String catalog=io.mrarm.irc.identity.IrcNetworkCatalog.networkForProfile(
+                mManager.getContext(),mServerConfig.name);
+        io.mrarm.irc.identity.IdentityNetworkResolver.Result result=
+                io.mrarm.irc.identity.IdentityNetworkResolver.resolve(reported,mServerConfig.network,catalog);
+        return result.namespace;
+    }
+
+    public boolean needsIdentityNetworkAssociation() {
+        if(isConnected()&&mApi instanceof IRCConnection) {
+            String reported=((IRCConnection)mApi).getServerConnectionData().getSupportList().getNetwork();
+            io.mrarm.irc.identity.IdentityNetworkResolver.Result result=
+                    io.mrarm.irc.identity.IdentityNetworkResolver.resolve(reported,mServerConfig.network,
+                            io.mrarm.irc.identity.IrcNetworkCatalog.networkForProfile(
+                                    mManager.getContext(),mServerConfig.name));
+            return !result.resolved();
+        }
+        return false;
+    }
+
+    public boolean hasIdentityNetworkConflict() {
+        if(!isConnected()||!(mApi instanceof IRCConnection))return false;
+        String reported=((IRCConnection)mApi).getServerConnectionData().getSupportList().getNetwork();
+        return io.mrarm.irc.identity.IdentityNetworkResolver.resolve(reported,mServerConfig.network,
+                io.mrarm.irc.identity.IrcNetworkCatalog.networkForProfile(
+                        mManager.getContext(),mServerConfig.name)).conflict();
+    }
+
+    public void setIdentityNetworkAssociation(String network) {
+        mServerConfig.network=network==null||network.trim().isEmpty()?null:network.trim();
+        persistIdentityNetwork();
+        notifyInfoChanged();
+    }
+
+    private void persistIdentityNetwork() {
+        try { ServerConfigManager.getInstance(mManager.getContext()).saveServerConfiguration(mServerConfig); }
+        catch(java.io.IOException error) { Log.w("ServerConnectionInfo","Could not save IRC network association",error); }
     }
 
     public String getServerAddress() {

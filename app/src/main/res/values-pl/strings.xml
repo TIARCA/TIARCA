@@ -266,6 +266,15 @@
     <string name="server_error_invalid_address">Nieprawidłowy adres</string>
     <string name="server_error_invalid_port">Nieprawidłowy port</string>
     <string name="server_address">Adres serwera</string>
+    <string name="server_logical_network">Logiczna sieć IRC (zaawansowane)</string>
+    <string name="identity_network_conflict_title">Zmieniono sieć IRC</string>
+    <string name="identity_network_conflict_message">Serwer zgłosił inną sieć IRC niż zapisana. Sprawdź przypisanie sieci w ustawieniach serwera przed zapisywaniem tożsamości.</string>
+    <string name="identity_network_required_title">Określ tę sieć IRC</string>
+    <string name="identity_network_required_message">Serwer nie podał swojej sieci IRC. Wybierz znaną sieć lub utwórz nową. Możesz odłożyć wybór i nadal korzystać z czatu.</string>
+    <string name="identity_network_new">Utwórz nową sieć</string>
+    <string name="identity_network_existing">Przypisz do znanej sieci</string>
+    <string name="identity_network_defer">Później</string>
+    <string name="identity_network_name_hint">Nazwa sieci logicznej</string>
     <string name="server_port">Kodowanie</string>
     <string name="server_ssl">Użyj SSL/TLS</string>
     <plurals name="server_manage_custom_certs_text">

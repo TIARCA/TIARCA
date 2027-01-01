@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 200,
-  "event_seq": 222,
-  "current_task_id": null,
+  "revision": 205,
+  "event_seq": 227,
+  "current_task_id": "IE-05",
   "tasks": [
     {
       "id": "DEV-0",
@@ -2251,6 +2251,92 @@
         "status": "AUTORIZZATO",
         "priority": "P1",
         "detail": "Diagnosi e correzione della visualizzazione chat all’avvio; non chiudere senza conferma Android reale."
+      }
+    },
+    {
+      "id": "IE-05",
+      "title": "Identity Engine v2.1 — identificazione stabile della rete IRC",
+      "objective": "Evolvere IEv2 in modo minimale usando il parametro NETWORK del numerico 005 come identificatore primario della rete IRC, mantenendo invariati riconoscimento, merge, account, sessioni, retention, pruning e routing PVT.",
+      "context": "L’utente autorizza l’avvio sul branch feature/identity-engine-complete, PR #346. Evidenza live fornita dall’utente (2027-01-01): 15 reti, 62 tentativi, 30 registrazioni completate, NETWORK presente in 30/30 registrazioni e 13 reti verificate; tre endpoint IRCnet dichiarano NETWORK=IRCnet; EFnet/EFNet differiscono solo per maiuscole; SimosNap e DALnet non verificati. La precedente prova live in Cloud non è riuscita: DNS diretto indisponibile nel runtime, quindi non aggiunge misure sui server. NETWORK non è garantito da tutte le reti.",
+      "dependencies": [
+        "IE-04"
+      ],
+      "authorized_branch": "feature/identity-engine-complete",
+      "scope": [
+        "Integrare NETWORK nel parser ISUPPORT esistente e normalizzarlo con Locale.ROOT; propagare il valore stabile attraverso collector, archivio IEv2 e routing PVT.",
+        "Estendere il catalogo IRC esistente con i soli valori NETWORK verificati; esporre il campo nella configurazione server per profili da catalogo e manuali e acquisire NETWORK comunicato automaticamente.",
+        "Applicare l’ordine: NETWORK ricevuto, associazione persistente, valore catalogo verificato, associazione manuale richiesta; gestire NETWORK assente, tardivo, rimosso o discordante senza namespace endpoint provvisori persistenti o sostituzioni silenziose.",
+        "Fornire associazione manuale a rete logica nuova o esistente con rinvio, lista di reti logiche univoche, persistenza per profilo e modifica dalle impostazioni in sicurezza per identità/storici.",
+        "Integrare il nuovo NETWORK e le associazioni nella categoria Server IRC di BACKUP-01 e verificare restore completo, selettivo e ripetuto.",
+        "Valutare reset selettivo una tantum solo se dimostrabilmente più semplice e sicuro della migrazione conservativa; preservare dati non coinvolti, AutoMod e tutti gli owner PVT senza orfani.",
+        "Riutilizzare i benchmark IEv2 esistenti, test pertinenti e gate canonici; aggiornare lifecycle e documentazione; pubblicare solo sul branch autorizzato."
+      ],
+      "prohibited": [
+        "Non riprogettare IEv2 e non cambiare algoritmi, chiavi, criteri di riconoscimento, fusioni, account, sessioni, retention, pruning o meccanismi PVT.",
+        "Non usare hostname, IP, porta, TLS, endpoint o somiglianza dei nomi come fallback automatico definitivo o come criterio di fusione.",
+        "Non sostituire silenziosamente un NETWORK discordante; non fondere archivi per nickname e non creare eccezioni specifiche per una rete.",
+        "Non lasciare owner PVT orfani né cancellare dati senza cutover idempotente e motivazione verificata; non resettare dati AutoMod prima di analizzarne le dipendenze.",
+        "Non modificare main, versionName, versionCode, tag o release; non integrare PR #346 e non creare Candidate senza autorizzazione separata."
+      ],
+      "acceptance": [
+        {
+          "id": "isupport-namespace",
+          "description": "NETWORK 005 è acquisito, normalizzato senza dipendenza dalla locale e usato come namespace logico; failover, porta e TLS non frammentano la stessa rete e reti differenti restano isolate."
+        },
+        {
+          "id": "fallback-manual",
+          "description": "Ordine di fallback completo e comportamento assente/tardivo/rimosso/discordante verificati; rinvio non crea scritture IE persistenti provvisorie e associazione manuale è persistente/modificabile."
+        },
+        {
+          "id": "pvt-cutover",
+          "description": "Caso IRCnet/Serpico riprodotto e PVT accessibile attraverso endpoint diversi della stessa rete; riuso nickname senza fusione indebita; cutover idempotente e nessun owner orfano."
+        },
+        {
+          "id": "backup",
+          "description": "NETWORK e associazioni sopravvivono ai backup/restores completi, selettivi e ripetuti; categorie locali non selezionate e dati richiesti sono preservati."
+        },
+        {
+          "id": "performance",
+          "description": "Benchmark IEv2 riutilizzati a carico equivalente, con p50/p95, spazio per database e risparmio multi-endpoint; effetti del reset separati dai guadagni strutturali e nessuna regressione significativa."
+        },
+        {
+          "id": "gates",
+          "description": "Test pertinenti, CI Standard/F-Droid, audit, riproducibilità e collaudi richiesti PASS; IE-05 resta aperto se manca un gate obbligatorio."
+        }
+      ],
+      "verification_required": [
+        "Provare su harness IRC reale ISUPPORT/005 con NETWORK e varianti di maiuscole; verificare NETWORK non disponibile, tardivo, rimosso e discordante.",
+        "Testare endpoint diversi della stessa rete, reti diverse, failover, porta/TLS, più profili, profilo manuale/catalogo, rinvio e associazione manuale.",
+        "Riprodurre IRCnet/Serpico con due endpoint e dimostrare continuità del vero percorso PVT, owner persistente e assenza di fusione indebita; non presumere che namespace frammentato sia l’unica causa originale.",
+        "Testare update/configurazione server, associazione modificata, migrazione o cutover idempotente, recovery e preservazione server/UUID/credenziali/SASL/nick/autojoin, cronologie pubbliche, preferenze, temi/preset, Lua/Harvester e AutoMod compatibile.",
+        "Testare backup completo, selettivo e ripetuto con owner PVT e conflitti IEv2; non reintrodurre archivi incompatibili o cancellazioni implicite.",
+        "Riutilizzare i benchmark esistenti; misurare e confrontare solo su condizioni/dataset equivalenti.",
+        "Eseguire gates selezionati dal preflight e CI Standard/F-Droid, repository audit, audit sorgente, riproducibilità; documentare verifiche Android residue. Non dichiarare supporto server non osservato."
+      ],
+      "status": "IN_PROGRESS",
+      "authorization": {
+        "state": "GRANTED",
+        "authorized_by": "user",
+        "reference": "Richiesta utente: Avvia IE-05 Identity Engine v2.1",
+        "at": "2027-01-01T13:28:45Z",
+        "branch": "feature/identity-engine-complete"
+      },
+      "checkpoint": {
+        "sequence": 2,
+        "created_at": "2027-01-01T13:33:01Z",
+        "head": "8f4f22226b48e13ecf5b3b9df916421b595f9c37",
+        "branch": "feature/identity-engine-complete",
+        "summary": "IE-05 v2.1 acquisito sul branch feature/identity-engine-complete; HEAD 8f4f22226b48e13ecf5b3b9df916421b595f9c37 coincide con ls-remote e PR #346. Lifecycle valido. Toolchain canonica JDK 21/Gradle/SDK PASS dopo source tools/codex_cloud_activate.sh 21. Preflight test inventory seleziona full_gate per baseline ampio e due percorsi catalogo non classificati. Bootstrap checkout ha rifiutato il diff lifecycle IE-05 preesistente, conservato e acquisito; nessun codice app modificato. Valori NETWORK forniti finora: IRCnet e varianti EFnet; lista degli altri 11 mancanti richiesta all’utente.",
+        "next_action": "Implementare acquisizione NETWORK nel parser ISUPPORT e risoluzione stabile condivisa da collector e PVT; aggiungere test parser/normalizzazione prima di toccare UI e backup.",
+        "changed_paths": []
+      },
+      "evidence": [],
+      "impediments": [],
+      "source": {
+        "register": "Richiesta utente IE-05 — Identity Engine v2.1",
+        "status": "IMPLEMENTATION_AUTHORIZED",
+        "priority": "P1",
+        "detail": "Bloccante per integrazione PR #346. IE-04 DONE; BACKUP-01 e STARTUP-01 DONE; preservare tutte le evidenze."
       }
     }
   ],
@@ -5333,6 +5419,73 @@
           "backup-maintenance": "BACKUP-01 lifecycle DONE; Android backup/restore collaudo 19/19 PASS; IEv2/PVT preserved",
           "validation": "PR #346 CI 53122814158 PASS; repository audit 53122814229 PASS; source audit 53122813981 PASS; reproducibility 53122814140 PASS via matching exact input proof; local release APK checks PASS; production server WHOX/account-notify support remains unverified; long-term PVT remains PVT-01/PVT-02"
         }
+      }
+    },
+    {
+      "seq": 223,
+      "revision": 201,
+      "task_id": "IE-05",
+      "operation": "SEED",
+      "from_status": null,
+      "to_status": "QUEUED",
+      "actor": "Codex",
+      "at": "2027-01-01T10:26:10Z",
+      "details": {
+        "reason": "Incarico registrato su richiesta utente; autorizzate analisi e registrazione, non modifiche applicative.",
+        "branch": "feature/identity-engine-complete",
+        "implementation_authorized": false
+      }
+    },
+    {
+      "seq": 224,
+      "revision": 202,
+      "task_id": "IE-05",
+      "operation": "CONTRACT_REVIEW",
+      "from_status": "QUEUED",
+      "to_status": "QUEUED",
+      "actor": "Codex",
+      "at": "2027-01-01T13:28:45Z",
+      "details": {
+        "reason": "Specifiche IE-05 v2.1 autorizzate dall’utente; aggiornati obiettivo, perimetro, criteri e verifiche.",
+        "implementation_authorized": true
+      }
+    },
+    {
+      "seq": 225,
+      "revision": 203,
+      "task_id": "IE-05",
+      "operation": "READY",
+      "from_status": "QUEUED",
+      "to_status": "READY_FOR_CODEX",
+      "actor": "user",
+      "at": "2027-01-01T13:28:45Z",
+      "details": {}
+    },
+    {
+      "seq": 226,
+      "revision": 204,
+      "task_id": "IE-05",
+      "operation": "ACQUIRE",
+      "from_status": "READY_FOR_CODEX",
+      "to_status": "IN_PROGRESS",
+      "actor": "user",
+      "at": "2027-01-01T13:28:45Z",
+      "details": {
+        "authorization_ref": "Richiesta utente: Avvia IE-05 Identity Engine v2.1",
+        "branch": "feature/identity-engine-complete"
+      }
+    },
+    {
+      "seq": 227,
+      "revision": 205,
+      "task_id": "IE-05",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2027-01-01T13:33:01Z",
+      "details": {
+        "checkpoint_sequence": 2
       }
     }
   ]

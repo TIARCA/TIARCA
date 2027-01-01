@@ -265,6 +265,15 @@
     <string name="server_error_invalid_address">Invalid address</string>
     <string name="server_error_invalid_port">Invalid port</string>
     <string name="server_address">Server address</string>
+    <string name="server_logical_network">IRC logical network (advanced)</string>
+    <string name="identity_network_conflict_title">IRC network changed</string>
+    <string name="identity_network_conflict_message">This server reported a different IRC network than the saved association. Review the network in server settings before identity history is written.</string>
+    <string name="identity_network_required_title">Identify this IRC network</string>
+    <string name="identity_network_required_message">This server did not identify its IRC network. Choose a known network or create a new logical network. Chat remains available if you defer.</string>
+    <string name="identity_network_new">Create a new network</string>
+    <string name="identity_network_existing">Associate with a known network</string>
+    <string name="identity_network_defer">Later</string>
+    <string name="identity_network_name_hint">Logical network name</string>
     <string name="server_port">Port</string>
     <string name="server_ssl">Use SSL/TLS</string>
     <plurals name="server_manage_custom_certs_text">

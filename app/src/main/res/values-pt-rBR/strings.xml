@@ -258,6 +258,15 @@
     <string name="server_error_invalid_address">Endereço inválido</string>
     <string name="server_error_invalid_port">Porta inválida</string>
     <string name="server_address">Porta</string>
+    <string name="server_logical_network">Rede IRC lógica (avançado)</string>
+    <string name="identity_network_conflict_title">A rede IRC mudou</string>
+    <string name="identity_network_conflict_message">Este servidor informou uma rede IRC diferente da associação salva. Revise a rede nas configurações do servidor antes de registrar identidades.</string>
+    <string name="identity_network_required_title">Identificar esta rede IRC</string>
+    <string name="identity_network_required_message">O servidor não identificou sua rede IRC. Escolha uma rede conhecida ou crie uma nova. O chat continuará disponível se você adiar.</string>
+    <string name="identity_network_new">Criar uma nova rede</string>
+    <string name="identity_network_existing">Associar a uma rede conhecida</string>
+    <string name="identity_network_defer">Mais tarde</string>
+    <string name="identity_network_name_hint">Nome da rede lógica</string>
     <string name="server_port">Modo de autenticação</string>
     <string name="server_ssl">Usar SSL/TLS</string>
     <plurals name="server_manage_custom_certs_text">

@@ -79,6 +79,7 @@ public class ServerConnectionData {
     private ChannelDataStorage channelDataStorage;
     private NickPrefixParser nickPrefixParser = OneCharNickPrefixParser.getInstance();
     private volatile ServerSupportList supportList = new ServerSupportList();
+    private volatile java.util.function.Consumer<String> networkSupportListener;
     private final MessageFilterList messageFilterList = new MessageFilterList();
     private CommandHandlerList commandHandlerList = new CommandHandlerList();
     private CapabilityManager capabilityManager = new CapabilityManager(this);
@@ -176,6 +177,15 @@ public class ServerConnectionData {
 
     public ServerSupportList getSupportList() {
         return supportList;
+    }
+
+    public void setNetworkSupportListener(java.util.function.Consumer<String> listener) {
+        networkSupportListener = listener;
+    }
+
+    public void notifyNetworkSupportChanged(String value) {
+        java.util.function.Consumer<String> listener = networkSupportListener;
+        if (listener != null) listener.accept(value);
     }
 
     public synchronized void setSeparateStatusMessageTargetsSupplier(BooleanSupplier supplier) {

@@ -1,5 +1,32 @@
 # TIARCA Identity Engine — development history
 
+## Stable logical IRC network namespace (IEv2.1)
+
+IEv2.1 scopes the existing IEv2 recognition graph by the IRC `NETWORK`
+parameter from numeric 005. The exact server value is normalized with
+`Locale.ROOT`; endpoint address, port, TLS and failover order never create a
+logical network namespace. The existing offline `network_catalog.json` carries
+the measured `NETWORK` values for catalog profiles. A learned 005 value is
+saved in the server profile and is included by the existing Server IRC backup
+serializer.
+
+If 005 is absent, resolution uses a saved profile association, then the catalog
+entry, and finally an explicit user choice. Until the network is resolved,
+normal IRC use continues while identity writes remain disabled. PVT rows use
+session-only owners; a confirmed nickname transition keeps the same volatile
+owner, and a later resolved identity can adopt those rows. This never writes a
+temporary endpoint namespace or grants a recycled nickname access to another
+session. A mismatch between reported and saved `NETWORK` is surfaced and pauses
+IEv2 writes until the user reviews the server setting.
+
+Existing endpoint-scoped archives cannot be safely joined by nickname or by
+endpoint similarity. IEv2.1 marks its native export format distinctly and
+rejects endpoint-scoped IEv2 exports. The one-time startup cutover clears the
+old identity archive and only the incompatible PVT streams/owner protections;
+public channel streams, server profiles and UUIDs, credentials, general
+preferences, Lua/AutoMod configuration, and Harvester settings are retained.
+The no-backup marker makes this reset recoverable and prevents repetition.
+
 ## Current normative identity contract (2026-12-15)
 
 Manual exclusions (schema 21): the parameter selector excludes exact

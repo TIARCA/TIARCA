@@ -258,6 +258,15 @@
     <string name="server_error_invalid_address">Adresse invalide</string>
     <string name="server_error_invalid_port">Port invalide</string>
     <string name="server_address">Port</string>
+    <string name="server_logical_network">Réseau IRC logique (avancé)</string>
+    <string name="identity_network_conflict_title">Le réseau IRC a changé</string>
+    <string name="identity_network_conflict_message">Ce serveur a indiqué un réseau IRC différent de celui enregistré. Vérifiez l’association réseau dans les paramètres du serveur avant d’enregistrer les identités.</string>
+    <string name="identity_network_required_title">Identifier ce réseau IRC</string>
+    <string name="identity_network_required_message">Le serveur n’a pas identifié son réseau IRC. Choisissez un réseau connu ou créez-en un. La discussion reste disponible si vous reportez ce choix.</string>
+    <string name="identity_network_new">Créer un réseau</string>
+    <string name="identity_network_existing">Associer à un réseau connu</string>
+    <string name="identity_network_defer">Plus tard</string>
+    <string name="identity_network_name_hint">Nom du réseau logique</string>
     <string name="server_port">Mode d\'authentification</string>
     <string name="server_ssl">Utiliser SSL/TLS</string>
     <plurals name="server_manage_custom_certs_text">

@@ -48,15 +48,9 @@ public final class IdentityRecognition {
         public String value() { return pack(parts); }
     }
 
-    /** The endpoint, not a user-editable network display label, scopes observations.
-     * Only the known official SimosNap aliases are shared across endpoints/ports.
-     * Other networks are kept separate by actual endpoint and port pending explicit mapping.
-     */
-    public static String network(String address, int port) {
-        String h = clean(address, 192).toLowerCase(Locale.ROOT);
-        if (h.isEmpty() || port < 1 || port > 65535) return "";
-        if ("irc.simosnap.com".equals(h) || "irc.simosnap.org".equals(h)) return SIMOSNAP;
-        return "endpoint:" + h.length() + ":" + h + ":" + port;
+    /** A stable logical NETWORK value, independent of host, port and TLS. */
+    public static String network(String network) {
+        return IdentityNetworkResolver.namespace(network);
     }
 
     public static final class Sample {
