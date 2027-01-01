@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "revision": 185,
-  "event_seq": 207,
+  "revision": 186,
+  "event_seq": 208,
   "current_task_id": "STARTUP-01",
   "tasks": [
     {
@@ -2106,12 +2106,12 @@
         "branch": "feature/identity-engine-complete"
       },
       "checkpoint": {
-        "sequence": 3,
-        "created_at": "2026-12-31T23:58:15Z",
-        "head": "28b29832dfe008d0bf7bffa136ae23005d2bdade",
+        "sequence": 4,
+        "created_at": "2027-01-01T01:05:33Z",
+        "head": "7897db3c007b4a8e91186643e914d89139b22ac0",
         "branch": "feature/identity-engine-complete",
-        "summary": "Strumentazione diagnostica pubblicata nel commit 28b29832dfe008d0bf7bffa136ae23005d2bdade. CompileStandardDebugJavaWithJavac e test mirati BackupManagerTest/RestoreSafetyTest PASS offline; CI obbligatoria sullo SHA PASS (Android Standard, F-Droid, Native Lua, audit e riproducibilità). Causa del ritardo non ancora determinata in assenza dei log di una riproduzione con la strumentazione.",
-        "next_action": "Installare una build derivata da 28b29832 sul dispositivo e riprodurre il ritardo; acquisire logcat categoria STARTUP e correlare la prima fase lenta, senza condividere contenuti chat o segreti. Correggere solo dopo evidenza e poi ripetere test/CI e collaudo Android.",
+        "summary": "Analizzati i due log Android: batch IEv2 69,548–83,679 ms, CPU processo 77,611–90,418 ms, history callback ~80s, UI apply 0–2 ms; restore startup 0 ms. Query plan del prune precedente mostra scansioni correlate complete per atomo. Corretto sweep atomi a set materializzato e aggiunta regressione su 4.000 identità, 8.000 chiavi e 4.000 orfani con FK/idempotenza. Test mirati IdentityArchive/IEv2/writer/PVT/chat PASS.",
+        "next_action": "Pubblicare commit 7897db3c e checkpoint, verificare CI obbligatoria sullo SHA remoto; poi attendere collaudo Android reale per confermare che batch/prune e history queue tornino rapidi.",
         "changed_paths": []
       },
       "evidence": [],
@@ -4988,6 +4988,19 @@
       "at": "2026-12-31T23:58:15Z",
       "details": {
         "checkpoint_sequence": 3
+      }
+    },
+    {
+      "seq": 208,
+      "revision": 186,
+      "task_id": "STARTUP-01",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2027-01-01T01:05:33Z",
+      "details": {
+        "checkpoint_sequence": 4
       }
     }
   ]
