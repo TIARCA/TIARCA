@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 193,
-  "event_seq": 215,
-  "current_task_id": "BACKUP-01",
+  "revision": 198,
+  "event_seq": 220,
+  "current_task_id": "IE-04",
   "tasks": [
     {
       "id": "DEV-0",
@@ -1771,24 +1771,22 @@
         "Workflow CI corrente Standard/F-Droid e audit pertinenti sullo SHA finale.",
         "Dichiarare collaudo Android reale non verificato se non disponibile."
       ],
-      "status": "SUSPENDED",
+      "status": "IN_PROGRESS",
       "authorization": {
-        "state": "NOT_AUTHORIZED"
+        "state": "GRANTED",
+        "authorized_by": "user",
+        "reference": "Riprendi BACKUP-01, chiudilo se i gate sono PASS e riacquisisci IE-04 conservando il checkpoint precedente; riconcilia le evidenze e presenta le verifiche residue prima di ulteriori modifiche applicative.",
+        "at": "2027-01-01T08:44:43Z",
+        "branch": "feature/identity-engine-complete"
       },
       "checkpoint": {
-        "sequence": 38,
-        "created_at": "2026-12-31T13:44:06Z",
-        "head": "77ad8daa501b77e0d7f3bfb5a772a17871761679",
+        "sequence": 2,
+        "created_at": "2027-01-01T08:45:11Z",
+        "head": "8a88cbc4fa9fa3ac9abf03dc54df89e738e0829e",
         "branch": "feature/identity-engine-complete",
-        "summary": "Diagnostic log establishes general-backup restore as the IEv2 loss trigger: restore validated/applied at 13:25:29 and archive was repopulated from 13:25:38; BackupManager.restoreArchive directly clears IdentityArchive after settings/server/Lua/theme restore. Read-only proposal prepared: decouple general restore from IEv2 database clear, preserve current archive UUID and owner namespace; keep explicit IEv2 import/export separate. No application changes or new test results; IE-04 remains IN_PROGRESS.",
-        "next_action": "Await user approval of the restore-boundary policy (especially whether IEv2 settings and local PVT protections retain current general-restore semantics); then implement a focused regression test and remove the unconditional IdentityArchive.clear from general restore without changing reset/import paths.",
-        "changed_paths": [
-          {
-            "path": "app/src/test/java/io/mrarm/irc/identity/IdentityArchiveBrowserTest.java",
-            "git_status": " M",
-            "sha256": "377df14a0425ba3768a95d56435738eb2517e181161688940658f448da9b3c1d"
-          }
-        ]
+        "summary": "IE-04 riacquisito dopo BACKUP-01 DONE. Evidenze consolidate: checkpoint legacy n.38 preservato nel commit precedente 8a88cbc4; Standard/F-Droid 1093 ciascuno, test mirati, audit, Lua, lint e benchmark PASS sullo SHA 8a88cbc4; workflow riproducibilità success con classificazione PASS e audit condizionale skipped; collaudo Android IE-04 già confermato (reset one-shot, dati preservati, archivio nativo export/import, backup/restart, Lua/AutoMod/PVT); nuovo collaudo BACKUP-01 19/19 PASS, inclusi backup cifrati/non cifrati, restore clean/live/repeat, categorie e PVT. IE-04 resta IN_PROGRESS; nessun codice applicativo modificato. Residui Android realmente non documentati: ricerca browser dopo restore (incluso caso resilienza solo se il payload disponibile lo contiene), NICK/ACCOUNT_CHANGE con riconnessione e riuso nickname senza fusione indebita, e verifica WHOX/isolamento con una e tre connessioni. Follow-up PVT-01/02 di lunga durata è esplicitamente separato e non bloccante.",
+        "next_action": "Presentare all’utente il residuo Android limitato e non modificare codice prima di nuova evidenza: collaudare sul dispositivo già disponibile il browser IEv2 dopo restore e le transizioni account/nick/riuso su una e tre connessioni, registrando dati sintetici o redatti. Non avviare Candidate; mantenere IE-04 IN_PROGRESS e PVT-01/02 separati.",
+        "changed_paths": []
       },
       "evidence": [],
       "impediments": []
@@ -1848,13 +1846,9 @@
         "Test Lua/AutoMod/Harvester e comandi purge con append concorrente.",
         "Gate Standard/F-Droid, chatlib, Robolectric, build, audit, traduzioni e sicurezza secondo preflight; collaudo Android manuale finale."
       ],
-      "status": "IN_PROGRESS",
+      "status": "DONE",
       "authorization": {
-        "state": "GRANTED",
-        "authorized_by": "user",
-        "reference": "Riprendi BACKUP-01 dopo chiusura STARTUP-01; conservare il checkpoint e attendere il collaudo Android",
-        "at": "2027-01-01T01:56:24Z",
-        "branch": "feature/identity-engine-complete"
+        "state": "HISTORICAL"
       },
       "checkpoint": {
         "sequence": 3,
@@ -1946,7 +1940,32 @@
           }
         ]
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "acceptance_id": "catalog",
+          "ref": "docs/backup/backup-persistence.yml; tools/check_backup_persistence_catalog.py; audit immutable source inventory PASS su 8a88cbc4"
+        },
+        {
+          "acceptance_id": "format",
+          "ref": "Unit test manifest/categorie/cifratura PASS; collaudo Android Candidate 8a88cbc4: backup completo cifrato e non cifrato PASS 19/19"
+        },
+        {
+          "acceptance_id": "harvester",
+          "ref": "Test purge per rete/globale e concorrenza PASS; Android Candidate 8a88cbc4 19/19 conferma purge e configurazione senza journal"
+        },
+        {
+          "acceptance_id": "selective-restore",
+          "ref": "BackupManagerTest incl. restore installazione pulita, repeat import, owner PVT valido/orfano, conflitto valido; Android 19/19: categorie selettive, server locali, PVT conservati"
+        },
+        {
+          "acceptance_id": "ui",
+          "ref": "Android Candidate 8a88cbc4 19/19: sette categorie e dipendenze validate; test UI automatici Standard/F-Droid PASS"
+        },
+        {
+          "acceptance_id": "verification",
+          "ref": "CI PR #346 sullo SHA 8a88cbc4: Standard/F-Droid, lint, Lua, repository audit, benchmark PASS; reproducibility workflow success/classifier PASS con audit condizionale skipped; collaudo Android confermato 19/19; nessun gate residuo"
+        }
+      ],
       "impediments": [],
       "source": {
         "register": "Richiesta utente del 2026-12-31",
@@ -5191,6 +5210,79 @@
       "at": "2027-01-01T06:39:33Z",
       "details": {
         "checkpoint_sequence": 3
+      }
+    },
+    {
+      "seq": 216,
+      "revision": 194,
+      "task_id": "BACKUP-01",
+      "operation": "TRANSITION",
+      "from_status": "IN_PROGRESS",
+      "to_status": "DONE",
+      "actor": "Codex",
+      "at": "2027-01-01T08:44:35Z",
+      "details": {
+        "reason": null,
+        "evidence": {
+          "catalog": "docs/backup/backup-persistence.yml; tools/check_backup_persistence_catalog.py; audit immutable source inventory PASS su 8a88cbc4",
+          "format": "Unit test manifest/categorie/cifratura PASS; collaudo Android Candidate 8a88cbc4: backup completo cifrato e non cifrato PASS 19/19",
+          "selective-restore": "BackupManagerTest incl. restore installazione pulita, repeat import, owner PVT valido/orfano, conflitto valido; Android 19/19: categorie selettive, server locali, PVT conservati",
+          "ui": "Android Candidate 8a88cbc4 19/19: sette categorie e dipendenze validate; test UI automatici Standard/F-Droid PASS",
+          "harvester": "Test purge per rete/globale e concorrenza PASS; Android Candidate 8a88cbc4 19/19 conferma purge e configurazione senza journal",
+          "verification": "CI PR #346 sullo SHA 8a88cbc4: Standard/F-Droid, lint, Lua, repository audit, benchmark PASS; reproducibility workflow success/classifier PASS con audit condizionale skipped; collaudo Android confermato 19/19; nessun gate residuo"
+        }
+      }
+    },
+    {
+      "seq": 217,
+      "revision": 195,
+      "task_id": "IE-04",
+      "operation": "TRANSITION",
+      "from_status": "SUSPENDED",
+      "to_status": "QUEUED",
+      "actor": "Codex",
+      "at": "2027-01-01T08:44:43Z",
+      "details": {
+        "reason": "Riacquisizione richiesta dall’utente dopo chiusura BACKUP-01. Il checkpoint IE-04 precedente resta recuperabile nella revisione lifecycle 193, commit 8a88cbc4; sequenza 38, HEAD 77ad8daa501b77e0d7f3bfb5a772a17871761679, branch feature/identity-engine-complete, sintesi e changed_paths non alterati nel commit precedente. Nessuna modifica applicativa in questo passaggio.",
+        "evidence": {}
+      }
+    },
+    {
+      "seq": 218,
+      "revision": 196,
+      "task_id": "IE-04",
+      "operation": "READY",
+      "from_status": "QUEUED",
+      "to_status": "READY_FOR_CODEX",
+      "actor": "Codex",
+      "at": "2027-01-01T08:44:43Z",
+      "details": {}
+    },
+    {
+      "seq": 219,
+      "revision": 197,
+      "task_id": "IE-04",
+      "operation": "ACQUIRE",
+      "from_status": "READY_FOR_CODEX",
+      "to_status": "IN_PROGRESS",
+      "actor": "user",
+      "at": "2027-01-01T08:44:43Z",
+      "details": {
+        "authorization_ref": "Riprendi BACKUP-01, chiudilo se i gate sono PASS e riacquisisci IE-04 conservando il checkpoint precedente; riconcilia le evidenze e presenta le verifiche residue prima di ulteriori modifiche applicative.",
+        "branch": "feature/identity-engine-complete"
+      }
+    },
+    {
+      "seq": 220,
+      "revision": 198,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2027-01-01T08:45:11Z",
+      "details": {
+        "checkpoint_sequence": 2
       }
     }
   ]
