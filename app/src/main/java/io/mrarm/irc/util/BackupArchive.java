@@ -33,6 +33,11 @@ public final class BackupArchive {
     public Set<String> names(){return Collections.unmodifiableSet(entries.keySet());}
     public boolean has(String name){return entries.containsKey(name);}
 
+    /** Declared expanded entry size, used only for aggregate progress/diagnostics. */
+    public long uncompressedSize(String name) throws IOException {
+        return require(name).getUncompressedSize();
+    }
+
     /** Validate every payload before any restore operation touches live data. */
     public void validateIntegrity() throws IOException {
         if (!has(BackupManifest.PATH)) return; // Compatible with historical TIARCA ZIPs.

@@ -691,6 +691,18 @@
     <string name="title_activity_backup_password_restore">Entrez le mot de passe</string>
     <string name="title_activity_backup_progress">Création d\'une sauvegarde</string>
     <string name="title_activity_backup_progress_restore">Restauration d\'une sauvegarde</string>
+    <string name="backup_progress_prepare">Préparation de la sauvegarde…</string>
+    <string name="backup_progress_validate">Vérification du contenu de la sauvegarde…</string>
+    <string name="backup_progress_stage">Préparation des catégories sélectionnées…</string>
+    <string name="backup_progress_recovery">Protection des données actuelles pour la récupération…</string>
+    <string name="backup_progress_apply">Application des catégories sélectionnées…</string>
+    <string name="backup_progress_identity">Restauration de l’archive des identités…</string>
+    <string name="backup_progress_pvt">Restauration des conversations privées…</string>
+    <string name="backup_progress_public">Restauration de l’historique des salons publics…</string>
+    <string name="backup_progress_interface">Restauration des paramètres de l’interface…</string>
+    <string name="backup_progress_servers">Restauration des serveurs IRC…</string>
+    <string name="backup_progress_automation">Restauration des automatisations et des scripts…</string>
+    <string name="backup_progress_general">Restauration des paramètres généraux et des services…</string>
 
     <string name="backup_desc">Pour pouvoir restaurer les paramètres de l\'application ultérieurement, par exemple après une réinstallation du système, vous souhaiterez peut-être créer une sauvegarde de configuration et l\'enregistrer dans un endroit sûr.</string>
     <string name="backup_password_text">La sauvegarde contiendra tous vos paramètres, y compris les informations sur le serveur et les mots de passe non cryptés. Il est recommandé de définir un mot de passe qui sera nécessaire pour restaurer les données de la sauvegarde.</string>

@@ -691,6 +691,18 @@
     <string name="title_activity_backup_password_restore">Introduzca la contraseña</string>
     <string name="title_activity_backup_progress">Creando una copia de seguridad</string>
     <string name="title_activity_backup_progress_restore">Restaurando una copia de seguridad</string>
+    <string name="backup_progress_prepare">Preparando la copia de seguridad…</string>
+    <string name="backup_progress_validate">Validando el contenido de la copia de seguridad…</string>
+    <string name="backup_progress_stage">Preparando las categorías seleccionadas…</string>
+    <string name="backup_progress_recovery">Protegiendo los datos actuales para su recuperación…</string>
+    <string name="backup_progress_apply">Aplicando las categorías seleccionadas…</string>
+    <string name="backup_progress_identity">Restaurando el archivo de identidades…</string>
+    <string name="backup_progress_pvt">Restaurando conversaciones privadas…</string>
+    <string name="backup_progress_public">Restaurando el historial del chat público…</string>
+    <string name="backup_progress_interface">Restaurando los ajustes de interfaz…</string>
+    <string name="backup_progress_servers">Restaurando servidores IRC…</string>
+    <string name="backup_progress_automation">Restaurando automatizaciones y scripts…</string>
+    <string name="backup_progress_general">Restaurando ajustes generales y servicios…</string>
 
     <string name="backup_desc">Para poder restaurar la configuración de la aplicación más adelante, por ejemplo después de reinstalar el sistema, es posible que desee crear una copia de seguridad de la configuración y guardarla en un lugar seguro.</string>
     <string name="backup_password_text">La copia de seguridad contendrá todas sus configuraciones, incluida la información del servidor y las contraseñas no cifradas. Se recomienda establecer una contraseña que será necesaria para restaurar los datos de la copia de seguridad.</string>

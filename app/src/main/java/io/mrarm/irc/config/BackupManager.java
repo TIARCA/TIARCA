@@ -19,6 +19,7 @@ import java.io.IOException;
 import io.mrarm.irc.util.FilePersistence;
 import io.mrarm.irc.util.BackupArchive;
 import io.mrarm.irc.util.BackupManifest;
+import io.mrarm.irc.util.DiagnosticLog;
 import java.io.FileOutputStream;
 import java.io.FileInputStream;
 import java.nio.charset.StandardCharsets;
@@ -58,6 +59,40 @@ import io.mrarm.irc.util.theme.UserPresetStore;
 public class BackupManager {
     private static final ThreadLocal<Boolean> RECOVERING=ThreadLocal.withInitial(()->false);
 
+    /** Aggregate restore measurements. These fields contain sizes and counts only, never payload data. */
+    interface PerformanceObserver {
+        void onPhase(String phase,long durationMs,long bytes,long items);
+    }
+    private static volatile PerformanceObserver performanceObserver;
+    static void setPerformanceObserver(PerformanceObserver observer) { performanceObserver=observer; }
+    public interface ProgressListener { void onPhase(String phase); }
+    private static volatile ProgressListener progressListener;
+    public static void setProgressListener(ProgressListener listener) { progressListener=listener; }
+    private static void reportProgress(String phase) {
+        ProgressListener listener=progressListener;
+        if(listener!=null)listener.onPhase(phase);
+    }
+    private static void reportPhase(Context context,String phase,long startedNanos,long bytes,long items) {
+        long durationMs=Math.max(0,(System.nanoTime()-startedNanos)/1_000_000L);
+        PerformanceObserver observer=performanceObserver;
+        if(observer!=null)observer.onPhase(phase,durationMs,Math.max(0,bytes),Math.max(0,items));
+        if(DiagnosticLog.isEnabled(context))DiagnosticLog.i(context,"BACKUP",()->
+                "phase="+phase+" duration_ms="+durationMs+" bytes="+Math.max(0,bytes)+
+                        " items="+Math.max(0,items));
+    }
+
+    private static long archiveBytes(BackupArchive archive) {
+        long result=0;
+        for(String name:archive.names()) {
+            try {
+                long size=archive.uncompressedSize(name);
+                if(Long.MAX_VALUE-result<size)return Long.MAX_VALUE;
+                result+=size;
+            } catch(IOException ignored) { return 0; }
+        }
+        return result;
+    }
+
     private static final String BACKUP_PREFERENCES_PATH = "preferences.json";
     private static final String BACKUP_PREF_NUMBER_TYPES = "preference_number_types.json";
     private static final String BACKUP_PREF_VALUES_PREFIX = "pref_values/";
@@ -77,9 +112,11 @@ public class BackupManager {
 
     public static synchronized void createBackup(Context context, File file, String password,
                                                  Set<String> requestedCategories) throws IOException {
+        long exportStarted=System.nanoTime();
         Set<String> selected=BackupManifest.normalizeSelection(requestedCategories,null);
         if(requestedCategories==null||!selected.equals(requestedCategories))
             throw new IOException("Backup category selection is invalid or missing a dependency");
+        reportProgress("export.prepare");
         // Stage in the destination directory: a failed export must not replace
         // a previously valid backup, and the final rename stays on one filesystem.
         File staging = Files.createTempDirectory(file.getAbsoluteFile().getParentFile().toPath(),
@@ -91,6 +128,7 @@ public class BackupManager {
                 output.getFD().sync();
             }
             replaceFile(candidate, file);
+            reportPhase(context,"export.total",exportStarted,file.length(),selected.size());
         } finally {
             if (candidate.exists()) candidate.delete();
             staging.delete();
@@ -181,14 +219,22 @@ public class BackupManager {
             File dir=configs.getServerChatLogDir(server.uuid);
             if(privateHistory) {
                     File snapshot=File.createTempFile("pvt-backup-", ".db",context.getNoBackupFilesDir());
-                    try {snapshotHistory(context,server.uuid,snapshot,true,false);
+                    try {
+                        long snapshotStarted=System.nanoTime();snapshotHistory(context,server.uuid,snapshot,true,false);
+                        reportPhase(context,"export.history_snapshot_pvt",snapshotStarted,snapshot.length(),1);
+                        long zipStarted=System.nanoTime();
                         archive.put("history/private/server-"+server.uuid+".db",snapshot);
+                        reportPhase(context,"export.history_zip_pvt",zipStarted,snapshot.length(),1);
                     } finally {snapshot.delete();}
             }
             if(publicHistory) {
                     File snapshot=File.createTempFile("public-backup-", ".db",context.getNoBackupFilesDir());
-                    try {snapshotHistory(context,server.uuid,snapshot,false,true);
+                    try {
+                        long snapshotStarted=System.nanoTime();snapshotHistory(context,server.uuid,snapshot,false,true);
+                        reportPhase(context,"export.history_snapshot_public",snapshotStarted,snapshot.length(),1);
+                        long zipStarted=System.nanoTime();
                         archive.put("history/public/server-"+server.uuid+".db",snapshot);
+                        reportPhase(context,"export.history_zip_public",zipStarted,snapshot.length(),1);
                     } finally {snapshot.delete();}
             }
             if(publicHistory) {
@@ -376,16 +422,23 @@ public class BackupManager {
 
     public static synchronized void restoreBackup(Context context, File file, String password,
                                                    Set<String> requestedCategories) throws IOException {
+        long restoreStarted=System.nanoTime();
         if(!RECOVERING.get()&&RestoreSafety.isIncomplete(context))recoverInterrupted(context);
         try (ZipFile zipFile = new ZipFile(file, password == null ? null : password.toCharArray())) {
+            long openStarted=System.nanoTime();
             BackupArchive archive=new BackupArchive(zipFile);
+            reportPhase(context,"restore.archive_open",openStarted,file.length(),archive.names().size());
+            reportProgress("restore.validate");
+            long integrityStarted=System.nanoTime();
             archive.validateIntegrity();
+            reportPhase(context,"restore.archive_integrity",integrityStarted,archiveBytes(archive),archive.names().size());
             Set<String> available=availableCategories(archive);
             Set<String> selected=requestedCategories==null?available:
                     BackupManifest.normalizeSelection(requestedCategories,available);
             if(requestedCategories!=null&&!selected.equals(requestedCategories))
                 throw new IOException("Restore category selection is invalid or missing a dependency");
             restoreArchive(context,archive,selected);
+            reportPhase(context,"restore.total",restoreStarted,file.length(),selected.size());
         } catch (RuntimeException error) {
             throw new IOException("Unable to restore backup",error);
         }
@@ -415,22 +468,39 @@ public class BackupManager {
     }
 
     private static void restoreArchive(Context context,BackupArchive archive,Set<String> selected) throws IOException {
-        archive.validateIntegrity();
+        // restoreBackup has already validated this same open ZipFile before
+        // resolving categories. Re-reading every encrypted entry here repeated
+        // the full decrypt/decompress/hash pass without protecting another
+        // boundary; PreparedBackup still stages and validates every DB before
+        // any live state is changed.
         BackupManifest manifest=archive.manifest();
         if (manifest == null && !archive.has(BACKUP_PREFERENCES_PATH) && !hasPortableSection(archive))
             throw new IOException("Backup archive contains no supported sections");
+        long prepareStarted=System.nanoTime();
+        reportProgress("restore.prepare");
         try (PreparedBackup prepared = PreparedBackup.read(context, archive,selected);
              ThemeBackup presetRestore = prepared.hasThemes ? ThemeBackup.prepare(context, archive) : null;
              LuaScriptStore.PreparedRestore luaRestore = prepared.hasLua
                      ? LuaScriptStore.get(context).prepareRestore(archive) : null) {
+            reportPhase(context,"restore.stage_validate",prepareStarted,
+                    prepared.stagedBytes(),prepared.stagedEntryCount());
+            long ownerValidationStarted=System.nanoTime();
             validateHistoryAndIdentity(context,prepared);
+            reportPhase(context,"restore.validate_owners",ownerValidationStarted,
+                    stagedHistoryBytes(prepared),prepared.privateHistories.size());
             File recovery=RECOVERING.get()?null:new File(context.getNoBackupFilesDir(),"backup-restore-recovery.zip");
             if(!RECOVERING.get()) {
+                long recoveryStarted=System.nanoTime();
+                reportProgress("restore.recovery");
                 try {createBackup(context,recovery,null,BackupManifest.CATEGORIES);}
                 catch(IOException error){throw new IOException("Unable to create pre-restore recovery snapshot",error);}
+                reportPhase(context,"restore.recovery_snapshot",recoveryStarted,
+                        recovery.length(),ServerConfigManager.getInstance(context).getServers().size());
             }
             ensureRestoreSpace(context,prepared);
             try (RestoreSafety.Session session = RECOVERING.get()?RestoreSafety.beginRecovery(context):RestoreSafety.begin(context,recovery)) {
+                long applyStarted=System.nanoTime();
+                reportProgress("restore.apply");
                 Map<String,Object> untouchedPreferences=preferencesNotBeingImported(context,prepared.preferences);
                 ThemeManager themeManager = ThemeManager.getInstance(context);
                 themeManager.beginBackupRestore();
@@ -450,14 +520,19 @@ public class BackupManager {
                     // an older archive cannot be interpreted as a delete request.
 
                     for (Map.Entry<String, File> entry : prepared.assets.entrySet()) {
+                        reportProgress("restore.interface");
                         File directory = ListWithCustomSetting.getCustomFilesDir(context);
                         if (!directory.isDirectory()) throw new IOException("Custom preferences directory unavailable");
                         replaceFile(entry.getValue(), new File(directory, entry.getKey()));
                     }
-                    if (prepared.preferencesPresent) applyPreferences(context, prepared.preferences);
+                    if (prepared.preferencesPresent) {
+                        reportProgress("restore.general");
+                        applyPreferences(context, prepared.preferences);
+                    }
 
                     applyIdentityAndHistories(context,prepared);
 
+                    if(!prepared.servers.isEmpty())reportProgress("restore.servers");
                     for (ServerConfigData data : prepared.servers.values()) {
                         data.migrateLegacyProperties(ChatSettings.shouldHideJoinPartMessages());
                         manager.saveServerForRestore(data);
@@ -472,6 +547,7 @@ public class BackupManager {
                         }
                     }
 
+                    if (prepared.rules != null) reportProgress("restore.general");
                     if (prepared.rules != null && !NotificationRuleManager.mergeUserRuleSettings(context, prepared.rules))
                         throw new IOException("Unable to save restored notification rules");
                     CommandAliasManager aliasManager = CommandAliasManager.getInstance(context);
@@ -479,6 +555,7 @@ public class BackupManager {
                         throw new IOException("Unable to save restored command aliases");
 
                     if (luaRestore != null) {
+                        reportProgress("restore.automation");
                         LuaScriptStore.get(context).restorePrepared(luaRestore);
                         LuaScriptDispatcher.get(context).reload();
                     }
@@ -505,8 +582,17 @@ public class BackupManager {
                     }
                 }
                 session.complete();
+                reportPhase(context,"restore.apply",applyStarted,stagedHistoryBytes(prepared),prepared.servers.size());
             }
         }
+    }
+
+    private static long stagedHistoryBytes(PreparedBackup prepared) {
+        long total=0;
+        for(File file:prepared.privateHistories.values())total+=file.length();
+        for(File file:prepared.publicHistories.values())total+=file.length();
+        for(File file:prepared.publicMetadata.values())total+=file.length();
+        return total;
     }
 
     private static void ensureRestoreSpace(Context context,PreparedBackup prepared) throws IOException {
@@ -608,13 +694,17 @@ public class BackupManager {
     private static void applyIdentityAndHistories(Context context,PreparedBackup prepared) throws IOException {
         try {
             if(prepared.identityArchive!=null) {
+                reportProgress("restore.identity");
                 if(!IdentityArchiveImport.begin())throw new IOException("Another identity import is active");
                 try {
                     Set<String> localOwners=RECOVERING.get()?Collections.emptySet():
                             PrivateHistoryManager.importOwnerInventory(context);
                     Set<String> allOwners=RECOVERING.get()?stagedOwners(prepared.privateHistories):
                             unionOwners(context,prepared.privateHistories);
+                    long identityStarted=System.nanoTime();
                     IdentityArchive.get(context).replaceFrom(prepared.identityArchive,localOwners,allOwners);
+                    reportPhase(context,"restore.identity_replace",identityStarted,
+                            prepared.identityArchive.length(),allOwners.size());
                 }
                 finally {IdentityArchiveImport.end();}
             }
@@ -633,12 +723,32 @@ public class BackupManager {
                     File pvt=prepared.privateHistories.get(id),pub=prepared.publicHistories.get(id);
                     if(RECOVERING.get()) {
                         if(pvt==null)await(storage.clearHistoryStreams(true,false));
-                        else await(storage.restoreHistoryStreams(pvt,true,false,true));
+                        else {
+                            reportProgress("restore.pvt");
+                            long historyStarted=System.nanoTime();
+                            await(storage.restoreHistoryStreams(pvt,true,false,true));
+                            reportPhase(context,"restore.history_pvt_replace",historyStarted,pvt.length(),1);
+                        }
                         if(pub==null)await(storage.clearHistoryStreams(false,true));
-                        else await(storage.restoreHistoryStreams(pub,false,true,true));
+                        else {
+                            reportProgress("restore.public");
+                            long historyStarted=System.nanoTime();
+                            await(storage.restoreHistoryStreams(pub,false,true,true));
+                            reportPhase(context,"restore.history_public_replace",historyStarted,pub.length(),1);
+                        }
                     } else {
-                        if(pvt!=null)await(storage.restoreHistoryStreams(pvt,true,false,false));
-                        if(pub!=null)await(storage.restoreHistoryStreams(pub,false,true,false));
+                        if(pvt!=null) {
+                            reportProgress("restore.pvt");
+                            long historyStarted=System.nanoTime();
+                            await(storage.restoreHistoryStreams(pvt,true,false,false));
+                            reportPhase(context,"restore.history_pvt_merge",historyStarted,pvt.length(),1);
+                        }
+                        if(pub!=null) {
+                            reportProgress("restore.public");
+                            long historyStarted=System.nanoTime();
+                            await(storage.restoreHistoryStreams(pub,false,true,false));
+                            reportPhase(context,"restore.history_public_merge",historyStarted,pub.length(),1);
+                        }
                     }
                 } finally {if(temporary)storage.close();}
             }
@@ -648,10 +758,12 @@ public class BackupManager {
                 File source=prepared.publicMetadata.get(id);
                 File target=ServerConfigManager.getInstance(context).getServerMiscDataFile(id);
                 SQLiteMiscStorage storage=new SQLiteMiscStorage(target);
+                long metadataStarted=System.nanoTime();
                 try {
                     if(source==null)await(storage.clearChannelMetadata());
                     else await(storage.mergeFrom(source,RECOVERING.get()));
                 }finally{storage.close();}
+                reportPhase(context,"restore.public_metadata",metadataStarted,source==null?0:source.length(),1);
             }
         } catch(IOException error){throw error;}
         catch(Exception error){throw new IOException("Unable to apply restored identity/history",error);}
@@ -880,6 +992,10 @@ public class BackupManager {
                 if(!known.containsAll(historyServers))throw new IOException("History references a missing server UUID");
             }
         }
+
+        long stagedBytes() { return stagedHistoryBytes(this)+(identityArchive==null?0:identityArchive.length()); }
+        int stagedEntryCount() { return privateHistories.size()+publicHistories.size()+publicMetadata.size()
+                +certificates.size()+assets.size()+(identityArchive==null?0:1); }
 
         private static void validatePublicMetadataSnapshot(File file) throws IOException {
             try(android.database.sqlite.SQLiteDatabase db=android.database.sqlite.SQLiteDatabase.openDatabase(

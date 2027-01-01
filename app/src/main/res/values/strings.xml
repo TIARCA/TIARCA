@@ -731,6 +731,18 @@
     <string name="title_activity_backup_password_restore">Enter the password</string>
     <string name="title_activity_backup_progress">Creating a backup</string>
     <string name="title_activity_backup_progress_restore">Restoring a backup</string>
+    <string name="backup_progress_prepare">Preparing backup…</string>
+    <string name="backup_progress_validate">Validating backup contents…</string>
+    <string name="backup_progress_stage">Preparing selected categories…</string>
+    <string name="backup_progress_recovery">Securing current data for recovery…</string>
+    <string name="backup_progress_apply">Applying selected categories…</string>
+    <string name="backup_progress_identity">Restoring Identity Archive…</string>
+    <string name="backup_progress_pvt">Restoring private conversations…</string>
+    <string name="backup_progress_public">Restoring public chat history…</string>
+    <string name="backup_progress_interface">Restoring interface settings…</string>
+    <string name="backup_progress_servers">Restoring IRC servers…</string>
+    <string name="backup_progress_automation">Restoring automations and scripts…</string>
+    <string name="backup_progress_general">Restoring general settings and services…</string>
 
     <string name="backup_desc">To be able to restore the application settings later, for example after a system reinstall you might want to create a configuration backup and save it somewhere safe.</string>
     <string name="backup_password_text">The backup will contain all of your settings, including server information and unencrypted passwords. It is recommended to set a password that will be required to restore the data from the backup.</string>

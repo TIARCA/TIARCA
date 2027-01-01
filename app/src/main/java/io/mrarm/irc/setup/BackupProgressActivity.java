@@ -47,6 +47,12 @@ public class BackupProgressActivity extends SetupProgressActivity {
     private java.util.Set<String> mSelectedCategories;
 
     @Override
+    protected void onDestroy() {
+        BackupManager.setProgressListener(null);
+        super.onDestroy();
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         registerActivityResultLaunchers();
@@ -80,6 +86,7 @@ public class BackupProgressActivity extends SetupProgressActivity {
         if (mCompletionScheduled)
             return;
         mCompletionScheduled = true;
+        BackupManager.setProgressListener(null);
         DiagnosticLog.i(this, "BACKUP", () ->
                 "Backup flow completion scheduled restoreMode=" + mRestoreMode +
                         ", resultResId=" + resId);
@@ -184,17 +191,45 @@ public class BackupProgressActivity extends SetupProgressActivity {
     private void validateRestoreArchive() {
         File selected=mBackupFile;
         AppExecutors.IO.execute(()->{
-            boolean valid=BackupManager.verifyBackupFile(selected);
-            boolean encrypted=valid&&BackupManager.isBackupPasswordProtected(selected);
+            // Avoid a full payload integrity pass here. availableCategories
+            // validates the archive immediately after the optional password
+            // prompt and before presenting any restore choices.
+            boolean encrypted=BackupManager.isBackupPasswordProtected(selected);
             new Handler(Looper.getMainLooper()).post(()->{
                 if(isFinishing()||isDestroyed())return;
-                DiagnosticLog.d(this,"BACKUP",()->"Restore archive validation valid="+valid);
-                if(!valid){selected.delete();setDone(R.string.backup_restore_invalid);}
-                else if(encrypted){
+                DiagnosticLog.d(this,"BACKUP",()->"Restore archive passwordProtected="+encrypted);
+                if(encrypted){
                     requestRestorePassword(false);
                 } else showRestoreCategories(null);
             });
         });
+    }
+
+    private void showProgressPhase(String phase) {
+        final int text;
+        switch(phase) {
+            case "export.prepare": text=R.string.backup_progress_prepare; break;
+            case "restore.validate": text=R.string.backup_progress_validate; break;
+            case "restore.prepare": text=R.string.backup_progress_stage; break;
+            case "restore.recovery": text=R.string.backup_progress_recovery; break;
+            case "restore.identity": text=R.string.backup_progress_identity; break;
+            case "restore.pvt": text=R.string.backup_progress_pvt; break;
+            case "restore.public": text=R.string.backup_progress_public; break;
+            case "restore.interface": text=R.string.backup_progress_interface; break;
+            case "restore.servers": text=R.string.backup_progress_servers; break;
+            case "restore.automation": text=R.string.backup_progress_automation; break;
+            case "restore.general": text=R.string.backup_progress_general; break;
+            default: text=R.string.backup_progress_apply; break;
+        }
+        setDescriptionText(text);
+    }
+
+    private void listenForProgress() {
+        WeakReference<BackupProgressActivity> activity=new WeakReference<>(this);
+        BackupManager.setProgressListener(phase->new Handler(Looper.getMainLooper()).post(()->{
+            BackupProgressActivity target=activity.get();
+            if(target!=null&&!target.isFinishing()&&!target.isDestroyed())target.showProgressPhase(phase);
+        }));
     }
 
     private void showRestoreCategories(String password) {
@@ -228,6 +263,7 @@ public class BackupProgressActivity extends SetupProgressActivity {
                                     if(password!=null&&BackupManager.isBackupPasswordProtected(selected))requestRestorePassword(true);
                                     else {
                                         DiagnosticLog.e(this,"BACKUP",()->"Unable to inspect restore retention",error);
+                                        deleteTemporaryArchive();
                                         setDone(R.string.backup_restore_invalid);
                                     }
                                 });
@@ -241,6 +277,7 @@ public class BackupProgressActivity extends SetupProgressActivity {
                     if(password!=null&&BackupManager.isBackupPasswordProtected(selected))requestRestorePassword(true);
                     else {
                         DiagnosticLog.e(this,"BACKUP",()->"Unable to inspect backup categories",error);
+                        deleteTemporaryArchive();
                         setDone(R.string.backup_restore_invalid);
                     }
                 });
@@ -318,6 +355,8 @@ public class BackupProgressActivity extends SetupProgressActivity {
 
         public void execute(BackupRequest request) {
             DiagnosticLog.d(mContext, "BACKUP", () -> "Backup worker scheduled");
+            BackupProgressActivity owner=mActivity.get();
+            if(owner!=null)owner.listenForProgress();
             AppExecutors.IO.execute(() -> {
                 File file = createBackup(request);
                 new Handler(Looper.getMainLooper()).post(() -> {
@@ -373,6 +412,8 @@ public class BackupProgressActivity extends SetupProgressActivity {
 
         public void execute(RestoreRequest request) {
             DiagnosticLog.d(mContext, "BACKUP", () -> "Restore worker scheduled");
+            BackupProgressActivity owner=mActivity.get();
+            if(owner!=null)owner.listenForProgress();
             AppExecutors.IO.execute(() -> {
                 int result = restoreBackup(request);
                 new Handler(Looper.getMainLooper()).post(() -> {

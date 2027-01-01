@@ -691,6 +691,18 @@
     <string name="title_activity_backup_password_restore">Digite a senha</string>
     <string name="title_activity_backup_progress">Criando um backup</string>
     <string name="title_activity_backup_progress_restore">Restaurando um backup</string>
+    <string name="backup_progress_prepare">Preparando o backup…</string>
+    <string name="backup_progress_validate">Validando o conteúdo do backup…</string>
+    <string name="backup_progress_stage">Preparando as categorias selecionadas…</string>
+    <string name="backup_progress_recovery">Protegendo os dados atuais para recuperação…</string>
+    <string name="backup_progress_apply">Aplicando as categorias selecionadas…</string>
+    <string name="backup_progress_identity">Restaurando o arquivo de identidades…</string>
+    <string name="backup_progress_pvt">Restaurando conversas privadas…</string>
+    <string name="backup_progress_public">Restaurando o histórico do chat público…</string>
+    <string name="backup_progress_interface">Restaurando as configurações da interface…</string>
+    <string name="backup_progress_servers">Restaurando servidores IRC…</string>
+    <string name="backup_progress_automation">Restaurando automações e scripts…</string>
+    <string name="backup_progress_general">Restaurando configurações gerais e serviços…</string>
 
     <string name="backup_desc">Para poder restaurar as configurações do aplicativo posteriormente, por exemplo, após a reinstalação do sistema, você pode querer criar um backup de configuração e salvá-lo em algum lugar seguro.</string>
     <string name="backup_password_text">O backup conterá todas as suas configurações, incluindo informações do servidor e senhas não criptografadas. Recomenda-se definir uma senha que será necessária para restaurar os dados do backup.</string>

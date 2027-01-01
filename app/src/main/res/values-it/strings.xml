@@ -752,6 +752,18 @@
     <string name="title_activity_backup_password_restore">Inserisci la password</string>
     <string name="title_activity_backup_progress">Creazione di un backup</string>
     <string name="title_activity_backup_progress_restore">Ripristino di un backup</string>
+    <string name="backup_progress_prepare">Preparazione del backup…</string>
+    <string name="backup_progress_validate">Verifica del contenuto del backup…</string>
+    <string name="backup_progress_stage">Preparazione delle categorie selezionate…</string>
+    <string name="backup_progress_recovery">Protezione dei dati attuali per il recupero…</string>
+    <string name="backup_progress_apply">Applicazione delle categorie selezionate…</string>
+    <string name="backup_progress_identity">Ripristino dell’Archivio identità…</string>
+    <string name="backup_progress_pvt">Ripristino delle conversazioni private…</string>
+    <string name="backup_progress_public">Ripristino delle cronologie pubbliche…</string>
+    <string name="backup_progress_interface">Ripristino delle impostazioni dell’interfaccia…</string>
+    <string name="backup_progress_servers">Ripristino dei server IRC…</string>
+    <string name="backup_progress_automation">Ripristino di automazioni e script…</string>
+    <string name="backup_progress_general">Ripristino delle impostazioni generali e dei servizi…</string>
 
     <string name="backup_desc">Per poter ripristinare le impostazioni dell\'applicazione in un secondo momento, ad esempio dopo una reinstallazione del sistema, potresti voler creare un backup della configurazione e salvarlo in un posto sicuro.</string>
     <string name="backup_password_text">Il backup conterrà tutte le tue impostazioni, comprese le informazioni sul server e le password non crittografate. Si consiglia di impostare una password che sarà richiesta per ripristinare i dati dal backup.</string>

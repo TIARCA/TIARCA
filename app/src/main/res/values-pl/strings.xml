@@ -709,6 +709,18 @@
     <string name="title_activity_backup_password_restore">Wprowadź hasło</string>
     <string name="title_activity_backup_progress">Tworzenie kopii zapasowej</string>
     <string name="title_activity_backup_progress_restore">Przywracanie kopii zapasowej</string>
+    <string name="backup_progress_prepare">Przygotowywanie kopii zapasowej…</string>
+    <string name="backup_progress_validate">Sprawdzanie zawartości kopii zapasowej…</string>
+    <string name="backup_progress_stage">Przygotowywanie wybranych kategorii…</string>
+    <string name="backup_progress_recovery">Zabezpieczanie bieżących danych na potrzeby odzyskiwania…</string>
+    <string name="backup_progress_apply">Stosowanie wybranych kategorii…</string>
+    <string name="backup_progress_identity">Przywracanie archiwum tożsamości…</string>
+    <string name="backup_progress_pvt">Przywracanie rozmów prywatnych…</string>
+    <string name="backup_progress_public">Przywracanie historii czatu publicznego…</string>
+    <string name="backup_progress_interface">Przywracanie ustawień interfejsu…</string>
+    <string name="backup_progress_servers">Przywracanie serwerów IRC…</string>
+    <string name="backup_progress_automation">Przywracanie automatyzacji i skryptów…</string>
+    <string name="backup_progress_general">Przywracanie ustawień ogólnych i usług…</string>
 
     <string name="backup_desc">Aby móc później przywrócić ustawienia aplikacji, na przykład po ponownej instalacji systemu, warto utworzyć kopię zapasową konfiguracji i zapisać ją w bezpiecznym miejscu.</string>
     <string name="backup_password_text">Kopia zapasowa będzie zawierać wszystkie Twoje ustawienia, w tym informacje o serwerze i niezaszyfrowane hasła. Zalecane jest ustawienie hasła, które będzie wymagane do przywrócenia danych z kopii zapasowej.</string>

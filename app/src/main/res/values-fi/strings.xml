@@ -673,6 +673,18 @@
     <string name="title_activity_backup_password_restore">Anna salasana</string>
     <string name="title_activity_backup_progress">Varmuuskopion luominen</string>
     <string name="title_activity_backup_progress_restore">Varmuuskopion palauttaminen</string>
+    <string name="backup_progress_prepare">Valmistellaan varmuuskopiota…</string>
+    <string name="backup_progress_validate">Tarkistetaan varmuuskopion sisältöä…</string>
+    <string name="backup_progress_stage">Valmistellaan valittuja luokkia…</string>
+    <string name="backup_progress_recovery">Suojataan nykyiset tiedot palautusta varten…</string>
+    <string name="backup_progress_apply">Otetaan valitut luokat käyttöön…</string>
+    <string name="backup_progress_identity">Palautetaan identiteettiarkistoa…</string>
+    <string name="backup_progress_pvt">Palautetaan yksityisiä keskusteluja…</string>
+    <string name="backup_progress_public">Palautetaan julkisen chatin historiaa…</string>
+    <string name="backup_progress_interface">Palautetaan käyttöliittymän asetuksia…</string>
+    <string name="backup_progress_servers">Palautetaan IRC-palvelimia…</string>
+    <string name="backup_progress_automation">Palautetaan automaatioita ja skriptejä…</string>
+    <string name="backup_progress_general">Palautetaan yleisiä asetuksia ja palveluita…</string>
 
     <string name="backup_desc">Jotta voit palauttaa sovelluksen asetukset myöhemmin, esimerkiksi järjestelmän uudelleenasennuksen jälkeen, sinun kannattaa ehkä luoda asetusten varmuuskopio ja tallentaa se turvalliseen paikkaan.</string>
     <string name="backup_password_text">Varmuuskopio sisältää kaikki asetuksesi, mukaan lukien palvelintiedot ja salaamattomat salasanat. On suositeltavaa asettaa salasana, jota tarvitaan tietojen palauttamiseen varmuuskopiosta.</string>

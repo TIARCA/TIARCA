@@ -691,6 +691,18 @@
     <string name="title_activity_backup_password_restore">Introduceți parola</string>
     <string name="title_activity_backup_progress">Crearea unei copii de rezervă</string>
     <string name="title_activity_backup_progress_restore">Restaurarea unei copii de rezervă</string>
+    <string name="backup_progress_prepare">Pregătirea copiei de rezervă…</string>
+    <string name="backup_progress_validate">Verificarea conținutului copiei de rezervă…</string>
+    <string name="backup_progress_stage">Pregătirea categoriilor selectate…</string>
+    <string name="backup_progress_recovery">Protejarea datelor curente pentru recuperare…</string>
+    <string name="backup_progress_apply">Aplicarea categoriilor selectate…</string>
+    <string name="backup_progress_identity">Restaurarea arhivei de identități…</string>
+    <string name="backup_progress_pvt">Restaurarea conversațiilor private…</string>
+    <string name="backup_progress_public">Restaurarea istoricului chatului public…</string>
+    <string name="backup_progress_interface">Restaurarea setărilor interfeței…</string>
+    <string name="backup_progress_servers">Restaurarea serverelor IRC…</string>
+    <string name="backup_progress_automation">Restaurarea automatizărilor și scripturilor…</string>
+    <string name="backup_progress_general">Restaurarea setărilor generale și serviciilor…</string>
 
     <string name="backup_desc">Pentru a putea restabili setările aplicației mai târziu, de exemplu după o reinstalare a sistemului, este posibil să doriți să creați o copie de rezervă a configurației și să o salvați într-un loc sigur.</string>
     <string name="backup_password_text">Backup-ul va conține toate setările dvs., inclusiv informațiile serverului și parolele necriptate. Este recomandat să setați o parolă care va fi necesară pentru a restabili datele din backup.</string>

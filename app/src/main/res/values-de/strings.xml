@@ -673,6 +673,18 @@
     <string name="title_activity_backup_password_restore">Geben Sie das Passwort ein</string>
     <string name="title_activity_backup_progress">Erstellen eines Backups</string>
     <string name="title_activity_backup_progress_restore">Wiederherstellen eines Backups</string>
+    <string name="backup_progress_prepare">Backup wird vorbereitet…</string>
+    <string name="backup_progress_validate">Backup-Inhalte werden geprüft…</string>
+    <string name="backup_progress_stage">Ausgewählte Kategorien werden vorbereitet…</string>
+    <string name="backup_progress_recovery">Aktuelle Daten werden für die Wiederherstellung gesichert…</string>
+    <string name="backup_progress_apply">Ausgewählte Kategorien werden angewendet…</string>
+    <string name="backup_progress_identity">Identitätsarchiv wird wiederhergestellt…</string>
+    <string name="backup_progress_pvt">Private Unterhaltungen werden wiederhergestellt…</string>
+    <string name="backup_progress_public">Öffentliche Chatverläufe werden wiederhergestellt…</string>
+    <string name="backup_progress_interface">Oberflächeneinstellungen werden wiederhergestellt…</string>
+    <string name="backup_progress_servers">IRC-Server werden wiederhergestellt…</string>
+    <string name="backup_progress_automation">Automatisierungen und Skripte werden wiederhergestellt…</string>
+    <string name="backup_progress_general">Allgemeine Einstellungen und Dienste werden wiederhergestellt…</string>
 
     <string name="backup_desc">Um die Anwendungseinstellungen später, beispielsweise nach einer Neuinstallation des Systems, wiederherstellen zu können, möchten Sie möglicherweise eine Konfigurationssicherung erstellen und diese an einem sicheren Ort speichern.</string>
     <string name="backup_password_text">Das Backup enthält alle Ihre Einstellungen, einschließlich Serverinformationen und unverschlüsselter Passwörter. Es wird empfohlen, ein Passwort festzulegen, das zum Wiederherstellen der Daten aus dem Backup erforderlich ist.</string>
