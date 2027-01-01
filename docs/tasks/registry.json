@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "revision": 198,
-  "event_seq": 220,
+  "revision": 199,
+  "event_seq": 221,
   "current_task_id": "IE-04",
   "tasks": [
     {
@@ -1780,12 +1780,12 @@
         "branch": "feature/identity-engine-complete"
       },
       "checkpoint": {
-        "sequence": 2,
-        "created_at": "2027-01-01T08:45:11Z",
-        "head": "8a88cbc4fa9fa3ac9abf03dc54df89e738e0829e",
+        "sequence": 3,
+        "created_at": "2027-01-01T09:21:52Z",
+        "head": "051682a00a63b54b536ed01a7848c95358f26612",
         "branch": "feature/identity-engine-complete",
-        "summary": "IE-04 riacquisito dopo BACKUP-01 DONE. Evidenze consolidate: checkpoint legacy n.38 preservato nel commit precedente 8a88cbc4; Standard/F-Droid 1093 ciascuno, test mirati, audit, Lua, lint e benchmark PASS sullo SHA 8a88cbc4; workflow riproducibilità success con classificazione PASS e audit condizionale skipped; collaudo Android IE-04 già confermato (reset one-shot, dati preservati, archivio nativo export/import, backup/restart, Lua/AutoMod/PVT); nuovo collaudo BACKUP-01 19/19 PASS, inclusi backup cifrati/non cifrati, restore clean/live/repeat, categorie e PVT. IE-04 resta IN_PROGRESS; nessun codice applicativo modificato. Residui Android realmente non documentati: ricerca browser dopo restore (incluso caso resilienza solo se il payload disponibile lo contiene), NICK/ACCOUNT_CHANGE con riconnessione e riuso nickname senza fusione indebita, e verifica WHOX/isolamento con una e tre connessioni. Follow-up PVT-01/02 di lunga durata è esplicitamente separato e non bloccante.",
-        "next_action": "Presentare all’utente il residuo Android limitato e non modificare codice prima di nuova evidenza: collaudare sul dispositivo già disponibile il browser IEv2 dopo restore e le transizioni account/nick/riuso su una e tre connessioni, registrando dati sintetici o redatti. Non avviare Candidate; mantenere IE-04 IN_PROGRESS e PVT-01/02 separati.",
+        "summary": "Riconciliazione del collaudo Android Candidate 8a88cbc4: 7/12 PASS, 0 FAIL, 5 non verificati. Le prove PASS coprono continuità PVT, NICK, reconnect/recognition, browser prima/dopo backup restore e ricerche nick precedente/ident/host/account. Analisi read-only dei test: `PrivateHistoryRouterTest.accountChangeRetainsIdentityAndDoesNotJoinNicknameReuse`, `liveMembershipRecoversTemporaryHistoryButNickReuseDoesNot`, `IdentityRecognitionArchiveTest.candidatesPreserveDistinctAccountsAndNetworkBoundaries`, `ie2KeysMergeTransitivelyAndRemainNetworkScoped`, più parser NICK e transizioni writer, coprono funzionalmente riuso nickname e isolamento per rete senza nuove esecuzioni. ACCOUNT_CHANGE è coperto nel modello e nel writer, ma non è stato trovato un test wire-level di `ACCOUNT` né prova dispositivo. `WhoXAccountHandlerTest`, `PassiveIdentityObserverTest` e `WhoSnapshotCollectorTest` coprono token/risposte synthetic; il log dispositivo di 913 righe non contiene query WHOX o numeric 354. L’export reale è SQLite integrity ok/FK 0, tre network namespace, 10.167 identità e 56.193 chiavi (56.148/32/13 per rete); questo dimostra archivio multi-rete ma non origine WHOX né una/tre connessioni simultanee. Nessun test automatico ripetuto e nessuna modifica applicativa.,",
+        "next_action": "Per completare IE-04 resta una prova Android del percorso ACCOUNT_CHANGE reale e WHOX in condizioni di connessione singola e tripla. Riutilizzare connessioni e sincronizzazioni normali; acquisire log diagnostico sanitizzato di richiesta WHOX, risposta 354 correlata per token e 315, più export IEv2 post-sync con riepiloghi per network_id e integrity/FK PASS. Non inserire nick, ident, host, account o messaggi nel resoconto. Riuso nickname e isolamento rete soddisfatti dalle prove automatiche già superate; osservazione PVT lunga resta in PVT-01/02. Nessuna modifica applicativa prima di evidenze o regressioni.",
         "changed_paths": []
       },
       "evidence": [],
@@ -5283,6 +5283,19 @@
       "at": "2027-01-01T08:45:11Z",
       "details": {
         "checkpoint_sequence": 2
+      }
+    },
+    {
+      "seq": 221,
+      "revision": 199,
+      "task_id": "IE-04",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2027-01-01T09:21:52Z",
+      "details": {
+        "checkpoint_sequence": 3
       }
     }
   ]
