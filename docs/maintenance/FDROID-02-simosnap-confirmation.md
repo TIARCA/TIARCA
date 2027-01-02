@@ -4,12 +4,12 @@
 
 Il collaudo funzionale Android è stato completato dall’utente. Nella conferma di upload SimosNap Media è comparso «invia il collegamento temporaneo a null»; upload e invio delle immagini hanno comunque funzionato. Modello del dispositivo, versione Android e build collaudata non sono stati comunicati.
 
-## Correzione e verifiche locali
+## Correzione e CI
 
-La conferma usa ora un destinatario normalizzato condiviso con l’azione di invio. Un destinatario PVT o canale viene mostrato e inoltrato con lo stesso valore; un destinatario assente non avvia un invio diretto e il percorso di inserimento in bozza mantiene il proprio testo di conferma. Sono stati aggiunti test di regressione per destinatario PVT, canale e assente.
+Il destinatario normalizzato condiviso dalla conferma e dall’azione di invio copre PVT e canale; un target assente interrompe l’invio diretto, mentre l’inserimento in bozza ha una conferma dedicata. Test di regressione per destinatario PVT, canale e assente sono inclusi.
 
-Il collaudo Android dopo la correzione resta da effettuare. I test Gradle locali non sono partiti: il wrapper richiede Gradle 8.11.1, non presente nella cache; il runtime non risolve `services.gradle.org`. Non è stata avviata alcuna GitHub Action.
+- CI sul commit `1135142249d0d84c58f1bb8f39965db4cf46ce66`: run [53265100536](https://github.com/TIARCA/TIARCA/actions/runs/53265100536), PASS per Native Lua, Android Standard, Android F-Droid, build release e verifica distribuzione APK.
+- Il workflow di riproducibilità [53265100559](https://github.com/TIARCA/TIARCA/actions/runs/53265100559) ha completato la classificazione; il job `audit` è stato `skipped`, quindi quel run non prova una riproducibilità APK diretta.
+- Per richiesta utente, l’architettura dei consensi esterni F-Droid non è stata estesa al branch feature. Il branch usa `SharingSettings.uploadsEnabled` per mostrare/nascondere le azioni Simosnap.
 
-## Riproducibilità APK
-
-La verifica locale di riproducibilità non è stata completata: non sono disponibili APK prodotti per questi commit e manca la distribuzione Gradle richiesta. Le build Standard/F-Droid indipendenti e il confronto SHA-256 restano da eseguire in un ambiente con dipendenze disponibili.
+La build locale ha usato il wrapper Gradle 9.9.0 del branch. Con JDK 21 e Android SDK selezionati correttamente, l’esecuzione offline si è fermata perché dipendenze Android/JUnit richieste non erano in cache; la CI ufficiale sullo SHA pubblicato ha completato i test.
