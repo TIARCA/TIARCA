@@ -980,7 +980,6 @@
     <string name="server_client_certificate_import_mismatch">Der private Schlüssel passt nicht zum importierten Zertifikat.</string>
     <string name="server_client_certificate_tls_required">Ein TLS-Clientzertifikat erfordert aktiviertes SSL/TLS.</string>
     <string name="server_client_certificate_select_first">Erstelle oder importiere vor dem Verbinden ein gültiges Clientzertifikat.</string>
-    <string name="server_client_certificate_backup_warning">Ein oder mehrere geschützte Clientzertifikate wurden nicht wiederhergestellt: Ihre privaten Schlüssel bleiben auf dem ursprünglichen Gerät. Öffne jeden betroffenen Server, erstelle ein neues Zertifikat und registriere es beim IRC-Netzwerk. Importierte übertragbare Zertifikate sind nicht betroffen.</string>
     <string name="message_format_preview_title">Vorschau</string>
     <string name="message_format_message_layout">Nachrichtenlayout</string>
     <string name="message_format_event_layout">Layout der Kanalereignisse</string>
@@ -1110,4 +1109,5 @@
     <string name="operator_seq_sequence">AKTIONSSEQUENZ</string>
     <string name="operator_seq_clear">Sequenz leeren</string>
     <string name="operator_seq_more">Weitere Aktionen</string>
+    <string name="server_client_certificate_backup_warning">Ein oder mehrere geschützte Clientzertifikate erfordern Aufmerksamkeit.</string>
 </resources>

@@ -330,8 +330,8 @@ public class BackupManager {
 
     /** Validate and stage portable sections, then retain a complete pre-restore
      * snapshot for process-crash recovery before changing live data. */
-    public static synchronized void restoreBackup(Context context, File file, String password) throws IOException {
-        restoreBackup(context,file,password,null);
+    public static synchronized List<ServerConfigData> restoreBackup(Context context, File file, String password) throws IOException {
+        return restoreBackup(context,file,password,null);
     }
 
     public static synchronized Set<String> availableCategories(File file,String password) throws IOException {
@@ -420,8 +420,8 @@ public class BackupManager {
         if(stricter)result.add(label+" ("+current+" → "+next+")");
     }
 
-    public static synchronized void restoreBackup(Context context, File file, String password,
-                                                   Set<String> requestedCategories) throws IOException {
+    public static synchronized List<ServerConfigData> restoreBackup(Context context, File file, String password,
+                                                                     Set<String> requestedCategories) throws IOException {
         long restoreStarted=System.nanoTime();
         if(!RECOVERING.get()&&RestoreSafety.isIncomplete(context))recoverInterrupted(context);
         try (ZipFile zipFile = new ZipFile(file, password == null ? null : password.toCharArray())) {
@@ -437,8 +437,9 @@ public class BackupManager {
                     BackupManifest.normalizeSelection(requestedCategories,available);
             if(requestedCategories!=null&&!selected.equals(requestedCategories))
                 throw new IOException("Restore category selection is invalid or missing a dependency");
-            restoreArchive(context,archive,selected);
+            List<ServerConfigData> restoredServers = restoreArchive(context,archive,selected);
             reportPhase(context,"restore.total",restoreStarted,file.length(),selected.size());
+            return restoredServers;
         } catch (RuntimeException error) {
             throw new IOException("Unable to restore backup",error);
         }
@@ -467,7 +468,7 @@ public class BackupManager {
         return BackupManifest.normalizeSelection(result,null);
     }
 
-    private static void restoreArchive(Context context,BackupArchive archive,Set<String> selected) throws IOException {
+    private static List<ServerConfigData> restoreArchive(Context context,BackupArchive archive,Set<String> selected) throws IOException {
         // restoreBackup has already validated this same open ZipFile before
         // resolving categories. Re-reading every encrypted entry here repeated
         // the full decrypt/decompress/hash pass without protecting another
@@ -583,6 +584,7 @@ public class BackupManager {
                 }
                 session.complete();
                 reportPhase(context,"restore.apply",applyStarted,stagedHistoryBytes(prepared),prepared.servers.size());
+                return new ArrayList<>(prepared.servers.values());
             }
         }
     }

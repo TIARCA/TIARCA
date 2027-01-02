@@ -1020,7 +1020,6 @@
     <string name="server_client_certificate_import_mismatch">Klucz prywatny nie pasuje do zaimportowanego certyfikatu.</string>
     <string name="server_client_certificate_tls_required">Certyfikat klienta TLS wymaga włączonego SSL/TLS.</string>
     <string name="server_client_certificate_select_first">Wygeneruj lub zaimportuj prawidłowy certyfikat klienta przed połączeniem.</string>
-    <string name="server_client_certificate_backup_warning">Nie przywrócono co najmniej jednego chronionego certyfikatu klienta: jego klucz prywatny pozostał na pierwotnym urządzeniu. Otwórz każdy odpowiedni serwer, wygeneruj nowy certyfikat i zarejestruj go w sieci IRC. Zaimportowane przenośne certyfikaty nie są objęte tym problemem.</string>
     <string name="message_format_preview_title">Podgląd</string>
     <string name="message_format_message_layout">Układ wiadomości</string>
     <string name="message_format_event_layout">Układ zdarzeń kanału</string>
@@ -1150,4 +1149,5 @@
     <string name="operator_seq_sequence">SEKWENCJA AKCJI</string>
     <string name="operator_seq_clear">Wyczyść sekwencję</string>
     <string name="operator_seq_more">Więcej akcji</string>
+    <string name="server_client_certificate_backup_warning">Jeden lub więcej chronionych certyfikatów klienta wymaga sprawdzenia.</string>
 </resources>

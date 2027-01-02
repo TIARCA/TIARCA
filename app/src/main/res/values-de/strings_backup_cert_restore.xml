@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_restore_credentials_unavailable">Die Sicherungsdaten wurden erfolgreich wiederhergestellt, aber diese Client-Anmeldedaten sind nicht verfügbar:\n%1$s</string>
+    <string name="backup_restore_certificate_issue_row">%1$s: %2$s</string>
+    <string name="backup_restore_cert_missing">Clientzertifikat fehlt</string>
+    <string name="backup_restore_cert_invalid">Clientzertifikat ist ungültig</string>
+    <string name="backup_restore_cert_expired">Clientzertifikat ist abgelaufen</string>
+    <string name="backup_restore_cert_not_yet_valid">Clientzertifikat ist noch nicht gültig</string>
+    <string name="backup_restore_key_missing">privater Schlüssel fehlt</string>
+    <string name="backup_restore_protected_key_missing">geschützter privater Schlüssel ist auf dieser Installation nicht vorhanden</string>
+    <string name="backup_restore_keystore_unavailable">Android Keystore kann den geschützten privaten Schlüssel nicht verwenden</string>
+    <string name="backup_restore_key_invalid">Daten des importierten privaten Schlüssels sind ungültig</string>
+    <string name="backup_restore_key_mismatch">privater Schlüssel passt nicht zum Clientzertifikat</string>
+    <string name="backup_restore_key_unusable">privater Schlüssel ist vorhanden, kann aber nicht mit dem Clientzertifikat signieren</string>
+</resources>

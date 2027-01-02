@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_restore_credentials_unavailable">Datele backupului au fost restaurate, dar aceste date de autentificare client nu sunt disponibile:\n%1$s</string>
+    <string name="backup_restore_certificate_issue_row">%1$s: %2$s</string>
+    <string name="backup_restore_cert_missing">certificatul client lipsește</string>
+    <string name="backup_restore_cert_invalid">datele certificatului client sunt nevalide</string>
+    <string name="backup_restore_cert_expired">certificatul client a expirat</string>
+    <string name="backup_restore_cert_not_yet_valid">certificatul client nu este încă valabil</string>
+    <string name="backup_restore_key_missing">cheia privată lipsește</string>
+    <string name="backup_restore_protected_key_missing">cheia privată protejată nu există în această instalare</string>
+    <string name="backup_restore_keystore_unavailable">Android Keystore nu a putut utiliza cheia privată protejată</string>
+    <string name="backup_restore_key_invalid">datele cheii private importate sunt nevalide</string>
+    <string name="backup_restore_key_mismatch">cheia privată nu corespunde certificatului client</string>
+    <string name="backup_restore_key_unusable">cheia privată există, dar nu poate semna cu certificatul client</string>
+</resources>

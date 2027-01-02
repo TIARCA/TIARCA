@@ -980,7 +980,6 @@
     <string name="server_client_certificate_import_mismatch">Yksityinen avain ei vastaa tuotua varmennetta.</string>
     <string name="server_client_certificate_tls_required">TLS-asiakasvarmenne edellyttää SSL/TLS-suojauksen käyttöönottoa.</string>
     <string name="server_client_certificate_select_first">Luo tai tuo kelvollinen asiakasvarmenne ennen yhdistämistä.</string>
-    <string name="server_client_certificate_backup_warning">Vähintään yhtä suojattua asiakasvarmennetta ei palautettu: yksityiset avaimet jäävät alkuperäiseen laitteeseen. Avaa jokainen kyseinen palvelin, luo uusi varmenne ja rekisteröi se IRC-verkkoon. Tuodut siirrettävät varmenteet eivät muutu.</string>
     <string name="message_format_preview_title">Esikatselu</string>
     <string name="message_format_message_layout">Viestin asettelu</string>
     <string name="message_format_event_layout">Kanavatapahtuman asettelu</string>
@@ -1110,4 +1109,5 @@
     <string name="operator_seq_sequence">TOIMINTOSARJA</string>
     <string name="operator_seq_clear">Tyhjennä sarja</string>
     <string name="operator_seq_more">Lisää toimintoja</string>
+    <string name="server_client_certificate_backup_warning">Yksi tai useampi suojattu asiakasvarmenne vaatii huomiota.</string>
 </resources>

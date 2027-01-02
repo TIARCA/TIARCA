@@ -1000,7 +1000,6 @@
     <string name="server_client_certificate_import_mismatch">A chave privada não corresponde ao certificado importado.</string>
     <string name="server_client_certificate_tls_required">Um certificado de cliente TLS requer SSL/TLS ativado.</string>
     <string name="server_client_certificate_select_first">Gere ou importe um certificado de cliente válido antes de conectar.</string>
-    <string name="server_client_certificate_backup_warning">Um ou mais certificados de cliente protegidos não foram restaurados: suas chaves privadas permanecem no dispositivo original. Abra cada servidor afetado, gere um novo certificado e registre-o na rede IRC. Certificados portáteis importados não são afetados.</string>
     <string name="message_format_preview_title">Prévia</string>
     <string name="message_format_message_layout">Layout das mensagens</string>
     <string name="message_format_event_layout">Layout dos eventos do canal</string>
@@ -1130,4 +1129,5 @@
     <string name="operator_seq_sequence">SEQUÊNCIA DE AÇÕES</string>
     <string name="operator_seq_clear">Limpar sequência</string>
     <string name="operator_seq_more">Mais ações</string>
+    <string name="server_client_certificate_backup_warning">Um ou mais certificados de cliente protegidos precisam de atenção.</string>
 </resources>

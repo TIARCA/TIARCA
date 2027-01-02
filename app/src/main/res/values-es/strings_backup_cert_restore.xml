@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_restore_credentials_unavailable">Los datos se restauraron correctamente, pero estas credenciales de cliente no están disponibles:\n%1$s</string>
+    <string name="backup_restore_certificate_issue_row">%1$s: %2$s</string>
+    <string name="backup_restore_cert_missing">falta el certificado de cliente</string>
+    <string name="backup_restore_cert_invalid">los datos del certificado de cliente no son válidos</string>
+    <string name="backup_restore_cert_expired">el certificado de cliente ha caducado</string>
+    <string name="backup_restore_cert_not_yet_valid">el certificado de cliente aún no es válido</string>
+    <string name="backup_restore_key_missing">falta la clave privada</string>
+    <string name="backup_restore_protected_key_missing">la clave privada protegida no está presente en esta instalación</string>
+    <string name="backup_restore_keystore_unavailable">Android Keystore no pudo usar la clave privada protegida</string>
+    <string name="backup_restore_key_invalid">los datos de la clave privada importada no son válidos</string>
+    <string name="backup_restore_key_mismatch">la clave privada no corresponde al certificado de cliente</string>
+    <string name="backup_restore_key_unusable">la clave privada está presente, pero no puede firmar con el certificado de cliente</string>
+</resources>

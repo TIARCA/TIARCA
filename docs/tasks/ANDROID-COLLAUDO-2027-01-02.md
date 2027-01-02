@@ -46,16 +46,32 @@ un errore non venga presentato come successo.
 
 ## 3. Certificati client
 
-1. Verificare un certificato importato con chiave esportabile e un certificato
-   generato da Android Keystore.
-2. Su stesso dispositivo, ripristinare il backup: entrambi devono mantenere
-   configurazione e autenticazione se l'alias Keystore esiste ancora.
-3. Su installazione nuova, ripristinare: chiavi importate incluse nel backup
-   cifrato restano utilizzabili; l'alias Keystore non trasferibile deve
-   produrre un avviso riferito al server interessato e richiedere nuova
-   registrazione del certificato. Nessuna chiave protetta viene esportata.
-4. Atteso: credenziali valide non vengono cancellate e il fingerprint permette
-   di distinguere una sostituzione intenzionale da una perdita.
+1. Annotare prima del restore nome server, fingerprint del certificato
+   configurato e se la chiave è importata o protetta. Non raccogliere o
+   esportare la chiave privata.
+2. Sulla stessa installazione, ripristinare profili con chiavi Keystore ancora
+   presenti e certificati importati validi. Atteso: compare solo il messaggio
+   di restore riuscito; nessun avviso certificati. Verificare che fingerprint,
+   alias e configurazione non cambino. Verificare la presentazione TLS e, per
+   SASL EXTERNAL, il numerico IRC `903` (autenticazione SASL completata); una
+   semplice connessione IRC non prova l'esito EXTERNAL.
+3. Su installazione nuova o altro dispositivo, ripristinare lo stesso backup.
+   Atteso: i dati risultano ripristinati; l'avviso nomina soltanto ciascun
+   server che usa una chiave protetta assente e riporta “chiave privata
+   protetta non presente”. I certificati importati validi restano utilizzabili.
+   Nessuna chiave protetta viene esportata o rigenerata.
+4. Includere nel backup un profilo con certificato disabilitato e alias
+   obsoleto e lasciare sul dispositivo un profilo locale estraneo al backup con
+   chiave mancante. Atteso: nessun avviso per entrambi.
+5. Usare fixture di test locali per certificato assente, certificato non
+   leggibile, certificato scaduto, chiave importata malformata, chiave presente
+   ma non corrispondente e Keystore non disponibile. Atteso: ogni server è
+   nominato con la causa specifica; più profili possono produrre cause diverse.
+   Questi casi non devono alterare credenziali o comportamento TLS/SASL.
+6. Ripetere restore selettivo e completo. Atteso: si diagnosticano solo i
+   profili server effettivamente inclusi in quel restore; un restore ripetuto
+   conserva alias e fingerprint e non aggiunge o rimuove avvisi per profili
+   esclusi.
 
 ## 4. Cartella DCC
 

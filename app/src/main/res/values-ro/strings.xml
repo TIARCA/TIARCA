@@ -1000,7 +1000,6 @@
     <string name="server_client_certificate_import_mismatch">Cheia privată nu corespunde certificatului importat.</string>
     <string name="server_client_certificate_tls_required">Un certificat client TLS necesită activarea SSL/TLS.</string>
     <string name="server_client_certificate_select_first">Generează sau importă un certificat client valid înainte de conectare.</string>
-    <string name="server_client_certificate_backup_warning">Unul sau mai multe certificate client protejate nu au fost restaurate: cheile lor private rămân pe dispozitivul original. Deschide fiecare server afectat, generează un certificat nou și înregistrează-l în rețeaua IRC. Certificatele portabile importate nu sunt afectate.</string>
     <string name="message_format_preview_title">Previzualizare</string>
     <string name="message_format_message_layout">Aspectul mesajelor</string>
     <string name="message_format_event_layout">Aspectul evenimentelor de canal</string>
@@ -1130,4 +1129,5 @@
     <string name="operator_seq_sequence">SECVENȚĂ DE ACȚIUNI</string>
     <string name="operator_seq_clear">Golește secvența</string>
     <string name="operator_seq_more">Mai multe acțiuni</string>
+    <string name="server_client_certificate_backup_warning">Unul sau mai multe certificate client protejate necesită atenție.</string>
 </resources>

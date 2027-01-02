@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 216,
-  "event_seq": 238,
-  "current_task_id": null,
+  "revision": 221,
+  "event_seq": 243,
+  "current_task_id": "BACKUP-02",
   "tasks": [
     {
       "id": "DEV-0",
@@ -2400,34 +2400,166 @@
         "Eseguire i gate selezionati dal preflight e CI Standard/F-Droid, lint, audit e riproducibilità sullo SHA finale.",
         "Collaudare il backup reale privato su Android e riportare esiti manuali separatamente da host/Robolectric."
       ],
-      "status": "BLOCKED",
+      "status": "IN_PROGRESS",
       "authorization": {
-        "state": "NOT_AUTHORIZED"
+        "state": "GRANTED",
+        "authorized_by": "user",
+        "reference": "Richiesta utente: BACKUP-02 — Correzione diagnostica dei certificati client, branch feature/identity-engine-complete",
+        "at": "2027-01-02T13:58:37Z",
+        "branch": "feature/identity-engine-complete"
       },
       "checkpoint": {
-        "sequence": 5,
-        "created_at": "2027-01-02T13:08:55Z",
-        "head": "99a40b10148e2747279f1c808fa49193c52361e5",
+        "sequence": 3,
+        "created_at": "2027-01-02T14:43:02Z",
+        "head": "2d30a94164a4cd532c33cccc80cb52a0289c56d7",
         "branch": "feature/identity-engine-complete",
-        "summary": "Candidate 53301156264 PASS su commit 99a40b10148e2747279f1c808fa49193c52361e5; APK signed Standard/Fdroid debuggable e artifact 18466384172. CI 53300012577, audit 53300012521/53300012561 e riproducibilità 53300012520 PASS. Test R8, build release, APK verifier locali PASS. Nessun dispositivo Android/adb disponibile; catalogo runtime, restore, certificati, DCC e osservazioni PVT restano da verificare manualmente. Nessun task chiuso.",
-        "next_action": "Attendere il collaudo Android unico documentato in docs/tasks/ANDROID-COLLAUDO-2027-01-02.md sulla Candidate 99a40b10; registrare esiti per Standard/F-Droid e mantenere i task aperti finché le relative prove non sono concluse.",
+        "summary": "Implementata diagnostica selettiva: il restore restituisce i soli ServerConfigData inclusi; verifica locale certificato/validità, key match e firma senza esportare chiavi; UI nomina server e causa solo quando necessario. Test Standard/F-Droid completi 1117 ciascuno, 0 failure/error, 1 skip; :chatlib:test, release Standard/F-Droid, lintVital, verifier APK (debuggable=false), verifier R8 e traduzioni PASS. Candidate non avviata. Collaudo Android reale ancora pendente.",
+        "next_action": "Rivedere diff e registry, committare sul branch autorizzato, pubblicare, controllare CI e riproducibilità exact-SHA; poi lasciare BACKUP-02 BLOCKED per collaudo Android reale.",
         "changed_paths": [
           {
+            "path": "app/src/main/java/io/mrarm/irc/config/BackupManager.java",
+            "git_status": "M ",
+            "sha256": "fa1cd71aa8bb6dcad3a552985e6d09bfc12405987bfa700af84f283ec36c9ce8"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/config/ClientCertificateRestoreDiagnostics.java",
+            "git_status": "A ",
+            "sha256": "56f5108e08e9aec9b28d0196e11bce1006cc650e53bdab6033ad62d20c77c7c6"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/setup/BackupCompleteActivity.java",
+            "git_status": "M ",
+            "sha256": "dfb82268016e0fa0152d93ccc10acca862ea71eb948bdbcde2d271aaae948867"
+          },
+          {
+            "path": "app/src/main/java/io/mrarm/irc/setup/BackupProgressActivity.java",
+            "git_status": "M ",
+            "sha256": "777fa0ed0bf27906b2d427f0f43299091df02b7fc4f800062c64de46f7cddd62"
+          },
+          {
+            "path": "app/src/main/res/values-de/strings.xml",
+            "git_status": "M ",
+            "sha256": "68c3c81f3c9050871b000e7fc2aad999fb921b274ab206905cdbbf09f71356b0"
+          },
+          {
+            "path": "app/src/main/res/values-de/strings_backup_cert_restore.xml",
+            "git_status": "A ",
+            "sha256": "9900ba11fc691cff7309568d1b4c6d76cb9f37ae04368dcd87f49b7d155839aa"
+          },
+          {
+            "path": "app/src/main/res/values-es/strings.xml",
+            "git_status": "M ",
+            "sha256": "24cb52eeb7fbffb1c67fd3fdbfc1ef0a1fb30bf2aec8139470ebdc540023a3b6"
+          },
+          {
+            "path": "app/src/main/res/values-es/strings_backup_cert_restore.xml",
+            "git_status": "A ",
+            "sha256": "21d1943d7b919140f056765948ba74aa614d9e91c45e0fc90e8835d1f09cec10"
+          },
+          {
+            "path": "app/src/main/res/values-fi/strings.xml",
+            "git_status": "M ",
+            "sha256": "321ab245c76bdc0ce6295b211d40ab4362d8599928601a4d81fa34bec1dd3ff9"
+          },
+          {
+            "path": "app/src/main/res/values-fi/strings_backup_cert_restore.xml",
+            "git_status": "A ",
+            "sha256": "3b27bff0ddb27718c6269b6c54c62fc3f7ac32ce36ddaa6d4e908e83dd24fb3d"
+          },
+          {
+            "path": "app/src/main/res/values-fr/strings.xml",
+            "git_status": "M ",
+            "sha256": "f4f6a9000bfbae0d90f23661edf435addabd649092b88dfb37cc253695b43c44"
+          },
+          {
+            "path": "app/src/main/res/values-fr/strings_backup_cert_restore.xml",
+            "git_status": "A ",
+            "sha256": "0cb7010a0f6c11a056a546450c7e11087f6e00f43a79fadb7f4a1af522ef31f4"
+          },
+          {
+            "path": "app/src/main/res/values-it/strings.xml",
+            "git_status": "M ",
+            "sha256": "4eed703276d4c58f86a3569c4854a61fd1f4dd18f4a89274e3f322a39c12421a"
+          },
+          {
+            "path": "app/src/main/res/values-it/strings_backup_cert_restore.xml",
+            "git_status": "A ",
+            "sha256": "266cde04d5f9f665506f5d64f09ddf4124a042a5ded556c879a428ef66bf2920"
+          },
+          {
+            "path": "app/src/main/res/values-pl/strings.xml",
+            "git_status": "M ",
+            "sha256": "7039107023c9be2f75395017f96252057c744612b51fedc9e93d1e7cb5df970c"
+          },
+          {
+            "path": "app/src/main/res/values-pl/strings_backup_cert_restore.xml",
+            "git_status": "A ",
+            "sha256": "e23dc7fb21683d197d98f029334bd9d053cc64ba996c7d77cd695f52ea53983b"
+          },
+          {
+            "path": "app/src/main/res/values-pt-rBR/strings.xml",
+            "git_status": "M ",
+            "sha256": "e506fb5fbd0dfc345ca9f3369eb666b3f354456ea4fb9ab1950721a2620f4cdd"
+          },
+          {
+            "path": "app/src/main/res/values-pt-rBR/strings_backup_cert_restore.xml",
+            "git_status": "A ",
+            "sha256": "f5cef2ec1676633eae9811c7fb5b7a8077d6066c90296a2ee12436cfe1b354bb"
+          },
+          {
+            "path": "app/src/main/res/values-ro/strings.xml",
+            "git_status": "M ",
+            "sha256": "6953d2c48fd982284330b26e467ce904489ccfdc8f012791da4e5296e91cc9ed"
+          },
+          {
+            "path": "app/src/main/res/values-ro/strings_backup_cert_restore.xml",
+            "git_status": "A ",
+            "sha256": "67679f4580c437f98606157f7970ffa2ad11cc0769cd86699db5dfe8005898e9"
+          },
+          {
+            "path": "app/src/main/res/values/strings.xml",
+            "git_status": "M ",
+            "sha256": "7092dda0497f4092957a2f32cd6877496eb8fb62be79169c156c404b59937ea0"
+          },
+          {
+            "path": "app/src/main/res/values/strings_backup_cert_restore.xml",
+            "git_status": "A ",
+            "sha256": "35ffc2cea8affa5fe6e0eb7ec772c2e39b06a2d4358197a72199dc0eee54659a"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/config/BackupManagerTest.java",
+            "git_status": "M ",
+            "sha256": "bcbb5be4c7db0dd54a691c001824618e357ec0dec7c370af3a107677480a55b3"
+          },
+          {
+            "path": "app/src/test/java/io/mrarm/irc/config/ClientCertificateRestoreDiagnosticsTest.java",
+            "git_status": "A ",
+            "sha256": "3e6cd6296211fa7bd5e033fdc787479070c5df33471dac2d8c75166251b001bc"
+          },
+          {
+            "path": "app/src/test/resources/tls/restore-test-cert.pem",
+            "git_status": "A ",
+            "sha256": "557bca5eb0b04cbbf67970b7c26d13934b08d50890b347a1bdd8041358c170dd"
+          },
+          {
+            "path": "app/src/test/resources/tls/restore-test-key.pk8.der",
+            "git_status": "A ",
+            "sha256": "90f32435d4edac03742f61d44e0319370fab32bcd89efc44f8896d9dd791e66a"
+          },
+          {
             "path": "docs/tasks/ANDROID-COLLAUDO-2027-01-02.md",
-            "git_status": " M",
-            "sha256": "32c9c570b68e06495552bc21500eaa939932173dbbc4bb0953d49d97d082b914"
+            "git_status": "M ",
+            "sha256": "e5cdd107a4570e9525c297903932f94efc4eb7e01fd6d6065a699c39fb386706"
           },
           {
             "path": "docs/tasks/BACKUP-02.md",
-            "git_status": " M",
-            "sha256": "b91bf15e97ea1767e3ddce0bde785db525cb97b3c93ff9ac6b624ef130ffb336"
+            "git_status": "M ",
+            "sha256": "e77ae10f1573a4440692564a783de772a9d7da75f7e89d570aa909df6133e8b7"
           }
         ]
       },
       "evidence": [],
-      "impediments": [
-        "Collaudo Android unico obbligatorio non eseguibile in questa sessione: nessun dispositivo Android collegato e adb assente. Candidate PASS (run 53301156264, artifact 18466384172) disponibile; mancano risultati utente su catalogo release, backup/restore, certificati, URI DCC e PVT. Non chiudere task finché questi esiti non vengono forniti."
-      ],
+      "impediments": [],
       "source": {
         "register": "Richiesta utente: BACKUP-02 — Prestazioni backup e ripristino",
         "status": "AUTHORIZED_FOR_ACQUISITION",
@@ -5726,6 +5858,71 @@
       "details": {
         "reason": "Collaudo Android unico obbligatorio non eseguibile in questa sessione: nessun dispositivo Android collegato e adb assente. Candidate PASS (run 53301156264, artifact 18466384172) disponibile; mancano risultati utente su catalogo release, backup/restore, certificati, URI DCC e PVT. Non chiudere task finché questi esiti non vengono forniti.",
         "evidence": {}
+      }
+    },
+    {
+      "seq": 239,
+      "revision": 217,
+      "task_id": "BACKUP-02",
+      "operation": "TRANSITION",
+      "from_status": "BLOCKED",
+      "to_status": "QUEUED",
+      "actor": "user",
+      "at": "2027-01-02T13:58:33Z",
+      "details": {
+        "reason": "Richiesta utente del 2027-01-02: autorizzata la fase correttiva BACKUP-02 per la diagnostica selettiva dei certificati. Il gate Android reale resta pendente e sarà registrato nuovamente come impedimento dopo i gate host; nessuna chiusura del task.",
+        "evidence": {}
+      }
+    },
+    {
+      "seq": 240,
+      "revision": 218,
+      "task_id": "BACKUP-02",
+      "operation": "READY",
+      "from_status": "QUEUED",
+      "to_status": "READY_FOR_CODEX",
+      "actor": "user",
+      "at": "2027-01-02T13:58:35Z",
+      "details": {}
+    },
+    {
+      "seq": 241,
+      "revision": 219,
+      "task_id": "BACKUP-02",
+      "operation": "ACQUIRE",
+      "from_status": "READY_FOR_CODEX",
+      "to_status": "IN_PROGRESS",
+      "actor": "user",
+      "at": "2027-01-02T13:58:37Z",
+      "details": {
+        "authorization_ref": "Richiesta utente: BACKUP-02 — Correzione diagnostica dei certificati client, branch feature/identity-engine-complete",
+        "branch": "feature/identity-engine-complete"
+      }
+    },
+    {
+      "seq": 242,
+      "revision": 220,
+      "task_id": "BACKUP-02",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2027-01-02T14:42:11Z",
+      "details": {
+        "checkpoint_sequence": 2
+      }
+    },
+    {
+      "seq": 243,
+      "revision": 221,
+      "task_id": "BACKUP-02",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2027-01-02T14:43:02Z",
+      "details": {
+        "checkpoint_sequence": 3
       }
     }
   ]

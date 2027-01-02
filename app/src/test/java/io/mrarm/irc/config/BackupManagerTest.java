@@ -872,6 +872,26 @@ public class BackupManagerTest {
         return data;
     }
 
+    @Test
+    public void restoreResultContainsOnlyServerProfilesFromTheSelectedBackup() throws Exception {
+        ServerConfigData fromBackup = createOrderedServer("From backup");
+        File backup = temporaryFolder.newFile("restore-profile-scope.zip");
+        backup.delete();
+        BackupManager.createBackup(context, backup, null);
+        ServerConfigData localOnly = createOrderedServer("Local only");
+
+        List<ServerConfigData> selective = BackupManager.restoreBackup(context, backup, null,
+                java.util.Collections.singleton("servers"));
+        assertEquals(1, selective.size());
+        assertEquals(fromBackup.uuid, selective.get(0).uuid);
+        assertNotNull(ServerConfigManager.getInstance(context).findServer(localOnly.uuid));
+
+        List<ServerConfigData> complete = BackupManager.restoreBackup(context, backup, null);
+        assertEquals(1, complete.size());
+        assertEquals(fromBackup.uuid, complete.get(0).uuid);
+        assertNotNull(ServerConfigManager.getInstance(context).findServer(localOnly.uuid));
+    }
+
     private List<UUID> currentServerOrder() {
         List<UUID> order = new ArrayList<>();
         for (ServerConfigData data : ServerConfigManager.getInstance(context).getServers())

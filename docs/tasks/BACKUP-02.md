@@ -154,6 +154,42 @@ restano `BLOCKED` in attesa dell'osservazione Android. BACKUP-02 resta
 verifica manuale richiesta dal collaudo è dichiarata completata in base ai
 soli test host.
 
+## Diagnostica certificati client — sessione correttiva
+
+La causa del falso avviso era nel completamento UI: dopo ogni restore completo
+venivano esaminati tutti i profili locali e bastava un alias Android Keystore
+con chiave non caricabile. Il controllo non verificava se il profilo fosse
+presente nel backup, se TLS e presentazione del certificato fossero abilitati,
+se esistesse il certificato o se la chiave potesse firmare per quel certificato.
+Perciò poteva avvisare per server locali estranei, impostazioni disabilitate e
+alias obsoleti; al contrario, una chiave presente ma non corrispondente poteva
+non produrre alcun avviso.
+
+Il restore restituisce ora il solo insieme di profili deserializzati dal
+payload selezionato. La diagnostica legge quei dati senza salvarli o mutarli,
+ignora profili senza TLS o senza presentazione client attiva, verifica
+certificato, validità temporale e corrispondenza con una firma locale di prova.
+Per chiavi Keystore usa l'oggetto `PrivateKey` direttamente tramite JCA; non
+chiama `getEncoded`, non esporta chiavi e non fa richieste di rete. I motivi
+sono distinti per certificato assente/non valido/scaduto/non ancora valido,
+chiave importata assente/non valida, alias protetto assente, Keystore
+inaccessibile, chiave non corrispondente o non utilizzabile. SASL e TLS non
+sono stati modificati.
+
+La schermata mantiene il messaggio di restore riuscito da solo quando non ci
+sono problemi. In presenza di problemi dichiara prima che i dati sono stati
+ripristinati e poi nomina ogni server con la sua causa, senza raccomandare
+automaticamente la rigenerazione. Le risorse sono tradotte in tutte le lingue
+supportate. Le prove host includono stesso alias disponibile, alias assente,
+configurazione disabilitata, profilo locale escluso, chiave portabile,
+certificato assente, mismatch, Keystore non disponibile, risultati misti,
+restore ripetuto e scope selettivo/completo.
+
+Il collaudo Android resta obbligatorio per verificare i casi reali di chiavi
+non esportabili e la presentazione del certificato originale in TLS; per
+SASL EXTERNAL va osservato il numerico IRC `903`, non basta che la connessione
+al server si apra. Non è stato lanciato un workflow Candidate.
+
 ## Prossimi passi
 
 1. Pubblicare sul branch autorizzato e verificare CI e riproducibilità sullo SHA esatto.

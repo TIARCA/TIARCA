@@ -321,7 +321,6 @@
     <string name="server_client_certificate_import_mismatch">La chiave privata non corrisponde al certificato importato.</string>
     <string name="server_client_certificate_tls_required">Per presentare un certificato client occorre attivare SSL/TLS.</string>
     <string name="server_client_certificate_select_first">Genera o importa un certificato client valido prima di collegarti.</string>
-    <string name="server_client_certificate_backup_warning">Uno o più certificati client protetti non sono stati ripristinati: le relative chiavi private restano sul dispositivo originale. Apri il server interessato, genera un nuovo certificato e registralo sulla rete IRC. I certificati importati e trasferibili non sono interessati.</string>
     <string name="error_cert_already_present">Il file specificato ha più di una singola voce di certificato.</string>
     <string name="error_privkey_already_present">Il file specificato ha più di una singola voce di chiave privata.</string>
     <string name="error_cert_or_privkey_missing">Nel file specificato manca una chiave privata o un certificato.</string>
@@ -1202,4 +1201,5 @@
     <string name="operator_seq_sequence">SEQUENZA AZIONI</string>
     <string name="operator_seq_clear">Svuota sequenza</string>
     <string name="operator_seq_more">Altre azioni</string>
+    <string name="server_client_certificate_backup_warning">Uno o più certificati client protetti richiedono attenzione.</string>
 </resources>

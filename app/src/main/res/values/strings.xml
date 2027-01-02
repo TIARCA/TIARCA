@@ -311,7 +311,6 @@
     <string name="server_client_certificate_import_mismatch">The private key does not match the imported certificate.</string>
     <string name="server_client_certificate_tls_required">A TLS client certificate requires SSL/TLS to be enabled.</string>
     <string name="server_client_certificate_select_first">Generate or import a valid client certificate before connecting.</string>
-    <string name="server_client_certificate_backup_warning">One or more protected client certificates were not restored: their private keys remain on the original device. Open each affected server, generate a new certificate and register it with the IRC network. Imported portable certificates are unaffected.</string>
     <string name="error_cert_already_present">The specified file has more than a single certificate entry.</string>
     <string name="error_privkey_already_present">The specified file has more than a single private key entry.</string>
     <string name="error_cert_or_privkey_missing">The specified file is missing either a private key or a certificate.</string>
@@ -1178,4 +1177,5 @@
     <string name="operator_seq_sequence">ACTION SEQUENCE</string>
     <string name="operator_seq_clear">Clear sequence</string>
     <string name="operator_seq_more">More actions</string>
+    <string name="server_client_certificate_backup_warning">One or more protected client certificates need attention.</string>
 </resources>
