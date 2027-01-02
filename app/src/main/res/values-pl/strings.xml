@@ -172,6 +172,7 @@
     <string name="file_upload_action">Wyślij plik</string>
     <string name="file_upload_title">Wyślij za pomocą SimosNap</string>
     <string name="file_upload_confirm">Przesłać %1$s (%2$s) i wysłać tymczasowy link do %3$s?</string>
+    <string name="file_upload_target_required">Wybierz rozmowę przed wysłaniem tymczasowego linku.</string>
     <string name="file_upload_progress">Przesyłanie pliku tymczasowego…</string>
     <string name="file_upload_sent">Przesłano plik i wysłano łącze</string>
     <string name="file_upload_failed">Przesyłanie nie powiodło się: %1$s</string>

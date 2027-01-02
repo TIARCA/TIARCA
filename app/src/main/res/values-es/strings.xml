@@ -169,6 +169,7 @@
     <string name="file_upload_action">Enviar archivo</string>
     <string name="file_upload_title">Enviar con SimosNap</string>
     <string name="file_upload_confirm">¿Subir %1$s (%2$s) y enviar el enlace temporal a %3$s?</string>
+    <string name="file_upload_target_required">Elige una conversación antes de enviar el enlace temporal.</string>
     <string name="file_upload_progress">Subiendo archivo temporal…</string>
     <string name="file_upload_sent">Archivo cargado y enlace enviado</string>
     <string name="file_upload_failed">Error al cargar: %1$s</string>

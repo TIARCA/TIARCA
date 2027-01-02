@@ -166,6 +166,7 @@
     <string name="file_upload_action">Lähetä tiedosto</string>
     <string name="file_upload_title">Lähetä SimosNapilla</string>
     <string name="file_upload_confirm">Lataa %1$s (%2$s) ja lähetä väliaikainen linkki osoitteeseen %3$s?</string>
+    <string name="file_upload_target_required">Valitse keskustelu ennen väliaikaisen linkin lähettämistä.</string>
     <string name="file_upload_progress">Ladataan väliaikaista tiedostoa…</string>
     <string name="file_upload_sent">Tiedosto ladattu ja linkki lähetetty</string>
     <string name="file_upload_failed">Lataus epäonnistui: %1$s</string>

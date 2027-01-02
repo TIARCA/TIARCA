@@ -166,6 +166,7 @@
     <string name="file_upload_action">Datei senden</string>
     <string name="file_upload_title">Senden mit SimosNap</string>
     <string name="file_upload_confirm">%1$s (%2$s) hochladen und den temporären Link an %3$s senden?</string>
+    <string name="file_upload_target_required">Wähle vor dem Senden des temporären Links einen Chat aus.</string>
     <string name="file_upload_progress">Temporäre Datei wird hochgeladen…</string>
     <string name="file_upload_sent">Datei hochgeladen und Link gesendet</string>
     <string name="file_upload_failed">Upload fehlgeschlagen: %1$s</string>

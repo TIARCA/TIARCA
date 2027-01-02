@@ -169,6 +169,7 @@
     <string name="file_upload_action">Trimiteți fișier</string>
     <string name="file_upload_title">Trimite cu SimosNap</string>
     <string name="file_upload_confirm">Încărcați %1$s (%2$s) și trimiteți linkul temporar către %3$s?</string>
+    <string name="file_upload_target_required">Alege o conversație înainte de a trimite linkul temporar.</string>
     <string name="file_upload_progress">Se încarcă fișierul temporar...</string>
     <string name="file_upload_sent">Fișier încărcat și linkul trimis</string>
     <string name="file_upload_failed">Încărcarea nu a reușit: %1$s</string>

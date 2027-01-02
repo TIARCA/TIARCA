@@ -178,6 +178,7 @@
     <string name="file_upload_action">Invia file</string>
     <string name="file_upload_title">Invia tramite Simosnap</string>
     <string name="file_upload_confirm">Carica %1$s (%2$s) e invia il collegamento temporaneo a %3$s?</string>
+    <string name="file_upload_target_required">Scegli una conversazione prima di inviare il collegamento temporaneo.</string>
 
     <string name="file_upload_insert_confirm">Caricare %1$s (%2$s) e inserire il collegamento nella bozza?</string>
     <string name="file_upload_network_required">Per inviare tramite SimosNap devi essere connesso alla rete IRC SimosNap.</string>
