@@ -2,6 +2,17 @@ name: Build TIARCA Release
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Existing version tag to publish using the maintenance workflow'
+        required: false
+        default: ''
+        type: string
+      verified_run_id:
+        description: 'Existing Release run with a successful reproducibility check for this exact source commit'
+        required: false
+        default: ''
+        type: string
 
   push:
     tags:
@@ -9,9 +20,10 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
-  group: tiarca-release-${{ github.ref }}
+  group: tiarca-release-${{ inputs.release_tag || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -21,15 +33,20 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       version: ${{ steps.version.outputs.version }}
       publish_release: ${{ steps.version.outputs.publish_release }}
+      source_sha: ${{ steps.version.outputs.source_sha }}
+      verified_proof: ${{ steps.proof.outputs.result }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
         with:
+          ref: ${{ inputs.release_tag || github.sha }}
           fetch-depth: 0
 
       - name: Detect version
         id: version
+        env:
+          REQUESTED_RELEASE_TAG: ${{ inputs.release_tag }}
         shell: bash
         run: |
           set -euo pipefail
@@ -43,7 +60,13 @@ jobs:
           TAG="v$VERSION"
           PUBLISH_RELEASE=false
 
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+          if [[ -n "$REQUESTED_RELEASE_TAG" ]]; then
+            if [[ "$REQUESTED_RELEASE_TAG" != "$TAG" ]]; then
+              echo "Requested tag does not match versionName $VERSION" >&2
+              exit 1
+            fi
+            PUBLISH_RELEASE=true
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
             if [[ "$GITHUB_REF_NAME" != "$TAG" ]]; then
               echo "Tag $GITHUB_REF_NAME does not match versionName $VERSION" >&2
               exit 1
@@ -54,13 +77,46 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "publish_release=$PUBLISH_RELEASE" >> "$GITHUB_OUTPUT"
+          SOURCE_SHA=$(git rev-parse HEAD)
+          echo "source_sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
+          echo "Release source commit: $SOURCE_SHA"
+
+      - name: Validate existing reproducibility proof
+        id: proof
+        uses: actions/github-script@v8
+        env:
+          PROOF_RUN_ID: ${{ inputs.verified_run_id }}
+        with:
+          script: |
+            const id = process.env.PROOF_RUN_ID;
+            if (!id) return false;
+            if (!/^\d+$/.test(id)) throw new Error('Invalid proof run ID');
+            const source = require('child_process').execFileSync(
+              'git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+            const { data: run } = await github.rest.actions.getWorkflowRun({
+              ...context.repo, run_id: Number(id)
+            });
+            if (run.head_sha !== source ||
+                run.path.split('@')[0] !== '.github/workflows/release.yml' ||
+                run.name !== 'Build TIARCA Release' ||
+                run.status !== 'completed')
+              throw new Error('Proof is not a completed Release run for this exact source commit');
+            const { data } = await github.rest.actions.listJobsForWorkflowRun({
+              ...context.repo, run_id: Number(id), per_page: 100
+            });
+            const proof = data.jobs.find(job => job.name === 'verify-reproducible');
+            if (!proof || proof.conclusion !== 'success' ||
+                !proof.steps.some(step => step.name === 'Compare APKs' && step.conclusion === 'success'))
+              throw new Error('Source reproducibility has not been verified');
+            core.info(`Reusing successful reproducibility proof ${run.html_url} for ${source}`);
+            return true;
 
       - name: Verify release home is synchronized
         run: python3 tools/sync_release_home.py --check
 
   verify-reproducible:
     needs: prepare-release
-    if: needs.prepare-release.outputs.publish_release == 'true'
+    if: needs.prepare-release.outputs.publish_release == 'true' && needs.prepare-release.outputs.verified_proof != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -73,14 +129,14 @@ jobs:
       - name: Checkout build A
         uses: actions/checkout@v5
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ needs.prepare-release.outputs.source_sha }}
           path: build-a
           fetch-depth: 1
 
       - name: Checkout build B
         uses: actions/checkout@v5
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ needs.prepare-release.outputs.source_sha }}
           path: build-b
           fetch-depth: 1
 
@@ -161,14 +217,14 @@ jobs:
     needs:
       - prepare-release
       - verify-reproducible
-    if: ${{ always() && needs.prepare-release.result == 'success' && (needs.prepare-release.outputs.publish_release != 'true' || needs.verify-reproducible.result == 'success') }}
+    if: ${{ always() && needs.prepare-release.result == 'success' && (needs.prepare-release.outputs.publish_release != 'true' || needs.verify-reproducible.result == 'success' || needs.prepare-release.outputs.verified_proof == 'true') }}
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ needs.prepare-release.outputs.source_sha }}
           fetch-depth: 0
 
       - name: Set up Java 21
@@ -206,8 +262,61 @@ jobs:
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
           for FLAVOR in standard fdroid; do
             APK=$(find "app/build/outputs/apk/$FLAVOR/release" -maxdepth 1 -type f -name "*.apk" | head -n 1)
-            CERT=$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
-            test "$CERT" = "e2141ddf7765bfe99b0eb34cae636cefde0228aeeb1a100ddd8c9d6c8e7718a7"
+            test -n "$APK"
+            "$APKSIGNER" verify --verbose "$APK"
+            python3 - "$APK" <<'VERIFY_CERT'
+          import hashlib
+          import pathlib
+          import struct
+          import sys
+
+          data = pathlib.Path(sys.argv[1]).read_bytes()
+          expected = "e2141ddf7765bfe99b0eb34cae636cefde0228aeeb1a100ddd8c9d6c8e7718a7"
+
+          def field(blob, offset):
+              if offset + 4 > len(blob):
+                  raise ValueError("Missing length-prefixed field")
+              length = struct.unpack_from("<I", blob, offset)[0]
+              end = offset + 4 + length
+              if end > len(blob):
+                  raise ValueError("Truncated signing field")
+              return blob[offset + 4:end], end
+
+          eocd = data.rfind(b"PK\x05\x06")
+          if eocd < 0:
+              raise ValueError("Missing ZIP end record")
+          cd = struct.unpack_from("<I", data, eocd + 16)[0]
+          if data[cd - 16:cd] != b"APK Sig Block 42":
+              raise ValueError("Missing APK signing block")
+          size = struct.unpack_from("<Q", data, cd - 24)[0]
+          start = cd - size - 8
+          if start < 0 or struct.unpack_from("<Q", data, start)[0] != size:
+              raise ValueError("Invalid signing block size")
+          position, end = start + 8, cd - 24
+          fingerprints = []
+          while position < end:
+              length = struct.unpack_from("<Q", data, position)[0]
+              if length < 4 or position + 8 + length > end:
+                  raise ValueError("Invalid signing pair")
+              identifier = struct.unpack_from("<I", data, position + 8)[0]
+              if identifier == 0x7109871a:
+                  signers, _ = field(data[position + 12:position + 8 + length], 0)
+                  offset = 0
+                  while offset < len(signers):
+                      signer, offset = field(signers, offset)
+                      signed, _ = field(signer, 0)
+                      _, after_digests = field(signed, 0)
+                      certificates, _ = field(signed, after_digests)
+                      primary_certificate, _ = field(certificates, 0)
+                      fingerprints.append(hashlib.sha256(primary_certificate).hexdigest())
+              position += 8 + length
+          if not fingerprints:
+              raise ValueError("No APK v2 signing certificate found")
+          actual = ", ".join(fingerprints)
+          print("APK signer certificate SHA-256:", actual)
+          if any(fingerprint != expected for fingerprint in fingerprints):
+              raise SystemExit("APK signer certificate does not match the pinned fingerprint")
+          VERIFY_CERT
             echo "$FLAVOR: release signing certificate verified"
           done
 
