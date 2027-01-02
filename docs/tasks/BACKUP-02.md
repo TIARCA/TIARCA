@@ -71,6 +71,18 @@ confronta messaggi/owner e ripete il restore. Il dispositivo reale, il file
 personale e il relativo tempo non sono stati disponibili in questa sessione.
 BACKUP-02 rimane IN_PROGRESS fino alla conferma del collaudo Android.
 
+## Intervento correlato — FDROID-02
+
+Sul branch `feature/identity-engine-complete` è stata corretta la conferma
+SimosNap che mostrava `null` al posto del destinatario. Conferma e invio
+condividono ora il destinatario normalizzato; i test di regressione coprono
+PVT, canale e destinatario assente. Esiti e SHA sono registrati in
+[`FDROID-02-simosnap-confirmation.md`](../maintenance/FDROID-02-simosnap-confirmation.md).
+Questo è un intervento correlato, non l’acquisizione di FDROID-02 sul branch
+feature: il registro lifecycle feature e lo stato `BACKUP-02 IN_PROGRESS`
+restano invariati. L’estensione dei consensi F-Droid a feature è rinviata a un
+intervento separato, come richiesto.
+
 ## Correzioni e garanzie
 
 Ottimizzare soltanto colli di bottiglia misurati. Mantenere sicurezza SQLite, validazione, formato, cifratura, sette categorie, dipendenze, semantica di restore non distruttivo, server locali assenti, UUID e owner PVT, deduplica, compatibilità, AutoMod e Harvester. Non cambiare Identity Engine. Il restore non deve caricare interi archivi grandi in RAM.
