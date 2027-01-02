@@ -2,9 +2,9 @@
 
 ## Lifecycle
 
-- Stato: `BLOCKED`
+- Stato: `IN_PROGRESS`
 - Branch: `maintenance/fdroid-0.9.10`
-- Blocco: accesso GitLab per aggiornare la MR e pubblicare il commento non disponibile nella sessione.
+- MR #48466 aggiornata e messaggio ai maintainer pubblicato; pipeline GitLab ancora in esecuzione.
 - FDROID-01, FDROID-02 e FDROID-03: `DONE`
 
 ## Verifica preliminare live
@@ -23,7 +23,7 @@
   alla `AllowedAPKSigningKeys` live della MR.
 - L’URL versionato proposto per l’APK F-Droid risponde HTTP 200.
 
-## Metadata autorizzata, non ancora pubblicata
+## Metadata pubblicata
 
 ```diff
 --- a/metadata/io.tiarca.irc.yml
@@ -48,7 +48,7 @@
 `AllowedAPKSigningKeys`, `AutoUpdateMode`, `UpdateCheckMode` e gli altri
 metadati rimangono invariati. Nessuna anti-feature viene aggiunta.
 
-## Messaggio approvato, non ancora pubblicato
+## Messaggio pubblicato
 
 ```text
 Hi linsui,
@@ -80,12 +80,21 @@ Both APK reproducibility and signing certificate verification have passed. The A
 Thank you for your time and review.
 ```
 
-## Stato delle azioni esterne
+## Verifiche successive alla pubblicazione
 
-- Metadata MR non aggiornata; il branch sorgente resta allo SHA live indicato sopra.
-- Il messaggio non è stato pubblicato.
-- Nessuna pipeline F-Droid di nuova revisione è stata avviata.
-- Non sono stati avviati workflow GitHub, build o Candidate.
-- Per proseguire servono le capacità di scrittura GitLab. Alla connessione,
-  aggiornare la MR esistente, pubblicare il messaggio esatto e verificare SHA,
-  diff, commento e pipeline senza ripetere operazioni GitHub.
+- MR #48466 resta aperta sul branch sorgente `io.tiarca.irc`.
+- SHA aggiornato: `0324f435575601a7dacd9f664b6fae56bfa093fd`.
+- Il diff live contiene esclusivamente `metadata/io.tiarca.irc.yml` e coincide
+  con il diff autorizzato sopra; la build 0.9.10 è stata sostituita dalla sola
+  build 0.9.11. `AllowedAPKSigningKeys`, `AutoUpdateMode`, `UpdateCheckMode` e
+  gli altri metadati sono invariati.
+- Commento pubblico pubblicato su MR #48466, note ID `4619640094`, associato
+  allo SHA aggiornato: https://gitlab.com/fdroid/fdroiddata/-/merge_requests/48466#note_4619640094
+- Pipeline della nuova revisione: `3273675888`, SHA
+  `0324f435575601a7dacd9f664b6fae56bfa093fd`, stato live `running`:
+  https://gitlab.com/TIARCA/fdroiddata/-/pipelines/3273675888
+- Al controllo, nove job risultano non conclusi: otto `running` e `check apk`
+  `created`. La pipeline non è PASS e FDROID-04 resta `IN_PROGRESS`.
+- Nessun workflow GitHub, build TIARCA, Candidate o nuova release è stato
+  avviato. La pubblicazione della MR ha avviato soltanto la pipeline F-Droid
+  automatica prevista.
