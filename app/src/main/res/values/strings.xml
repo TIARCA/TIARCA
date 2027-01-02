@@ -206,6 +206,8 @@
     <string name="file_upload_action">Send file</string>
     <string name="file_upload_title">Send with SimosNap</string>
     <string name="file_upload_confirm">Upload %1$s (%2$s) and send the temporary link to %3$s?</string>
+    <string name="file_upload_target_required">Choose a conversation before sending the temporary link.</string>
+    <string name="file_upload_insert_confirm">Upload %1$s (%2$s) and insert the link into your draft?</string>
     <string name="file_upload_progress">Uploading temporary file…</string>
     <string name="file_upload_sent">File uploaded and link sent</string>
     <string name="file_upload_failed">Upload failed: %1$s</string>
