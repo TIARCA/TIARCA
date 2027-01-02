@@ -15,9 +15,40 @@ public final class LuaAutoModReport {
             "([0-9]{1,3}(?:\\.[0-9])?)% infrazione ([0-9]{1,6}) " +
             "\\((monitor|avviso|kick|ban|mute|tmute|tban|bankick|tbankick|escalation)\\)(?: motore (A|B1|B2|B|C))?" +
             "(?: rule ([A-Z0-9_]{1,24}) score (-?[0-9]{1,10}) threshold ([0-9]{1,3}) count ([0-9]{1,10}) refs ([a-f0-9:-]{1,64}(?:,[a-f0-9:-]{1,64})?))?" +
-            "(?: aliases ([^\\s/:]{1,64}(?:/[^\\s/:]{1,64}){0,7}))?$");
+            "(?: aliases ([^\\s/:]{1,64}(?:/[^\\s/:]{1,64})*))?$");
 
+    private static final int LOG_BYTES=512;
     private LuaAutoModReport() { }
+
+    static boolean isNativeDetection(String event,String server,String channel,String nick,String line) {
+        return line.startsWith("AutoModV4 ") && fromEventLog(event,server,channel,nick,line)!=null;
+    }
+
+    static int aliasBudget(String line) {
+        return Math.max(0,LOG_BYTES-utf8Bytes(canonicalLine(line))-9);
+    }
+
+    private static int utf8Bytes(String line) {
+        return line.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+    }
+
+    /** Existing log size is a presentation limit, never an identity limit. */
+    static String withNativeAliases(String line,String nick,java.util.List<String> aliases) {
+        String base=canonicalLine(line);
+        StringBuilder out=new StringBuilder(base);
+        int bytes=utf8Bytes(base);
+        java.util.Set<String> seen=new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        seen.add(nick);
+        boolean first=true;
+        for (String alias:aliases) {
+            if (alias==null || !alias.matches("[^\\s/:\\p{Cntrl}]{1,64}") || !seen.add(alias)) continue;
+            String part=(first?" aliases ":"/")+alias;
+            int size=utf8Bytes(part);
+            if (bytes+size>LOG_BYTES) continue;
+            out.append(part);bytes+=size;first=false;
+        }
+        return out.toString();
+    }
 
     static String fromEventLog(String event, String server, String channel,
                                String nick, String line) {
@@ -125,6 +156,7 @@ public final class LuaAutoModReport {
         public final String[] aliases;
         public final int level;
         private volatile String sent = "";
+        private volatile String failure = "";
         private volatile String duration = "";
 
         private Notice(Date date, String report, String engine, String channel, String nick,
@@ -155,6 +187,16 @@ public final class LuaAutoModReport {
         }
 
         public String sentText() { return sent; }
+        public String failureText() { return failure; }
+
+        synchronized boolean recordFailure(String targetChannel,String targetNick,String operation,String reason) {
+            if(!channel.equals(targetChannel)||!nick.equals(targetNick)||isMonitor()||
+                    "escalation".equals(action)||operation==null||operation.isEmpty()||
+                    reason==null||reason.isEmpty())return false;
+            String detail=operation+": "+reason;
+            failure=failure.isEmpty()?detail:failure+" · "+detail;
+            return true;
+        }
 
         /** Correlate only commands belonging to the very same dispatch request. */
         synchronized boolean recordSent(String targetChannel, String targetNick,
@@ -163,6 +205,10 @@ public final class LuaAutoModReport {
             String expected = actionLabel(action);
             String commandUpper = command.toUpperCase(Locale.ROOT);
             boolean compound = "bankick".equals(action) || "tbankick".equals(action);
+            if (isWarning() && ("AVVISO PVT".equals(commandUpper) || "NOTICE".equals(commandUpper))) {
+                sent = commandUpper;
+                return true;
+            }
             if (!expectsDelivery() || !(expected.equals(commandUpper) ||
                     (compound && ("KICK".equals(commandUpper) ||
                             ("tbankick".equals(action) ? "BAN TEMPORANEO" : "BAN").equals(commandUpper)))))

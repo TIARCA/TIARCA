@@ -39,26 +39,31 @@ public class DCCIOHandler implements Runnable {
 
     public void unregister(SelectionKey key) {
         synchronized (selectorLock) {
-            selector.wakeup();
             key.cancel();
+            selector.wakeup();
         }
     }
 
     @Override
     public void run() {
         while (true) {
-            synchronized (selectorLock) {
-                if (selector.keys().size() <= 0) {
-                    running = false;
-                    break;
-                }
-            }
             try {
-                selector.select();
+                synchronized (selectorLock) {
+                    // Process cancelled keys before deciding whether to block.
+                    selector.selectNow();
+                    if (selector.keys().isEmpty()) {
+                        running = false;
+                        break;
+                    }
+                }
+                if (selector.selectedKeys().isEmpty()) selector.select();
             } catch (IOException e) {
                 e.printStackTrace();
             }
-            for (SelectionKey k : selector.selectedKeys()) {
+            java.util.Iterator<SelectionKey> selected = selector.selectedKeys().iterator();
+            while (selected.hasNext()) {
+                SelectionKey k = selected.next();
+                selected.remove();
                 try {
                     ((SelectHandler) k.attachment()).onSelect(k);
                 } catch (CancelledKeyException ignored) {

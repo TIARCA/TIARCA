@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="user_title_away_tiarca">%1$s (abwesend)</string>
+    <string name="user_title_offline">%1$s (offline)</string>
+    <string name="user_not_online">Der Benutzer ist nicht online</string>
+</resources>

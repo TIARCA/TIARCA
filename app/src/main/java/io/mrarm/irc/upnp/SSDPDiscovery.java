@@ -12,6 +12,7 @@ import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Locale;
 
 import io.mrarm.irc.BuildConfig;
 
@@ -91,7 +92,7 @@ public class SSDPDiscovery {
                 String ent = decoded.substring(i, j);
                 int s = ent.indexOf(':');
                 if (s != -1) {
-                    headers.put(ent.substring(0, s).trim().toUpperCase(),
+                    headers.put(ent.substring(0, s).trim().toUpperCase(Locale.ROOT),
                             ent.substring(s + 1).trim());
                 }
                 i = j + 2;

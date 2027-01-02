@@ -116,7 +116,7 @@
                             android:contentDescription="@string/notification_in_app_close"
                             android:padding="10dp"
                             android:src="@android:drawable/ic_menu_close_clear_cancel"
-                            android:tint="?attr/iconColorOpaque" />
+                            app:tint="?attr/iconColorOpaque" />
                     </LinearLayout>
 
                     <TextView

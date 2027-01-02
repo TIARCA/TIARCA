@@ -134,4 +134,35 @@ public class CommandAliasManagerTest {
         assertEquals("solve 8", result.text);
     }
 
+
+    @Test public void failedNestedAliasDoesNotPoisonLaterCommands() {
+        CommandAliasManager.CommandAlias outer = CommandAliasManager.CommandAlias.raw("outer", "<arg>", "inner ${arg}");
+        outer.mode = CommandAliasManager.CommandAlias.MODE_CLIENT;
+        CommandAliasManager.CommandAlias inner = CommandAliasManager.CommandAlias.raw("inner", "<arg>", "${missing}");
+        manager.getUserAliases().add(outer);
+        manager.getUserAliases().add(inner);
+        try {
+            manager.processCommand(new ServerConnectionData(), "outer first", new SimpleTextVariableList());
+            org.junit.Assert.fail("Expected missing variable failure");
+        } catch (RuntimeException expected) {
+            assertTrue(expected.getMessage().contains("Unknown variable"));
+        }
+        inner.text = "NOTICE ${arg}";
+        assertEquals("NOTICE second", manager.processCommand(new ServerConnectionData(),
+                "outer second", new SimpleTextVariableList()).text);
+    }
+
+    @Test public void invalidEditedSyntaxCannotReuseCachedParser() {
+        CommandAliasManager.CommandAlias alias = CommandAliasManager.CommandAlias.raw("test", "<arg>", "NOTICE ${arg}");
+        assertNotNull(alias.getSyntaxParser());
+        alias.syntax = "invalid";
+        org.junit.Assert.assertNull(alias.getSyntaxParser());
+        alias.syntax = "<other>";
+        assertEquals("<other>", alias.getSyntaxParser().getSyntax());
+    }
+
+    @Test public void emptyCommandDoesNotAccessMissingArguments() {
+        org.junit.Assert.assertNull(manager.processCommand(new ServerConnectionData(), "   ",
+                new SimpleTextVariableList()));
+    }
 }

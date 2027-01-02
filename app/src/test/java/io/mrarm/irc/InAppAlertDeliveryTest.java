@@ -195,4 +195,19 @@ public class InAppAlertDeliveryTest {
         assertSame(request, manager.getCurrentInAppAlert());
         assertFalse(resumed.callbacks.get(0));
     }
+
+    @Test public void pauseAndResumeSameListenerDoesNotSuppressOldSessionArrival() {
+        Listener listener = new Listener();
+        listener.conversationVisible = true;
+        manager.setInAppAlertListener(listener);
+        InAppAlertQueue.Alert alert = privateMessage("previous-session");
+        manager.enqueueInAppAlert(null, alert);
+        manager.setInAppAlertListener(null);
+        manager.setInAppAlertListener(listener);
+        listener.callbacks.clear();
+        flushMainThread();
+        assertSame(alert, manager.getCurrentInAppAlert());
+        assertEquals(1, listener.callbacks.size());
+        assertFalse(listener.callbacks.get(0));
+    }
 }

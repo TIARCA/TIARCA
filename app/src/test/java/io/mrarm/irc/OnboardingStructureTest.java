@@ -74,6 +74,18 @@ public class OnboardingStructureTest {
     }
 
     @Test
+    public void catalogueAndManualServerCreationShareGlobalNicknameFallback() throws IOException {
+        String catalog = read("src/main/java/io/mrarm/irc/NetworkCatalogActivity.java");
+        String editor = read("src/main/java/io/mrarm/irc/EditServerActivity.java");
+        assertTrue(catalog.contains("new Intent(this, EditServerActivity.class)"));
+        assertTrue(catalog.contains("openManualEditor()"));
+        assertTrue(editor.contains("mServerNick.setItems(Arrays.asList(defaultNicks)"));
+        assertTrue(editor.contains("IdentitySettings.hasNickname(defaultNicks)"));
+        assertTrue(editor.contains("nicks, AppSettings.getDefaultNicks()"));
+        assertTrue(editor.contains("if (mIsNewServer)\n            mEditServer.nicks"));
+    }
+
+    @Test
     public void saslUsernameTracksNicknameUntilUserEditsIt() throws IOException {
         String java = read("src/main/java/io/mrarm/irc/onboarding/OnboardingActivity.java");
         assertTrue(java.contains("mSaslUserTouched"));

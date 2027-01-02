@@ -246,18 +246,11 @@ local function alias(t,field,v)
 end
 local function nickKey(server,nick) return server.."\0"..nick:lower() end
 local function observed(e)
-  local ok,roster=pcall(tiarca.get_users,e.channel)
-  if not ok or type(roster)~="table" then return nil end
-  for _,u in ipairs(roster) do
-    if u.nick and u.nick:lower()==e.nick:lower() then
-      local prefix=u.prefix or ""
-      if prefix~="" then return nil end -- Ops, voice, halfop e simili: esenti.
-      local account=u.account
-      if account=="*" or account=="0" then account="" end
-      return safe(account),safe(u.host),safe(u.ident)
-    end
-  end
-  return nil
+  local u=e.sender
+  if not u or (u.prefix or "")~="" then return nil end
+  local account=u.account
+  if account=="*" or account=="0" then account="" end
+  return safe(account),safe(u.host),safe(u.ident)
 end
 local function resolve(e,account,host,ident)
   local k=e.server.."\0"

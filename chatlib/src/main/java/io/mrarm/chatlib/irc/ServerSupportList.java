@@ -20,9 +20,17 @@ public class ServerSupportList {
     private int monitorLimit = -1;
     private int secureListWaitSeconds = -1;
     private boolean whoxSupported;
+    // Raw NETWORK value advertised by ISUPPORT. Preserve server spelling; the
+    // application canonicalizes it when deriving the durable IE namespace.
+    private String network;
 
     public synchronized boolean isWhoxSupported() { return whoxSupported; }
     public synchronized void setWhoxSupported(boolean supported) { whoxSupported = supported; }
+    public synchronized String getNetwork() { return network; }
+    public synchronized void setNetwork(String value) {
+        String clean = value == null ? null : value.trim();
+        network = clean == null || clean.isEmpty() ? null : clean;
+    }
     private IRCCaseMapping caseMapping = IRCCaseMapping.RFC1459;
 
     public synchronized String getExtban() { return extban; }

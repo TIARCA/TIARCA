@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lua_diag_title">Lua-Diagnose (experimentell)</string>
+    <string name="lua_diag_description">Test der offiziellen Lua-Version 5.5.1. Jede Schaltfläche führt einen Test in einem isolierten Android-Prozess ohne Zugriff auf IRC-Verbindungen aus. Diese Diagnose führt ausschließlich vordefinierte Tests aus.</string>
+    <string name="lua_diag_arithmetic">Interpreter testen (6 × 7)</string>
+    <string name="lua_diag_denied">Verbotene Bibliotheken prüfen</string>
+    <string name="lua_diag_loop">Endlosschleifenlimit prüfen</string>
+    <string name="lua_diag_memory">Speicherlimit prüfen</string>
+    <string name="lua_diag_crash">Isolierten Engine-Prozess beenden (Test)</string>
+    <string name="lua_diag_ready">Noch kein Diagnosetest ausgeführt.</string>
+    <string name="lua_diag_running">Ausführung im isolierten Prozess…</string>
+    <string name="lua_diag_unavailable">Isolierter Lua-Dienst nicht verfügbar. Test fehlgeschlagen.</string>
+    <string name="lua_diag_crashed">Der isolierte Lua-Prozess wurde beendet. TIARCA sollte weiter funktionieren.</string>
+    <string name="lua_diag_result">Isoliert: %1$b · PID: %2$d
+%3$s</string>
+</resources>

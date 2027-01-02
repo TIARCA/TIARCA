@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="identity_browser_title">Identitätsarchiv</string>
+    <string name="identity_browser_query">Exakt zu suchender Wert</string>
+    <string name="identity_browser_search">Suchen</string>
+    <string name="identity_browser_back">Zurück</string>
+    <string name="identity_browser_unknown">Unbekannt</string>
+    <string name="identity_browser_disabled">Erfassung deaktiviert. Vorhandene Daten bleiben durchsuchbar.</string>
+    <string name="identity_browser_dates">Erste: %1$s · Letzte: %2$s</string>
+    <string name="identity_browser_loading">Lokales Archiv wird gelesen…</string>
+    <string name="identity_browser_changed">Das Archiv oder die Zuordnungsgrundlage hat sich geändert oder ist abgelaufen. Erneut suchen.</string>
+    <string name="identity_browser_error">Lokales Archiv konnte nicht gelesen werden.</string>
+    <string name="identity_browser_invalid_query">Gültigen exakten Wert ohne Leerzeichen eingeben.</string>
+    <string name="identity_browser_previous">Vorherige Seite</string>
+    <string name="identity_browser_next">Nächste Seite</string>
+    <string name="identity_browser_no_results">Keine passenden Beobachtungen oder Konten im ausgewählten Bereich.</string>
+    <string name="identity_kind_account">Authentifiziertes Konto</string>
+    <string name="identity_kind_nick_change">Beobachteter Nickname-Wechsel</string>
+    <string name="identity_kind_nick_ident">Nick + Ident</string>
+    <string name="identity_kind_nick_provider">Nick + Provider</string>
+    <string name="identity_kind_nick_ip1">Nick + Cloak-Suffix IP1</string>
+    <string name="identity_kind_host_ident">Host + Ident</string>
+    <string name="identity_kind_ident_provider">Ident + Provider</string>
+    <string name="identity_kind_ident_ip1">Ident + Cloak-Suffix IP1</string>
+    <string name="identity_kind_account_change">Beobachtetes ACCOUNT-Ereignis</string>
+    <string name="identity_kind_chghost">Beobachteter Hostwechsel</string>
+    <string name="identity_browser_whois_hint">Lokales Identitätsarchiv öffnen</string>
+    <string name="identity_browser_logged_out">Nicht authentifiziert</string>
+    <string name="identity_browser_copied">Kopiert</string>
+    <string name="identity_browser_results">Ergebnisse: %1$d</string>
+    <string name="identity_browser_page_short">Seite %1$d</string>
+    <string name="identity_browser_reset_usage">Mit /archivio reset das lokale Identitätsarchiv löschen.</string>
+    <string name="identity_browser_value_realname">Echter Name</string>
+    <string name="identity_browser_value_provider">Anbieter</string>
+    <string name="identity_browser_value_ip1">Cloak-IP1-Suffix</string>
+    <string name="identity_browser_remove_value">Wert entfernen</string>
+    <string name="identity_browser_remove_value_confirm">Dieser Wert und alle davon abhängigen Erkennungsschlüssel werden entfernt. Wenn es der letzte Schlüssel ist, wird auch der private Verlauf gelöscht.</string>
+    <string name="identity_browser_reset_confirm">Das gesamte lokale Identitätsarchiv einschließlich permanenter Konten, Korrelationen und Identitätszuordnungen privater Chats löschen? Chatnachrichten, Lua-Einstellungen und Journale bleiben erhalten. Der AutoMod-Verlauf zu den gelöschten nativen Beobachtungen ist danach nicht mehr nutzbar. Die Erfassung wird fortgesetzt, falls aktiviert. Dies kann nicht rückgängig gemacht werden.</string>
+    <string name="identity_browser_clear_search">Suche löschen</string>
+    <string name="identity_browser_field_nick">Nickname</string>
+    <string name="identity_browser_field_ident">Ident</string>
+    <string name="identity_browser_field_host">Host</string>
+    <string name="identity_browser_field_account">Zuletzt beobachtetes Konto</string>
+    <string name="identity_browser_copy_field">%1$s kopieren</string>
+    <string name="identity_browser_expand_card">Ergebnis ausklappen</string>
+    <string name="identity_browser_collapse_card">Ergebnis einklappen</string>
+    <string name="identity_browser_details_action">Details und verknüpfte Identitäten</string>
+    <string-array name="identity_browser_fields">
+        <item>Nickname</item>
+        <item>Ident</item>
+        <item>Host</item>
+        <item>Konto</item>
+    </string-array>
+    <string name="identity_browser_all_fields">Alle</string>
+    <string name="identity_browser_exact_match">Exakte Übereinstimmung</string>
+</resources>

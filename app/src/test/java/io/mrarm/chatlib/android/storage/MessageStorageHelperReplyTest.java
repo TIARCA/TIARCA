@@ -22,6 +22,23 @@ public class MessageStorageHelperReplyTest {
         assertTrue(restored.isStatusMessage());
     }
 
+    @Test public void displayIdentityRoundTripsWithoutGrantingLiveAuthority() {
+        io.mrarm.chatlib.dto.MessageSenderInfo sender=new io.mrarm.chatlib.dto.MessageSenderInfo(
+                "Nick","ident","host",null,null,false,true,false,null);
+        MessageInfo original=new MessageInfo(sender,new Date(),"hello",MessageInfo.MessageType.NORMAL);
+        original.setColorIdentityId(1246L);
+        MessageInfo restored=MessageStorageHelper.deserializeMessage(
+                MessageStorageHelper.deserializeSenderInfo(MessageStorageHelper.serializeSenderInfo(sender),null),
+                original.getDate(),original.getMessage(),original.getType().asInt(),
+                MessageStorageHelper.serializeExtraData(original));
+        assertEquals(1246L,restored.getColorIdentityId());
+        assertFalse(restored.getSender().hasLiveIdentityObservation());
+        assertNull(restored.getSender().getObservedAccount());
+        assertEquals(0,MessageStorageHelper.deserializeMessage(sender,new Date(),"old",0,"{}").getColorIdentityId());
+        assertEquals(0,MessageStorageHelper.deserializeMessage(sender,new Date(),"old",0,
+                "{\"colorId\":-1}").getColorIdentityId());
+    }
+
     @Test public void legacyAndEmptyMetadataRemainUnlinked() {
         for (String extra : new String[]{null, "{}", "{\"ircMessageId\":null,\"replyToIrcMessageId\":\"\"}",
                 "{\"ircMessageId\":123,\"replyToIrcMessageId\":{}}"}) {
@@ -29,6 +46,21 @@ public class MessageStorageHelperReplyTest {
                     "ordinary", MessageInfo.MessageType.NORMAL.asInt(), extra);
             assertNull(restored.getIrcMessageId());
             assertNull(restored.getReplyToIrcMessageId());
+        }
+    }
+
+    @Test public void historicalAccountSurvivesReloadWithoutLiveAuthority() {
+        for(String account:new String[]{"account","*",null}) {
+            io.mrarm.chatlib.dto.MessageSenderInfo sender=new io.mrarm.chatlib.dto.MessageSenderInfo(
+                    "Nick","ident","host",null,null,false,true,true,account);
+            MessageInfo original=new MessageInfo(sender,new Date(),"hello",MessageInfo.MessageType.NORMAL);
+            MessageInfo restored=MessageStorageHelper.deserializeMessage(
+                    MessageStorageHelper.deserializeSenderInfo(MessageStorageHelper.serializeSenderInfo(sender),null),
+                    original.getDate(),original.getMessage(),original.getType().asInt(),
+                    MessageStorageHelper.serializeExtraData(original));
+            assertEquals(account,restored.getSender().getObservedAccount());
+            assertFalse(restored.getSender().hasLiveIdentityObservation());
+            assertFalse(restored.getSender().wasLiveChannelMember());
         }
     }
 

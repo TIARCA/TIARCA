@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_topic_edit_title">Thema bearbeiten — %1$s</string>
+    <string name="channel_topic_edit_confirm_title">Themenänderung bestätigen</string>
+    <string name="channel_topic_edit_confirm_message">Du bist dabei, das Thema von %1$s zu ändern. Bist du sicher?</string>
+    <string name="channel_topic_edit_send_failed">Der TOPIC-Befehl konnte nicht gesendet werden.</string>
+    <string name="channel_topic_edit_content_description">Kanalthema bearbeiten</string>
+</resources>

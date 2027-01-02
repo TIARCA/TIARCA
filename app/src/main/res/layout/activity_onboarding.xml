@@ -184,6 +184,11 @@
                         android:layout_height="wrap_content"
                         android:text="@string/appearance_preset_irc_dark" />
                     <RadioButton
+                        android:id="@+id/onboarding_preset_soft"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/appearance_preset_soft" />
+                    <RadioButton
                         android:id="@+id/onboarding_preset_terminal"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"

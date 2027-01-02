@@ -13,13 +13,9 @@ import androidx.appcompat.app.AlertDialog;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Locale;
-import java.util.Set;
-import java.util.UUID;
 
 import io.mrarm.irc.util.theme.ThemeArchive;
-import io.mrarm.irc.util.theme.ThemeInfo;
 import io.mrarm.irc.util.theme.ThemeManager;
-import io.mrarm.irc.util.theme.UserPresetStore;
 
 /** Handles opening portable TIARCA preset files from Android file/share providers. */
 public class PresetImportActivity extends ThemedActivity {
@@ -54,22 +50,10 @@ public class PresetImportActivity extends ThemedActivity {
 
     private void importPreset(Uri uri, String displayName) {
         ThemeManager manager = ThemeManager.getInstance(this);
-        Set<UUID> before = UserPresetStore.snapshotThemeIds(manager);
         try (InputStream input = getContentResolver().openInputStream(uri)) {
             if (input == null)
                 throw new IOException("Unable to open preset");
-            manager.importTheme(input);
-            ThemeInfo imported = UserPresetStore.findImportedTheme(manager, before);
-            if (imported != null) {
-                String fileName = UserPresetStore.nameFromFile(displayName);
-                boolean useFileName = UserPresetStore.isLegacyThemeFile(displayName)
-                        || imported.name == null || imported.name.trim().isEmpty();
-                if (useFileName && fileName != null) {
-                    imported.name = fileName;
-                    manager.saveTheme(imported);
-                }
-                UserPresetStore.mark(this, imported);
-            }
+            manager.importTheme(input, displayName);
             Toast.makeText(this, R.string.preset_import_success, Toast.LENGTH_SHORT).show();
             openMainActivity();
         } catch (IOException | RuntimeException e) {

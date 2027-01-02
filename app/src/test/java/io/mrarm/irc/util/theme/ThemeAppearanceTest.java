@@ -26,6 +26,9 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
 import io.mrarm.irc.config.ChatBackgroundSettings;
+import io.mrarm.irc.config.AutomatedSenderSettings;
+import io.mrarm.irc.config.EventDisplaySettings;
+import io.mrarm.irc.util.MessageBuilder;
 import io.mrarm.irc.config.ChatSettings;
 import io.mrarm.irc.config.MessageFormatSettings;
 import io.mrarm.irc.config.RightClockSettings;
@@ -51,8 +54,51 @@ public class ThemeAppearanceTest {
     }
 
     @Test
+    public void importedPresetRemainsReusableAfterPersonalizationAndExport() throws Exception {
+        AppearancePresetManager selection = new AppearancePresetManager(context, false);
+        ThemeManager manager = ThemeManager.getInstance(context);
+        ThemeInfo imported = null;
+        try {
+            ThemeInfo source = new ThemeInfo();
+            source.name = "Reusable";
+            source.base = "default";
+            ThemeAppearance.capture(context, source);
+            source.chat.fontSize = 19;
+            ByteArrayOutputStream archive = new ByteArrayOutputStream();
+            ThemeArchive.write(source, java.util.Collections.emptyMap(), archive);
+            imported = manager.importTheme(new ByteArrayInputStream(archive.toByteArray()), "Reusable.ircpreset");
+            assertTrue(imported != null);
+            org.junit.Assert.assertSame(imported, manager.getCurrentCustomTheme());
+            assertTrue("Imported UUID "+imported.uuid+" missing from "+UserPresetStore.snapshotMarkedPresetIds(context),
+                    UserPresetStore.contains(context, imported));
+            assertTrue(AppearancePresetManager.isUserPresetSelected(context, imported));
+            assertEquals(19, preferences.getInt(ChatSettings.PREF_FONT_SIZE, -1));
+
+            preferences.edit().putInt(ChatSettings.PREF_FONT_SIZE, 24).commit();
+            assertEquals(AppearancePreset.CUSTOM, selection.getCurrentPreset());
+            assertFalse(AppearancePresetManager.isUserPresetSelected(context, imported));
+            assertEquals(Integer.valueOf(19), imported.chat.fontSize);
+            ByteArrayOutputStream exported = new ByteArrayOutputStream();
+            manager.exportTheme(imported, exported);
+            ThemeInfo actual = ThemeArchive.read(new ByteArrayInputStream(exported.toByteArray())).theme;
+            assertEquals(Integer.valueOf(24), actual.chat.fontSize);
+            assertEquals(Integer.valueOf(19), imported.chat.fontSize);
+
+            manager.setTheme(imported);
+            assertTrue(AppearancePresetManager.isUserPresetSelected(context, imported));
+            assertEquals(19, preferences.getInt(ChatSettings.PREF_FONT_SIZE, -1));
+        } finally {
+            if (imported != null) manager.deleteTheme(imported);
+            selection.closeForTests();
+        }
+    }
+
+    @Test
     public void captureAndApplyPreservePresetPreferencesButNotLanguage() {
-        preferences.edit()
+        // Keep the real listener active and seed a complete appearance snapshot
+        // through the same publication boundary used by preset application.
+        AppearancePresetManager selection = AppearancePresetManager.getInstance(context);
+        AppearancePresetManager.publish(preferences, preferences.edit().clear()
                 .putString(AppLocaleManager.PREF_APP_LANGUAGE, "it")
                 .putString(AppearancePresetManager.PREF_APPEARANCE_PRESET,
                         AppearancePreset.COLOR_BLIND.getId())
@@ -61,8 +107,7 @@ public class ThemeAppearanceTest {
                 .putBoolean(ChatSettings.PREF_GLOBAL_FONT_ENABLED, true)
                 .putBoolean(ChatSettings.PREF_TEXT_AUTOCORRECT_ENABLED, false)
                 .putBoolean(ChatSettings.PREF_SEND_BOX_ALWAYS_MULTILINE, true)
-                .putString(ChatSettings.PREF_APPBAR_COMPACT_MODE, "always")
-                .commit();
+                .putString(ChatSettings.PREF_APPBAR_COMPACT_MODE, "always"));
 
         ThemeInfo theme = new ThemeInfo();
         ThemeAppearance.capture(context, theme);
@@ -100,6 +145,51 @@ public class ThemeAppearanceTest {
         assertTrue(preferences.getBoolean(ChatSettings.PREF_SEND_BOX_ALWAYS_MULTILINE, false));
         assertEquals(ChatBackgroundSettings.TYPE_COLOR,
                 ChatBackgroundSettings.getType(context));
+        // A subsequent ordinary user edit must still invalidate the selection.
+        preferences.edit().putInt(ChatSettings.PREF_FONT_SIZE, 17).commit();
+        assertEquals(AppearancePreset.CUSTOM, selection.getCurrentPreset());
+    }
+
+    @Test
+    public void sharedBindingsPreserveAllEventOptionsAndSixIndependentFormats() {
+        String[] keys={AutomatedSenderSettings.PREF_MONOCHROME_BOTS,MessageFormatSettings.PREF_MESSAGE_AVATARS,
+                MessageFormatSettings.PREF_MESSAGE_CUSTOM_AVATARS,EventDisplaySettings.PREF_MONOCHROME_MODE,
+                EventDisplaySettings.PREF_MONOCHROME_KICK,EventDisplaySettings.PREF_MONOCHROME_QUIT,
+                EventDisplaySettings.PREF_MONOCHROME_JOIN_PART};
+        SharedPreferences.Editor editor=preferences.edit();
+        for(String key:keys) {
+            assertTrue(ThemeAppearance.isVisualPreferenceKey(key));
+            assertTrue(AppearancePresetManager.isPresetVisualPreference(key));
+            editor.putBoolean(key,true);
+        }
+        editor.commit();
+        MessageBuilder builder=MessageBuilder.getInstance(context);
+        builder.setMessageFormat(new android.text.SpannableString("normal"));
+        builder.setMentionMessageFormat(new android.text.SpannableString("mention"));
+        builder.setActionMessageFormat(new android.text.SpannableString("action"));
+        builder.setActionMentionMessageFormat(new android.text.SpannableString("actionMention"));
+        builder.setNoticeMessageFormat(new android.text.SpannableString("notice"));
+        builder.setEventMessageFormat(new android.text.SpannableString("event"));
+        builder.setMessageAvatars(true);
+        builder.setMessageCustomAvatars(true);
+        builder.saveFormats();
+        ThemeInfo theme=new ThemeInfo();
+        ThemeAppearance.capture(context,theme);
+        // Use the portable JSON rather than the in-memory object.
+        ThemeInfo restored=SettingsHelper.getGson().fromJson(
+                SettingsHelper.getGson().toJson(theme),ThemeInfo.class);
+        ThemeAppearance.apply(context,new ThemeInfo());
+        for(String key:keys)assertFalse(preferences.getBoolean(key,true));
+        ThemeAppearance.apply(context,restored);
+        for(String key:keys)assertTrue(preferences.getBoolean(key,false));
+        assertTrue(builder.getMessageAvatars());
+        assertTrue(builder.getMessageCustomAvatars());
+        assertEquals("normal",builder.getMessageFormat().toString());
+        assertEquals("mention",builder.getMentionMessageFormat().toString());
+        assertEquals("action",builder.getActionMessageFormat().toString());
+        assertEquals("actionMention",builder.getActionMentionMessageFormat().toString());
+        assertEquals("notice",builder.getNoticeMessageFormat().toString());
+        assertEquals("event",builder.getEventMessageFormat().toString());
     }
 
     @Test
@@ -122,6 +212,41 @@ public class ThemeAppearanceTest {
                 ChatBackgroundSettings.getCustomColor(context, 0));
         assertEquals(ChatBackgroundSettings.SCALE_FIT,
                 ChatBackgroundSettings.getScale(context));
+    }
+
+    @Test
+    public void importedPresetIsSavedOnceAndPublishedWithItsAssets() throws Exception {
+        byte[] image="portable-image".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        ChatBackgroundSettings.storeImage(context,new ByteArrayInputStream(image));
+        ThemeInfo source=new ThemeInfo();
+        source.name="Import one save";
+        source.base="default";
+        ThemeAppearance.capture(context,source);
+        String path=source.assets.get(ThemeInfo.ASSET_CHAT_BACKGROUND);
+        assertEquals("assets/background",path);
+        ByteArrayOutputStream archive=new ByteArrayOutputStream();
+        ThemeArchive.write(source,java.util.Collections.singletonMap(path,new ByteArrayInputStream(image)),archive);
+        // Count only the import's actual persistence; no separate provisional
+        // metadata save should precede the asset copy.
+        java.util.concurrent.atomic.AtomicInteger saves=new java.util.concurrent.atomic.AtomicInteger();
+        ThemeManager manager=new ThemeManager(context) {
+            @Override public void saveTheme(ThemeInfo theme) throws java.io.IOException {
+                if("Import one save".equals(theme.name))saves.incrementAndGet();
+                super.saveTheme(theme);
+            }
+        };
+        manager.importTheme(new ByteArrayInputStream(archive.toByteArray()));
+        ThemeInfo imported=null;
+        for(ThemeInfo theme:manager.getCustomThemes())
+            if("Import one save".equals(theme.name))imported=theme;
+        assertTrue(imported!=null);
+        try {
+            assertEquals(1,saves.get());
+            assertTrue(manager.getThemePath(imported.uuid).isFile());
+            assertArrayEquals(image,readFile(ChatBackgroundSettings.getImageFile(context)));
+        } finally {
+            manager.deleteTheme(imported);
+        }
     }
 
     @Test
@@ -262,6 +387,46 @@ public class ThemeAppearanceTest {
             assertFalse(preferences.contains(MessageFormatSettings.LEGACY_MESSAGE_TIME_FIXED_WIDTH));
         } finally {
             manager.closeForTests();
+        }
+    }
+
+
+    @Test public void presetMetadataRejectsOversizeWithoutDestroyingPreviousFile() throws Exception {
+        ThemeManager manager = new ThemeManager(context);
+        ThemeInfo theme = new ThemeInfo();
+        theme.name = "Atomic preset";
+        theme.base = "default";
+        manager.saveTheme(theme);
+        File file = manager.getThemePath(theme.uuid);
+        byte[] original = readFile(file);
+        try {
+            theme.name = new String(new char[ThemeArchive.MAX_JSON_BYTES + 1]).replace('\0', 'x');
+            try {
+                manager.saveTheme(theme);
+                org.junit.Assert.fail("Oversized metadata accepted");
+            } catch (java.io.IOException expected) {
+                assertArrayEquals(original, readFile(file));
+            }
+            manager.reloadThemes();
+            assertEquals("Atomic preset", manager.getCustomTheme(theme.uuid).name);
+        } finally {
+            manager.deleteTheme(theme);
+        }
+    }
+
+    @Test public void reloadPreservesMalformedPresetForRecovery() throws Exception {
+        ThemeManager manager = new ThemeManager(context);
+        UUID id = UUID.randomUUID();
+        File file = manager.getThemePath(id);
+        file.getParentFile().mkdirs();
+        byte[] malformed = "{".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        java.nio.file.Files.write(file.toPath(), malformed);
+        try {
+            manager.reloadThemes();
+            assertNull(manager.getCustomTheme(id));
+            assertArrayEquals(malformed, readFile(file));
+        } finally {
+            file.delete();
         }
     }
 

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_title_chat_background">Fundal</string>
+    <string name="chat_background_color">Culoare</string>
+    <string name="chat_background_choose_image">Alege imaginea</string>
+    <string name="chat_background_adjust_image">Ajustează imaginea</string>
+    <string name="chat_background_editor_hint">Trage pentru poziționare · apropie sau depărtează degetele pentru zoom</string>
+    <string name="chat_background_opacity">Opacitate</string>
+    <string name="chat_background_theme_color">Culoarea temei</string>
+    <string name="chat_background_custom_color">Alege culoarea</string>
+    <string name="chat_background_desc_color">Culoare · %1$s</string>
+    <string name="chat_background_desc_image">Imagine · %1$d%%</string>
+</resources>

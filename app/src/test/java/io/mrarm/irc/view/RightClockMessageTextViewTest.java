@@ -83,6 +83,35 @@ public class RightClockMessageTextViewTest {
     }
 
     @Test
+    public void bodyWithClockColorButNoSemanticClockIsNeverRemoved() {
+        String body="Nick: [06:58.20] and colored text";
+        SpannableStringBuilder rendered=new SpannableStringBuilder(body);
+        rendered.setSpan(new ForegroundColorSpan(IRCColorUtils.getTimestampTextColor(mContext)),
+                0,rendered.length(),Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        assertEquals("",RightClockMessageTextView.getTimestampText(rendered).toString());
+        assertEquals(body,RightClockMessageTextView.getDisplayedMessageText(mContext,rendered).toString());
+        LinearLayout row=inflateRow();
+        RightClockMessageTextView text=row.findViewById(R.id.chat_message);
+        text.setText(rendered);
+        assertEquals(body,text.getText().toString());
+        assertEquals(View.GONE,row.findViewById(R.id.chat_message_time_left).getVisibility());
+        assertEquals(View.GONE,row.findViewById(R.id.chat_message_time).getVisibility());
+    }
+
+    @Test
+    public void actualClockMarkerWinsEvenWithIdenticalBodyTextAndDifferentColor() {
+        String timestamp="06:58";
+        SpannableStringBuilder rendered=new SpannableStringBuilder(timestamp+" "+timestamp+" colored body");
+        int begin=timestamp.length()+1;
+        rendered.setSpan(new MessageBuilder.TimestampSpan(),0,timestamp.length(),Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        rendered.setSpan(new ForegroundColorSpan(0xff112233),0,timestamp.length(),Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        rendered.setSpan(new ForegroundColorSpan(IRCColorUtils.getTimestampTextColor(mContext)),
+                begin,rendered.length(),Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        assertEquals(timestamp,RightClockMessageTextView.getTimestampText(rendered).toString());
+        assertEquals(timestamp+" colored body",RightClockMessageTextView.getDisplayedMessageText(mContext,rendered).toString());
+    }
+
+    @Test
     public void serverClockUsesBothLayoutsAndLeavesColoredMessageTextInPlace() {
         CharSequence timestamp = MessageBuilder.getInstance(mContext).createServerTimestamp(new Date(0));
         String messageText = "Long server text with the same color as the clock";
@@ -208,11 +237,12 @@ public class RightClockMessageTextViewTest {
         SpannableStringBuilder text = new SpannableStringBuilder(timestamp + " " + body);
         text.setSpan(new ForegroundColorSpan(IRCColorUtils.getTimestampTextColor(mContext)),
                 0, timestamp.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        text.setSpan(new MessageBuilder.TimestampSpan(),0,timestamp.length(),Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         return text;
     }
 
     @Test
-    public void outgoingMarkFacesMessageOnBothClockSidesWithoutChangingSelectableText() {
+    public void outgoingMarkLeavesNoExtraGapAfterLeftClockAndPreservesSelectableText() {
         LinearLayout row = inflateRow();
         RightClockMessageTextView body = row.findViewById(R.id.chat_message);
         TextView left = row.findViewById(R.id.chat_message_time_left);
@@ -224,10 +254,17 @@ public class RightClockMessageTextViewTest {
         CharSequence source = message("10:16", "Nick: hello");
         body.setText(source);
         assertEquals("Nick: hello", body.getText().toString());
-        assertEquals("10:16\uFFFC", left.getText().toString());
-        assertEquals(1, ((android.text.Spanned) left.getText()).getSpans(0, left.getText().length(),
+        assertEquals("10:16", left.getText().toString());
+        assertEquals(View.VISIBLE, right.getVisibility());
+        assertEquals("\uFFFC", right.getText().toString());
+        assertEquals(1, ((android.text.Spanned) right.getText()).getSpans(0, right.getText().length(),
                 DeliveryStatusSpan.class).length);
-        assertTrue(left.isLongClickable());
+        assertTrue(right.isLongClickable());
+        body.setOutgoingStatus(new io.mrarm.chatlib.dto.MessageInfo(null, new java.util.Date(), "hello",
+                io.mrarm.chatlib.dto.MessageInfo.MessageType.NORMAL));
+        body.setText(source);
+        assertEquals(View.GONE, right.getVisibility());
+        body.setOutgoingStatus(local);
         RightClockSettings.setEnabled(mContext, true);
         body.setText(source);
         assertEquals(View.GONE, left.getVisibility());

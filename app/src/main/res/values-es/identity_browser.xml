@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="identity_browser_title">Archivo de identidades</string>
+    <string name="identity_browser_query">Valor exacto que buscar</string>
+    <string name="identity_browser_search">Buscar</string>
+    <string name="identity_browser_back">Atrás</string>
+    <string name="identity_browser_unknown">Desconocido</string>
+    <string name="identity_browser_disabled">Recopilación desactivada. Los datos existentes siguen disponibles para búsquedas.</string>
+    <string name="identity_browser_dates">Primera: %1$s · Última: %2$s</string>
+    <string name="identity_browser_loading">Leyendo archivo local…</string>
+    <string name="identity_browser_changed">El archivo o el indicio de reconocimiento ha cambiado o caducado. Busca de nuevo.</string>
+    <string name="identity_browser_error">No se pudo leer el archivo local.</string>
+    <string name="identity_browser_invalid_query">Introduce un valor exacto válido, sin espacios.</string>
+    <string name="identity_browser_previous">Página anterior</string>
+    <string name="identity_browser_next">Página siguiente</string>
+    <string name="identity_browser_no_results">No hay observaciones ni cuentas coincidentes en el ámbito seleccionado.</string>
+    <string name="identity_kind_account">Cuenta autenticada</string>
+    <string name="identity_kind_nick_change">Cambio de apodo observado</string>
+    <string name="identity_kind_nick_ident">Apodo + ident</string>
+    <string name="identity_kind_nick_provider">Apodo + proveedor</string>
+    <string name="identity_kind_nick_ip1">Apodo + sufijo cloak IP1</string>
+    <string name="identity_kind_host_ident">Host + ident</string>
+    <string name="identity_kind_ident_provider">Ident + proveedor</string>
+    <string name="identity_kind_ident_ip1">Ident + sufijo cloak IP1</string>
+    <string name="identity_kind_account_change">Evento ACCOUNT observado</string>
+    <string name="identity_kind_chghost">Cambio de host observado</string>
+    <string name="identity_browser_whois_hint">Abrir archivo local de identidades</string>
+    <string name="identity_browser_logged_out">No autenticado</string>
+    <string name="identity_browser_copied">Copiado</string>
+    <string name="identity_browser_results">Resultados: %1$d</string>
+    <string name="identity_browser_page_short">Página %1$d</string>
+    <string name="identity_browser_reset_usage">Usa /archivio reset para vaciar el archivo local de identidades.</string>
+    <string name="identity_browser_value_realname">Nombre real</string>
+    <string name="identity_browser_value_provider">Proveedor</string>
+    <string name="identity_browser_value_ip1">Sufijo IP1 del cloak</string>
+    <string name="identity_browser_remove_value">Eliminar valor</string>
+    <string name="identity_browser_remove_value_confirm">Se eliminarán este valor y todas las claves de reconocimiento que dependan de él. Si es la última clave, también se borrará su historial privado.</string>
+    <string name="identity_browser_reset_confirm">¿Eliminar todo el archivo local de identidades, incluidas las cuentas permanentes, las correlaciones y las asociaciones de identidad de las conversaciones privadas? Se conservan los mensajes, los ajustes de Lua y los diarios. El historial de AutoMod vinculado a las observaciones nativas eliminadas ya no podrá utilizarse. La recopilación se reanuda si está activada. Esta acción es irreversible.</string>
+    <string name="identity_browser_clear_search">Borrar búsqueda</string>
+    <string name="identity_browser_field_nick">Apodo</string>
+    <string name="identity_browser_field_ident">Ident</string>
+    <string name="identity_browser_field_host">Host</string>
+    <string name="identity_browser_field_account">Última cuenta observada</string>
+    <string name="identity_browser_copy_field">Copiar %1$s</string>
+    <string name="identity_browser_expand_card">Ampliar resultado</string>
+    <string name="identity_browser_collapse_card">Contraer resultado</string>
+    <string name="identity_browser_details_action">Detalles e identidades relacionadas</string>
+    <string-array name="identity_browser_fields">
+        <item>Apodo</item>
+        <item>Ident</item>
+        <item>Host</item>
+        <item>Cuenta</item>
+    </string-array>
+    <string name="identity_browser_all_fields">Todos</string>
+    <string name="identity_browser_exact_match">Coincidencia exacta</string>
+</resources>

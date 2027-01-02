@@ -8,6 +8,7 @@ import android.text.style.ClickableSpan;
 import android.text.style.URLSpan;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.TextView;
 
 import org.junit.Test;
@@ -30,11 +31,18 @@ public class SelectableLinkMovementHitTest {
     };
 
     private TextView message(String text, int start, int end) {
+        return message(text, start, end, nickname);
+    }
+
+    private TextView message(String text, int start, int end, ClickableSpan span) {
         Context context = RuntimeEnvironment.getApplication();
         TextView widget = new TextView(context);
+        // TextView.checkForRelayout consults layout parameters when replacing
+        // text after layout. RecyclerView supplies them in production.
+        widget.setLayoutParams(new ViewGroup.LayoutParams(600, 96));
         widget.setPadding(16, 8, 16, 8);
         SpannableString contents = new SpannableString(text);
-        contents.setSpan(nickname, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        contents.setSpan(span, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         widget.setText(contents, TextView.BufferType.SPANNABLE);
         widget.measure(View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(96, View.MeasureSpec.EXACTLY));
@@ -117,5 +125,45 @@ public class SelectableLinkMovementHitTest {
     @Test public void paddingAroundTextIsNotNickname() {
         TextView view = message("Alice", 0, 5);
         assertNull(hit(view, 2f, lineY(view)));
+    }
+
+    @Test public void gestureStateIsIndependentAndRebindingCancelsOldNickname() {
+        final int[] clicks = {0};
+        LongClickableSpan old = new LongClickableSpan() {
+            @Override public void onClick(View widget) { clicks[0]++; }
+            @Override public boolean onLongClick(View widget) { clicks[0]++; return true; }
+        };
+        TextView first = message("Alice", 0, 5, old);
+        TextView second = message("Bob", 0, 3);
+        SelectableLinkMovementMethod.install(first);
+        SelectableLinkMovementMethod.install(second);
+        org.junit.Assert.assertNotSame(first.getMovementMethod(), second.getMovementMethod());
+        SelectableLinkMovementMethod method = (SelectableLinkMovementMethod) first.getMovementMethod();
+        SelectableLinkMovementMethod.install(first);
+        assertSame(method, first.getMovementMethod());
+        first.measure(View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(96, View.MeasureSpec.EXACTLY));
+        first.layout(0, 0, 600, 96);
+        float x = (textX(first, 0) + textX(first, 5)) / 2f, y = lineY(first);
+        MotionEvent down = MotionEvent.obtain(0, 1, MotionEvent.ACTION_DOWN, x, y, 0);
+        MotionEvent up = MotionEvent.obtain(0, 2, MotionEvent.ACTION_UP, x, y, 0);
+        try {
+            assertTrue(method.onTouchEvent(first, (android.text.Spannable) first.getText(), down));
+            assertSame(old, org.robolectric.util.ReflectionHelpers.getField(method, "pressedLongSpan"));
+            assertNull(org.robolectric.util.ReflectionHelpers.getField(second.getMovementMethod(), "pressedLongSpan"));
+            first.setText(new SpannableString("New row"), TextView.BufferType.SPANNABLE);
+            assertNull(org.robolectric.util.ReflectionHelpers.getField(method, "pressedLongSpan"));
+            assertNull(org.robolectric.util.ReflectionHelpers.getField(method, "pressedWidget"));
+            assertNull(org.robolectric.util.ReflectionHelpers.getField(method, "pressedBuffer"));
+            method.onTouchEvent(first, (android.text.Spannable) first.getText(), up);
+            assertEqualsNoClick(clicks[0]);
+        } finally {
+            down.recycle();
+            up.recycle();
+        }
+    }
+
+    private static void assertEqualsNoClick(int count) {
+        org.junit.Assert.assertEquals("Rebound row must not invoke the old nickname", 0, count);
     }
 }

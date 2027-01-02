@@ -17,6 +17,32 @@ import static org.junit.Assert.assertTrue;
 
 public class QuitCommandHandlerTest {
 
+    @Test public void quitGroupsChannelsButKeepsChannelFilters() throws Exception {
+        ServerConnectionData connection=new ServerConnectionData();
+        SimpleUserInfoApi users=new SimpleUserInfoApi();
+        class RecordingStorage extends SimpleMessageStorageApi {
+            int calls, count;
+            @Override public java.util.concurrent.Future<Void> addMessages(
+                    java.util.List<io.mrarm.chatlib.message.WritableMessageStorageApi.Write> writes) {
+                calls++;count=writes.size();return super.addMessages(writes);
+            }
+        }
+        RecordingStorage messages=new RecordingStorage();
+        connection.setUserInfoApi(users);connection.setMessageStorageApi(messages);
+        UUID user=users.resolveUser("nick","ident","host",null,null).get();
+        for(String channel:java.util.Arrays.asList("#one","#two","#three")) {
+            connection.onChannelJoined(channel);
+            connection.getJoinedChannelData(channel).addMember(new ChannelData.Member(user,null,null));
+        }
+        connection.getMessageFilterList().addMessageFilter((c,channel,message)->!channel.equals("#two"));
+        new QuitCommandHandler().handle(connection,new MessagePrefix("nick!ident@host"),"QUIT",
+                Collections.singletonList("Client Quit"),Collections.emptyMap());
+        assertEquals(1,messages.calls);assertEquals(2,messages.count);
+        assertEquals(1,messages.getMessages("#one",10,null,null,null,null).get().getMessages().size());
+        assertEquals(0,messages.getMessages("#two",10,null,null,null,null).get().getMessages().size());
+        assertEquals(1,messages.getMessages("#three",10,null,null,null,null).get().getMessages().size());
+    }
+
     @Test
     public void quitAfterLeavingChannelOnlyUsesRemainingChannel() throws Exception {
         ServerConnectionData connection = new ServerConnectionData();

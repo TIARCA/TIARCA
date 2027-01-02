@@ -26,6 +26,16 @@ public class PrivatePresenceStructureTest {
         assertTrue(ui.contains("PREF_PRIVATE_PRESENCE_EVENTS_ENABLED"));
     }
 
+    @Test public void reconnectRoutingIsIndependentOfPassiveCollection() throws Exception {
+        String server = read("app/src/main/java/io/mrarm/irc/ServerConnectionInfo.java",
+                "src/main/java/io/mrarm/irc/ServerConnectionInfo.java");
+        String reconnect = server.substring(server.indexOf("private void reconcilePrivateConversationsAfterReconnect("),
+                server.indexOf("private void followIdentityPrivateNickChange("));
+        org.junit.Assert.assertFalse(reconnect.contains("IdentityArchiveSettings.isEnabled"));
+        org.junit.Assert.assertFalse(reconnect.contains("observed.size()>=512"));
+        assertTrue(reconnect.contains("captureVerifiedPeer(newNick)"));
+    }
+
     @Test public void remoteQuitReusesNormalHandlerAndKeepsPvtTab() throws Exception {
         String wrapper = read("app/src/main/java/io/mrarm/irc/irc/PrivateQuitCommandHandler.java",
                 "src/main/java/io/mrarm/irc/irc/PrivateQuitCommandHandler.java");

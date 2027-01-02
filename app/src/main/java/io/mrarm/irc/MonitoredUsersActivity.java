@@ -25,6 +25,19 @@ public class MonitoredUsersActivity extends ThemedActivity implements MonitoredU
     private MonitoredUsersManager monitoredUsers;
     private MonitoredUsersAdapter adapter;
     private TextView unsupportedNotice;
+    private final android.os.Handler refreshHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+    private final java.util.concurrent.atomic.AtomicBoolean refreshPending=new java.util.concurrent.atomic.AtomicBoolean();
+    private volatile boolean closed;
+    private void scheduleRefresh(){
+        if(!closed&&refreshPending.compareAndSet(false,true))
+            refreshHandler.post(()->{
+                refreshPending.set(false);
+                if(!closed&&!isFinishing()&&adapter!=null){
+                    updateSupportNotice();
+                    adapter.notifyDataSetChanged();
+                }
+            });
+    }
 
     public static Intent createLaunchIntent(Context context, ServerConnectionInfo connection) {
         if (connection != null && connection.getUUID() != null) {
@@ -116,29 +129,32 @@ public class MonitoredUsersActivity extends ThemedActivity implements MonitoredU
     }
 
     @Override protected void onDestroy() {
+        closed=true;
+        refreshHandler.removeCallbacksAndMessages(null);
         if (monitoredUsers != null) monitoredUsers.removeListener(this);
         super.onDestroy();
     }
 
     @Override public void onPresenceUpdated(io.mrarm.irc.config.ServerConfigData.MonitoredUser user,
                                             MonitoredUsersManager.PresenceUpdate update) {
-        runOnUiThread(() -> adapter.notifyDataSetChanged());
+        scheduleRefresh();
     }
 
     @Override public void onSyncStateChanged(MonitoredUsersManager.SyncState state) {
-        runOnUiThread(() -> { updateSupportNotice(); adapter.notifyDataSetChanged(); });
+        scheduleRefresh();
     }
 
     @Override public void onMonitoredUserChanged(io.mrarm.irc.config.ServerConfigData.MonitoredUser user) {
-        runOnUiThread(() -> adapter.notifyDataSetChanged());
+        scheduleRefresh();
     }
 
     void openPrivateConversation(String nick) {
         if (nick == null || nick.trim().isEmpty()) return;
         if (connection != null) {
             String target = nick.trim();
-            connection.registerPrivateConversation(target, () -> runOnUiThread(() ->
-                    startActivity(MainActivity.getLaunchIntent(this, connection, target))));
+            connection.registerPrivateConversation(target, () -> runOnUiThread(()->{
+                if(!closed&&!isFinishing())startActivity(MainActivity.getLaunchIntent(this,connection,target));
+            }));
         }
     }
 

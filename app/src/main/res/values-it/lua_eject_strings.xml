@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lua_eject_title_kill">Conferma Kill</string>
+    <string name="lua_eject_title_espelli">Conferma Espelli</string>
+    <string name="lua_eject_identity">Server: %1$s\nCanale: %2$s\nNickname: %3$s\nIdent: %4$s\nHost: %5$s\nAccount: %6$s\nRealname: %7$s</string>
+    <string name="lua_eject_unknown">Sconosciuto</string>
+    <string name="lua_eject_hint">Controlla e modifica ogni comando. Deseleziona quelli da non inviare. Le maschere host possono coinvolgere altri utenti.</string>
+    <string name="lua_eject_select">Seleziona comando %1$d</string>
+    <string name="lua_eject_edit">Modifica comando %1$d</string>
+    <string name="lua_eject_execute">Esegui</string>
+    <string name="lua_eject_invalid">Comando non valido. Usa un singolo comando di moderazione per questo canale e destinatario.</string>
+    <string name="lua_eject_empty">Seleziona almeno un comando.</string>
+    <string name="lua_eject_cancelled">Annullato; nessun comando di moderazione inviato.</string>
+    <string name="lua_eject_sent">Comandi inviati: %1$d/%2$d</string>
+</resources>

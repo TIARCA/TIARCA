@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_categories_title">Catégories de sauvegarde</string>
+    <string name="backup_category_interface">Interface</string>
+    <string name="backup_category_interface_desc">Thèmes, préréglages, polices et préférences visuelles.</string>
+    <string name="backup_category_servers">Serveurs IRC</string>
+    <string name="backup_category_servers_desc">Serveurs et paramètres de serveur transférables.</string>
+    <string name="backup_category_identity">Archive d’identités</string>
+    <string name="backup_category_identity_desc">Archive IEv2 et paramètres de collecte.</string>
+    <string name="backup_category_pvt">Conversations privées</string>
+    <string name="backup_category_pvt_desc">Nécessite Serveurs IRC et Archive d’identités.</string>
+    <string name="backup_category_public">Discussions publiques</string>
+    <string name="backup_category_public_desc">Nécessite Serveurs IRC.</string>
+    <string name="backup_category_automation">Automatisations et scripts</string>
+    <string name="backup_category_automation_desc">Lua, AutoMod et Harvester ; nécessite Serveurs IRC.</string>
+    <string name="backup_category_general">Paramètres généraux et services</string>
+    <string name="backup_category_general_desc">Préférences et services généraux.</string>
+    <string name="backup_categories_selected">Sélectionnées : %1$d sur 7. Les catégories dépendantes nécessitent leurs catégories parentes.</string>
+    <string name="backup_select_all">Tout sélectionner</string>
+    <string name="backup_deselect_all">Tout désélectionner</string>
+    <string name="backup_continue">Continuer</string>
+    <string name="backup_restore_retention_title">Confirmer les paramètres de conservation</string>
+    <string name="backup_restore_retention_message">Les paramètres importés sont plus restrictifs et peuvent supprimer des données lors d’une maintenance ultérieure :
+%1$s</string>
+    <string name="backup_restore_retention_apply">Appliquer les paramètres</string>
+    <string name="backup_restore_retention_cancel">Annuler</string>
+    <string name="harvester_purge_title">Confirmer la purge Harvester</string>
+    <string name="harvester_purge_scope_network">journaux actifs et archivés pour ce réseau</string>
+    <string name="harvester_purge_scope_all">journaux actifs et archivés pour tous les réseaux</string>
+    <string name="harvester_purge_message">Supprimer %1$s ?
+Espace récupérable estimé : %2$s.
+
+Les scripts, paramètres, statistiques AutoMod, identités et autres données de l’application seront conservés.</string>
+    <string name="harvester_purge_delete">Supprimer les journaux</string>
+    <string name="harvester_purge_unavailable">Purge Harvester indisponible</string>
+    <string name="harvester_purge_success_network">Journaux Harvester supprimés pour le réseau actuel (%1$d fichiers, %2$d octets, %3$d ajouts en attente abandonnés).</string>
+    <string name="harvester_purge_success_all">Journaux Harvester supprimés pour tous les réseaux (%1$d fichiers, %2$d octets, %3$d ajouts en attente abandonnés).</string>
+    <string name="harvester_purge_failed">Échec de la suppression des journaux Harvester : %1$s</string>
+</resources>

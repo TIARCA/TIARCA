@@ -42,6 +42,8 @@ import io.mrarm.chatlib.irc.handlers.NickCommandHandler;
 import io.mrarm.chatlib.irc.handlers.WhoisCommandHandler;
 import io.mrarm.irc.MainActivity;
 import io.mrarm.irc.R;
+import static io.mrarm.irc.R.id.*;
+import static io.mrarm.irc.R.string.*;
 import io.mrarm.irc.ServerConnectionInfo;
 import io.mrarm.irc.lua.LuaScriptDispatcher;
 import io.mrarm.irc.config.QuickCommandSettings;
@@ -78,6 +80,8 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
     private RecyclerView mServerMessagesList;
     private ChatServerMessagesAdapter mServerMessagesListAdapter;
     private String mCurrentChannel;
+    private ChannelUIData mBoundUiData;
+    private boolean mTargetReady;
     private View mReplyComposer;
     private TextView mReplyComposerText;
     private MessageInfo mReplyTarget;
@@ -89,15 +93,15 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
         mFragment = chatFragment;
         ServerConnectionInfo connectionInfo = mFragment.getConnectionInfo();
 
-        mFormatBar = rootView.findViewById(R.id.format_bar);
-        mFormatBarDivider = rootView.findViewById(R.id.format_bar_divider);
-        mSendContainer = rootView.findViewById(R.id.send_container);
-        mSendText = rootView.findViewById(R.id.send_text);
-        mSendIcon = rootView.findViewById(R.id.send_button);
-        mTabIcon = rootView.findViewById(R.id.tab_button);
-        mReplyComposer = rootView.findViewById(R.id.send_reply_container);
-        mReplyComposerText = rootView.findViewById(R.id.send_reply_text);
-        rootView.findViewById(R.id.send_reply_cancel).setOnClickListener(v -> {
+        mFormatBar = rootView.findViewById(format_bar);
+        mFormatBarDivider = rootView.findViewById(format_bar_divider);
+        mSendContainer = rootView.findViewById(send_container);
+        mSendText = rootView.findViewById(send_text);
+        mSendIcon = rootView.findViewById(send_button);
+        mTabIcon = rootView.findViewById(tab_button);
+        mReplyComposer = rootView.findViewById(send_reply_container);
+        mReplyComposerText = rootView.findViewById(send_reply_text);
+        rootView.findViewById(send_reply_cancel).setOnClickListener(v -> {
             if (!mReplySending) clearReply();
         });
 
@@ -108,10 +112,10 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
             setFormatBarVisible(false);
         });
 
-        RecyclerView suggestionsRecyclerView = rootView.findViewById(R.id.suggestions_list);
+        RecyclerView suggestionsRecyclerView = rootView.findViewById(suggestions_list);
         suggestionsRecyclerView.setLayoutManager(new LinearLayoutManager(mContext));
         mChannelMembersListAdapter = new ChatSuggestionsAdapter(mContext, connectionInfo, null);
-        mSendText.setSuggestionsListView(rootView.findViewById(R.id.suggestions_container), rootView.findViewById(R.id.suggestions_card), suggestionsRecyclerView);
+        mSendText.setSuggestionsListView(rootView.findViewById(suggestions_container), rootView.findViewById(suggestions_card), suggestionsRecyclerView);
         mSendText.setAdapter(mChannelMembersListAdapter);
         mSendText.setCommandListAdapter(new CommandListSuggestionsAdapter(mContext));
         mSendText.setConnectionContext(connectionInfo);
@@ -119,7 +123,7 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
         if (connectionInfo.getApiInstance() instanceof ServerConnectionApi)
             mSendText.setChannelTypes(((ServerConnectionApi) connectionInfo.getApiInstance())
                     .getServerConnectionData().getSupportList().getSupportedChannelTypes());
-        rootView.findViewById(R.id.suggestions_dismiss).setOnClickListener(
+        rootView.findViewById(suggestions_dismiss).setOnClickListener(
                 view -> mSendText.dismissDropDown());
 
         ImageViewTintUtils.setTint(mSendIcon, 0x54000000);
@@ -146,14 +150,14 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
             mSendText.requestTabComplete();
         });
 
-        mClientCommandErrorContainer = rootView.findViewById(R.id.client_command_error_card);
-        mClientCommandErrorText = rootView.findViewById(R.id.client_command_error_text);
+        mClientCommandErrorContainer = rootView.findViewById(client_command_error_card);
+        mClientCommandErrorText = rootView.findViewById(client_command_error_text);
         mClientCommandErrorText.setMovementMethod(new LinkMovementMethod());
-        rootView.findViewById(R.id.client_command_error_close).setOnClickListener((View v) -> mClientCommandErrorContainer.setVisibility(View.GONE));
+        rootView.findViewById(client_command_error_close).setOnClickListener((View v) -> mClientCommandErrorContainer.setVisibility(View.GONE));
 
-        mServerMessagesContainer = rootView.findViewById(R.id.server_messages_container);
-        mServerMessagesCard = rootView.findViewById(R.id.server_messages_card);
-        mServerMessagesList = rootView.findViewById(R.id.server_messages_list);
+        mServerMessagesContainer = rootView.findViewById(server_messages_container);
+        mServerMessagesCard = rootView.findViewById(server_messages_card);
+        mServerMessagesList = rootView.findViewById(server_messages_list);
         mServerMessagesList.setLayoutManager(new LinearLayoutManager(mContext));
         mServerMessagesListAdapter = new ChatServerMessagesAdapter(mContext);
         mServerMessagesList.setAdapter(mServerMessagesListAdapter);
@@ -162,7 +166,7 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
         itemTouchHelper.attachToRecyclerView(mServerMessagesList);
         BottomSheetBehavior.from(mServerMessagesCard).addBottomSheetCallback(
                 mServerMessagesBottomSheetCallback);
-        rootView.findViewById(R.id.server_messages_dismiss).setOnClickListener(view -> {
+        rootView.findViewById(server_messages_dismiss).setOnClickListener(view -> {
             mServerMessagesContainer.setVisibility(View.GONE);
             BottomSheetBehavior.from(mServerMessagesCard).setState(BottomSheetBehavior.STATE_COLLAPSED);
             mServerMessagesListAdapter.clear();
@@ -216,7 +220,7 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
 
     public boolean beginReply(String channel, MessageInfo message) {
         if (mReplySending || channel == null || !Objects.equals(channel, mCurrentChannel)
-                || !Objects.equals(channel, mFragment.getCurrentChannel())
+                || !mTargetReady || !mFragment.canSendTo(channel)
                 || !mFragment.getConnectionInfo().isConnected()
                 || !(mFragment.getConnectionInfo().getApiInstance() instanceof IRCConnection)
                 || !ReplyTarget.isEligible(message))
@@ -243,18 +247,37 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
     }
 
     public void setCurrentChannel(String name) {
-        if (!Objects.equals(name, mCurrentChannel))
-            clearReply();
-        ChannelUIData oldUiData = mFragment.getConnectionInfo().getChatUIData()
-                .getOrCreateChannelData(mCurrentChannel);
-        oldUiData.setCurrentText(mSendText.getText());
+        if (mBoundUiData != null && Objects.equals(name, mCurrentChannel))
+            return;
+        saveDraft();
+        clearReply();
         mCurrentChannel = name;
+        mBoundUiData = mFragment.getConnectionInfo().getChatUIData().getOrCreateChannelData(name);
         mChannelMembersListAdapter.setServiceSuggestionsEnabled(name == null);
-        ChannelUIData uiData = mFragment.getConnectionInfo().getChatUIData()
-                .getOrCreateChannelData(name);
-        mSendText.setHistory(uiData.getSentMessageHistory());
-        mSendText.setText(uiData.getCurrentText());
+        mSendText.dismissDropDown();
+        mSendText.setHistory(mBoundUiData.getSentMessageHistory());
+        mSendText.setText(mBoundUiData.getCurrentText());
         mSendText.setSelection(mSendText.getText().length());
+    }
+
+    void saveDraft() {
+        // A real NICK rename may already have moved this object to the new key.
+        // Never reconstruct the old key or overwrite a different PVT's draft.
+        if (mBoundUiData != null)
+            mBoundUiData.setCurrentText(mSendText.getText());
+    }
+
+    boolean isBoundTo(ChannelUIData data) {
+        return data != null && data == mBoundUiData;
+    }
+
+    void setTargetReady(boolean ready) {
+        // Pager/layout changes must not invalidate the editor's IME connection.
+        // Draft text stays bound to its current conversation until setCurrentChannel.
+        if (mTargetReady == ready && mSendIcon.isEnabled() == ready)
+            return;
+        mTargetReady = ready;
+        mSendIcon.setEnabled(ready);
     }
 
     public void setCurrentChannelMembers(List<NickWithPrefix> members) {
@@ -309,7 +332,8 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
     }
 
     private boolean uploadPastedImage(ServerConnectionInfo connection, Uri uri) {
-        if (!(mContext instanceof Activity) || !SharingSettings.uploadsEnabled(mContext))
+        if (!(mContext instanceof Activity) || !SharingSettings.uploadsEnabled(mContext)
+                || !mTargetReady || !mFragment.canSendTo(mCurrentChannel))
             return false;
         String channel = mCurrentChannel;
         SimosnapUploader.uploadForInsertion((Activity) mContext, connection, uri,
@@ -321,7 +345,8 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
         if (channel == null ? mCurrentChannel != null : !channel.equals(mCurrentChannel)) {
             ChannelUIData data = mFragment.getConnectionInfo().getChatUIData()
                     .getOrCreateChannelData(channel);
-            String text = data.getCurrentText().toString();
+            CharSequence current = data.getCurrentText();
+            String text = current == null ? "" : current.toString();
             data.setCurrentText(text + (text.isEmpty() || Character.isWhitespace(
                     text.charAt(text.length() - 1)) ? "" : " ") + url);
             return;
@@ -334,9 +359,35 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
     }
 
     public void sendMessage() {
-        String text = mSendText.getText().toString().trim();
         if (mReplySending)
             return;
+        final String selectedChannel = mCurrentChannel;
+        if (!mTargetReady || mBoundUiData == null || !mFragment.canSendTo(selectedChannel)) {
+            onClientCommandError(mContext.getString(chat_target_changing));
+            return;
+        }
+        final SpannableString draft = new SpannableString(mSendText.getText());
+        String text = draft.toString().trim();
+        if("/perf".equalsIgnoreCase(text)){
+            LuaScriptDispatcher.get(mContext).perf(mFragment.getConnectionInfo());
+            onMessageSent();return;
+        }
+        if(text.regionMatches(true,0,"/avatar",0,7)&&(text.length()==7||Character.isWhitespace(text.charAt(7)))){
+            if(!"perf".equalsIgnoreCase(text.substring(7).trim())){onClientCommandError("Uso: /avatar perf");return;}
+            LuaScriptDispatcher.get(mContext).avatarPerf(mFragment.getConnectionInfo());
+            onMessageSent();return;
+        }
+        // Reserved local command: never transmit it to IRC, including while replying.
+        if (text.regionMatches(true,0,"/archivio",0,9) &&
+                (text.length()==9||Character.isWhitespace(text.charAt(9)))) {
+            if (!"reset".equalsIgnoreCase(text.substring(9).trim())) {
+                onClientCommandError(mContext.getString(identity_browser_reset_usage));
+                return;
+            }
+            io.mrarm.irc.dialog.IdentityArchiveBrowser.confirmReset(mContext,null);
+            onMessageSent();
+            return;
+        }
         if (mReplyTarget != null) {
             sendCurrentReply(text);
             return;
@@ -347,7 +398,7 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
                 (text.length() == 4 || Character.isWhitespace(text.charAt(4)))) {
             String command = text.substring(4).trim();
             if (command.isEmpty()) {
-                onClientCommandError(mContext.getString(R.string.lua_command_empty));
+                onClientCommandError(mContext.getString(lua_command_empty));
                 return;
             }
             if ("mod close".equalsIgnoreCase(command) &&
@@ -355,24 +406,24 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
                 LuaScriptDispatcher.get(mContext)
                         .showPrivateCloseDialog((MainActivity) mFragment.getActivity());
                 mFragment.getConnectionInfo().getChatUIData()
-                        .getOrCreateChannelData(mFragment.getCurrentChannel())
+                        .getOrCreateChannelData(selectedChannel)
                         .addHistoryMessage(text);
                 onMessageSent();
                 return;
             }
             if (!LuaScriptDispatcher.get(mContext).onCommand(
-                    mFragment.getConnectionInfo(), mFragment.getCurrentChannel(), command)) {
-                onClientCommandError(mContext.getString(R.string.lua_command_unavailable));
+                    mFragment.getConnectionInfo(), selectedChannel, command)) {
+                onClientCommandError(mContext.getString(lua_command_unavailable));
                 return;
             }
             mFragment.getConnectionInfo().getChatUIData()
-                    .getOrCreateChannelData(mFragment.getCurrentChannel())
+                    .getOrCreateChannelData(selectedChannel)
                     .addHistoryMessage(text);
             onMessageSent();
-            Toast.makeText(mContext, R.string.lua_command_queued, Toast.LENGTH_SHORT).show();
+            Toast.makeText(mContext, lua_command_queued, Toast.LENGTH_SHORT).show();
             return;
         }
-        if (mFragment.getCurrentChannel() == null) {
+        if (selectedChannel == null) {
             int separator = text.indexOf(' ');
             String target = separator > 0 ? text.substring(0, separator) : text;
             if (separator > 0 && mFragment.getConnectionInfo().isKnownServiceNick(target)) {
@@ -392,31 +443,31 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
             String query = QuickCommandSettings.getArgument(mContext, quickCommand, text);
             if (quickCommand == QuickCommandSettings.Command.DICE ||
                     quickCommand == QuickCommandSettings.Command.COIN) {
-                sendQuickGame(quickCommand, query, text);
+                sendQuickGame(quickCommand, query, text, selectedChannel);
                 return;
             }
             if (query.isEmpty()) {
                 if (quickCommand != QuickCommandSettings.Command.TIME) {
                     onClientCommandError(mContext.getString(
                             quickCommand == QuickCommandSettings.Command.YOUTUBE ?
-                                    R.string.youtube_search_empty : R.string.quick_command_empty));
+                                    youtube_search_empty : quick_command_empty));
                     return;
                 }
             }
-            String target = mFragment.getCurrentChannel();
+            String target = selectedChannel;
             if (target == null) {
-                onClientCommandError(mContext.getString(R.string.quick_command_no_target));
+                onClientCommandError(mContext.getString(quick_command_no_target));
                 return;
             }
             mFragment.getConnectionInfo().getChatUIData().getOrCreateChannelData(target)
                     .addHistoryMessage(text);
             mSendText.setText("");
-            Toast.makeText(mContext, R.string.quick_command_progress, Toast.LENGTH_SHORT).show();
+            Toast.makeText(mContext, quick_command_progress, Toast.LENGTH_SHORT).show();
             if (quickCommand == QuickCommandSettings.Command.YOUTUBE) {
                 YoutubeSearchHelper.search(query, new YoutubeSearchHelper.Callback() {
                     @Override public void onResult(String message) { sendQuickCommandResult(target, message); }
                     @Override public void onError() {
-                        onClientCommandError(mContext.getString(R.string.youtube_search_failed));
+                        onClientCommandError(mContext.getString(youtube_search_failed));
                     }
                 });
             } else {
@@ -433,7 +484,7 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
             return;
         }
         SendMessageHelper.sendMessage(mContext, mFragment.getConnectionInfo(),
-                mFragment.getCurrentChannel(), mSendText.getText(), this);
+                selectedChannel, draft, this);
     }
 
     private void sendCurrentReply(String trimmed) {
@@ -442,16 +493,16 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
         String channel = mCurrentChannel;
         MessageInfo original = mReplyTarget;
         ServerConnectionInfo connection = mFragment.getConnectionInfo();
-        if (channel == null || !Objects.equals(channel, mFragment.getCurrentChannel())
+        if (channel == null || !mFragment.canSendTo(channel)
                 || !connection.isConnected() || !(connection.getApiInstance() instanceof IRCConnection)) {
-            onClientCommandError(mContext.getString(R.string.reply_send_failed));
+            onClientCommandError(mContext.getString(reply_send_failed));
             return;
         }
         SpannableString draft = new SpannableString(mSendText.getText());
         // A command must never be accidentally sent as public reply text.
         if (trimmed.startsWith("/") || QuickCommandSettings.match(mContext, trimmed) != null
                 || draft.toString().indexOf('\n') >= 0 || draft.toString().indexOf('\r') >= 0) {
-            onClientCommandError(mContext.getString(R.string.reply_single_line));
+            onClientCommandError(mContext.getString(reply_single_line));
             return;
         }
         String body = IRCColorUtils.convertSpannableToIRCString(mContext, draft);
@@ -475,15 +526,14 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
                     mReplySending = false;
                     if (mFragment.getView() != null && mFragment.getSendMessageHelper() == this
                             && Objects.equals(channel, mCurrentChannel))
-                        onClientCommandError(mContext.getString(R.string.reply_send_failed));
+                        onClientCommandError(mContext.getString(reply_send_failed));
                 }));
     }
 
     private void sendQuickGame(QuickCommandSettings.Command command, String argument,
-                               String originalText) {
-        String target = mFragment.getCurrentChannel();
+                               String originalText, String target) {
         if (target == null) {
-            onClientCommandError(mContext.getString(R.string.quick_command_no_target));
+            onClientCommandError(mContext.getString(quick_command_no_target));
             return;
         }
         String trigger = QuickCommandSettings.getTrigger(mContext, command);
@@ -493,18 +543,18 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
             try {
                 sides = QuickGameCommand.parseSides(argument);
             } catch (IllegalArgumentException e) {
-                onClientCommandError(mContext.getString(R.string.quick_dice_invalid, trigger));
+                onClientCommandError(mContext.getString(quick_dice_invalid, trigger));
                 return;
             }
-            action = mContext.getString(R.string.quick_dice_action, sides,
+            action = mContext.getString(quick_dice_action, sides,
                     QuickGameCommand.roll(sides));
         } else {
             if (!argument.isEmpty()) {
-                onClientCommandError(mContext.getString(R.string.quick_coin_invalid, trigger));
+                onClientCommandError(mContext.getString(quick_coin_invalid, trigger));
                 return;
             }
-            action = mContext.getString(R.string.quick_coin_action, mContext.getString(
-                    QuickGameCommand.heads() ? R.string.quick_coin_heads : R.string.quick_coin_tails));
+            action = mContext.getString(quick_coin_action, mContext.getString(
+                    QuickGameCommand.heads() ? quick_coin_heads : quick_coin_tails));
         }
         if (!mFragment.getConnectionInfo().isConnected() &&
                 !mFragment.getConnectionInfo().isConnecting())
@@ -518,16 +568,16 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
     private void sendQuickCommandResult(String target, String message) {
         mFragment.getConnectionInfo().getApiInstance().sendMessage(target, message,
                 response -> mFragment.getActivity().runOnUiThread(() ->
-                        Toast.makeText(mContext, R.string.quick_command_sent,
+                        Toast.makeText(mContext, quick_command_sent,
                                 Toast.LENGTH_SHORT).show()),
                 error -> mFragment.getActivity().runOnUiThread(() ->
                         onClientCommandError(mContext.getString(
-                                R.string.quick_command_send_failed))));
+                                quick_command_send_failed))));
     }
 
     private void onServiceSendError(Exception error) {
         mFragment.getActivity().runOnUiThread(() ->
-                onClientCommandError(mContext.getString(R.string.service_message_send_failed)));
+                onClientCommandError(mContext.getString(service_message_send_failed)));
     }
 
     @Override
@@ -537,6 +587,8 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
 
     @Override
     public void onRawCommandExecuted(String clientCommand, String sentCommand) {
+        io.mrarm.irc.irc.AwayStateManager.get(mFragment.getConnectionInfo())
+                .noteRawAwayCommand(sentCommand);
         if (sentCommand.startsWith("QUIT ") || sentCommand.equals("QUIT")) {
             mFragment.getConnectionInfo().notifyUserExecutedQuit();
         }
@@ -547,11 +599,13 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
     @Override
     public void onNoCommandHandlerFound(String message) {
         ColoredTextBuilder builder = new ColoredTextBuilder();
-        builder.append(mContext.getString(R.string.command_error_not_found));
+        builder.append(mContext.getString(command_error_not_found));
         builder.append("  ");
-        builder.append(mContext.getString(R.string.command_send_raw), new ClickableSpan() {
+        builder.append(mContext.getString(command_send_raw), new ClickableSpan() {
             @Override
             public void onClick(View view) {
+                io.mrarm.irc.irc.AwayStateManager.get(mFragment.getConnectionInfo())
+                        .noteRawAwayCommand(message.substring(1));
                 ((IRCConnection) mFragment.getConnectionInfo().getApiInstance()).sendCommandRaw(
                         message.substring(1), null, null);
                 mClientCommandErrorContainer.setVisibility(View.GONE);
@@ -648,7 +702,7 @@ public class ChatFragmentSendMessageHelper implements SendMessageHelper.Callback
 
         @Override
         public boolean onCreateActionMode(ActionMode mode, Menu menu) {
-            mFormatMenuItem = menu.add(R.string.message_format)
+            mFormatMenuItem = menu.add(message_format)
                     .setIcon(R.drawable.ic_text_format);
             return true;
         }

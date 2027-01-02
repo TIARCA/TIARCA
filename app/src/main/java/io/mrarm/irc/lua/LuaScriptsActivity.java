@@ -259,7 +259,8 @@ public final class LuaScriptsActivity extends ThemedActivity {
                         Toast.makeText(this, R.string.lua_scripts_select_network,
                                 Toast.LENGTH_LONG).show();
                     } else if (selected.size() > LuaScriptStore.MAX_NETWORKS_PER_SCRIPT) {
-                        Toast.makeText(this, R.string.lua_scripts_too_many_servers,
+                        Toast.makeText(this, getString(R.string.lua_scripts_too_many_servers,
+                                LuaScriptStore.MAX_NETWORKS_PER_SCRIPT),
                                 Toast.LENGTH_LONG).show();
                     } else {
                         askPermission(script, selected);
@@ -297,7 +298,9 @@ public final class LuaScriptsActivity extends ThemedActivity {
         allowModeration.setChecked(script.enabled && script.allowModeration);
         content.addView(allowModeration);
         CheckBox allowStorage = new CheckBox(this);
-        allowStorage.setText(R.string.lua_scripts_storage_permission);
+        allowStorage.setText(getString(R.string.lua_scripts_storage_permission,
+                LuaScriptStorage.MAX_KEYS, LuaScriptStorage.MAX_VALUE_BYTES / 1024,
+                LuaScriptStorage.MAX_TOTAL_BYTES / 1024));
         allowStorage.setChecked(script.enabled && script.allowStorage);
         content.addView(allowStorage);
         ScrollView scroll = new ScrollView(this);

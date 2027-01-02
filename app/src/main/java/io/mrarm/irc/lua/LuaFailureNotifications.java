@@ -41,13 +41,11 @@ final class LuaFailureNotifications {
 
             NotificationManager manager = context.getSystemService(NotificationManager.class);
             if (manager == null || !manager.areNotificationsEnabled()) return;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                NotificationChannel channel = new NotificationChannel(CHANNEL,
-                        context.getString(R.string.lua_scripts_failure_channel),
-                        NotificationManager.IMPORTANCE_HIGH);
-                channel.setGroup(io.mrarm.irc.NotificationManager.getSystemNotificationChannelGroup(context));
-                manager.createNotificationChannel(channel);
-            }
+            NotificationChannel channel = new NotificationChannel(CHANNEL,
+                    context.getString(R.string.lua_scripts_failure_channel),
+                    NotificationManager.IMPORTANCE_HIGH);
+            channel.setGroup(io.mrarm.irc.NotificationManager.getSystemNotificationChannelGroup(context));
+            manager.createNotificationChannel(channel);
             Intent open = new Intent(context, LuaScriptsActivity.class);
             PendingIntent tap = PendingIntent.getActivity(context, 0, open,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);

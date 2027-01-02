@@ -9,6 +9,7 @@ import io.mrarm.chatlib.irc.dcc.DCCClientManager;
 import io.mrarm.chatlib.irc.dcc.DCCServerManager;
 import io.mrarm.chatlib.irc.dcc.DCCUtils;
 
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -59,7 +60,24 @@ public class MessageCommandHandler implements CommandHandler {
     public void handleLocal(ServerConnectionData connection, MessagePrefix sender, String command,
                             List<String> params, Map<String, String> tags, MessageInfo.DeliveryState state,
                             String error) throws InvalidMessageException {
-        handleWithState(connection, sender, command, params, tags, state, error);
+        // The sent message must always reach storage, even if identity routing fails.
+        List<Runnable> completions = new ArrayList<>();
+        if ("PRIVMSG".equals(command) && !params.isEmpty()) {
+            for (String nick : params.get(0).split(",")) {
+                try {
+                    Runnable completion = connection.beginPrivateLocalEcho(nick);
+                    if (completion != null) completions.add(completion);
+                } catch (RuntimeException ignored) { /* Do not lose the local echo. */ }
+            }
+        }
+        try {
+            handleWithState(connection, sender, command, params, tags, state, error);
+        } finally {
+            for (Runnable completion : completions) {
+                try { completion.run(); }
+                catch (RuntimeException ignored) { /* Keep the IRC connection usable. */ }
+            }
+        }
     }
 
     private void handleWithState(ServerConnectionData connection, MessagePrefix sender, String command,
@@ -116,7 +134,7 @@ public class MessageCommandHandler implements CommandHandler {
                         continue;
                 }
                 MessageInfo.Builder builder = new MessageInfo.Builder(
-                        observedSender(connection, sender, userUUID, channelData, automated), text, type);
+                        observedSender(connection,sender,userUUID,channelData,automated,state), text, type);
                 builder.setStatusMessage(connection.getSupportList()
                         .getStatusMessageChannel(rawChannel) != null);
                 channelData.addChatMessage(builder, tags, rawChannel, state, error);
@@ -127,12 +145,13 @@ public class MessageCommandHandler implements CommandHandler {
     }
 
     private MessageSenderInfo observedSender(ServerConnectionData connection, MessagePrefix sender,
-                                             UUID userUUID, ChannelData channel, boolean automated) {
+                                             UUID userUUID,ChannelData channel,boolean automated,MessageInfo.DeliveryState state) {
         ChannelData.Member member = channel == null || userUUID == null ? null :
                 channel.getMember(userUUID);
-        IrcIdentityCache.Identity identity = connection.getIdentityCache().get(sender.getNick());
-        boolean sameMask = identity != null && sender.getUser() != null && sender.getHost() != null &&
-                sender.getUser().equals(identity.ident) && sender.getHost().equalsIgnoreCase(identity.host);
+        boolean local=state!=MessageInfo.DeliveryState.NONE;
+        IrcIdentityCache.Identity identity=local?sender.getLocalIdentity():connection.getIdentityCache().get(sender.getNick());
+        boolean sameMask=identity!=null&&(local||(sender.getUser()!=null&&sender.getHost()!=null
+                &&sender.getUser().equals(identity.ident)&&sender.getHost().equalsIgnoreCase(identity.host)));
         String account = sameMask && identity.accountKnown ? (identity.account == null ? "*" : identity.account) : null;
         String realname = sameMask ? identity.realname : null;
         return new MessageSenderInfo(sender.getNick(), sender.getUser(), sender.getHost(),
@@ -174,7 +193,7 @@ public class MessageCommandHandler implements CommandHandler {
                 if (channelData == null)
                     continue;
                 MessageInfo.Builder builder = new MessageInfo.Builder(
-                        observedSender(connection, sender, userUUID, channelData, automated), args,
+                        observedSender(connection,sender,userUUID,channelData,automated,state), args,
                         MessageInfo.MessageType.ME);
                 builder.setStatusMessage(connection.getSupportList()
                         .getStatusMessageChannel(rawChannel) != null);

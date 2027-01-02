@@ -13,7 +13,6 @@ public class DCCServerManager implements DCCServer.SessionListener {
     private final Map<UploadKey, UploadEntry> uploads = new HashMap<>();
     private final Map<UploadKey, UploadEntry> portForwardedUploads = new HashMap<>();
     private final Map<UploadKey, UploadEntry> reverseUploads = new HashMap<>();
-    private final Set<Integer> reverseUploadIds = new HashSet<>();
     private final List<UploadListener> listeners = new ArrayList<>();
 
     public DCCServerManager(int socketLimit) {
@@ -60,11 +59,7 @@ public class DCCServerManager implements DCCServer.SessionListener {
         UploadKey key = new UploadKey(connection, user.toLowerCase(), filename, port);
         UploadEntry ent = new UploadEntry(key, server);
         synchronized (this) {
-            uploads.put(key, ent);
-            synchronized (listeners) {
-                for (UploadListener listener : listeners)
-                    listener.onUploadCreated(ent);
-            }
+            publishUpload(uploads, ent);
         }
         return ent;
     }
@@ -72,10 +67,10 @@ public class DCCServerManager implements DCCServer.SessionListener {
     public void setUploadPortForwarded(UploadEntry upload, int port) {
         UploadKey key = new UploadKey(upload.key.connection, upload.key.user, upload.key.fileName, port);
         synchronized (this) {
-            if (!uploads.containsKey(upload.key))
+            if (uploads.get(upload.key) != upload || upload.cancelled)
                 return;
             if (upload.portForwardKey != null)
-                portForwardedUploads.remove(upload.portForwardKey);
+                portForwardedUploads.remove(upload.portForwardKey, upload);
             upload.portForwardKey = key;
             portForwardedUploads.put(key, upload);
         }
@@ -89,13 +84,16 @@ public class DCCServerManager implements DCCServer.SessionListener {
             int id = getReverseUploadId();
             UploadKey key = new UploadKey(connection, user.toLowerCase(), filename, id);
             UploadEntry ent = new UploadEntry(key, server, id);
-            reverseUploadIds.add(id);
-            reverseUploads.put(key, ent);
-            synchronized (listeners) {
-                for (UploadListener listener : listeners)
-                    listener.onUploadCreated(ent);
-            }
+            publishUpload(reverseUploads, ent);
             return ent;
+        }
+    }
+
+    private void publishUpload(Map<UploadKey, UploadEntry> registry, UploadEntry entry) {
+        registry.put(entry.key, entry);
+        synchronized (listeners) {
+            for (UploadListener listener : listeners)
+                listener.onUploadCreated(entry);
         }
     }
 
@@ -132,6 +130,17 @@ public class DCCServerManager implements DCCServer.SessionListener {
     }
 
     public void cancelUpload(UploadEntry upload) {
+        cancelUploadIfActive(upload);
+    }
+
+    /** Returns false if another path has already claimed cancellation. */
+    public boolean cancelUploadIfActive(UploadEntry upload) {
+        if (upload == null) return false;
+        synchronized (this) {
+            if (upload.cancelled || (uploads.get(upload.key) != upload &&
+                    reverseUploads.get(upload.key) != upload)) return false;
+            upload.cancelled = true;
+        }
         if (upload.server != null) {
             try {
                 upload.server.close();
@@ -139,26 +148,25 @@ public class DCCServerManager implements DCCServer.SessionListener {
             }
         }
         synchronized (this) {
-            uploads.remove(upload.key);
+            uploads.remove(upload.key, upload);
             if (upload.portForwardKey != null)
-                portForwardedUploads.remove(upload.portForwardKey);
-            if (upload.reverseId != -1 && reverseUploads.remove(upload.key) != null) {
-                reverseUploadIds.remove(upload.reverseId);
-            }
+                portForwardedUploads.remove(upload.portForwardKey, upload);
+            if (upload.reverseId != -1)
+                reverseUploads.remove(upload.key, upload);
             synchronized (listeners) {
                 for (UploadListener listener : listeners)
                     listener.onUploadDestroyed(upload);
             }
         }
+        return true;
     }
 
     private synchronized int getReverseUploadId() {
         Random random = new Random();
         while (true) {
             int rand = random.nextInt() & Integer.MAX_VALUE;
-            if (rand == 0 || reverseUploadIds.contains(rand))
-                continue;
-            return rand;
+            if (rand != 0 && reverseUploads.values().stream().noneMatch(entry -> entry.reverseId == rand))
+                return rand;
         }
     }
 
@@ -184,6 +192,7 @@ public class DCCServerManager implements DCCServer.SessionListener {
         private UploadKey portForwardKey;
         private DCCServer server;
         private int reverseId;
+        private boolean cancelled;
 
         UploadEntry(UploadKey key, DCCServer server, int id) {
             this.key = key;

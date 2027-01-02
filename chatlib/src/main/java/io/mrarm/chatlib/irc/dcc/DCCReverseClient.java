@@ -12,7 +12,9 @@ public class DCCReverseClient implements Closeable {
 
     private FileChannel file;
     private ServerSocketChannel serverSocket;
-    private DCCClient client;
+    private SelectionKey serverKey;
+    private volatile DCCClient client;
+    private boolean closed;
     private long offset;
     private long size;
     private StateListener stateListener;
@@ -28,11 +30,12 @@ public class DCCReverseClient implements Closeable {
     }
 
     public synchronized int createServerSocket() throws IOException {
+        if (closed) throw new java.nio.channels.ClosedChannelException();
         if (serverSocket == null) {
             serverSocket = ServerSocketChannel.open();
             serverSocket.socket().bind(new InetSocketAddress(0));
             serverSocket.configureBlocking(false);
-            DCCIOHandler.getInstance().register(serverSocket, SelectionKey.OP_ACCEPT, (SelectionKey k) -> {
+            serverKey = DCCIOHandler.getInstance().register(serverSocket, SelectionKey.OP_ACCEPT, (SelectionKey k) -> {
                 if (k.isAcceptable())
                     doAccept();
             });
@@ -46,50 +49,67 @@ public class DCCReverseClient implements Closeable {
         return serverSocket.socket().getLocalPort();
     }
 
-    public synchronized DCCClient getClient() {
+    public DCCClient getClient() {
         return client;
     }
 
     @Override
-    public synchronized void close() {
-        try {
-            if (serverSocket != null)
-                serverSocket.close();
-        } catch (IOException ignored) {
+    public void close() {
+        ServerSocketChannel listener;
+        FileChannel destination;
+        DCCClient active;
+        StateListener callback;
+        synchronized (this) {
+            if (closed) return;
+            closed = true;
+            listener = serverSocket;
+            serverSocket = null;
+            if (serverKey != null) DCCIOHandler.getInstance().unregister(serverKey);
+            serverKey = null;
+            destination = file;
+            file = null;
+            active = client;
+            callback = stateListener;
         }
-        serverSocket = null;
         try {
-            if (file != null)
-                file.close();
-        } catch (IOException ignored) {
-        }
-        file = null;
-        if (client != null)
-            client.close();
-        client = null;
-
-        if (stateListener != null)
-            stateListener.onClosed(this);
+            if (listener != null) listener.close();
+        } catch (IOException ignored) { }
+        try {
+            if (destination != null) destination.close();
+        } catch (IOException ignored) { }
+        if (active != null) active.close();
+        if (callback != null) callback.onClosed(this);
     }
 
-    private synchronized void doAccept() throws IOException {
-        SocketChannel socket = serverSocket.accept();
-        if (socket == null)
-            return;
-        client = new DCCClient(file, offset, size);
-        client.setCloseListener((DCCClient client) -> {
-            if (stateListener != null)
-                stateListener.onClosed(this);
-        });
-        client.start(socket);
-        file = null; // we no longer own it
+    private void doAccept() throws IOException {
+        DCCClient accepted;
+        StateListener callback;
         try {
-            serverSocket.close();
-        } catch (IOException ignored) {
+            synchronized (this) {
+                if (closed || serverSocket == null) return;
+                SocketChannel socket = serverSocket.accept();
+                if (socket == null) return;
+                accepted = new DCCClient(file, offset, size);
+                client = accepted;
+                file = null; // ownership transferred even if start fails
+                accepted.setCloseListener(ignored -> close());
+                try {
+                    accepted.start(socket);
+                } catch (IOException | RuntimeException failure) {
+                    try { socket.close(); } catch (IOException ignored) { }
+                    throw failure;
+                }
+                if (serverKey != null) DCCIOHandler.getInstance().unregister(serverKey);
+                serverKey = null;
+                serverSocket.close();
+                serverSocket = null;
+                callback = stateListener;
+            }
+        } catch (IOException | RuntimeException failure) {
+            close();
+            throw failure;
         }
-        serverSocket = null;
-        if (stateListener != null)
-            stateListener.onClientConnected(this, client);
+        if (callback != null) callback.onClientConnected(this, accepted);
     }
 
     public interface StateListener {

@@ -7,21 +7,21 @@ public class FormatUtils {
     public static int getByteFormatUnit(long size) {
         int i;
         //noinspection StatementWithEmptyBody
-        for (i = 0; size > 1024 && i < BYTE_SIZE_SUFFIXES.length; i++, size /= 1024);
+        for (i = 0; size > 1024 && i < BYTE_SIZE_SUFFIXES.length - 1; i++, size /= 1024);
         return i;
     }
 
     public static String formatByteSize(long size, int unit) {
-        size = (size * 10) >> (10 * unit);
-        return (size / 10) + (size % 10 != 0 ? ("." + (size % 10)) : "") + BYTE_SIZE_SUFFIXES[unit];
+        int safeUnit = Math.max(0, Math.min(unit, BYTE_SIZE_SUFFIXES.length - 1));
+        long divisor = 1L << (10 * safeUnit);
+        long value = size / divisor;
+        long decimal = (size % divisor) * 10 / divisor;
+        return value + (decimal != 0 ? ("." + Math.abs(decimal)) : "") +
+                BYTE_SIZE_SUFFIXES[safeUnit];
     }
 
     public static String formatByteSize(long size) {
-        size *= 10;
-        int i;
-        //noinspection StatementWithEmptyBody
-        for (i = 0; size > 1024 * 10 && i < BYTE_SIZE_SUFFIXES.length; i++, size /= 1024);
-        return (size / 10) + (size % 10 != 0 ? ("." + (size % 10)) : "") + BYTE_SIZE_SUFFIXES[i];
+        return formatByteSize(size, getByteFormatUnit(size));
     }
 
 }

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="identity_archive_title">Archivo de identidades</string>
+    <string name="identity_archive_enable">Activar la recopilación pasiva de identidades en canales (actualmente desactivada)</string>
+    <string name="identity_archive_disable">Desactivar la recopilación pasiva de identidades en canales (actualmente activada)</string>
+    <string name="identity_archive_retention">Conservación del historial técnico: %1$d días</string>
+    <string name="identity_archive_retention_title">Conservación del historial técnico</string>
+    <string name="identity_archive_days">%1$d días</string>
+    <string name="identity_archive_clear">Eliminar archivo de identidades</string>
+    <string name="identity_archive_done">Archivo de identidades actualizado</string>
+    <string name="identity_archive_failed">No se pudo actualizar el archivo de identidades</string>
+    <string name="identity_archive_export">Exportar archivo</string>
+    <string name="identity_archive_export_done">Archivo de identidades exportado</string>
+    <string name="identity_archive_export_failed">No se pudo exportar el archivo de identidades</string>
+    <string name="identity_archive_import">Importar archivo</string>
+    <string name="identity_archive_import_confirm">¿Sustituir el archivo de identidades? Los servidores activos se desconectarán y permanecerán desconectados. Los mensajes privados se conservan, pero sus asociaciones pueden cambiar.</string>
+    <string name="identity_archive_import_done">Archivo de identidades importado</string>
+    <string name="identity_archive_import_failed">No se pudo importar; se conservó el archivo existente.</string>
+    <string name="identity_archive_import_wait">Importando archivo de identidades…</string>
+    <string name="identity_archive_import_pvt_conflict">Importación bloqueada: no se pueden asociar con seguridad las conversaciones privadas existentes. Se conservó el archivo actual.</string>
+    <string name="identity_archive_size_limit">Tamaño máximo del archivo: %1$s</string>
+    <string name="identity_archive_size_limit_title">Tamaño máximo del archivo de identidades</string>
+    <string name="identity_archive_size_limit_note">El límite usa las páginas ocupadas. Se conservan las observaciones recientes y las identidades vinculadas a chats privados, por lo que el archivo puede superar el límite.</string>
+    <string name="identity_archive_size_limit_confirm">Los datos antiguos de identidad sin protección pueden eliminarse automáticamente. ¿Continuar?</string>
+    <string name="identity_archive_expiry_title">Eliminar observaciones de identidad después de</string>
+    <string name="identity_archive_expiry_confirm">¿Eliminar observaciones de identidad sin protección con más de %1$d días? Se conservan los datos necesarios para los chats privados.</string>
+</resources>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_title_monochrome_mode">Wyświetlaj MODE w czerni i bieli</string>
+    <string name="pref_summary_monochrome_mode">Używaj neutralnego koloru zdarzeń dla MODE i pogrubiaj uczestników</string>
+    <string name="pref_title_monochrome_kick">Wyświetlaj KICK w czerni i bieli</string>
+    <string name="pref_summary_monochrome_kick">Używaj neutralnego koloru zdarzeń dla KICK i pogrubiaj uczestników</string>
+    <string name="pref_title_monochrome_quit">Wyświetlaj QUIT w czerni i bieli</string>
+    <string name="pref_summary_monochrome_quit">Używaj neutralnego koloru zdarzeń dla QUIT i pogrubiaj uczestnika</string>
+    <string name="pref_title_monochrome_join_part">Wyświetlaj JOIN/PART w czerni i bieli</string>
+    <string name="pref_summary_monochrome_join_part">Używaj neutralnego koloru zdarzeń dla JOIN i PART oraz pogrubiaj uczestników</string>
+</resources>

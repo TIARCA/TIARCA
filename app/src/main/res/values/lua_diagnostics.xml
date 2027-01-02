@@ -1,6 +1,6 @@
 <resources>
     <string name="lua_diag_title">Lua diagnostics (experimental)</string>
-    <string name="lua_diag_description">Official Lua 5.5.1 test. Each button runs in an isolated Android process without access to your IRC connections. Only predefined probes are supported; user scripting is not enabled yet.</string>
+    <string name="lua_diag_description">Official Lua 5.5.1 test. Each button runs in an isolated Android process without access to your IRC connections. This diagnostic screen runs only predefined probes.</string>
     <string name="lua_diag_arithmetic">Run interpreter (6 × 7)</string>
     <string name="lua_diag_denied">Check forbidden libraries</string>
     <string name="lua_diag_loop">Check infinite-loop limit</string>

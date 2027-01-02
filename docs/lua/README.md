@@ -11,4 +11,4 @@ For coding agents / Per gli agenti AI: [AGENTS.md](AGENTS.md).
 
 **Implementation and change history:** [Lua scripting MVP](../LUA_SCRIPTING_MVP.md). Source examples: [lua-examples](../lua-examples/). If an API is not listed, **do not assume it exists**. Scripts run in a constrained, isolated process and require explicit network and capability consent.
 
-**Redesign / Migrazione:** [Italiano](it/MIGRATION.md) · [English](en/MIGRATION.md) · [piano e benchmark](REDESIGN_PLAN.md). MVP notes are historical, not the current v2 contract.
+**Redesign / Migrazione:** [Italiano](it/MIGRATION.md) · [English](en/MIGRATION.md) · [storico e benchmark del redesign](REDESIGN_PLAN.md) · [roadmap corrente](NATIVE_CLEANUP_ROADMAP.md). MVP notes are historical, not the current v2 contract.

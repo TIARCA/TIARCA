@@ -33,9 +33,7 @@ public class KickCommandHandler implements CommandHandler {
 
         String channel = CommandHandler.getParamWithCheck(params, 0);
         String kicked = CommandHandler.getParamWithCheck(params, 1);
-        if (kicked.equalsIgnoreCase(connection.getUserNick())) {
-            connection.onChannelLeft(channel);
-        }
+        boolean self = kicked.equalsIgnoreCase(connection.getUserNick());
         try {
             UUID senderUUID = connection.getUserInfoApi().resolveUser(sender.getNick(), sender.getUser(),
                     sender.getHost(), null, null).get();
@@ -45,12 +43,12 @@ public class KickCommandHandler implements CommandHandler {
             String message = CommandHandler.getParamOrNull(params, 2);
 
             ChannelData channelData = connection.getJoinedChannelData(channel);
-            ChannelData.Member member = channelData.getMember(kickedUUID);
-            if (member != null)
-                channelData.removeMember(member);
+            if (!self) channelData.removeMember(kickedUUID);
             channelData.addMessage(new KickMessageInfo.Builder(senderInfo, kicked, message), tags);
+            if (self) connection.onChannelLeft(channel);
 
         } catch (NoSuchChannelException e) {
+            if (self) return;
             throw new InvalidMessageException("Invalid channel specified in a KICK message", e);
         } catch (InterruptedException | ExecutionException e) {
             throw new RuntimeException(e);

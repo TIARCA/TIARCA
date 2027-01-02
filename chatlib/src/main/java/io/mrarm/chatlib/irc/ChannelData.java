@@ -14,8 +14,7 @@ public class ChannelData {
     private String topic;
     private MessageSenderInfo topicSetBy;
     private Date topicSetOn;
-    private List<Member> members = new ArrayList<>();
-    private Map<UUID, Member> membersMap = new HashMap<>();
+    private final Map<UUID, Member> members = new LinkedHashMap<>();
     private final Object membersLock = new Object();
     private final List<ChannelInfoListener> infoListeners = new ArrayList<>();
     private Map<Character, Set<String>> modesList;
@@ -107,7 +106,7 @@ public class ChannelData {
 
     public List<Member> getMembers() {
         synchronized (membersLock) {
-            return members;
+            return new ArrayList<>(members.values());
         }
     }
 
@@ -121,8 +120,12 @@ public class ChannelData {
     /** Bounded copy for read-only scripting snapshots, never returns live list. */
     public List<Member> getMemberSnapshot(int limit) {
         synchronized (membersLock) {
-            return new ArrayList<>(members.subList(0, Math.min(
-                    members.size(), Math.max(0, limit))));
+            List<Member> result = new ArrayList<>(Math.min(members.size(), Math.max(0, limit)));
+            for (Member member : members.values()) {
+                if (result.size() >= limit) break;
+                result.add(member);
+            }
+            return result;
         }
     }
 
@@ -130,7 +133,7 @@ public class ChannelData {
         synchronized (membersLock) {
             List<NickWithPrefix> list = new ArrayList<>();
             List<UUID> nickRequestList = new ArrayList<>();
-            for (Member member : members)
+            for (Member member : members.values())
                 nickRequestList.add(member.getUserUUID());
             Map<UUID, String> nicks;
             try {
@@ -138,7 +141,7 @@ public class ChannelData {
             } catch (InterruptedException | ExecutionException e) {
                 throw new RuntimeException("Failed to retrieve channel nick list", e);
             }
-            for (Member member : members)
+            for (Member member : members.values())
                 list.add(new NickWithPrefix(nicks.get(member.getUserUUID()), member.getNickPrefixes()));
             return list;
         }
@@ -155,42 +158,43 @@ public class ChannelData {
     }
 
     public void addMember(Member member) {
-        connection.getUserInfoApi().setUserChannelPresence(member.getUserUUID(), name, true, null, null);
         synchronized (membersLock) {
-            members.add(member);
-            membersMap.put(member.getUserUUID(), member);
-            callMemberListChanged();
+            // Duplicate JOIN or a JOIN already included in NAMES must not
+            // append a second row or erase the existing member's modes.
+            if (members.containsKey(member.getUserUUID())) return;
+            members.put(member.getUserUUID(), member);
         }
+        connection.getNamesHandler().memberChanged(name, member.getUserUUID(), member);
+        callMemberListChanged();
     }
 
     public void removeMember(Member member) {
-        connection.getUserInfoApi().setUserChannelPresence(member.getUserUUID(), name, false, null, null);
+        removeMember(member.getUserUUID());
+    }
+
+    public void removeMember(UUID id) {
+        connection.getNamesHandler().memberChanged(name, id, null);
         synchronized (membersLock) {
-            members.remove(member);
-            membersMap.remove(member.getUserUUID());
-            callMemberListChanged();
+            if (members.remove(id) == null) return;
         }
+        callMemberListChanged();
     }
 
     public Member getMember(UUID userUUID) {
         synchronized (membersLock) {
-            return membersMap.get(userUUID);
+            return members.get(userUUID);
         }
     }
 
     public void setMembers(List<Member> members) {
         synchronized (membersLock) {
-            for (Member member : this.members) {
-                if (!members.contains(member))
-                    connection.getUserInfoApi().setUserChannelPresence(member.getUserUUID(), name, false, null, null);
-            }
-            membersMap.clear();
-            for (Member member : members) {
-                if (!this.members.contains(member))
-                    connection.getUserInfoApi().setUserChannelPresence(member.getUserUUID(), name, true, null, null);
-                membersMap.put(member.getUserUUID(), member);
-            }
-            this.members = members;
+            // NAMES is an authoritative snapshot; keep only the latest row
+            // for each UUID, while preserving the original roster order.
+            Map<UUID, Member> unique = new LinkedHashMap<>();
+            for (Member member : members)
+                unique.put(member.getUserUUID(), member);
+            this.members.clear();
+            this.members.putAll(unique);
         }
         callMemberListChanged();
     }
@@ -204,8 +208,8 @@ public class ChannelData {
     public void setMemberNickPrefixes(Member member, NickPrefixList prefixes) {
         synchronized (membersLock) {
             member.nickPrefixes = prefixes;
-            callMemberListChanged();
         }
+        callMemberListChanged();
     }
 
     public ModeList getFlagModes() {
@@ -354,7 +358,7 @@ public class ChannelData {
         if (!connection.getMessageFilterList().filterMessage(connection, name, message))
             return;
         try {
-            connection.getMessageStorageApi().addMessage(name, message, null, null).get();
+            connection.getMessageStorageApi().addMessageImmediate(name, message, null, null).get();
         } catch (ExecutionException | InterruptedException e) {
             throw new RuntimeException(e);
         }
@@ -362,6 +366,14 @@ public class ChannelData {
 
     public void addMessage(MessageInfo.Builder message, Map<String, String> tags) {
         addMessage(buildMessage(message, tags));
+    }
+
+    /** Prepare a filtered channel event for an explicit multi-channel write. */
+    public void collectMessage(MessageInfo.Builder builder, Map<String, String> tags,
+            List<io.mrarm.chatlib.message.WritableMessageStorageApi.Write> writes) {
+        MessageInfo message=buildMessage(builder,tags);
+        if(connection.getMessageFilterList().filterMessage(connection,name,message))
+            writes.add(new io.mrarm.chatlib.message.WritableMessageStorageApi.Write(name,message));
     }
 
     public void addChatMessage(MessageInfo.Builder builder, Map<String, String> tags,

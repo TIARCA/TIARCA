@@ -4,4 +4,4 @@ It supports multiple IRC networks, channels and private conversations, message h
 
 TIARCA is free and open source software released under the GNU GPLv3. It does not include advertising or analytics SDKs.
 
-Some optional features use external network services, including TMDB for movie lookup and SimosNap services for temporary media sharing. These features can be disabled or simply left unused.
+Some optional features use external network services. The !yt and !movie quick commands are enabled by default but can be disabled in settings. !yt searches YouTube and can fall back to Piped or Invidious instances, then returns YouTube links. !movie queries TMDB only after the user configures a personal API key. Media sharing can use SimosNap services for temporary content sharing.

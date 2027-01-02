@@ -10,6 +10,18 @@ public class MessagePrefix {
     private String nick;
     private String user;
     private String host;
+    private IrcIdentityCache.Identity localIdentity;
+
+    public MessagePrefix(ServerConnectionData data){
+        this(data.getUserNick()==null?"":data.getUserNick());
+        user=data.getUserUser();host=data.getUserHost();
+        IrcIdentityCache.Identity i=data.getIdentityCache().get(nick);
+        if(i!=null&&(user==null||user.equals(i.ident))&&(host==null||host.equalsIgnoreCase(i.host))){
+            localIdentity=i;user=i.ident;host=i.host;
+        }
+    }
+
+    public IrcIdentityCache.Identity getLocalIdentity(){return localIdentity;}
 
     public MessagePrefix(String prefix) {
         this.rawPrefix = prefix;

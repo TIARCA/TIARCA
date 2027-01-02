@@ -1,0 +1,37 @@
+// CI-only inventory using the same native Gradle report task as :dependencies.
+// Do not modify dependency resolution or the ordinary Android build.
+import org.gradle.api.tasks.diagnostics.DependencyReportTask
+
+gradle.projectsEvaluated {
+    def root = gradle.rootProject
+    // Init scripts can also run in included builds. Only the TIARCA root
+    // has both app and chatlib; missing root tasks still fail the CLI call.
+    if (root.findProject(':app') == null || root.findProject(':chatlib') == null) {
+        return
+    }
+    def flavor = root.findProperty('tiarcaInventoryFlavor')
+    if (!(flavor in ['standard', 'fdroid'])) {
+        throw new GradleException('Specify -PtiarcaInventoryFlavor=standard or fdroid')
+    }
+    def destination = root.file('build/dependency-audit')
+    destination.mkdirs()
+
+    def registerReport = { project, taskName, configurationName, reportName ->
+        project.tasks.register(taskName, DependencyReportTask) {
+            setConfigurations([project.configurations.getByName(configurationName)] as Set)
+            setOutputFile(new File(destination, reportName))
+        }
+    }
+
+    def app = root.project(':app')
+    registerReport(app, 'tiarcaReleaseRuntimeReport', "${flavor}ReleaseRuntimeClasspath",
+            "${flavor}-release-runtime.txt")
+    registerReport(app, 'tiarcaDebugRuntimeReport', "${flavor}DebugRuntimeClasspath",
+            "${flavor}-debug-runtime.txt")
+    registerReport(app, 'tiarcaUnitTestRuntimeReport', "${flavor}DebugUnitTestRuntimeClasspath",
+            "${flavor}-unit-test-runtime.txt")
+    if (flavor == 'standard') {
+        registerReport(root.project(':chatlib'), 'tiarcaTestRuntimeReport', 'testRuntimeClasspath',
+                'chatlib-test-runtime.txt')
+    }
+}

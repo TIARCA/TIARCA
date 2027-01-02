@@ -7,6 +7,15 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class ServerConfigDataTest {
+    @Test public void logicalNetworkSurvivesServerConfigurationSerialization() {
+        ServerConfigData data=new ServerConfigData();
+        data.name="IRCnet endpoint";data.network="IRCnet";data.address="one.example";
+        ServerConfigData restored=new com.google.gson.Gson().fromJson(
+                new com.google.gson.Gson().toJson(data),ServerConfigData.class);
+        assertEquals("IRCnet",restored.network);
+        assertEquals(data.uuid,restored.uuid);
+        assertEquals(data.address,restored.address);
+    }
     @Test public void migratesLegacyAddress() {
         ServerConfigData data = new ServerConfigData();
         data.address = "irc.example.net";

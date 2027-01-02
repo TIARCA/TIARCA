@@ -37,7 +37,7 @@ tiarca.on("message", function(event)
 end)
 ```
 
-Events may be dropped when queues fill or Android suspends/restarts processes. Do not use the timer for precise deadlines. Technical source: [LUA_SCRIPTING_MVP.md](../../LUA_SCRIPTING_MVP.md).
+Deliveries wait in a private on-disk FIFO. Storage-approved public observations for ordinary scripts may recover after restart without reactivating sends, sanctions or live queries of the previous session. Transient payloads expire with the process key. If both spools are unavailable, background producers are backpressured; unaccepted local commands must be retried. Timers are not precise alarms. Technical source: [LUA_SCRIPTING_MVP.md](../../LUA_SCRIPTING_MVP.md).
 
 V2: `event.sender` may be absent; authorized observed data, captured at receipt for live messages. Delivery depends on subscriptions. `identity` is not a new user command. [Migration](MIGRATION.md).
 

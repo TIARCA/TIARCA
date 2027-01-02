@@ -12,12 +12,14 @@ import androidx.fragment.app.Fragment;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.HashSet;
 import java.util.Set;
 
 import io.mrarm.chatlib.dto.ModeList;
 import io.mrarm.chatlib.dto.NickWithPrefix;
 import io.mrarm.chatlib.irc.ServerConnectionApi;
+import io.mrarm.chatlib.irc.IRCCaseMapping;
 import io.mrarm.irc.MainActivity;
 import io.mrarm.irc.R;
 import io.mrarm.irc.ServerConnectionInfo;
@@ -181,29 +183,40 @@ public class ChatSuggestionsAdapter extends SelectableRecyclerViewAdapter<ChatSu
 
     }
 
+    static void addUniqueUsers(List<Object> list, Set<String> added, Iterable<String> users,
+                               IRCCaseMapping mapping) {
+        for (String user : users) {
+            if (user != null && added.add(mapping.fold(user)))
+                list.add(user);
+        }
+    }
+
     private class MyFilter extends Filter {
 
         @Override
         protected FilterResults performFiltering(CharSequence constraint) {
             FilterResults ret = new FilterResults();
-            String str = constraint.toString().toLowerCase();
+            String str = constraint == null ? "" : constraint.toString().toLowerCase(Locale.ROOT);
             String mstr = str;
             if (str.length() > 0 && str.charAt(0) == '@')
                 mstr = str.substring(1);
             List<Object> list = new ArrayList<>();
             Set<String> added = new HashSet<>();
+            IRCCaseMapping mapping = mConnection.getApiInstance() instanceof ServerConnectionApi
+                    ? ((ServerConnectionApi) mConnection.getApiInstance()).getServerConnectionData()
+                            .getSupportList().getCaseMapping()
+                    : IRCCaseMapping.RFC1459;
             if (areMembersEnabled() && mMembers != null) {
                 for (NickWithPrefix member : mMembers) {
-                    if (member.getNick().regionMatches(true, 0, mstr, 0, mstr.length())) {
+                    if (member.getNick().regionMatches(true, 0, mstr, 0, mstr.length()) &&
+                            added.add(mapping.fold(member.getNick())))
                         list.add(member);
-                        added.add(member.getNick().toLowerCase());
-                    }
                 }
             }
             if (mServicesEnabled) {
                 for (String service : mConnection.getServiceNicks()) {
                     if (service.regionMatches(true, 0, mstr, 0, mstr.length()) &&
-                            added.add(service.toLowerCase()))
+                            added.add(mapping.fold(service)))
                         list.add(service);
                 }
             }
@@ -219,7 +232,9 @@ public class ChatSuggestionsAdapter extends SelectableRecyclerViewAdapter<ChatSu
             }
             if (areUsersEnabled()) {
                 try {
-                    list.addAll(mConnection.getApiInstance().getUserInfoApi().findUsers(str, null, null).get());
+                    addUniqueUsers(list, added,
+                            mConnection.getApiInstance().getUserInfoApi().findUsers(str, null, null).get(),
+                            mapping);
                 } catch (Exception ignored) {
                 }
             }

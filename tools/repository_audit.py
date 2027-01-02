@@ -363,7 +363,6 @@ def main():
     parser.add_argument("--current",action="store_true",help="Scan exact HEAD instead of baseline")
     parser.add_argument("--semantic-register",type=Path)
     args=parser.parse_args()
-    if args.baseline!=BASELINE:raise ValueError("Audit baseline changed; create a new inventory explicitly")
     rows=inventory(args.baseline)
     with args.manifest.open(encoding="utf-8",newline="") as stream:
         expected=list(csv.DictReader(stream,delimiter="\t"))

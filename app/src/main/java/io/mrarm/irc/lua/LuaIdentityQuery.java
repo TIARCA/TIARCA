@@ -1,4 +1,5 @@
 package io.mrarm.irc.lua;
+import io.mrarm.chatlib.irc.IrcIdentityCache.Identity;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -22,8 +23,38 @@ final class LuaIdentityQuery {
     final String kind, token, channel;
     final int offset, limit;
     final String nick, ident, host, account, prefix, auth;
-    private int pageNumber = 1;
     private boolean includeState;
+    // A continuation owns a single frozen, filtered roster. No global cache,
+    // no second scan and no reference to a previous connection after completion.
+    private RosterSnapshot snapshot;
+    private ChannelListSnapshot channelList;
+    private int expectedNext=-1;
+    private static final long IDLE_NANOS=180_000_000_000L;
+    private static final class RosterSnapshot {
+        final ServerConnectionData connection;
+        final ChannelData channel;
+        final ArrayList<String[]> rows;
+        final boolean complete;
+        long lastProgress;
+        RosterSnapshot(ServerConnectionData connection,ChannelData channel,
+                       ArrayList<String[]> rows,boolean complete) {
+            this.connection=connection;this.channel=channel;this.rows=rows;
+            this.complete=complete;lastProgress=System.nanoTime();
+        }
+    }
+
+    private static final class ChannelListSnapshot {
+        final ServerConnectionData connection;
+        final List<LuaChannelSnapshot.ChannelEntry> rows;
+        final boolean complete;
+        long lastProgress;
+        ChannelListSnapshot(ServerConnectionData data) {
+            connection=data;
+            rows=LuaChannelSnapshot.collect(data);
+            complete=rows.size()==data.getJoinedChannelList().size();
+            lastProgress=System.nanoTime();
+        }
+    }
 
     private LuaIdentityQuery(String kind, String token, String channel, int offset, int limit,
                              String nick, String ident, String host, String account,
@@ -39,8 +70,13 @@ final class LuaIdentityQuery {
             return null;
         String[] f = wire.split("\\t", -1);
         if (f.length < 2 || !valid(f[1], 64) || f[1].isEmpty()) return null;
-        if ("c".equals(f[0]) && f.length == 2 && channel.isEmpty())
-            return new LuaIdentityQuery("c", f[1], "", 0, 0, "", "", "", "", "", "");
+        if ("c".equals(f[0]) && (f.length==2||f.length==3) && channel.isEmpty()) {
+            try {
+                int offset=f.length==2?0:Integer.parseInt(f[2]);
+                if(offset<0)return null;
+                return new LuaIdentityQuery("c",f[1],"",offset,LuaChannelSnapshot.MAX_CHANNELS,"","","","","","");
+            } catch(NumberFormatException invalid){return null;}
+        }
         if (!valid(channel, 96) || channel.isEmpty() || channel.length() > 64) return null;
         if ("u".equals(f[0]) && f.length == 3 && valid(f[2], 95) &&
                 !f[2].isEmpty() && f[2].length() <= 64)
@@ -66,11 +102,11 @@ final class LuaIdentityQuery {
     /** Only local commands can initiate bulk work; a result can advance its own page. */
     boolean permitted(String event, String source, String resultMetadata, String resultToken) {
         boolean sameChannel = channel.equalsIgnoreCase(source);
-        if ("command".equals(event)) return source.isEmpty() || sameChannel || "c".equals(kind);
-        if ("identity".equals(event) && "r".equals(kind) && sameChannel &&
+        if ("command".equals(event)) return "c".equals(kind)?offset==0:source.isEmpty()||sameChannel;
+        if ("identity".equals(event) && ("r".equals(kind)||"c".equals(kind)) && sameChannel &&
                 token.equals(resultToken)) {
             String[] fields = resultMetadata.split(" ");
-            return fields.length == 5 && "r".equals(fields[0]) &&
+            return fields.length == 5 && kind.equals(fields[0]) &&
                     "ok".equals(fields[1]) && Integer.toString(offset).equals(fields[3]) &&
                     offset > 0;
         }
@@ -79,15 +115,25 @@ final class LuaIdentityQuery {
                 "nick".equals(event) || "kick".equals(event) || "ban".equals(event));
     }
 
-    /** A local command may authorize at most 256 pages; no self-triggered query loops. */
+    /** A local command authorizes one strictly advancing chain through a
+     * finite snapshot. A result can transfer its continuation only once. */
     boolean continues(LuaIdentityQuery previous) {
-        if (previous == null || previous.pageNumber >= 256 ||
+        if("c".equals(kind)) {
+            if(previous==null||!"c".equals(previous.kind)||previous.channelList==null||
+                    offset!=previous.expectedNext||offset<=previous.offset||!token.equals(previous.token))return false;
+            channelList=previous.channelList;
+            previous.channelList=null;previous.expectedNext=-1;
+            return true;
+        }
+        if (previous == null || previous.snapshot == null || offset!=previous.expectedNext ||
                 !"r".equals(previous.kind) || offset <= previous.offset ||
                 !channel.equalsIgnoreCase(previous.channel) || !token.equals(previous.token) ||
                 limit != previous.limit || !nick.equals(previous.nick) || !ident.equals(previous.ident) ||
                 !host.equals(previous.host) || !account.equals(previous.account) ||
                 !prefix.equals(previous.prefix) || !auth.equals(previous.auth) || includeState != previous.includeState) return false;
-        pageNumber = previous.pageNumber + 1;
+        snapshot=previous.snapshot;
+        previous.snapshot=null;
+        previous.expectedNext=-1;
         return true;
     }
 
@@ -110,26 +156,47 @@ final class LuaIdentityQuery {
     }
 
     Result execute(ServerConnectionData data) {
-        if (data == null) return unavailable();
+        if (data == null) {snapshot=null;channelList=null;return unavailable();}
         try {
             if ("c".equals(kind)) {
-                Result r = new Result();
-                r.channels = LuaChannelSnapshot.capture(data);
-                r.total = data.getJoinedChannelList().size();
-                r.complete = !r.channels.truncated && r.total == r.channels.names.size();
-                return r;
+                return channels(data);
             }
-            if (!data.getSupportList().getSupportedChannelTypes().contains(channel.charAt(0)))
+            if (!data.getSupportList().getSupportedChannelTypes().contains(channel.charAt(0))) {
+                snapshot=null;
                 return unavailable();
+            }
             ChannelData target = data.getJoinedChannelData(channel);
             if ("u".equals(kind)) return point(data, target);
             return roster(data, target);
         } catch (InterruptedException error) {
+            snapshot=null;channelList=null;
             Thread.currentThread().interrupt();
             return unavailable();
         } catch (Exception error) {
+            snapshot=null;channelList=null;
             return unavailable();
         }
+    }
+
+    private Result channels(ServerConnectionData data) {
+        if(channelList==null) {
+            if(offset!=0)return unavailable();
+            channelList=new ChannelListSnapshot(data);
+        }
+        ChannelListSnapshot current=channelList;
+        if(current.connection!=data||System.nanoTime()-current.lastProgress>=IDLE_NANOS) {
+            channelList=null;return unavailable();
+        }
+        Result r=new Result();
+        r.total=current.rows.size();r.complete=current.complete;
+        r.channels=LuaChannelSnapshot.page(current.rows,offset);
+        if(r.channels.truncated) {
+            expectedNext=offset+r.channels.names.size();
+            r.next=expectedNext;current.lastProgress=System.nanoTime();
+        } else {
+            expectedNext=-1;channelList=null;
+        }
+        return r;
     }
 
     private Result point(ServerConnectionData data, ChannelData target) throws Exception {
@@ -159,6 +226,14 @@ final class LuaIdentityQuery {
 
     private Result roster(ServerConnectionData data, ChannelData target) throws Exception {
         Result r = new Result();
+        if(snapshot!=null) {
+            if(snapshot.connection!=data||snapshot.channel!=target||
+                    System.nanoTime()-snapshot.lastProgress>=IDLE_NANOS) {
+                snapshot=null;
+                return unavailable();
+            }
+            return deliverPage(r);
+        }
         if (includeState && offset == 0) {
             r.channelState = new ArrayList<>();
             for (String[] row : target.snapshotObservedModes(64, 2048)) {
@@ -186,14 +261,33 @@ final class LuaIdentityQuery {
         }
         matches.sort(Comparator.comparing((String[] row) -> row[0].toLowerCase(Locale.ROOT))
                 .thenComparing(row -> row[0]));
-        r.total = matches.size();
-        int end = Math.min(r.total, offset + limit);
-        for (int i = offset; i < end; i++) addRow(r.users, matches.get(i));
-        if (end < r.total) r.next = end;
-        r.users.truncated = r.next >= 0 || !r.complete;
-        if (target.getMemberCount() != count) {
-            r.complete = false; r.users.truncated = true;
+        // A snapshot describes the capture, not changing live membership
+        // during delivery. Detect an incomplete initial collection as before.
+        if(target.getMemberCount()!=count)r.complete=false;
+        snapshot=new RosterSnapshot(data,target,matches,r.complete);
+        for(int i=0;i<Math.min(offset,matches.size());i++)matches.set(i,null);
+        return deliverPage(r);
+    }
+
+    private Result deliverPage(Result r) {
+        RosterSnapshot current=snapshot;
+        r.complete=current.complete;
+        r.total=current.rows.size();
+        int end=Math.min(r.total,offset+limit);
+        for(int i=offset;i<end;i++) {
+            addRow(r.users,current.rows.get(i));
+            // Retain only undelivered values, not previously returned identities.
+            current.rows.set(i,null);
         }
+        if(end<r.total) {
+            expectedNext=end;
+            r.next=end;
+            current.lastProgress=System.nanoTime();
+        } else {
+            expectedNext=-1;
+            snapshot=null;
+        }
+        r.users.truncated=r.next>=0||!r.complete;
         return r;
     }
 
@@ -225,13 +319,14 @@ final class LuaIdentityQuery {
         users.realnames.add(row[5]);
     }
 
-    private static String[] entry(ServerConnectionData data, ChannelData.Member member, String nick) {
+    /** Serialize only observed identity fields within the IPC byte budget. */
+    static String[] entry(ServerConnectionData data, ChannelData.Member member, String nick) {
         if (nick == null || nick.isEmpty() || !valid(nick, 95)) return null;
-        String prefix = member.getNickPrefixes() == null ? "" : safe(member.getNickPrefixes().toString(), 31);
-        IrcIdentityCache.Identity i = data.getIdentityCache().get(nick);
-        return new String[]{nick, prefix, i == null ? "" : safe(i.ident, 95),
-                i == null ? "" : safe(i.host, 255), account(i),
-                i != null && valid(i.realname, 256) ? "1" + i.realname : ""};
+        String prefix = member.getNickPrefixes() == null ? "" : member.getNickPrefixes().toString();
+        Identity i = data.getIdentityCache().get(nick);
+        return new String[]{nick, safe(prefix,31), safe(i==null?"":i.ident,95),
+                safe(i==null?"":i.host,255), safe(account(i),95),
+                i!=null&&valid(i.realname,256)?"1"+i.realname:""};
     }
 
     /**
@@ -248,16 +343,21 @@ final class LuaIdentityQuery {
         IrcIdentityCache cache = data.getIdentityCache();
         IRCCaseMapping mapping = data.getSupportList().getCaseMapping();
         java.util.HashSet<String> seen = new java.util.HashSet<>();
-        int checked = 0;
+        // The event's bounded text is the input, not a fixed word count.
+        // Keep only verified mentions within the existing IPC row capacity.
         for (String token : text.split("\\s+")) {
-            if (++checked > 64 || out.fields.size() >= 32 * LuaUserSnapshot.FIELDS) break;
             String candidate = token.replaceFirst("[,:;.!?]+$", "");
             if (candidate.isEmpty() || candidate.length() > 64 ||
                     !valid(candidate, 95) || mapping.equals(candidate, sender) ||
                     !seen.add(candidate)) continue;
             String observed = cache.sharedMemberNick(channel, candidate);
-            if (observed != null && mapping.equals(candidate, observed))
+            if (observed != null && mapping.equals(candidate, observed)) {
+                if(out.fields.size()>=LuaUserSnapshot.MAX_USERS*LuaUserSnapshot.FIELDS) {
+                    out.truncated=true;
+                    break;
+                }
                 Collections.addAll(out.fields, candidate, "", "", "", "");
+            }
         }
         return out;
     }
@@ -270,7 +370,7 @@ final class LuaIdentityQuery {
                     !data.getSupportList().getSupportedChannelTypes().contains(channel.charAt(0))) return null;
             ChannelData target = data.getJoinedChannelData(channel);
             String ident = safe(sender.getUser(), 95), host = safe(sender.getHost(), 255);
-            IrcIdentityCache.Identity observed = data.getIdentityCache().get(sender.getNick());
+            Identity observed = data.getIdentityCache().get(sender.getNick());
             String realname = observed != null && observed.realname != null && !ident.isEmpty() && !host.isEmpty() &&
                     ident.equals(observed.ident) && host.equalsIgnoreCase(observed.host) &&
                     valid(observed.realname, 256) ? "1" + observed.realname : "";
@@ -283,7 +383,7 @@ final class LuaIdentityQuery {
             }
             ChannelData.Member member = target.getMember(sender.getUserUUID());
             if (member == null) return null; // Never imply an absent user's privilege is known.
-            IrcIdentityCache.Identity i = data.getIdentityCache().get(sender.getNick());
+            Identity i = data.getIdentityCache().get(sender.getNick());
             String acct = i != null && !ident.isEmpty() && !host.isEmpty() &&
                     ident.equals(i.ident) && host.equalsIgnoreCase(i.host) ? account(i) : "";
             String prefix = sender.getNickPrefixes() == null ?
@@ -293,7 +393,7 @@ final class LuaIdentityQuery {
         } catch (Exception unavailable) { return null; }
     }
 
-    private static String account(IrcIdentityCache.Identity i) {
+    private static String account(Identity i) {
         return i == null ? "" : i.account != null ? safe(i.account, 95) : i.accountKnown ? "*" : "";
     }
 

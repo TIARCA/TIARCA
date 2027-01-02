@@ -41,6 +41,10 @@ public class InterfaceSettingsRefreshStateTest {
                 MessageFormatSettings.PREF_MESSAGE_AVATARS));
         assertTrue(InterfaceSettingsRefreshState.isRefreshRelevantPreference(
                 RightClockSettings.PREF_MESSAGE_TIME_RIGHT));
+        assertTrue(InterfaceSettingsRefreshState.isRefreshRelevantPreference(
+                MessageFormatSettings.PREF_SHOW_NICK_PREFIXES));
+        assertTrue(InterfaceSettingsRefreshState.isRefreshRelevantPreference(
+                ChatBackgroundSettings.PREF_FOCUS_X));
         assertFalse(InterfaceSettingsRefreshState.isRefreshRelevantPreference(
                 "unrelated_setting"));
     }

@@ -16,6 +16,7 @@ public class DCCServer implements Closeable {
 
     private final FileChannelFactory fileFactory;
     private ServerSocketChannel serverSocket;
+    private SelectionKey serverKey;
     private final List<SessionListener> sessionListeners = new ArrayList<>();
     private final int socketLimit;
     private final List<UploadSession> sessions = new ArrayList<>();
@@ -43,7 +44,7 @@ public class DCCServer implements Closeable {
             serverSocket = ServerSocketChannel.open();
             serverSocket.socket().bind(new InetSocketAddress(0));
             serverSocket.configureBlocking(false);
-            DCCIOHandler.getInstance().register(serverSocket, SelectionKey.OP_ACCEPT, (SelectionKey k) -> {
+            serverKey = DCCIOHandler.getInstance().register(serverSocket, SelectionKey.OP_ACCEPT, (SelectionKey k) -> {
                 if (k.isAcceptable())
                     doAccept();
             });
@@ -63,12 +64,15 @@ public class DCCServer implements Closeable {
 
     @Override
     public void close() throws IOException {
+        if (serverKey != null) DCCIOHandler.getInstance().unregister(serverKey);
         if (serverSocket != null)
             serverSocket.close();
+        List<UploadSession> closing;
         synchronized (sessions) {
-            for (UploadSession session : sessions)
-                session.close();
+            closing = new ArrayList<>(sessions);
         }
+        for (UploadSession session : closing)
+            session.close();
     }
 
     void doAccept() throws IOException {
@@ -78,7 +82,7 @@ public class DCCServer implements Closeable {
         if (socket == null)
             return;
         System.out.println("Accepted DCC connection from: " + socket.socket().getRemoteSocketAddress().toString());
-        new UploadSession(fileFactory.open(), socket, offset);
+        openSession(socket);
     }
 
     public boolean startReverseUpload(String ip, int port) throws IOException {
@@ -88,8 +92,20 @@ public class DCCServer implements Closeable {
         SocketChannel socket = SocketChannel.open(new InetSocketAddress(ip, port));
         if (socket == null)
             return false;
-        new UploadSession(fileFactory.open(), socket, offset);
+        openSession(socket);
         return true;
+    }
+
+    private void openSession(SocketChannel socket) throws IOException {
+        FileChannel file = null;
+        try {
+            file = fileFactory.open();
+            new UploadSession(file, socket, offset);
+        } catch (IOException | RuntimeException failure) {
+            try { socket.close(); } catch (IOException ignored) { }
+            if (file != null) try { file.close(); } catch (IOException ignored) { }
+            throw failure;
+        }
     }
 
 
@@ -99,21 +115,34 @@ public class DCCServer implements Closeable {
         private final ByteBuffer readBuffer = ByteBuffer.allocateDirect(1024);
         private final FileChannel file;
         private SelectionKey selectionKey;
+        private boolean closed;
         private final AtomicLong ackedSize = new AtomicLong();
         private final long totalSize;
         private final SocketChannel socket;
         private final SocketAddress remoteAddress;
 
-        private DCCIOHandler.SelectHandler selectionKeyHandler = (SelectionKey k) -> {
-            if ((k.readyOps() & SelectionKey.OP_READ) != 0)
-                doRead();
-            if (!k.isValid()) {
+        private final DCCIOHandler.SelectHandler selectionKeyHandler = this::onSelect;
+
+        private void onSelect(SelectionKey key) throws IOException {
+            try {
+                if ((key.readyOps() & SelectionKey.OP_READ) != 0)
+                    doRead();
+                if (!key.isValid()) {
+                    close();
+                    return;
+                }
+                if (key.isWritable()) {
+                    doWrite();
+                    if (key.isValid() && !file.isOpen() && buffer.position() == 0) {
+                        if (ackedSize.get() >= totalSize) close();
+                        else key.interestOps(SelectionKey.OP_READ);
+                    }
+                }
+            } catch (IOException failure) {
                 close();
-                return;
+                throw failure;
             }
-            if (k.isWritable())
-                doWrite();
-        };
+        }
 
         UploadSession(FileChannel file, SocketChannel socket, long startPos) throws IOException {
             try {
@@ -126,19 +155,18 @@ public class DCCServer implements Closeable {
                 this.socket = socket;
                 socket.configureBlocking(false);
                 remoteAddress = socket.socket().getRemoteSocketAddress();
-                selectionKey = DCCIOHandler.getInstance().register(socket,
-                        SelectionKey.OP_READ | SelectionKey.OP_WRITE, selectionKeyHandler);
+                synchronized (this) {
+                    selectionKey = DCCIOHandler.getInstance().register(socket,
+                            SelectionKey.OP_READ | SelectionKey.OP_WRITE, selectionKeyHandler);
+                    synchronized (sessions) { sessions.add(this); }
+                    synchronized (sessionListeners) {
+                        for (SessionListener listener : sessionListeners)
+                            listener.onSessionCreated(DCCServer.this, this);
+                    }
+                }
             } catch (IOException e) {
                 close();
                 throw e;
-            }
-
-            synchronized (sessions) {
-                sessions.add(this);
-            }
-            synchronized (sessionListeners) {
-                for (SessionListener listener : sessionListeners)
-                    listener.onSessionCreated(DCCServer.this, this);
             }
         }
 
@@ -161,10 +189,9 @@ public class DCCServer implements Closeable {
         @Override
         public void close() {
             System.out.println("Closed DCC connection");
-            synchronized (sessions) {
-                sessions.remove(this);
-            }
             synchronized (this) {
+                if (closed) return;
+                closed = true;
                 if (selectionKey != null)
                     DCCIOHandler.getInstance().unregister(selectionKey);
                 selectionKey = null;
@@ -180,7 +207,11 @@ public class DCCServer implements Closeable {
             } catch (IOException ignored) {
             }
 
-            synchronized (sessionListeners) {
+            boolean removed;
+            synchronized (sessions) {
+                removed = sessions.remove(this);
+            }
+            if (removed) synchronized (sessionListeners) {
                 for (SessionListener listener : sessionListeners)
                     listener.onSessionDestroyed(DCCServer.this, this);
             }
@@ -193,7 +224,7 @@ public class DCCServer implements Closeable {
                 while (readBuffer.remaining() >= 4) {
                     long cnt = readBuffer.getInt() & 0xffffffffL;
                     ackedSize.set(cnt);
-                    if (file == null && cnt >= totalSize) {
+                    if (!file.isOpen() && cnt >= totalSize) {
                         close();
                         return;
                     }

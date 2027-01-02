@@ -9,6 +9,7 @@
         style="@style/EditServerItemContainer">
 
         <ImageView
+            android:contentDescription="@null"
             android:id="@+id/server_simple_auth_icon"
             style="@style/EditServerIcon.TextInput"
             app:srcCompat="@drawable/ic_server_password" />
@@ -58,6 +59,7 @@
         style="@style/EditServerItemContainer">
 
         <ImageView
+            android:contentDescription="@null"
             android:id="@+id/server_simple_channels_icon"
             style="@style/EditServerIcon.TextInput"
             app:srcCompat="@drawable/ic_list" />

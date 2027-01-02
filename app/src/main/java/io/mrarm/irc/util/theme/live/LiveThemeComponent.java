@@ -5,6 +5,8 @@ import android.content.ContextWrapper;
 import android.content.res.ColorStateList;
 import android.content.res.Resources;
 import android.util.TypedValue;
+import android.view.View;
+import android.content.res.XmlResourceParser;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -33,15 +35,23 @@ public class LiveThemeComponent {
         return mContext;
     }
 
-    public void setLiveThemeManager(LiveThemeManager mgr) {
-        mLiveThemeManager = mgr;
-        if (mgr == null)
-            return;
-        for (Map.Entry<Integer, List<LiveThemeManager.ColorPropertyApplier>> e :
-             mColors.entrySet()) {
-            for (LiveThemeManager.ColorPropertyApplier v : e.getValue())
-                mgr.addColorProperty(e.getKey(), v);
-        }
+    /** Hold subscriptions only while the widget is attached. RecyclerView
+     * can detach, cache and reattach the same widget without leaking it. */
+    public void bind(View view,LiveThemeManager manager) {
+        view.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) {setManager(manager);}
+            @Override public void onViewDetachedFromWindow(View v) {setManager(null);}
+        });
+        if(view.isAttachedToWindow())setManager(manager);
+    }
+
+    private void setManager(LiveThemeManager manager) {
+        if(mLiveThemeManager==manager)return;
+        if(mLiveThemeManager!=null)mColors.forEach((res,list)->
+                list.forEach(callback->mLiveThemeManager.removeColorProperty(res,callback)));
+        mLiveThemeManager=manager;
+        if(manager!=null)mColors.forEach((res,list)->
+                list.forEach(callback->manager.addColorProperty(res,callback)));
     }
 
     public LiveThemeManager getLiveThemeManager() {
@@ -68,8 +78,9 @@ public class LiveThemeComponent {
                         (android.view.ContextThemeWrapper) context);
             }
             ThemeManager.ThemeResInfo t = ThemeManager.getInstance(context).getCurrentTheme();
-            if (childResId == t.getThemeResId() || childResId == t.getThemeNoActionBarResId())
-                childResId = R.style.LiveThemeHelperTheme;
+            if(context instanceof android.app.Activity
+                    ||(t!=null&&(childResId==t.getThemeResId()||childResId==t.getThemeNoActionBarResId())))
+                childResId=R.style.LiveThemeHelperTheme;
             if (childResId != 0) {
                 Resources.Theme newTheme = context.getResources().newTheme();
                 newTheme.setTo(baseTheme);
@@ -95,17 +106,18 @@ public class LiveThemeComponent {
             return false;
         if (typedValue.type >= TypedValue.TYPE_FIRST_COLOR_INT &&
                 typedValue.type <= TypedValue.TYPE_LAST_COLOR_INT) {
-            addColorProperty(typedValue.resourceId, applier);
+            if(applier!=null)addColorProperty(typedValue.resourceId,applier);
+            else if(colorStateListApplier!=null)addColorProperty(typedValue.resourceId,
+                    color->colorStateListApplier.onColorStateListChanged(ColorStateList.valueOf(color)));
             return true;
         } else if (typedValue.type != TypedValue.TYPE_NULL && colorStateListApplier != null) {
-            try {
+            try (XmlResourceParser parser=mContext.getResources().getXml(typedValue.resourceId)) {
                 ThemedColorStateList th = ThemedColorStateList.createFromXml(
-                        mContext.getResources(),
-                        mContext.getResources().getXml(typedValue.resourceId), getTheme());
+                        mContext.getResources(),parser,getTheme());
                 th.attachToComponent(this, () ->
                         colorStateListApplier.onColorStateListChanged(th.createColorStateList()));
             } catch (Exception e) {
-                e.printStackTrace();
+                return false;
             }
             return true;
         }
@@ -119,12 +131,8 @@ public class LiveThemeComponent {
 
 
     public void addColorProperty(int res, LiveThemeManager.ColorPropertyApplier applier) {
-        List<LiveThemeManager.ColorPropertyApplier> appliers = mColors.get(res);
-        if (appliers == null) {
-            appliers = new ArrayList<>();
-            mColors.put(res, appliers);
-        }
-        appliers.add(applier);
+        if(res==0||applier==null)return;
+        mColors.computeIfAbsent(res,ignored->new ArrayList<>()).add(applier);
         if (mLiveThemeManager != null)
             mLiveThemeManager.addColorProperty(res, applier);
     }

@@ -132,6 +132,23 @@ public class AppearancePresetManagerTest {
     }
 
     @Test
+    public void softUsesGraphicLayoutAndAtkinsonWithRightClock() {
+        manager.applyPreset(AppearancePreset.SOFT);
+        assertEquals("soft_dark", preferences.getString(AppSettings.PREF_THEME, null));
+        assertEquals(AppearancePreset.SOFT, manager.getCurrentPreset());
+        assertEquals(AppearancePresetManager.FONT_ATKINSON_HYPERLEGIBLE_NEXT,
+                preferences.getString(ChatSettings.PREF_FONT, null));
+        assertTrue(preferences.getBoolean(MessageFormatSettings.PREF_MESSAGE_AVATARS, false));
+        assertTrue(preferences.getBoolean(RightClockSettings.PREF_MESSAGE_TIME_RIGHT, false));
+        assertEquals("HH:mm", MessageBuilder.getInstance(context).getMessageTimeFormat().toPattern());
+        assertHasPrefixChip(MessageBuilder.getInstance(context).getMessageFormat());
+        assertHasPrefixChip(MessageBuilder.getInstance(context).getMentionMessageFormat());
+        assertHasPrefixChip(MessageBuilder.getInstance(context).getActionMessageFormat());
+        assertHasPrefixChip(MessageBuilder.getInstance(context).getActionMentionMessageFormat());
+        assertHasPrefixChip(MessageBuilder.getInstance(context).getNoticeMessageFormat());
+    }
+
+    @Test
     public void terminalUsesCompactSystemMonospaceAndVisiblePrefixes() {
         manager.applyPreset(AppearancePreset.TERMINAL);
 
@@ -240,6 +257,30 @@ public class AppearancePresetManagerTest {
         Spanned event = (Spanned) MessageBuilder.getInstance(context).getEventMessageFormat();
         for (StyleSpan span : event.getSpans(0, event.length(), StyleSpan.class))
             assertFalse(span.getStyle() == Typeface.ITALIC);
+    }
+
+    @Test
+    public void presetObserversSeeTheCompleteSelectionInEveryCallback() {
+        manager.applyPreset(AppearancePreset.IRC_LIGHT);
+        java.util.concurrent.atomic.AtomicInteger observed = new java.util.concurrent.atomic.AtomicInteger();
+        SharedPreferences.OnSharedPreferenceChangeListener listener = (prefs, key) -> {
+            if (!AppearancePresetManager.isAppearancePreference(key)) return;
+            assertEquals(AppearancePreset.TERMINAL.getId(),
+                    prefs.getString(AppearancePresetManager.PREF_APPEARANCE_PRESET, null));
+            assertEquals("terminal_dark", prefs.getString(AppSettings.PREF_THEME, null));
+            assertEquals("monospace", prefs.getString(ChatSettings.PREF_FONT, null));
+            assertEquals(10, prefs.getInt(ChatSettings.PREF_FONT_SIZE, -1));
+            assertEquals("[HH:mm:ss]", prefs.getString(MessageFormatSettings.PREF_MESSAGE_TIME_FORMAT, null));
+            assertFalse(prefs.getBoolean(MessageFormatSettings.PREF_MESSAGE_AVATARS, true));
+            observed.incrementAndGet();
+        };
+        preferences.registerOnSharedPreferenceChangeListener(listener);
+        try {
+            manager.applyPreset(AppearancePreset.TERMINAL);
+            assertTrue(observed.get() > 0);
+        } finally {
+            preferences.unregisterOnSharedPreferenceChangeListener(listener);
+        }
     }
 
     @Test

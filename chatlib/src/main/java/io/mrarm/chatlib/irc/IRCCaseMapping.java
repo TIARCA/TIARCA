@@ -38,6 +38,17 @@ public enum IRCCaseMapping {
         return false;
     }
 
+    public String fold(String value) {
+        char[] chars = null;
+        for (int i = 0; i < value.length(); i++) {
+            char c = fold(value.charAt(i));
+            if (c == value.charAt(i)) continue;
+            if (chars == null) chars = value.toCharArray();
+            chars[i] = c;
+        }
+        return chars == null ? value : new String(chars);
+    }
+
     private char fold(char character) {
         if (character >= 'A' && character <= 'Z')
             character = (char) (character + ('a' - 'A'));

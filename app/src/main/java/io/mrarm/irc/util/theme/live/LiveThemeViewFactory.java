@@ -5,75 +5,73 @@ import android.util.AttributeSet;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.TextView;
+import android.widget.EditText;
+import android.widget.CompoundButton;
 
-public class LiveThemeViewFactory implements LayoutInflater.Factory2 {
+import androidx.appcompat.widget.AppCompatTextView;
+import androidx.appcompat.widget.AppCompatEditText;
+import androidx.appcompat.widget.AppCompatButton;
+import androidx.appcompat.widget.AppCompatCheckBox;
+import androidx.appcompat.widget.AppCompatCheckedTextView;
 
-    private LiveThemeManager mLiveThemeManager;
-    private LayoutInflater.Factory2 mParentFactory;
+import com.google.android.material.appbar.AppBarLayout;
+import com.google.android.material.tabs.TabLayout;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
 
-    public LiveThemeViewFactory(LiveThemeManager liveThemeManager,
-                                LayoutInflater.Factory2 parentFactory) {
-        mLiveThemeManager = liveThemeManager;
-        mParentFactory = parentFactory;
+import io.mrarm.irc.R;
+import io.mrarm.irc.util.AppFontManager;
+
+/** The editor uses ordinary widgets with lifecycle-bound preview colors. */
+public final class LiveThemeViewFactory implements LayoutInflater.Factory2 {
+    private final LiveThemeManager manager;
+    private final LayoutInflater.Factory2 parentFactory;
+
+    public LiveThemeViewFactory(LiveThemeManager manager, LayoutInflater.Factory2 parentFactory) {
+        this.manager=manager;
+        this.parentFactory=parentFactory;
     }
 
-    public void setLiveThemeManager(LiveThemeManager liveThemeManager) {
-        this.mLiveThemeManager = liveThemeManager;
-    }
+    public LiveThemeManager getLiveThemeManager() {return manager;}
 
-    public LiveThemeManager getLiveThemeManager() {
-        return mLiveThemeManager;
-    }
-
-    @Override
-    public View onCreateView(View parent, String name, Context context, AttributeSet attrs) {
-        if (mLiveThemeManager != null) {
-            if (name.equals("android.support.v7.widget.AlertDialogLayout"))
-                ThemedAlertDialog.applyTheme(parent, mLiveThemeManager);
-            if (name.equals("TextView"))
-                return new ThemedTextView(context, attrs, mLiveThemeManager);
-            if (name.equals("EditText"))
-                return new ThemedEditText(context, attrs, mLiveThemeManager);
-            if (name.equals("Button"))
-                return new ThemedButton(context, attrs, mLiveThemeManager);
-            if (name.equals("CheckBox"))
-                return new ThemedCheckBox(context, attrs, mLiveThemeManager);
-            if (name.equals("CheckedTextView"))
-                return new ThemedCheckedTextView(context, attrs, mLiveThemeManager);
-            if (name.equals("android.support.design.widget.TextInputEditText"))
-                return new ThemedTextInputEditText(context, attrs, mLiveThemeManager);
-            if (name.equals("android.support.design.widget.ThemedTextInputLayout"))
-                return new ThemedTextInputLayout(context, attrs, mLiveThemeManager);
-            if (name.equals("android.support.v7.widget.DialogTitle")) {
-                View v;
-                try {
-                    v = (View) Class.forName(name).getConstructor(Context.class, AttributeSet.class)
-                            .newInstance(context, attrs);
-                } catch (Exception e) {
-                    return null;
-                }
-                int defStyleAttr = android.R.attr.textViewStyle;
-                LiveThemeComponent c = new LiveThemeComponent(v.getContext());
-                ThemedView.setupTheming(v, c, attrs, defStyleAttr);
-                ThemedTextView.setupTheming((TextView) v, c, attrs, defStyleAttr);
-                c.setLiveThemeManager(mLiveThemeManager);
-                return v;
+    @Override public View onCreateView(View parent,String name,Context context,AttributeSet attrs) {
+        if(manager!=null) {
+            View view;
+            int style=0, fallback=0;
+            switch(name) {
+                case "TextView": view=new AppCompatTextView(context,attrs);style=android.R.attr.textViewStyle;break;
+                case "EditText": view=new AppCompatEditText(context,attrs);style=R.attr.editTextStyle;break;
+                case "Button": view=new AppCompatButton(context,attrs);style=R.attr.buttonStyle;break;
+                case "CheckBox": view=new AppCompatCheckBox(context,attrs);style=R.attr.checkboxStyle;break;
+                case "CheckedTextView": view=new AppCompatCheckedTextView(context,attrs);style=R.attr.checkedTextViewStyle;break;
+                case "com.google.android.material.textfield.TextInputEditText":
+                    view=new TextInputEditText(context,attrs);style=R.attr.editTextStyle;break;
+                case "com.google.android.material.textfield.TextInputLayout":
+                    view=new TextInputLayout(context,attrs);break;
+                case "androidx.appcompat.widget.Toolbar":
+                    return new ThemedToolbar(context,attrs,manager);
+                case "com.google.android.material.appbar.AppBarLayout":
+                    view=new AppBarLayout(context,attrs);fallback=R.style.Widget_Design_AppBarLayout;break;
+                case "com.google.android.material.tabs.TabLayout":
+                    view=new TabLayout(context,attrs);style=R.attr.tabStyle;break;
+                default: view=null;
             }
-            if (name.equals("androidx.appcompat.widget.Toolbar"))
-                return new ThemedToolbar(context, attrs, mLiveThemeManager);
-            if (name.equals("com.google.android.material.appbar.AppBarLayout"))
-                return new ThemedAppBarLayout(context, attrs, mLiveThemeManager);
-            if (name.equals("com.google.android.material.tabs.TabLayout"))
-                return new ThemedTabLayout(context, attrs, mLiveThemeManager);
+            if(view!=null) {
+                LiveThemeComponent component=new LiveThemeComponent(view.getContext());
+                ThemedView.setupTheming(view,component,attrs,style,fallback);
+                if(view instanceof TextView)ThemedTextView.setupTheming((TextView)view,component,attrs,style);
+                if(view instanceof EditText)ThemedEditText.setupTheming((EditText)view,component,attrs,style);
+                if(view instanceof CompoundButton)ThemedCheckBox.setupTheming((CompoundButton)view,component,attrs,style);
+                if(view instanceof TabLayout)ThemedTabLayout.setupTheming((TabLayout)view,component,attrs,style);
+                component.bind(view,manager);
+                AppFontManager.applyToView(view);
+                return view;
+            }
         }
-        if (mParentFactory == null)
-            return null;
-        return mParentFactory.onCreateView(parent, name, context, attrs);
+        return parentFactory==null?null:parentFactory.onCreateView(parent,name,context,attrs);
     }
 
-    @Override
-    public View onCreateView(String name, Context context, AttributeSet attrs) {
-        return onCreateView(null, name, context, attrs);
+    @Override public View onCreateView(String name,Context context,AttributeSet attrs) {
+        return onCreateView(null,name,context,attrs);
     }
-
 }

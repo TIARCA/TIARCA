@@ -48,6 +48,7 @@ import java.util.List;
 import java.util.UUID;
 
 import io.mrarm.chatlib.dto.ChannelList;
+import io.mrarm.irc.config.AppSettings;
 import io.mrarm.irc.config.ClientCertificateManager;
 import io.mrarm.irc.config.IdentitySettings;
 import io.mrarm.irc.config.ServerCertificateManager;
@@ -70,6 +71,7 @@ public class EditServerActivity extends ThemedActivity {
     public static String ARG_SERVER_UUID = "server_uuid";
     public static String ARG_COPY = "copy";
     public static String ARG_NAME = "server_name";
+    public static String ARG_NETWORK = "server_network";
     public static String ARG_ADDRESS = "server_address";
     public static String ARG_ADDRESSES = "server_addresses";
     public static String ARG_PORT = "server_port";
@@ -79,6 +81,7 @@ public class EditServerActivity extends ThemedActivity {
     private ServerConfigData mEditServer;
     private boolean mIsNewServer;
     private EditText mServerName;
+    private EditText mServerNetwork;
     private TextInputLayout mServerNameCtr;
     private ChipsEditText mServerAddress;
     private TextInputLayout mServerAddressCtr;
@@ -190,6 +193,7 @@ public class EditServerActivity extends ThemedActivity {
         ViewCompat.requestApplyInsets(form);
 
         mServerName = findViewById(R.id.server_name);
+        mServerNetwork = findViewById(R.id.server_network);
         mServerNameCtr = findViewById(R.id.server_name_ctr);
         mServerAddress = findViewById(R.id.server_address_name);
         mServerAddressCtr = findViewById(R.id.server_address_name_ctr);
@@ -351,6 +355,7 @@ public class EditServerActivity extends ThemedActivity {
 
         if (mEditServer != null) {
             mServerName.setText(mEditServer.name);
+            mServerNetwork.setText(mEditServer.network);
             mServerAddress.setItems(mEditServer.getConnectionAddresses());
             mServerSSL.setChecked(mEditServer.ssl);
             mServerPort.setText(String.valueOf(mEditServer.port));
@@ -419,10 +424,15 @@ public class EditServerActivity extends ThemedActivity {
             getSupportActionBar().setTitle(R.string.add_server);
             mServerSSLCertsButton.setVisibility(View.GONE);
             mServerHideJoinPartMessages.setChecked(true);
+            String[] defaultNicks = AppSettings.getDefaultNicks();
+            if (IdentitySettings.hasNickname(defaultNicks))
+                mServerNick.setItems(Arrays.asList(defaultNicks));
 
             String prefillName = getIntent().getStringExtra(ARG_NAME);
             if (prefillName != null)
                 mServerName.setText(prefillName);
+            String prefillNetwork=getIntent().getStringExtra(ARG_NETWORK);
+            if(prefillNetwork!=null)mServerNetwork.setText(prefillNetwork);
             String prefillAddress = getIntent().getStringExtra(ARG_ADDRESS);
             if (prefillAddress != null)
                 mServerAddress.setItems(Arrays.asList(prefillAddress));
@@ -510,6 +520,10 @@ public class EditServerActivity extends ThemedActivity {
                 !mSimpleAuthCheckbox.isChecked() || mSimpleAuthUserTouched)
             return;
         String[] nicks = mServerNick.getItems();
+        if (!IdentitySettings.hasNickname(nicks) &&
+                !IdentitySettings.hasNickname(AppSettings.getDefaultNicks()))
+            return;
+        nicks = IdentitySettings.resolveNewServerNicknames(nicks, AppSettings.getDefaultNicks());
         String nick = nicks.length > 0 ? nicks[0].trim() : "";
         if (nick.isEmpty())
             return;
@@ -749,11 +763,16 @@ public class EditServerActivity extends ThemedActivity {
             }
         }
         mEditServer.name = mServerName.getText().toString();
+        String identityNetwork=mServerNetwork.getText().toString().trim();
+        mEditServer.network=identityNetwork.isEmpty()?null:identityNetwork;
         mEditServer.setConnectionAddresses(Arrays.asList(mServerAddress.getItems()));
         mEditServer.port = Integer.parseInt(mServerPort.getText().toString());
         mEditServer.ssl = mServerSSL.isChecked();
         String[] nicks = mServerNick.getItems();
-        if (IdentitySettings.hasNickname(nicks))
+        if (mIsNewServer)
+            mEditServer.nicks = Arrays.asList(IdentitySettings.resolveNewServerNicknames(
+                    nicks, AppSettings.getDefaultNicks()));
+        else if (IdentitySettings.hasNickname(nicks))
             mEditServer.nicks = Arrays.asList(nicks);
         else
             mEditServer.nicks = Arrays.asList(IdentitySettings.createAutomaticIdentity());

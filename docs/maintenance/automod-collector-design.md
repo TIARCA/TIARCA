@@ -2,7 +2,7 @@
 
 Status: [PR #289](https://github.com/TIARCA/TIARCA/pull/289). Do not claim real-device testing before it is performed.
 
-The moderation **collector itself is an external Lua script** at `docs/lua-examples/moderation_collector.lua`. It alone chooses which KICK, MODE +b and recognized AutoMod report events to record, requests message context, serializes JSONL and implements `/lua collector` commands. Nothing in the Android host recognizes the script filename, maintains Collector-specific preferences, or records moderation evidence when the script is disabled.
+Historical design record: the original Moderation Collector Lua script has been retired in favor of [Harvester](../lua-examples/HARVESTER.md). The generic host APIs below remain available to independent scripts; they do not depend on the removed Collector source.
 
 ## Generic host Lua interfaces
 

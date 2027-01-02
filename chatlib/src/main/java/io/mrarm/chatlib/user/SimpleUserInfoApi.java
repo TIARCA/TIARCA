@@ -12,7 +12,31 @@ public class SimpleUserInfoApi implements WritableUserInfoApi {
     protected HashMap<UUID, UserInfo> uuidToUserInfo = new HashMap<>();
     protected HashMap<String, UserInfo> nickToUserInfo = new HashMap<>();
 
-    private List<UserNickChangeListener> nickChangeListeners = new ArrayList<>();
+    private final List<UserNickChangeListener> nickChangeListeners = new ArrayList<>();
+    private volatile java.util.function.Function<UUID, Set<String>> channels = id -> Collections.emptySet();
+
+    @Override
+    public void setChannelLookup(java.util.function.Function<UUID, Set<String>> lookup) {
+        channels = Objects.requireNonNull(lookup);
+    }
+
+    private UserInfo resolve(String nick) {
+        return nickToUserInfo.computeIfAbsent(nick.toLowerCase(Locale.ROOT), key -> {
+            UserInfo info = new UserInfo(UUID.randomUUID(), nick);
+            uuidToUserInfo.put(info.getUUID(), info);
+            return info;
+        });
+    }
+
+    private UserInfo snapshot(UUID id) {
+        UserInfo copy;
+        synchronized (this) {
+            copy = new UserInfo(uuidToUserInfo.get(id));
+        }
+        // Query the roster outside the user monitor: no user→channel lock nesting.
+        copy.setChannels(channels.apply(id));
+        return copy;
+    }
 
     @Override
     public Future<List<String>> findUsers(String query, ResponseCallback<List<String>> callback,
@@ -33,21 +57,18 @@ public class SimpleUserInfoApi implements WritableUserInfoApi {
     @Override
     public Future<UserInfo> getUser(UUID uuid, ResponseCallback<UserInfo> callback,
                                     ResponseErrorCallback errorCallback) {
-        return SimpleRequestExecutor.run(() -> {
-            synchronized (SimpleUserInfoApi.this) {
-                return new UserInfo(uuidToUserInfo.get(uuid));
-            }
-        }, callback, errorCallback);
+        return SimpleRequestExecutor.run(() -> snapshot(uuid), callback, errorCallback);
     }
 
     @Override
     public Future<UserInfo> getUser(String nick, String user, String host, ResponseCallback<UserInfo> callback,
                                     ResponseErrorCallback errorCallback) {
         return SimpleRequestExecutor.run(() -> {
-            synchronized (SimpleUserInfoApi.this) {
-                UUID uuid = resolveUser(nick, user, host, null, null).get();
-                return getUser(uuid, null, null).get();
+            UUID id;
+            synchronized (this) {
+                id = resolve(nick).getUUID();
             }
+            return snapshot(id);
         }, callback, errorCallback);
     }
 
@@ -56,12 +77,7 @@ public class SimpleUserInfoApi implements WritableUserInfoApi {
                                     ResponseErrorCallback errorCallback) {
         return SimpleRequestExecutor.run(() -> {
             synchronized (SimpleUserInfoApi.this) {
-                if (nickToUserInfo.containsKey(nick))
-                    return nickToUserInfo.get(nick).getUUID();
-                UserInfo userInfo = new UserInfo(UUID.randomUUID(), nick);
-                uuidToUserInfo.put(userInfo.getUUID(), userInfo);
-                nickToUserInfo.put(userInfo.getCurrentNick(), userInfo);
-                return userInfo.getUUID();
+                return resolve(nick).getUUID();
             }
         }, callback, errorCallback);
     }
@@ -73,7 +89,7 @@ public class SimpleUserInfoApi implements WritableUserInfoApi {
             synchronized (SimpleUserInfoApi.this) {
                 Map<String, UUID> ret = new HashMap<>();
                 for (String nick : nicks) {
-                    ret.put(nick, getUser(nick, null, null, null, null).get().getUUID());
+                    ret.put(nick, resolve(nick).getUUID());
                 }
                 return ret;
             }
@@ -123,28 +139,23 @@ public class SimpleUserInfoApi implements WritableUserInfoApi {
     public Future<Void> setUserNick(UUID user, String newNick, ResponseCallback<Void> callback,
                                     ResponseErrorCallback errorCallback) {
         return SimpleRequestExecutor.run(() -> {
-            synchronized (SimpleUserInfoApi.this) {
+            String oldNick;
+            List<UserNickChangeListener> listeners;
+            synchronized (this) {
                 UserInfo userInfo = uuidToUserInfo.get(user);
-                String oldNick = userInfo.getCurrentNick();
+                oldNick = userInfo.getCurrentNick();
                 userInfo.setCurrentNick(newNick);
-                if (nickToUserInfo.get(oldNick) == userInfo) {
-                    nickToUserInfo.remove(oldNick);
-                    nickToUserInfo.put(newNick, userInfo);
+                String oldKey = oldNick.toLowerCase(Locale.ROOT);
+                if (nickToUserInfo.get(oldKey) == userInfo) {
+                    nickToUserInfo.remove(oldKey);
+                    nickToUserInfo.put(newNick.toLowerCase(Locale.ROOT), userInfo);
                 }
-                for (UserNickChangeListener listener : nickChangeListeners)
-                    listener.onNickChanged(userInfo, oldNick, newNick);
+                listeners = new ArrayList<>(nickChangeListeners);
             }
-            return null;
-        }, callback, errorCallback);
-    }
-
-    @Override
-    public Future<Void> setUserChannelPresence(UUID user, String channel, boolean present,
-                                               ResponseCallback<Void> callback, ResponseErrorCallback errorCallback) {
-        return SimpleRequestExecutor.run(() -> {
-            synchronized (SimpleUserInfoApi.this) {
-                UserInfo userInfo = uuidToUserInfo.get(user);
-                userInfo.setChannelPresence(channel, present);
+            if (!listeners.isEmpty()) {
+                UserInfo info = snapshot(user);
+                for (UserNickChangeListener listener : listeners)
+                    listener.onNickChanged(info, oldNick, newNick);
             }
             return null;
         }, callback, errorCallback);
@@ -157,18 +168,6 @@ public class SimpleUserInfoApi implements WritableUserInfoApi {
             synchronized (SimpleUserInfoApi.this) {
                 UserInfo userInfo = uuidToUserInfo.get(user);
                 userInfo.setAway(away, message);
-            }
-            return null;
-        }, callback, errorCallback);
-    }
-
-    @Override
-    public Future<Void> clearAllUsersChannelPresences(ResponseCallback<Void> callback,
-                                                      ResponseErrorCallback errorCallback) {
-        return SimpleRequestExecutor.run(() -> {
-            synchronized (SimpleUserInfoApi.this) {
-                for (UserInfo userInfo : uuidToUserInfo.values())
-                    userInfo.clearChannelPresences();
             }
             return null;
         }, callback, errorCallback);

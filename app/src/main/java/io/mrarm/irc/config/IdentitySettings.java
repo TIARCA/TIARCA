@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import java.security.SecureRandom;
+import java.util.ArrayList;
 import java.util.List;
 
 import io.mrarm.irc.util.DefaultPreferences;
@@ -28,6 +29,48 @@ public final class IdentitySettings {
             return false;
         for (String nick : nicks) {
             if (nick != null && !nick.trim().isEmpty())
+                return true;
+        }
+        return false;
+    }
+
+    /** Resolves the initial nickname for a new server, preserving explicit and global choices. */
+    public static String[] resolveNewServerNicknames(String[] serverNicks, String[] defaultNicks) {
+        if (!hasNickname(serverNicks))
+            return hasNickname(defaultNicks) ? defaultNicks :
+                    new String[] { createAutomaticIdentity() };
+
+        ArrayList<String> result = new ArrayList<>();
+        // The global nickname is prefilled in the new-server editor. If the user adds a
+        // server-specific nickname, keep that choice first while retaining the global fallback.
+        for (String nick : serverNicks) {
+            if (hasText(nick) && !containsNickname(defaultNicks, nick))
+                result.add(nick);
+        }
+        for (String nick : serverNicks) {
+            if (hasText(nick) && containsNickname(defaultNicks, nick) && !containsNickname(result, nick))
+                result.add(nick);
+        }
+        for (String nick : defaultNicks != null ? defaultNicks : new String[0]) {
+            if (hasText(nick) && !containsNickname(result, nick))
+                result.add(nick);
+        }
+        return result.toArray(new String[0]);
+    }
+
+    private static boolean containsNickname(String[] nicks, String candidate) {
+        if (nicks == null)
+            return false;
+        for (String nick : nicks) {
+            if (hasText(nick) && nick.equalsIgnoreCase(candidate))
+                return true;
+        }
+        return false;
+    }
+
+    private static boolean containsNickname(List<String> nicks, String candidate) {
+        for (String nick : nicks) {
+            if (hasText(nick) && nick.equalsIgnoreCase(candidate))
                 return true;
         }
         return false;

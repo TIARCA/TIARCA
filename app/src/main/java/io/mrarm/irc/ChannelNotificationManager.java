@@ -39,25 +39,44 @@ public class ChannelNotificationManager implements NotificationCountStorage.OnCh
     public static final int CHAT_DISMISS_INTENT_ID_START = 10000000;
     public static final int CHAT_REPLY_INTENT_ID_START = 20000000;
 
-    private static int mNextChatNotificationId = CHAT_NOTIFICATION_ID_START;
+    private static final java.util.concurrent.atomic.AtomicInteger mNextChatNotificationId =
+            new java.util.concurrent.atomic.AtomicInteger(CHAT_NOTIFICATION_ID_START);
 
     private final ServerConnectionInfo mConnection;
     private final NotificationCountStorage mStorage;
     private final String mChannel;
-    private final int mNotificationId = mNextChatNotificationId++;
+    private final int mNotificationId = mNextChatNotificationId.getAndIncrement();
     private boolean mShowingNotification = false;
-    private static final Object mShowingNotificationLock = new Object();
+    private boolean mRetired;
+    private String mPostedChannelId;
+    private NotificationMessage mPostedMessage;
+
+    static final class SummarySnapshot {
+        final NotificationMessage message;
+        final String channelId;
+        SummarySnapshot(NotificationMessage message, String channelId) {
+            this.message = message;
+            this.channelId = channelId;
+        }
+    }
+
+    synchronized SummarySnapshot summarySnapshot() {
+        return !mShowingNotification || mPostedChannelId == null || mPostedMessage == null
+                ? null : new SummarySnapshot(mPostedMessage, mPostedChannelId);
+    }
     private List<NotificationMessage> mMessages = new ArrayList<>();
     private boolean mOpened = false;
     private boolean mAtBottom = false;
     private int mUnreadMessageCount;
     private MessageId mFirstUnreadMessage;
+    private boolean mInitialCounterPending;
 
     public ChannelNotificationManager(ServerConnectionInfo connection, String channel) {
         mConnection = connection;
         mChannel = channel;
         mStorage = NotificationCountStorage.getInstance(connection.getConnectionManager().getContext());
-        if (mChannel != null) {
+        mInitialCounterPending = mChannel != null;
+        if (mInitialCounterPending) {
             mStorage.requestGetChannelCounter(connection.getUUID(), channel, new WeakReference<>(this));
         }
     }
@@ -84,7 +103,7 @@ public class ChannelNotificationManager implements NotificationCountStorage.OnCh
 
     public boolean addNotificationMessage(MessageInfo messageInfo, MessageId messageId) {
         synchronized (this) {
-            if (mOpened)
+            if (mOpened || mRetired)
                 return false;
             NotificationMessage ret = new NotificationMessage(messageInfo, messageId);
             mMessages.add(ret);
@@ -96,20 +115,21 @@ public class ChannelNotificationManager implements NotificationCountStorage.OnCh
 
     public void addUnreadMessage(MessageId msgId) {
         synchronized (this) {
+            if (mRetired) return;
             boolean immediatelyRead = mOpened && mAtBottom && mUnreadMessageCount == 0;
             if (immediatelyRead)
                 return;
+            int previous = mUnreadMessageCount;
             mUnreadMessageCount++;
+            boolean first = mFirstUnreadMessage == null && msgId != null;
+            if (first) mFirstUnreadMessage = msgId;
+            if (mChannel != null)
+                mStorage.requestIncrementChannelCounter(mConnection.getUUID(), getChannel(),
+                        first ? msgId.toString() : null);
+            // Callbacks may synchronously acknowledge the conversation. Queue
+            // the increment and marker before any such reset can be enqueued.
             NotificationManager.getInstance().callUnreadMessageCountCallbacks(mConnection, mChannel,
-                    mUnreadMessageCount, mUnreadMessageCount - 1);
-            if (mChannel != null) {
-                mStorage.requestIncrementChannelCounter(mConnection.getUUID(), getChannel());
-            }
-            if (mFirstUnreadMessage == null) {
-                mFirstUnreadMessage = msgId;
-                mStorage.requestSetFirstMessageId(mConnection.getUUID(), getChannel(),
-                        mFirstUnreadMessage.toString());
-            }
+                    mUnreadMessageCount, previous);
         }
     }
 
@@ -123,7 +143,7 @@ public class ChannelNotificationManager implements NotificationCountStorage.OnCh
         return getUnreadMessageCount() > 0;
     }
 
-    public MessageId getFirstUnreadMessage() {
+    public synchronized MessageId getFirstUnreadMessage() {
         return mFirstUnreadMessage;
     }
 
@@ -131,20 +151,8 @@ public class ChannelNotificationManager implements NotificationCountStorage.OnCh
         boolean updateSummary = false;
         synchronized (this) {
             mOpened = opened;
-            if (!opened)
-                mAtBottom = false;
-            if (mOpened) {
-                mMessages.clear();
-
-                synchronized (mShowingNotificationLock) {
-                    // cancel the notification
-                    if (mShowingNotification) {
-                        NotificationManagerCompat.from(context).cancel(mNotificationId);
-                        mShowingNotification = false;
-                        updateSummary = true;
-                    }
-                }
-            }
+            if (!opened) mAtBottom = false;
+            if (opened) updateSummary = clearNotificationLocked(context);
         }
         if (updateSummary)
             NotificationManager.getInstance().updateSummaryNotification(context, null);
@@ -158,35 +166,36 @@ public class ChannelNotificationManager implements NotificationCountStorage.OnCh
 
     public void clearUnreadMessages() {
         synchronized (this) {
+            if (mRetired) return;
             int prevCount = mUnreadMessageCount;
             mUnreadMessageCount = 0;
+            mInitialCounterPending = false;
+            mFirstUnreadMessage = null;
+            // Deleting the counter row already clears its first message ID.
+            if (mChannel != null)
+                mStorage.requestResetChannelCounter(mConnection.getUUID(), getChannel());
             NotificationManager.getInstance().callUnreadMessageCountCallbacks(mConnection,
                     mChannel, 0, prevCount);
-            mStorage.requestResetChannelCounter(mConnection.getUUID(), getChannel());
-            mFirstUnreadMessage = null;
-            mStorage.requestResetFirstMessageId(mConnection.getUUID(), getChannel());
         }
     }
 
-    void showNotification(Context context, NotificationRule rule) {
-        NotificationMessage lastMessage;
-        synchronized (this) {
-            if (mMessages.size() == 0)
-                return;
-            lastMessage = mMessages.get(mMessages.size() - 1);
-        }
+    synchronized String showNotification(Context context, NotificationRule rule) {
+        if (mRetired || mOpened || mMessages.isEmpty() || rule.settings.noNotification)
+            return null;
+        NotificationMessage lastMessage = mMessages.get(mMessages.size() - 1);
 
         if (rule.settings.notificationChannelId == null)
             createChannel(context, rule);
+        String channelId = rule.settings.notificationChannelId;
+        if (channelId == null) return null;
 
         String title = getChannel() + " (" + mConnection.getName() + ")"; // TODO: Move to strings.xml
         RemoteViews notificationsView = createCollapsedMessagesView(context, title, lastMessage);
         RemoteViews notificationsViewBig = createMessagesView(context, title);
-        NotificationCompat.Builder notification = new NotificationCompat.Builder(context,
-                rule.settings.notificationChannelId);
+        NotificationCompat.Builder notification = new NotificationCompat.Builder(context, channelId);
         PendingIntent intent = PendingIntent.getActivity(context, mNotificationId,
                 MainActivity.getLaunchIntent(context, mConnection, mChannel,
-                        lastMessage.mMessageId.toString()),
+                        lastMessage.mMessageId == null ? null : lastMessage.mMessageId.toString()),
                 PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         PendingIntent dismissIntent = PendingIntent.getBroadcast(context,
                 CHAT_DISMISS_INTENT_ID_START + mNotificationId,
@@ -242,24 +251,41 @@ public class ChannelNotificationManager implements NotificationCountStorage.OnCh
             notification.setVibrate(new long[]{0}); // a hack to get a headsup to show
         }
         notification.setDefaults(defaults);
-        synchronized (this) {
-            if (NotificationManager.postNotification(context, mNotificationId,
-                    notification.build())) {
-                mShowingNotification = true;
-            }
+        if (NotificationManager.postNotification(context, mNotificationId, notification.build())) {
+            mShowingNotification = true;
+            mPostedChannelId = channelId;
+            mPostedMessage = lastMessage;
+            return channelId;
         }
+        return null;
     }
 
     public static void createChannel(Context context, NotificationRule rule) {
         if (rule.settings.noNotification)
             return;
         NotificationRuleManager.loadUserRuleSettings(context);
-        String id = rule.settings.notificationChannelId;
-        if (id == null) {
-            id = UUID.randomUUID().toString();
-            rule.settings.notificationChannelId = id;
-            NotificationRuleManager.saveUserRuleSettings(context);
+        synchronized (NotificationRuleManager.class) {
+            String previous = rule.settings.notificationChannelId;
+            String id = previous == null ? UUID.randomUUID().toString() : previous;
+            try {
+                createAndroidChannel(context, rule, id);
+                if (previous == null) {
+                    rule.settings.notificationChannelId = id;
+                    if (!NotificationRuleManager.saveUserRuleSettings(context)) {
+                        rule.settings.notificationChannelId = null;
+                        android.app.NotificationManager mgr = (android.app.NotificationManager)
+                                context.getSystemService(Context.NOTIFICATION_SERVICE);
+                        mgr.deleteNotificationChannel(id);
+                    }
+                }
+            } catch (RuntimeException error) {
+                rule.settings.notificationChannelId = previous;
+                android.util.Log.w("ChannelNotification", "Unable to create notification channel", error);
+            }
         }
+    }
+
+    private static void createAndroidChannel(Context context, NotificationRule rule, String id) {
         String name = rule.getName();
         if (name == null)
             name = context.getString(rule.getNameId());
@@ -293,21 +319,30 @@ public class ChannelNotificationManager implements NotificationCountStorage.OnCh
         mgr.createNotificationChannel(channel);
     }
 
+    private boolean clearNotificationLocked(Context context) {
+        mMessages.clear();
+        boolean wasShowing = mShowingNotification;
+        if (wasShowing)
+            NotificationManagerCompat.from(context).cancel(mNotificationId);
+        mShowingNotification = false;
+        mPostedChannelId = null;
+        mPostedMessage = null;
+        return wasShowing;
+    }
+
     public void cancelNotification(Context context) {
-        boolean updateSummary = false;
+        boolean changed;
+        synchronized (this) { changed = clearNotificationLocked(context); }
+        if (changed) NotificationManager.getInstance().updateSummaryNotification(context, null);
+    }
+
+    void retire(Context context) {
+        boolean changed;
         synchronized (this) {
-            mMessages.clear();
+            mRetired = true;
+            changed = clearNotificationLocked(context);
         }
-        synchronized (mShowingNotificationLock) {
-            // cancel the notification
-            if (mShowingNotification) {
-                NotificationManagerCompat.from(context).cancel(mNotificationId);
-                mShowingNotification = false;
-                updateSummary = true;
-            }
-        }
-        if (updateSummary)
-            NotificationManager.getInstance().updateSummaryNotification(context, null);
+        if (changed) NotificationManager.getInstance().updateSummaryNotification(context, null);
     }
 
     private RemoteViews createCollapsedMessagesView(Context context, CharSequence header,
@@ -336,15 +371,18 @@ public class ChannelNotificationManager implements NotificationCountStorage.OnCh
         return views;
     }
 
-    void onNotificationDismissed() {
-        synchronized (this) {
-            mMessages.clear();
-        }
+    synchronized void onNotificationDismissed() {
+        mMessages.clear();
+        mShowingNotification = false;
+        mPostedChannelId = null;
+        mPostedMessage = null;
     }
 
     @Override
     public void onChannelCounterResult(UUID server, String channel, int result, String msgId) {
         synchronized (this) {
+            if (mRetired || !mInitialCounterPending) return;
+            mInitialCounterPending = false;
             mUnreadMessageCount += result;
             if (msgId != null)
                 mFirstUnreadMessage = mConnection.getMessageIdParser().parse(msgId);
@@ -431,29 +469,41 @@ public class ChannelNotificationManager implements NotificationCountStorage.OnCh
 
         @Override
         public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
+            String action = intent.getStringExtra(ARG_ACTION);
+            if (!ACTION_DISMISS.equals(action) && !ACTION_REPLY.equals(action)) return;
             if (intent.getBooleanExtra(ARG_SERVER_ALL, false)) {
+                if (!ACTION_DISMISS.equals(action)) return;
                 ServerConnectionManager mgr = ServerConnectionManager.getInstance(context);
                 for (ServerConnectionInfo conn : mgr.getConnections())
-                    NotificationManager.getInstance().clearAllNotifications(context, conn);
+                    NotificationManager.getInstance().dismissAllNotifications(context, conn);
                 return;
             }
-            UUID uuid = UUID.fromString(intent.getStringExtra(ARG_SERVER_UUID));
+            UUID uuid;
+            try {
+                String value = intent.getStringExtra(ARG_SERVER_UUID);
+                if (value == null) return;
+                uuid = UUID.fromString(value);
+            } catch (IllegalArgumentException invalid) {
+                return;
+            }
             ServerConnectionInfo conn = ServerConnectionManager.getInstance(context).getConnection(uuid);
             if (conn == null)
                 return;
             String channel = intent.getStringExtra(ARG_CHANNEL);
-            String action = intent.getStringExtra(ARG_ACTION);
             if (ACTION_DISMISS.equals(action)) {
                 NotificationManager.getInstance().onNotificationDismissed(context, conn, channel);
             } else if (ACTION_REPLY.equals(action)) {
                 Bundle inputData = RemoteInput.getResultsFromIntent(intent);
-                if (inputData == null || !(inputData.containsKey(KEY_REPLY_TEXT)))
+                CharSequence reply = inputData == null ? null : inputData.getCharSequence(KEY_REPLY_TEXT);
+                int notificationId = intent.getIntExtra(ARG_NOTIFICATION_ID, -1);
+                if (reply == null || reply.length() == 0 || channel == null
+                        || channel.isEmpty() || notificationId < CHAT_NOTIFICATION_ID_START)
                     return;
 
                 SendMessageHelper.sendMessage(context, conn, channel,
-                        new SpannableString(inputData.getCharSequence(KEY_REPLY_TEXT)),
-                        new NotificationSendMessageCallback(context, conn, channel,
-                                intent.getIntExtra(ARG_NOTIFICATION_ID, -1)));
+                        new SpannableString(reply),
+                        new NotificationSendMessageCallback(context, conn, channel, notificationId));
             }
         }
 
@@ -482,7 +532,6 @@ public class ChannelNotificationManager implements NotificationCountStorage.OnCh
 
             NotificationManager.getInstance().onNotificationDismissed(mContext, mConnection,
                     mChannel);
-            NotificationManager.getInstance().updateSummaryNotification(mContext, null);
         }
 
         @Override

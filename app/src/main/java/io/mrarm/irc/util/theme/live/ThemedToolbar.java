@@ -45,18 +45,20 @@ public class ThemedToolbar extends Toolbar {
     }
 
     public void setLiveThemeManager(LiveThemeManager manager) {
-        mThemeComponent.setLiveThemeManager(manager);
+        mThemeComponent.bind(this,manager);
     }
 
     @Override
     public void addView(View child, int index, ViewGroup.LayoutParams params) {
         super.addView(child, index, params);
+        if(mThemeComponent==null)return;
         if (child instanceof AppCompatImageButton) {
             mThemeComponent.addColorProperty(R.attr.actionBarTextColorPrimary, (c) ->
                     ImageViewCompat.setImageTintList((ImageView) child, ColorStateList.valueOf(c)));
         } else if (child instanceof ActionMenuView) {
             mThemeComponent.addColorProperty(R.attr.actionBarTextColorPrimary, (c) -> {
                 ActionMenuView ch = (ActionMenuView) child;
+                if(ch.getOverflowIcon()==null)return;
                 Drawable d = DrawableCompat.wrap(ch.getOverflowIcon()).mutate();
                 DrawableCompat.setTint(d, c);
                 ch.setOverflowIcon(d);

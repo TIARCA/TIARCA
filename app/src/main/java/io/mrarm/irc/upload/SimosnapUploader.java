@@ -78,6 +78,12 @@ public final class SimosnapUploader {
                                         String targetNick, Uri uri) {
         if (!(connection.getApiInstance() instanceof IRCConnection))
             return;
+        targetNick = normalizeUploadTarget(targetNick);
+        if (!hasUploadTarget(targetNick)) {
+            Toast.makeText(activity, R.string.file_upload_target_required,
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
         try {
             FileInfo file = readFileInfo(activity.getContentResolver(), uri);
             if (file.mime.startsWith("image/") && !file.mime.equals("image/gif")) {
@@ -95,19 +101,46 @@ public final class SimosnapUploader {
         }
     }
 
+    static String normalizeUploadTarget(String targetNick) {
+        if (targetNick == null) return null;
+        String normalized = targetNick.trim();
+        return normalized.isEmpty() ? null : normalized;
+    }
+
+    static boolean hasUploadTarget(String targetNick) {
+        return normalizeUploadTarget(targetNick) != null;
+    }
+
+    static final class ConfirmationDetails {
+        final String targetNick;
+        final int messageResource;
+
+        ConfirmationDetails(String targetNick) {
+            this.targetNick = normalizeUploadTarget(targetNick);
+            this.messageResource = this.targetNick == null
+                    ? R.string.file_upload_insert_confirm : R.string.file_upload_confirm;
+        }
+    }
+
+    static ConfirmationDetails confirmationDetails(String targetNick) {
+        return new ConfirmationDetails(targetNick);
+    }
+
     private static void showConfirmation(Activity activity, ServerConnectionInfo connection,
                                          String targetNick, Uri uri, FileInfo file,
                                          UploadCallback callback) {
+            ConfirmationDetails confirmation = confirmationDetails(targetNick);
             new AlertDialog.Builder(activity)
                     .setTitle(R.string.file_upload_title)
-                    .setMessage(targetNick == null
-                            ? activity.getString(R.string.file_upload_insert_confirm,
+                    .setMessage(confirmation.targetNick == null
+                            ? activity.getString(confirmation.messageResource,
                                     file.name, formatSize(file.size))
-                            : activity.getString(R.string.file_upload_confirm,
-                                    file.name, formatSize(file.size), targetNick))
+                            : activity.getString(confirmation.messageResource,
+                                    file.name, formatSize(file.size), confirmation.targetNick))
                     .setNegativeButton(R.string.action_cancel, null)
                     .setPositiveButton(R.string.action_ok, (dialog, which) ->
-                            acquireTokenAndUpload(activity, connection, targetNick, uri, file, callback))
+                            acquireTokenAndUpload(activity, connection, confirmation.targetNick,
+                                    uri, file, callback))
                     .show();
     }
 

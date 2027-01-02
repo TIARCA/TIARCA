@@ -20,6 +20,16 @@ public class IRCConnectionRequest {
     private String realname;
     private List<String> nickList;
 
+    IRCConnectionRequest copy() {
+        IRCConnectionRequest result=new IRCConnectionRequest()
+                .setServerAddress(serverIP,serverPort).setCharset(charset)
+                .setUser(user).setUserMode(userMode).setRealName(realname);
+        result.setServerPass(serverPass);
+        if(nickList!=null)result.setNickList(new ArrayList<>(nickList));
+        if(serverSSL)result.enableSSL(sslSocketFactory,sslHostnameVerifier);
+        return result;
+    }
+
     public String getServerIP() {
         return serverIP;
     }

@@ -9,7 +9,7 @@ public class UserInfo {
     private boolean connected = false;
     private boolean away = false;
     private String awayMessage;
-    private HashSet<String> channels = new HashSet<>();
+    private Set<String> channels = Collections.emptySet();
 
     public UserInfo(UUID uuid, String nick) {
         this.uuid = uuid;
@@ -53,15 +53,8 @@ public class UserInfo {
         return channels;
     }
 
-    void setChannelPresence(String channel, boolean present) {
-        if (present)
-            channels.add(channel);
-        else
-            channels.remove(channel);
-    }
-
-    void clearChannelPresences() {
-        channels.clear();
+    void setChannels(Set<String> channels) {
+        this.channels = channels;
     }
 
     void setAway(boolean away, String message) {

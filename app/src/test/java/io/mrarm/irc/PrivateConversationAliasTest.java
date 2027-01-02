@@ -26,8 +26,8 @@ public class PrivateConversationAliasTest {
     @Test
     public void closesEveryBackingNicknameAfterMultipleChanges() {
         Map<String, String> aliases = new LinkedHashMap<>();
-        aliases.put("guest9836", "SecondNick");
-        aliases.put("secondnick", "FinalNick");
+        PrivateConversationAliases.recordNickChange(aliases, "guest9836", "SecondNick");
+        PrivateConversationAliases.recordNickChange(aliases, "SecondNick", "FinalNick");
 
         List<String> targets = PrivateConversationAliases
                 .buildCloseTargets(aliases, "FinalNick");

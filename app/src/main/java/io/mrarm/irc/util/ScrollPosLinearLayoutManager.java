@@ -7,7 +7,7 @@ import android.util.AttributeSet;
 
 public class ScrollPosLinearLayoutManager extends LinearLayoutManager {
 
-    private int mPendingScrollPosition;
+    private int mPendingScrollPosition=-1;
 
     public ScrollPosLinearLayoutManager(Context context) {
         super(context);
@@ -23,8 +23,15 @@ public class ScrollPosLinearLayoutManager extends LinearLayoutManager {
 
     @Override
     public void scrollToPosition(int position) {
+        if(position==mPendingScrollPosition)return;
         super.scrollToPosition(position);
         mPendingScrollPosition = position;
+    }
+
+    @Override
+    public void scrollToPositionWithOffset(int position,int offset){
+        mPendingScrollPosition=-1;
+        super.scrollToPositionWithOffset(position,offset);
     }
 
     @Override

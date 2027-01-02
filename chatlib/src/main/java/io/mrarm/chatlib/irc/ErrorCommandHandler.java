@@ -8,9 +8,7 @@ public class ErrorCommandHandler implements CommandHandler {
 
     public void addErrorCallback(int id, ErrorCallback cb) {
         synchronized (callbacks) {
-            if (!callbacks.containsKey(id))
-                callbacks.put(id, new ArrayDeque<>());
-            callbacks.get(id).add(cb);
+            callbacks.computeIfAbsent(id,key->new ArrayDeque<>()).add(cb);
         }
     }
 
@@ -24,9 +22,10 @@ public class ErrorCommandHandler implements CommandHandler {
     public void cancelErrorCallback(int id, ErrorCallback cb) {
         synchronized (callbacks) {
             Queue<ErrorCallback> l = callbacks.get(id);
-            if (l == null)
-                return;
-            l.remove(cb);
+            if(l!=null){
+                l.remove(cb);
+                if(l.isEmpty())callbacks.remove(id);
+            }
         }
     }
 
@@ -55,24 +54,19 @@ public class ErrorCommandHandler implements CommandHandler {
     public void handle(ServerConnectionData connection, MessagePrefix sender, String command, List<String> params,
                        Map<String, String> tags) throws InvalidMessageException {
         int numeric = CommandHandler.toNumeric(command);
-        synchronized (callbacks) {
-            Queue<ErrorCallback> l = callbacks.get(numeric);
-            if (l == null || l.size() == 0)
-                throw new InvalidMessageException("Didn't find any callbacks");
-            boolean f = true;
-            for (ErrorCallback cb : l) {
-                if (cb.onError(numeric, params)) {
-                    if (f) {
-                        l.remove();
-                        return;
-                    }
-                    l.remove(cb);
-                    return;
-                }
-                f = false;
-            }
-            throw new InvalidMessageException("No callback was found to process this message");
+        List<ErrorCallback> pending;
+        synchronized(callbacks){
+            Queue<ErrorCallback> queue=callbacks.get(numeric);
+            pending=queue==null?Collections.emptyList():new ArrayList<>(queue);
         }
+        // Never hold the error registry while invoking another request handler.
+        for(ErrorCallback cb:pending){
+            if(cb.onError(numeric,params)){
+                cancelErrorCallback(numeric,cb);
+                return;
+            }
+        }
+        throw new InvalidMessageException("No callback was found to process this message");
     }
 
     @Override

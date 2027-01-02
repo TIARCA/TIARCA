@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_title_monochrome_mode">Mostrar MODE en blanco y negro</string>
+    <string name="pref_summary_monochrome_mode">Usar el color neutro de eventos para MODE, con los participantes en negrita</string>
+    <string name="pref_title_monochrome_kick">Mostrar KICK en blanco y negro</string>
+    <string name="pref_summary_monochrome_kick">Usar el color neutro de eventos para KICK, con los participantes en negrita</string>
+    <string name="pref_title_monochrome_quit">Mostrar QUIT en blanco y negro</string>
+    <string name="pref_summary_monochrome_quit">Usar el color neutro de eventos para QUIT, con el participante en negrita</string>
+    <string name="pref_title_monochrome_join_part">Mostrar JOIN/PART en blanco y negro</string>
+    <string name="pref_summary_monochrome_join_part">Usar el color neutro de eventos para JOIN y PART, con los participantes en negrita</string>
+</resources>

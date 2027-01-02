@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_title_monochrome_mode">Näytä MODE mustavalkoisena</string>
+    <string name="pref_summary_monochrome_mode">Käytä MODE-tapahtumassa neutraalia tapahtumaväriä ja lihavoi osallistujat</string>
+    <string name="pref_title_monochrome_kick">Näytä KICK mustavalkoisena</string>
+    <string name="pref_summary_monochrome_kick">Käytä KICK-tapahtumassa neutraalia tapahtumaväriä ja lihavoi osallistujat</string>
+    <string name="pref_title_monochrome_quit">Näytä QUIT mustavalkoisena</string>
+    <string name="pref_summary_monochrome_quit">Käytä QUIT-tapahtumassa neutraalia tapahtumaväriä ja lihavoi osallistuja</string>
+    <string name="pref_title_monochrome_join_part">Näytä JOIN/PART mustavalkoisena</string>
+    <string name="pref_summary_monochrome_join_part">Käytä JOIN- ja PART-tapahtumissa neutraalia tapahtumaväriä ja lihavoi osallistujat</string>
+</resources>

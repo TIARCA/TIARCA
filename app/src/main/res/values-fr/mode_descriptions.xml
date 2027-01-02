@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="irc_mode_user_channel_deaf">Ignorer tous les messages des canaux</string>
+    <string name="irc_mode_user_private_deaf">Ignorer les messages privés</string>
+    <string name="irc_mode_user_common_channels">Accepter les messages privés uniquement des utilisateurs ayant un canal en commun</string>
+    <string name="irc_mode_user_callerid">Caller-ID : accepter les messages privés uniquement des utilisateurs autorisés</string>
+    <string name="irc_mode_user_helpop">Indique que l’utilisateur est disponible pour aider sur IRC</string>
+    <string name="irc_mode_user_hide_channels">Masquer la liste des canaux de l’utilisateur dans WHOIS</string>
+    <string name="irc_mode_user_antiredirect">Empêcher les redirections entre canaux</string>
+    <string name="irc_mode_user_nohistory">Ne pas recevoir l’historique des canaux</string>
+    <string name="irc_mode_user_override">Mode de dérogation pour opérateur IRC</string>
+    <string name="irc_mode_user_registered_only_pm">Accepter les messages privés uniquement des utilisateurs authentifiés</string>
+    <string name="irc_mode_user_strip_formatting">Retirer les couleurs et la mise en forme IRC des messages privés</string>
+    <string name="irc_mode_user_noctcp">Bloquer les requêtes CTCP</string>
+    <string name="irc_mode_user_noinvites">Bloquer les invitations aux canaux</string>
+    <string name="irc_mode_user_services_protected">Protection des pseudo-clients des services</string>
+    <string name="irc_mode_user_insp_unknown">Mode utilisateur spécifique au serveur InspIRCd</string>
+    <string name="irc_mode_user_undernet_d">Deaf : ignorer les discussions des canaux</string>
+    <string name="irc_mode_user_undernet_x">Masquer le véritable nom d’hôte</string>
+    <string name="irc_mode_user_libera_D">Deaf : ignorer tous les messages des canaux</string>
+    <string name="irc_mode_user_libera_g">Caller-ID : ignorer les messages privés des utilisateurs inconnus jusqu’à leur autorisation</string>
+    <string name="irc_mode_user_libera_Q">Ne pas être automatiquement redirigé vers un autre canal</string>
+    <string name="irc_mode_user_libera_R">Bloquer les messages privés des utilisateurs non connectés à un compte</string>
+    <string name="irc_mode_user_libera_u">Recevoir les messages normalement filtrés par Libera.Chat</string>
+    <string name="irc_mode_user_network_specific">Mode utilisateur spécifique au réseau</string>
+    <string name="irc_mode_channel_libera_c">Retirer les couleurs et la mise en forme IRC des messages du canal</string>
+    <string name="irc_mode_channel_libera_C">Bloquer les commandes CTCP sauf /me</string>
+    <string name="irc_mode_channel_libera_F">Autoriser les autres canaux à rediriger des utilisateurs vers ce canal</string>
+    <string name="irc_mode_channel_libera_g">Autoriser tout membre du canal à inviter des utilisateurs</string>
+    <string name="irc_mode_channel_libera_Q">Refuser les utilisateurs redirigés depuis d’autres canaux</string>
+    <string name="irc_mode_channel_libera_r">Seuls les utilisateurs authentifiés peuvent rejoindre le canal</string>
+    <string name="irc_mode_channel_libera_R">Seuls les utilisateurs authentifiés peuvent parler</string>
+    <string name="irc_mode_channel_libera_S">Seuls les utilisateurs connectés via TLS peuvent rejoindre le canal</string>
+    <string name="irc_mode_channel_libera_T">Bloquer les messages NOTICE du canal</string>
+    <string name="irc_mode_channel_libera_u">Recevoir les messages normalement filtrés par Libera.Chat</string>
+    <string name="irc_mode_channel_libera_z">Modération réduite : les messages bloqués sont affichés aux opérateurs du canal</string>
+    <string name="irc_mode_channel_simosnap_B">Bloquer les messages contenant trop de majuscules</string>
+    <string name="irc_mode_channel_simosnap_H">Afficher l’historique récent du canal aux utilisateurs qui le rejoignent</string>
+    <string name="irc_mode_channel_simosnap_J">Empêcher de rejoindre à nouveau le canal pendant une période après un kick</string>
+    <string name="irc_mode_channel_simosnap_X">Exempter les opérateurs du canal de certaines restrictions de modes</string>
+</resources>

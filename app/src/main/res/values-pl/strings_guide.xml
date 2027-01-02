@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guide_title">Przewodnik TIARCA</string>
+    <string name="guide_search_hint">Szukaj funkcji i poleceń IRC</string>
+    <string name="guide_category_label">Kategoria przewodnika</string>
+    <string name="guide_offline_notice">Dostępny offline. Polecenia i tryby właściwe dla serwera zależą od obsługi przez sieć i uprawnień.</string>
+    <string name="guide_no_results">Brak pasujących tematów</string>
+    <string name="guide_load_error">Nie można wczytać przewodnika offline.</string>
+    <string name="guide_copy">Kopiuj składnię</string>
+    <string name="guide_insert">Wstaw do rozmowy</string>
+    <string name="guide_copied">Składnia skopiowana</string>
+    <string name="guide_no_active_chat">Otwórz rozmowę przed wstawieniem polecenia.</string>
+    <string name="guide_replace_draft_title">Zastąpić bieżący szkic?</string>
+    <string name="guide_replace_draft_message">Pole wiadomości zawiera już tekst. Zastąpić go poleceniem z przewodnika? Żadne polecenie nie zostanie wysłane.</string>
+    <string name="guide_replace_draft_confirm">Zastąp</string>
+    <string name="guide_syntax_label">Składnia: %1$s</string>
+    <string name="guide_example_label">Przykład: %1$s</string>
+    <string name="guide_source_label">Źródło: %1$s</string>
+    <string-array name="guide_categories">
+        <item>Wszystkie tematy</item>
+        <item>Funkcje TIARCA</item>
+        <item>Podstawy IRC</item>
+        <item>Zaawansowany IRC</item>
+        <item>Usługi i rozszerzenia sieci</item>
+    </string-array>
+</resources>

@@ -1,9 +1,9 @@
-# AutoMod B — repetitive announcements
+# AutoMod — repetitive announcements and behavior
 
-The standalone AutoMod B script is retired. Use only [AutoMod V4](../../lua-examples/automod_v4.lua), updating the existing script without changing its ID or approvals. Do not install or activate legacy AutoMod scripts concurrently.
+Use only [AutoMod V4](../../lua-examples/automod_v4.lua), updating the existing script without changing its ID or approvals. A, B1 and standalone AutoMod B are retired. Do not activate older AutoMod scripts concurrently.
 
-- B1: ordinary announcement engine (historical command `/lua mod motore b on|off`, alias `b1`).
-- B2: new 60-minute observation, 3 occurrences, 75%, at least 5 minutes between first and last; six-hour conversation veto. Defaults to monitor, `/lua mod motore b2 live|monitor|off`.
-- C: independent behavioral observation, `/lua mod motore c live|monitor|off`.
+- B2: equivalent announcements; one-hour window, graduated threshold, at least five minutes and 75% concentration.
+- C: exact repetitions and behavioral families.
+- Both engines have LIVE/OFF states only; new configurations are OFF. Previous effective LIVE settings remain enabled, previous MONITOR becomes OFF.
 
-See the [AutoMod V4 guide](../../lua-examples/AUTOMOD_V4.md) for parameters, migration and limits. Legacy sources remain in Git history and as regression fixtures, not as importable examples.
+See the [current V4 guide](../../lua-examples/AUTOMOD_V4.md) for rules, commands, migration and limits. Historical sources remain in Git.

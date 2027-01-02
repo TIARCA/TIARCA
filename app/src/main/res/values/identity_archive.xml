@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="identity_archive_title">Identity archive</string>
+    <string name="identity_archive_enable">Enable passive identity collection in channels (currently off)</string>
+    <string name="identity_archive_disable">Disable passive collection in channels (currently on)</string>
+    <string name="identity_archive_retention">Technical history retention: %1$d days</string>
+    <string name="identity_archive_retention_title">Technical history retention</string>
+    <string name="identity_archive_days">%1$d days</string>
+    <string name="identity_archive_clear">Delete identity archive</string>
+    <string name="identity_archive_done">Identity archive updated</string>
+    <string name="identity_archive_failed">Could not update identity archive</string>
+    <string name="identity_archive_export">Export archive</string>
+    <string name="identity_archive_export_done">Identity archive exported</string>
+    <string name="identity_archive_export_failed">Unable to export identity archive</string>
+    <string name="identity_archive_import">Import archive</string>
+    <string name="identity_archive_import_confirm">Replace the identity archive? Active servers will disconnect and remain disconnected. Private messages are not deleted, but their identity associations may change, especially if this archive came from another installation.</string>
+    <string name="identity_archive_import_done">Identity archive imported</string>
+    <string name="identity_archive_import_failed">Unable to import identity archive; the existing archive was kept.</string>
+    <string name="identity_archive_import_wait">Importing identity archive…</string>
+    <string name="identity_archive_import_pvt_conflict">Import blocked: existing private histories cannot be safely matched to this archive. The current archive was kept.</string>
+    <string name="identity_archive_size_limit">Maximum archive size: %1$s</string>
+    <string name="identity_archive_size_limit_title">Maximum identity archive size</string>
+    <string name="identity_archive_size_limit_note">The limit uses occupied database pages. Recent observations and identities linked to private histories are retained, so the file may remain larger than the limit.</string>
+    <string name="identity_archive_size_limit_confirm">Older unprotected identity evidence may be deleted automatically. Continue?</string>
+    <string name="identity_archive_expiry_title">Delete identity observations after</string>
+    <string name="identity_archive_expiry_confirm">Delete unprotected identity observations older than %1$d days? Data needed for private histories is retained.</string>
+</resources>

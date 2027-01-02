@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guide_title">Ghid TIARCA</string>
+    <string name="guide_search_hint">Caută funcții și comenzi IRC</string>
+    <string name="guide_category_label">Categoria ghidului</string>
+    <string name="guide_offline_notice">Disponibil offline. Comenzile și modurile specifice serverului depind de suportul rețelei și de permisiuni.</string>
+    <string name="guide_no_results">Niciun subiect corespunzător</string>
+    <string name="guide_load_error">Ghidul offline nu a putut fi încărcat.</string>
+    <string name="guide_copy">Copiază sintaxa</string>
+    <string name="guide_insert">Inserează în conversație</string>
+    <string name="guide_copied">Sintaxă copiată</string>
+    <string name="guide_no_active_chat">Deschide o conversație înainte de a insera o comandă.</string>
+    <string name="guide_replace_draft_title">Înlocuiești ciorna curentă?</string>
+    <string name="guide_replace_draft_message">Câmpul mesajului conține deja text. Îl înlocuiești cu comanda din ghid? Nu va fi trimisă nicio comandă.</string>
+    <string name="guide_replace_draft_confirm">Înlocuiește</string>
+    <string name="guide_syntax_label">Sintaxă: %1$s</string>
+    <string name="guide_example_label">Exemplu: %1$s</string>
+    <string name="guide_source_label">Referință: %1$s</string>
+    <string-array name="guide_categories">
+        <item>Toate subiectele</item>
+        <item>Funcțiile TIARCA</item>
+        <item>Noțiuni IRC de bază</item>
+        <item>IRC avansat</item>
+        <item>Servicii și extensii de rețea</item>
+    </string-array>
+</resources>

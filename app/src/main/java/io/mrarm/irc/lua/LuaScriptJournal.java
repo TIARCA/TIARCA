@@ -1,4 +1,7 @@
 package io.mrarm.irc.lua;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.io.RandomAccessFile;
 
 import android.content.Context;
 import android.content.Intent;
@@ -13,22 +16,17 @@ import java.util.Date;
 import java.util.Locale;
 import org.json.JSONObject;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
-import java.util.UUID;
 
-/**
- * Generic script-owned append-only JSONL storage. Only the parent process
- * accesses the filesystem; isolated Lua can request one validated line at a
- * time with its persistent-data consent. Never parses moderation decisions.
- */
+/** Parent-only validated JSONL appends with storage consent; no moderation parsing. */
 final class LuaScriptJournal {
+    static final class PurgeResult { final long bytes;final int files;PurgeResult(long bytes,int files){this.bytes=bytes;this.files=files;} }
     private final Context context;
-    // Bounded per-script/network counters; size is read from the actual file.
-    private final java.util.LinkedHashMap<String,long[]> results = new java.util.LinkedHashMap<String,long[]>(32, 0.75f, true) {
+    // Bounded counters; read actual size.
+    private final LinkedHashMap<String,long[]> results = new LinkedHashMap<String,long[]>(32, 0.75f, true) {
         @Override protected boolean removeEldestEntry(java.util.Map.Entry<String,long[]> eldest) { return size() > 128; }
     };
     LuaScriptJournal(Context context) { this.context = context.getApplicationContext(); }
@@ -40,23 +38,73 @@ final class LuaScriptJournal {
                 server + ".jsonl");
     }
 
-    synchronized void append(String script, String server, String line) throws IOException {
-        if (line == null || line.length() == 0 || line.indexOf('\n') >= 0 ||
-                line.indexOf('\r') >= 0 ||
-                line.getBytes(StandardCharsets.UTF_8).length > 8192)
+    private static byte[] lineBytes(String line) throws IOException {
+        if (line == null || line.length() == 0 || line.length()>8192 ||
+                line.indexOf('\n') >= 0 || line.indexOf('\r') >= 0)
             throw new IOException("Invalid journal line");
+        byte[] record=(line+"\n").getBytes(StandardCharsets.UTF_8);
+        if(record.length>8193)throw new IOException("Invalid journal line");
         try {
             new JSONObject(line); // Enforce a single JSON object per line.
         } catch (JSONException error) {
             throw new IOException("Journal line must be a JSON object", error);
         }
-        File f = file(script, server);
-        if (!f.getParentFile().isDirectory() && !f.getParentFile().mkdirs())
-            throw new IOException("Cannot create journal directory");
-        try (FileOutputStream out = new FileOutputStream(f, true)) {
-            out.write(line.getBytes(StandardCharsets.UTF_8));
-            out.write('\n');
-        }
+        return record;
+    }
+
+    synchronized String plan(String script,String server,List<String> lines) throws IOException {
+        if(lines.isEmpty())return "";
+        return planAt(size(script,server),lines);
+    }
+    static String planAt(long offset,List<String> lines) throws IOException {
+        JSONArray p=new JSONArray().put(offset);
+        for(String line:lines){lineBytes(line);p.put(line);}
+        return p.toString();
+    }
+
+    static long planEnd(String plan) throws IOException {
+        try{
+            JSONArray p=new JSONArray(plan);long end=p.getLong(0);
+            for(int i=1;i<p.length();i++)end+=lineBytes(p.getString(i)).length;
+            return end;
+        }catch(JSONException failure){throw new IOException("Invalid journal plan",failure);}
+    }
+    synchronized int applyPlan(String script,String server,String plan) throws IOException {
+        return plan.isEmpty()?0:applyPlans(script,server,java.util.Collections.singletonList(plan));
+    }
+    synchronized int applyPlans(String script,String server,List<String> plans) throws IOException {
+        if(plans.isEmpty())return 0;
+        int count=0;
+        try{
+            File f=file(script,server);
+            if(!f.getParentFile().isDirectory()&&!f.getParentFile().mkdirs())
+                throw new IOException("Cannot create journal directory");
+            try(RandomAccessFile out=new RandomAccessFile(f,"rw")){
+                long length=out.length();
+                byte[] prefix=null;
+                for(String plan:plans){
+                    JSONArray p=new JSONArray(plan);
+                    long offset=p.getLong(0);
+                    if(offset<0||length<offset)throw new IOException("Journal prefix missing");
+                    out.seek(offset);
+                    for(int i=1;i<p.length();i++){
+                        byte[] data=lineBytes(p.getString(i));
+                        int matched=(int)Math.min(data.length,length-offset);
+                        if(matched>0){
+                            if(prefix==null)prefix=new byte[8193];
+                            out.readFully(prefix,0,matched);
+                            for(int k=0;k<matched;k++)if(prefix[k]!=data[k])
+                                throw new IOException("Journal plan conflict");
+                        }
+                        if(matched<data.length)out.write(data,matched,data.length-matched);
+                        offset+=data.length;length=Math.max(length,offset);
+                        count++;
+                    }
+                }
+                out.getFD().sync();
+            }
+            return count;
+        }catch(JSONException failure){throw new IOException("Invalid journal plan",failure);}
     }
 
     synchronized void recordResult(String script, String server, boolean success) {
@@ -71,6 +119,73 @@ final class LuaScriptJournal {
 
     synchronized long size(String script, String server) {
         return file(script, server).length();
+    }
+
+    /** Total retained Harvester data for a script, including every network archive. */
+    synchronized long totalBytes(String script) throws IOException {
+        if(!LuaScriptStorage.validId(script))throw new IOException("Invalid journal scope");
+        File root=new File(new File(context.getFilesDir(),"lua_journals"),script);
+        if(!root.exists())return 0;
+        if(!root.isDirectory())throw new IOException("Journal path is not a directory");
+        long bytes=0;File[] entries=root.listFiles();
+        if(entries==null)throw new IOException("Cannot enumerate journal files");
+        for(File entry:entries) {
+            if(entry.isFile()&&entry.getName().endsWith(".jsonl"))bytes+=entry.length();
+            else if(entry.isDirectory()&&"archives".equals(entry.getName())) {
+                File[] archives=entry.listFiles();
+                if(archives==null)throw new IOException("Cannot enumerate journal archives");
+                for(File archive:archives)if(archive.isFile()&&archive.getName().endsWith(".jsonl"))
+                    bytes+=archive.length();
+            }
+        }
+        return bytes;
+    }
+
+    /** Delete only active and archived journal files for the requested script scope. */
+    synchronized PurgeResult purge(String script,String server,boolean allNetworks) throws IOException {
+        if(!LuaScriptStorage.validId(script)||(!allNetworks&&!LuaScriptStorage.validId(server)))
+            throw new IOException("Invalid journal purge scope");
+        File root=new File(new File(context.getFilesDir(),"lua_journals"),script);
+        if(!root.exists())return new PurgeResult(0,0);
+        if(!root.isDirectory())throw new IOException("Journal path is not a directory");
+        long bytes=0;int count=0;File[] active=root.listFiles();
+        if(active==null)throw new IOException("Cannot enumerate journal files");
+        for(File entry:active) {
+            if(entry.isFile()&&entry.getName().endsWith(".jsonl")
+                    &&(allNetworks||entry.getName().equals(server+".jsonl"))) {
+                bytes+=entry.length();Files.delete(entry.toPath());count++;
+            } else if(allNetworks&&"archives".equals(entry.getName())&&entry.isDirectory()) {
+                File[] archives=entry.listFiles();if(archives==null)throw new IOException("Cannot enumerate journal archives");
+                for(File archive:archives)if(archive.isFile()&&archive.getName().endsWith(".jsonl")) {
+                    bytes+=archive.length();Files.delete(archive.toPath());count++;
+                }
+            } else if(!allNetworks&&"archives".equals(entry.getName())&&entry.isDirectory()) {
+                File[] archives=entry.listFiles();if(archives==null)throw new IOException("Cannot enumerate journal archives");
+                for(File archive:archives)if(archive.isFile()&&archive.getName().startsWith(server+"-")
+                        &&archive.getName().endsWith(".jsonl")) {bytes+=archive.length();Files.delete(archive.toPath());count++;}
+            }
+        }
+        if(allNetworks)results.keySet().removeIf(key->key.startsWith(script+":"));
+        else results.remove(script+":"+server);
+        return new PurgeResult(bytes,count);
+    }
+
+    synchronized long purgeBytes(String script,String server,boolean allNetworks) throws IOException {
+        if(!LuaScriptStorage.validId(script)||(!allNetworks&&!LuaScriptStorage.validId(server)))
+            throw new IOException("Invalid journal purge scope");
+        File root=new File(new File(context.getFilesDir(),"lua_journals"),script);
+        if(!root.isDirectory())return 0;
+        long bytes=0;File[] entries=root.listFiles();if(entries==null)throw new IOException("Cannot enumerate journal files");
+        for(File entry:entries) {
+            if(entry.isFile()&&entry.getName().endsWith(".jsonl")
+                    &&(allNetworks||entry.getName().equals(server+".jsonl")))bytes+=entry.length();
+            else if(entry.isDirectory()&&"archives".equals(entry.getName())) {
+                File[] archives=entry.listFiles();if(archives==null)throw new IOException("Cannot enumerate journal archives");
+                for(File archive:archives)if(archive.isFile()&&archive.getName().endsWith(".jsonl")
+                        &&(allNetworks||archive.getName().startsWith(server+"-")))bytes+=archive.length();
+            }
+        }
+        return bytes;
     }
 
     private static String safeLabel(String value, String fallback) {
@@ -89,16 +204,12 @@ final class LuaScriptJournal {
                 + "-" + safeLabel(networkName, server.substring(0, 8)) + "-"
                 + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date(now * 1000L))
                 + "-" + suffix;
-        // Never overwrite an earlier share, even when two exports occur in the same second.
+        // Unique export even within a second.
         for (int i = 0; i < 1000; i++) {
             File output = new File(cache, prefix + (i == 0 ? "" : "-" + i) + ".jsonl");
             if (output.createNewFile()) return output;
         }
         throw new IOException("Too many exports in the same second");
-    }
-
-    synchronized File snapshot(String script, String server) throws IOException {
-        return snapshot(script, server, null, null, 0, System.currentTimeMillis() / 1000L);
     }
 
     synchronized File snapshot(String script, String server, String scriptName,
@@ -121,10 +232,7 @@ final class LuaScriptJournal {
         }
     }
 
-    // Only events in the interval are exported. Carry forward dictionary
-    // definitions from omitted records in the same Harvester epoch/segment.
-    // These are metadata, not old messages. The export can have a larger
-    // first line than the append limit; the original journal is untouched.
+    // Export interval only; carry omitted dictionary metadata, not messages. First export line may exceed append limit; source unchanged.
     static void copyRange(File source, File output, long from, long to) throws IOException {
         long epoch = Long.MIN_VALUE, segment = Long.MIN_VALUE;
         boolean any = false;
@@ -159,60 +267,6 @@ final class LuaScriptJournal {
             throw new IOException("Invalid timestamped JSONL journal", error);
         }
         if (!any) throw new IOException("No journal records in requested interval");
-    }
-
-    /**
-     * Start a fresh journal without destroying the old one.  The previous file
-     * is renamed into a durable private archive before it is shared; cancelling
-     * the Android chooser cannot delete the previous events.
-     */
-    synchronized File rotate(String script, String server) throws IOException {
-        return rotate(script, server, null, null);
-    }
-
-    synchronized File rotate(String script, String server, String scriptName, String networkName) throws IOException {
-        File current = file(script, server);
-        if (!current.isFile() || current.length() == 0)
-            throw new IOException("No journal records to rotate");
-        File directory = new File(current.getParentFile(), "archives");
-        if (!directory.isDirectory() && !directory.mkdirs())
-            throw new IOException("Cannot create journal archive directory");
-        File archive = new File(directory, server + "-" +
-                System.currentTimeMillis() + "-" + UUID.randomUUID() + ".jsonl");
-        // Same filesystem and directory tree: rename before sharing.  No truncate
-        // and no deletion; if copying to cache fails, the archive remains intact.
-        Files.move(current.toPath(), archive.toPath(), StandardCopyOption.ATOMIC_MOVE);
-        return copyForSharing(archive, script, server, scriptName, networkName);
-    }
-
-    /** Reopen the latest durable archive after an interrupted/aborted share. */
-    synchronized File snapshotLastArchive(String script, String server) throws IOException {
-        return snapshotLastArchive(script, server, null, null);
-    }
-
-    synchronized File snapshotLastArchive(String script, String server, String scriptName, String networkName) throws IOException {
-        File directory = new File(file(script, server).getParentFile(), "archives");
-        File[] candidates = directory.listFiles((dir, name) ->
-                name.startsWith(server + "-") && name.endsWith(".jsonl"));
-        if (candidates == null || candidates.length == 0)
-            throw new IOException("No previous journal archive");
-        java.util.Arrays.sort(candidates, java.util.Comparator.comparing(File::getName));
-        File last = candidates[candidates.length - 1];
-        return copyForSharing(last, script, server, scriptName, networkName);
-    }
-
-    private File copyForSharing(File source, String script, String server,
-                                String scriptName, String networkName) throws IOException {
-        File output = exportFile(script, server, scriptName, networkName,
-                System.currentTimeMillis() / 1000L, "archive");
-        boolean ok = false;
-        try {
-            Files.copy(source.toPath(), output.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            ok = true;
-            return output;
-        } finally {
-            if (!ok) output.delete();
-        }
     }
 
     void share(File snapshot) {

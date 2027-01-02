@@ -72,6 +72,39 @@ public class ChatBackgroundSettingsTest {
         assertEquals(42, ChatBackgroundSettings.getOpacity(context));
     }
 
+    @Test
+    public void rejectedReplacementLeavesActiveFileAndRevisionIntact() throws Exception {
+        byte[] original={1,2,3};
+        ChatBackgroundSettings.storeImage(context,new ByteArrayInputStream(original));
+        long revision=DefaultPreferences.get(context).getLong(ChatBackgroundSettings.PREF_IMAGE_REVISION,0L);
+        InputStream oversized=new InputStream() {
+            private int remaining=16*1024*1024+1;
+            @Override public int read() {
+                if(remaining==0)return -1;
+                remaining--;
+                return 1;
+            }
+            @Override public int read(byte[] b,int off,int len) {
+                if(remaining==0)return -1;
+                int count=Math.min(len,remaining);
+                java.util.Arrays.fill(b,off,off+count,(byte)1);
+                remaining-=count;
+                return count;
+            }
+        };
+        try {
+            ChatBackgroundSettings.storeImage(context,oversized);
+            org.junit.Assert.fail("Oversize image accepted");
+        } catch(java.io.IOException expected) {
+            assertArrayEquals(original,readActive());
+            assertEquals(revision,DefaultPreferences.get(context).getLong(
+                    ChatBackgroundSettings.PREF_IMAGE_REVISION,0L));
+            java.io.File[] files=ChatBackgroundSettings.getImageFile(context).getParentFile().listFiles();
+            assertTrue(files!=null);
+            for(java.io.File file:files)assertFalse(file.getName().endsWith(".tmp"));
+        }
+    }
+
     private byte[] readActive() throws Exception {
         try (InputStream in = new FileInputStream(ChatBackgroundSettings.getImageFile(context))) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();

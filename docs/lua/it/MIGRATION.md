@@ -6,7 +6,7 @@ Redesign PR #303, non disponibile nell'APK stabile v0.9.10. Verificare la build.
 
 ## Compatibilità e mittente
 
-Legacy: snapshot sincroni fino a 128 membri del canale corrente e 32 canali. L'opt-in `tiarca.identity_v2()` al caricamento cambia entrambe le API snapshot in asincrone, per VM. Non aggiungerlo senza adattare le chiamate. Nessun nuovo permesso, ma Identità resta necessario per sender e membri. V2 non riceve roster automatici. Usare sender osservato, non una query a ogni messaggio.
+L'API pre-release degli snapshot sincroni è stata ritirata. `get_channels()` senza token e `get_users(canale)` senza opzioni ora falliscono invece di restituire uno snapshot vuoto. Usare le chiamate asincrone seguenti e gestire la callback `identity`; per il mittente osservato usare `event.sender`. Le chiamate esistenti a `tiarca.identity_v2()` restano valide all'inizializzazione ma non sono più necessarie. Nessun nuovo permesso: Identità resta necessario per sender e membri. Nessun roster automatico viene trasferito.
 
 ```lua
 tiarca.identity_v2()
@@ -77,7 +77,7 @@ tiarca.on("identity", function(e)
 end)
 ```
 
-Filtri combinabili sull'intero roster locale osservabile (max 65.536 membri scanditi): `nick` secondo CASEMAPPING IRC, `ident` esatto, `host` e `account` esatti senza distinzione maiuscole, `prefix` contiene stringa, `auth` = registered/logged_out/unknown. Nessun wildcard. Token 1–64 byte, offset iniziale 0, limit 1–128 (default 100). Una query per evento, callback identity obbligatoria; bulk inizia da comando locale e continua con stessi token, canale, filtri, limite e next_offset, max 256 pagine. Dati live, non fotografia immutabile; `complete` non prova WHO completa e può essere true con next_offset. `tiarca.get_channels(token)` da comando locale: risposta identity con channels, total, complete, max 32 canali senza paginazione. Nessuna query v2 avvia WHO; Mask Finder mantiene WHO/WHOX dedicato.
+Filtri combinabili sull'intero roster locale osservabile (max 65.536 membri scanditi): `nick` secondo CASEMAPPING IRC, `ident` esatto, `host` e `account` esatti senza distinzione maiuscole, `prefix` contiene stringa, `auth` = registered/logged_out/unknown. Nessun wildcard. Token 1–64 byte, offset iniziale 0, limit 1–128 (default 100). Una query per evento, callback identity obbligatoria; bulk inizia da comando locale e continua con stessi token, canale, filtri, limite e next_offset, fino all'esaurimento del roster catturato. Il roster viene catturato una sola volta, non atomicamente; i cambiamenti successivi non riordinano le pagine. `complete` non prova WHO completa e può essere true con next_offset. `tiarca.get_channels(token)` avvia l'elenco da comando locale; continuare con `tiarca.get_channels(e.token,e.next_offset)` nella callback identity corrispondente. Ogni pagina contiene al massimo 32 canali pubblici condivisi; stessa connessione catturata, continuazione a uso singolo, nessun tetto di pagine. Nessuna query v2 avvia WHO; Mask Finder mantiene WHO/WHOX dedicato.
 
 ## Storage e sicurezza
 
@@ -87,4 +87,4 @@ Privato per script, condiviso tra reti; separare le chiavi per rete se necessari
 
 `/lua perf`: contatori globali dall'avvio, non statistiche AutoMod. Ingressi e consegne sono unità diverse; annullamenti e rifiuti non sono una somma esclusiva di perdite. Coda ingresso e slot 32 ciascuno. Latenze media/max: coda, IPC (include attesa sandbox), JNI, storage e rilascio effetti (non conferma IRC). Memoria: ultimo campione e massimo campionato allocatore Lua, non RSS. Nessun reset o salvataggio su disco.
 
-Verificare legacy e v2, identità ignote/logout, roster oltre 128, risposte mancanti e pagine incomplete, due reti, restart, consensi, quote, backup. Non attivare più AutoMod insieme. Test host non sostituiscono Android. [Piano e benchmark](../REDESIGN_PLAN.md).
+Verificare rifiuto delle chiamate sincrone ritirate, query asincrone, identità ignote/logout, roster oltre 128, risposte mancanti e pagine incomplete, due reti, restart, consensi, quote, backup. Non attivare più AutoMod insieme. Test host non sostituiscono Android. [Piano e benchmark](../REDESIGN_PLAN.md).

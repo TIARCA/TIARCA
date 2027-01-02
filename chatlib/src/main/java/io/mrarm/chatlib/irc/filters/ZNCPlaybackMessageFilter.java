@@ -73,7 +73,7 @@ public class ZNCPlaybackMessageFilter implements MessageFilter, BatchCapability.
                 if (!connection.getMessageFilterList().filterMessage(connection, entry.getKey(), message))
                     return;
                 try {
-                    connection.getMessageStorageApi().addMessage(entry.getKey(), message, null, null).get();
+                    connection.getMessageStorageApi().addMessageImmediate(entry.getKey(), message, null, null).get();
                 } catch (ExecutionException | InterruptedException e) {
                     throw new RuntimeException(e);
                 }

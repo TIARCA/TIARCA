@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="server_has_password">Mam hasło</string>
+    <string name="server_ident">Ident</string>
+    <string name="server_join_channels">Dołącz do kanałów</string>
+    <string name="server_channel_list">Lista kanałów</string>
+    <string name="server_channel_list_connecting">Czekaj. Łączenie…</string>
+    <string name="server_channel_list_connection_error">Nie można nawiązać połączenia i pobrać listy kanałów.</string>
+    <string name="server_channel_list_empty">Nie znaleziono kanałów.</string>
+    <string name="server_auth_username_required">Wprowadź nazwę użytkownika.</string>
+    <string name="server_auth_password_required">Wprowadź hasło.</string>
+</resources>

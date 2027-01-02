@@ -20,6 +20,7 @@
         android:clipToPadding="false" />
 
     <com.google.android.material.floatingactionbutton.FloatingActionButton
+        android:contentDescription="@string/action_monitor_user"
         android:id="@+id/add"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"

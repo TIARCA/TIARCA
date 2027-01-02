@@ -19,7 +19,7 @@ public final class AboutDialogUi {
             return;
         String text = body.getText().toString();
         // Keep paragraph boundaries, but avoid full blank rows that consume scarce dialog height.
-        body.setText(text.replaceAll("\\n[ \\t]*\\n+", "\\n"));
+        body.setText(text.replaceAll("\\n[ \\t]*\\n+", "\n"));
     }
 
     public static void compactDebugActions(Context context, LinearLayout debugPanel,

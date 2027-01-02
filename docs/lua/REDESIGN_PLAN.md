@@ -1,4 +1,8 @@
-# TIARCA — Lua redesign / piano di revisione
+# TIARCA — Lua redesign / storico e benchmark (novembre 2026)
+
+**Registro storico:** dal 14 dicembre 2026 gli snapshot sincroni sono ritirati; Identity v2 è l'unico percorso. Per i contratti attuali consultare [API](it/API_REFERENCE.md) e [migrazione](it/MIGRATION.md).
+
+**Documento storico, non roadmap attiva.** Il piano operativo corrente è esclusivamente [NATIVE_CLEANUP_ROADMAP.md](NATIVE_CLEANUP_ROADMAP.md). Stati, limiti e riferimenti PR qui sotto descrivono il lavoro dell'epoca e non sostituiscono il codice corrente.
 
 Decisione del 24 novembre 2026. Obiettivo: trasferire solo i dati necessari, mantenendo isolamento, permessi, limiti e controlli live prima delle moderazioni. Nessun avanzamento versione o release. PR #302 separata; Collector da riscrivere da zero come Harvester, non condiziona il redesign.
 

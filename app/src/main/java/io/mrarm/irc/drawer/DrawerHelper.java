@@ -3,6 +3,9 @@ package io.mrarm.irc.drawer;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.res.Resources;
+import android.text.InputType;
+import android.widget.EditText;
+import androidx.appcompat.app.AlertDialog;
 import androidx.core.view.GravityCompat;
 import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -10,11 +13,18 @@ import androidx.recyclerview.widget.RecyclerView;
 import android.view.View;
 
 import java.util.List;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 
 import androidx.fragment.app.Fragment;
 
 import io.mrarm.irc.MainActivity;
 import io.mrarm.irc.GuideActivity;
+import io.mrarm.irc.EditServerActivity;
 import io.mrarm.irc.MonitoredServersActivity;
 import io.mrarm.irc.MonitoredUsersActivity;
 import io.mrarm.irc.NotificationManager;
@@ -36,7 +46,9 @@ public class DrawerHelper implements ServerConnectionManager.ConnectionsListener
     private DrawerMenuListAdapter mAdapter;
     private DrawerMenuItem mManageServersItem;
     private DrawerMenuItem mSettingsItem;
-    private boolean mHasRegisteredListeners = false;
+    private boolean mHasRegisteredListeners, unreadDirty;
+    private final Set<UUID> mNetworkPrompted = new LinkedHashSet<>();
+    private final Set<UUID> mNetworkConflictPrompted = new LinkedHashSet<>();
 
     public DrawerHelper(Activity activity) {
         mActivity = activity;
@@ -86,6 +98,9 @@ public class DrawerHelper implements ServerConnectionManager.ConnectionsListener
 
             @Override
             public void onDrawerSlide(View drawerView, float slideOffset) {
+                if(unreadDirty&&mDrawerLayout.isDrawerVisible(GravityCompat.START)){
+                    unreadDirty=false;mAdapter.notifyDataSetChanged();
+                }
             }
 
             @Override
@@ -191,7 +206,75 @@ public class DrawerHelper implements ServerConnectionManager.ConnectionsListener
     public void onConnectionInfoChanged(ServerConnectionInfo connection) {
         mActivity.runOnUiThread(() -> {
             mAdapter.notifyServerInfoChanged(connection);
+            if (mActivity.isFinishing() || mActivity.isDestroyed()) return;
+            if (connection.hasIdentityNetworkConflict()) {
+                if (mNetworkConflictPrompted.add(connection.getUUID()))
+                    new AlertDialog.Builder(mActivity)
+                            .setTitle(R.string.identity_network_conflict_title)
+                            .setMessage(R.string.identity_network_conflict_message)
+                            .setPositiveButton(R.string.action_ok, (dialog, which) ->
+                                    mActivity.startActivity(EditServerActivity.getLaunchIntent(
+                                            mActivity, connection.getServerConfig())))
+                            .show();
+            } else if (connection.needsIdentityNetworkAssociation()) {
+                if (mNetworkPrompted.add(connection.getUUID())) showNetworkAssociation(connection);
+            } else {
+                mNetworkPrompted.remove(connection.getUUID());
+                mNetworkConflictPrompted.remove(connection.getUUID());
+            }
         });
+    }
+
+    private void showNetworkAssociation(ServerConnectionInfo connection) {
+        new AlertDialog.Builder(mActivity)
+                .setTitle(R.string.identity_network_required_title)
+                .setMessage(R.string.identity_network_required_message)
+                .setNegativeButton(R.string.identity_network_existing, (dialog, which) ->
+                        chooseKnownNetwork(connection))
+                .setNeutralButton(R.string.identity_network_defer, null)
+                .setPositiveButton(R.string.identity_network_new, (dialog, which) ->
+                        enterNewNetwork(connection))
+                .show();
+    }
+
+    private Map<String,String> knownNetworks() {
+        Map<String,String> values=new LinkedHashMap<>();
+        for(io.mrarm.irc.config.ServerConfigData config:
+                io.mrarm.irc.config.ServerConfigManager.getInstance(mActivity).getServers()) {
+            String value=config.network;
+            if(value==null||value.trim().isEmpty())
+                value=io.mrarm.irc.identity.IrcNetworkCatalog.networkForProfile(mActivity,config.name);
+            String key=io.mrarm.irc.identity.IdentityNetworkResolver.normalize(value);
+            if(!key.isEmpty())values.putIfAbsent(key,value.trim());
+        }
+        return values;
+    }
+
+    private void chooseKnownNetwork(ServerConnectionInfo connection) {
+        Map<String,String> values=knownNetworks();
+        if(values.isEmpty()) { enterNewNetwork(connection); return; }
+        List<String> networks=new ArrayList<>(values.values());
+        String[] labels=networks.toArray(new String[0]);
+        new AlertDialog.Builder(mActivity)
+                .setTitle(R.string.identity_network_existing)
+                .setItems(labels,(dialog,which)->connection.setIdentityNetworkAssociation(networks.get(which)))
+                .setNegativeButton(R.string.action_cancel,null).show();
+    }
+
+    private void enterNewNetwork(ServerConnectionInfo connection) {
+        EditText input=new EditText(mActivity);
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setHint(R.string.identity_network_name_hint);
+        new AlertDialog.Builder(mActivity)
+                .setTitle(R.string.identity_network_new)
+                .setView(input)
+                .setNegativeButton(R.string.action_cancel,null)
+                .setPositiveButton(R.string.action_ok,(dialog,which)->{
+                    String value=input.getText().toString().trim();
+                    if(!io.mrarm.irc.identity.IdentityNetworkResolver.normalize(value).isEmpty())
+                        connection.setIdentityNetworkAssociation(value);
+                }).show();
     }
 
     @Override
@@ -203,7 +286,9 @@ public class DrawerHelper implements ServerConnectionManager.ConnectionsListener
     public void onUnreadMessageCountChanged(ServerConnectionInfo info, String channel,
                                             int messageCount, int oldMessageCount) {
         mActivity.runOnUiThread(() -> {
-            mAdapter.notifyChannelUnreadCountChanged(info, channel);
+            if(mDrawerLayout.isDrawerVisible(GravityCompat.START))
+                mAdapter.notifyChannelUnreadCountChanged(info,channel);
+            else unreadDirty=true;
         });
     }
 

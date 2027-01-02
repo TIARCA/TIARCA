@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="server_has_password">Minulla on salasana</string>
+    <string name="server_ident">Ident</string>
+    <string name="server_join_channels">Liity kanaville</string>
+    <string name="server_channel_list">Kanavaluettelo</string>
+    <string name="server_channel_list_connecting">Odota. Yhdistetään…</string>
+    <string name="server_channel_list_connection_error">Yhteyden muodostaminen ja kanavaluettelon hakeminen epäonnistuivat.</string>
+    <string name="server_channel_list_empty">Kanavia ei löytynyt.</string>
+    <string name="server_auth_username_required">Anna käyttäjätunnus.</string>
+    <string name="server_auth_password_required">Anna salasana.</string>
+</resources>

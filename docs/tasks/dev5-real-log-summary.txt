@@ -1,0 +1,12 @@
+[failure] ci-tooling (accertata)
+CI: CI · 52538444753 · Android (Standard) · Test task lifecycle · 7a73c1dd529547107fe9047f4fa35c1d5064a1de
+Comando: python tools/test_task_lifecycle.py (exit 1)
+Causa: 2026-12-29T14:12:15.5178525Z AssertionError: 23 != 24
+Impronta: 3056884d0d5a4fe8de27
+Log line: 315 · Test: __main__.LifecycleTests.test_real_registry_is_not_mutated_by_synthetic_fixture · File: tools/test_task_lifecycle.py:164
+Segnali: cascata=0, warning=2, timeout=0, cancellazioni=0, infrastruttura=0
+Prossimo passo: python tools/test_task_lifecycle.py
+Elaborazione: 29.618 ms
+Riferimento: https://github.com/TIARCA/TIARCA/actions/runs/52538444753/job/162549677908
+Artifact: https://api.github.com/repos/TIARCA/TIARCA/actions/artifacts/18152905519
+Input: 28207 byte, 358 righe; elaborazione 29.618 ms

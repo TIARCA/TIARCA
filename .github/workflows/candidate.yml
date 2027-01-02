@@ -2,10 +2,17 @@ name: Build TIARCA Candidate
 
 on:
   workflow_dispatch:
+    inputs:
+      debuggable:
+        description: Enable ADB access to private app data (testing only)
+        type: boolean
+        default: true
 
 jobs:
   build-candidate:
     runs-on: ubuntu-latest
+    env:
+      CANDIDATE_DEBUGGABLE: ${{ github.event.inputs.debuggable || 'true' }}
 
     steps:
       - name: Checkout repository
@@ -49,27 +56,29 @@ jobs:
           EOF2
 
       - name: Build signed candidate APK
-        run: gradle :app:assembleStandardRelease :app:assembleFdroidRelease
+        run: gradle -PtiarcaCandidateDebuggable="$CANDIDATE_DEBUGGABLE" :app:assembleStandardRelease :app:assembleFdroidRelease
 
       - name: Verify distribution APKs
         run: |
-          python3 tools/verify_distribution_apk.py Standard
-          python3 tools/verify_distribution_apk.py Fdroid
+          python3 tools/verify_distribution_apk.py Standard "$CANDIDATE_DEBUGGABLE"
+          python3 tools/verify_distribution_apk.py Fdroid "$CANDIDATE_DEBUGGABLE"
 
       - name: Name candidate APKs
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p candidate-apks
+          MODE=nondebuggable
+          if [[ "$CANDIDATE_DEBUGGABLE" == true ]]; then MODE=debuggable; fi
           for FLAVOR in standard fdroid; do
             APK=$(find "app/build/outputs/apk/$FLAVOR/release" -maxdepth 1 -name "*.apk" | head -n 1)
             test -n "$APK"
-            cp "$APK" "candidate-apks/TIARCA-$FLAVOR-candidate-${GITHUB_SHA::7}.apk"
+            cp "$APK" "candidate-apks/TIARCA-$FLAVOR-candidate-$MODE-${GITHUB_SHA::7}.apk"
           done
 
       - name: Upload candidate APKs
         uses: actions/upload-artifact@v6
         with:
-          name: TIARCA-candidate-${{ github.sha }}
+          name: TIARCA-candidate-${{ env.CANDIDATE_DEBUGGABLE == 'true' && 'debuggable' || 'nondebuggable' }}-${{ github.sha }}
           path: candidate-apks/*.apk
           retention-days: 14

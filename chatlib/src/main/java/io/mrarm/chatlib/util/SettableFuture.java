@@ -43,15 +43,20 @@ public class SettableFuture<V> implements Future<V> {
     @Override
     public V get(long timeout, TimeUnit unit) throws InterruptedException, ExecutionException, TimeoutException {
         synchronized (this) {
-            while (!valueSet) {
-                wait(unit.toMillis(timeout), (int) (unit.toNanos(timeout) % 1000000L));
+            long nanos=unit.toNanos(timeout),start=System.nanoTime();
+            while(!valueSet) {
+                if(nanos<=0)throw new TimeoutException();
+                TimeUnit.NANOSECONDS.timedWait(this,nanos);
+                nanos=unit.toNanos(timeout)-(System.nanoTime()-start);
             }
+            if(exception!=null)throw new ExecutionException(exception);
             return value;
         }
     }
 
     public void set(V value) {
         synchronized (this) {
+            if(valueSet)return;
             this.value = value;
             valueSet = true;
             notifyAll();
@@ -60,6 +65,7 @@ public class SettableFuture<V> implements Future<V> {
 
     public void setExecutionException(Throwable exception) {
         synchronized (this) {
+            if(valueSet)return;
             this.exception = exception;
             valueSet = true;
             notifyAll();

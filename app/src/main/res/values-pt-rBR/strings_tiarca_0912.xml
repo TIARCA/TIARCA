@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="action_whowas">WHOWAS</string>
+    <string name="whowas_nickname_prompt">Apelido</string>
+    <string name="whowas_record_title">WHOWAS — %1$s</string>
+    <string name="whowas_ident">Ident</string>
+    <string name="whowas_host">Host</string>
+    <string name="whowas_real_name">Nome real</string>
+    <string name="whowas_server">Servidor</string>
+    <string name="whowas_disconnected_at">Desconectado às</string>
+    <string name="whowas_server_info">Informações do servidor</string>
+    <string name="operator_no_eligible_channels">Você não está em nenhum canal onde tenha status de meio operador ou superior.</string>
+    <string name="ignored_users_label">Usuários ignorados</string>
+    <string name="ignored_users_network_label">Usuários ignorados em %1$s</string>
+</resources>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_restore_credentials_unavailable">The backup data was restored successfully, but these client credentials are unavailable:\n%1$s</string>
+    <string name="backup_restore_certificate_issue_row">%1$s: %2$s</string>
+    <string name="backup_restore_cert_missing">client certificate is missing</string>
+    <string name="backup_restore_cert_invalid">client certificate data is invalid</string>
+    <string name="backup_restore_cert_expired">client certificate has expired</string>
+    <string name="backup_restore_cert_not_yet_valid">client certificate is not yet valid</string>
+    <string name="backup_restore_key_missing">private key is missing</string>
+    <string name="backup_restore_protected_key_missing">protected private key is not present on this installation</string>
+    <string name="backup_restore_keystore_unavailable">Android Keystore could not use the protected private key</string>
+    <string name="backup_restore_key_invalid">imported private key data is invalid</string>
+    <string name="backup_restore_key_mismatch">private key does not match the client certificate</string>
+    <string name="backup_restore_key_unusable">private key is present but cannot sign with the client certificate</string>
+</resources>

@@ -20,96 +20,59 @@ public abstract class RequestResponseCommandHandler<RequestIdentifier, ResponseT
 
     public boolean onRequested(RequestIdentifier i, Callback<ResponseType> callback, ErrorCallback<RequestIdentifier> errorCallback) {
         synchronized (callbacks) {
-            boolean existed = true;
-            if (!callbacks.containsKey(i)) {
-                callbacks.put(i, new ArrayDeque<>());
-                existed = false;
-            }
-            callbacks.get(i).add(new CallbackData<>(callback, errorCallback));
-            if (!sharedResponseMode || !existed)
-                errorCommandHandler.addErrorCallback(handledErrors, this);
-            return !sharedResponseMode || !existed;
+            Queue<CallbackData<RequestIdentifier,ResponseType>> pending=callbacks.computeIfAbsent(i,key->new ArrayDeque<>());
+            boolean send=!sharedResponseMode||pending.isEmpty();
+            pending.add(new CallbackData<>(callback,errorCallback));
+            if(send)errorCommandHandler.addErrorCallback(handledErrors,this);
+            return send;
         }
     }
 
-    protected boolean onError(RequestIdentifier i, int commandId, String error, boolean unqueueErrorCallback) {
-        synchronized (callbacks) {
-            if (callbacks.containsKey(i)) {
-                Queue<CallbackData<RequestIdentifier, ResponseType>> l = callbacks.get(i);
-                if (unqueueErrorCallback)
-                    errorCommandHandler.cancelErrorCallback(handledErrors, this);
-                if (sharedResponseMode) {
-                    callbacks.remove(i);
-                    for (CallbackData<RequestIdentifier, ResponseType> it : l) {
-                        if (it.errorCallback != null)
-                            it.errorCallback.onError(i, commandId, error);
-                    }
-                } else {
-                    ErrorCallback<RequestIdentifier> cb = l.remove().errorCallback;
-                    if (l.size() == 0)
-                        callbacks.remove(i);
-                    if (cb != null)
-                        cb.onError(i, commandId, error);
-                }
-                return true;
+    /** Remove one request or a shared group before delivering any callback. */
+    private Collection<CallbackData<RequestIdentifier,ResponseType>> take(RequestIdentifier id,int consumedError){
+        synchronized(callbacks){
+            Queue<CallbackData<RequestIdentifier,ResponseType>> pending=callbacks.get(id);
+            if(pending==null)return Collections.emptyList();
+            for(int code:handledErrors)if(code!=consumedError)errorCommandHandler.cancelErrorCallback(code,this);
+            if(sharedResponseMode){
+                callbacks.remove(id);
+                return pending;
             }
-        }
-        return false;
-    }
-
-    protected void onResponse(RequestIdentifier i, ResponseType resp) {
-        synchronized (callbacks) {
-            if (callbacks.containsKey(i)) {
-                Queue<CallbackData<RequestIdentifier, ResponseType>> l = callbacks.get(i);
-                errorCommandHandler.cancelErrorCallback(handledErrors, this);
-                if (sharedResponseMode) {
-                    callbacks.remove(i);
-                    for (CallbackData<RequestIdentifier, ResponseType> it : l) {
-                        if (it.callback != null)
-                            it.callback.onResponse(resp);
-                    }
-                } else {
-                    Callback<ResponseType> ret = l.remove().callback;
-                    if (l.size() == 0)
-                        callbacks.remove(i);
-                    if (ret != null)
-                        ret.onResponse(resp);
-                }
-            }
+            CallbackData<RequestIdentifier,ResponseType> first=pending.remove();
+            if(pending.isEmpty())callbacks.remove(id);
+            return Collections.singletonList(first);
         }
     }
 
-    protected void onCancelled(RequestIdentifier i) {
-        synchronized (callbacks) {
-            if (callbacks.containsKey(i)) {
-                Queue<CallbackData<RequestIdentifier, ResponseType>> l = callbacks.get(i);
-                errorCommandHandler.cancelErrorCallback(handledErrors, this);
-                if (sharedResponseMode) {
-                    callbacks.remove(i);
-                } else {
-                    l.remove();
-                    if (l.size() == 0)
-                        callbacks.remove(i);
-                }
-            }
-        }
+    protected boolean onError(RequestIdentifier id,int commandId,String error,boolean unqueue){
+        Collection<CallbackData<RequestIdentifier,ResponseType>> pending=take(id,unqueue?-1:commandId);
+        for(CallbackData<RequestIdentifier,ResponseType> item:pending)
+            if(item.errorCallback!=null)item.errorCallback.onError(id,commandId,error);
+        return !pending.isEmpty();
     }
 
-    @Override
-    public void onDisconnected() {
-        synchronized (callbacks) {
-            for (Map.Entry<RequestIdentifier, Queue<CallbackData<RequestIdentifier, ResponseType>>> entry : callbacks.entrySet()) {
-                if (sharedResponseMode)
-                    errorCommandHandler.cancelErrorCallback(handledErrors, this);
-                for (CallbackData<RequestIdentifier, ResponseType> it : entry.getValue()) {
-                    if (!sharedResponseMode)
-                        errorCommandHandler.cancelErrorCallback(handledErrors, this);
-                    if (it.errorCallback != null)
-                        it.errorCallback.onError(entry.getKey(), -1, "Disconnected from server");
-                }
-            }
+    protected void onResponse(RequestIdentifier id,ResponseType response){
+        for(CallbackData<RequestIdentifier,ResponseType> item:take(id,-1))
+            if(item.callback!=null)item.callback.onResponse(response);
+    }
+
+    protected void onCancelled(RequestIdentifier id){take(id,-1);}
+
+    @Override public void onDisconnected(){
+        Map<RequestIdentifier,Queue<CallbackData<RequestIdentifier,ResponseType>>> abandoned;
+        synchronized(callbacks){
+            abandoned=new HashMap<>(callbacks);
             callbacks.clear();
+            for(Queue<CallbackData<RequestIdentifier,ResponseType>> pending:abandoned.values())
+                for(int n=sharedResponseMode?1:pending.size();n>0;n--)
+                    errorCommandHandler.cancelErrorCallback(handledErrors,this);
         }
+        for(Map.Entry<RequestIdentifier,Queue<CallbackData<RequestIdentifier,ResponseType>>> entry:abandoned.entrySet())
+            for(CallbackData<RequestIdentifier,ResponseType> item:entry.getValue())
+                if(item.errorCallback!=null){
+                    try{item.errorCallback.onError(entry.getKey(),-1,"Disconnected from server");}
+                    catch(RuntimeException failure){failure.printStackTrace();}
+                }
     }
 
     public boolean hasRequest(RequestIdentifier i) {

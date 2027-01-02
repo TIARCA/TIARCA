@@ -1,9 +1,9 @@
-# AutoMod B — annunci ripetitivi
+# AutoMod — annunci ripetitivi e comportamento
 
-Lo script indipendente AutoMod B è stato ritirato; usare solo [AutoMod V4](../../lua-examples/automod_v4.lua), aggiornando lo script esistente senza cambiarne ID o consensi. Non installare o attivare contemporaneamente i vecchi AutoMod.
+Usare solo [AutoMod V4](../../lua-examples/automod_v4.lua), aggiornando lo script esistente senza cambiarne ID o consensi. A, B1 e AutoMod B indipendente sono ritirati. Non attivare contemporaneamente script AutoMod precedenti.
 
-- B1: motore annunci ordinario (comando storico `/lua mod motore b on|off`, alias `b1`).
-- B2: nuova osservazione su 60 minuti, 3 occorrenze, 75%, almeno 5 minuti tra prima e ultima; veto conversazionale su 6 ore. Default monitor, `/lua mod motore b2 live|monitor|off`.
-- C: osservazione comportamentale indipendente, `/lua mod motore c live|monitor|off`.
+- B2: annunci equivalenti, finestra di un'ora, soglia graduata, almeno cinque minuti e concentrazione 75%.
+- C: ripetizioni esatte e famiglie comportamentali.
+- Entrambi hanno solo LIVE/OFF; i nuovi profili sono OFF. Le impostazioni effettivamente LIVE restano attive, MONITOR diventa OFF.
 
-Consultare la [guida AutoMod V4](../../lua-examples/AUTOMOD_V4.md) per parametri, migrazione e limiti. I vecchi sorgenti rimangono nella cronologia Git e come fixture di regressione, non sono più esempi da importare.
+Consultare la [guida V4 corrente](../../lua-examples/AUTOMOD_V4.md) per regole, comandi, migrazione e limiti. I sorgenti storici restano in Git.

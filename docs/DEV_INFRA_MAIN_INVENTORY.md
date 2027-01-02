@@ -34,3 +34,12 @@ Il registro in `main` contiene solo `DEV-INFRA-MAIN`; non importa task funzional
 - Durate e SHA dei gate remoti saranno registrati dopo la PR. Non dichiarare DEV-INFRA-MAIN DONE prima che i gate obbligatori, la sincronizzazione e la verifica finale del branch feature risultino PASS.
 
 Vedi l’inventario completo in [DEV_INFRA_MAIN_inventory.tsv](DEV_INFRA_MAIN_inventory.tsv).
+
+## Sincronizzazione di `feature/identity-engine-complete`
+
+- PR infrastrutturale #353 è stata integrata con merge commit `0e256f3e0f7e71d9aebc06fae9342fe34532f26b` dopo PASS di CI Standard (7m56s), F-Droid (3m40s), audit (19s), build indipendenti A/B (5m32s e 4m23s) e confronti APK/catalogo.
+- Il branch feature è stato aggiornato con merge ordinario `main` → feature; nessun force push, reset o rebase. Merge commit locale: `dc82d322f434323a73f948f579b9b0d1726e7e91` (da pubblicare e verificare).
+- Conflitti risolti: CI mantiene l’intero workflow feature già compatibile JDK 21, includendo i controlli funzionali esistenti; il workflow repository audit 4.5 conserva il baseline `93bb75...` esplicito, mentre il nuovo audit generale main è stato mantenuto come `repository-source-audit.yml`; `repository_audit.py` ora accetta entrambi i baseline espliciti. I due helper Cloud avevano blob identici sui lati del merge; è stata conservata la modalità eseguibile del branch feature. I test bootstrap, context pack e lifecycle mantengono asserzioni generiche e non cambiano codice applicativo.
+- `docs/tasks/registry.json` è stato unito aggiungendo DEV-INFRA-MAIN e gli eventi lifecycle 111–116 (revisioni 89–94). Tutti i 26 record preesistenti sono identici al parent feature, inclusi tutti i checkpoint. Verifica puntuale: IE-01 ed IE-02 restano SUSPENDED; DEV-3.2 resta BLOCKED con checkpoint invariato. Il registro risultante valida a revisione 94, 27 task, DEV-INFRA-MAIN corrente.
+- Il merge non cambia file `app/src` o `chatlib/src`. La PR #346 resta aperta sul branch feature.
+- Test helper, bootstrap/preflight JDK 21, audit parser, Gradle integration e validazione workflow locali PASS sul tree risolto. La PR #346 deve ancora completare i gate remoti sullo SHA finale pubblicato; fino a quel momento DEV-INFRA-MAIN resta IN_PROGRESS.

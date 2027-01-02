@@ -2,6 +2,25 @@ package io.mrarm.chatlib.irc.dcc;
 
 public class DCCUtils {
 
+    public static final int PROGRESS_MAX = 100000;
+
+    /** -1 means unknown total; use a determinate bounded scale otherwise. */
+    public static int progress(long transferred, long total) {
+        if (total <= 0) return -1;
+        if (transferred <= 0) return 0;
+        if (transferred >= total) return PROGRESS_MAX;
+        return (int) ((double) transferred / total * PROGRESS_MAX);
+    }
+
+    /** Caller owns the list lock. Do not return an unmatched candidate. */
+    public static <T> T removeMatching(java.util.List<T> items,
+                                       java.util.function.Predicate<T> matches) {
+        for (int i = items.size() - 1; i >= 0; i--)
+            if (matches.test(items.get(i))) return items.remove(i);
+        return null;
+    }
+
+
     public static String convertIPForCommand(String ip) {
         int idx = 0;
         long ret = 0;

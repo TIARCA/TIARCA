@@ -20,8 +20,10 @@ public class CapabilityManager {
     }
 
     public void reset() {
-        setEnabledCapabilities(new ArrayList<>());
-        negotiationFinished = false;
+        setEnabledCapabilities(Collections.emptyList());
+        negotationFinishLocks.clear();
+        negotiationFinished=false;
+        negotiationFinishWaitingForLocks=false;
     }
 
     public void addDefaultCapabilities() {

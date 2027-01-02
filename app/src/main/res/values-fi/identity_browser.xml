@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="identity_browser_title">Identiteettiarkisto</string>
+    <string name="identity_browser_query">Tarkka haettava arvo</string>
+    <string name="identity_browser_search">Hae</string>
+    <string name="identity_browser_back">Takaisin</string>
+    <string name="identity_browser_unknown">Tuntematon</string>
+    <string name="identity_browser_disabled">Keruu on pois käytöstä. Olemassa olevia tietoja voi edelleen hakea.</string>
+    <string name="identity_browser_dates">Ensimmäinen: %1$s · Viimeisin: %2$s</string>
+    <string name="identity_browser_loading">Luetaan paikallista arkistoa…</string>
+    <string name="identity_browser_changed">Arkisto tai tunnistusperuste on muuttunut tai vanhentunut. Hae uudelleen.</string>
+    <string name="identity_browser_error">Paikallista arkistoa ei voitu lukea.</string>
+    <string name="identity_browser_invalid_query">Anna kelvollinen tarkka arvo ilman välilyöntejä.</string>
+    <string name="identity_browser_previous">Edellinen sivu</string>
+    <string name="identity_browser_next">Seuraava sivu</string>
+    <string name="identity_browser_no_results">Valitulla alueella ei ole vastaavia havaintoja tai tilejä.</string>
+    <string name="identity_kind_account">Todennettu tili</string>
+    <string name="identity_kind_nick_change">Havaittu nimimerkin vaihto</string>
+    <string name="identity_kind_nick_ident">Nimimerkki + ident</string>
+    <string name="identity_kind_nick_provider">Nimimerkki + palveluntarjoaja</string>
+    <string name="identity_kind_nick_ip1">Nimimerkki + cloak-pääte IP1</string>
+    <string name="identity_kind_host_ident">Host + ident</string>
+    <string name="identity_kind_ident_provider">Ident + palveluntarjoaja</string>
+    <string name="identity_kind_ident_ip1">Ident + cloak-pääte IP1</string>
+    <string name="identity_kind_account_change">Havaittu ACCOUNT-tapahtuma</string>
+    <string name="identity_kind_chghost">Havaittu hostin vaihto</string>
+    <string name="identity_browser_whois_hint">Avaa paikallinen identiteettiarkisto</string>
+    <string name="identity_browser_logged_out">Ei todennettu</string>
+    <string name="identity_browser_copied">Kopioitu</string>
+    <string name="identity_browser_results">Tulokset: %1$d</string>
+    <string name="identity_browser_page_short">Sivu %1$d</string>
+    <string name="identity_browser_reset_usage">Tyhjennä paikallinen identiteettiarkisto komennolla /archivio reset.</string>
+    <string name="identity_browser_value_realname">Oikea nimi</string>
+    <string name="identity_browser_value_provider">Palveluntarjoaja</string>
+    <string name="identity_browser_value_ip1">Cloak-IP1-pääte</string>
+    <string name="identity_browser_remove_value">Poista arvo</string>
+    <string name="identity_browser_remove_value_confirm">Tämä poistaa arvon ja kaikki siitä riippuvat tunnistusavaimet. Jos tämä on viimeinen avain, myös yksityishistoria poistetaan.</string>
+    <string name="identity_browser_reset_confirm">Poistetaanko koko paikallinen identiteettiarkisto, mukaan lukien pysyvät tilit, yhteydet ja yksityiskeskustelujen identiteettisidokset? Keskusteluviestit, Lua-asetukset ja lokit säilyvät. Poistettuihin natiiveihin havaintoihin liittyvää AutoMod-historiaa ei voi enää käyttää. Keruu jatkuu, jos se on käytössä. Toimintoa ei voi perua.</string>
+    <string name="identity_browser_clear_search">Tyhjennä haku</string>
+    <string name="identity_browser_field_nick">Nimimerkki</string>
+    <string name="identity_browser_field_ident">Ident</string>
+    <string name="identity_browser_field_host">Host</string>
+    <string name="identity_browser_field_account">Viimeksi havaittu tili</string>
+    <string name="identity_browser_copy_field">Kopioi %1$s</string>
+    <string name="identity_browser_expand_card">Laajenna tulos</string>
+    <string name="identity_browser_collapse_card">Supista tulos</string>
+    <string name="identity_browser_details_action">Tiedot ja liittyvät identiteetit</string>
+    <string-array name="identity_browser_fields">
+        <item>Nimimerkki</item>
+        <item>Ident</item>
+        <item>Host</item>
+        <item>Tili</item>
+    </string-array>
+    <string name="identity_browser_all_fields">Kaikki</string>
+    <string name="identity_browser_exact_match">Tarkka vastaavuus</string>
+</resources>

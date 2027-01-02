@@ -9,6 +9,7 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.recyclerview.widget.DiffUtil;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -37,9 +38,27 @@ public final class GuideAdapter extends RecyclerView.Adapter<GuideAdapter.Holder
     }
 
     public void show(List<GuideCatalog.Entry> entries) {
+        List<GuideCatalog.Entry> previous = new ArrayList<>(shown);
+        List<GuideCatalog.Entry> next = new ArrayList<>(entries);
+        DiffUtil.DiffResult changes = DiffUtil.calculateDiff(new DiffUtil.Callback() {
+            @Override public int getOldListSize() { return previous.size(); }
+            @Override public int getNewListSize() { return next.size(); }
+            @Override public boolean areItemsTheSame(int oldPosition, int newPosition) {
+                return previous.get(oldPosition).id.equals(next.get(newPosition).id);
+            }
+            @Override public boolean areContentsTheSame(int oldPosition, int newPosition) {
+                // Entries are immutable; a different catalog object needs rebinding.
+                return previous.get(oldPosition) == next.get(newPosition)
+                        && startsSection(previous, oldPosition) == startsSection(next, newPosition);
+            }
+        });
         shown.clear();
-        shown.addAll(entries);
-        notifyDataSetChanged();
+        shown.addAll(next);
+        changes.dispatchUpdatesTo(this);
+    }
+
+    private static boolean startsSection(List<GuideCatalog.Entry> entries, int position) {
+        return position == 0 || !entries.get(position).category.equals(entries.get(position - 1).category);
     }
 
     @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
@@ -56,7 +75,7 @@ public final class GuideAdapter extends RecyclerView.Adapter<GuideAdapter.Holder
                 break;
             }
         }
-        boolean newSection = position == 0 || !item.category.equals(shown.get(position - 1).category);
+        boolean newSection = startsSection(shown, position);
         holder.section.setVisibility(newSection ? View.VISIBLE : View.GONE);
         holder.section.setText(categoryLabel);
         holder.title.setText(item.title);

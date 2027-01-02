@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_categories_title">Categorii de backup</string>
+    <string name="backup_category_interface">Interfață</string>
+    <string name="backup_category_interface_desc">Teme, presetări, fonturi și preferințe vizuale.</string>
+    <string name="backup_category_servers">Servere IRC</string>
+    <string name="backup_category_servers_desc">Servere și setări portabile ale serverelor.</string>
+    <string name="backup_category_identity">Arhiva identităților</string>
+    <string name="backup_category_identity_desc">Arhiva IEv2 și setările de colectare.</string>
+    <string name="backup_category_pvt">Conversații private</string>
+    <string name="backup_category_pvt_desc">Necesită Servere IRC și Arhiva identităților.</string>
+    <string name="backup_category_public">Chat-uri publice</string>
+    <string name="backup_category_public_desc">Necesită Servere IRC.</string>
+    <string name="backup_category_automation">Automatizări și scripturi</string>
+    <string name="backup_category_automation_desc">Lua, AutoMod și Harvester; necesită Servere IRC.</string>
+    <string name="backup_category_general">Setări generale și servicii</string>
+    <string name="backup_category_general_desc">Preferințe și servicii generale.</string>
+    <string name="backup_categories_selected">Selectate: %1$d din 7. Categoriile dependente necesită categoriile principale.</string>
+    <string name="backup_select_all">Selectează tot</string>
+    <string name="backup_deselect_all">Deselectează tot</string>
+    <string name="backup_continue">Continuă</string>
+    <string name="backup_restore_retention_title">Confirmă setările de păstrare</string>
+    <string name="backup_restore_retention_message">Setările importate sunt mai restrictive și pot șterge date în timpul unei operațiuni ulterioare de întreținere:
+%1$s</string>
+    <string name="backup_restore_retention_apply">Aplică setările</string>
+    <string name="backup_restore_retention_cancel">Anulează</string>
+    <string name="harvester_purge_title">Confirmă curățarea Harvester</string>
+    <string name="harvester_purge_scope_network">jurnalele active și arhivate pentru această rețea</string>
+    <string name="harvester_purge_scope_all">jurnalele active și arhivate pentru toate rețelele</string>
+    <string name="harvester_purge_message">Ștergi %1$s?
+Spațiu estimat recuperabil: %2$s.
+
+Scripturile, setările, statisticile AutoMod, identitățile și celelalte date ale aplicației vor fi păstrate.</string>
+    <string name="harvester_purge_delete">Șterge jurnalele</string>
+    <string name="harvester_purge_unavailable">Curățarea Harvester nu este disponibilă</string>
+    <string name="harvester_purge_success_network">Jurnalele Harvester au fost șterse pentru rețeaua curentă (%1$d fișiere, %2$d octeți, %3$d adăugări din coadă eliminate).</string>
+    <string name="harvester_purge_success_all">Jurnalele Harvester au fost șterse pentru toate rețelele (%1$d fișiere, %2$d octeți, %3$d adăugări din coadă eliminate).</string>
+    <string name="harvester_purge_failed">Ștergerea jurnalelor Harvester a eșuat: %1$s</string>
+</resources>

@@ -29,6 +29,8 @@ public class ServerConfigData {
 
     public String name;
     public UUID uuid;
+    /** IRC logical network from ISUPPORT NETWORK or an explicit user/catalog association. */
+    public String network;
 
     public String address;
     /** Ordered fallback addresses. The legacy address field remains the primary entry. */

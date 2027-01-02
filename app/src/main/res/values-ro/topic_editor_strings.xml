@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_topic_edit_title">Editează subiectul — %1$s</string>
+    <string name="channel_topic_edit_confirm_title">Confirmă schimbarea subiectului</string>
+    <string name="channel_topic_edit_confirm_message">Urmează să schimbi subiectul canalului %1$s. Ești sigur?</string>
+    <string name="channel_topic_edit_send_failed">Comanda TOPIC nu a putut fi trimisă.</string>
+    <string name="channel_topic_edit_content_description">Editează subiectul canalului</string>
+</resources>

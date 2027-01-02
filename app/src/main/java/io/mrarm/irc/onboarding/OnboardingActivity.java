@@ -55,7 +55,6 @@ import io.mrarm.irc.util.theme.AppearancePreset;
 import io.mrarm.irc.util.theme.AppearancePresetManager;
 import io.mrarm.irc.util.theme.ThemeInfo;
 import io.mrarm.irc.util.theme.ThemeManager;
-import io.mrarm.irc.util.theme.UserPresetStore;
 import io.mrarm.irc.view.ChipsEditText;
 import io.mrarm.irc.view.OnboardingPresetPreviewView;
 
@@ -87,6 +86,7 @@ public class OnboardingActivity extends ThemedActivity {
     private boolean mUseOtherNetwork;
     private boolean mManualNetwork;
     private String mSelectedNetworkName;
+    private String mSelectedNetworkValue;
     private ArrayList<String> mSelectedNetworkAddresses;
     private int mSelectedNetworkPort = 6697;
     private boolean mSelectedNetworkTls = true;
@@ -180,12 +180,14 @@ public class OnboardingActivity extends ThemedActivity {
                     clearSelectedChannels();
                     if (manual) {
                         mSelectedNetworkName = null;
+                        mSelectedNetworkValue = null;
                         mSelectedNetworkAddresses = null;
                         mManualServerFields.setVisibility(View.VISIBLE);
                         mSelectedNetwork.setText(R.string.onboarding_manual_network);
                         mSelectedNetwork.setVisibility(View.VISIBLE);
                     } else {
                         mSelectedNetworkName = data.getStringExtra(NetworkCatalogActivity.RESULT_NAME);
+                        mSelectedNetworkValue = data.getStringExtra(NetworkCatalogActivity.RESULT_NETWORK);
                         mSelectedNetworkAddresses = data.getStringArrayListExtra(
                                 NetworkCatalogActivity.RESULT_ADDRESSES);
                         mSelectedNetworkPort = data.getIntExtra(
@@ -309,6 +311,7 @@ public class OnboardingActivity extends ThemedActivity {
         bindPreset(R.id.onboarding_preset_graphic_dark, AppearancePreset.GRAPHIC_DARK);
         bindPreset(R.id.onboarding_preset_irc_light, AppearancePreset.IRC_LIGHT);
         bindPreset(R.id.onboarding_preset_irc_dark, AppearancePreset.IRC_DARK);
+        bindPreset(R.id.onboarding_preset_soft, AppearancePreset.SOFT);
         bindPreset(R.id.onboarding_preset_terminal, AppearancePreset.TERMINAL);
         bindPreset(R.id.onboarding_preset_color_blind, AppearancePreset.COLOR_BLIND);
 
@@ -334,6 +337,7 @@ public class OnboardingActivity extends ThemedActivity {
             case GRAPHIC_DARK: return R.id.onboarding_preset_graphic_dark;
             case IRC_LIGHT: return R.id.onboarding_preset_irc_light;
             case IRC_DARK: return R.id.onboarding_preset_irc_dark;
+            case SOFT: return R.id.onboarding_preset_soft;
             case TERMINAL: return R.id.onboarding_preset_terminal;
             case COLOR_BLIND: return R.id.onboarding_preset_color_blind;
             default: return View.NO_ID;
@@ -440,26 +444,12 @@ public class OnboardingActivity extends ThemedActivity {
         if (uri == null)
             return;
         ThemeManager manager = ThemeManager.getInstance(this);
-        Set<UUID> before = UserPresetStore.snapshotThemeIds(manager);
         try (InputStream input = getContentResolver().openInputStream(uri)) {
             if (input == null)
                 throw new IOException("Unable to open preset");
-            manager.importTheme(input);
-            ThemeInfo imported = UserPresetStore.findImportedTheme(manager, before);
             String displayName = getDisplayName(uri);
-            if (imported != null) {
-                String fileName = UserPresetStore.nameFromFile(displayName);
-                boolean useFileName = UserPresetStore.isLegacyThemeFile(displayName)
-                        || imported.name == null || imported.name.trim().isEmpty();
-                if (useFileName && fileName != null) {
-                    imported.name = fileName;
-                    manager.saveTheme(imported);
-                }
-                UserPresetStore.mark(this, imported);
-                mImportedPresetName = imported.name != null ? imported.name : fileName;
-            } else {
-                mImportedPresetName = displayName;
-            }
+            ThemeInfo imported = manager.importTheme(input, displayName);
+            mImportedPresetName = imported.name != null ? imported.name : displayName;
             mPresetGroup.clearCheck();
             recreate();
         } catch (IOException | RuntimeException e) {
@@ -558,6 +548,7 @@ public class OnboardingActivity extends ThemedActivity {
         ServerConfigData data = new ServerConfigData();
         data.uuid = UUID.randomUUID();
         data.name = selection.name;
+        data.network = selection.network;
         data.setConnectionAddresses(selection.addresses);
         data.port = selection.port;
         data.ssl = selection.tls;
@@ -729,6 +720,10 @@ public class OnboardingActivity extends ThemedActivity {
             server.charset = "UTF-8";
         }
         server.name = resolution.name;
+        if (mSelectedNetworkValue != null && !mSelectedNetworkValue.trim().isEmpty())
+            server.network = mSelectedNetworkValue.trim();
+        else if (!mManualNetwork && !mUseOtherNetwork)
+            server.network = "SimosNap";
         server.setConnectionAddresses(selection.addresses);
         server.port = selection.port;
         server.ssl = selection.tls;
@@ -737,14 +732,14 @@ public class OnboardingActivity extends ThemedActivity {
 
     private SelectedNetwork getSelectedNetwork() {
         if (!mUseOtherNetwork) {
-            return new SelectedNetwork("Simosnap",
+            return new SelectedNetwork("Simosnap", "SimosNap",
                     new ArrayList<>(Arrays.asList("irc.simosnap.org")), 6697, true);
         }
         if (!mManualNetwork) {
             if (mSelectedNetworkName == null || mSelectedNetworkAddresses == null ||
                     mSelectedNetworkAddresses.isEmpty())
                 return null;
-            return new SelectedNetwork(mSelectedNetworkName,
+            return new SelectedNetwork(mSelectedNetworkName,mSelectedNetworkValue,
                     new ArrayList<>(mSelectedNetworkAddresses), mSelectedNetworkPort,
                     mSelectedNetworkTls);
         }
@@ -758,7 +753,7 @@ public class OnboardingActivity extends ThemedActivity {
         }
         ArrayList<String> addresses = new ArrayList<>();
         addresses.add(address);
-        return new SelectedNetwork(name, addresses, port, mServerTls.isChecked());
+        return new SelectedNetwork(name,null,addresses,port,mServerTls.isChecked());
     }
 
     private static void mergeAutojoinChannels(ServerConfigData target, List<String> selected) {
@@ -789,6 +784,7 @@ public class OnboardingActivity extends ThemedActivity {
         outState.putBoolean(STATE_OTHER_NETWORK, mUseOtherNetwork);
         outState.putBoolean(STATE_MANUAL_NETWORK, mManualNetwork);
         outState.putString(STATE_NETWORK_NAME, mSelectedNetworkName);
+        outState.putString("selected_network_value", mSelectedNetworkValue);
         outState.putStringArrayList(STATE_NETWORK_ADDRESSES, mSelectedNetworkAddresses);
         outState.putInt(STATE_NETWORK_PORT, mSelectedNetworkPort);
         outState.putBoolean(STATE_NETWORK_TLS, mSelectedNetworkTls);
@@ -802,6 +798,7 @@ public class OnboardingActivity extends ThemedActivity {
         mUseOtherNetwork = state.getBoolean(STATE_OTHER_NETWORK, false);
         mManualNetwork = state.getBoolean(STATE_MANUAL_NETWORK, false);
         mSelectedNetworkName = state.getString(STATE_NETWORK_NAME);
+        mSelectedNetworkValue = state.getString("selected_network_value");
         mSelectedNetworkAddresses = state.getStringArrayList(STATE_NETWORK_ADDRESSES);
         mSelectedNetworkPort = state.getInt(STATE_NETWORK_PORT, 6697);
         mSelectedNetworkTls = state.getBoolean(STATE_NETWORK_TLS, true);
@@ -829,12 +826,14 @@ public class OnboardingActivity extends ThemedActivity {
 
     private static final class SelectedNetwork {
         final String name;
+        final String network;
         final ArrayList<String> addresses;
         final int port;
         final boolean tls;
 
-        SelectedNetwork(String name, ArrayList<String> addresses, int port, boolean tls) {
+        SelectedNetwork(String name,String network, ArrayList<String> addresses, int port, boolean tls) {
             this.name = name;
+            this.network = network;
             this.addresses = addresses;
             this.port = port;
             this.tls = tls;

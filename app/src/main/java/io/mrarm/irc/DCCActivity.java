@@ -17,6 +17,7 @@ public class DCCActivity extends ThemedActivity {
 
     private RecyclerView mRecyclerView;
     private DCCTransferListAdapter mAdapter;
+    private final Runnable progressUpdate=this::updateActiveProgress;
     private DCCManager.ActivityDialogHandler mDCCDialogHandler =
             new DCCManager.ActivityDialogHandler(this);
     private ActivityResultLauncher<Intent> mCustomDirectoryLauncher;
@@ -39,19 +40,20 @@ public class DCCActivity extends ThemedActivity {
         mAdapter = new DCCTransferListAdapter(this);
         mRecyclerView.setAdapter(mAdapter);
         mRecyclerView.addItemDecoration(mAdapter.createItemDecoration());
-        updateActiveProgress();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         mDCCDialogHandler.onResume();
+        updateActiveProgress();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         mDCCDialogHandler.onPause();
+        mRecyclerView.removeCallbacks(progressUpdate);
     }
 
     @Override
@@ -134,7 +136,7 @@ public class DCCActivity extends ThemedActivity {
 
     private void updateActiveProgress() {
         mAdapter.updateActiveProgress(mRecyclerView);
-        mRecyclerView.postDelayed(this::updateActiveProgress, 500L);
+        mRecyclerView.postDelayed(progressUpdate, 500L);
     }
 
 }

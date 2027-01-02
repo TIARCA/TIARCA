@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_title_pvt_presence_events">Näytä toisen käyttäjän poistumiset yksityiskeskusteluissa</string>
+    <string name="pref_summary_pvt_presence_events">Näytä QUIT- ja MONITOR-offline-tapahtumat olemassa olevissa yksityiskeskusteluissa kanavien JOIN/PART-näkyvyydestä riippumatta.</string>
+    <string name="message_pvt_offline">%1$s ei ole enää verkossa</string>
+    <string name="message_quit_no_message">%1$s katkaisi yhteyden</string>
+</resources>

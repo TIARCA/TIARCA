@@ -37,7 +37,7 @@ tiarca.on("message", function(event)
 end)
 ```
 
-Gli eventi possono essere persi in caso di code piene, riavvio o sospensione Android. Non usare il timer per scadenze esatte. Fonte tecnica: [LUA_SCRIPTING_MVP.md](../../LUA_SCRIPTING_MVP.md).
+Le consegne attendono in un FIFO privato su disco. Le osservazioni pubbliche degli script ordinari con consenso storage possono essere recuperate dopo il riavvio, senza riattivare invii, sanzioni o query live della sessione precedente. I payload transitori non sopravvivono alla perdita della chiave di processo. In caso di indisponibilità di entrambi gli spool, i produttori background subiscono contropressione; i comandi locali non ammessi devono essere riprovati. Non usare il timer per scadenze esatte. Fonte tecnica: [LUA_SCRIPTING_MVP.md](../../LUA_SCRIPTING_MVP.md).
 
 V2: `event.sender` può mancare; dati osservati e autorizzati, per messaggi live alla ricezione. Consegna secondo sottoscrizioni. `identity` non è un nuovo comando utente. [Migrazione](MIGRATION.md).
 

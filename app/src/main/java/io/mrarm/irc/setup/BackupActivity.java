@@ -5,6 +5,8 @@ import android.os.Bundle;
 import android.view.View;
 
 import io.mrarm.irc.R;
+import io.mrarm.irc.util.BackupManifest;
+import java.util.HashSet;
 
 public class BackupActivity extends SetupActivity {
 
@@ -13,8 +15,11 @@ public class BackupActivity extends SetupActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_backup);
         findViewById(R.id.create).setOnClickListener((View v) -> {
-            Intent intent = new Intent(BackupActivity.this, BackupPasswordActivity.class);
-            startNextActivity(intent);
+            BackupCategoryDialog.show(this,null,BackupManifest.CATEGORIES,categories->{
+                Intent intent=new Intent(BackupActivity.this,BackupPasswordActivity.class);
+                intent.putStringArrayListExtra(BackupProgressActivity.ARG_CATEGORIES,new java.util.ArrayList<>(categories));
+                startNextActivity(intent);
+            });
         });
         findViewById(R.id.restore).setOnClickListener((View v) -> {
             Intent intent = new Intent(BackupActivity.this, BackupProgressActivity.class);

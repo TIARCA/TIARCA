@@ -63,7 +63,11 @@ public final class OutgoingMessageTracker {
                 continue;
             iterator.remove();
             cancel(entry);
-            replace(entry, echo.withDelivery(DeliveryState.CONFIRMED, entry.message.getOutgoingId(), null));
+            io.mrarm.chatlib.dto.MessageSenderInfo a=entry.message.getSender(),b=echo.getSender();
+            if(b.getObservedAccount()==null&&a.getObservedAccount()!=null
+                    &&java.util.Objects.equals(a.getUser(),b.getUser())&&a.getHost()!=null
+                    &&a.getHost().equalsIgnoreCase(b.getHost()))b=a;
+            replace(entry,echo.withDelivery(DeliveryState.CONFIRMED,entry.message.getOutgoingId(),null,b));
             return true;
         }
         return false;

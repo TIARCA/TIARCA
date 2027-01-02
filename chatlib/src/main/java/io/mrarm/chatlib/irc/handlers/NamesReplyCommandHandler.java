@@ -13,7 +13,25 @@ public class NamesReplyCommandHandler implements CommandDisconnectHandler {
     public static final int RPL_NAMREPLY = 353;
     public static final int RPL_ENDOFNAMES = 366;
 
-    private final Map<String, List<ChannelData.Member>> channelNamesList = new HashMap<>();
+    private static final class Pending {
+        final Map<UUID, ChannelData.Member> rows = new LinkedHashMap<>();
+        final Map<UUID, ChannelData.Member> changes = new LinkedHashMap<>();
+    }
+
+    private final Map<String, Pending> channelNamesList = new HashMap<>();
+
+    public void memberChanged(String channel, UUID id, ChannelData.Member member) {
+        Pending pending = channelNamesList.get(channel.toLowerCase(Locale.ROOT));
+        if (pending != null) pending.changes.put(id, member);
+    }
+
+    public void userLeft(UUID id) {
+        for (Pending pending : channelNamesList.values()) pending.changes.put(id, null);
+    }
+
+    public void channelLeft(String channel) {
+        channelNamesList.remove(channel.toLowerCase(Locale.ROOT));
+    }
 
     @Override
     public Object[] getHandledCommands() {
@@ -33,14 +51,17 @@ public class NamesReplyCommandHandler implements CommandDisconnectHandler {
                     channelName.charAt(0) == '@'))
                 channelName = CommandHandler.getParamWithCheck(params, ++paramId);
 
-            List<ChannelData.Member> list = channelNamesList.get(channelName);
-            if (list == null) {
-                list = new ArrayList<>();
-                channelNamesList.put(channelName, list);
+            try {
+                connection.getJoinedChannelData(channelName);
+            } catch (NoSuchChannelException ignored) {
+                return;
             }
+            Pending pending = channelNamesList.computeIfAbsent(channelName.toLowerCase(Locale.ROOT),
+                    ignored -> new Pending());
             List<NickWithPrefix> nicksWithPrefixes = new ArrayList<>();
             List<String> uuidRequestList = new ArrayList<>();
             for (String rawNick : CommandHandler.getParamWithCheck(params, ++paramId).split(" ")) {
+                if (rawNick.isEmpty()) continue;
                 NickWithPrefix nickWithPrefix = connection.getNickPrefixParser().parse(connection, rawNick);
                 nicksWithPrefixes.add(nickWithPrefix);
                 uuidRequestList.add(nickWithPrefix.getNick());
@@ -63,27 +84,29 @@ public class NamesReplyCommandHandler implements CommandDisconnectHandler {
                     for (char c : nickWithPrefix.getNickPrefixes())
                         prefixModes[i++] = s.getSupportedNickPrefixModes().get(s.getSupportedNickPrefixes().find(c));
                 }
-                list.add(new ChannelData.Member(uuid, prefixModes != null ? new ModeList(String.valueOf(prefixModes))
-                        : null, nickWithPrefix.getNickPrefixes()));
+                pending.rows.put(uuid, new ChannelData.Member(uuid,
+                        prefixModes != null ? new ModeList(String.valueOf(prefixModes)) : null,
+                        nickWithPrefix.getNickPrefixes()));
             }
         } else if (numeric == RPL_ENDOFNAMES) {
             String channelName = CommandHandler.getParamWithCheck(params, 1);
+            Pending pending = channelNamesList.remove(channelName.toLowerCase(Locale.ROOT));
+            if (pending == null) pending = new Pending();
+            // The live deltas win over earlier or later lines of the same snapshot.
+            for (Map.Entry<UUID, ChannelData.Member> change : pending.changes.entrySet()) {
+                if (change.getValue() == null) pending.rows.remove(change.getKey());
+                else pending.rows.put(change.getKey(), change.getValue());
+            }
             try {
-                connection.getJoinedChannelData(channelName).setMembers(channelNamesList.containsKey(channelName)
-                        ? channelNamesList.get(channelName) : new ArrayList<>());
+                connection.getJoinedChannelData(channelName).setMembers(new ArrayList<>(pending.rows.values()));
             } catch (NoSuchChannelException e) {
                 throw new InvalidMessageException("Invalid channel name", e);
             }
-            List<ChannelData.Member> completed = channelNamesList.remove(channelName);
-            // Resolve the current nicknames from the same UUIDs as the IRC roster:
-            // a NICK between 353 and 366 must not pin the obsolete nickname.
-            List<UUID> ids = new ArrayList<>();
-            if (completed != null)
-                for (ChannelData.Member member : completed) ids.add(member.getUserUUID());
+            List<UUID> ids = new ArrayList<>(pending.rows.keySet());
             try {
                 Map<UUID, String> nicks = connection.getUserInfoApi()
                         .getUsersNicks(ids, null, null).get();
-                if (nicks.size() == new HashSet<>(ids).size())
+                if (nicks.size() == ids.size())
                     connection.getIdentityCache().replaceChannelMembers(channelName, nicks.values());
                 else
                     connection.getIdentityCache().markMembershipIncomplete();

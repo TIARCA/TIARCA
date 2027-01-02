@@ -25,6 +25,10 @@
         <include domain="database" path="." />
         <exclude domain="sharedpref" path="tiarca_diagnostics.xml" />
         <exclude domain="file" path="diagnostics/" />
+        <!-- An interrupted-restore recovery marker is installation-local. -->
+        <exclude domain="file" path="restore-incomplete" />
+        <exclude domain="file" path="restore-incomplete.bak" />
+        <exclude domain="file" path="restore-incomplete.new" />
         <!-- Contains IRC identities and message context; explicit export only. -->
         <exclude domain="file" path="lua_journals/" />
     </cloud-backup>
@@ -36,6 +40,10 @@
         <include domain="external" path="chat-logs" />
         <exclude domain="sharedpref" path="tiarca_diagnostics.xml" />
         <exclude domain="file" path="diagnostics/" />
+        <!-- An interrupted-restore recovery marker is installation-local. -->
+        <exclude domain="file" path="restore-incomplete" />
+        <exclude domain="file" path="restore-incomplete.bak" />
+        <exclude domain="file" path="restore-incomplete.new" />
         <!-- Contains IRC identities and message context; explicit export only. -->
         <exclude domain="file" path="lua_journals/" />
     </device-transfer>

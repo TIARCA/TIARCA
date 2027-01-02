@@ -2,7 +2,7 @@
 set -euo pipefail
 B=${TIARCA_BASE:-/workspace/scratch/tiarca}
 S=$B/android-sdk
-GRADLE_HOME_CACHE=${TIARCA_GRADLE_USER_HOME:-${GRADLE_USER_HOME:-/workspace/.gradle}}
+GRADLE_HOME_CACHE=/workspace/.gradle
 export TIARCA_GRADLE_USER_HOME=$GRADLE_HOME_CACHE GRADLE_USER_HOME=$GRADLE_HOME_CACHE
 check=false
 case ${1:-} in '') ;; --check-only) check=true;; *) exit 2;; esac

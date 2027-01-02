@@ -51,6 +51,8 @@ public class BackupPasswordActivity extends SetupBigHeaderActivity {
             Intent intent = new Intent(BackupPasswordActivity.this, BackupProgressActivity.class);
             if (userPassword.getText().length() > 0)
                 intent.putExtra(BackupProgressActivity.ARG_USER_PASSWORD, userPassword.getText().toString());
+            java.util.ArrayList<String> categories=getIntent().getStringArrayListExtra(BackupProgressActivity.ARG_CATEGORIES);
+            if(categories!=null)intent.putStringArrayListExtra(BackupProgressActivity.ARG_CATEGORIES,categories);
             startNextActivity(intent);
         });
     }

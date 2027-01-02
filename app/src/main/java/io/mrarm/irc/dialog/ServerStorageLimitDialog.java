@@ -25,13 +25,17 @@ public class ServerStorageLimitDialog extends AlertDialog {
         super(context);
 
         setButton(AlertDialog.BUTTON_POSITIVE, getContext().getString(R.string.action_ok), (DialogInterface di, int i) -> {
+            long previous = mServer.storageLimit;
             if (mSeekBar.getProgress() == StorageLimitsDialog.SIZES.length)
                 mServer.storageLimit = -1L;
             else
                 mServer.storageLimit = StorageLimitsDialog.SIZES[mSeekBar.getProgress()] * 1024L * 1024L;
             try {
                 ServerConfigManager.getInstance(getContext()).saveServer(server);
-            } catch (IOException ignored) {
+            } catch (IOException failure) {
+                mServer.storageLimit = previous;
+                android.widget.Toast.makeText(getContext(), R.string.error_generic,
+                        android.widget.Toast.LENGTH_LONG).show();
             }
         });
 
@@ -63,7 +67,7 @@ public class ServerStorageLimitDialog extends AlertDialog {
         if (mServer.storageLimit == -1L) {
             mSeekBar.setProgress(StorageLimitsDialog.SIZES.length);
         } else if (mServer.storageLimit == 0L) {
-            long limit = AppSettings.getStorageLimitGlobal();
+            long limit = AppSettings.getStorageLimitServer();
             if (limit == -1L)
                 mSeekBar.setProgress(StorageLimitsDialog.SIZES.length);
             else

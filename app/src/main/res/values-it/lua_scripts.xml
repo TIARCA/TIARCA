@@ -5,7 +5,7 @@
     <string name="lua_scripts_configure">Reti e permessi</string>
     <string name="lua_scripts_continue">Continua</string>
     <string name="lua_scripts_select_network">Seleziona almeno una rete IRC.</string>
-    <string name="lua_scripts_too_many_servers">Uno script può accedere al massimo a 16 reti.</string>
+    <string name="lua_scripts_too_many_servers">Uno script può accedere al massimo a %1$d reti.</string>
     <string name="lua_scripts_refresh">Aggiorna stato e log</string>
     <string name="lua_scripts_empty">Nessuno script importato.</string>
     <string name="lua_scripts_enabled">Attivo</string>
@@ -35,7 +35,7 @@
     <string name="lua_scripts_moderation_permission">Consenti anche comandi da operatore (kick, ban, mute, ban temporaneo, op e voice) su questa rete. Attenzione: uno script automatico può espellere utenti o modificare i privilegi.</string>
     <string name="lua_scripts_users_enabled">Permesso: membri e identità dei canali</string>
     <string name="lua_scripts_moderation_enabled">Permesso: moderazione attiva</string>
-    <string name="lua_scripts_storage_permission">Consenti dati persistenti limitati (16 chiavi, 4 KiB), conservati nei backup. Gli script non accedono al filesystem.</string>
+    <string name="lua_scripts_storage_permission">Consenti dati persistenti limitati (%1$d chiavi, %2$d KiB per valore, %3$d KiB totali), conservati nei backup. Gli script non accedono al filesystem.</string>
     <string name="lua_scripts_storage_enabled">Permesso: dati persistenti dello script</string>
     <string name="lua_scripts_view_output">Visualizza risultato script</string>
     <string name="lua_scripts_copy_label">Risultato script Lua</string>

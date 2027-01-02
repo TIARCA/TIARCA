@@ -18,6 +18,7 @@ public final class GuideCatalog {
 
     public static final class Entry {
         public final String id, category, title, summary, body, syntax, example, note, source;
+        private final String searchText;
 
         private Entry(JSONObject data) throws JSONException {
             id = data.getString("id");
@@ -32,6 +33,8 @@ public final class GuideCatalog {
             if (id.isEmpty() || title.isEmpty() || body.isEmpty()
                     || !isKnownCategory(category))
                 throw new JSONException("Invalid guide entry");
+            searchText = normalized(title + " " + summary + " " + body
+                    + " " + syntax + " " + example + " " + note);
         }
     }
 
@@ -70,9 +73,7 @@ public final class GuideCatalog {
         for (Entry entry : entries) {
             if (category != null && !category.isEmpty() && !category.equals(entry.category))
                 continue;
-            String haystack = normalized(entry.title + " " + entry.summary + " " + entry.body
-                    + " " + entry.syntax + " " + entry.example + " " + entry.note);
-            if (needle.isEmpty() || haystack.contains(needle))
+            if (needle.isEmpty() || entry.searchText.contains(needle))
                 results.add(entry);
         }
         return results;

@@ -87,6 +87,8 @@ public class DiagnosticLogTest {
         File shared = DiagnosticLog.createShareFile(context);
         String content = new String(Files.readAllBytes(shared.toPath()), StandardCharsets.UTF_8);
 
+        assertTrue(shared.getName().matches("tiarca-log-\\d{4}-\\d{2}-\\d{2}-\\d{2}\\.\\d{2}\\.\\d{2}\\.log"));
+        assertTrue(content.contains("Commit: " + io.mrarm.irc.BuildConfig.SOURCE_COMMIT));
         assertTrue(content.contains("TIARCA diagnostic log"));
         assertTrue(content.contains("Android:"));
         assertTrue(content.contains("Device:"));

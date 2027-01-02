@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_header_nick_swipes">Deslizar sobre o apelido</string>
+    <string name="pref_title_nick_swipe_right_channel">Canal: deslizar para a direita</string>
+    <string name="pref_title_nick_swipe_left_channel">Canal: deslizar para a esquerda</string>
+    <string name="pref_title_nick_swipe_right_private">Chat privado: deslizar para a direita</string>
+    <string name="pref_title_nick_swipe_left_private">Chat privado: deslizar para a esquerda</string>
+    <string-array name="pref_entries_nick_swipe_channel_action">
+        <item>Nenhuma ação</item>
+        <item>Mencionar apelido</item>
+        <item>WHOIS</item>
+        <item>Abrir conversa privada</item>
+        <item>Copiar apelido</item>
+        <item>Ignorar usuário (abrir diálogo)</item>
+        <item>Monitorar usuário (abrir diálogo)</item>
+        <item>@string/action_reply_message</item>
+        <item>Inserir apelido</item>
+        <item>Mostrar informações do usuário</item>
+    </string-array>
+    <string-array name="pref_entries_nick_swipe_private_action">
+        <item>Nenhuma ação</item>
+        <item>WHOIS</item>
+        <item>Copiar apelido</item>
+        <item>Ignorar usuário (abrir diálogo)</item>
+        <item>Monitorar usuário (abrir diálogo)</item>
+        <item>@string/action_reply_message</item>
+        <item>Inserir apelido</item>
+        <item>Mostrar informações do usuário</item>
+    </string-array>
+</resources>

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="identity_browser_title">Identity archive</string>
+    <string name="identity_browser_query">Search text or wildcard</string>
+    <string name="identity_browser_search">Search</string>
+    <string name="identity_browser_back">Back</string>
+    <string name="identity_browser_unknown">Unknown</string>
+    <string name="identity_browser_disabled">Collection is off. Existing data remains searchable.</string>
+    <string name="identity_browser_dates">First: %1$s · Last: %2$s</string>
+    <string name="identity_browser_loading">Reading local archive…</string>
+    <string name="identity_browser_changed">The archive or evidence has changed or expired. Search again.</string>
+    <string name="identity_browser_error">Could not read the local archive.</string>
+    <string name="identity_browser_invalid_query">Enter a valid search without spaces.</string>
+    <string name="identity_browser_previous">Previous page</string>
+    <string name="identity_browser_next">Next page</string>
+    <string name="identity_browser_no_results">No matching observations or accounts in the selected scope.</string>
+    <string name="identity_kind_account">Authenticated account</string>
+    <string name="identity_kind_nick_change">Observed nickname change</string>
+    <string name="identity_kind_nick_ident">Nick + ident</string>
+    <string name="identity_kind_nick_provider">Nick + provider</string>
+    <string name="identity_kind_nick_ip1">Nick + cloak suffix IP1</string>
+    <string name="identity_kind_host_ident">Host + ident</string>
+    <string name="identity_kind_ident_provider">Ident + provider</string>
+    <string name="identity_kind_ident_ip1">Ident + cloak suffix IP1</string>
+    <string name="identity_kind_account_change">Observed ACCOUNT event</string>
+    <string name="identity_kind_chghost">Observed host change</string>
+    <string name="identity_browser_whois_hint">Open local identity archive</string>
+    <string name="identity_browser_logged_out">Not authenticated</string>
+    <string name="identity_browser_copied">Copied</string>
+    <string name="identity_browser_results">Results: %1$d</string>
+    <string name="identity_browser_page_short">Page %1$d</string>
+    <string name="identity_browser_reset_usage">Use /archivio reset to clear the local identity archive.</string>
+    <string name="identity_browser_reset_confirm">Delete the entire local identity archive, including permanent accounts, correlations and private-chat identity bindings? Chat messages, Lua settings and journals remain. AutoMod history tied to the deleted native observations will no longer be usable. Collection resumes if enabled. This cannot be undone.</string>
+    <string name="identity_browser_clear_search">Clear search</string>
+    <string name="identity_browser_field_nick">Nickname</string>
+    <string name="identity_browser_field_ident">Ident</string>
+    <string name="identity_browser_field_host">Host</string>
+    <string name="identity_browser_field_account">Last observed account</string>
+    <string name="identity_browser_value_realname">Real name</string>
+    <string name="identity_browser_value_provider">Provider</string>
+    <string name="identity_browser_value_ip1">Cloak IP1 suffix</string>
+    <string name="identity_browser_remove_value">Remove value</string>
+    <string name="identity_browser_remove_value_confirm">This removes the value and all recognition keys that depend on it. If this is the last key, its private history is also deleted.</string>
+    <string name="identity_browser_copy_field">Copy %1$s</string>
+    <string name="identity_browser_expand_card">Expand result</string>
+    <string name="identity_browser_collapse_card">Collapse result</string>
+    <string name="identity_browser_details_action">Details and related identities</string>
+    <string-array name="identity_browser_fields">
+        <item>Nickname</item>
+        <item>Ident</item>
+        <item>Host</item>
+        <item>Account</item>
+    </string-array>
+    <string name="identity_browser_all_fields">All</string>
+    <string name="identity_browser_exact_match">Exact match</string>
+</resources>

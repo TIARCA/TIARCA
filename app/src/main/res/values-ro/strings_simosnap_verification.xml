@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="simosnap_verification_title">Verificare SimosNap</string>
+    <string name="simosnap_verification_message">SimosNap solicită o verificare umană înainte de a continua.\n\nMesajul serverului:\n%1$s\n\nIntrodu mai jos răspunsul solicitat. TIARCA îl va trimite sub forma comenzii SOLVE.</string>
+    <string name="simosnap_verification_answer_hint">Răspuns</string>
+    <string name="simosnap_verification_action">Verifică</string>
+    <string name="simosnap_verification_answer_error">Introdu răspunsul solicitat de SimosNap</string>
+    <string name="simosnap_verification_send_failed">Răspunsul de verificare nu a putut fi trimis</string>
+    <string name="simosnap_verification_sent">Răspuns de verificare trimis</string>
+    <string name="simosnap_verification_notification">SimosNap așteaptă un răspuns de verificare</string>
+</resources>

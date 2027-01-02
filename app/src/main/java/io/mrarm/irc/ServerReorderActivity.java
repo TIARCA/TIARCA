@@ -38,7 +38,7 @@ public class ServerReorderActivity extends ThemedActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_server_reorder);
+        setContentView(R.layout.activity_server_list_items);
         setTitle(R.string.action_reorder);
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);

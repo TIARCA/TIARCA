@@ -7,13 +7,16 @@ import com.google.gson.JsonObject;
 
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.List;
+import java.util.Arrays;
+import java.util.function.Function;
+import java.util.function.BiConsumer;
 
 import io.mrarm.irc.config.AutomatedSenderSettings;
 import io.mrarm.irc.config.ChatBackgroundSettings;
@@ -24,6 +27,7 @@ import io.mrarm.irc.config.RightClockSettings;
 import io.mrarm.irc.config.SettingsHelper;
 import io.mrarm.irc.setting.ListWithCustomSetting;
 import io.mrarm.irc.util.DefaultPreferences;
+import io.mrarm.irc.util.FilePersistence;
 import io.mrarm.irc.util.MessageBuilder;
 
 /** Bridges sectioned portable-preset data and the interface preferences used by the app. */
@@ -32,7 +36,102 @@ final class ThemeAppearance {
     private static final String ASSET_DIR = "assets";
     private static final String BACKGROUND_ASSET_PATH = ThemeArchive.ASSET_PREFIX + "background";
 
-    private ThemeAppearance() {
+    private ThemeAppearance() {}
+
+    // One typed binding per portable preference; historical defaults are
+    // independent of the current application defaults used during capture.
+    private static final class ChatPreference<T> {
+        final String key;
+        final T legacy;
+        final boolean declaredDefault;
+        final Function<ThemeInfo.ChatSection,T> get;
+        final BiConsumer<ThemeInfo.ChatSection,T> set;
+
+        ChatPreference(String key,T legacy,boolean declaredDefault,
+                       Function<ThemeInfo.ChatSection,T> get,BiConsumer<ThemeInfo.ChatSection,T> set) {
+            this.key=key;this.legacy=legacy;this.declaredDefault=declaredDefault;
+            this.get=get;this.set=set;
+        }
+
+        @SuppressWarnings("unchecked")
+        void capture(SharedPreferences prefs,ThemeInfo.ChatSection chat) {
+            Object value=declaredDefault?SettingsHelper.getDefaultValue(key):legacy;
+            if(legacy instanceof Integer)
+                value=prefs.getInt(key,value instanceof Integer?(Integer)value:-1);
+            else value=prefs.getBoolean(key,value instanceof Boolean&&(Boolean)value);
+            set.accept(chat,(T)value);
+        }
+
+        void apply(SharedPreferences.Editor editor,ThemeInfo.ChatSection chat) {
+            T value=get.apply(chat);
+            if(value instanceof Integer)editor.putInt(key,(Integer)value);
+            else if(value instanceof Boolean)editor.putBoolean(key,(Boolean)value);
+        }
+
+        boolean migrate(ThemeInfo.ChatSection chat) {
+            if(get.apply(chat)!=null)return false;
+            set.accept(chat,legacy);
+            return true;
+        }
+    }
+
+    private static final List<ChatPreference<?>> CHAT=Arrays.asList(
+            new ChatPreference<>(ChatSettings.PREF_FONT_SIZE,12,true,c->c.fontSize,(c,v)->c.fontSize=v),
+            new ChatPreference<>(ChatSettings.PREF_GLOBAL_FONT_ENABLED,false,true,c->c.globalFontEnabled,(c,v)->c.globalFontEnabled=v),
+            new ChatPreference<>(ChatSettings.PREF_TEXT_AUTOCORRECT_ENABLED,true,true,c->c.textAutocorrectEnabled,(c,v)->c.textAutocorrectEnabled=v),
+            new ChatPreference<>(ChatSettings.PREF_SEND_BOX_ALWAYS_MULTILINE,false,true,c->c.sendBoxAlwaysMultiline,(c,v)->c.sendBoxAlwaysMultiline=v),
+            new ChatPreference<>(AutomatedSenderSettings.PREF_MONOCHROME_BOTS,false,false,c->c.monochromeBots,(c,v)->c.monochromeBots=v),
+            new ChatPreference<>(MessageFormatSettings.PREF_MESSAGE_AVATARS,false,false,c->c.messageAvatars,(c,v)->c.messageAvatars=v),
+            new ChatPreference<>(MessageFormatSettings.PREF_MESSAGE_CUSTOM_AVATARS,false,false,c->c.customAvatars,(c,v)->c.customAvatars=v),
+            new ChatPreference<>(EventDisplaySettings.PREF_MONOCHROME_MODE,false,false,c->c.monochromeModeEvents,(c,v)->c.monochromeModeEvents=v),
+            new ChatPreference<>(EventDisplaySettings.PREF_MONOCHROME_KICK,false,false,c->c.monochromeKickEvents,(c,v)->c.monochromeKickEvents=v),
+            new ChatPreference<>(EventDisplaySettings.PREF_MONOCHROME_QUIT,false,false,c->c.monochromeQuitEvents,(c,v)->c.monochromeQuitEvents=v),
+            new ChatPreference<>(EventDisplaySettings.PREF_MONOCHROME_JOIN_PART,false,false,c->c.monochromeJoinPartEvents,(c,v)->c.monochromeJoinPartEvents=v));
+
+    static boolean migrateChatPreferences(ThemeInfo.ChatSection chat) {
+        boolean changed=false;
+        for(ChatPreference<?> field:CHAT)changed|=field.migrate(chat);
+        return changed;
+    }
+
+    private static final class Format {
+        final String key;
+        final Function<ThemeInfo.MessageLayoutSection,String> get;
+        final BiConsumer<ThemeInfo.MessageLayoutSection,String> set;
+        final Function<MessageBuilder,CharSequence> capture;
+        final BiConsumer<MessageBuilder,CharSequence> apply;
+        final Function<Context,CharSequence> fallback;
+
+        Format(String key,Function<ThemeInfo.MessageLayoutSection,String> get,
+               BiConsumer<ThemeInfo.MessageLayoutSection,String> set,
+               Function<MessageBuilder,CharSequence> capture,BiConsumer<MessageBuilder,CharSequence> apply,
+               Function<Context,CharSequence> fallback) {
+            this.key=key;this.get=get;this.set=set;
+            this.capture=capture;this.apply=apply;this.fallback=fallback;
+        }
+    }
+
+    private static final List<Format> FORMATS=Arrays.asList(
+            new Format(MessageFormatSettings.PREF_MESSAGE_FORMAT,l->l.normal,(l,v)->l.normal=v,
+                    MessageBuilder::getMessageFormat,MessageBuilder::setMessageFormat,MessageBuilder::buildDefaultMessageFormat),
+            new Format(MessageFormatSettings.PREF_MESSAGE_FORMAT_MENTION,l->l.mention,(l,v)->l.mention=v,
+                    MessageBuilder::getMentionMessageFormat,MessageBuilder::setMentionMessageFormat,MessageBuilder::buildDefaultMentionMessageFormat),
+            new Format(MessageFormatSettings.PREF_MESSAGE_FORMAT_ACTION,l->l.action,(l,v)->l.action=v,
+                    MessageBuilder::getActionMessageFormat,MessageBuilder::setActionMessageFormat,MessageBuilder::buildDefaultActionMessageFormat),
+            new Format(MessageFormatSettings.PREF_MESSAGE_FORMAT_ACTION_MENTION,l->l.actionMention,(l,v)->l.actionMention=v,
+                    MessageBuilder::getActionMentionMessageFormat,MessageBuilder::setActionMentionMessageFormat,MessageBuilder::buildDefaultActionMentionMessageFormat),
+            new Format(MessageFormatSettings.PREF_MESSAGE_FORMAT_NOTICE,l->l.notice,(l,v)->l.notice=v,
+                    MessageBuilder::getNoticeMessageFormat,MessageBuilder::setNoticeMessageFormat,MessageBuilder::buildDefaultNoticeMessageFormat),
+            new Format(MessageFormatSettings.PREF_MESSAGE_FORMAT_EVENT,l->l.event,(l,v)->l.event=v,
+                    MessageBuilder::getEventMessageFormat,MessageBuilder::setEventMessageFormat,MessageBuilder::buildDefaultEventMessageFormat));
+
+    static boolean migrateFormats(Context context,ThemeInfo.MessageLayoutSection layout) {
+        boolean changed=false;
+        for(Format format:FORMATS)if(format.get.apply(layout)==null) {
+            format.set.accept(layout,serialize(format.fallback.apply(context)));
+            changed=true;
+        }
+        return changed;
     }
 
     static void capture(Context context, ThemeInfo theme) {
@@ -42,35 +141,14 @@ final class ThemeAppearance {
             theme.assets = new HashMap<>();
 
         ThemeInfo.UiSection ui = new ThemeInfo.UiSection();
-        ui.appearancePreset = prefs.getString(
-                AppearancePresetManager.PREF_APPEARANCE_PRESET,
-                AppearancePreset.CUSTOM.getId());
+        ui.appearancePreset = AppearancePreset.fromId(prefs.getString(
+                AppearancePresetManager.PREF_APPEARANCE_PRESET, null)).getId();
         ui.appBarCompactMode = getStringPreference(prefs, ChatSettings.PREF_APPBAR_COMPACT_MODE);
         theme.ui = ui;
 
         ThemeInfo.ChatSection chat = new ThemeInfo.ChatSection();
         chat.font = getStringPreference(prefs, ChatSettings.PREF_FONT);
-        chat.fontSize = getIntPreference(prefs, ChatSettings.PREF_FONT_SIZE);
-        chat.globalFontEnabled = getBooleanPreference(
-                prefs, ChatSettings.PREF_GLOBAL_FONT_ENABLED);
-        chat.textAutocorrectEnabled = getBooleanPreference(
-                prefs, ChatSettings.PREF_TEXT_AUTOCORRECT_ENABLED);
-        chat.sendBoxAlwaysMultiline = getBooleanPreference(
-                prefs, ChatSettings.PREF_SEND_BOX_ALWAYS_MULTILINE);
-        chat.monochromeBots = prefs.getBoolean(
-                AutomatedSenderSettings.PREF_MONOCHROME_BOTS, false);
-        chat.messageAvatars = prefs.getBoolean(
-                MessageFormatSettings.PREF_MESSAGE_AVATARS, false);
-        chat.customAvatars = prefs.getBoolean(
-                MessageFormatSettings.PREF_MESSAGE_CUSTOM_AVATARS, false);
-        chat.monochromeModeEvents = prefs.getBoolean(
-                EventDisplaySettings.PREF_MONOCHROME_MODE, false);
-        chat.monochromeKickEvents = prefs.getBoolean(
-                EventDisplaySettings.PREF_MONOCHROME_KICK, false);
-        chat.monochromeQuitEvents = prefs.getBoolean(
-                EventDisplaySettings.PREF_MONOCHROME_QUIT, false);
-        chat.monochromeJoinPartEvents = prefs.getBoolean(
-                EventDisplaySettings.PREF_MONOCHROME_JOIN_PART, false);
+        for(ChatPreference<?> field:CHAT)field.capture(prefs,chat);
         chat.backgroundType = ChatBackgroundSettings.getType(context);
         chat.backgroundScale = ChatBackgroundSettings.getScale(context);
         chat.backgroundZoom = ChatBackgroundSettings.getZoom(context);
@@ -118,12 +196,7 @@ final class ThemeAppearance {
 
         MessageBuilder builder = MessageBuilder.getInstance(context);
         ThemeInfo.MessageLayoutSection layout = new ThemeInfo.MessageLayoutSection();
-        layout.normal = serialize(builder.getMessageFormat());
-        layout.mention = serialize(builder.getMentionMessageFormat());
-        layout.action = serialize(builder.getActionMessageFormat());
-        layout.actionMention = serialize(builder.getActionMentionMessageFormat());
-        layout.notice = serialize(builder.getNoticeMessageFormat());
-        layout.event = serialize(builder.getEventMessageFormat());
+        for(Format format:FORMATS)format.set.accept(layout,serialize(format.capture.apply(builder)));
         layout.eventHostname = builder.getEventMessageShowHostname();
         layout.showNickPrefixes = builder.getShowNickPrefixes();
         layout.timeFormat = builder.getMessageTimeFormat().toPattern();
@@ -136,6 +209,10 @@ final class ThemeAppearance {
     }
 
     static void apply(Context context, ThemeInfo theme) {
+        apply(context, theme, null);
+    }
+
+    static void apply(Context context, ThemeInfo theme, String themeKey) {
         // Applying an old supported preset must never inherit unrelated state from this device.
         ThemePresetMigrator.migrate(context, theme);
 
@@ -148,38 +225,7 @@ final class ThemeAppearance {
                     theme.ui.appBarCompactMode);
 
         if (theme.chat != null) {
-            if (theme.chat.fontSize != null)
-                editor.putInt(ChatSettings.PREF_FONT_SIZE, theme.chat.fontSize);
-            if (theme.chat.globalFontEnabled != null)
-                editor.putBoolean(ChatSettings.PREF_GLOBAL_FONT_ENABLED,
-                        theme.chat.globalFontEnabled);
-            if (theme.chat.textAutocorrectEnabled != null)
-                editor.putBoolean(ChatSettings.PREF_TEXT_AUTOCORRECT_ENABLED,
-                        theme.chat.textAutocorrectEnabled);
-            if (theme.chat.sendBoxAlwaysMultiline != null)
-                editor.putBoolean(ChatSettings.PREF_SEND_BOX_ALWAYS_MULTILINE,
-                        theme.chat.sendBoxAlwaysMultiline);
-            if (theme.chat.monochromeBots != null)
-                editor.putBoolean(AutomatedSenderSettings.PREF_MONOCHROME_BOTS,
-                        theme.chat.monochromeBots);
-            if (theme.chat.messageAvatars != null)
-                editor.putBoolean(MessageFormatSettings.PREF_MESSAGE_AVATARS,
-                        theme.chat.messageAvatars);
-            if (theme.chat.customAvatars != null)
-                editor.putBoolean(MessageFormatSettings.PREF_MESSAGE_CUSTOM_AVATARS,
-                        theme.chat.customAvatars);
-            if (theme.chat.monochromeModeEvents != null)
-                editor.putBoolean(EventDisplaySettings.PREF_MONOCHROME_MODE,
-                        theme.chat.monochromeModeEvents);
-            if (theme.chat.monochromeKickEvents != null)
-                editor.putBoolean(EventDisplaySettings.PREF_MONOCHROME_KICK,
-                        theme.chat.monochromeKickEvents);
-            if (theme.chat.monochromeQuitEvents != null)
-                editor.putBoolean(EventDisplaySettings.PREF_MONOCHROME_QUIT,
-                        theme.chat.monochromeQuitEvents);
-            if (theme.chat.monochromeJoinPartEvents != null)
-                editor.putBoolean(EventDisplaySettings.PREF_MONOCHROME_JOIN_PART,
-                        theme.chat.monochromeJoinPartEvents);
+            for(ChatPreference<?> field:CHAT)field.apply(editor,theme.chat);
             if (theme.chat.backgroundType != null)
                 editor.putString(ChatBackgroundSettings.PREF_TYPE, theme.chat.backgroundType);
             if (theme.chat.backgroundColor != null)
@@ -207,18 +253,13 @@ final class ThemeAppearance {
                 }
             }
         }
-        editor.apply();
-        restoreBackground(context, theme);
+        boolean image = restoreBackground(context, theme, editor);
 
         ThemeInfo.MessageLayoutSection layout = theme.messageLayout;
         if (layout != null) {
             MessageBuilder builder = MessageBuilder.getInstance(context);
-            trySetFormat(context, layout.normal, builder::setMessageFormat);
-            trySetFormat(context, layout.mention, builder::setMentionMessageFormat);
-            trySetFormat(context, layout.action, builder::setActionMessageFormat);
-            trySetFormat(context, layout.actionMention, builder::setActionMentionMessageFormat);
-            trySetFormat(context, layout.notice, builder::setNoticeMessageFormat);
-            trySetFormat(context, layout.event, builder::setEventMessageFormat);
+            for(Format format:FORMATS)
+                format.apply.accept(builder, readFormat(context, format, layout));
             if (layout.eventHostname != null)
                 builder.setEventMessageShowHostname(layout.eventHostname);
             // Older exported presets have no field: preserve opt-in semantics.
@@ -227,18 +268,33 @@ final class ThemeAppearance {
                 try {
                     builder.setMessageTimeFormat(layout.timeFormat);
                 } catch (IllegalArgumentException ignored) {
+                    builder.setMessageTimeFormat("[HH:mm.ss]");
                 }
             }
             // timeFixedWidth is deliberately ignored. It remains in ThemeInfo only so that old
             // preset files can still be parsed and new files remain friendly to old app versions.
-            builder.saveFormats();
+            // saveFormats also writes the builder's avatar flags. Synchronize
+            // them with the applied preferences before publishing formats.
+            if (theme.chat != null) {
+                builder.setMessageAvatars(theme.chat.messageAvatars == null
+                        ? prefs.getBoolean(MessageFormatSettings.PREF_MESSAGE_AVATARS, false) : theme.chat.messageAvatars);
+                builder.setMessageCustomAvatars(theme.chat.customAvatars == null
+                        ? prefs.getBoolean(MessageFormatSettings.PREF_MESSAGE_CUSTOM_AVATARS, false) : theme.chat.customAvatars);
+            }
+            builder.writeFormats(editor);
             if (layout.timeRight != null)
-                RightClockSettings.setEnabled(context, layout.timeRight);
+                editor.putBoolean(RightClockSettings.PREF_MESSAGE_TIME_RIGHT, layout.timeRight);
         }
 
+        if (themeKey != null) {
+            editor.putString(io.mrarm.irc.config.AppSettings.PREF_THEME, themeKey);
+            appearancePreset = UserPresetStore.contains(context, theme)
+                    ? AppearancePresetManager.userPresetId(theme) : AppearancePreset.CUSTOM.getId();
+        }
         if (appearancePreset != null)
-            prefs.edit().putString(AppearancePresetManager.PREF_APPEARANCE_PRESET,
-                    appearancePreset).apply();
+            editor.putString(AppearancePresetManager.PREF_APPEARANCE_PRESET, appearancePreset);
+        AppearancePresetManager.publish(prefs,editor);
+        if (!image) ChatBackgroundSettings.clearImages(context);
     }
 
     /** Opens every currently available asset declared by the generic manifest. */
@@ -283,109 +339,60 @@ final class ThemeAppearance {
             if (entry.getValue() == null)
                 continue;
             File destination = getThemeAssetFile(context, theme, entry.getKey());
-            File parent = destination.getParentFile();
-            if (parent != null && !parent.exists() && !parent.mkdirs())
-                throw new IOException("Unable to create theme asset directory");
-            try (FileOutputStream out = new FileOutputStream(destination)) {
-                out.write(entry.getValue());
+            try (InputStream in = new java.io.ByteArrayInputStream(entry.getValue())) {
+                replaceAsset(in, destination);
             }
         }
-    }
-
-    /** Compatibility helper for callers/tests from the v2 single-font API. */
-    static InputStream openFontForExport(Context context, ThemeInfo theme) throws IOException {
-        if (theme.chat == null || theme.chat.fontAsset == null)
-            return null;
-        String path = ThemeArchive.sanitizeAssetEntry(theme.chat.fontAsset);
-        if (theme.uuid != null) {
-            File stored = getThemeAssetFile(context, theme, path);
-            if (stored.isFile())
-                return new FileInputStream(stored);
-        }
-        if (ListWithCustomSetting.isPrefCustomValue(theme.chat.font)) {
-            String name = ListWithCustomSetting.getPrefCustomValue(theme.chat.font);
-            File active = ListWithCustomSetting.getCustomFile(context, ChatSettings.PREF_FONT, name);
-            if (active != null && active.isFile())
-                return new FileInputStream(active);
-        }
-        return null;
-    }
-
-    /** Compatibility helper for the v2 single-font import API. */
-    static void storeImportedFont(Context context, ThemeInfo theme, byte[] data,
-                                  String archiveEntry) throws IOException {
-        if (data == null || archiveEntry == null)
-            return;
-        storeImportedAssets(context, theme,
-                Collections.singletonMap(ThemeArchive.sanitizeAssetEntry(archiveEntry), data));
     }
 
     static void deleteAssets(Context context, ThemeInfo theme) {
         if (theme == null || theme.uuid == null)
             return;
-        deleteRecursively(new File(new File(context.getFilesDir(), "themes/" + ASSET_DIR),
+        FilePersistence.cleanupTree(new File(new File(context.getFilesDir(), "themes/" + ASSET_DIR),
                 theme.uuid.toString()));
     }
 
     static boolean isVisualPreferenceKey(String key) {
-        return AppearancePresetManager.PREF_APPEARANCE_PRESET.equals(key)
-                || ChatSettings.PREF_FONT.equals(key)
-                || ChatSettings.PREF_FONT_SIZE.equals(key)
-                || ChatSettings.PREF_GLOBAL_FONT_ENABLED.equals(key)
-                || ChatSettings.PREF_TEXT_AUTOCORRECT_ENABLED.equals(key)
-                || ChatSettings.PREF_APPBAR_COMPACT_MODE.equals(key)
-                || ChatSettings.PREF_SEND_BOX_ALWAYS_MULTILINE.equals(key)
-                || ChatBackgroundSettings.PREF_TYPE.equals(key)
-                || ChatBackgroundSettings.PREF_COLOR.equals(key)
-                || ChatBackgroundSettings.PREF_SCALE.equals(key)
-                || ChatBackgroundSettings.PREF_ZOOM.equals(key)
-                || ChatBackgroundSettings.PREF_FOCUS_X.equals(key)
-                || ChatBackgroundSettings.PREF_FOCUS_Y.equals(key)
-                || ChatBackgroundSettings.PREF_OPACITY.equals(key)
-                || ChatBackgroundSettings.PREF_IMAGE_REVISION.equals(key)
-                || AutomatedSenderSettings.PREF_MONOCHROME_BOTS.equals(key)
-                || EventDisplaySettings.PREF_MONOCHROME_MODE.equals(key)
-                || EventDisplaySettings.PREF_MONOCHROME_KICK.equals(key)
-                || EventDisplaySettings.PREF_MONOCHROME_QUIT.equals(key)
-                || EventDisplaySettings.PREF_MONOCHROME_JOIN_PART.equals(key)
-                || MessageFormatSettings.PREF_MESSAGE_FORMAT.equals(key)
-                || MessageFormatSettings.PREF_MESSAGE_FORMAT_MENTION.equals(key)
-                || MessageFormatSettings.PREF_MESSAGE_FORMAT_ACTION.equals(key)
-                || MessageFormatSettings.PREF_MESSAGE_FORMAT_ACTION_MENTION.equals(key)
-                || MessageFormatSettings.PREF_MESSAGE_FORMAT_NOTICE.equals(key)
-                || MessageFormatSettings.PREF_MESSAGE_FORMAT_EVENT.equals(key)
-                || MessageFormatSettings.PREF_MESSAGE_FORMAT_EVENT_HOSTNAME.equals(key)
-                || MessageFormatSettings.PREF_SHOW_NICK_PREFIXES.equals(key)
-                || MessageFormatSettings.PREF_MESSAGE_TIME_FORMAT.equals(key)
-                || MessageFormatSettings.PREF_MESSAGE_AVATARS.equals(key)
-                || MessageFormatSettings.PREF_MESSAGE_CUSTOM_AVATARS.equals(key)
-                || RightClockSettings.PREF_MESSAGE_TIME_RIGHT.equals(key);
+        return preferenceType(key) != null;
     }
 
-    private static void restoreBackground(Context context, ThemeInfo theme) {
-        if (theme.chat == null
-                || !ChatBackgroundSettings.TYPE_IMAGE.equals(theme.chat.backgroundType)) {
-            File active = ChatBackgroundSettings.getImageFile(context);
-            if (active.exists())
-                active.delete();
-            return;
+    static Class<?> preferenceType(String key) {
+        if (key == null) return null;
+        for (ChatPreference<?> field : CHAT) if (field.key.equals(key)) return field.legacy.getClass();
+        for (Format format : FORMATS) if (format.key.equals(key)) return String.class;
+        switch (key) {
+            case AppearancePresetManager.PREF_APPEARANCE_PRESET:
+            case ChatSettings.PREF_FONT:
+            case ChatSettings.PREF_APPBAR_COMPACT_MODE:
+            case ChatBackgroundSettings.PREF_TYPE:
+            case ChatBackgroundSettings.PREF_SCALE:
+            case MessageFormatSettings.PREF_MESSAGE_TIME_FORMAT: return String.class;
+            case ChatBackgroundSettings.PREF_ZOOM:
+            case ChatBackgroundSettings.PREF_FOCUS_X:
+            case ChatBackgroundSettings.PREF_FOCUS_Y: return Float.class;
+            case ChatBackgroundSettings.PREF_COLOR:
+            case ChatBackgroundSettings.PREF_OPACITY: return Integer.class;
+            case ChatBackgroundSettings.PREF_IMAGE_REVISION: return Long.class;
+            case MessageFormatSettings.PREF_MESSAGE_FORMAT_EVENT_HOSTNAME:
+            case MessageFormatSettings.PREF_SHOW_NICK_PREFIXES:
+            case RightClockSettings.PREF_MESSAGE_TIME_RIGHT: return Boolean.class;
+            default: return null;
         }
-        String path = theme.assets == null ? null
-                : theme.assets.get(ThemeInfo.ASSET_CHAT_BACKGROUND);
-        if (path == null || theme.uuid == null) {
-            DefaultPreferences.get(context).edit()
-                    .putString(ChatBackgroundSettings.PREF_TYPE,
-                            ChatBackgroundSettings.TYPE_COLOR).apply();
-            return;
+    }
+
+    private static boolean restoreBackground(Context context, ThemeInfo theme,
+                                             SharedPreferences.Editor editor) {
+        if (theme.chat == null || !ChatBackgroundSettings.TYPE_IMAGE.equals(theme.chat.backgroundType))
+            return false;
+        String path = theme.assets == null ? null : theme.assets.get(ThemeInfo.ASSET_CHAT_BACKGROUND);
+        if (path != null && theme.uuid != null) {
+            try {
+                ChatBackgroundSettings.restoreImage(context, getThemeAssetFile(context, theme, path), editor);
+                return true;
+            } catch (IOException ignored) { }
         }
-        try {
-            File source = getThemeAssetFile(context, theme, path);
-            ChatBackgroundSettings.restoreImage(context, source);
-        } catch (IOException ignored) {
-            DefaultPreferences.get(context).edit()
-                    .putString(ChatBackgroundSettings.PREF_TYPE,
-                            ChatBackgroundSettings.TYPE_COLOR).apply();
-        }
+        editor.putString(ChatBackgroundSettings.PREF_TYPE, ChatBackgroundSettings.TYPE_COLOR);
+        return false;
     }
 
     private static boolean restoreCustomFont(Context context, ThemeInfo theme) {
@@ -422,14 +429,13 @@ final class ThemeAppearance {
         return SettingsHelper.getGson().toJson(MessageBuilder.spannableToJson(value));
     }
 
-    private static void trySetFormat(Context context, String json, FormatSetter setter) {
-        if (json == null)
-            return;
+    private static CharSequence readFormat(Context context, Format format,
+                                           ThemeInfo.MessageLayoutSection layout) {
         try {
-            JsonObject object = SettingsHelper.getGson().fromJson(json, JsonObject.class);
-            setter.set(MessageBuilder.spannableFromJson(context, object));
-        } catch (RuntimeException ignored) {
-        }
+            JsonObject object = SettingsHelper.getGson().fromJson(format.get.apply(layout), JsonObject.class);
+            if (object != null) return MessageBuilder.spannableFromJson(context, object);
+        } catch (RuntimeException ignored) { }
+        return format.fallback.apply(context);
     }
 
     private static String getStringPreference(SharedPreferences prefs, String key) {
@@ -438,49 +444,19 @@ final class ThemeAppearance {
         return prefs.getString(key, fallback);
     }
 
-    private static Integer getIntPreference(SharedPreferences prefs, String key) {
-        Object defaultValue = SettingsHelper.getDefaultValue(key);
-        int fallback = defaultValue instanceof Integer ? (Integer) defaultValue : -1;
-        return prefs.getInt(key, fallback);
-    }
-
-    private static Boolean getBooleanPreference(SharedPreferences prefs, String key) {
-        Object defaultValue = SettingsHelper.getDefaultValue(key);
-        boolean fallback = defaultValue instanceof Boolean && (Boolean) defaultValue;
-        return prefs.getBoolean(key, fallback);
-    }
-
     private static String extensionOf(String name) {
         int dot = name.lastIndexOf('.');
         return dot < 0 || dot == name.length() - 1 ? "" : name.substring(dot + 1);
     }
 
     private static void copyFile(File source, File destination) throws IOException {
-        File parent = destination.getParentFile();
-        if (parent != null && !parent.exists() && !parent.mkdirs())
-            throw new IOException("Unable to create directory");
-        try (FileInputStream in = new FileInputStream(source);
-             FileOutputStream out = new FileOutputStream(destination)) {
-            byte[] buffer = new byte[16 * 1024];
-            int count;
-            while ((count = in.read(buffer)) != -1)
-                out.write(buffer, 0, count);
+        try (FileInputStream in = new FileInputStream(source)) {
+            replaceAsset(in, destination);
         }
     }
 
-    private static void deleteRecursively(File file) {
-        if (!file.exists())
-            return;
-        if (file.isDirectory()) {
-            File[] children = file.listFiles();
-            if (children != null)
-                for (File child : children)
-                    deleteRecursively(child);
-        }
-        file.delete();
+    private static void replaceAsset(InputStream input, File destination) throws IOException {
+        FilePersistence.replaceStream(destination,input,ThemeArchive.MAX_ASSET_BYTES,"Theme entry too large");
     }
 
-    private interface FormatSetter {
-        void set(CharSequence value);
-    }
 }

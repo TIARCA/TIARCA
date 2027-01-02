@@ -4,9 +4,6 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
-import android.text.Spannable;
-import android.text.SpannableString;
-import android.text.SpannableStringBuilder;
 import android.util.AttributeSet;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -17,7 +14,6 @@ import android.widget.TextView;
 import androidx.appcompat.widget.AppCompatTextView;
 import androidx.core.content.ContextCompat;
 
-import java.util.Date;
 
 import io.mrarm.chatlib.dto.MessageInfo;
 import io.mrarm.irc.R;
@@ -118,22 +114,10 @@ public class MessageFormatPreviewView extends LinearLayout
             return;
 
         CharSequence rendered = mBuilder.buildMessage(mMessage);
-        Date date = mMessage.getDate();
-        String timestamp = date == null ? "" : mBuilder.getMessageTimeFormat().format(date);
-        SpannableStringBuilder body = new SpannableStringBuilder(rendered);
-        int timestampStart = body.toString().indexOf(timestamp);
-        boolean hasTimestamp = !timestamp.isEmpty() && timestampStart >= 0;
-        if (hasTimestamp) {
-            body.delete(timestampStart, timestampStart + timestamp.length());
-            if (timestampStart < body.length() && body.charAt(timestampStart) == ' ')
-                body.delete(timestampStart, timestampStart + 1);
-            else if (timestampStart > 0 && body.charAt(timestampStart - 1) == ' ')
-                body.delete(timestampStart - 1, timestampStart);
-        }
-
-        if (body instanceof Spannable)
-            AlignToPointSpan.apply(mBody, body);
-        mBody.setText(new SpannableString(body));
+        CharSequence timestamp=RightClockMessageTextView.getTimestampText(rendered);
+        boolean hasTimestamp=timestamp.length()>0;
+        mBody.setText(AlignToPointSpan.apply(mBody,
+                RightClockMessageTextView.getDisplayedMessageText(getContext(),rendered)));
 
         boolean rightClock = RightClockSettings.isEnabled(getContext());
         mLeftClock.setText(timestamp);

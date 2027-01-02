@@ -94,6 +94,28 @@ public class MessageBuilderNickPrefixTest {
                 .toString().contains("@Alice"));
     }
 
+    @Test public void actualRenderedMessagesCarrySemanticClockAndKeepBodyIntact() {
+        for(MessageInfo.MessageType type:new MessageInfo.MessageType[]{
+                MessageInfo.MessageType.NORMAL,MessageInfo.MessageType.NOTICE,
+                MessageInfo.MessageType.ME,MessageInfo.MessageType.JOIN,
+                MessageInfo.MessageType.PART,MessageInfo.MessageType.QUIT}){
+            MessageInfo message=msg("@",type);
+            CharSequence rendered=builder.buildMessage(message);
+            String timestamp=builder.getMessageTimeFormat().format(message.getDate()).trim();
+            assertEquals(type.toString(),timestamp,io.mrarm.irc.view.RightClockMessageTextView
+                    .getTimestampText(rendered).toString());
+            assertFalse(io.mrarm.irc.view.RightClockMessageTextView
+                    .getDisplayedMessageText(context,rendered).toString().contains(timestamp));
+            assertTrue(rendered.toString().contains("Alice"));
+        }
+        // A custom format without a clock chip must not lose any content.
+        builder.setMessageFormat(new android.text.SpannableString("literal [06:58.20]"));
+        CharSequence rendered=builder.buildMessage(msg("@",MessageInfo.MessageType.NORMAL));
+        assertEquals("",io.mrarm.irc.view.RightClockMessageTextView.getTimestampText(rendered).toString());
+        assertEquals("literal [06:58.20]",io.mrarm.irc.view.RightClockMessageTextView
+                .getDisplayedMessageText(context,rendered).toString());
+    }
+
     @Test public void swipeAndTapSpanRemainOnNicknameOnlyNotStatusPrefix() {
         builder.setShowNickPrefixes(true);
         ClickableSpan clickable = new ClickableSpan() {

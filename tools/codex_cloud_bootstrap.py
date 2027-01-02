@@ -10,6 +10,7 @@ needed, and optionally reuses/fills the verified Robolectric cache.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import os
 from pathlib import Path
@@ -35,6 +36,20 @@ GRADLE_VERSION = "9.9.0"
 MIN_PYTHON = (3, 9)
 REQUIRED_JAVA = 21
 SUPPORTED_JAVA = {REQUIRED_JAVA}
+CANONICAL_GRADLE_USER_HOME = Path("/workspace/.gradle")
+SPACE_WARN_BYTES = int(2.5 * 1024 ** 3)
+SPACE_BLOCK_BYTES = int(1.5 * 1024 ** 3)
+INODE_WARN_PERCENT = 5
+INODE_BLOCK_PERCENT = 1
+BUILD_OUTPUT_RELATIVE_PATHS = (
+    Path("build"), Path("app/build"), Path("app/ircSettingsPlugin/build"),
+    Path("chatlib/build"),
+)
+
+
+def gradle_user_home() -> Path:
+    """Return TIARCA's one Cloud cache, with a named override for isolated tests."""
+    return Path(os.environ.get("TIARCA_GRADLE_USER_HOME", str(CANONICAL_GRADLE_USER_HOME))).expanduser()
 
 
 def load_checkout_requirements(root: Path) -> None:
@@ -194,16 +209,16 @@ def gradle_distribution(root: Path, gradle_home: Path) -> Path | None:
 
 
 def gradle_binary(root: Path, gradle_home: Path) -> Path | None:
-    candidates = [os.environ.get("GRADLE_HOME") and
-                  str(Path(os.environ["GRADLE_HOME"]).expanduser() / "bin" / "gradle"),
-                  shutil.which("gradle")]
-    for installed in candidates:
-        if not installed:
-            continue
-        result = command([installed, "--version"], root, check=False)
-        if result.returncode == 0 and re.search(rf"Gradle {re.escape(GRADLE_VERSION)}\b", result.stdout):
-            return Path(installed)
-    return gradle_distribution(root, gradle_home)
+    # Accept only the wrapper distribution inside the selected cache. A PATH
+    # or GRADLE_HOME install elsewhere can silently revive the duplicate cache
+    # that the Cloud helpers are meant to avoid.
+    candidate = gradle_distribution(root, gradle_home)
+    if candidate is None:
+        return None
+    result = command([str(candidate), "--version"], root, check=False)
+    if result.returncode == 0 and re.search(rf"Gradle {re.escape(GRADLE_VERSION)}\b", result.stdout):
+        return candidate
+    return None
 
 
 def android_sdk() -> Path | None:
@@ -274,7 +289,7 @@ def cmake_binary(sdk: Path) -> Path | None:
 
 
 def cache_destination() -> Path:
-    gradle_home = Path(os.environ.get("GRADLE_USER_HOME", Path.home() / ".gradle")).expanduser()
+    gradle_home = gradle_user_home()
     configured = os.environ.get("ROBOLECTRIC_DEPENDENCY_DIR")
     return Path(configured).expanduser() if configured else gradle_home / "tiarca" / "robolectric"
 
@@ -356,7 +371,7 @@ def check_environment(root: Path, *, require_robolectric: bool = False) -> list[
     if java_major not in SUPPORTED_JAVA:
         errors.append(f"JDK {REQUIRED_JAVA} required; found {java_major or 'unavailable'}")
 
-    gradle_home = Path(os.environ.get("GRADLE_USER_HOME", Path.home() / ".gradle")).expanduser()
+    gradle_home = gradle_user_home()
     if gradle_binary(root, gradle_home) is None:
         errors.append(f"Gradle {GRADLE_VERSION} is not cached; run setup mode to populate the pinned wrapper cache")
 
@@ -442,7 +457,7 @@ def install_missing_sdk(sdk: Path, root: Path) -> None:
 
 
 def ensure_gradle(root: Path) -> None:
-    gradle_home = Path(os.environ.get("GRADLE_USER_HOME", Path.home() / ".gradle")).expanduser()
+    gradle_home = gradle_user_home()
     if gradle_binary(root, gradle_home):
         print(f"PASS Gradle cache: pinned {GRADLE_VERSION} already available")
         return
@@ -505,6 +520,157 @@ def report_storage(sdk: Path, gradle_home: Path, robolectric: Path) -> None:
           f"filesystem free: {usage.free / (1024 ** 3):.2f} GiB")
 
 
+def space_decision(free_bytes: int, available_inodes: int, total_inodes: int) -> tuple[list[str], list[str]]:
+    """Return warnings and build blockers; pure so thresholds can be simulated."""
+    warnings: list[str] = []
+    blockers: list[str] = []
+    if free_bytes < SPACE_WARN_BYTES:
+        warnings.append(f"free disk is below {SPACE_WARN_BYTES / 1024**3:.1f} GiB")
+    if free_bytes < SPACE_BLOCK_BYTES:
+        blockers.append(f"free disk is below {SPACE_BLOCK_BYTES / 1024**3:.1f} GiB")
+    if total_inodes > 0:
+        inode_percent = available_inodes * 100 / total_inodes
+        if inode_percent < INODE_WARN_PERCENT:
+            warnings.append(f"available inodes are below {INODE_WARN_PERCENT}%")
+        if inode_percent < INODE_BLOCK_PERCENT:
+            blockers.append(f"available inodes are below {INODE_BLOCK_PERCENT}%")
+    return warnings, blockers
+
+
+def workspace_overlay(root: Path) -> bool:
+    """Detect the backing mount without assuming logical du bytes are reclaimable."""
+    try:
+        entries = Path("/proc/self/mountinfo").read_text(encoding="utf-8").splitlines()
+        candidates: list[tuple[int, str]] = []
+        resolved = str(root.resolve())
+        for line in entries:
+            fields = line.split()
+            if "-" not in fields or len(fields) < 10:
+                continue
+            mountpoint = fields[4].replace("\\040", " ")
+            if resolved == mountpoint or resolved.startswith(mountpoint.rstrip("/") + "/"):
+                fs_type = fields[fields.index("-") + 1]
+                candidates.append((len(mountpoint), fs_type))
+        return bool(candidates and max(candidates)[1] == "overlay")
+    except OSError:
+        return False
+
+
+def output_candidates(root: Path) -> list[tuple[Path, int]]:
+    result: list[tuple[Path, int]] = []
+    resolved_root = root.resolve()
+    for relative in BUILD_OUTPUT_RELATIVE_PATHS:
+        path = root / relative
+        if not path.exists():
+            continue
+        if path.is_symlink() or not path.is_dir():
+            continue
+        resolved = path.resolve()
+        if not resolved.is_relative_to(resolved_root):
+            continue
+        result.append((path, directory_size(path)))
+    return result
+
+
+def active_gradle_clients() -> list[str]:
+    """Detect direct Gradle clients; idle Gradle daemons are deliberately ignored."""
+    found: list[str] = []
+    proc = Path("/proc")
+    if not proc.is_dir():
+        return found
+    for entry in proc.iterdir():
+        if not entry.name.isdigit() or int(entry.name) == os.getpid():
+            continue
+        try:
+            args = (entry / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
+        except OSError:
+            continue
+        if "org.gradle.wrapper.GradleWrapperMain" in args or "org.gradle.launcher.GradleMain" in args:
+            found.append(f"pid {entry.name}: Gradle client active")
+    return found
+
+
+def print_space(root: Path, *, diagnose: bool = False, guard_build: bool = False) -> bool:
+    usage = shutil.disk_usage(root)
+    stats = os.statvfs(root)
+    free_inodes = int(stats.f_favail)
+    total_inodes = int(stats.f_files)
+    print(f"SPACE filesystem={usage.total}B used={usage.used}B free={usage.free}B "
+          f"inodes_free={free_inodes}/{total_inodes}")
+    warnings, blockers = space_decision(usage.free, free_inodes, total_inodes)
+    for message in warnings:
+        print("WARN space: " + message)
+    candidates = output_candidates(root)
+    candidate_bytes = sum(size for _, size in candidates)
+    print(f"INFO generated build outputs (logical size): {candidate_bytes}B")
+    overlay = workspace_overlay(root)
+    if overlay:
+        print("INFO reclaim estimate: unknown on overlay until df is measured after cleanup")
+    else:
+        print(f"INFO reclaim estimate if allowlisted outputs are removed: at most {candidate_bytes}B")
+    if diagnose:
+        workspace = root.parent
+        result = subprocess.run(["du", "-x", "-B1", "--max-depth=1", str(workspace)],
+                                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                check=False, timeout=60)
+        if result.returncode == 0:
+            rows = []
+            for line in result.stdout.splitlines():
+                size, _, path = line.partition("\t")
+                if size.isdigit() and path != str(workspace):
+                    rows.append((int(size), path))
+            for size, path in sorted(rows, reverse=True)[:12]:
+                print(f"DIR logical_bytes={size} path={path}")
+            if overlay:
+                print("INFO directory sizes are logical; overlay lower-layer deletion may reclaim no blocks")
+        else:
+            print("WARN directory diagnostics unavailable: " + result.stdout.strip().splitlines()[-1])
+    for message in blockers:
+        print("BLOCK build: " + message)
+    if guard_build and blockers:
+        return False
+    return True
+
+
+def clean_build_outputs(root: Path, *, apply: bool = False) -> tuple[int, int]:
+    """Preview or remove only known generated Gradle output directories."""
+    candidates = output_candidates(root)
+    logical_bytes = sum(size for _, size in candidates)
+    for path, size in candidates:
+        print(f"{'REMOVE' if apply else 'PREVIEW'} {path} logical_bytes={size}")
+    if not candidates:
+        print("INFO no allowlisted build outputs found")
+        return 0, 0
+    before = shutil.disk_usage(root).free
+    if not apply:
+        if workspace_overlay(root):
+            print("INFO preview only; physical reclaim is unknown until df after an explicit cleanup")
+        return logical_bytes, 0
+
+    lock_path = gradle_user_home() / "tiarca" / "space-maintenance.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+b") as lock:
+        try:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise BootstrapError("cleanup refused: a managed Gradle operation holds the space lock") from exc
+        clients = active_gradle_clients()
+        if clients:
+            raise BootstrapError("cleanup refused while a Gradle client is active: " + "; ".join(clients))
+        # Re-enumerate after obtaining the lock; never trust a stale preview.
+        for path, _ in output_candidates(root):
+            if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
+                raise BootstrapError(f"cleanup refused unsafe output path: {path}")
+            shutil.rmtree(path)
+    after = shutil.disk_usage(root).free
+    measured = max(0, after - before)
+    print(f"CLEANUP logical_bytes={logical_bytes} observed_df_free_delta={measured}B")
+    if workspace_overlay(root):
+        print("INFO observed df delta is not causally attributed to deletion on overlay; "
+              "no logical-size reclaim is claimed")
+    return logical_bytes, measured
+
+
 def setup(root: Path, *, require_robolectric: bool = False) -> None:
     # JDK and Python are host runtimes; never replace them implicitly.
     java = shutil.which("java")
@@ -524,7 +690,9 @@ def setup(root: Path, *, require_robolectric: bool = False) -> None:
         os.environ["ANDROID_HOME"] = str(sdk)
     elif not os.environ.get("ANDROID_SDK_ROOT"):
         os.environ["ANDROID_SDK_ROOT"] = str(sdk)
-    gradle_home = Path(os.environ.get("GRADLE_USER_HOME", Path.home() / ".gradle")).expanduser()
+    gradle_home = gradle_user_home()
+    os.environ["TIARCA_GRADLE_USER_HOME"] = str(gradle_home)
+    os.environ["GRADLE_USER_HOME"] = str(gradle_home)
     robolectric = cache_destination()
     report_storage(sdk, gradle_home, robolectric)
     install_missing_sdk(sdk, root)
@@ -540,10 +708,13 @@ def setup(root: Path, *, require_robolectric: bool = False) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("checkout", "check", "setup"))
+    parser.add_argument("mode", choices=("checkout", "check", "setup", "space", "clean-space"))
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="repository checkout (default: current directory)")
     parser.add_argument("--branch", help="explicit remote branch for checkout mode; never inferred")
     parser.add_argument("--robolectric", action="store_true", help="also require/prepare TIARCA's verified Robolectric jars")
+    parser.add_argument("--diagnose", action="store_true", help="include largest logical workspace directories")
+    parser.add_argument("--guard-build", action="store_true", help="fail when disk/inode safety thresholds are crossed")
+    parser.add_argument("--apply", action="store_true", help="apply allowlisted output cleanup; default is preview")
     args = parser.parse_args(argv)
     try:
         if args.mode == "checkout" and not args.branch:
@@ -570,12 +741,23 @@ def main(argv: list[str] | None = None) -> int:
         if args.mode == "setup":
             setup(root, require_robolectric=args.robolectric)
             return 0
+        if args.mode == "space":
+            if args.apply:
+                raise BootstrapError("--apply is valid only with clean-space")
+            passed = print_space(root, diagnose=args.diagnose, guard_build=args.guard_build)
+            return 0 if passed else 1
+        if args.mode == "clean-space":
+            if args.guard_build:
+                raise BootstrapError("--guard-build is valid only with space")
+            clean_build_outputs(root, apply=args.apply)
+            return 0
         errors = check_environment(root, require_robolectric=args.robolectric)
         if errors:
             for error in errors:
                 print(f"FAIL preflight: {error}", file=sys.stderr)
             return 1
         print("PASS preflight: pinned TIARCA toolchain is ready")
+        print_space(root)
         return 0
     except BootstrapError as exc:
         print(f"FAIL bootstrap: {exc}", file=sys.stderr)

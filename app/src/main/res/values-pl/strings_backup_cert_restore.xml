@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_restore_credentials_unavailable">Dane kopii zapasowej przywrócono, ale te dane logowania klienta są niedostępne:\n%1$s</string>
+    <string name="backup_restore_certificate_issue_row">%1$s: %2$s</string>
+    <string name="backup_restore_cert_missing">brak certyfikatu klienta</string>
+    <string name="backup_restore_cert_invalid">dane certyfikatu klienta są nieprawidłowe</string>
+    <string name="backup_restore_cert_expired">certyfikat klienta wygasł</string>
+    <string name="backup_restore_cert_not_yet_valid">certyfikat klienta nie jest jeszcze ważny</string>
+    <string name="backup_restore_key_missing">brak klucza prywatnego</string>
+    <string name="backup_restore_protected_key_missing">chroniony klucz prywatny nie jest dostępny w tej instalacji</string>
+    <string name="backup_restore_keystore_unavailable">Android Keystore nie może użyć chronionego klucza prywatnego</string>
+    <string name="backup_restore_key_invalid">dane zaimportowanego klucza prywatnego są nieprawidłowe</string>
+    <string name="backup_restore_key_mismatch">klucz prywatny nie pasuje do certyfikatu klienta</string>
+    <string name="backup_restore_key_unusable">klucz prywatny jest dostępny, ale nie może podpisać danych certyfikatem klienta</string>
+</resources>

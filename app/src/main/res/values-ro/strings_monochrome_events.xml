@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_title_monochrome_mode">Afișează MODE în alb și negru</string>
+    <string name="pref_summary_monochrome_mode">Folosește culoarea neutră a evenimentelor pentru MODE, cu participanții scriși aldin</string>
+    <string name="pref_title_monochrome_kick">Afișează KICK în alb și negru</string>
+    <string name="pref_summary_monochrome_kick">Folosește culoarea neutră a evenimentelor pentru KICK, cu participanții scriși aldin</string>
+    <string name="pref_title_monochrome_quit">Afișează QUIT în alb și negru</string>
+    <string name="pref_summary_monochrome_quit">Folosește culoarea neutră a evenimentelor pentru QUIT, cu participantul scris aldin</string>
+    <string name="pref_title_monochrome_join_part">Afișează JOIN/PART în alb și negru</string>
+    <string name="pref_summary_monochrome_join_part">Folosește culoarea neutră a evenimentelor pentru JOIN și PART, cu participanții scriși aldin</string>
+</resources>

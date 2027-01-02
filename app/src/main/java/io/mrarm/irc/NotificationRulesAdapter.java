@@ -43,12 +43,12 @@ public class NotificationRulesAdapter extends RecyclerView.Adapter<RecyclerView.
     private ItemTouchHelper mItemTouchHelper;
     private List<NotificationRule> mRules;
     private List<NotificationRule> mDefaultRules;
-    private boolean mHasChanges = false;
+    private List<NotificationRule> mDragOriginal;
     private int mNormalBgColor;
     private int mDragItemBgColor;
 
     public NotificationRulesAdapter(Context context) {
-        mRules = NotificationRuleManager.getUserRules(context);
+        mRules = new ArrayList<>(NotificationRuleManager.getUserRules(context));
 
         mDefaultRules = new ArrayList<>();
         mDefaultRules.add(NotificationRuleManager.sNickMentionRule);
@@ -64,8 +64,15 @@ public class NotificationRulesAdapter extends RecyclerView.Adapter<RecyclerView.
         ta.recycle();
     }
 
-    public boolean hasUnsavedChanges() {
-        return mHasChanges;
+    public void refreshRules(Context context) {
+        mRules = new ArrayList<>(NotificationRuleManager.getUserRules(context));
+        mDragOriginal = null;
+        notifyDataSetChanged();
+    }
+
+    private void saveFailed(View view) {
+        Snackbar.make(view, R.string.notification_save_error, Snackbar.LENGTH_LONG).show();
+        refreshRules(view.getContext());
     }
 
     public ItemDecoration createItemDecoration(Context context) {
@@ -186,8 +193,16 @@ public class NotificationRulesAdapter extends RecyclerView.Adapter<RecyclerView.
 
         @Override
         public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
-            mRule.settings.enabled = isChecked;
-            mAdapter.mHasChanges = true;
+            NotificationRule draft = NotificationRuleManager.copyRule(mRule);
+            draft.settings.enabled = isChecked;
+            if (!NotificationRuleManager.saveEditedRule(buttonView.getContext(), mRule, draft)) {
+                mEnabled.setOnCheckedChangeListener(null);
+                mEnabled.setChecked(mRule.settings.enabled);
+                mEnabled.setOnCheckedChangeListener(this);
+                mAdapter.saveFailed(itemView);
+                return;
+            }
+            mAdapter.refreshRules(buttonView.getContext());
         }
 
         public void bind(NotificationRule rule) {
@@ -329,6 +344,10 @@ public class NotificationRulesAdapter extends RecyclerView.Adapter<RecyclerView.
                 return false;
             int toPosition = Math.max(Math.min(toAdapterPosition - userRulesI,
                     mRules.size() - 1), 0);
+            if (fromPosition == toPosition)
+                return false;
+            if (mDragOriginal == null)
+                mDragOriginal = new ArrayList<>(mRules);
             if (fromPosition < toPosition) {
                 for (int i = fromPosition; i < toPosition; i++)
                     Collections.swap(mRules, i, i + 1);
@@ -337,7 +356,6 @@ public class NotificationRulesAdapter extends RecyclerView.Adapter<RecyclerView.
                     Collections.swap(mRules, i, i - 1);
             }
             notifyItemMoved(fromPosition + userRulesI, toPosition + userRulesI);
-            mHasChanges = true;
             return true;
         }
 
@@ -410,6 +428,18 @@ public class NotificationRulesAdapter extends RecyclerView.Adapter<RecyclerView.
         }
 
         @Override
+        public void clearView(RecyclerView recyclerView, RecyclerView.ViewHolder viewHolder) {
+            super.clearView(recyclerView, viewHolder);
+            if (mDragOriginal == null) return;
+            List<NotificationRule> original = mDragOriginal;
+            mDragOriginal = null;
+            if (!NotificationRuleManager.saveUserRuleList(recyclerView.getContext(), original, mRules))
+                saveFailed(recyclerView);
+            else
+                refreshRules(recyclerView.getContext());
+        }
+
+        @Override
         public void onSwiped(RecyclerView.ViewHolder viewHolder, int i) {
             int position = viewHolder.getBindingAdapterPosition();
             if (position == RecyclerView.NO_POSITION)
@@ -417,28 +447,35 @@ public class NotificationRulesAdapter extends RecyclerView.Adapter<RecyclerView.
             int index = position - getUserRulesStartIndex();
             if (index < 0 || index >= mRules.size())
                 return;
-            NotificationRule rule = mRules.remove(index);
+            Context context = viewHolder.itemView.getContext();
+            List<NotificationRule> replacement = new ArrayList<>(mRules);
+            NotificationRule rule = replacement.remove(index);
+            if (!NotificationRuleManager.saveUserRuleList(context, mRules, replacement)) {
+                saveFailed(viewHolder.itemView);
+                return;
+            }
+            mRules = replacement;
             notifyItemRemoved(position);
             if (rule.settings.notificationChannelId != null) {
-                NotificationManager mgr = (NotificationManager) viewHolder.itemView.getContext()
+                NotificationManager mgr = (NotificationManager) context
                         .getSystemService(Context.NOTIFICATION_SERVICE);
                 mgr.deleteNotificationChannel(rule.settings.notificationChannelId);
             }
-            if (mRules.size() == 0)
-                notifyItemInserted(getUserRulesStartIndex() + 1); // the tip
+            if (mRules.isEmpty())
+                notifyItemInserted(getUserRulesStartIndex()); // the empty-list tip
             Snackbar.make(viewHolder.itemView, R.string.notification_custom_rule_deleted, Snackbar.LENGTH_SHORT)
                     .setAction(R.string.action_undo, (View v) -> {
-                        int newIndex = Math.min(index, mRules.size());
-                        mRules.add(newIndex, rule);
-                        ChannelNotificationManager.createChannel(
-                                viewHolder.itemView.getContext(), rule);
-                        if (mRules.size() == 1)
-                            notifyItemRemoved(getUserRulesStartIndex() + 1); // the tip
-                        notifyItemInserted(newIndex + getUserRulesStartIndex());
-                        mHasChanges = true;
+                        List<NotificationRule> current = new ArrayList<>(NotificationRuleManager.getUserRules(context));
+                        List<NotificationRule> restored = new ArrayList<>(current);
+                        restored.add(Math.min(index, restored.size()), rule);
+                        if (!NotificationRuleManager.saveUserRuleList(context, current, restored)) {
+                            saveFailed(v);
+                            return;
+                        }
+                        ChannelNotificationManager.createChannel(context, rule);
+                        refreshRules(context);
                     })
                     .show();
-            mHasChanges = true;
         }
 
     }

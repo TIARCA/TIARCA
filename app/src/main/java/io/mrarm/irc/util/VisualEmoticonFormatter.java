@@ -71,20 +71,22 @@ public final class VisualEmoticonFormatter {
 
     public static CharSequence decorate(CharSequence linkedText) {
         if (linkedText == null || linkedText.length() == 0) return linkedText;
-        SpannableString result = new SpannableString(linkedText);
-        Matcher matcher = EMOTICONS.matcher(result);
+        SpannableString result=null;
+        Matcher matcher = EMOTICONS.matcher(linkedText);
         while (matcher.find()) {
             int start = matcher.start();
             int end = matcher.end();
-            if (start > 0 && !isBoundary(result.charAt(start - 1))) continue;
-            if (end < result.length() && !isBoundary(result.charAt(end))) continue;
+            if (start > 0 && !isBoundary(linkedText.charAt(start - 1))) continue;
+            if (end < linkedText.length() && !isBoundary(linkedText.charAt(end))) continue;
             // LinkHelper has already installed spans for real URLs and #channels.
             // Do not draw emoji over a clickable character, even inside link text.
-            if (result.getSpans(start, end, ClickableSpan.class).length > 0) continue;
+            if (linkedText instanceof Spanned &&
+                    ((Spanned)linkedText).getSpans(start,end,ClickableSpan.class).length>0)continue;
+            if(result==null)result=new SpannableString(linkedText);
             result.setSpan(new EmojiDrawingSpan(EMOJI.get(matcher.group())),
                     start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
-        return result;
+        return result==null?linkedText:result;
     }
 
     private static boolean isBoundary(char c) {

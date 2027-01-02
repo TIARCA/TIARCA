@@ -637,6 +637,7 @@
     },
     {
       "name": "EFnet",
+      "network": "EFnet",
       "login": "Default",
       "endpoints": [
         {
@@ -721,6 +722,7 @@
     },
     {
       "name": "EsperNet",
+      "network": "EsperNet",
       "login": "SASL",
       "endpoints": [
         {
@@ -826,7 +828,16 @@
       }
     },
     {
+      "name": "Freenode",
+      "network": "freenode",
+      "login": "Default",
+      "endpoints": [],
+      "retired": true,
+      "source": "NETWORK probe evidence; no current endpoint configured"
+    },
+    {
       "name": "GameSurge",
+      "network": "GameSurge",
       "login": "Default",
       "endpoints": [
         {
@@ -1012,6 +1023,7 @@
     },
     {
       "name": "hackint",
+      "network": "hackint",
       "login": "SASL",
       "endpoints": [
         {
@@ -1165,6 +1177,7 @@
     },
     {
       "name": "IRCNet",
+      "network": "IRCnet",
       "login": "Default",
       "endpoints": [
         {
@@ -1244,6 +1257,7 @@
     },
     {
       "name": "Libera.Chat",
+      "network": "Libera.Chat",
       "login": "SASL",
       "endpoints": [
         {
@@ -1461,6 +1475,7 @@
     },
     {
       "name": "OFTC",
+      "network": "OFTC",
       "login": "Default",
       "endpoints": [
         {
@@ -1671,6 +1686,7 @@
     },
     {
       "name": "QuakeNet",
+      "network": "QuakeNet",
       "login": "ChallengeAuth",
       "endpoints": [
         {
@@ -1708,6 +1724,7 @@
     },
     {
       "name": "Rizon",
+      "network": "Rizon",
       "login": "Default",
       "endpoints": [
         {
@@ -1819,6 +1836,7 @@
     },
     {
       "name": "SimosNap",
+      "network": "SimosNap",
       "login": "SASL",
       "endpoints": [
         {
@@ -1893,6 +1911,7 @@
     },
     {
       "name": "Snoonet",
+      "network": "Snoonet",
       "login": "SASL",
       "endpoints": [
         {
@@ -2073,6 +2092,7 @@
     },
     {
       "name": "SwiftIRC",
+      "network": "SwiftIRC",
       "login": "Default",
       "endpoints": [
         {
@@ -2295,6 +2315,7 @@
     },
     {
       "name": "UnderNet",
+      "network": "UnderNet",
       "login": "Custom",
       "endpoints": [
         {

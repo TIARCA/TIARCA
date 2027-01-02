@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_header_nick_swipes">Pyyhkäise nimimerkin päällä</string>
+    <string name="pref_title_nick_swipe_right_channel">Kanava: pyyhkäise oikealle</string>
+    <string name="pref_title_nick_swipe_left_channel">Kanava: pyyhkäise vasemmalle</string>
+    <string name="pref_title_nick_swipe_right_private">Yksityiskeskustelu: pyyhkäise oikealle</string>
+    <string name="pref_title_nick_swipe_left_private">Yksityiskeskustelu: pyyhkäise vasemmalle</string>
+    <string-array name="pref_entries_nick_swipe_channel_action">
+        <item>Ei toimintoa</item>
+        <item>Mainitse nimimerkki</item>
+        <item>WHOIS</item>
+        <item>Avaa yksityiskeskustelu</item>
+        <item>Kopioi nimimerkki</item>
+        <item>Ohita käyttäjä (avaa valintaikkuna)</item>
+        <item>Seuraa käyttäjää (avaa valintaikkuna)</item>
+        <item>@string/action_reply_message</item>
+        <item>Lisää nimimerkki</item>
+        <item>Näytä käyttäjätiedot</item>
+    </string-array>
+    <string-array name="pref_entries_nick_swipe_private_action">
+        <item>Ei toimintoa</item>
+        <item>WHOIS</item>
+        <item>Kopioi nimimerkki</item>
+        <item>Ohita käyttäjä (avaa valintaikkuna)</item>
+        <item>Seuraa käyttäjää (avaa valintaikkuna)</item>
+        <item>@string/action_reply_message</item>
+        <item>Lisää nimimerkki</item>
+        <item>Näytä käyttäjätiedot</item>
+    </string-array>
+</resources>

@@ -12,9 +12,8 @@ import static org.junit.Assert.*;
 public class LuaModerationPolicyTest {
     private static final String SERVER = "2598f719-dfb6-4bad-a69c-ff78cecb9315";
     private LuaScriptStore.Script script(boolean users, boolean moderate) {
-        return new LuaScriptStore.Script(
-                "0a14a509-49e4-4d79-8884-9504e76a252f",
-                "approved.lua", "hash", SERVER, true, false, users, moderate, "");
+        return new LuaScriptStore.Script("0a14a509-49e4-4d79-8884-9504e76a252f", "approved.lua", "hash", java.util.Collections.singletonList(SERVER),
+                true, false, users, moderate, false, "");
     }
 
     @Test public void moderationNeedsSeparateConsentAndExactTarget() {
@@ -101,10 +100,29 @@ public class LuaModerationPolicyTest {
         assertFalse(LuaModerationPolicy.unprivilegedTarget(null));
     }
 
+    @Test public void automaticEffectsRequireOriginalMembershipAndObservedIdentity() {
+        Object token=new Object();
+        String[] capture={"ident","host.example","","Account","","network","RFC1459","0",""};
+        assertTrue(LuaModerationPolicy.sameObservedSender(token,token,capture,"ident","HOST.EXAMPLE","account",true));
+        assertFalse(LuaModerationPolicy.sameObservedSender(token,new Object(),capture,"ident","host.example","account",true));
+        assertFalse(LuaModerationPolicy.sameObservedSender(null,null,capture,"ident","host.example","account",true));
+        assertFalse(LuaModerationPolicy.sameObservedSender(token,token,capture,"other","host.example","account",true));
+        assertFalse(LuaModerationPolicy.sameObservedSender(token,token,capture,"ident","other.example","account",true));
+        assertFalse(LuaModerationPolicy.sameObservedSender(token,token,capture,"ident","host.example","other",true));
+        assertFalse(LuaModerationPolicy.sameObservedSender(token,token,capture,"ident","host.example",null,false));
+        capture[3]="*";
+        assertTrue(LuaModerationPolicy.sameObservedSender(token,token,capture,"ident","host.example",null,true));
+        assertFalse(LuaModerationPolicy.sameObservedSender(token,token,capture,"ident","host.example",null,false));
+        assertFalse(LuaModerationPolicy.sameObservedSender(token,token,capture,"ident","host.example","account",true));
+        capture[3]="";
+        assertTrue(LuaModerationPolicy.sameObservedSender(token,token,capture,"ident","host.example",null,false));
+        assertTrue(LuaModerationPolicy.sameObservedSender(token,token,capture,"ident","host.example","account",true));
+        assertFalse(LuaModerationPolicy.sameObservedSender(token,token,null,"ident","host.example","account",true));
+    }
+
     @Test public void v4VoiceExceptionDoesNotApplyToLegacyOrHigherPrefixes() {
-        LuaScriptStore.Script v4 = new LuaScriptStore.Script(
-                "0a14a509-49e4-4d79-8884-9504e76a252f",
-                "automod_v4.lua", "hash", SERVER, true, false, true, true, "");
+        LuaScriptStore.Script v4 = new LuaScriptStore.Script("0a14a509-49e4-4d79-8884-9504e76a252f", "automod_v4.lua", "hash", java.util.Collections.singletonList(SERVER),
+                true, false, true, true, false, "");
         NickWithPrefix voice = new NickWithPrefix("voice", new NickPrefixList("+"));
         assertTrue(LuaModerationPolicy.v4VoiceTarget(v4, voice));
         assertFalse(LuaModerationPolicy.v4VoiceTarget(script(true, true), voice));
@@ -194,7 +212,7 @@ public class LuaModerationPolicyTest {
     }
 
     @Test public void revisedHostAcceptsAllSafeObservedHostFormats() {
-        assertEquals("SimosNap-u0sqs9net.vodafone.it", LuaModerationPolicy.revisedHost(
+        assertEquals("*net.vodafone.it", LuaModerationPolicy.revisedHost(
                 "SimosNap-u0sqs9net.vodafone.it"));
         assertEquals("*45.67.89", LuaModerationPolicy.revisedHost("123.45.67.89"));
         assertNull(LuaModerationPolicy.revisedHost("123.456.789.012"));
@@ -203,10 +221,23 @@ public class LuaModerationPolicyTest {
         assertEquals("example.com", LuaModerationPolicy.revisedHost("example.com"));
         assertEquals("SimosNap-unknowncloak.example.com", LuaModerationPolicy.revisedHost(
                 "SimosNap-unknowncloak.example.com"));
-        assertEquals("SimosNap-nf6d8gsubs.proxad.net", LuaModerationPolicy.revisedHost(
+        assertEquals("*subs.proxad.net", LuaModerationPolicy.revisedHost(
                 "SimosNap-nf6d8gsubs.proxad.net"));
-        assertEquals("SimosNap-abcd.1234.5678.IP", LuaModerationPolicy.revisedHost(
+        assertEquals("*subs.proxad.net", LuaModerationPolicy.revisedHost(
+                "SimosNap-4blrs9subs.proxad.net"));
+        assertEquals("*.1234.5678.IP", LuaModerationPolicy.revisedHost(
                 "SimosNap-abcd.1234.5678.IP"));
+        assertEquals("*.37.IP", LuaModerationPolicy.revisedHost("SimosNap-a1b2c3.37.IP"));
+        assertEquals("*.100.37.IP", LuaModerationPolicy.revisedHost("SimosNap-a1b2c3.100.37.IP"));
+        assertEquals("*.npn.100.37.IP", LuaModerationPolicy.revisedHost("SimosNap-a3i.npn.100.37.IP"));
+        assertEquals("*.37.ip", LuaModerationPolicy.revisedHost("simosnap-ABcd.37.ip"));
+        assertEquals("SimosNap-abcd.IP", LuaModerationPolicy.revisedHost("SimosNap-abcd.IP"));
+        assertEquals("*.m325.2ae2.043e.2a0e.IP", LuaModerationPolicy.revisedHost(
+                "SimosNap-kajq4n.m325.2ae2.043e.2a0e.IP"));
+        assertEquals("SimosNap-abcdef.other.example", LuaModerationPolicy.revisedHost(
+                "SimosNap-abcdef.other.example"));
+        assertEquals("SimosNap-abcdsubs.proxad.net", LuaModerationPolicy.revisedHost(
+                "SimosNap-abcdsubs.proxad.net"));
         assertEquals("2001:db8::1", LuaModerationPolicy.revisedHost("2001:db8::1"));
         assertEquals("custom-vhost", LuaModerationPolicy.revisedHost("custom-vhost"));
         assertNull(LuaModerationPolicy.revisedHost("bad:extban"));
@@ -236,9 +267,14 @@ public class LuaModerationPolicyTest {
 
         assertEquals(Arrays.asList("N:*!*@2001:db8::1", "m:U:*!*@2001:db8::1"),
                 LuaModerationPolicy.timedEjectHostMasks(insp, "2001:db8::1"));
-        assertEquals(Arrays.asList("N:*!*@SimosNap-nf6d8gsubs.proxad.net",
-                "m:U:*!*@SimosNap-nf6d8gsubs.proxad.net"),
-                LuaModerationPolicy.timedEjectHostMasks(insp, "SimosNap-nf6d8gsubs.proxad.net"));
+        assertEquals(Arrays.asList("N:*!*@*subs.proxad.net",
+                "m:U:*!*@*subs.proxad.net"),
+                LuaModerationPolicy.timedEjectHostMasks(insp,
+                        LuaModerationPolicy.revisedHost("SimosNap-nf6d8gsubs.proxad.net")));
+
+        assertEquals(Arrays.asList("N:*!*@*.37.IP","m:U:*!*@*.37.IP"),
+                LuaModerationPolicy.timedEjectHostMasks(insp,
+                        LuaModerationPolicy.revisedHost("SimosNap-a1b2c3.37.IP")));
 
         // Do not fall back to global +N or an ordinary permanent host ban.
         assertNull(LuaModerationPolicy.timedEjectHostMasks(
@@ -276,6 +312,18 @@ public class LuaModerationPolicyTest {
                 "N:a:*!*@*net.vodafone.it+[?/U]?SimosNap?Webchat?User",
                 "m:U:a:*!*@*net.vodafone.it+[?/U]?SimosNap?Webchat?User"), masks);
         assertTrue(LuaModerationPolicy.validRealMaskCommands("#room", masks));
+        List<String> proxad = LuaModerationPolicy.timedEjectRealMasks(insp,
+                LuaModerationPolicy.revisedHost("SimosNap-4blrs9subs.proxad.net"),
+                "[*/U] SimosNap Webchat User");
+        assertEquals(Arrays.asList(
+                "N:a:*!*@*subs.proxad.net+[?/U]?SimosNap?Webchat?User",
+                "m:U:a:*!*@*subs.proxad.net+[?/U]?SimosNap?Webchat?User"), proxad);
+        assertTrue(LuaModerationPolicy.validRealMaskCommands("#room", proxad));
+        List<String> shortIp=LuaModerationPolicy.timedEjectRealMasks(insp,
+                LuaModerationPolicy.revisedHost("SimosNap-a1b2c3.37.IP"),"SimosNap Webchat User");
+        assertEquals(Arrays.asList("N:a:*!*@*.37.IP+SimosNap?Webchat?User",
+                "m:U:a:*!*@*.37.IP+SimosNap?Webchat?User"),shortIp);
+        assertTrue(LuaModerationPolicy.validRealMaskCommands("#room",shortIp));
         assertNull(LuaModerationPolicy.timedEjectRealMasks(insp, "*net.vodafone.it", null));
         assertNull(LuaModerationPolicy.timedEjectRealMasks(insp, "*net.vodafone.it", "   "));
         assertNull(LuaModerationPolicy.timedEjectRealMasks(insp, "*net.vodafone.it", "***"));
@@ -287,9 +335,8 @@ public class LuaModerationPolicyTest {
     }
 
     @Test public void revokedPermissionDisablesExistingScriptActions() {
-        LuaScriptStore.Script disabled = new LuaScriptStore.Script(
-                "0a14a509-49e4-4d79-8884-9504e76a252f",
-                "approved.lua", "hash", SERVER, false, false, true, true, "");
+        LuaScriptStore.Script disabled = new LuaScriptStore.Script("0a14a509-49e4-4d79-8884-9504e76a252f", "approved.lua", "hash", java.util.Collections.singletonList(SERVER),
+                false, false, true, true, false, "");
         assertFalse(LuaModerationPolicy.scoped(disabled, SERVER,
                 "#room", "command", "#room", true));
     }

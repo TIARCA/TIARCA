@@ -15,6 +15,7 @@ import io.mrarm.irc.util.StyledAttributesHelper;
 import io.mrarm.irc.util.theme.ThemeAttrMapping;
 import io.mrarm.irc.util.theme.ThemeInfo;
 import io.mrarm.irc.util.theme.live.LiveThemeManager;
+import io.mrarm.irc.util.theme.live.LiveThemeComponent;
 import io.mrarm.irc.util.theme.live.LiveThemeViewFactory;
 import io.mrarm.irc.view.ColorPicker;
 
@@ -123,7 +124,9 @@ public abstract class BaseThemeEditorFragment extends SettingsListFragment {
                 super(itemView, adapter);
                 LiveThemeManager themeMgr = ((LiveThemeViewFactory) adapter.getActivity()
                         .getLayoutInflater().getFactory2()).getLiveThemeManager();
-                themeMgr.addColorProperty(R.attr.colorAccent, this::setPaletteBtnColor);
+                LiveThemeComponent component=new LiveThemeComponent(itemView.getContext());
+                component.addColorProperty(R.attr.colorAccent,this::setPaletteBtnColor);
+                component.bind(itemView,themeMgr);
             }
         }
 

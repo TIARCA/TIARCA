@@ -2,23 +2,23 @@ package io.mrarm.irc.config;
 
 public class NotificationSettings {
 
-    public boolean enabled = true;
+    public volatile boolean enabled = true;
 
-    public boolean mentionFormatting = true;
+    public volatile boolean mentionFormatting = true;
 
-    public boolean noNotification = false;
+    public volatile boolean noNotification = false;
 
-    public int priority = 0;
+    public volatile int priority = 0;
 
-    public boolean lightEnabled = true;
-    public int light = 0;
+    public volatile boolean lightEnabled = true;
+    public volatile int light = 0;
 
-    public boolean vibrationEnabled = true;
-    public int vibrationDuration = 0;
+    public volatile boolean vibrationEnabled = true;
+    public volatile int vibrationDuration = 0;
 
-    public boolean soundEnabled = true;
-    public String soundUri;
+    public volatile boolean soundEnabled = true;
+    public volatile String soundUri;
 
-    public String notificationChannelId;
+    public volatile String notificationChannelId;
 
 }

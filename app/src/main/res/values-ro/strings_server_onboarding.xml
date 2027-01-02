@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="server_has_password">Am o parolă</string>
+    <string name="server_ident">Ident</string>
+    <string name="server_join_channels">Intră pe canale</string>
+    <string name="server_channel_list">Lista canalelor</string>
+    <string name="server_channel_list_connecting">Așteaptă. Se conectează…</string>
+    <string name="server_channel_list_connection_error">Nu s-a putut realiza conexiunea și obține lista canalelor.</string>
+    <string name="server_channel_list_empty">Nu s-au găsit canale.</string>
+    <string name="server_auth_username_required">Introdu numele de utilizator.</string>
+    <string name="server_auth_password_required">Introdu parola.</string>
+</resources>

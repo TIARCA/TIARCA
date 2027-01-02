@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="identity_archive_title">Identitätsarchiv</string>
+    <string name="identity_archive_enable">Passive Identitätserfassung in Kanälen aktivieren (derzeit aus)</string>
+    <string name="identity_archive_disable">Passive Identitätserfassung in Kanälen deaktivieren (derzeit an)</string>
+    <string name="identity_archive_retention">Aufbewahrung technischer Verlaufsdaten: %1$d Tage</string>
+    <string name="identity_archive_retention_title">Aufbewahrung technischer Verlaufsdaten</string>
+    <string name="identity_archive_days">%1$d Tage</string>
+    <string name="identity_archive_clear">Identitätsarchiv löschen</string>
+    <string name="identity_archive_done">Identitätsarchiv aktualisiert</string>
+    <string name="identity_archive_failed">Identitätsarchiv konnte nicht aktualisiert werden</string>
+    <string name="identity_archive_export">Archiv exportieren</string>
+    <string name="identity_archive_export_done">Identitätsarchiv exportiert</string>
+    <string name="identity_archive_export_failed">Identitätsarchiv konnte nicht exportiert werden</string>
+    <string name="identity_archive_import">Archiv importieren</string>
+    <string name="identity_archive_import_confirm">Identitätsarchiv ersetzen? Aktive Server werden getrennt und bleiben getrennt. Private Nachrichten bleiben erhalten, aber ihre Identitätszuordnung kann sich ändern.</string>
+    <string name="identity_archive_import_done">Identitätsarchiv importiert</string>
+    <string name="identity_archive_import_failed">Import fehlgeschlagen; das vorhandene Archiv wurde beibehalten.</string>
+    <string name="identity_archive_import_wait">Identitätsarchiv wird importiert…</string>
+    <string name="identity_archive_import_pvt_conflict">Import blockiert: Bestehende private Verläufe können diesem Archiv nicht sicher zugeordnet werden. Das aktuelle Archiv bleibt erhalten.</string>
+    <string name="identity_archive_size_limit">Maximale Archivgröße: %1$s</string>
+    <string name="identity_archive_size_limit_title">Maximale Größe des Identitätsarchivs</string>
+    <string name="identity_archive_size_limit_note">Das Limit berücksichtigt belegte Datenbankseiten. Neuere Beobachtungen und mit privaten Chats verbundene Identitäten bleiben erhalten; die Datei kann größer bleiben.</string>
+    <string name="identity_archive_size_limit_confirm">Ältere ungeschützte Identitätsdaten können automatisch gelöscht werden. Fortfahren?</string>
+    <string name="identity_archive_expiry_title">Identitätsbeobachtungen löschen nach</string>
+    <string name="identity_archive_expiry_confirm">Ungeschützte Identitätsbeobachtungen nach %1$d Tagen löschen? Daten für private Chats bleiben erhalten.</string>
+</resources>

@@ -1,5 +1,31 @@
 # TIARCA — Changelog
 
+## Non pubblicato
+
+- Migliorato il controllo delle schede PVT dopo nuove informazioni WHOIS o modifiche alle conversazioni aperte; la diagnostica riporta l'esito dei tentativi di riconciliazione.
+
+- Separata la scadenza facoltativa dell’archivio identità dalla durata delle evidenze di riconoscimento; gli ZIP precedenti sono migrati durante l’importazione.
+- Riordinata la schermata Archiviazione per tipologia, con l’elenco dei server espandibile.
+
+- Aggiunto un limite facoltativo per l’archivio identità, conservando i riferimenti necessari alle cronologie private.
+
+- Aggiunti limiti facoltativi per la dimensione stimata di ogni PVT e canale, con protezione delle conversazioni e conservazione dei messaggi del giorno corrente.
+
+- Rimossi i vecchi limiti automatici globali e per server delle cronologie; restano disponibili le cancellazioni manuali.
+
+- Aggiunta l’importazione dell’archivio identità, con controllo dello ZIP e disconnessione dei server prima della sostituzione.
+
+- Aggiunta l’esportazione dell’archivio identità in un file ZIP.
+
+- Aggiunta dalla scheda identità la preparazione di valori osservati nelle azioni operatore, senza invio automatico.
+
+- La ricerca dell’archivio raggruppa le osservazioni collegate e permette di espandere i valori osservati.
+
+- La scadenza facoltativa delle cronologie elimina i messaggi più vecchi del periodo scelto, mantenendo le conversazioni protette; per attivarla occorre impostare il numero di giorni.
+
+- Aggiunto il preset grafico **Tenue**, con palette viola-grigio e verde, font Atkinson e orario a destra.
+- Ridotto lo spazio tra orario a sinistra e messaggio; lo stato di consegna compare all’estrema destra della riga.
+
 ## v0.9.10
 
 - Introdotte le distribuzioni **Standard** e **F-Droid**, compilate dallo stesso codice: la versione F-Droid apre la pagina nel relativo client, non offre aggiornamenti GitHub e non richiede il permesso per installare APK.

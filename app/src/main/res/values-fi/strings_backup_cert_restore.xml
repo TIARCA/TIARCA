@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_restore_credentials_unavailable">Varmuuskopion tiedot palautettiin, mutta nämä asiakastunnisteet eivät ole käytettävissä:\n%1$s</string>
+    <string name="backup_restore_certificate_issue_row">%1$s: %2$s</string>
+    <string name="backup_restore_cert_missing">asiakasvarmenne puuttuu</string>
+    <string name="backup_restore_cert_invalid">asiakasvarmenteen tiedot ovat virheelliset</string>
+    <string name="backup_restore_cert_expired">asiakasvarmenne on vanhentunut</string>
+    <string name="backup_restore_cert_not_yet_valid">asiakasvarmenne ei ole vielä voimassa</string>
+    <string name="backup_restore_key_missing">yksityinen avain puuttuu</string>
+    <string name="backup_restore_protected_key_missing">suojattua yksityistä avainta ei ole tässä asennuksessa</string>
+    <string name="backup_restore_keystore_unavailable">Android Keystore ei voinut käyttää suojattua yksityistä avainta</string>
+    <string name="backup_restore_key_invalid">tuodun yksityisen avaimen tiedot ovat virheelliset</string>
+    <string name="backup_restore_key_mismatch">yksityinen avain ei vastaa asiakasvarmennetta</string>
+    <string name="backup_restore_key_unusable">yksityinen avain on olemassa, mutta se ei voi allekirjoittaa asiakasvarmenteella</string>
+</resources>

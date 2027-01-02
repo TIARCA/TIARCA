@@ -6,11 +6,14 @@
 -- autenticati) sono TBAN da 6h. Non imposta +N sull'intero canale.
 -- I ban nickname e account restano senza scadenza.
 -- RealMask usa host ridotto quando possibile, altrimenti host intero + realname osservato.
+-- Cloak .IP: conserva tutti i segmenti dopo il primo (es. *.37.IP o *.100.37.IP).
 -- Nessun fallback automatico: usare Espelli manualmente se necessario.
 -- Un vecchio +N già impostato sul canale NON viene rimosso automaticamente.
 -- La funzionalità tiarca.eject_real richiede una build TIARCA che la includa.
 -- Il client aggiornato richiede automaticamente WHOIS se host o realname mancano.
 
+-- Command-only tool: no automatic channel/roster snapshots needed.
+tiarca.identity_v2()
 tiarca.on("command", function(event)
   local verb, args = (event.text or ""):match("^%s*(%S+)%s*(.-)%s*$")
   if not verb or verb:lower() ~= "kill" then return end
@@ -42,7 +45,7 @@ tiarca.on("command", function(event)
     return
   end
   -- Un'unica azione: il client verifica OP, membro, host e account
-  -- prima di inviare, nell'ordine, tutti i comandi IRC.
+  -- e mostra un'anteprima modificabile prima di inviare i comandi IRC selezionati.
   if type(tiarca.eject_real) ~= "function" then
     tiarca.show("Kill", "Serve una build TIARCA con RealMask; nessun comando inviato.")
     return
