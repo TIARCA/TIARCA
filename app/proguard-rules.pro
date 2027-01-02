@@ -89,6 +89,11 @@
 
 # Network catalog models read reflectively by Gson
 -keep class io.mrarm.irc.NetworkCatalogActivity$* { *; }
+# Identity network catalog is also read reflectively. Keep the concrete models,
+# default constructors, and fields so release shrinking cannot make Gson fall
+# back to allocating an unconstructible class or erase its JSON members.
+-keep class io.mrarm.irc.identity.IrcNetworkCatalog$Catalog { *; }
+-keep class io.mrarm.irc.identity.IrcNetworkCatalog$Entry { *; }
 
 -keepclasseswithmembers,allowobfuscation,includedescriptorclasses class * {
     @com.google.gson.annotations.JsonAdapter <fields>;

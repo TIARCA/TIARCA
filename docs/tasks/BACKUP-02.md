@@ -105,6 +105,46 @@ Interfaccia fuori dal main thread, con fase/categoria e avanzamento reale. Cance
 - Test mirati, Standard/F-Droid, lint, audit e riproducibilità pertinenti PASS.
 - Procedura Android reale predisposta e risultati automatici/host distinti; il task resta aperto fino al collaudo Android reale.
 
+## Sessione correttiva Android — 2027-01-02
+
+La richiesta del 2027-01-02 autorizza la correzione sul branch
+`feature/identity-engine-complete`, la pubblicazione sul branch e l'avvio del
+workflow ufficiale Candidate dopo i gate. Non autorizza modifiche a `main`,
+versioni, tag/release, FDROID-04 o GitLab MR !48466.
+
+Confronto con il build segnalato `0.9.10` /
+`75ec68ea0064da3d3b094090ac5d4f4f4cffb76e`: a HEAD le sole differenze
+applicative anteriori a questa sessione riguardavano Simosnap; il modello
+Gson del catalogo identità non aveva regole R8 dedicate. La prima release
+Standard ha confermato nel report R8 che shrinker rimuoveva costruttori e
+campi di `IrcNetworkCatalog$Catalog` e `$Entry`, usati solo per riflessione
+Gson. Il controllo `tools/verify_irc_network_catalog_release.py` rileva
+questa condizione direttamente dai report R8 Standard/F-Droid.
+
+La correzione aggiunge keep mirati ai due modelli e il controllo nel job CI
+che assembla le due release. R8 resta attivo; non è stata cambiata la
+configurazione globale `-dontoptimize` già presente prima della segnalazione.
+Build e verifica statica dei report passano localmente per entrambi i flavor;
+`verify_distribution_apk.py` passa con `debuggable=false`. La riproduzione
+runtime su Android resta da eseguire sulla Candidate.
+
+La procedura unica per catalogo, restore selettivo, certificati, URI DCC,
+IEv2/PVT, AutoMod/Lua e differenze Standard/F-Droid è
+[`ANDROID-COLLAUDO-2027-01-02.md`](ANDROID-COLLAUDO-2027-01-02.md). L'analisi
+del restore conferma dipendenza PVT da Server IRC e Archivio identità,
+validazione preventiva di UUID/owner e recovery atomico; non sono rimosse
+protezioni né rimappati owner. Le chiavi importate portabili restano nel
+backup cifrato; le chiavi Android Keystore restano legate al dispositivo e
+non vengono esportate. `writable=false` DCC misura `DocumentFile.canWrite()`
+per l'URI persistita; senza grant picker e test dispositivo non distingue
+revoca da provider/cartella non scrivibile. Non è stato aggiunto un permesso
+più ampio.
+
+IE-04 resta nello stato storico presente nel registry; PVT-01 e PVT-02
+restano `BLOCKED` in attesa dell'osservazione Android. BACKUP-02 resta
+`IN_PROGRESS`; nessuna verifica manuale richiesta dal collaudo è dichiarata
+completata in base ai soli test host.
+
 ## Prossimi passi
 
 1. Pubblicare sul branch autorizzato e verificare CI e riproducibilità sullo SHA esatto.

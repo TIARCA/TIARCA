@@ -288,6 +288,9 @@ jobs:
       - name: Verify distribution APK
         run: python tools/verify_distribution_apk.py ${{ matrix.flavor }}
 
+      - name: Verify R8 retained the IRC network catalog Gson models
+        run: python tools/verify_irc_network_catalog_release.py ${{ matrix.flavor }}
+
       # Run application compilation/tests before known build-tool CVEs fail the audit gate.
       # OSV still fails the job: do not downgrade security findings to warnings.
       - name: Check resolved dependencies against OSV advisories
