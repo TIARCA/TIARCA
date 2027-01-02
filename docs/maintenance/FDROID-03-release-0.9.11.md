@@ -2,7 +2,7 @@
 
 ## Lifecycle
 
-- Stato: `READY_FOR_CLOSURE` (chiusura proposta dopo verifica della selezione per nome)
+- Stato: `DONE`
 - Branch autorizzato: `maintenance/fdroid-0.9.10`
 - Commit workflow pubblicato: `62e80c43950ebfdd2a7fa6e2d782888fb2733d11`
 - Commit controllo asset per nome: `7801f27979692aa5290b9e622b9db336514d58e8`
@@ -106,51 +106,61 @@ manualmente la GitHub Release.
   selezione è stato verificato direttamente nel codice e nel test di regressione
   già presente.
 
-Il certificato usato corrisponde al pin senza esporre materiale privato. Propongo
-la chiusura di FDROID-03: il release FAIL storico era causato unicamente da un
-controllo workflow che contraddiceva la selezione effettiva per nome usata
+Il certificato usato corrisponde al pin senza esporre materiale privato.
+FDROID-03 è chiuso come `DONE`: il release FAIL storico era causato unicamente
+da un controllo workflow che contraddiceva la selezione effettiva per nome usata
 dall’updater; la release pubblicata e i suoi APK/checksum sono già stati
 verificati. Il tag resta immutato.
 
-## Bozza non pubblicata per MR F-Droid #48466
+## Testo definitivo predisposto per MR F-Droid #48466 (non pubblicato)
 
-La MR è ancora aperta e non è stata modificata. La bozza resta subordinata alla
-risoluzione della verifica dell’ordine degli asset. La metadata
-attuale usa un nome APK diverso da quello generato dal workflow maintenance;
-la proposta corregge il link al nome effettivo dichiarato da `release.yml`.
+La MR è ancora aperta e non è stata modificata. Il diff seguente confronta la
+metadata live della MR (SHA `41d085de50a8836883c159a31f7e9574850fb148`) con la
+proposta v0.9.11. Cambia il nome dell’asset F-Droid e aggiunge il build e i
+campi versione; `AllowedAPKSigningKeys`, AutoUpdateMode e UpdateCheckMode restano
+invariati.
 
-```yaml
-Binaries: https://github.com/TIARCA/TIARCA/releases/download/v%v/TIARCA-fdroid-v%v.apk
-
-Builds:
-  - versionName: 0.9.10
-    versionCode: 91000
-    commit: b42c2fadb7e9bbe3a56ae4d8c947f13235f387bb
-    subdir: app
-    gradle:
-      - fdroid
-  - versionName: 0.9.11
-    versionCode: 91100
-    commit: 06861d76c98682ca58036e849b0f9606a44a432c
-    subdir: app
-    gradle:
-      - fdroid
-
-CurrentVersion: 0.9.11
-CurrentVersionCode: 91100
+```diff
+--- a/metadata/io.tiarca.irc.yml
++++ b/metadata/io.tiarca.irc.yml
+@@ -13 +13 @@
+-Binaries: https://github.com/TIARCA/TIARCA/releases/download/v%v/TIARCA-v%v_fdroid.apk
++Binaries: https://github.com/TIARCA/TIARCA/releases/download/v%v/TIARCA-fdroid-v%v.apk
+@@ -22,0 +23,7 @@
++  - versionName: 0.9.11
++    versionCode: 91100
++    commit: 06861d76c98682ca58036e849b0f9606a44a432c
++    subdir: app
++    gradle:
++      - fdroid
++
+@@ -27,2 +34,2 @@
+-CurrentVersion: 0.9.10
+-CurrentVersionCode: 91000
++CurrentVersion: 0.9.11
++CurrentVersionCode: 91100
 ```
 
-Non viene aggiunta un’impostazione `AntiFeatures: NonFreeNet` alla proposta.
-Messaggio proposto ai maintainer, da inviare solo dopo approvazione utente e
-disponibilità dell’asset firmato:
+Testo finale proposto per linsui:
 
-> Hello F-Droid maintainers, we are preparing the v0.9.11 update for TIARCA.
-> The F-Droid build documents its optional external integrations: YouTube/Piped/
-> Invidious and TMDB searches, plus SimosNap Media uploads and account avatars.
-> These integrations are separately controlled, disabled by default in the
-> F-Droid build, and not required for ordinary IRC connectivity or messaging.
-> Could you please reassess whether `NonFreeNet` is appropriate under the
-> current policy for these disclosed, opt-in integrations? We have not added or
-> removed an anti-feature in this proposal and will follow your classification.
-> The proposed `Binaries` URL uses the release workflow's actual F-Droid asset
-> name, `TIARCA-fdroid-v0.9.11.apk`.
+```text
+Hi linsui,
+
+We have published TIARCA v0.9.11 and prepared the F-Droid metadata update. The
+F-Droid build documents four
+optional external integrations: YouTube search through YouTube/Piped/Invidious,
+TMDB movie search using the user's own API key, SimosNap Media uploads and media
+link lookup, and SimosNap account avatars. Each integration has its own consent
+setting, is off by default in the F-Droid build, and makes no request before
+consent. They are independent of ordinary IRC connectivity and messaging.
+
+We have not added NonFreeNet to the metadata. Could you please reassess the
+anti-feature classification under current F-Droid policy in light of these
+disclosed, opt-in services? We will follow the maintainers' determination.
+
+The proposed `Binaries` URL now matches the published F-Droid asset name:
+`TIARCA-fdroid-v0.9.11.apk`.
+```
+
+Il testo e il diff sono predisposti per approvazione; nessuna modifica o
+commento è stato pubblicato sulla MR.
