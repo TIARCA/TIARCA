@@ -1,0 +1,1 @@
+Corretta la conferma di condivisione SimosNap Media: mostra lo stesso destinatario PVT o canale usato per l'invio. L'upload viene bloccato se manca un destinatario valido. Nel build F-Droid le integrazioni esterne facoltative restano disattivate in partenza e non servono per le normali connessioni o comunicazioni IRC.

@@ -1,5 +1,10 @@
 # TIARCA — Changelog
 
+## v0.9.11
+
+- Corretta la conferma di condivisione SimosNap Media: destinatario PVT o canale coerente con l'invio effettivo; un destinatario mancante blocca l'upload.
+- Chiarito che nel build F-Droid le integrazioni esterne facoltative (ricerca video/film, avatar e condivisione SimosNap) sono disattivate in partenza, attivabili separatamente e non necessarie per collegarsi o scambiare messaggi IRC.
+
 ## v0.9.10
 
 - Introdotte le distribuzioni **Standard** e **F-Droid**, compilate dallo stesso codice: la versione F-Droid apre la pagina nel relativo client, non offre aggiornamenti GitHub e non richiede il permesso per installare APK.

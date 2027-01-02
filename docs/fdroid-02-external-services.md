@@ -1,6 +1,6 @@
-# External integrations in the v0.9.10 F-Droid maintenance build
+# External integrations in the v0.9.11 F-Droid maintenance build
 
-This inventory describes network integrations in the maintenance branch based on v0.9.10.
+This inventory describes network integrations in the maintenance branch for v0.9.11.
 F-Droid-only opt-ins are independent preferences, false when absent, and checked at the
 application entry point that would start a request. The Standard flavor keeps its existing
 behavior.
@@ -34,8 +34,10 @@ anonymous fallback is retained after explicit consent; this build does not claim
 anonymous uploads remain supported or that the fallback has been removed. Authenticated
 uploads are guarded by the same consent and network checks.
 
-The user and maintainer have not definitively approved removing F-Droid's `NonFreeNet`
-anti-feature. Keep it in the proposed fdroiddata metadata until F-Droid maintainers make that
-classification decision. Opt-in changes alone are not treated here as a confirmed exemption.
+The open F-Droid MR #48466 does not currently declare the `NonFreeNet` anti-feature. Do not
+add it proactively in the v0.9.11 metadata proposal. Ask F-Droid maintainers to reassess the
+classification in light of the disclosed optional integrations, their separate opt-ins and
+the fact that they are not needed for ordinary IRC operation. The project does not claim an
+exemption from current F-Droid policy.
 
 No alternate hosting provider is added by this maintenance release.

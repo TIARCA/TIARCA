@@ -1,0 +1,1 @@
+Fixed the SimosNap Media upload confirmation so it shows the same PVT or channel recipient used for sending. Uploads are blocked when no valid recipient is available. In the F-Droid build, optional external integrations remain off by default and are not required for ordinary IRC connections or messaging.
