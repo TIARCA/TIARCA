@@ -2,9 +2,12 @@
 
 ## Lifecycle
 
-- Stato: `IN_PROGRESS`
+- Stato: `DONE`
 - Branch: `maintenance/fdroid-0.9.10`
-- MR #48466 aggiornata e messaggio ai maintainer pubblicato; pipeline GitLab ancora in esecuzione.
+- MR #48466 aggiornata e messaggio ai maintainer pubblicato; pipeline GitLab
+  `3273675888` PASS sullo SHA aggiornato.
+- L’accettazione/merge della submission e la classificazione delle anti-feature
+  restano decisioni dei maintainer e non sono criteri di completamento FDROID-04.
 - FDROID-01, FDROID-02 e FDROID-03: `DONE`
 
 ## Verifica preliminare live
@@ -91,10 +94,12 @@ Thank you for your time and review.
 - Commento pubblico pubblicato su MR #48466, note ID `4619640094`, associato
   allo SHA aggiornato: https://gitlab.com/fdroid/fdroiddata/-/merge_requests/48466#note_4619640094
 - Pipeline della nuova revisione: `3273675888`, SHA
-  `0324f435575601a7dacd9f664b6fae56bfa093fd`, stato live `running`:
+  `0324f435575601a7dacd9f664b6fae56bfa093fd`, stato finale `success`:
   https://gitlab.com/TIARCA/fdroiddata/-/pipelines/3273675888
-- Al controllo, nove job risultano non conclusi: otto `running` e `check apk`
-  `created`. La pipeline non è PASS e FDROID-04 resta `IN_PROGRESS`.
+- La verifica conclusiva conferma la MR aperta, mergeable, senza conflitti né
+  discussioni bloccanti irrisolte. La pipeline è PASS sullo SHA esatto.
+- L’accettazione definitiva della submission non è ancora avvenuta e resta in
+  attesa della revisione dei manutentori.
 - Nessun workflow GitHub, build TIARCA, Candidate o nuova release è stato
   avviato. La pubblicazione della MR ha avviato soltanto la pipeline F-Droid
   automatica prevista.
