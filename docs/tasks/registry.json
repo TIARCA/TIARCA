@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "revision": 224,
-  "event_seq": 246,
+  "revision": 228,
+  "event_seq": 250,
   "current_task_id": null,
   "tasks": [
     {
@@ -689,7 +689,8 @@
       ],
       "verification_required": [
         "Rileggere la riga sorgente in docs/SUSPENDED_WORK_REGISTER.md e i documenti tecnici referenziati.",
-        "Eseguire solo verifiche pertinenti autorizzate al momento della ripresa."
+        "Eseguire solo verifiche pertinenti autorizzate al momento della ripresa.",
+        "Candidate Android evidence: official Candidate run 53321676105 succeeded for exact source SHA a7bdd85dd130ddf278f2774bbb6a73d887f095e9; user reports positive results for functions exercised, but did not list steps. This does not establish the PVT-01 UI/IRC flow, original 27/12 reproduction, offline/reconnect, incoming/local-echo visibility, or ownership cases. Keep BLOCKED until the relevant test points are identified and confirmed."
       ],
       "status": "BLOCKED",
       "authorization": {
@@ -768,7 +769,8 @@
       ],
       "verification_required": [
         "Rileggere la riga sorgente in docs/SUSPENDED_WORK_REGISTER.md e i documenti tecnici referenziati.",
-        "Eseguire solo verifiche pertinenti autorizzate al momento della ripresa."
+        "Eseguire solo verifiche pertinenti autorizzate al momento della ripresa.",
+        "Candidate Android evidence: official Candidate run 53321676105 succeeded for exact source SHA a7bdd85dd130ddf278f2774bbb6a73d887f095e9; user reports positive results for functions exercised, but did not list steps. This does not establish concurrent WHOIS, temporary duplicate suppression, delayed responses, nickname reuse, or distinct-owner behavior. Keep BLOCKED until the joint PVT-01/PVT-02 scenarios are identified and confirmed."
       ],
       "status": "BLOCKED",
       "authorization": {
@@ -1769,7 +1771,8 @@
         "Test deterministici dei criteri IEv2 e casi di merge/retention/transizioni.",
         "Test PVT, AutoMod/Lua/Harvester/UI e storage, inclusi crash recovery e integrità SQLite.",
         "Workflow CI corrente Standard/F-Droid e audit pertinenti sullo SHA finale.",
-        "Dichiarare collaudo Android reale non verificato se non disponibile."
+        "Dichiarare collaudo Android reale non verificato se non disponibile.",
+        "Candidate Android evidence: official Candidate run 53321676105 succeeded for exact source SHA a7bdd85dd130ddf278f2774bbb6a73d887f095e9; user reports positive results for exercised functions, without a case list. This adds no specific claim about reinstall, transfer, old IEv2 archive compatibility with IEv2.1, ACCOUNT_CHANGE wire behavior or WHOX one/three connections. Preserve the existing DONE only against its recorded acceptance evidence and deterministic test coverage; do not treat these unlisted scenarios as newly verified."
       ],
       "status": "DONE",
       "authorization": {
@@ -2398,7 +2401,8 @@
         "Testare archivi cifrati/non cifrati, pulito/esistente/overlap/repeated/selective-public, parità semantica, owner PVT, UUID IEv2 e categoria omessa.",
         "Verificare UI responsiva, fasi e progressi reali, cancellazione solo se consistente, errori e recovery.",
         "Eseguire i gate selezionati dal preflight e CI Standard/F-Droid, lint, audit e riproducibilità sullo SHA finale.",
-        "Collaudare il backup reale privato su Android e riportare esiti manuali separatamente da host/Robolectric."
+        "Collaudare il backup reale privato su Android e riportare esiti manuali separatamente da host/Robolectric.",
+        "Candidate Android evidence: official Candidate run 53321676105 succeeded for exact source SHA a7bdd85dd130ddf278f2774bbb6a73d887f095e9; the user reports positive real-device results for the functions actually tested, but did not enumerate cases. This does not close the detailed BACKUP-02 Android gate. Keep BLOCKED until results identify same-install restore, selected/full restore, repeated restore, client-certificate/key outcomes and required data/UUID/owner checks; do not infer reinstall/other-device coverage."
       ],
       "status": "BLOCKED",
       "authorization": {
@@ -5820,6 +5824,84 @@
       "details": {
         "reason": "Gate automatici e riproducibilità PASS sullo SHA b8ef172a335a7cabf02e67792526b30b82b5b5e4. Resta obbligatorio il collaudo Android reale descritto in docs/tasks/ANDROID-COLLAUDO-2027-01-02.md (stesso dispositivo/installazione, nuova installazione/altro dispositivo, chiavi Keystore, presentazione TLS e SASL EXTERNAL 903, scope selettivo/completo). In questa sessione adb/dispositivo Android non sono disponibili; non dichiarare DONE.",
         "evidence": {}
+      }
+    },
+    {
+      "seq": 247,
+      "revision": 225,
+      "task_id": "BACKUP-02",
+      "operation": "CONTRACT_REVIEW",
+      "from_status": "BLOCKED",
+      "to_status": "BLOCKED",
+      "actor": "Codex",
+      "at": "2027-01-02T16:27:24Z",
+      "details": {
+        "reason": "Registrata la Candidate Android più recente per SHA e scopo della conferma utente; i casi non enumerati restano non verificati.",
+        "verification_required": [
+          "Per fixture/scenario conservare seed, generatore, hash, conteggi e configurazione comparabile; non usare backup personali in CI.",
+          "Misurare separatamente tutte le fasi di export e restore, SQL/query/transazioni/righe/scritture, memoria e spazio temporaneo.",
+          "Testare archivi cifrati/non cifrati, pulito/esistente/overlap/repeated/selective-public, parità semantica, owner PVT, UUID IEv2 e categoria omessa.",
+          "Verificare UI responsiva, fasi e progressi reali, cancellazione solo se consistente, errori e recovery.",
+          "Eseguire i gate selezionati dal preflight e CI Standard/F-Droid, lint, audit e riproducibilità sullo SHA finale.",
+          "Collaudare il backup reale privato su Android e riportare esiti manuali separatamente da host/Robolectric.",
+          "Candidate Android evidence: official Candidate run 53321676105 succeeded for exact source SHA a7bdd85dd130ddf278f2774bbb6a73d887f095e9; the user reports positive real-device results for the functions actually tested, but did not enumerate cases. This does not close the detailed BACKUP-02 Android gate. Keep BLOCKED until results identify same-install restore, selected/full restore, repeated restore, client-certificate/key outcomes and required data/UUID/owner checks; do not infer reinstall/other-device coverage."
+        ]
+      }
+    },
+    {
+      "seq": 248,
+      "revision": 226,
+      "task_id": "IE-04",
+      "operation": "CONTRACT_REVIEW",
+      "from_status": "DONE",
+      "to_status": "DONE",
+      "actor": "Codex",
+      "at": "2027-01-02T16:27:24Z",
+      "details": {
+        "reason": "Rivalutata l evidenza Android sullo SHA esatto senza attribuire copertura alle prove non elencate; preservata la distinzione tra acceptance già documentata e scenari residui.",
+        "verification_required": [
+          "Test deterministici dei criteri IEv2 e casi di merge/retention/transizioni.",
+          "Test PVT, AutoMod/Lua/Harvester/UI e storage, inclusi crash recovery e integrità SQLite.",
+          "Workflow CI corrente Standard/F-Droid e audit pertinenti sullo SHA finale.",
+          "Dichiarare collaudo Android reale non verificato se non disponibile.",
+          "Candidate Android evidence: official Candidate run 53321676105 succeeded for exact source SHA a7bdd85dd130ddf278f2774bbb6a73d887f095e9; user reports positive results for exercised functions, without a case list. This adds no specific claim about reinstall, transfer, old IEv2 archive compatibility with IEv2.1, ACCOUNT_CHANGE wire behavior or WHOX one/three connections. Preserve the existing DONE only against its recorded acceptance evidence and deterministic test coverage; do not treat these unlisted scenarios as newly verified."
+        ]
+      }
+    },
+    {
+      "seq": 249,
+      "revision": 227,
+      "task_id": "PVT-01",
+      "operation": "CONTRACT_REVIEW",
+      "from_status": "BLOCKED",
+      "to_status": "BLOCKED",
+      "actor": "Codex",
+      "at": "2027-01-02T16:27:24Z",
+      "details": {
+        "reason": "Registrata la Candidate Android e i limiti della conferma generica; i casi PVT non specificati restano da verificare.",
+        "verification_required": [
+          "Rileggere la riga sorgente in docs/SUSPENDED_WORK_REGISTER.md e i documenti tecnici referenziati.",
+          "Eseguire solo verifiche pertinenti autorizzate al momento della ripresa.",
+          "Candidate Android evidence: official Candidate run 53321676105 succeeded for exact source SHA a7bdd85dd130ddf278f2774bbb6a73d887f095e9; user reports positive results for functions exercised, but did not list steps. This does not establish the PVT-01 UI/IRC flow, original 27/12 reproduction, offline/reconnect, incoming/local-echo visibility, or ownership cases. Keep BLOCKED until the relevant test points are identified and confirmed."
+        ]
+      }
+    },
+    {
+      "seq": 250,
+      "revision": 228,
+      "task_id": "PVT-02",
+      "operation": "CONTRACT_REVIEW",
+      "from_status": "BLOCKED",
+      "to_status": "BLOCKED",
+      "actor": "Codex",
+      "at": "2027-01-02T16:27:24Z",
+      "details": {
+        "reason": "Registrata la Candidate Android e i limiti della conferma generica; i casi WHOIS/PVT non specificati restano da verificare.",
+        "verification_required": [
+          "Rileggere la riga sorgente in docs/SUSPENDED_WORK_REGISTER.md e i documenti tecnici referenziati.",
+          "Eseguire solo verifiche pertinenti autorizzate al momento della ripresa.",
+          "Candidate Android evidence: official Candidate run 53321676105 succeeded for exact source SHA a7bdd85dd130ddf278f2774bbb6a73d887f095e9; user reports positive results for functions exercised, but did not list steps. This does not establish concurrent WHOIS, temporary duplicate suppression, delayed responses, nickname reuse, or distinct-owner behavior. Keep BLOCKED until the joint PVT-01/PVT-02 scenarios are identified and confirmed."
+        ]
       }
     }
   ]
