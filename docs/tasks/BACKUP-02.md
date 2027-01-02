@@ -83,6 +83,12 @@ feature: il registro lifecycle feature e lo stato `BACKUP-02 IN_PROGRESS`
 restano invariati. L’estensione dei consensi F-Droid a feature è rinviata a un
 intervento separato, come richiesto.
 
+L’utente ha poi confermato 6/6 PASS del collaudo Android sulla Candidate
+maintenance `0e063890ef389b3c95e53ff811c8955924fd8809` (run 53269594384),
+inclusi destinatari e invii PVT/canale, blocco con consenso revocato e
+ripristino con consenso riattivato. Questa evidenza chiude FDROID-02 soltanto
+sul lifecycle maintenance e non modifica il lifecycle feature.
+
 ## Correzioni e garanzie
 
 Ottimizzare soltanto colli di bottiglia misurati. Mantenere sicurezza SQLite, validazione, formato, cifratura, sette categorie, dipendenze, semantica di restore non distruttivo, server locali assenti, UUID e owner PVT, deduplica, compatibilità, AutoMod e Harvester. Non cambiare Identity Engine. Il restore non deve caricare interi archivi grandi in RAM.
