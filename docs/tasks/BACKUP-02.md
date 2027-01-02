@@ -128,6 +128,14 @@ Build e verifica statica dei report passano localmente per entrambi i flavor;
 `verify_distribution_apk.py` passa con `debuggable=false`. La riproduzione
 runtime su Android resta da eseguire sulla Candidate.
 
+Sul commit `99a40b10148e2747279f1c808fa49193c52361e5` sono passati CI
+`53300012577`, repository source audit `53300012521` e `53300012561`, e
+riproducibilità `53300012520`. Il workflow Candidate `53301156264` è passato
+con APK firmati Standard/F-Droid debuggable, verifier distribution PASS e
+artifact `18466384172` caricato. Il download diretto dell'archivio artifact
+dal runtime Cloud ha restituito HTTP 403; l'artifact resta disponibile dal
+run GitHub Actions. Non è stato eseguito il collaudo Android reale.
+
 La procedura unica per catalogo, restore selettivo, certificati, URI DCC,
 IEv2/PVT, AutoMod/Lua e differenze Standard/F-Droid è
 [`ANDROID-COLLAUDO-2027-01-02.md`](ANDROID-COLLAUDO-2027-01-02.md). L'analisi
@@ -142,8 +150,9 @@ più ampio.
 
 IE-04 resta nello stato storico presente nel registry; PVT-01 e PVT-02
 restano `BLOCKED` in attesa dell'osservazione Android. BACKUP-02 resta
-`IN_PROGRESS`; nessuna verifica manuale richiesta dal collaudo è dichiarata
-completata in base ai soli test host.
+`BLOCKED` finché non viene eseguito il collaudo Android unico; nessuna
+verifica manuale richiesta dal collaudo è dichiarata completata in base ai
+soli test host.
 
 ## Prossimi passi
 

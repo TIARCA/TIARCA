@@ -79,7 +79,16 @@ riproducibilità va confrontata sullo SHA esatto del branch.
 
 ## Esiti della sessione
 
-Compilazione release Standard/F-Droid e report R8: da registrare con SHA.
-Le prove su dispositivo restano non verificate finché non è disponibile il
-collaudo della Candidate. Questo documento non chiude IE-04, BACKUP-02,
-PVT-01 o PVT-02.
+Commit correttivo `550a2dd3`; checkpoint lifecycle `99a40b10`. CI Standard e
+F-Droid, audit sorgente/repository e riproducibilità sono PASS sul commit
+`99a40b10148e2747279f1c808fa49193c52361e5` (run `53300012577`,
+`53300012521`, `53300012561`, `53300012520`). La Candidate ufficiale
+debuggable Standard/F-Droid è PASS (run `53301156264`, artifact `18466384172`).
+Il report R8 locale prima del fix rimuoveva i modelli Gson; dopo il fix il
+controllo passa per entrambi i flavor.
+
+**In attesa di Android:** avvio IRC/catalogo in release, tutte le combinazioni
+di restore su stessa installazione e nuova installazione, continuità owner e
+UUID, warning certificati, grant URI DCC e regressioni PVT/AutoMod/Lua. Non
+marcare IE-04, BACKUP-02, PVT-01 o PVT-02 come completati sulla base di questi
+risultati automatici.

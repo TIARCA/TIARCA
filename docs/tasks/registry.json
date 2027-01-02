@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 214,
-  "event_seq": 236,
-  "current_task_id": "BACKUP-02",
+  "revision": 216,
+  "event_seq": 238,
+  "current_task_id": null,
   "tasks": [
     {
       "id": "DEV-0",
@@ -2400,25 +2400,34 @@
         "Eseguire i gate selezionati dal preflight e CI Standard/F-Droid, lint, audit e riproducibilità sullo SHA finale.",
         "Collaudare il backup reale privato su Android e riportare esiti manuali separatamente da host/Robolectric."
       ],
-      "status": "IN_PROGRESS",
+      "status": "BLOCKED",
       "authorization": {
-        "state": "GRANTED",
-        "authorized_by": "user",
-        "reference": "Richiesta utente: registra e acquisisci BACKUP-02 — Prestazioni backup e ripristino",
-        "at": "2027-01-01T16:17:30Z",
-        "branch": "feature/identity-engine-complete"
+        "state": "NOT_AUTHORIZED"
       },
       "checkpoint": {
-        "sequence": 4,
-        "created_at": "2027-01-02T12:52:09Z",
-        "head": "550a2dd306a47fb0f0fc4eb7d620487d2ccee24b",
+        "sequence": 5,
+        "created_at": "2027-01-02T13:08:55Z",
+        "head": "99a40b10148e2747279f1c808fa49193c52361e5",
         "branch": "feature/identity-engine-complete",
-        "summary": "Sessione Android 2027-01-02: causa R8/Gson riprodotta nei report R8 locali; prima del fix Standard usage.txt rimuoveva i costruttori/campi di IrcNetworkCatalog$Catalog e $Entry. Commit 550a2dd3 aggiunge keep mirati, gate release Standard/F-Droid sui report R8 e procedura unica di collaudo. Entrambe le release assemble, verify_distribution_apk e controllo R8 PASS. Restore/ownership e certificati verificati da codice/policy; DCC writable=false resta non attribuibile senza dispositivo/grant picker. PVT-01/02 restano BLOCKED; nessun esito Android dichiarato.",
-        "next_action": "Pubblicare 550a2dd3 e checkpoint lifecycle sul branch autorizzato; verificare CI e riproducibilità sullo SHA remoto esatto. Solo con tutti i gate PASS avviare Candidate ufficiale; eseguire poi il collaudo Android unico senza chiudere task che attendono prove manuali.",
-        "changed_paths": []
+        "summary": "Candidate 53301156264 PASS su commit 99a40b10148e2747279f1c808fa49193c52361e5; APK signed Standard/Fdroid debuggable e artifact 18466384172. CI 53300012577, audit 53300012521/53300012561 e riproducibilità 53300012520 PASS. Test R8, build release, APK verifier locali PASS. Nessun dispositivo Android/adb disponibile; catalogo runtime, restore, certificati, DCC e osservazioni PVT restano da verificare manualmente. Nessun task chiuso.",
+        "next_action": "Attendere il collaudo Android unico documentato in docs/tasks/ANDROID-COLLAUDO-2027-01-02.md sulla Candidate 99a40b10; registrare esiti per Standard/F-Droid e mantenere i task aperti finché le relative prove non sono concluse.",
+        "changed_paths": [
+          {
+            "path": "docs/tasks/ANDROID-COLLAUDO-2027-01-02.md",
+            "git_status": " M",
+            "sha256": "32c9c570b68e06495552bc21500eaa939932173dbbc4bb0953d49d97d082b914"
+          },
+          {
+            "path": "docs/tasks/BACKUP-02.md",
+            "git_status": " M",
+            "sha256": "b91bf15e97ea1767e3ddce0bde785db525cb97b3c93ff9ac6b624ef130ffb336"
+          }
+        ]
       },
       "evidence": [],
-      "impediments": [],
+      "impediments": [
+        "Collaudo Android unico obbligatorio non eseguibile in questa sessione: nessun dispositivo Android collegato e adb assente. Candidate PASS (run 53301156264, artifact 18466384172) disponibile; mancano risultati utente su catalogo release, backup/restore, certificati, URI DCC e PVT. Non chiudere task finché questi esiti non vengono forniti."
+      ],
       "source": {
         "register": "Richiesta utente: BACKUP-02 — Prestazioni backup e ripristino",
         "status": "AUTHORIZED_FOR_ACQUISITION",
@@ -5690,6 +5699,33 @@
       "at": "2027-01-02T12:52:09Z",
       "details": {
         "checkpoint_sequence": 4
+      }
+    },
+    {
+      "seq": 237,
+      "revision": 215,
+      "task_id": "BACKUP-02",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2027-01-02T13:08:55Z",
+      "details": {
+        "checkpoint_sequence": 5
+      }
+    },
+    {
+      "seq": 238,
+      "revision": 216,
+      "task_id": "BACKUP-02",
+      "operation": "TRANSITION",
+      "from_status": "IN_PROGRESS",
+      "to_status": "BLOCKED",
+      "actor": "Codex",
+      "at": "2027-01-02T13:08:55Z",
+      "details": {
+        "reason": "Collaudo Android unico obbligatorio non eseguibile in questa sessione: nessun dispositivo Android collegato e adb assente. Candidate PASS (run 53301156264, artifact 18466384172) disponibile; mancano risultati utente su catalogo release, backup/restore, certificati, URI DCC e PVT. Non chiudere task finché questi esiti non vengono forniti.",
+        "evidence": {}
       }
     }
   ]
