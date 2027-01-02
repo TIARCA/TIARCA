@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "revision": 213,
-  "event_seq": 235,
+  "revision": 214,
+  "event_seq": 236,
   "current_task_id": "BACKUP-02",
   "tasks": [
     {
@@ -2409,164 +2409,13 @@
         "branch": "feature/identity-engine-complete"
       },
       "checkpoint": {
-        "sequence": 3,
-        "created_at": "2027-01-01T18:15:40Z",
-        "head": "1bda282f48193120018cc3a3763f890a294095e4",
+        "sequence": 4,
+        "created_at": "2027-01-02T12:52:09Z",
+        "head": "550a2dd306a47fb0f0fc4eb7d620487d2ccee24b",
         "branch": "feature/identity-engine-complete",
-        "summary": "Baseline sintetica 5/50/250/500 MiB e confronto post-ottimizzazione conservati; harness finale opt-in smoke 5 MiB PASS. Causa dimostrata: doppia scansione integrity dello stesso ZIP e validazione UI anticipata ridondante; restore UI ridotto da 5 a 3 pass plaintext e da 4 a 3 encrypted, mantenendo validazione e snapshot di recovery. Suite chatlib, Standard e F-Droid: 2294 test, 0 failure/error, 2 skip opt-in; APK Standard/Fdroid release verificati debuggable=false; lint entrambe le varianti, catalogo 208, lifecycle, tool Python e audit traduzioni PASS. OSV locale NON VERIFICATO (proxy HTTPS api.osv.dev 403); provenienza upstream Lua NON VERIFICATA senza archivio. Preflight toolchain PASS; spazio finale 1.8 GiB. Worktree contiene implementazione diagnostica/progresso, harness e risultati sintetici versionabili. Android reale e CI remota sullo SHA finale ancora pendenti; BACKUP-02 resta IN_PROGRESS; IE-05 resta SUSPENDED con checkpoint 4 conservato.",
-        "next_action": "Verificare diff, commit e push sul branch autorizzato; controllare CI Standard/F-Droid, audit e riproducibilità PR; mantenere BACKUP-02 aperto per il collaudo Android con backup privato reale.",
-        "changed_paths": [
-          {
-            "path": "app/src/main/java/io/mrarm/irc/config/BackupManager.java",
-            "git_status": " M",
-            "sha256": "c82a2d212fd4008d54d25666a1f0bf3e4072563e040269c688ff219f66cfe2f1"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/setup/BackupProgressActivity.java",
-            "git_status": " M",
-            "sha256": "7c6fe6e02534407d79131e638980f6536466680a221524b40f8b02d8a22bd117"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/util/BackupArchive.java",
-            "git_status": " M",
-            "sha256": "cfc11a591aab0ff9633f7db471abaeb800c4165a330f5b06d3dd089b2c9d0048"
-          },
-          {
-            "path": "app/src/main/res/values-de/strings.xml",
-            "git_status": " M",
-            "sha256": "716e51b0f8f45e2f36209e8b79abd81047abd0c6a2d96d4b05d678ed815c2d44"
-          },
-          {
-            "path": "app/src/main/res/values-es/strings.xml",
-            "git_status": " M",
-            "sha256": "123d80f6d41c3f1fe19f9f72d1d2b25b81d5eb7bc56e4ee9310d29c87bcc2bec"
-          },
-          {
-            "path": "app/src/main/res/values-fi/strings.xml",
-            "git_status": " M",
-            "sha256": "b27ca6462d1118cca2ca68409e02145837228888ee0ca66bc53dd720520c0515"
-          },
-          {
-            "path": "app/src/main/res/values-fr/strings.xml",
-            "git_status": " M",
-            "sha256": "a5f30319616c8be78378dc99ab20cc10eec128c24d9b8f559eab420e472e9282"
-          },
-          {
-            "path": "app/src/main/res/values-it/strings.xml",
-            "git_status": " M",
-            "sha256": "6e73e30d12803b0237989e1980f3caf2a59f85238f6ea099fe9199787ec32318"
-          },
-          {
-            "path": "app/src/main/res/values-pl/strings.xml",
-            "git_status": " M",
-            "sha256": "0cc325096c1a40bf1d6c53ae7cd0ca58c2c0c1da293c15b8f68ba97489cc6a53"
-          },
-          {
-            "path": "app/src/main/res/values-pt-rBR/strings.xml",
-            "git_status": " M",
-            "sha256": "ee2afcc7009df9326db4215921ce3d5a9086c122e896e26b51d1b866a91ee399"
-          },
-          {
-            "path": "app/src/main/res/values-ro/strings.xml",
-            "git_status": " M",
-            "sha256": "d7007ab08fdba591eb663f076ff81dcd3fc8bb1170a9c00f90d87b1e6f9085c1"
-          },
-          {
-            "path": "app/src/main/res/values/strings.xml",
-            "git_status": " M",
-            "sha256": "0d459b9c8cfc2bac2d45e10c2f3c5422709c6de8b0afcfa07dbfb76943920f0f"
-          },
-          {
-            "path": "app/src/test/java/io/mrarm/irc/config/BackupRestorePerformanceHarnessTest.java",
-            "git_status": "??",
-            "sha256": "cc99f56ab73b4ef6573d2d285dbf0f5dd84f3734f0ba2b3d42481db0db2e0385"
-          },
-          {
-            "path": "docs/tasks/BACKUP-02.md",
-            "git_status": "??",
-            "sha256": "b0470836d3ebe77da6d666722df766146d4b1b1fc7e77ec234356b41b7e0d93d"
-          },
-          {
-            "path": "docs/tasks/backup02-benchmark/README.md",
-            "git_status": "??",
-            "sha256": "be4c183da46301e8cb081a391fbd0c839455c63d48a69db6ffbc37d472546152"
-          },
-          {
-            "path": "docs/tasks/backup02-benchmark/baseline-250mib-before.tsv",
-            "git_status": "??",
-            "sha256": "32d10ef5f8811ffa77e304ba3979b94b656976b72ffe84c5bf31ef2c0b230250"
-          },
-          {
-            "path": "docs/tasks/backup02-benchmark/baseline-500mib-clean-before.tsv",
-            "git_status": "??",
-            "sha256": "6ddc122ebd787470dbc315b280e122e9abb5100df99aa3712e466211ece4d5a8"
-          },
-          {
-            "path": "docs/tasks/backup02-benchmark/baseline-50mib-before.tsv",
-            "git_status": "??",
-            "sha256": "0c46901f589183019fcdef09fcbbee71bfc18aa5d1498c5a5f61571ad3f30c29"
-          },
-          {
-            "path": "docs/tasks/backup02-benchmark/baseline-5mib-before.tsv",
-            "git_status": "??",
-            "sha256": "89f61271d116e80993fef9819c418611466f4276f3c93d389bf83b84c665dd31"
-          },
-          {
-            "path": "docs/tasks/backup02-benchmark/calibration-nominal-5MiB-actual-21MiB.tsv",
-            "git_status": "??",
-            "sha256": "e77ac4cdf52179235dabf3ff1ebccfb333b47116ecbb5f21dd8dda12e2293089"
-          },
-          {
-            "path": "docs/tasks/backup02-benchmark/final-optin-smoke-5.tsv",
-            "git_status": "??",
-            "sha256": "6f2f031ab42624be0130c6e25737cd268ee4ec2b598ac3db1cb0368087430fcd"
-          },
-          {
-            "path": "docs/tasks/backup02-benchmark/host-after-250.tsv",
-            "git_status": "??",
-            "sha256": "b100dfc5b348a75cdcb9b88052e53643acb66dad767a0459e4a4e25686684ddc"
-          },
-          {
-            "path": "docs/tasks/backup02-benchmark/host-after-5.tsv",
-            "git_status": "??",
-            "sha256": "1219bc539fe53deedee33a4907bb949760c60855bff0102aad4415b6fcaa1c41"
-          },
-          {
-            "path": "docs/tasks/backup02-benchmark/host-after-50-run2.tsv",
-            "git_status": "??",
-            "sha256": "fa7d16cbf8554795b8d6c02b4d96823cb27448b94efb0e91de3c9a05c92e30a3"
-          },
-          {
-            "path": "docs/tasks/backup02-benchmark/host-after-50.tsv",
-            "git_status": "??",
-            "sha256": "c96223e590b24693f2e8d52d437e68cb9956e4af830659d3388ed629feb2e2a3"
-          },
-          {
-            "path": "docs/tasks/backup02-benchmark/host-after-500.tsv",
-            "git_status": "??",
-            "sha256": "b62ecb41485e95e701d0246a3f92ff37b7be24ac1d5f243ed3876cb23906704a"
-          },
-          {
-            "path": "docs/tasks/backup02-benchmark/host-baseline.tsv",
-            "git_status": "??",
-            "sha256": "627fae6650919c8cf7fcd4b12d2f38deb33f58456e8d8456e58a3e8ab5d4b8d6"
-          },
-          {
-            "path": "docs/tasks/backup02-benchmark/host-scale-250.tsv",
-            "git_status": "??",
-            "sha256": "32d10ef5f8811ffa77e304ba3979b94b656976b72ffe84c5bf31ef2c0b230250"
-          },
-          {
-            "path": "docs/tasks/backup02-benchmark/host-scale-500-v2.tsv",
-            "git_status": "??",
-            "sha256": "6ddc122ebd787470dbc315b280e122e9abb5100df99aa3712e466211ece4d5a8"
-          },
-          {
-            "path": "docs/tasks/backup02-benchmark/host-scale-500.tsv",
-            "git_status": "??",
-            "sha256": "e6ab6482e34583a709204cce3ac05f37a412aada52294d74b334f2ce3500c6ed"
-          }
-        ]
+        "summary": "Sessione Android 2027-01-02: causa R8/Gson riprodotta nei report R8 locali; prima del fix Standard usage.txt rimuoveva i costruttori/campi di IrcNetworkCatalog$Catalog e $Entry. Commit 550a2dd3 aggiunge keep mirati, gate release Standard/F-Droid sui report R8 e procedura unica di collaudo. Entrambe le release assemble, verify_distribution_apk e controllo R8 PASS. Restore/ownership e certificati verificati da codice/policy; DCC writable=false resta non attribuibile senza dispositivo/grant picker. PVT-01/02 restano BLOCKED; nessun esito Android dichiarato.",
+        "next_action": "Pubblicare 550a2dd3 e checkpoint lifecycle sul branch autorizzato; verificare CI e riproducibilità sullo SHA remoto esatto. Solo con tutti i gate PASS avviare Candidate ufficiale; eseguire poi il collaudo Android unico senza chiudere task che attendono prove manuali.",
+        "changed_paths": []
       },
       "evidence": [],
       "impediments": [],
@@ -5828,6 +5677,19 @@
       "at": "2027-01-01T18:15:40Z",
       "details": {
         "checkpoint_sequence": 3
+      }
+    },
+    {
+      "seq": 236,
+      "revision": 214,
+      "task_id": "BACKUP-02",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2027-01-02T12:52:09Z",
+      "details": {
+        "checkpoint_sequence": 4
       }
     }
   ]
