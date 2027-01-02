@@ -4,7 +4,8 @@
 
 - Stato: `BLOCKED`
 - Branch autorizzato: `maintenance/fdroid-0.9.10`
-- Base live verificata: `d8c7fa155cbfb55ed259b3b2e4bc893d44c1d4cd`
+- Commit workflow pubblicato: `62e80c43950ebfdd2a7fa6e2d782888fb2733d11`
+- Tag `v0.9.11` invariato: oggetto `90b5099ce6d495ff8aaf6cfb41db3cf904ddbb12`, commit `06861d76c98682ca58036e849b0f9606a44a432c`
 - FDROID-01 e FDROID-02: `DONE`
 
 ## Controlli preliminari
@@ -17,10 +18,12 @@
   `master`; l'ultima pipeline osservata è riuscita. La MR non è stata modificata.
 - Il code `91100` non compare nella metadata corrente della MR, che registra
   `0.9.10` / `91000`; non risulta una release/tag `v0.9.11` concorrente.
-- Il workflow maintenance `.github/workflows/release.yml` è configurato per
-  pubblicare gli asset `TIARCA-v0.9.11.apk` e `TIARCA-fdroid-v0.9.11.apk`; il
-  secondo è il nome da usare nella proposta metadata F-Droid. La release è poi
-  fallita prima della pubblicazione degli asset.
+- La modifica `62e80c43` ha interessato solo `.github/workflows/release.yml` ed è
+  stata pubblicata in fast-forward. Il tag non è stato spostato o ricreato.
+- La release pubblicata contiene `TIARCA-v0.9.11.apk`,
+  `TIARCA-v0.9.11.apk.sha256`, `TIARCA-fdroid-v0.9.11.apk` e
+  `TIARCA-fdroid-v0.9.11.apk.sha256`. Il nome F-Droid per la proposta metadata è
+  `TIARCA-fdroid-v0.9.11.apk`.
 
 ## Perimetro
 
@@ -30,10 +33,12 @@ sono spente per impostazione predefinita, attivabili separatamente e non necessa
 per il normale funzionamento IRC. Non introdurre `NonFreeNet` nella proposta;
 chiedere ai maintainer di rivalutare la classificazione.
 
-La CI ufficiale è stata lanciata una sola volta sul commit pubblicato definitivo
-ed è PASS. Il tag `v0.9.11` punta esattamente a quel commit; il push ha avviato
-automaticamente il workflow release maintenance. Non è stato avviato manualmente
-il workflow release né creata manualmente una GitHub Release.
+La CI ufficiale pre-release è stata lanciata una sola volta sul commit pubblicato
+definitivo ed è PASS. La release workflow è stata eseguita automaticamente al push
+del tag, è poi fallita sulla verifica della firma. Dopo la correzione selettiva del
+workflow è stato effettuato un solo dispatch manuale, run `53285262256`, con
+`release_tag=v0.9.11` e `verified_run_id=53278562557`. Non è stata creata
+manualmente la GitHub Release.
 
 ## Diagnosi del workflow Release
 
@@ -52,18 +57,47 @@ il workflow release né creata manualmente una GitHub Release.
   confronto non ha passato, ma il log non distingue una firma diversa dal pin
   da un problema nel parsing dell’output di `apksigner`.
 - Il workflow si è fermato prima dell’upload degli asset e della creazione della
-  GitHub Release. `v0.9.11` esiste e punta al commit verificato; la release e gli
-  asset non esistono ancora. Non è stato eseguito alcun retry o dispatch manuale.
+  GitHub Release. `v0.9.11` esiste e punta al commit verificato.
 
-FDROID-03 resta `BLOCKED` fino alla verifica controllata del certificato usato
-dalla secret di release e della sua corrispondenza col pin, senza condividere
-la chiave privata. Non ripetere il workflow o spostare il tag prima di aver
-risolto la causa e ricevuto indicazioni/autorizzazione sul percorso di recupero.
+## Recupero e verifica della release
+
+- Il workflow maintenance è stato corretto selettivamente in `62e80c43`: verifica
+  crittografica con `apksigner verify --verbose`, estrazione diretta del
+  certificato dal blocco APK, confronto con il pin esistente e input
+  `release_tag` / `verified_run_id` con verifica del workflow, dello SHA e del
+  job `verify-reproducible` con step `Compare APKs` riuscito. Sono rimasti
+  invariati toolchain, wrapper e nome degli asset F-Droid.
+- La run di prova `53278562557` è stata verificata via API: workflow
+  `Build TIARCA Release`, `head_sha=06861d76c98682ca58036e849b0f9606a44a432c`,
+  job `verify-reproducible` PASS e step `Compare APKs` PASS. La validazione nel
+  nuovo workflow l’ha accettata; `verify-reproducible` è stato saltato.
+- La run manuale autorizzata
+  [53285262256](https://github.com/TIARCA/TIARCA/actions/runs/53285262256) ha
+  risolto il tag al commit `06861d76c98682ca58036e849b0f9606a44a432c`. Il log
+  del build firmato mostra checkout a quello SHA e `Welcome to Gradle 8.11.1!`.
+- `Verify signing certificates` è PASS per Standard e F-Droid. Entrambi i
+  certificati pubblici estratti sono
+  `e2141ddf7765bfe99b0eb34cae636cefde0228aeeb1a100ddd8c9d6c8e7718a7`, uguale
+  al pin atteso. `Verify distribution APKs`, generazione checksum e upload sono
+  PASS.
+- GitHub Release `v0.9.11` è pubblica con tutti e quattro gli asset attesi. I
+  checksum scaricati sono PASS; entrambi gli APK pubblicati superano
+  `apksigner verify` e hanno la fingerprint sopra indicata.
+- La run `53285262256` termina comunque FAIL nel solo step `Verify published
+  assets`: la risposta API elenca `TIARCA-fdroid-v0.9.11.apk` prima di
+  `TIARCA-v0.9.11.apk`, mentre il controllo richiede Standard come primo APK per
+  gli updater legacy. Tutti gli asset esistono e sono integri, ma il requisito
+  d’ordine non è soddisfatto. Per questo FDROID-03 resta `BLOCKED`; non è stato
+  eseguito un secondo dispatch né modificato l’ordine manualmente.
+
+Il certificato usato corrisponde al pin senza esporre materiale privato. Per
+chiudere FDROID-03 occorre risolvere la precedenza degli asset e completare una
+verifica ufficiale; non spostare o ricreare il tag.
 
 ## Bozza non pubblicata per MR F-Droid #48466
 
 La MR è ancora aperta e non è stata modificata. La bozza resta subordinata alla
-risoluzione della firma e alla pubblicazione verificata degli asset. La metadata
+risoluzione della verifica dell’ordine degli asset. La metadata
 attuale usa un nome APK diverso da quello generato dal workflow maintenance;
 la proposta corregge il link al nome effettivo dichiarato da `release.yml`.
 
