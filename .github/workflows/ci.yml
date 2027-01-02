@@ -55,3 +55,66 @@ jobs:
 
       - name: Verify distribution APK
         run: python tools/verify_distribution_apk.py ${{ matrix.flavor }}
+
+  reproducible-release-apks:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/maintenance/fdroid-0.9.10' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+      TZ: UTC
+
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@v5
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Set deterministic source timestamp
+        shell: bash
+        run: echo "SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)" >> "$GITHUB_ENV"
+
+      - name: Build release APKs independently, first pass
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/gradle-a
+        run: ./gradlew --no-daemon --no-build-cache clean :app:assembleStandardRelease :app:assembleFdroidRelease
+
+      - name: Preserve first-pass APK files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/apk-compare"
+          for flavor in standard fdroid; do
+            apk=$(find "app/build/outputs/apk/$flavor/release" -maxdepth 1 -type f -name '*.apk' | sort | head -n 1)
+            test -n "$apk"
+            cp "$apk" "$RUNNER_TEMP/apk-compare/$flavor-a.apk"
+          done
+
+      - name: Build release APKs independently, second pass
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/gradle-b
+        run: ./gradlew --no-daemon --no-build-cache clean :app:assembleStandardRelease :app:assembleFdroidRelease
+
+      - name: Compare APK bytes directly
+        shell: bash
+        run: |
+          set -euo pipefail
+          for flavor in standard fdroid; do
+            apk=$(find "app/build/outputs/apk/$flavor/release" -maxdepth 1 -type f -name '*.apk' | sort | head -n 1)
+            test -n "$apk"
+            echo "$flavor first build:"
+            sha256sum "$RUNNER_TEMP/apk-compare/$flavor-a.apk"
+            echo "$flavor second build:"
+            sha256sum "$apk"
+            cmp --silent "$RUNNER_TEMP/apk-compare/$flavor-a.apk" "$apk"
+            echo "$flavor APKs are byte-for-byte identical"
+          done
