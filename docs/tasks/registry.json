@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "revision": 221,
-  "event_seq": 243,
-  "current_task_id": "BACKUP-02",
+  "revision": 224,
+  "event_seq": 246,
+  "current_task_id": null,
   "tasks": [
     {
       "id": "DEV-0",
@@ -2400,166 +2400,23 @@
         "Eseguire i gate selezionati dal preflight e CI Standard/F-Droid, lint, audit e riproducibilità sullo SHA finale.",
         "Collaudare il backup reale privato su Android e riportare esiti manuali separatamente da host/Robolectric."
       ],
-      "status": "IN_PROGRESS",
+      "status": "BLOCKED",
       "authorization": {
-        "state": "GRANTED",
-        "authorized_by": "user",
-        "reference": "Richiesta utente: BACKUP-02 — Correzione diagnostica dei certificati client, branch feature/identity-engine-complete",
-        "at": "2027-01-02T13:58:37Z",
-        "branch": "feature/identity-engine-complete"
+        "state": "NOT_AUTHORIZED"
       },
       "checkpoint": {
-        "sequence": 3,
-        "created_at": "2027-01-02T14:43:02Z",
-        "head": "2d30a94164a4cd532c33cccc80cb52a0289c56d7",
+        "sequence": 5,
+        "created_at": "2027-01-02T15:00:03Z",
+        "head": "b8ef172a335a7cabf02e67792526b30b82b5b5e4",
         "branch": "feature/identity-engine-complete",
-        "summary": "Implementata diagnostica selettiva: il restore restituisce i soli ServerConfigData inclusi; verifica locale certificato/validità, key match e firma senza esportare chiavi; UI nomina server e causa solo quando necessario. Test Standard/F-Droid completi 1117 ciascuno, 0 failure/error, 1 skip; :chatlib:test, release Standard/F-Droid, lintVital, verifier APK (debuggable=false), verifier R8 e traduzioni PASS. Candidate non avviata. Collaudo Android reale ancora pendente.",
-        "next_action": "Rivedere diff e registry, committare sul branch autorizzato, pubblicare, controllare CI e riproducibilità exact-SHA; poi lasciare BACKUP-02 BLOCKED per collaudo Android reale.",
-        "changed_paths": [
-          {
-            "path": "app/src/main/java/io/mrarm/irc/config/BackupManager.java",
-            "git_status": "M ",
-            "sha256": "fa1cd71aa8bb6dcad3a552985e6d09bfc12405987bfa700af84f283ec36c9ce8"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/config/ClientCertificateRestoreDiagnostics.java",
-            "git_status": "A ",
-            "sha256": "56f5108e08e9aec9b28d0196e11bce1006cc650e53bdab6033ad62d20c77c7c6"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/setup/BackupCompleteActivity.java",
-            "git_status": "M ",
-            "sha256": "dfb82268016e0fa0152d93ccc10acca862ea71eb948bdbcde2d271aaae948867"
-          },
-          {
-            "path": "app/src/main/java/io/mrarm/irc/setup/BackupProgressActivity.java",
-            "git_status": "M ",
-            "sha256": "777fa0ed0bf27906b2d427f0f43299091df02b7fc4f800062c64de46f7cddd62"
-          },
-          {
-            "path": "app/src/main/res/values-de/strings.xml",
-            "git_status": "M ",
-            "sha256": "68c3c81f3c9050871b000e7fc2aad999fb921b274ab206905cdbbf09f71356b0"
-          },
-          {
-            "path": "app/src/main/res/values-de/strings_backup_cert_restore.xml",
-            "git_status": "A ",
-            "sha256": "9900ba11fc691cff7309568d1b4c6d76cb9f37ae04368dcd87f49b7d155839aa"
-          },
-          {
-            "path": "app/src/main/res/values-es/strings.xml",
-            "git_status": "M ",
-            "sha256": "24cb52eeb7fbffb1c67fd3fdbfc1ef0a1fb30bf2aec8139470ebdc540023a3b6"
-          },
-          {
-            "path": "app/src/main/res/values-es/strings_backup_cert_restore.xml",
-            "git_status": "A ",
-            "sha256": "21d1943d7b919140f056765948ba74aa614d9e91c45e0fc90e8835d1f09cec10"
-          },
-          {
-            "path": "app/src/main/res/values-fi/strings.xml",
-            "git_status": "M ",
-            "sha256": "321ab245c76bdc0ce6295b211d40ab4362d8599928601a4d81fa34bec1dd3ff9"
-          },
-          {
-            "path": "app/src/main/res/values-fi/strings_backup_cert_restore.xml",
-            "git_status": "A ",
-            "sha256": "3b27bff0ddb27718c6269b6c54c62fc3f7ac32ce36ddaa6d4e908e83dd24fb3d"
-          },
-          {
-            "path": "app/src/main/res/values-fr/strings.xml",
-            "git_status": "M ",
-            "sha256": "f4f6a9000bfbae0d90f23661edf435addabd649092b88dfb37cc253695b43c44"
-          },
-          {
-            "path": "app/src/main/res/values-fr/strings_backup_cert_restore.xml",
-            "git_status": "A ",
-            "sha256": "0cb7010a0f6c11a056a546450c7e11087f6e00f43a79fadb7f4a1af522ef31f4"
-          },
-          {
-            "path": "app/src/main/res/values-it/strings.xml",
-            "git_status": "M ",
-            "sha256": "4eed703276d4c58f86a3569c4854a61fd1f4dd18f4a89274e3f322a39c12421a"
-          },
-          {
-            "path": "app/src/main/res/values-it/strings_backup_cert_restore.xml",
-            "git_status": "A ",
-            "sha256": "266cde04d5f9f665506f5d64f09ddf4124a042a5ded556c879a428ef66bf2920"
-          },
-          {
-            "path": "app/src/main/res/values-pl/strings.xml",
-            "git_status": "M ",
-            "sha256": "7039107023c9be2f75395017f96252057c744612b51fedc9e93d1e7cb5df970c"
-          },
-          {
-            "path": "app/src/main/res/values-pl/strings_backup_cert_restore.xml",
-            "git_status": "A ",
-            "sha256": "e23dc7fb21683d197d98f029334bd9d053cc64ba996c7d77cd695f52ea53983b"
-          },
-          {
-            "path": "app/src/main/res/values-pt-rBR/strings.xml",
-            "git_status": "M ",
-            "sha256": "e506fb5fbd0dfc345ca9f3369eb666b3f354456ea4fb9ab1950721a2620f4cdd"
-          },
-          {
-            "path": "app/src/main/res/values-pt-rBR/strings_backup_cert_restore.xml",
-            "git_status": "A ",
-            "sha256": "f5cef2ec1676633eae9811c7fb5b7a8077d6066c90296a2ee12436cfe1b354bb"
-          },
-          {
-            "path": "app/src/main/res/values-ro/strings.xml",
-            "git_status": "M ",
-            "sha256": "6953d2c48fd982284330b26e467ce904489ccfdc8f012791da4e5296e91cc9ed"
-          },
-          {
-            "path": "app/src/main/res/values-ro/strings_backup_cert_restore.xml",
-            "git_status": "A ",
-            "sha256": "67679f4580c437f98606157f7970ffa2ad11cc0769cd86699db5dfe8005898e9"
-          },
-          {
-            "path": "app/src/main/res/values/strings.xml",
-            "git_status": "M ",
-            "sha256": "7092dda0497f4092957a2f32cd6877496eb8fb62be79169c156c404b59937ea0"
-          },
-          {
-            "path": "app/src/main/res/values/strings_backup_cert_restore.xml",
-            "git_status": "A ",
-            "sha256": "35ffc2cea8affa5fe6e0eb7ec772c2e39b06a2d4358197a72199dc0eee54659a"
-          },
-          {
-            "path": "app/src/test/java/io/mrarm/irc/config/BackupManagerTest.java",
-            "git_status": "M ",
-            "sha256": "bcbb5be4c7db0dd54a691c001824618e357ec0dec7c370af3a107677480a55b3"
-          },
-          {
-            "path": "app/src/test/java/io/mrarm/irc/config/ClientCertificateRestoreDiagnosticsTest.java",
-            "git_status": "A ",
-            "sha256": "3e6cd6296211fa7bd5e033fdc787479070c5df33471dac2d8c75166251b001bc"
-          },
-          {
-            "path": "app/src/test/resources/tls/restore-test-cert.pem",
-            "git_status": "A ",
-            "sha256": "557bca5eb0b04cbbf67970b7c26d13934b08d50890b347a1bdd8041358c170dd"
-          },
-          {
-            "path": "app/src/test/resources/tls/restore-test-key.pk8.der",
-            "git_status": "A ",
-            "sha256": "90f32435d4edac03742f61d44e0319370fab32bcd89efc44f8896d9dd791e66a"
-          },
-          {
-            "path": "docs/tasks/ANDROID-COLLAUDO-2027-01-02.md",
-            "git_status": "M ",
-            "sha256": "e5cdd107a4570e9525c297903932f94efc4eb7e01fd6d6065a699c39fb386706"
-          },
-          {
-            "path": "docs/tasks/BACKUP-02.md",
-            "git_status": "M ",
-            "sha256": "e77ae10f1573a4440692564a783de772a9d7da75f7e89d570aa909df6133e8b7"
-          }
-        ]
+        "summary": "GATE FINALI PASS sul codice b8ef172a335a7cabf02e67792526b30b82b5b5e4. Commit: b130f830 diagnostica selettiva; b8ef172a fixture testuale che evita errore del source audit sul DER binario. Locali: test Standard/F-Droid 1117 ciascuno, 0 failure/error, 1 skip; :chatlib:test; release Standard/F-Droid; lintVital; verify_distribution_apk (debuggable=false); verifier R8; traduzioni; Java budget. Remoti PASS: CI 53312702026 (Standard/F-Droid, OSV, Native Lua); repository source audit 53312702018 e 53312702033; reproducibility APK exact-SHA 53312704078, con due build indipendenti byte-identiche; audit PR automatico 53312702118. L'audit locale attesta 0 errori e 53 not-verified per archivio upstream Lua non disponibile. Nessun Candidate. Nessun dispositivo Android/adb: Keystore non esportabile, TLS/SASL EXTERNAL 903 e casi di reinstallazione restano aperti.",
+        "next_action": "Lasciare BACKUP-02 BLOCKED fino al collaudo Android reale con la procedura unificata in docs/tasks/ANDROID-COLLAUDO-2027-01-02.md; non dichiarare DONE e non avviare Candidate.",
+        "changed_paths": []
       },
       "evidence": [],
-      "impediments": [],
+      "impediments": [
+        "Gate automatici e riproducibilità PASS sullo SHA b8ef172a335a7cabf02e67792526b30b82b5b5e4. Resta obbligatorio il collaudo Android reale descritto in docs/tasks/ANDROID-COLLAUDO-2027-01-02.md (stesso dispositivo/installazione, nuova installazione/altro dispositivo, chiavi Keystore, presentazione TLS e SASL EXTERNAL 903, scope selettivo/completo). In questa sessione adb/dispositivo Android non sono disponibili; non dichiarare DONE."
+      ],
       "source": {
         "register": "Richiesta utente: BACKUP-02 — Prestazioni backup e ripristino",
         "status": "AUTHORIZED_FOR_ACQUISITION",
@@ -5923,6 +5780,46 @@
       "at": "2027-01-02T14:43:02Z",
       "details": {
         "checkpoint_sequence": 3
+      }
+    },
+    {
+      "seq": 244,
+      "revision": 222,
+      "task_id": "BACKUP-02",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2027-01-02T14:48:53Z",
+      "details": {
+        "checkpoint_sequence": 4
+      }
+    },
+    {
+      "seq": 245,
+      "revision": 223,
+      "task_id": "BACKUP-02",
+      "operation": "CHECKPOINT",
+      "from_status": "IN_PROGRESS",
+      "to_status": "IN_PROGRESS",
+      "actor": "Codex",
+      "at": "2027-01-02T15:00:03Z",
+      "details": {
+        "checkpoint_sequence": 5
+      }
+    },
+    {
+      "seq": 246,
+      "revision": 224,
+      "task_id": "BACKUP-02",
+      "operation": "TRANSITION",
+      "from_status": "IN_PROGRESS",
+      "to_status": "BLOCKED",
+      "actor": "Codex",
+      "at": "2027-01-02T15:00:08Z",
+      "details": {
+        "reason": "Gate automatici e riproducibilità PASS sullo SHA b8ef172a335a7cabf02e67792526b30b82b5b5e4. Resta obbligatorio il collaudo Android reale descritto in docs/tasks/ANDROID-COLLAUDO-2027-01-02.md (stesso dispositivo/installazione, nuova installazione/altro dispositivo, chiavi Keystore, presentazione TLS e SASL EXTERNAL 903, scope selettivo/completo). In questa sessione adb/dispositivo Android non sono disponibili; non dichiarare DONE.",
+        "evidence": {}
       }
     }
   ]
