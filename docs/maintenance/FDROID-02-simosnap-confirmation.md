@@ -41,3 +41,19 @@ con build e verifica distribuzione PASS. L’artifact
 `TIARCA-candidate-0e063890ef389b3c95e53ff811c8955924fd8809` è stato caricato.
 Il dispatch è senza input perché la definizione workflow riconosciuta da
 GitHub non accetta input; la run usa il ref maintenance richiesto.
+
+## Collaudo Android conclusivo e chiusura
+
+L’utente conferma **6/6 PASS** sulla Candidate maintenance del commit
+`0e063890ef389b3c95e53ff811c8955924fd8809`, run
+[53269594384](https://github.com/TIARCA/TIARCA/actions/runs/53269594384):
+
+1. destinatario PVT corretto nella conferma;
+2. destinatario canale corretto nella conferma;
+3. collegamento inviato effettivamente in PVT;
+4. collegamento inviato effettivamente nel canale;
+5. upload bloccato con consenso SimosNap Media revocato;
+6. funzionalità ripristinata riattivando il consenso.
+
+FDROID-02 è **DONE** sul lifecycle maintenance. La chiusura riguarda questo
+branch e la Candidate indicata; il lifecycle feature rimane separato.
