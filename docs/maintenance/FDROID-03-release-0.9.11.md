@@ -2,9 +2,10 @@
 
 ## Lifecycle
 
-- Stato: `BLOCKED`
+- Stato: `READY_FOR_CLOSURE` (chiusura proposta dopo verifica della selezione per nome)
 - Branch autorizzato: `maintenance/fdroid-0.9.10`
 - Commit workflow pubblicato: `62e80c43950ebfdd2a7fa6e2d782888fb2733d11`
+- Commit controllo asset per nome: `7801f27979692aa5290b9e622b9db336514d58e8`
 - Tag `v0.9.11` invariato: oggetto `90b5099ce6d495ff8aaf6cfb41db3cf904ddbb12`, commit `06861d76c98682ca58036e849b0f9606a44a432c`
 - FDROID-01 e FDROID-02: `DONE`
 
@@ -85,14 +86,31 @@ manualmente la GitHub Release.
   `apksigner verify` e hanno la fingerprint sopra indicata.
 - La run `53285262256` termina comunque FAIL nel solo step `Verify published
   assets`: la risposta API elenca `TIARCA-fdroid-v0.9.11.apk` prima di
-  `TIARCA-v0.9.11.apk`, mentre il controllo richiede Standard come primo APK per
-  gli updater legacy. Tutti gli asset esistono e sono integri, ma il requisito
-  d’ordine non è soddisfatto. Per questo FDROID-03 resta `BLOCKED`; non è stato
-  eseguito un secondo dispatch né modificato l’ordine manualmente.
+  `TIARCA-v0.9.11.apk`. I timestamp API mostrano però che gli asset Standard
+  furono creati prima (10:37:01 UTC) degli asset F-Droid (10:37:06 UTC): l’ordine
+  della lista API non è quello di creazione.
+- L’updater legacy in `app/src/main/java/io/mrarm/irc/UpdateManager.java` non
+  sceglie il primo APK. Scorre `assets` e seleziona il nome esatto
+  `TIARCA-v<versione>.apk`; `isStandardApkAsset` esclude esplicitamente
+  `TIARCA-fdroid-v<versione>.apk` e i checksum. Il test esistente
+  `app/src/test/java/io/mrarm/irc/UpdateAssetSelectionTest.java` copre queste
+  selezioni.
+- Ho rimosso dal controllo `Verify published assets` la sola assunzione che il
+  primo elemento APK dell’array API sia Standard. La verifica della presenza e
+  dimensione di tutti e quattro gli asset, inclusi i nomi distinti Standard e
+  F-Droid, resta invariata. Firma, fingerprint e controlli distributivi non
+  sono stati toccati. Nessun APK o asset pubblicato è stato modificato.
+- Non ho ripetuto il workflow release. Il test unitario mirato non è partito:
+  il wrapper non ha potuto scaricare Gradle 8.11.1 perché l’ambiente locale non
+  risolve `services.gradle.org` (`UnknownHostException`). Il criterio di
+  selezione è stato verificato direttamente nel codice e nel test di regressione
+  già presente.
 
-Il certificato usato corrisponde al pin senza esporre materiale privato. Per
-chiudere FDROID-03 occorre risolvere la precedenza degli asset e completare una
-verifica ufficiale; non spostare o ricreare il tag.
+Il certificato usato corrisponde al pin senza esporre materiale privato. Propongo
+la chiusura di FDROID-03: il release FAIL storico era causato unicamente da un
+controllo workflow che contraddiceva la selezione effettiva per nome usata
+dall’updater; la release pubblicata e i suoi APK/checksum sono già stati
+verificati. Il tag resta immutato.
 
 ## Bozza non pubblicata per MR F-Droid #48466
 
