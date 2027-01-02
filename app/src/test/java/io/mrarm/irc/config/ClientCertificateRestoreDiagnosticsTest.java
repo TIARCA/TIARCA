@@ -10,6 +10,7 @@ import java.security.KeyFactory;
 import java.security.PrivateKey;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
+import java.util.Base64;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -33,9 +34,11 @@ public class ClientCertificateRestoreDiagnosticsTest {
             certificate = (X509Certificate) CertificateFactory.getInstance("X.509")
                     .generateCertificate(input);
         }
-        privateKeyBytes = Files.readAllBytes(Paths.get(
+        String encodedKey = new String(Files.readAllBytes(Paths.get(
                 ClientCertificateRestoreDiagnosticsTest.class.getResource(
-                        "/tls/restore-test-key.pk8.der").toURI()));
+                        "/tls/restore-test-key.pk8.b64").toURI())),
+                java.nio.charset.StandardCharsets.US_ASCII).trim();
+        privateKeyBytes = Base64.getDecoder().decode(encodedKey);
         privateKey = KeyFactory.getInstance("RSA").generatePrivate(
                 new java.security.spec.PKCS8EncodedKeySpec(privateKeyBytes));
     }
