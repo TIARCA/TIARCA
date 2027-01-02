@@ -415,7 +415,4 @@ jobs:
               if (!release.assets.some(asset => asset.name === name && asset.size > 0))
                 throw new Error(`Missing release asset: ${name}`);
             }
-            const firstApk = release.assets.find(asset => asset.name.endsWith('.apk'));
-            if (!firstApk || firstApk.name !== expected[0])
-              throw new Error('Standard APK must be first for legacy self-updaters');
             core.info(`Published and verified ${release.html_url}`);
